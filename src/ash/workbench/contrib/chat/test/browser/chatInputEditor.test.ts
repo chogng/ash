@@ -1343,6 +1343,96 @@ test('Command hints follow catalog updates without entering the draft or undo hi
 	catalog.setServerCommands([{ name: 'review', description: 'Review code', argumentMode: 'optional', argumentHint: 'Retired editor' }]);
 });
 
+test('Command completion searches after empty results, accepts an alias and cancels the previous query', async () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	using resources = new DisposableStore();
+	resources.add(toDisposable(() => dom.window.close()));
+	const catalog = new SlashCommandCatalog([], []);
+	const seen: string[] = [];
+	const pending = new DeferredPromise<string[]>();
+	let cancelled = false;
+	catalog.setClientCommands([{
+		command: 'pick', detail: 'Pick', parameters: [
+			{ name: 'country', required: true },
+			{
+				name: 'city', choices: {
+					search: async (query, params, token) => {
+						seen.push(params.country + '/' + query);
+						if (query === 'H') {
+							using listener = token.onCancellationRequested(() => { cancelled = true; });
+							return await pending.p;
+						}
+						return query === 'Hz' ? ['杭州'] : [];
+					}
+				}
+			},
+		]
+	}]);
+	using editor = createChatInputServices(resources).createInstance(ChatInputEditor, {
+		container: requiredElement<HTMLElement>(dom.window.document, 'main'),
+		placeholder: 'Ask Ash', ariaLabel: 'Chat message', slashCommands: catalog,
+	});
+	const input = requiredElement<HTMLTextAreaElement>(editor.element, '.stanza-editor-input');
+	editor.focus();
+	const type = (value: string) => input.dispatchEvent(beforeInputEvent(dom.window, value));
+	for (const character of '/pick CN ') type(character);
+	await waitFor(() => seen.includes('CN/'));
+	assert.deepEqual(completionLabels(editor.element), []);
+	type('H');
+	await waitFor(() => seen.includes('CN/H'));
+	type('z');
+	await waitFor(() => completionLabels(editor.element).includes('杭州'));
+	assert.equal(cancelled, true);
+	await pending.complete(['Late']);
+	assert.deepEqual(completionLabels(editor.element), ['杭州']);
+	input.dispatchEvent(keyboardEvent(dom.window, 'Enter'));
+	assert.equal(editor.value, '/pick CN 杭州');
+});
+
+test('Command completion filters dynamic choices locally and cancels stale requests', async () => {
+	using resources = new DisposableStore();
+	const composer = createSnapshotComposer(resources);
+	const catalog = new SlashCommandCatalog([], []);
+	const seen: string[] = [];
+	const pending = new DeferredPromise<string[]>();
+	using source = new CancellationTokenSource();
+	catalog.setClientCommands([{
+		command: 'pick', detail: 'Pick', parameters: [
+			{ name: 'region', choices: () => { throw new Error('Unexpected earlier provider call'); } },
+			{ name: 'kind' },
+			{
+				name: 'place', choices: async (params, token) => {
+					seen.push(params.region);
+					if (params.region === 'slow') {
+						assert.equal(token, source.token);
+						return pending.p;
+					}
+					return params.region === 'north' ? ['Park Lane', 'Hill'] : ['Bay'];
+				}
+			},
+		]
+	}]);
+	const provider = createChatCommandCompletionProvider(catalog);
+	const complete = async (value: string, refresh = false, token = CancellationToken.None) => {
+		composer.editor.value = value;
+		const model = composer.editor.getModel();
+		const result = await provider.provideCompletionItems(model, model.getPositionAt(value.length),
+			refresh ? { triggerKind: CompletionTriggerKind.TriggerForIncompleteCompletions } : { triggerKind: CompletionTriggerKind.Invoke }, token);
+		return result?.suggestions.map(item => item.insertText);
+	};
+	assert.deepEqual(await complete('/pick north city '), ['"Park Lane"', 'Hill']);
+	assert.deepEqual(await complete('/pick north city Pa', true), ['"Park Lane"']);
+	assert.deepEqual(seen, ['north']);
+	assert.deepEqual(await complete('/pick west city ', true), ['Bay']);
+	const stale = complete('/pick slow city ', false, source.token);
+	source.cancel();
+	assert.deepEqual(await complete('/pick north city '), ['"Park Lane"', 'Hill']);
+	await pending.complete(['Late']);
+	assert.deepEqual(await stale, []);
+	assert.deepEqual(seen, ['north', 'west', 'slow', 'north']);
+});
+
 test('Command completion respects whitespace trimmed by submission and rejects leading message text', async () => {
 	using resources = new DisposableStore();
 	const composer = createSnapshotComposer(resources);

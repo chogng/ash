@@ -17,7 +17,7 @@ import { WorkbenchToolBar, type IWorkbenchToolBarOptions } from '../../../../../
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
 import { IClipboardService } from '../../../../../../platform/clipboard/common/clipboardService.js';
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import { openLinkFromMarkdown } from '../../../../../../platform/markdown/browser/markdownRenderer.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
@@ -47,6 +47,11 @@ import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { ChatMermaidRenderer, isClosedMermaidFence } from './chatMermaidRenderer.js';
 import { ImagePreviewPopup } from '../../../../mediaPreview/browser/imagePreviewPopup.js';
 import { localize } from '../../../../../../nls.js';
+
+/** Only windows with a local theme picker opt in to interactive theme previews. */
+export const IChatThemePreview = createServiceIdentifier<{
+	renderThemeCard(source: string, document: Document, lifetime: DisposableStore, modDraft?: boolean): HTMLElement | undefined;
+}>('chatThemePreview');
 
 interface RenderedBlock {
 	node: ChildNode;
@@ -428,6 +433,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		const element = previous?.element ?? h(document, 'div');
 		const lifetime = new DisposableStore();
 		const code: { readonly languageId: string; readonly text: string; readonly placeholder: HTMLElement; readonly diagram: boolean; readonly diff?: IMarkdownDiffBlockData; }[] = [];
+		const themeCards: HTMLElement[] = [];
 		const images = new Set<string>();
 		try {
 			const { sanitizerConfig, imageResourceLoader } = this.options;
@@ -448,6 +454,14 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 					return request;
 				} : undefined,
 				codeBlockRendererSync: (languageId, text, raw) => {
+					if (!incomplete && (languageId === 'ash-theme' || languageId === 'ash-mod') && this.options.getChatItem?.()?.type === 'agentMessage'
+						&& raw && raw.length <= 32768 && /^ {0,3}```ash-(?:theme|mod)[\t ]*\r?\n[\s\S]*\n {0,3}```\s*$/u.test(raw)) {
+						const card = this.instantiation.getOptional(IChatThemePreview)?.renderThemeCard(text, document, lifetime, languageId === 'ash-mod');
+						if (card) {
+							themeCards.push(card);
+							return card;
+						}
+					}
 					const placeholder = h(document, 'div');
 					placeholder.className = 'ash-chat-code-placeholder';
 					const diffLanguage = this.options.allowInlineDiffs && !incomplete && /^diff:([\w+.-]+)$/u.exec(languageId)?.[1];
@@ -490,6 +504,9 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 						else rich.style.borderColor = value;
 					}
 				}
+			}
+			for (const card of themeCards) {
+				if (card.parentElement?.tagName === 'PRE') card.parentElement.replaceWith(card);
 			}
 			// Fingerprints belong to sanitized source before editor widgets or provider labels decorate it.
 			const nodes = [...element.childNodes];

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "mod-slots",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "displayName": "Mod slot counter",
+  "extensions": {
+    "io.github.chogng.ash": {
+      "id": "example/mod-slots",
+      "compatibility": {
+        "ash": ">=0.1.0"
+      },
+      "permissions": [],
+      "contributions": {
+        "editorExtensions": [
+          {
+            "id": "counter",
+            "runtime": "javascript",
+            "api": "ash",
+            "entrypoint": "extension.js",
+            "runtimeApiVersion": 1,
+            "activationEvents": [
+              {
+                "type": "startup"
+              }
+            ],
+            "capabilities": ["dataChannel"]
+          }
+        ]
+      }
+    }
+  }
+}

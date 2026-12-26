@@ -1,0 +1,214 @@
+.ash-sessions-window.ash-has-scene,
+.ash-theme-thumbnail,
+.ash-sessions-chat-slot.ash-has-scene {
+	isolation: isolate;
+}
+
+.ash-scene-backdrop,
+.ash-scene-still,
+.ash-scene-drift,
+.ash-scene-backdrop::after {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.ash-scene-backdrop {
+	overflow: hidden;
+	z-index: -1;
+}
+
+.ash-scene-still {
+	background-size: 100% 100%;
+}
+
+.ash-scene-drift {
+	width: 200%;
+	background-size: 50% 100%;
+}
+
+.ash-scene-sprite {
+	position: absolute;
+	overflow: hidden;
+	aspect-ratio: 1;
+}
+
+.ash-scene-sprite img {
+	display: block;
+	max-width: none;
+	image-rendering: pixelated;
+}
+
+/* Keep the reading column quieter than the margins, including in narrow splits. */
+.ash-scene-backdrop::after {
+	content: "";
+	opacity: 0.35;
+	background: linear-gradient(
+		to right,
+		transparent,
+		var(--ash-sessions-conversation-background) 23% 77%,
+		transparent
+	);
+}
+
+[data-color-scheme="dark"] .ash-scene-backdrop {
+	filter: brightness(0.6) saturate(1.2);
+}
+
+[data-color-scheme="dark"] .ash-scene-backdrop::after {
+	opacity: 0.68;
+}
+
+.ash-workbench-sessions
+	:is(
+		.ash-has-scene,
+		.ash-inherit-window-scene,
+		.ash-sessions-chat-slot:has(> [data-mod-slot="underlay"])
+	)
+	:is(.ash-sessions-chat-content, .ash-session-pane, .ash-compact-chat-view)
+	> .ash-chat {
+	--ash-chat-transcript-surface: transparent;
+	background: transparent;
+}
+
+/* One continuous surface below the grid. Opaque menus, editors and floating sidebars keep their own colors. */
+.ash-sessions-window.ash-has-scene > .ash-sessions-workbench-layout,
+.ash-sessions-window.ash-has-scene .ash-workbench-sessions,
+.ash-sessions-window.ash-has-scene
+	.ash-workbench-sessions
+	.ash-inherit-window-scene,
+.ash-sessions-window.ash-has-scene
+	.ash-workbench-editor.ash-desktop-editor-area,
+.ash-sessions-window.ash-has-scene .ash-workbench-editor.ash-code-editor-groups,
+.ash-sessions-window.ash-has-scene
+	.ash-workbench-sidebar
+	.ash-sessions-activity-host,
+.ash-sessions-window.ash-has-scene .ash-workbench-sidebar .ash-sessions-list {
+	background: transparent;
+}
+
+.ash-sessions-window.ash-has-scene
+	.ash-sessions-workbench-layout
+	> .ash-grid
+	.ash-workbench-sidebar {
+	background: color-mix(
+		in srgb,
+		var(--ash-sideBar-background) 46%,
+		transparent
+	);
+}
+
+.ash-sessions-window.ash-has-scene .ash-sessions-auxiliarybar,
+.ash-sessions-window.ash-has-scene .ash-code-editor-groups .ash-editor-group,
+.ash-sessions-window.ash-has-scene .ash-sessions-titlebar-frame {
+	background: color-mix(
+		in srgb,
+		var(--ash-sideBar-background) 40%,
+		transparent
+	);
+}
+
+.ash-scene-backdrop:has(.ash-theme-sky)::after {
+	background: var(--ash-sessions-conversation-background);
+}
+
+[data-color-scheme="dark"] .ash-scene-backdrop:has(.ash-theme-sky)::after {
+	opacity: 0.46;
+}
+
+[data-color-scheme="dark"] .ash-scene-backdrop.ash-theme-deep {
+	filter: brightness(0.88);
+}
+
+[data-color-scheme="hcLight"] .ash-theme-thumbnail,
+[data-color-scheme="hcDark"] .ash-theme-thumbnail {
+	display: none;
+}
+
+[data-color-scheme="light"] .ash-scene-backdrop.ash-theme-deep::after {
+	opacity: 0.68;
+}
+
+.ash-theme-drawing {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.ash-theme-sky,
+.ash-theme-dust,
+.ash-theme-motif {
+	position: absolute;
+	display: block;
+}
+
+.ash-theme-sky {
+	width: 114%;
+	height: 110%;
+}
+
+.ash-theme-dust {
+	width: 110%;
+	height: 100%;
+}
+
+.ash-theme-motif {
+	width: 9%;
+	image-rendering: pixelated;
+}
+
+.ash-theme-card {
+	max-width: 32rem;
+	overflow: hidden;
+	border: var(--ash-strokeThickness) solid var(--ash-editorGroup-border);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-sessions-conversation-background);
+}
+
+.ash-theme-thumbnail {
+	position: relative;
+	aspect-ratio: 3 / 1;
+}
+
+.ash-theme-thumbnail .ash-scene-backdrop::after {
+	display: none;
+}
+
+.ash-theme-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+}
+
+.ash-theme-footer > strong {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-theme-footer > button {
+	flex-shrink: 0;
+}
+
+.ash-mod-source {
+	padding: 0 var(--ash-spacing-size120) var(--ash-spacing-size80);
+}
+
+.ash-mod-source summary {
+	cursor: pointer;
+	color: var(--ash-description-foreground);
+}
+
+.ash-mod-source pre {
+	max-height: 18em;
+	overflow: auto;
+}
+
+@media (forced-colors: active) {
+	.ash-scene-backdrop {
+		display: none;
+	}
+}

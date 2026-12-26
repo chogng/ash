@@ -6,6 +6,9 @@ import { IWindowContributions, type IConversationHost, type RestoreToolTabs } fr
 import type { IWorkbenchOptions, IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { registerConversationCommands } from '../../artifact/browser/artifactConversationActions.js';
 import { registerPreferences } from '../../preferences/browser/registerPreferences.js';
+import { ConversationScenes } from '../../mods/browser/conversationScenes.js';
+import { IModSurfaceService } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import { IChatThemePreview } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.js';
 import { registerConversationNavigation } from '../../sessions/browser/conversationNavigation.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../../editor/browser/editor.contribution.js';
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -65,6 +68,9 @@ class WindowContributions implements IWindowContributions {
 	}
 
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void {
+		const scenes = lifetime.add(services.createInstance(ConversationScenes));
+		services.registerInstance(IChatThemePreview, scenes);
+		services.registerInstance(IModSurfaceService, scenes);
 		registerConversationCommands(services, lifetime, host);
 		registerConversationNavigation(services, lifetime, primaryProviderId, host);
 	}

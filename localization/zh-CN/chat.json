@@ -334,6 +334,7 @@
     "chat.agentPicker.ask": "询问",
     "chat.agentPicker.askDescription": "回答问题，不进行编辑",
     "chat.slash.ask": "只读调查并回答问题",
+    "chat.slash.invalidParameters": "请检查 /{0} 的参数。用法为 /{0} {1}",
     "chat.slash.plan": "只读调查并提出计划",
     "chat.slash.debug": "复现、诊断并修复问题",
     "chat.slash.swarm": "并行委托独立任务并验证汇总结果",

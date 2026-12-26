@@ -481,7 +481,10 @@ fn status_mcp_connectors_and_skills_return_real_surfaces() {
             .map(|item| item.label())
             .collect::<Vec<_>>(),
         [
+            "ash-data-dashboard",
             "ash-extension-development",
+            "ash-mod-creator",
+            "ash-theme-creator",
             "code-review",
             "create-instructions",
             "github-workflow",

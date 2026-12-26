@@ -76,9 +76,28 @@ fn score(entry: &SkillRuntimeEntry, text: &str, input_tokens: &BTreeSet<String>)
     let description_matches = description_tokens.intersection(input_tokens).count() as u64;
     let exact_name = contains_phrase(text, &name_phrase);
     let complete_name = name_tokens.len() >= 2 && name_matches == name_tokens.len() as u64;
+    // A verified built-in can provide paired phrases for requests without word
+    // separators. Neither a surface nor an effect alone signals a clear request.
+    let metadata = entry.catalog_entry.metadata().extensions();
+    let has_phrase = |key: &str| {
+        metadata.get(key).is_some_and(|phrases| {
+            phrases.split('|').take(16).any(|phrase| {
+                let phrase = normalize(phrase);
+                phrase.chars().count() >= 2
+                    && text.match_indices(&phrase).any(|(offset, _)| {
+                        !phrase.is_ascii()
+                            || !text[..offset].ends_with(|c: char| c.is_ascii_alphanumeric())
+                                && !text[offset + phrase.len()..]
+                                    .starts_with(|c: char| c.is_ascii_alphanumeric())
+                    })
+            })
+        })
+    };
+    let paired_match = has_phrase("activation-context") && has_phrase("activation-intent");
 
     u64::from(exact_name) * 200
         + u64::from(complete_name) * 100
+        + u64::from(paired_match) * MIN_UNIQUE_SCORE
         + name_matches * 30
         + description_matches * 20
 }

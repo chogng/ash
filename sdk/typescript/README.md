@@ -1,5 +1,42 @@
 # @ash/sdk
 
+Use `ModContribution` for `contributes.mods`. Scene packs can supply `scenes` and an optional `gallery` without a script. Built-in browser extensions and approved Node plugins declare `commands` and call `mods.register` at startup. See the [local plugin](../../examples/extensions/mod-slots) for the `dataChannel` capability, manifests and installation steps.
+
+Use `$.command.register` on `activate`, `$.ui.place` on `command.run` and `ui.action` to handle buttons. The host displays one view at a time. The native `/theme` picker above the composer includes declarative scenes from [theme-examples](../../extensions/theme-examples/package.json), other installed packs and generated themes. Other tools may target a fixed slot from `$.ui.slots`. See the [interactive example](../../examples/extensions/mod-slots) and the [Mod guide](../../docs/design/agent-mods.md).
+
+For argument completion, set `parameters` when calling `$.command.register`. See the [counter example](../../examples/extensions/mod-slots/extension.js). Positionals follow declaration order. Each `kind: 'option'` consumes a named value such as `--step 2`. Only the final positional can use `rest`. Mark mandatory values with `required`. Validate free-form input in `command.run`. Its event includes parsed strings by name in `params` for declared parameters and always includes the trimmed text in `args`.
+
+Use a string array for fixed `choices`. For dependent suggestions, supply a function that returns a list or a promise. For example, these two parameters suggest different cities after the user picks a country.
+
+```ts
+parameters: [
+  { name: 'country', required: true, choices: ['Japan', 'Canada'] },
+  { name: 'city', choices: ({ country }) => country === 'Japan' ? ['Tokyo', 'Kyoto'] : country === 'Canada' ? ['Ottawa', 'Quebec City'] : [] }
+]
+```
+
+The host filters array and `choices(params, token)` results locally. Use `choices.search` when the lookup needs the current keyword. For example, a city search can match an abbreviation as well as the displayed value.
+
+```ts
+import type { ModCommandParameter } from '@ash/sdk';
+
+const city: ModCommandParameter = {
+  name: 'city',
+  choices: {
+    search(query, { country }) {
+      if (country !== 'Japan') return [];
+      const cities = [['Tokyo', '東京 tyo'], ['Kyoto', '京都 kyo']];
+      return cities.filter(([name, aliases]) => name.toLowerCase().includes(query.toLowerCase()) || aliases.includes(query.toLowerCase()))
+        .map(([name]) => name);
+    }
+  }
+};
+```
+
+Both kinds of provider may run **before submission**. Only `search(query, params, token)` receives the current value up to the cursor, with quotes decoded and case preserved. `params` holds earlier argument values. Ash asks immediately for an empty query and waits 200 ms after nonempty input. Filter and rank search results in the provider. Ash preserves their order, quotes spaces on insertion and omits text after the cursor from the request.
+
+Keep providers read-only. Check `token.isCancellationRequested` after awaiting work. Return up to 128 unique plain strings of 1–128 characters each or `[]` for no suggestions. Cancelled, invalid or late results are discarded. The host allows up to two seconds per query.
+
 Ash's public TypeScript extension API. This package contains self-contained types and
 a host-only module entry; no Ash checkout, Rust toolchain or `@types/ash` is needed to
 compile a TypeScript extension. The admitted Ash host supplies the runtime implementation

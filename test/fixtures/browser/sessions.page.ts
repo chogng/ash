@@ -10,7 +10,7 @@ import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/com
 import { ContextKeyExpr } from '../../../src/ash/platform/contextkey/common/contextkey.js';
 import { KeybindingsRegistry } from '../../../src/ash/platform/keybinding/common/keybindingsRegistry.js';
 import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings.js';
-import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { FileNotFoundError, IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { IArtifactDraftService } from '../../../src/ash/sessions/contrib/artifact/common/artifactDraftService.js';
@@ -1051,6 +1051,41 @@ if (new URL(location.href).searchParams.has('automations')) {
 		}
 	};
 }
+let registerTestSlot: (() => void) | undefined;
+let placeTestMod: ((name: string) => Promise<void>) | undefined;
+if (new URL(location.href).searchParams.has('scenes')) {
+	const { createBuiltinExtensionFixture } = await import('./builtinExtensionsFixture.js');
+	globalThis.ashWebWorkbenchHost = { api: { ...globalThis.ashWebWorkbenchHost!.api, extensions: createBuiltinExtensionFixture('ash.theme-examples') } };
+	if (new URL(location.href).searchParams.has('modSlots')) {
+		const { IModSurfaceService } = await import('../../../src/ash/workbench/services/extensions/browser/modSurface.js');
+		registerWorkbenchServiceContribution({
+			service: createServiceIdentifier<object>('test.modSlots'),
+			dependencies: [],
+			install: ({ register, container }) => {
+				registerTestSlot = () => {
+					const service = container.get(IModSurfaceService);
+					register(service.registerSlot('host.inspector', (card, pane) => {
+						const host = pane.ownerDocument.createElement('aside');
+						host.className = 'test-mod-inspector';
+						host.append(card);
+						pane.prepend(host);
+						return toDisposable(() => host.remove());
+					}));
+					placeTestMod = async name => {
+						const slot = service.slots.find(id => id === name);
+						if (!slot) throw new Error('No such Mod slot');
+						await service.capture()({
+							command: 'fixture', extensionId: 'test.mod', modId: 'fixture', signal: new AbortController().signal,
+							view: { kind: 'band', id: 'example', slot, title: 'Fixture', text: 'Preview', actions: [] },
+							action: () => {}, dismiss: () => {},
+						});
+					};
+				};
+				return {};
+			},
+		});
+	}
+}
 const themes = WorkbenchThemesRegistry.registerColorThemes([darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme]);
 window.addEventListener('pagehide', () => themes.dispose(), { once: true });
 const initialErrorHandler = errorHandler.getUnexpectedErrorHandler();
@@ -1098,6 +1133,7 @@ if (new URL(location.href).searchParams.has('treeSearch')) {
 let main = new SessionsBrowserMain(document.querySelector<HTMLElement>('#app')!, codeSessionsProfile);
 window.addEventListener('pagehide', () => main.dispose(), { once: true });
 let workbench = await main.open(installWorkbenchServiceContributions);
+registerTestSlot?.();
 // Component scenarios own their layout rather than inheriting a previous fixture's setting.
 const errors: string[] = [];
 const errorDetails: string[] = [];
@@ -1107,6 +1143,7 @@ window.addEventListener('pagehide', stopObservingErrors, { once: true });
 declare global {
 	interface Window {
 		ashSessionsIntegration: {
+			placeTestMod?(name: string): Promise<void>;
 			readonly subscriptionLogouts: readonly string[];
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
@@ -1145,6 +1182,7 @@ declare global {
 const testShortcut = new DisposableStore();
 window.addEventListener('pagehide', () => testShortcut.dispose(), { once: true });
 window.ashSessionsIntegration = {
+	placeTestMod,
 	subscriptionLogouts, removeWorkSubscription,
 	setDisplayLanguage(locale) {
 		setNlsMessages(locale, productLanguagePackCatalogs.find(catalog => catalog.locale === locale)!.bundles);

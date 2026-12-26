@@ -1,6 +1,99 @@
 /** Values exchanged by commands and provider contracts cross a JSON boundary. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type ProviderResult<T> = T | undefined | null | PromiseLike<T | undefined | null>;
+
+/** Declarative artwork shared by scene contributions and assistant previews. */
+export interface ModArtwork {
+	readonly palette: readonly string[];
+	readonly effect: 'gradient' | 'aurora' | 'mist' | 'dusk' | 'ocean';
+	readonly particles: 'snow' | 'rain' | 'petals' | 'stars' | 'fireflies' | 'none';
+	readonly speed: 'slow' | 'gentle' | 'lively';
+	readonly motif?: readonly string[];
+	readonly layers?: readonly ModPathLayer[];
+}
+
+/** An absolute M/L/Q/C/Z path in a 1200 by 720 view box. Travel is in percent of the view box. */
+export interface ModPathLayer {
+	readonly path: string;
+	readonly fill: string;
+	readonly opacity?: number;
+	readonly motion?: { readonly x: number; readonly y: number; readonly periodMs: number; };
+}
+
+/** A scene in contributes.mods. Paths are relative to the extension package. */
+export type ModScene = { readonly id: string; readonly label: string; } & (
+	| { readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; }
+	| {
+		readonly art?: never;
+		readonly still: string;
+		readonly motion?: { readonly kind: 'drift'; readonly layer: string; readonly periodMs: number; };
+		readonly sprites?: readonly {
+			readonly layer: string; readonly frames: number; readonly periodMs: number;
+			readonly x: number; readonly y: number; readonly width: number; readonly travel: number;
+		}[];
+	}
+);
+
+/** Commands are registered by a built-in browser extension or an admitted Ash plugin with dataChannel. */
+export interface ModContribution {
+	readonly id: string;
+	readonly apiVersion: 1;
+	readonly commands?: readonly string[];
+	readonly gallery?: { readonly command: string; readonly title: string; };
+	readonly scenes?: readonly ModScene[];
+}
+
+/** Named Agent Window surfaces. Workbench integrations can contribute additional host.* names. */
+export type ModSlot = 'abovePrompt' | 'besidePrompt' | 'belowPrompt' | 'pane' | 'transcript' | 'titlebar' | 'sidebar' | 'statusLine' | 'toast' | 'underlay' | `host.${string}`;
+
+export type ModView = { readonly id: string; readonly title: string; } & (
+	| { readonly kind: 'band'; readonly slot?: ModSlot; readonly text?: string; readonly actions?: readonly { readonly id: string; readonly label: string; }[]; }
+	| { readonly kind: 'scenes'; readonly slot?: 'abovePrompt'; readonly source: 'all' | 'mod'; readonly query?: string; }
+);
+/** Positional values follow declaration order. An option consumes --name and one value. */
+export interface ModCommandParameter {
+	readonly name: string;
+	readonly kind?: 'positional' | 'option';
+	readonly description?: string;
+	readonly required?: boolean;
+	/** The last positional parameter can collect the remaining words. */
+	readonly rest?: boolean;
+	/**
+	 * Up to 128 distinct plain strings. Function results are filtered locally.
+	 * Use { search } to receive the decoded current value up to the cursor, including
+	 * an empty string for initial suggestions. Search results keep the provider's order.
+	 * Both forms receive preceding argument values before submission. Check cancellation
+	 * after awaits. Return [] for no matches. Validate free-form input in command.run.
+	 */
+	readonly choices?: readonly string[]
+		| ((params: Readonly<Record<string, string>>, token: CancellationToken) => readonly string[] | Promise<readonly string[]>)
+		| { readonly search: (query: string, params: Readonly<Record<string, string>>, token: CancellationToken) => readonly string[] | Promise<readonly string[]> };
+}
+export interface ModContext {
+	readonly cancellationToken: CancellationToken;
+	readonly command: {
+		/** Only during activate. runOnAccept executes a bare slash command when its completion is accepted. */
+		register(command: { name: string; description: string; runOnAccept?: boolean; parameters?: readonly ModCommandParameter[] }): void;
+	};
+	readonly ui: {
+		/** Registered surfaces at the start of this callback. */
+		readonly slots: readonly ModSlot[];
+		/** Show one view in one slot. A new placement replaces the previous view. Defaults to abovePrompt. */
+		place(view: ModView): void;
+		close(view: { id: string }): void;
+	};
+}
+export interface ModEvents {
+	(event: 'activate', handler: ($: ModContext) => void | Promise<void>): void;
+	(event: 'command.run', filter: { command: string }, handler: ($: ModContext, event: { command: string; args: string; params?: Readonly<Record<string, string>> }) => void | Promise<void>): void;
+	(event: 'ui.action', filter: { id: string }, handler: ($: ModContext, event: { id: string; action: string }) => void | Promise<void>): void;
+	(event: 'ui.dismiss', filter: { id: string }, handler: ($: ModContext, event: { id: string }) => void | Promise<void>): void;
+}
+export namespace mods {
+	/** Bind handlers synchronously during extension activation. */
+	function register(id: string, setup: (on: ModEvents) => void): Disposable;
+}
+
 export interface Disposable { dispose(): void | Promise<void>; }
 export class Disposable {
 	constructor(callback: () => void);

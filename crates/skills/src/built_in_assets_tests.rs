@@ -28,6 +28,8 @@ fn repository_built_in_skills_form_a_valid_catalog() {
         [
             "ash-data-dashboard",
             "ash-extension-development",
+            "ash-mod-creator",
+            "ash-theme-creator",
             "code-review",
             "create-instructions",
             "github-workflow",

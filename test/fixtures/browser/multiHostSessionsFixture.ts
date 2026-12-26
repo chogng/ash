@@ -81,6 +81,7 @@ export function installMultiHostSessionsFixture(): {
 	const comparisonPreview = params.has('comparisonPreview');
 	const sessionHover = params.has('sessionHover');
 	const botsInbox = params.has('botsInbox');
+	const themeReply = params.get('themeReply');
 	const discussions = params.has('discussions');
 	const addressableAgents = params.has('addressableAgents');
 	registerWorkbenchServiceContribution({
@@ -125,9 +126,9 @@ export function installMultiHostSessionsFixture(): {
 						entries: sessionId === createdChat?.sessionId && addressedReply ? [{
 							type: 'item', entryId: 'addressed-reply', turnId: 'agent-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'addressed-reply', turnId: 'agent-turn', text: `${replacementAgent.name} received the message on ${name}.` },
-						}] : botsInbox && name === 'Host A' && sessionId === 'same' ? [{
+						}] : (botsInbox || themeReply) && name === 'Host A' && sessionId === 'same' ? [{
 							type: 'item', entryId: 'review-reply', turnId: 'review-turn', transient: false,
-							item: { type: 'agentMessage', itemId: 'reply', turnId: 'review-turn', text: 'I reviewed the change.' },
+							item: { type: 'agentMessage', itemId: 'reply', turnId: 'review-turn', text: themeReply ?? 'I reviewed the change.' },
 						}] : [],
 					},
 				});

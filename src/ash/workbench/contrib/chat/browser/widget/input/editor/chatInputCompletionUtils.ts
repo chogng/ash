@@ -39,9 +39,19 @@ export function getCompletionRangeWord(rangeResult: IChatCompletionRangeResult):
 	return rangeResult.varWord?.word.substring(0, rangeResult.insert.endColumn - rangeResult.insert.startColumn);
 }
 
+/** Leading whitespace is trimmed on submission, including blank lines before a command. */
+export function isEmptyUpToCompletionWord(model: ITextModel, rangeResult: IChatCompletionRangeResult): boolean {
+	const { startLineNumber, startColumn } = rangeResult.replace;
+	return !/\S/u.test(model.getValueInRange(new Range(1, 1, startLineNumber, startColumn)));
+}
+
 /** Keeps host queries on advertised tokens, including arguments of a line-leading slash command. */
 export function isAtTriggerCharacterToken(model: ITextModel, position: Position, triggerCharacters: readonly string[]): boolean {
-	const prefix = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+	return isTriggerCharacterPrefix(model.getLineContent(position.lineNumber).slice(0, position.column - 1), triggerCharacters);
+}
+
+export function isTriggerCharacterPrefix(prefix: string, triggerCharacters: readonly string[]): boolean {
+	if (!triggerCharacters.length) return false;
 	if (triggerCharacters.includes('/') && prefix.trimStart().startsWith('/')) {
 		return true;
 	}

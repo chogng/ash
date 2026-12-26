@@ -18,13 +18,14 @@ import type { ChatContextAttachment } from '../../../../../../services/chat/comm
 import { IChatSessionNavigationService } from '../../../../../../services/chat/common/chatSessionNavigationService.js';
 import { IChatAttachmentResolveService } from '../../../attachments/chatAttachmentResolveService.js';
 import type { IChatInputEditor } from '../chatInputEditorRegistry.js';
-import { createCompletionRequest, CompletionContext, CompletionItemKind, type LanguageCompletionProviderCommandRequest, type CompletionProviderRegistrationOptions, type CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
+import { createCompletionRequest, CompletionContext, CompletionItemKind, CompletionTriggerKind, type LanguageCompletionProviderCommandRequest, type CompletionProviderRegistrationOptions, type CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
 import { Position } from '../../../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
 import { matchedCharacterIndices, type SlashCommandCatalog } from '../../../../common/slashCommands.js';
+import { suggestSlashParameters, type SlashChoiceCache } from '../../../../common/slashCommandParameters.js';
 import type { SkillSelectorCatalog } from '../../../../common/skillSelectors.js';
 import { createChatReferenceVariableEntry } from '../../../../common/attachments/chatVariableEntries.js';
-import { computeCompletionRanges, getCompletionRangeWord } from './chatInputCompletionUtils.js';
+import { computeCompletionRanges, getCompletionRangeWord, isEmptyUpToCompletionWord } from './chatInputCompletionUtils.js';
 
 export const CHAT_INPUT_LANGUAGE_ID = 'ash-chat-input';
 
@@ -143,26 +144,53 @@ export class ChatConversationCompletions extends Disposable {
 }
 
 /** Adapts the Chat slash-command catalog to Stanza's completion contract. */
-export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog): CompletionProviderRegistrationOptions {
+export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog, submit?: (text: string) => void, retrigger?: (text: string) => void): CompletionProviderRegistrationOptions {
+	let choices: SlashChoiceCache | undefined;
+	const next = (name: string) => ({ id: 'ash.chat.nextParameter', title: name, arguments: [name] });
 	return Object.freeze({
 		id: 'ash.chat.commands',
 		languageIds: Object.freeze([CHAT_INPUT_LANGUAGE_ID]),
-		triggerCharacters: Object.freeze(['/']),
-		provideCompletionItems: (document: ITextModel, position: Position, context: CompletionContext, _token: CancellationToken) => {
-			const request = createCompletionRequest(document, position, context);
-			const lines = request.snapshot.getText().split('\n');
-			const lineNumber = request.position.lineNumber;
-			// Submission trims the draft. Suggestions must admit the same leading whitespace.
-			if (lines.slice(0, lineNumber - 1).some(line => line.trim())) return emptyCompletionResult();
-			const line = lines[lineNumber - 1] ?? '';
-			const commandStart = line.search(/\S/u);
-			const cursor = request.position.column - 1;
-			const prefix = line.slice(commandStart, cursor);
-			if (!prefix.startsWith('/') || /\s/.test(prefix)) return emptyCompletionResult();
+		triggerCharacters: Object.freeze(['/', ' ']),
+		provideCompletionItems: (document: ITextModel, position: Position, context: CompletionContext, token: CancellationToken) => {
+			if (context.triggerKind !== CompletionTriggerKind.TriggerForIncompleteCompletions) choices = undefined;
+			// Keep the arguments in the match so their completions use the same leading-command check.
+			const commandRange = computeCompletionRanges(document, position, /\/.*/gu);
+			if (!commandRange) return emptyCompletionResult();
+			const prefix = getCompletionRangeWord(commandRange);
+			if (!prefix || !isEmptyUpToCompletionWord(document, commandRange)) return emptyCompletionResult();
+			const { lineNumber } = position;
+			const line = document.getLineContent(lineNumber);
+			const commandStart = commandRange.insert.startColumn - 1;
+			const cursor = position.column - 1;
+			const separator = prefix.search(/\s/u);
+			if (separator >= 0) {
+				const name = prefix.slice(1, separator);
+				const parameters = catalog.parameters(name);
+				if (!parameters?.length) return emptyCompletionResult();
+				const offset = commandStart + separator + 1;
+				return suggestSlashParameters(parameters, line.slice(offset), cursor - offset, token, choices ??= new WeakMap()).then(result => {
+					if (!result || token.isCancellationRequested || parameters !== catalog.parameters(name)) return emptyCompletionResult();
+					const { start, end, query, items, preselect } = result;
+					const range = new Range(lineNumber, offset + start + 1, lineNumber, offset + end + 1);
+					return {
+						incomplete: true,
+						suggestions: items.map((item, index) => {
+							const more = item.next && offset + end === line.length;
+							return {
+								id: 'arg-' + index, label: item.label, detail: item.detail,
+								labelMatchIndices: matchedCharacterIndices(item.label, query),
+								kind: CompletionItemKind.Function, range, preselect: preselect && index === 0,
+								insertText: item.insert + (more ? ' ' : ''), filterText: line.slice(offset + start, cursor) || item.label,
+								...(more && retrigger ? { command: next(name) } : {}),
+							};
+						}),
+					};
+				});
+			}
 			const query = prefix.slice(1);
 			const matches = catalog.matching(query);
-			// Weak name and description matches need an explicit choice before Enter can accept them.
-			const selectFirst = !query || (matches[0]?.name.startsWith(query.toLowerCase()) ?? false);
+			// A bare slash opens the menu. Only a typed name prefix implies a choice.
+			const selectFirst = query.length > 0 && matches[0]?.name.startsWith(query.toLowerCase()) === true;
 			const commandEnd = commandStart + line.slice(commandStart).search(/\s|$/u);
 			const existingCommand = query ? line.slice(commandStart + 1, commandEnd) : undefined;
 			return Object.freeze({
@@ -170,8 +198,12 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 					const end = command.name === existingCommand ? commandEnd : cursor;
 					const replacementEnd = end + (/\s/u.test(line[end] ?? '') ? 1 : 0);
 					const range = new Range(lineNumber, commandStart + 1, lineNumber, replacementEnd + 1);
+					const binding = catalog.binding(command.name);
+					const run = submit && binding?.origin === 'ui' && binding.runOnAccept;
 					return Object.freeze({
 						id: command.name,
+						...(run ? { command: { id: 'ash.chat.acceptUICommand', title: command.description, arguments: [command.name] } }
+							: retrigger && catalog.parameters(command.name)?.length ? { command: next(command.name) } : {}),
 						label: `/${command.name}`,
 						labelMatchIndices: matchedCharacterIndices(command.name, query).map(position => position + 1),
 						kind: CompletionItemKind.Function,
@@ -186,6 +218,18 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 				})),
 				incomplete: true,
 			});
+		},
+		executeCompletionCommand: (request: LanguageCompletionProviderCommandRequest, token: CancellationToken) => {
+			const name = request.command.arguments[0];
+			if (token.isCancellationRequested || typeof name !== 'string') return;
+			if (request.command.id === 'ash.chat.nextParameter' && catalog.parameters(name)?.length) {
+				retrigger?.(request.snapshot.getText());
+				return;
+			}
+			if (request.command.id !== 'ash.chat.acceptUICommand') return;
+			const binding = catalog.binding(name);
+			const text = request.snapshot.getText();
+			if (binding?.origin === 'ui' && binding.runOnAccept && text.trim() === '/' + name) submit?.(text);
 		},
 	});
 }

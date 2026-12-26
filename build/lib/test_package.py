@@ -449,6 +449,7 @@ class PackageTests(unittest.TestCase):
         "sql",
         "swift",
         "theme-defaults",
+        "theme-examples",
         "theme-seti",
         "toml",
         "typescript-basics",

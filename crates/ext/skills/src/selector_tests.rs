@@ -26,6 +26,67 @@ fn selector_input_remains_within_its_byte_ceiling_across_text_items() {
 }
 
 #[tokio::test]
+async fn built_in_theme_creator_matches_desktop_requests_in_chinese_and_english() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/assets");
+    let runtime = SkillRuntime::new(
+        BuiltInSkillSource::Root(root.canonicalize().unwrap()),
+        Arc::new(TestConfig::new()),
+        Arc::new(NoSkillRuntimeEvents),
+    )
+    .unwrap();
+    let mut builder = ExtensionRegistryBuilder::new();
+    crate::install(&mut builder, runtime);
+    let registry = builder.build();
+    for text in [
+        "给 Ash 做一个带选择命令的主题插件",
+        "给 Ash 做一个带按钮回调的输入框面板",
+        "帮我给 Ash 做一个第三方 Mod，把计数器放进侧栏",
+        "为 Ash 的标题栏增加一个界面插槽",
+        "Create an Ash slash command with an interactive composer panel",
+        "给 Ash 的命令添加参数补全",
+        "给 Ash 的斜杠命令加动态候选，根据上一个参数提示下一个",
+        "给 Ash 的斜杠命令做关键词搜索，根据当前输入返回候选项",
+        "Add dependent choices to my Ash slash command",
+        "帮我开发一个 Ash Mod，包含两个场景",
+        "Create a reusable Ash Mod with a scene gallery",
+    ] {
+        let input = [UserInput::Text { text: text.into() }];
+        let selected = registry
+            .contribute_skill_activations(SkillActivationContext::new(&input))
+            .await
+            .unwrap();
+        assert_eq!(
+            selected.first().map(|entry| entry.id.name.as_str()),
+            Some("ash-mod-creator"),
+            "{text}"
+        );
+    }
+    for (text, expected) in [
+        ("给Ash做一个樱花飘落的动态主题", true),
+        ("让整个窗口显示极光动态背景", true),
+        ("让这个窗口下雪", true),
+        ("我希望标题栏和侧边栏有花瓣飘落", true),
+        ("Create an animated theme for the Ash desktop window", true),
+        ("用 CSS 实现樱花飘落的网页", false),
+        ("给我的游戏做一个 Mod", false),
+        ("请修复侧边栏的滚动问题", false),
+        ("给网站做一个动态背景", false),
+        ("给 Bash 演示页做个动态背景", false),
+    ] {
+        let input = [UserInput::Text { text: text.into() }];
+        let selected = registry
+            .contribute_skill_activations(SkillActivationContext::new(&input))
+            .await
+            .unwrap();
+        assert_eq!(
+            selected.first().map(|entry| entry.id.name.as_str()),
+            expected.then_some("ash-theme-creator"),
+            "{text}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn unique_high_confidence_builtin_metadata_freezes_an_automatic_activation() {
     let root = test_directory("selector-builtin");
     write_skill(

@@ -1,0 +1,643 @@
+import { h } from '../../../../base/browser/dom.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun } from '../../../../base/common/observable.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IExtensionResourceLoaderService } from '../../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { ColorScheme } from '../../../../platform/theme/common/theme.js';
+import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import type { SlashCommandValues } from '../../../../workbench/contrib/chat/common/slashCommandParameters.js';
+import { IChatSlashCommandService } from '../../../../workbench/contrib/chat/common/participants/chatSlashCommands.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { modsExtensionPoint, type ExtensionModContribution, type ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
+import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
+import type { IModSurfaceService, ModPlacement, ModSlotMount } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import type { ISessionGridPane } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
+import { ISessionsPartService } from '../../../../workbench/services/sessions/browser/sessionsPartService.js';
+import { SessionsConfiguration } from '../../../../workbench/services/sessions/common/configuration.js';
+import { SceneGallery, type GalleryScene, type ThemeChange } from './sceneGallery.js';
+import { showModBand } from './composerBand.js';
+import { ModSlots } from './modSlots.js';
+import { SceneBackdrop } from './sceneBackdrop.js';
+import { normalizeThemeName, recipeId, resolveScene, resolveThemeCommand, storedRecipe, ThemeLibrary, themeParameters } from './themeCatalog.js';
+import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
+
+const prefix = 'sessions.scene.';
+const defaults = SessionsConfiguration.conversationScene;
+const windowPrefix = 'window/';
+
+// The original standalone package shipped before the example gallery.
+function storedScene(value: string | undefined): string | undefined {
+	const old = 'builtIn/ash.ocean-scenes/ocean/lagoon';
+	const current = 'builtIn/ash.theme-examples/backdrops/lagoon';
+	const id = value?.startsWith(windowPrefix) ? value.slice(windowPrefix.length) : value;
+	if (id === old) return current;
+	const recipe = storedRecipe(id);
+	return recipe ? recipeId(recipe) : id;
+}
+
+function draftId(scene: ExtensionScene): string {
+	return recipeId({ version: 1, name: scene.label.trim(), scope: 'global', ...scene.art! });
+}
+
+interface InstalledScene {
+	readonly id: string;
+	readonly extensionId: string;
+	readonly modId: string;
+	readonly scene: ExtensionScene;
+}
+
+interface Target {
+	readonly slot: HTMLElement;
+	readonly session?: string;
+	readonly thread?: string;
+	readonly project?: string;
+	readonly draft?: string;
+}
+
+interface Browse {
+	readonly placement?: ModPlacement;
+	readonly title: string;
+	readonly command?: string;
+	readonly query?: string;
+	readonly direct?: SlashCommandValues;
+	readonly installed?: readonly InstalledScene[];
+	readonly draft?: ExtensionModContribution;
+	readonly recipe?: ThemeRecipe;
+}
+
+/** Owns composer placements, preview and persistence in the Agent Window. */
+export class ConversationScenes extends Disposable implements IModSurfaceService {
+	private readonly scenes = new Map<string, InstalledScene>();
+	private readonly mounted = new Map<HTMLElement, { scene: InstalledScene | string; backdrop: SceneBackdrop; }>();
+	private readonly inherited = new Set<HTMLElement>();
+	private readonly library: ThemeLibrary;
+	private projectList: readonly ProjectSummary[] = [];
+	private readonly failed = new Set<InstalledScene>();
+	private memberships = new Map<string, string>();
+	private projectRevision = 0;
+	private pending = false;
+	private picker?: { hide(): void; };
+	private readonly commands = this._register(new DisposableStore());
+	private catalogRevision = 0;
+	private preview?: { slot?: HTMLElement; value: string; };
+	private pickerTarget?: Target;
+	private readonly surfaces = this._register(new ModSlots());
+	private surfaceTarget?: Target;
+
+	get slots() { return this.surfaces.names; }
+	registerSlot(name: `host.${string}`, mount: ModSlotMount) { return this.surfaces.registerSlot(name, mount); }
+
+	constructor(
+		@IExtensionService private readonly extensions: IExtensionService,
+		@IExtensionResourceLoaderService private readonly resources: IExtensionResourceLoaderService,
+		@ISessionsService private readonly views: ISessionsService,
+		@ISessionsPartService private readonly part: ISessionsPartService,
+		@IContextKeyService private readonly contexts: IContextKeyService,
+		@IProjectService private readonly projects: IProjectService,
+		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		@IDialogService private readonly dialogs: IDialogService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IStorageService private readonly storage: IStorageService,
+		@IThemeService private readonly themes: IThemeService,
+		@ILayoutService private readonly layout: ILayoutService,
+		@IAccessibilityService private readonly accessibility: IAccessibilityService,
+		@INotificationService private readonly notifications: INotificationService,
+		@IChatSlashCommandService private readonly slash: IChatSlashCommandService,
+	) {
+		super();
+		this.library = new ThemeLibrary(storage);
+		// Recover older artwork once without reactivating individual conversation preferences.
+		if (!this.library.read().length) {
+			const previous = [this.read('global')];
+			for (const key of storage.keys(StorageScope.PROFILE, StorageTarget.USER)) {
+				if (key.startsWith(prefix)) previous.push(storedScene(storage.get(key, StorageScope.PROFILE)));
+			}
+			this.library.add(previous.filter((id): id is string => !!id));
+		}
+		const dismiss = () => {
+			this.surfaces.clear();
+			this.picker?.hide();
+		};
+		this._register(registerAction2(class extends Action2 {
+			constructor() {
+				super({ id: 'sessions.dismissModViews', title: localize2('sessions.mod.dismiss', 'Dismiss Mod Views'), f1: true });
+			}
+			run() { dismiss(); }
+		}));
+		const browse = (direct?: SlashCommandValues) => this.choose({ title: localize('sessions.scene.backgrounds', 'Animated backgrounds'), direct });
+		this._register(registerAction2(class extends Action2 {
+			constructor() {
+				super({ id: 'sessions.browseConversationScenes', title: localize2('sessions.scene.browse', 'Browse Animated Themes'), f1: true });
+			}
+			run() { return browse(); }
+		}));
+		let projectChoices: Promise<readonly string[]> | undefined;
+		this._register(projects.onDidChange(() => { projectChoices = undefined; }));
+		this._register(slash.registerSlashCommand({
+			parameters: themeParameters(
+				() => [...this.library.read().map(theme => theme.name), ...Array.from(this.scenes.values(), item => item.scene.label), 'off', 'inherit'],
+				() => projectChoices ??= projects.list().then(list => list.filter(project => !project.archived).map(project => project.name)).catch(() => {
+					projectChoices = undefined;
+					return [];
+				}),
+			),
+			command: 'theme', detail: localize('sessions.scene.browse', 'Browse Animated Themes'),
+			argumentHint: localize('sessions.scene.arguments', '[theme] [--project "name"] [--mode chat|code]'), ui: { runOnAccept: true },
+		}, (args, _resource, _options, params) => browse(args.trim() ? params : undefined)));
+		this._register(toDisposable(() => {
+			this.picker?.hide();
+			for (const { backdrop } of this.mounted.values()) backdrop.dispose();
+			this.mounted.clear();
+			for (const slot of this.inherited) slot.classList.remove('ash-inherit-window-scene');
+			this.inherited.clear();
+		}));
+		this._register(extensions.onDidChange(() => this.refreshScenes()));
+		this._register(configuration.onDidChangeConfiguration(e => { if (e.affectsConfiguration(defaults)) this.schedule(); }));
+		this._register(storage.onDidChangeValue(e => {
+			if (e.scope !== StorageScope.PROFILE) return;
+			if (e.external && ThemeLibrary.isEntry(e.key)) this.picker?.hide();
+			if (!e.key.startsWith(prefix)) return;
+			if (e.external && e.key.startsWith(prefix + 'project')) void this.refreshProjects();
+			this.schedule();
+		}));
+		this._register(themes.onDidColorThemeChange(() => this.schedule()));
+		this._register(accessibility.onDidChangeReducedMotion(() => this.schedule()));
+		this._register(projects.onDidChange(() => { if (this.hasProjectScenes() || this.picker) void this.refreshProjects(); }));
+		this._register(contexts.onDidChangeContext(event => {
+			if (!event.keys.has(AgentWindowModeContext.key)) return;
+			this.picker?.hide();
+			this.schedule();
+		}));
+		this._register(autorun(reader => {
+			views.activePane.read(reader);
+			for (const pane of views.panes.read(reader)) pane.selection.read(reader);
+			this.schedule();
+		}));
+		this.refreshScenes();
+		if (this.hasProjectScenes()) void this.refreshProjects();
+	}
+
+	private refreshScenes(): void {
+		this.surfaces.clear();
+		this.surfaceTarget = undefined;
+		this.picker?.hide();
+		this.catalogRevision++;
+		this.commands.clear();
+		this.failed.clear();
+		this.scenes.clear();
+		for (const { description, value } of this.extensions.getExtensionPointContributions<readonly ExtensionModContribution[]>(modsExtensionPoint.name)) {
+			for (const mod of value) {
+				const installed: InstalledScene[] = [];
+				for (const scene of mod.scenes) {
+					const id = [description.sourceKind, description.id, mod.id, scene.id].join('/');
+					const entry = { id, extensionId: description.id, modId: mod.id, scene };
+					this.scenes.set(id, entry);
+					installed.push(entry);
+				}
+				const gallery = mod.gallery;
+				if (!gallery || this.slash.getCommands().some(c => c.command === gallery.command || c.aliases?.includes(gallery.command))) continue;
+				this.commands.add(this.slash.registerSlashCommand({
+					command: gallery.command, detail: gallery.title, ui: { runOnAccept: true },
+					parameters: [{ name: 'theme', rest: true, choices: installed.map(item => item.scene.label) }],
+				}, async (_args, _resource, _options, params) => {
+					const query = params?.theme ?? '';
+					await this.choose({ title: gallery.title, command: gallery.command, installed, query: query === 'list' ? '' : query });
+				}));
+			}
+		}
+		this.schedule();
+	}
+
+	private hasProjectScenes(): boolean {
+		return this.storage.keys(StorageScope.PROFILE, StorageTarget.USER).some(key => key.startsWith(prefix + 'project'));
+	}
+
+	private async refreshProjects(): Promise<void> {
+		const revision = ++this.projectRevision;
+		try {
+			const projects = await this.projects.list();
+			if (this.isDisposed || revision !== this.projectRevision) return;
+			const memberships = new Map<string, string>();
+			for (const project of projects) {
+				if (project.archived) continue;
+				for (const id of project.sessionIds ?? []) {
+					memberships.set(id, memberships.has(id) ? '' : project.id);
+				}
+			}
+			this.projectList = projects;
+			this.memberships = memberships;
+		} catch {
+			if (revision !== this.projectRevision) return;
+			this.projectList = [];
+			this.memberships.clear();
+		}
+		this.schedule();
+	}
+
+	private target(pane: ISessionGridPane | undefined): Target | undefined {
+		if (!pane) return undefined;
+		const slot = this.part.getViewOfPane(pane)?.element;
+		if (!slot) return undefined;
+		const selection = pane.selection.get();
+		if (selection?.kind === 'untitled') {
+			return { slot, draft: selection.session.untitledSessionId, project: selection.session.projectId };
+		}
+		if (selection?.kind === 'session') {
+			const session = selection.active.session.sessionId;
+			return { slot, session, thread: selection.active.threadId, project: this.memberships.get(session) || undefined };
+		}
+		return { slot };
+	}
+
+	private get mode(): 'chat' | 'code' {
+		return this.contexts.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat';
+	}
+
+	private read(scope: ThemeScope, project?: string): string | undefined {
+		if (scope.startsWith('project') && !project) return undefined;
+		const raw = scope === 'global' ? this.configuration.getValue<string>(defaults)
+			: this.storage.get(prefix + (scope.startsWith('project') ? scope + '.' + project : scope), StorageScope.PROFILE);
+		return storedScene(raw);
+	}
+
+	private async apply(scope: ThemeScope, project: string | undefined, value: string | undefined): Promise<void> {
+		if (scope === 'global') {
+			await this.configuration.updateValue(defaults, value ? windowPrefix + value : '');
+			return;
+		}
+		if (scope.startsWith('project') && !project) return;
+		const key = prefix + (scope.startsWith('project') ? scope + '.' + project : scope);
+		if (value === undefined) this.storage.remove(key, StorageScope.PROFILE);
+		else this.storage.store(key, value, StorageScope.PROFILE, StorageTarget.USER);
+	}
+
+	private effective(project?: string): string {
+		return resolveScene(this.read(`project-${this.mode}`, project) ?? this.read('project', project), this.read(this.mode), this.read('global') ?? '');
+	}
+
+	// Wait for SessionsService to reconcile the grid before looking up each pane's current DOM.
+	private schedule(): void {
+		if (this.pending || this.isDisposed) return;
+		this.pending = true;
+		queueMicrotask(() => {
+			this.pending = false;
+			if (!this.isDisposed) this.render();
+		});
+	}
+
+	private render(): void {
+		if (this.picker && !this.sameTarget(this.pickerTarget)) this.picker.hide();
+		if (this.surfaceTarget && !this.sameTarget(this.surfaceTarget)) {
+			this.surfaces.clear();
+			this.surfaceTarget = undefined;
+		}
+		const scheme = this.themes.getColorTheme().colorScheme;
+		const desired = new Map<HTMLElement, InstalledScene | string>();
+		const inherited = new Set<HTMLElement>();
+		const root = this.layout.mainContainer;
+		const collect = (slot: HTMLElement, id: string) => {
+			const installed = this.scenes.get(id);
+			if (installed && !this.failed.has(installed)) desired.set(slot, installed);
+			else if (storedRecipe(id)) desired.set(slot, id);
+		};
+		if (scheme === ColorScheme.Light || scheme === ColorScheme.Dark) {
+			const active = this.target(this.views.activePane.get());
+			const windowScene = this.preview?.value ?? this.effective(active?.project);
+			collect(root, windowScene);
+			for (const pane of this.views.panes.get()) {
+				const target = this.target(pane);
+				if (!target) continue;
+				const id = this.preview?.slot === target.slot ? this.preview.value : this.effective(target.project);
+				if (id === windowScene && desired.has(root)) inherited.add(target.slot);
+				else if (target.slot !== active?.slot) collect(target.slot, id);
+			}
+		}
+		for (const slot of this.inherited) {
+			if (!inherited.has(slot)) {
+				slot.classList.remove('ash-inherit-window-scene');
+				this.inherited.delete(slot);
+			}
+		}
+		for (const slot of inherited) {
+			slot.classList.add('ash-inherit-window-scene');
+			this.inherited.add(slot);
+		}
+		for (const [slot, entry] of this.mounted) {
+			if (entry.scene === desired.get(slot)) continue;
+			entry.backdrop.dispose();
+			this.mounted.delete(slot);
+		}
+		for (const [slot, scene] of desired) {
+			let entry = this.mounted.get(slot);
+			if (!entry) {
+				const backdrop = new SceneBackdrop(slot);
+				entry = { scene, backdrop };
+				this.mounted.set(slot, entry);
+				if (typeof scene === 'string') {
+					backdrop.setReducedMotion(this.accessibility.isMotionReduced());
+					backdrop.showTheme(storedRecipe(scene)!);
+					continue;
+				}
+				const generation = this.extensions.currentCatalog.generation;
+				void backdrop.show(scene.scene, path => this.resources.readExtensionResourceBytes({ generation, extensionId: scene.extensionId, path })).catch(() => {
+					if (backdrop.isDisposed) return;
+					backdrop.dispose();
+					this.mounted.delete(slot);
+					if (this.failed.has(scene)) return;
+					this.failed.add(scene);
+					this.notifications.warn(localize('sessions.scene.failed', 'Could not load {0}. Check the scene files in {1}.', scene.scene.label, scene.extensionId));
+				});
+			}
+			entry.backdrop.setReducedMotion(this.accessibility.isMotionReduced());
+		}
+	}
+
+	private sameTarget(target: Target | undefined): boolean {
+		const current = this.target(this.views.activePane.get());
+		return current?.slot === target?.slot && current?.session === target?.session && current?.thread === target?.thread
+			&& current?.draft === target?.draft && current?.project === target?.project;
+	}
+
+	renderThemeCard(source: string, document: Document, lifetime: DisposableStore, modDraft = false): HTMLElement | undefined {
+		let draft: ExtensionModContribution | undefined;
+		if (modDraft) {
+			// A draft may preview inline artwork, never load files or register a command.
+			try { draft = modsExtensionPoint.validate([JSON.parse(source)])[0]; } catch { return undefined; }
+			if (!draft || draft.commands || !draft.scenes.length || draft.scenes.some(scene => !scene.art || !validThemeName(scene.label))) return undefined;
+		}
+		const recipe = draft ? undefined : parseThemeRecipe(source);
+		const theme = draft ? draft.scenes[0].art : recipe;
+		if (!theme) return undefined;
+		this.library.add(draft ? draft.scenes.map(draftId) : [recipeId(recipe!)]);
+		const card = h(document, 'div', { className: 'ash-theme-card' });
+		const image = h(document, 'div', { className: 'ash-theme-thumbnail' });
+		const footer = h(document, 'div', { className: 'ash-theme-footer' });
+		const name = h(document, 'strong');
+		if (draft) {
+			name.textContent = (draft.gallery?.title ?? draft.id) + ' · ' + draft.scenes.length;
+		} else if (recipe) {
+			const id = recipeId(recipe);
+			const updateName = () => name.textContent = this.library.get(id)?.name ?? recipe.name;
+			updateName();
+			lifetime.add(this.storage.onDidChangeValue(event => {
+				if (event.scope === StorageScope.PROFILE && ThemeLibrary.isEntry(event.key)) updateName();
+			}));
+		}
+		footer.append(name);
+		card.append(image, footer);
+		if (draft) {
+			const details = h(document, 'details', { className: 'ash-mod-source' });
+			const summary = h(document, 'summary');
+			summary.textContent = localize('sessions.scene.manifest', 'View Mod declaration');
+			const sourceCode = h(document, 'pre');
+			sourceCode.textContent = source;
+			details.append(summary, sourceCode);
+			card.append(details);
+		}
+		const thumbnail = lifetime.add(new SceneBackdrop(image));
+		const motion = () => thumbnail.setReducedMotion(this.accessibility.isMotionReduced());
+		lifetime.add(this.accessibility.onDidChangeReducedMotion(motion));
+		motion();
+		thumbnail.showTheme(theme, true);
+		lifetime.add(new Button(footer, {
+			label: draft ? localize('sessions.scene.browse', 'Browse Animated Themes') : localize('sessions.scene.try', 'Preview theme'), presentation: 'secondary', size: 'small',
+			onClick: () => {
+				const request = this.choose(draft ? { title: draft.gallery?.title ?? draft.id, draft }
+					: { title: localize('sessions.scene.custom', 'Custom theme'), recipe });
+				void request.catch(error => this.notifications.error(error));
+			},
+		}));
+		return card;
+	}
+
+	private galleryItems(browse: Browse, custom: ReadonlyMap<string, string>): GalleryScene[] {
+		const generation = this.extensions.currentCatalog.generation;
+		const make = (scene: ExtensionScene, id: string, extensionId?: string): GalleryScene => ({
+			id, key: scene.id, label: scene.label,
+			personal: !extensionId && !browse.placement && this.library.has(id),
+			thumbnail: (host, lifetime) => {
+				const backdrop = lifetime.add(new SceneBackdrop(host));
+				const motion = () => backdrop.setReducedMotion(this.accessibility.isMotionReduced());
+				lifetime.add(this.accessibility.onDidChangeReducedMotion(motion));
+				motion();
+				if (scene.art) backdrop.showTheme(scene.art, true);
+				else if (extensionId) {
+					void backdrop.show(scene, path => this.resources.readExtensionResourceBytes({ generation, extensionId, path })).catch(() => {
+						if (backdrop.isDisposed) return;
+						backdrop.dispose();
+						host.textContent = localize('sessions.scene.noPreview', 'Preview unavailable');
+					});
+				}
+			},
+		});
+		if (browse.draft) return browse.draft.scenes.map(scene => {
+			const id = draftId(scene);
+			return make({ ...scene, label: custom.get(id) ?? scene.label }, id);
+		});
+		const items = Array.from(browse.installed ?? this.scenes.values(), entry => make(entry.scene, entry.id, entry.extensionId));
+		if (browse.installed) return items;
+		return [...Array.from(custom, ([id, label]) => make({ id: label, label, art: storedRecipe(id)! }, id)), ...items];
+	}
+
+	capture(): ReturnType<IModSurfaceService['capture']> {
+		const pane = this.views.activePane.get();
+		const selection = pane?.selection.get();
+		const revision = this.catalogRevision;
+		return async placement => {
+			if (this.isDisposed || placement.signal.aborted || this.views.activePane.get() !== pane
+				|| pane?.selection.get() !== selection || this.catalogRevision !== revision) {
+				placement.dismiss();
+				return;
+			}
+			const { view, command, extensionId, modId } = placement;
+			if (view.kind === 'scenes') {
+				const installed = view.source === 'all' ? undefined : [...this.scenes.values()].filter(item => item.extensionId === extensionId && item.modId === modId);
+				return this.choose({ placement, title: view.title, command, installed, query: view.query });
+			}
+			const target = this.target(pane);
+			this.picker?.hide();
+			if (view.slot && view.slot !== 'abovePrompt') {
+				if (!target) { placement.dismiss(); return; }
+				this.surfaceTarget = target;
+				this.surfaces.show(this.layout.mainContainer, target.slot, placement);
+				return;
+			}
+			this.surfaces.clear();
+			const close = () => {
+				if (this.picker !== controller) return;
+				this.picker = this.pickerTarget = undefined;
+				placement.signal.removeEventListener('abort', close);
+				band.dispose();
+				placement.dismiss();
+			};
+			const controller = { hide: close };
+			const band = showModBand(this.layout.mainContainer, target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined, placement, close);
+			this.picker = controller;
+			this.pickerTarget = target;
+			placement.signal.addEventListener('abort', close);
+		};
+	}
+
+	private async manageTheme(item: GalleryScene, action: 'rename' | 'delete', active: () => boolean): Promise<ThemeChange> {
+		const theme = this.library.get(item.id);
+		if (!theme || !active()) return;
+		const unchanged = () => active() && this.library.get(item.id)?.name === theme.name;
+		if (action === 'rename') {
+			let value = theme.name;
+			let detail: string | undefined;
+			while (unchanged()) {
+				const result = await this.dialogs.input({
+					message: localize('sessions.scene.renameTitle', 'Rename theme'), detail,
+					inputs: [{ value }], primaryButton: localize('sessions.scene.rename', 'Rename'),
+				});
+				if (!result.confirmed || !unchanged()) return;
+				value = result.values?.[0]?.trim() ?? '';
+				if (value === theme.name) return;
+				if (!validThemeName(value)) {
+					detail = localize('sessions.scene.invalidName', 'Enter a theme name of 1 to 40 characters.');
+					continue;
+				}
+				const duplicate = (name: string) => normalizeThemeName(name) === normalizeThemeName(value);
+				if (['off', 'inherit'].some(duplicate) || [...this.scenes.values()].some(({ scene }) => duplicate(scene.id) || duplicate(scene.label))
+					|| this.library.read().some(other => other.id !== item.id && duplicate(other.name))) {
+					detail = localize('sessions.scene.nameInUse', 'This name is already in use. Choose another name.');
+					continue;
+				}
+				this.library.rename(item.id, value);
+				return { name: value };
+			}
+			return;
+		}
+		const result = await this.dialogs.confirm({
+			message: localize('sessions.scene.deleteTitle', 'Delete “{0}”?', theme.name),
+			detail: localize('sessions.scene.deleteDetail', 'This removes the theme from your library and clears every setting that uses it. The original chat card stays available.'),
+			primaryButton: localize('sessions.scene.delete', 'Delete'), destructive: true,
+		});
+		if (!result.confirmed || !unchanged()) return;
+		if (this.read('global') === item.id) await this.apply('global', undefined, '');
+		for (const key of this.storage.keys(StorageScope.PROFILE, StorageTarget.USER)) {
+			if (key.startsWith(prefix) && storedScene(this.storage.get(key, StorageScope.PROFILE)) === item.id) {
+				this.storage.remove(key, StorageScope.PROFILE);
+			}
+		}
+		this.library.remove(item.id);
+		return { deleted: true };
+	}
+
+	private async choose(browse: Browse): Promise<void> {
+		this.surfaces.clear();
+		this.picker?.hide();
+		const pane = this.views.activePane.get();
+		const selection = pane?.selection.get();
+		if (!this.extensions.currentCatalog.extensions.length) await this.extensions.start();
+		const revision = this.catalogRevision;
+		if (selection?.kind === 'session' || browse.direct) await this.refreshProjects();
+		if (this.isDisposed || browse.placement?.signal.aborted || revision !== this.catalogRevision || this.picker || this.views.activePane.get() !== pane || pane?.selection.get() !== selection) return;
+		this.failed.clear();
+		const target = this.target(pane);
+		const project = target?.project;
+		const scopes: { id: ThemeScope; label: string; }[] = [
+			{ id: 'global', label: localize('sessions.scene.global', 'Global') },
+			{ id: 'chat', label: localize('sessions.scene.chat', 'Chat') },
+			{ id: 'code', label: localize('sessions.scene.code', 'Code') },
+		];
+		if (project) scopes.push(
+			{ id: 'project', label: localize('sessions.scene.project', 'This project') },
+			{ id: 'project-chat', label: localize('sessions.scene.projectChat', 'This project · Chat') },
+			{ id: 'project-code', label: localize('sessions.scene.projectCode', 'This project · Code') },
+		);
+
+		const current = (scope: ThemeScope) => this.read(scope, project);
+		const preferredId = browse.recipe && recipeId(browse.recipe);
+		const custom = new Map(this.library.read().map(item => [item.id, item.name]));
+		const include = (id: string | undefined) => {
+			if (!id || custom.has(id)) return;
+			const art = storedRecipe(id);
+			if (art) custom.set(id, art.name);
+		};
+		include(preferredId);
+		for (const { id } of scopes) include(current(id));
+		const scenes = this.galleryItems(browse, custom);
+		const priority: ThemeScope[] = [`project-${this.mode}`, 'project', this.mode, 'global'];
+		const activeScope = priority.find(level => current(level) !== undefined) ?? 'global';
+		const save = async (scope: ThemeScope, id: string | undefined, projectId?: string) => {
+			await this.apply(scope, projectId, id);
+			if (id && storedRecipe(id)) this.library.add([id], true);
+			const visible = (!scope.startsWith('project') || projectId === project)
+				&& priority.includes(scope) && priority.indexOf(scope) <= priority.indexOf(activeScope);
+			if (!visible) {
+				const name = this.projectList.find(item => item.id === projectId)?.name;
+				const label = scope.startsWith('project') ? name : scopes.find(item => item.id === scope)?.label;
+				this.notifications.info(localize('sessions.scene.saved', 'Theme preference saved for {0}. The current view uses a different scope.', label ?? projectId ?? scope));
+			}
+		};
+		if (browse.direct) {
+			const command = resolveThemeCommand(browse.direct, scenes, this.projectList);
+			if ('error' in command) {
+				if (command.error === 'arguments') {
+					this.notifications.warn(localize('sessions.scene.syntax', 'Use /theme "name" with optional --project "name" and --mode chat or code.'));
+					return;
+				}
+				this.notifications.warn(command.error === 'ambiguous'
+					? localize('sessions.scene.ambiguous', 'Several themes or projects match. Use /theme to choose one.')
+					: command.error === 'project'
+						? localize('sessions.scene.missingProject', 'Project not found. Use an existing project name after the theme name.')
+						: localize('sessions.scene.missingTheme', 'Theme not found. Use /theme to see available themes.'));
+				return;
+			}
+			return save(command.scope, command.value, command.project);
+		}
+		const requested = browse.recipe?.scope;
+		if (requested?.startsWith('project') && !project) {
+			this.notifications.warn(localize('sessions.scene.unavailable', 'Open a conversation in the project to preview its theme.'));
+			return;
+		}
+		const close = () => {
+			if (this.picker !== controller) return;
+			this.preview = this.picker = this.pickerTarget = undefined;
+			browse.placement?.signal.removeEventListener('abort', close);
+			gallery.dispose();
+			this.schedule();
+			browse.placement?.dismiss();
+		};
+		const controller = { hide: close };
+		const gallery = new SceneGallery(this.layout.mainContainer, {
+			title: browse.title, command: browse.command ?? 'theme', query: browse.query, scenes, scopes, preferredId,
+			anchor: target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined,
+			initialScope: requested ?? activeScope,
+			current, contextMenus: this.contextMenus,
+			manage: (item, action) => this.manageTheme(item, action, () => this.picker === controller),
+			preview: (id, scope) => {
+				const mode = scope === 'project-chat' ? 'chat' : scope === 'project-code' ? 'code' : this.mode;
+				const inherited = scope === 'project' ? current(mode) : scope.startsWith('project-') ? current('project') ?? current(mode) : undefined;
+				this.preview = { slot: target?.slot, value: id ?? inherited ?? current('global') ?? '' };
+				this.schedule();
+			},
+			apply: (id, scope, original) => {
+				if (!this.sameTarget(target)) return close();
+				if (current(scope) !== original) {
+					this.notifications.warn(localize('sessions.scene.changed', 'The background changed in another window. Reopen the picker to choose again.'));
+				} else {
+					void save(scope, id, project).catch(error => this.notifications.error(error));
+				}
+				close();
+			},
+			close,
+		});
+		this.picker = controller;
+		this.pickerTarget = target;
+		browse.placement?.signal.addEventListener('abort', close);
+	}
+}

@@ -37,6 +37,7 @@ export function createApi(configuration, initialization, loadPackageLocalization
 	let environmentAdmitted = false;
 	let speechAdmitted = false;
 	let imageEditorAdmitted = false;
+	let modAdmitted = false;
 	let canvasAdmitted = false;
 	let canvasRegistrationGeneration = 0;
 	const canvasRegistrations = new Map();
@@ -757,6 +758,85 @@ export function createApi(configuration, initialization, loadPackageLocalization
 			return { html: Object.keys(resources).length ? panel.webview.html.replace(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>\s*<\/script>|<link\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi, (tag, script, style) => script === resources.script || style === resources.style ? '' : tag) : panel.webview.html, ...(Object.keys(resources).length ? { resources } : {}), ...(panel.update ? { update: panel.update } : {}) };
 		}));
 		subscriptions.push(registration, new Disposable(() => { for (const panel of customPanels.values()) panel.dispose(); customPanels.clear(); }));
+		return registration;
+	}
+
+	function registerMod(id, setup) {
+		const declaration = configuration.manifest?.contributes?.mods?.find(entry => entry.id === id);
+		if (!modAdmitted && !dataChannelAdmitted) throw new TypeError('Mods require the admitted dataChannel capability');
+		if (!Array.isArray(declaration?.commands) || !declaration.commands.length) throw new TypeError('Mods must declare commands in contributes.mods');
+		const handlers = new Map();
+		let binding = true;
+		const on = (type, filter, handler) => {
+			if (!binding) throw new TypeError('Mod handlers must be bound during setup');
+			if (type === 'activate') handler = filter;
+			const key = type === 'activate' ? '' : type === 'command.run' ? filter?.command : filter?.id;
+			if (!['activate', 'command.run', 'ui.action', 'ui.dismiss'].includes(type) || typeof handler !== 'function'
+				|| typeof key !== 'string' || type === 'command.run' && !declaration.commands.includes(key)
+				|| handlers.has(type + ':' + key)) throw new TypeError('Invalid or duplicate Mod handler');
+			handlers.set(type + ':' + key, handler);
+		};
+		const result = setup(on);
+		binding = false;
+		if (result?.then || !handlers.has('activate:')) throw new TypeError('Register Mod handlers synchronously, including activate');
+		// Keep callbacks in the extension host. Only parameter metadata travels with activation.
+		let providers = new Map();
+		const registration = ashRuntime.registerContribution({ kind: 'dataChannel', registrationId: 'ash.mod.' + id, channelId: 'mod.ui.v1' }, 'receiveData', (call, payload) => invoke(async () => {
+			const { slots = [], ...event } = payload.data;
+			if (event.type === 'command.complete') {
+				const provider = providers.get(event.command)?.get(event.parameter);
+				if (!provider || call.cancellationToken.isCancellationRequested) return [];
+				const params = Object.freeze(event.params);
+				const choices = typeof provider === 'function'
+					? await provider(params, call.cancellationToken)
+					: await provider.search(event.query, params, call.cancellationToken);
+				if (call.cancellationToken.isCancellationRequested) return [];
+				if (!Array.isArray(choices) || choices.length > 128 || choices.some(value => typeof value !== 'string' || value.length > 128)) {
+					throw new TypeError('Mod choices must return up to 128 strings of at most 128 characters');
+				}
+				return choices;
+			}
+			const nextProviders = new Map();
+			const handler = handlers.get(event.type + ':' + (event.command ?? event.id ?? ''));
+			const effects = [];
+			const place = effect => {
+				if (!['command.run', 'ui.action'].includes(event.type) || effects.length) throw new TypeError('Only one Mod view may change per interaction');
+				effects.push(effect);
+			};
+			const $ = {
+				cancellationToken: call.cancellationToken,
+				command: {
+					register(command) {
+						if (event.type !== 'activate' || !declaration.commands.includes(command.name) || !handlers.has('command.run:' + command.name)) {
+							throw new TypeError('Register declared Mod commands with a command.run handler during activate');
+						}
+						if (command.parameters !== undefined) {
+							const callbacks = new Map();
+							const parameters = command.parameters.map(parameter => {
+								const choices = parameter.choices;
+								if (choices === undefined || Array.isArray(choices)) return parameter;
+								const dynamic = typeof choices === 'function';
+								if (!dynamic && (typeof choices !== 'object' || typeof choices?.search !== 'function')) throw new TypeError('Supply a function or a search provider for Mod choices');
+								callbacks.set(parameter.name, choices);
+								return { ...parameter, choices: dynamic ? 'dynamic' : 'search' };
+							});
+							nextProviders.set(command.name, callbacks);
+							command = { ...command, parameters };
+						}
+						effects.push({ kind: 'register', command });
+					}
+				},
+				ui: {
+					slots: Object.freeze(slots),
+					place: view => place({ kind: 'place', view }),
+					close: ({ id }) => place({ kind: 'close', id }),
+				},
+			};
+			await handler?.($, Object.freeze(event));
+			if (event.type === 'activate' && !call.cancellationToken.isCancellationRequested) providers = nextProviders;
+			return effects;
+		}));
+		subscriptions.push(registration);
 		return registration;
 	}
 
@@ -2220,6 +2300,7 @@ export function createApi(configuration, initialization, loadPackageLocalization
 			appendText(value) { this.value += value.replace(/[\\`*_{}[\]()#+.!-]/g, '\\$&'); return this; }
 			appendMarkdown(value) { this.value += value; return this; }
 		},
+		mods: contract('mods', { register: registerMod }),
 		commands: contract('commands', {
 			async execute(command, ...args) {
 				if (typeof command !== 'string' || !command || command.includes('\0')) throw new TypeError('execute requires a command ID');
@@ -2466,6 +2547,7 @@ export function createApi(configuration, initialization, loadPackageLocalization
 			terminalQuickFixesAdmitted = capabilities.includes('terminalQuickFixProvider');
 			speechAdmitted = capabilities.includes('speechProvider');
 			imageEditorAdmitted = capabilities.includes('imageEditor');
+			modAdmitted = capabilities.includes('mod');
 			canvasAdmitted = capabilities.includes('dataChannel');
 			dataChannelAdmitted = capabilities.includes('dataChannel');
 			treeAdmitted = capabilities.includes('treeView');
@@ -2480,6 +2562,7 @@ export function createApi(configuration, initialization, loadPackageLocalization
 				environmentAdmitted = false;
 				speechAdmitted = false;
 				imageEditorAdmitted = false;
+				modAdmitted = false;
 				canvasAdmitted = false;
 				dataChannelAdmitted = false;
 				treeAdmitted = false;

@@ -1019,7 +1019,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
 	await preferences.open({ section: 'appearance' });
 	assert.deepEqual(groupKeys('appearance.group.layout'), ['sessions.showSessionActivityBar']);
-	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
+	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.conversationScene', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
 	assert.deepEqual(groupKeys('appearance.group.chat'), ['chat.maxContentWidth', 'sessions.chat.inputLayout']);
 	assert.deepEqual(groupKeys('appearance.group.editor'), []);
 	assert.deepEqual(groupKeys('appearance.group.accessibility'), ['sessions.reduceMotion']);

@@ -73,6 +73,7 @@ export const TextEdit = unavailable;
 export const Hover = unavailable;
 export const MarkdownString = unavailable;
 export const commands = namespace();
+export const mods = namespace();
 export const window = namespace();
 export const chat = namespace();
 export const workspace = namespace();

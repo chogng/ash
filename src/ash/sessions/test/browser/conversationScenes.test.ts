@@ -1,0 +1,622 @@
+import { strict as assert } from 'node:assert';
+import { readFile } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+import { JSDOM } from 'jsdom';
+import { suite, test } from 'mocha';
+import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
+import { sessionsSettingsNavigation } from '../../../../../test/automation/sessionsSettings.js';
+import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
+import { modsExtensionPoint, parseExtensionManifest } from '../../../workbench/services/extensions/common/extensionManifest.js';
+import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
+import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
+import { parseSlashParameters } from '../../../workbench/contrib/chat/common/slashCommandParameters.js';
+import { recipeId, resolveScene, resolveThemeCommand, ThemeLibrary, themeParameters } from '../../contrib/mods/browser/themeCatalog.js';
+import { sceneImageSize } from '../../contrib/mods/browser/sceneBackdrop.js';
+import { parseThemeRecipe } from '../../contrib/mods/browser/themeRecipe.js';
+
+async function themeExample(): Promise<string> {
+	const guide = await readFile('crates/skills/assets/ash-theme-creator/SKILL.md', 'utf8');
+	const fence = /```ash-theme\r?\n[^]*?\r?\n```/u.exec(guide);
+	assert.ok(fence);
+	return fence[0];
+}
+
+test('the bundled creator example parses without accepting executable content or unbounded art', async () => {
+	const example = parseThemeRecipe((await themeExample()).split(/\r?\n/).slice(1, -1).join('\n'));
+	assert.ok(example);
+	assert.equal(example.scope, 'global');
+	const recipe = (changes: object) => parseThemeRecipe(JSON.stringify({ ...example, ...changes }));
+	assert.equal(recipe({ script: 'run()' }), undefined);
+	assert.equal(recipe({ palette: ['url(https://example.org)', ...example.palette.slice(1)] }), undefined);
+	assert.equal(recipe({ particles: 'unbounded' }), undefined);
+	assert.equal(recipe({ scope: 'system' }), undefined);
+	assert.equal(recipe({ scope: 'conversation' })?.scope, 'global');
+	assert.equal(recipe({ scope: 'window' })?.scope, 'global');
+	assert.equal(recipe({ scope: 'code' })?.scope, 'code');
+	assert.equal(recipe({ motif: ['.2.', '.1.', '...3'] }), undefined);
+	assert.equal(recipe({ motif: Array(64).fill('...') }), undefined);
+	assert.ok(recipe({ motif: ['.2.', '121', '.3.'] }));
+	assert.equal(parseThemeRecipe(' '.repeat(2049)), undefined);
+});
+
+test('project overrides take precedence over mode and global themes, including explicit opt-out', () => {
+	assert.equal(resolveScene(undefined, undefined, 'profile'), 'profile');
+	assert.equal(resolveScene(undefined, 'chat', 'profile'), 'chat');
+	assert.equal(resolveScene('project', 'chat', 'profile'), 'project');
+	assert.equal(resolveScene('', 'code', 'profile'), '');
+	assert.equal(resolveScene(undefined, '', 'profile'), '');
+});
+
+test('direct theme arguments match complete labels, mode names, scene keys and unambiguous projects', () => {
+	const scenes = [{ id: 'one', key: 'ocean', label: 'Blue' }, { id: 'two', key: 'reef', label: 'Blue Hour' }];
+	const projects = [
+		{ name: 'Test Suite', id: 'p1', archived: false }, { name: 'Chat', id: 'p2', archived: false },
+		{ name: 'Old', id: 'p3', archived: true },
+	];
+	const parameters = themeParameters(() => scenes.map(item => item.label), async () => projects.map(item => item.name));
+	const resolve = (input: string) => resolveThemeCommand(parseSlashParameters(parameters, input), scenes, projects);
+	assert.deepEqual(resolve('blue hour'), { scope: 'global', value: 'two' });
+	assert.deepEqual(resolve('reef CHAT'), { scope: 'chat', value: 'two' });
+	assert.deepEqual(resolve('Blue Hour code'), { scope: 'code', value: 'two' });
+	assert.deepEqual(resolve('Blue  Hour Test Suite'), { scope: 'project', value: 'two', project: 'p1' });
+	assert.deepEqual(resolve('Blue @Chat'), { scope: 'project', value: 'one', project: 'p2' });
+	assert.deepEqual(resolve('"Blue Hour" --project "Test Suite" --mode code'), { scope: 'project-code', value: 'two', project: 'p1' });
+	assert.deepEqual(resolve('reef --mode chat --project "Test Suite"'), { scope: 'project-chat', value: 'two', project: 'p1' });
+	assert.deepEqual(resolve('Blue --project Chat'), { scope: 'project', value: 'one', project: 'p2' });
+	assert.deepEqual(resolve('inherit --project Chat --mode chat'), { scope: 'project-chat', project: 'p2', value: undefined });
+	assert.deepEqual(resolve('off --mode code'), { scope: 'code', value: '' });
+	for (const input of ['reef --mode', 'reef --mode chat --mode code', 'reef --mode bad', 'reef --project "Test Suite', 'reef --delete']) {
+		assert.deepEqual(resolve(input), { error: 'arguments' });
+	}
+	assert.deepEqual(resolve('inherit Test Suite'), { scope: 'project', value: undefined, project: 'p1' });
+	assert.deepEqual(resolve('off code'), { scope: 'code', value: '' });
+	assert.deepEqual(resolve('Blue Old'), { error: 'project' });
+	assert.deepEqual(resolve('missing'), { error: 'theme' });
+	projects.push({ ...projects[0], id: 'p4' });
+	assert.deepEqual(resolve('reef Test Suite'), { error: 'ambiguous' });
+	scenes.push({ id: 'three', label: 'Blue', key: 'more' });
+	assert.deepEqual(resolve('Blue'), { error: 'ambiguous' });
+});
+
+test('personal themes migrate without eviction, keep renamed artwork and remember deletions across reloads', async () => {
+	const environment = new JSDOM('', { url: 'https://ash.test' });
+	const options = { ownerWindow: environment.window as unknown as Window, workspaceId: 'themes', flushInterval: 0 };
+	const example = parseThemeRecipe((await themeExample()).split(/\r?\n/).slice(1, -1).join('\n'))!;
+	const ids = Array.from({ length: 80 }, (_, i) => recipeId({ ...example, name: 'Art ' + i }));
+	try {
+		{
+			using storage = new BrowserStorageService(options);
+			storage.store('sessions.themeLibrary', JSON.stringify([...ids.slice(0, 64), 'broken']), StorageScope.PROFILE, StorageTarget.MACHINE);
+			const library = new ThemeLibrary(storage);
+			assert.equal(library.read().length, 64);
+			library.add(ids.slice(64));
+			assert.equal(library.read().length, 80);
+			library.rename(ids[0], 'Midnight');
+			library.remove(ids[1]);
+		}
+		using storage = new BrowserStorageService(options);
+		const library = new ThemeLibrary(storage);
+		library.add(ids);
+		assert.equal(library.read().length, 79);
+		assert.equal(library.get(ids[0])?.name, 'Midnight');
+		assert.equal(library.get(ids[1]), undefined);
+		assert.equal(library.get(ids[79])?.name, 'Art 79');
+		library.add([ids[1]], true);
+		assert.equal(library.get(ids[1])?.name, 'Art 1');
+	} finally {
+		environment.window.close();
+	}
+});
+
+test('theme-examples contributes bounded artwork without code or commands', async () => {
+	const root = 'extensions/theme-examples/';
+	const source = await readFile(root + 'package.json', 'utf8');
+	const data = JSON.parse(source);
+	assert.equal(data.main, undefined);
+	assert.equal(data.browser, undefined);
+	const mod = parseExtensionManifest(source, { ...data, id: 'ash.theme-examples' }).contributes.mods[0]!;
+	assert.equal(mod.gallery, undefined);
+	assert.equal(mod.commands, undefined);
+	const scene = mod.scenes[0]!;
+	assert.ok(!scene.art);
+	assert.equal(scene.sprites.length, 2);
+	const still = await readFile(root + scene.still);
+	assert.equal(sceneImageSize(still), 960 * 640);
+	const animated = Buffer.from(still);
+	animated.write('acTL', 37);
+	assert.throws(() => sceneImageSize(animated));
+	const oversized = Buffer.from(still);
+	oversized.writeUInt32BE(50000, 16);
+	assert.throws(() => sceneImageSize(oversized));
+});
+
+test('scene manifests reject unsafe resources, unsupported code, excessive motion and duplicate IDs', () => {
+	const scene = { id: 'reef', label: 'Reef', still: 'art/reef.png' };
+	const parse = (scenes: unknown[]) => parseExtensionManifest(JSON.stringify({
+		name: 'demo', publisher: 'ash', version: '1', contributes: { mods: [{ id: 'ocean', apiVersion: 1, scenes }] },
+	}), { id: 'ash.demo', publisher: 'ash', name: 'demo', version: '1' });
+	assert.equal(parse([scene]).contributes.mods[0]!.scenes[0]!.still, 'art/reef.png');
+	assert.throws(() => parse([scene, scene]));
+	assert.throws(() => parse([{ ...scene, still: '../outside.png' }]));
+	assert.throws(() => parse([{ ...scene, still: 'https://example.org/outside.png' }]));
+	assert.throws(() => parse([{ ...scene, script: 'extension.js' }]));
+	assert.throws(() => parse([{ ...scene, motion: { kind: 'drift', layer: scene.still, periodMs: 1 } }]));
+});
+
+async function modExample(): Promise<string> {
+	const guide = await readFile('crates/skills/assets/ash-mod-creator/SKILL.md', 'utf8');
+	const fence = /```ash-mod\r?\n[^]*?\r?\n```/u.exec(guide);
+	assert.ok(fence);
+	return fence[0];
+}
+
+test('the Mod authoring example uses the installed contract and rejects unsafe artwork and command collisions', async () => {
+	const example = JSON.parse((await modExample()).split(/\r?\n/).slice(1, -1).join('\n'));
+	const parse = (change: object) => modsExtensionPoint.validate([{ ...example, ...change }]);
+	assert.equal(parse({})[0]?.scenes[0].art?.layers?.length, 2);
+	assert.throws(() => parse({ gallery: { command: 'bad/command', title: 'Bad' } }));
+	assert.throws(() => modsExtensionPoint.validate([example, { ...example, id: 'other' }]));
+	const first = example.scenes[0];
+	assert.throws(() => parse({ scenes: [{ ...first, still: 'art/sky.png' }] }));
+	const shape = first.art.layers[0];
+	for (const layers of [
+		Array(7).fill(shape), [{ ...shape, path: 'M 0 0 <script>' }], [{ ...shape, fill: 'url(https://example.com)' }],
+		[{ ...shape, motion: { x: 0, y: 1, periodMs: 10 } }], [{ ...shape, onload: 'script' }], [{ ...shape, path: 'M 0 0 Q 0 1' }],
+	]) {
+		assert.throws(() => parse({ scenes: [{ ...first, art: { ...first.art, layers } }] }));
+	}
+});
+
+test('commands can be declared without scenes and cannot conflict with other Mod declarations', () => {
+	const mod = { id: 'counter', apiVersion: 1, commands: ['count'] };
+	assert.deepEqual(modsExtensionPoint.validate([mod])[0]?.scenes, []);
+	for (const commands of [[], ['bad-'], ['bad/command'], ['same', 'same'], Array.from({ length: 17 }, (_, i) => 'a' + i)]) {
+		assert.throws(() => modsExtensionPoint.validate([{ ...mod, commands }]));
+	}
+	assert.throws(() => modsExtensionPoint.validate([mod, { ...mod, id: 'other' }]));
+	assert.throws(() => modsExtensionPoint.validate([{ ...mod, gallery: { command: 'other', title: 'Gallery' } }]));
+});
+
+suite('Agent Window conversation scenes', () => {
+	const browser = useBrowserTests();
+
+	async function enter(command: string): Promise<void> {
+		const { page } = browser;
+		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
+		await page.keyboard.insertText(command);
+		await page.keyboard.press('Enter');
+	}
+
+	test('the built-in creator reply previews one shared window layer, cancels, saves and restores', async () => {
+		const { page } = browser;
+		const reply = await themeExample();
+		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(reply));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const card = page.locator('.ash-theme-card');
+		const open = card.getByRole('button', { name: 'Preview theme' });
+		const background = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		await expect(card.locator('.ash-theme-sky')).toBeVisible();
+		await expect(background).toHaveCount(0);
+		await open.click();
+		const gallery = page.locator('.ash-scene-gallery');
+		await expect(gallery.getByRole('combobox')).toContainText('Global');
+		await expect(background.locator('.ash-theme-sky')).toBeVisible();
+		await expect(page.locator('.ash-sessions-activity-host.top')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(page.locator('.ash-sessions-titlebar-frame')).toHaveCSS('background-color', /0\.4\)/);
+		await expect(background).toHaveCSS('pointer-events', 'none');
+		await page.keyboard.press('Escape');
+		await expect(background).toHaveCount(0);
+		await open.click();
+		await expect(background).toBeVisible();
+		await page.keyboard.press('Enter');
+		await expect(gallery).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.openLink('Host B', true));
+		await expect(page.locator('.ash-sessions-chat-slot.ash-inherit-window-scene:visible')).toHaveCount(2);
+		await expect(background).toHaveCount(1);
+		await expect(page.locator('.ash-sessions-chat-slot > .ash-scene-backdrop')).toHaveCount(0);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect.poll(() => background.evaluate(node => node.getAnimations({ subtree: true }).every(animation => animation.playState === 'paused'))).toBe(true);
+		await enter('/theme off');
+		await expect(background).toHaveCount(0);
+		await expect(page.locator('.ash-inherit-window-scene')).toHaveCount(0);
+	});
+
+	test('a Mod draft opens above the composer, previews on hover, applies with Enter and survives dismissal', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(await modExample()));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const background = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		const card = page.locator('.ash-theme-card');
+		await expect(card.locator('.ash-mod-source pre')).toContainText('tide-studies');
+		await expect(background).toHaveCount(0);
+		const open = card.getByRole('button', { name: 'Browse Animated Themes' });
+		await open.click();
+		const strip = page.locator('.ash-scene-gallery');
+		await expect(strip).toBeVisible();
+		const input = await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container').boundingBox();
+		const bounds = await strip.boundingBox();
+		assert.ok(bounds && input && Math.abs(bounds.width - input.width) < 2 && Math.abs(bounds.x - input.x) < 2);
+		assert.ok(input.y > bounds.y + bounds.height && input.y - bounds.y - bounds.height <= 12);
+		await expect(strip.locator('.ash-scene-tile')).toHaveCount(3);
+		await strip.getByRole('button', { name: 'Rolling Tide' }).hover();
+		await expect(background.locator('.ash-theme-drawing path')).toHaveCount(2);
+		await page.keyboard.press('ArrowRight');
+		await expect(background.locator('.ash-theme-drawing')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(background).toHaveCount(0);
+		await open.click();
+		await strip.getByRole('button', { name: 'Rolling Tide' }).hover();
+		await page.keyboard.press('Enter');
+		await expect(strip).toHaveCount(0);
+		await expect(background.locator('.ash-theme-drawing path')).toHaveCount(2);
+		await open.click();
+		await strip.getByRole('button', { name: 'Blue Hour' }).hover();
+		await expect(background.locator('.ash-theme-drawing')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(background.locator('.ash-theme-drawing path')).toHaveCount(2);
+		await enter('/theme');
+		await expect(strip.getByRole('button', { name: 'Rolling Tide' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(strip.getByRole('button', { name: 'Blue Hour' })).toHaveCount(1);
+		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+
+	test('chat Mods containing package assets or executable command declarations stay ordinary code', async () => {
+		const { page } = browser;
+		const draft = JSON.parse((await modExample()).split(/\r?\n/).slice(1, -1).join('\n'));
+		delete draft.gallery;
+		const reply = '```ash-mod\n{"id":"x","apiVersion":1,"scenes":[{"id":"a","label":"X","still":"local.png"}]}\n```'
+			+ '\n\n```ash-mod\n' + JSON.stringify({ ...draft, commands: ['run-draft'] }) + '\n```';
+		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(reply));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-markdown-part')).toContainText('local.png');
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-markdown-part')).toContainText('run-draft');
+		await expect(page.locator('.ash-theme-card')).toHaveCount(0);
+	});
+
+	test('incomplete and invalid theme fences remain ordinary code', async () => {
+		const { page } = browser;
+		const invalid = (await themeExample()).replace('"version":1', '"version":99');
+		const reply = invalid + '\n\n' + (await themeExample()).slice(0, -3);
+		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(reply));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-markdown-part')).toContainText('version');
+		await expect(page.locator('.ash-theme-card')).toHaveCount(0);
+		await enter('/theme');
+		await expect(page.locator('.ash-scene-gallery')).toBeVisible();
+		await expect(page.locator('.ash-scene-gallery').getByRole('button', { name: '樱花暮色' })).toHaveCount(0);
+	});
+
+	test('preview, cancel, apply, reduce motion and remove the packaged scene', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const background = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		const gallery = page.locator('.ash-scene-gallery');
+		await expect(background).toHaveCount(0);
+		await enter('/theme');
+		await gallery.getByRole('button', { name: 'Coral Lagoon' }).hover();
+		await expect(background).toBeVisible();
+		await expect(background.locator('.ash-scene-sprite')).toHaveCount(2);
+		await page.keyboard.press('Escape');
+		await expect(background).toHaveCount(0);
+		await enter('/theme');
+		await gallery.getByRole('button', { name: 'Coral Lagoon' }).click();
+		await expect(background).toBeVisible();
+		await expect.poll(() => background.evaluate(node => node.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length)).toBeGreaterThan(0);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect.poll(() => background.evaluate(node => node.getAnimations({ subtree: true }).every(a => a.playState === 'paused'))).toBe(true);
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-high-contrast-dark'));
+		await expect(background).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-dark'));
+		await expect(background).toBeVisible();
+		await enter('/theme');
+		await gallery.getByRole('button', { name: 'No background' }).click();
+		await expect(background).toHaveCount(0);
+	});
+
+	test('a named project overrides Code and follows focus without changing sibling projects', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&sidebarGroups&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const root = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		const slots = page.locator('.ash-sessions-chat-slot:visible');
+		await enter('/theme Moonrise code');
+		await expect(root.locator('.ash-theme-sky')).toBeVisible();
+		await enter('/theme Coral Lagoon Search project fixture');
+		await expect(root.locator('.ash-scene-sprite')).toHaveCount(2);
+		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.openLink('Host B', true));
+		await expect(slots).toHaveCount(2);
+		await expect(root.locator('.ash-theme-sky')).toBeVisible();
+		await expect(slots.first().locator('.ash-scene-sprite')).toHaveCount(2);
+		await slots.first().locator('.ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
+		await expect(root.locator('.ash-scene-sprite')).toHaveCount(2);
+		await enter('/theme');
+		const gallery = page.locator('.ash-scene-gallery');
+		await expect(gallery.getByRole('combobox')).toContainText('This project');
+		await gallery.getByRole('button', { name: 'Inherit background' }).click();
+		await expect(root.locator('.ash-theme-sky')).toBeVisible();
+		await expect(slots.locator('.ash-scene-sprite')).toHaveCount(0);
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+
+	test('Appearance opens the localized Mod gallery and applies a full window scene', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: '账户', exact: true }).click();
+		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: '外观', exact: true }).click();
+		await settings.locator('[data-settings-item-id="sessions.conversationScene"]').getByRole('button').click();
+		const gallery = page.locator('.ash-scene-gallery');
+		await gallery.getByRole('button', { name: '珊瑚浅海' }).click();
+		await expect(gallery).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-window > .ash-scene-backdrop')).toBeVisible();
+	});
+
+	test('the old ocean selection opens in the new package and tracks a narrow composer', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.conversationScene', 'window/builtIn/ash.ocean-scenes/ocean/lagoon'));
+		const art = page.locator('.ash-sessions-window > .ash-scene-backdrop .ash-scene-sprite');
+		await expect(art).toHaveCount(2);
+		await new QuickAccess(page).runCommand('sessions.browseConversationScenes');
+		const strip = page.locator('.ash-scene-gallery');
+		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toHaveAttribute('aria-pressed', 'true');
+		await page.setViewportSize({ width: 660, height: 625 });
+		await page.keyboard.press('End');
+		await expect(strip.locator('.is-preview')).toBeInViewport();
+		await expect(art).toHaveCount(0);
+		const input = await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container').boundingBox();
+		const bounds = await strip.boundingBox();
+		assert.ok(input && bounds && input.width === bounds.width && input.x === bounds.x && bounds.y + bounds.height < input.y);
+		await page.keyboard.press('Escape');
+		await expect(art).toHaveCount(2);
+	});
+
+	test('Chat offers one native theme command and accepts it with Enter or mouse before a model is ready', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const field = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox');
+		const strip = page.locator('.ash-scene-gallery');
+		await field.focus();
+		await page.keyboard.type('/');
+		await expect(page.getByText('/theme', { exact: true })).toHaveCount(1);
+		await expect(page.getByText('/custom-theme', { exact: true })).toHaveCount(0);
+		await expect(page.getByText('/scene', { exact: true })).toHaveCount(0);
+		await page.getByText('/theme', { exact: true }).click();
+		await expect(strip.locator('code')).toHaveText('/theme');
+		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(strip).toHaveCount(0);
+		await field.focus();
+		await page.keyboard.type('/theme');
+		await expect(page.getByText('Browse Animated Themes', { exact: true })).toBeVisible();
+		await page.keyboard.press('Enter');
+		await expect(strip.locator('code')).toHaveText('/theme');
+		await strip.getByRole('combobox').click();
+		await expect(page.getByRole('option', { name: 'This conversation' })).toHaveCount(0);
+		await page.getByRole('option', { name: 'Chat', exact: true }).click();
+		await strip.getByRole('button', { name: 'Coral Lagoon' }).click();
+		await expect(page.locator('.ash-sessions-window > .ash-scene-backdrop .ash-scene-sprite')).toHaveCount(2);
+	});
+
+	test('host slots keep one view, with the theme picker always anchored above the prompt', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&modSlots&multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const field = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox');
+		const show = async (slot: string) => {
+			await page.evaluate(name => window.ashSessionsIntegration.placeTestMod!(name), slot);
+			await expect(page.locator(`[data-mod-slot="${slot}"]`)).toBeVisible();
+			await expect(page.locator('.ash-mod-slot')).toHaveCount(1);
+		};
+		for (const slot of ['titlebar', 'sidebar', 'belowPrompt', 'statusLine', 'transcript', 'toast', 'underlay']) await show(slot);
+		await expect(page.locator('.ash-mod-slot')).toHaveCSS('pointer-events', 'none');
+		await show('host.inspector');
+		await expect(page.locator('.test-mod-inspector .ash-mod-slot')).toBeVisible();
+		await show('besidePrompt');
+		await expect(page.locator('.test-mod-inspector')).toHaveCount(0);
+		await expect(page.locator('.ash-chat-input-container > .ash-mod-slot')).toBeVisible();
+		await show('pane');
+		await expect(page.locator('.ash-sessions-chat-slot.active > .ash-mod-slot')).toBeVisible();
+		await page.setViewportSize({ width: 670, height: 720 });
+		await expect(page.locator('.ash-chat-input-part > .ash-mod-slot')).toBeVisible();
+		await field.focus();
+		await page.keyboard.insertText('/theme');
+		await page.keyboard.press('Enter');
+		await expect(page.locator('.ash-mod-slot')).toHaveCount(0);
+		await expect(page.locator('.ash-scene-gallery')).toHaveCount(1);
+		await expect(page.locator('.ash-scene-gallery .ash-scene-tile').first()).toBeVisible();
+		await expect(page.locator('.ash-mod-slot')).toHaveCount(0);
+		await expect(page.locator('.ash-scene-gallery')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await show('statusLine');
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
+		await expect(page.locator('.ash-mod-slot')).toHaveCount(0);
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+
+	test('a completed personal theme joins the picker before preview and stays available after switching themes', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(await themeExample()));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const strip = page.locator('.ash-scene-gallery');
+		const background = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		await expect(page.locator('.ash-theme-card')).toBeVisible();
+		await expect(background).toHaveCount(0);
+		await enter('/theme');
+		const personal = strip.getByRole('button', { name: '樱花暮色' });
+		await expect(personal).toHaveCount(1);
+		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
+		await personal.hover();
+		await expect(background.locator('.ash-theme-sky')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(background).toHaveCount(0);
+		await enter('/theme Coral Lagoon');
+		await expect(background.locator('.ash-scene-sprite')).toHaveCount(2);
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
+		await enter('/theme 樱花暮色');
+		await expect(strip).toHaveCount(0);
+		await expect(background.locator('.ash-theme-sky')).toBeVisible();
+		await enter('/theme');
+		await expect(personal).toHaveAttribute('aria-pressed', 'true');
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+		await page.keyboard.press('Escape');
+		await enter('/theme off');
+		await expect(background).toHaveCount(0);
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await expect(page.locator('.ash-theme-card')).toHaveCount(0);
+		await enter('/theme');
+		await expect(personal).toHaveCount(1);
+		await expect(strip.locator('.is-preview')).toHaveText('No background');
+		await expect(background).toHaveCount(0);
+	});
+
+	test('the picker renames personal themes in place, confirms deletion and does not import a deleted card again', async () => {
+		const { page } = browser;
+		const reply = await themeExample();
+		const visit = async () => {
+			await page.goto('/sessions.html?scenes&multiHost&sidebarGroups&locale=en&themeReply=' + encodeURIComponent(reply));
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+			await expect(page.locator('.ash-theme-card')).toBeVisible();
+		};
+		await visit();
+		const strip = page.locator('.ash-scene-gallery');
+		const root = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		const original = strip.getByRole('button', { name: '樱花暮色', exact: true });
+		const renamed = strip.getByRole('button', { name: 'My Night', exact: true });
+		const dialog = page.locator('dialog:modal');
+		await enter('/theme 樱花暮色');
+		await expect(root).toBeVisible();
+		await enter('/theme');
+		await expect(original).toHaveAttribute('aria-pressed', 'true');
+		await strip.getByRole('button', { name: 'Coral Lagoon' }).click({ button: 'right' });
+		await expect(page.getByRole('menuitem', { name: 'Rename' })).toHaveCount(0);
+		await original.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Rename' }).click();
+		await expect(dialog.getByRole('textbox')).toHaveValue('樱花暮色');
+		await dialog.getByRole('textbox').fill('Coral Lagoon');
+		await dialog.getByRole('button', { name: 'Rename' }).click();
+		await expect(dialog).toContainText('already in use');
+		await dialog.getByRole('textbox').fill('My Night');
+		await dialog.getByRole('button', { name: 'Rename' }).click();
+		await expect(renamed).toHaveAttribute('aria-pressed', 'true');
+		await expect(renamed).toBeFocused();
+		await expect(page.locator('.ash-theme-card strong')).toHaveText('My Night');
+		await page.keyboard.press('Escape');
+		await enter('/theme "My Night" --project "Search project fixture" --mode code');
+		await enter('/theme');
+		await expect(strip.getByRole('combobox')).toContainText('This project · Code');
+		await expect(renamed).toHaveAttribute('aria-pressed', 'true');
+		await renamed.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Delete' }).click();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(renamed).toBeFocused();
+		await renamed.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Delete' }).click();
+		await dialog.getByRole('button', { name: 'Delete' }).click();
+		await expect(renamed).toHaveCount(0);
+		await expect(strip.getByRole('button', { name: 'Inherit background' })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(root).toHaveCount(0);
+		await visit();
+		await enter('/theme');
+		await expect(strip).toBeVisible();
+		await expect(original).toHaveCount(0);
+		await expect(renamed).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await page.locator('.ash-theme-card').getByRole('button', { name: 'Preview theme' }).click();
+		await expect(original).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(root).toBeVisible();
+		await enter('/theme');
+		await expect(original).toHaveAttribute('aria-pressed', 'true');
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+
+	test('direct selection switches between Chat and Code with a global fallback and no model request', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const background = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		const modes = page.locator('.ash-window-mode-control');
+		await enter('/theme lagoon');
+		await expect(background.locator('.ash-scene-sprite')).toHaveCount(2);
+		await enter('/theme Moonrise code');
+		await modes.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(background.locator('.ash-theme-sky')).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		await enter('/theme off chat');
+		await modes.getByRole('button', { name: 'Ash', exact: true }).click();
+		await expect(background).toHaveCount(0);
+		await enter('/theme inherit chat');
+		await expect(background.locator('.ash-scene-sprite')).toHaveCount(2);
+		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+
+	test('spaces suggest the next live theme parameter and accepting choices stays local until submission', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&sidebarGroups&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
+		const option = (name: string) => page.getByRole('option').getByText(name, { exact: true });
+		const root = page.locator('.ash-sessions-window > .ash-scene-backdrop');
+		await input.getByRole('textbox').focus();
+		await page.keyboard.type('/theme ');
+		await expect(option('Coral Lagoon')).toBeVisible();
+		await page.keyboard.press('Enter');
+		await expect(input.locator('.view-line')).toContainText('/theme "Coral Lagoon"');
+		await expect(option('Search project fixture')).toBeVisible();
+		await page.keyboard.type('--mo');
+		await expect(option('--mode')).toBeVisible();
+		await page.keyboard.press('Enter');
+		await option('code').click();
+		await expect(option('--project')).toBeVisible();
+		await expect(option('--mode')).toHaveCount(0);
+		await option('--project').click();
+		await option('Search project fixture').click();
+		await expect(input.locator('.view-line')).toContainText('/theme "Coral Lagoon" --mode code --project "Search project fixture"');
+		await expect(root).toHaveCount(0);
+		await page.keyboard.press('Enter');
+		await expect(root.locator('.ash-scene-sprite')).toHaveCount(2);
+		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+
+	test('the native picker works without a theme extension', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await enter('/theme');
+		const strip = page.locator('.ash-scene-gallery');
+		await expect(strip.locator('code')).toHaveText('/theme');
+		await expect(strip.getByRole('button', { name: 'No background' })).toBeVisible();
+		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toHaveCount(0);
+		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
+	});
+});

@@ -3,6 +3,8 @@ import { MainThreadImageEditors } from './mainThreadImageEditors.js';
 import { IExtensionService } from '../../services/extensions/common/extensionService.js';
 import type { ExtensionImageEditorCommand } from '../../services/extensions/common/extensionManifest.js';
 import { MainThreadChatContext } from './mainThreadChatContext.js';
+import { MainThreadMods } from './mainThreadMods.js';
+import { IModSurfaceService } from '../../services/extensions/browser/modSurface.js';
 import { MainThreadCanvases } from './mainThreadCanvases.js';
 import { IAgentHostCanvasCollection } from '../../contrib/canvases/common/agentHostCanvas.js';
 import { MainThreadTreeViews } from './mainThreadTreeViews.js';
@@ -140,6 +142,7 @@ export class MainThreadExtensionApi extends Disposable {
 	private imageEditors: MainThreadImageEditors | undefined;
 	private chatSessions: MainThreadChatSessions | undefined;
 	private chatContext: MainThreadChatContext | undefined;
+	private mods: MainThreadMods | undefined;
 	private canvases: MainThreadCanvases | undefined;
 	private readonly documents: MainThreadDocuments;
 	private readonly diagnostics: MainThreadDiagnostics;
@@ -459,12 +462,17 @@ export class MainThreadExtensionApi extends Disposable {
 		return [...this.activeContributions?.issues ?? [], ...treeIssues];
 	}
 
-	/** Activation waits for context descriptors so the first picker sees the newly registered provider. */
+	/** Project both channels from the same snapshot before awaiting either worker. */
 	public async updateChatContextProviders(snapshot: ExtensionHostFleetSnapshot): Promise<void> {
 		this.assertNotDisposed();
-		if (this.chatContext || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'chat.context.v1'))) {
-			await (this.chatContext ??= this._register(this.instantiation.createInstance(MainThreadChatContext, this.invocationTimeoutMillis))).update(snapshot);
+		const pending: Promise<void>[] = [];
+		if (this.instantiation.getOptional(IModSurfaceService) && (this.mods || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'mod.ui.v1')))) {
+			pending.push((this.mods ??= this._register(this.instantiation.createInstance(MainThreadMods, this.invocationTimeoutMillis))).update(snapshot));
 		}
+		if (this.chatContext || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'chat.context.v1'))) {
+			pending.push((this.chatContext ??= this._register(this.instantiation.createInstance(MainThreadChatContext, this.invocationTimeoutMillis))).update(snapshot));
+		}
+		await Promise.all(pending);
 	}
 
 	public clear(): void {
@@ -478,6 +486,7 @@ export class MainThreadExtensionApi extends Disposable {
 		this.imageEditors?.clear();
 		this.chatSessions?.clear();
 		this.chatContext?.clear();
+		this.mods?.clear();
 		this.canvases?.clear();
 		this.documents.clear();
 		this.configurationApi.clear();

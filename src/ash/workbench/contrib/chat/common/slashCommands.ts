@@ -1,4 +1,5 @@
 import type { IChatSlashCommandData } from './participants/chatSlashCommands.js';
+import type { SlashCommandParameter } from './slashCommandParameters.js';
 import { OPEN_LANGUAGE_SERVERS_COMMAND_ID } from '../../../../platform/language/common/languageServerService.js';
 import { localize } from '../../../../nls.js';
 import { observableValue } from '../../../../base/common/observable.js';
@@ -10,6 +11,7 @@ import { OPEN_EXTENSIONS_COMMAND_ID, OPEN_INSTALLED_EXTENSIONS_COMMAND_ID } from
 const SLASH_COMMAND_NAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
 export type SlashCommandBinding =
+	| { readonly origin: 'ui'; readonly runOnAccept: boolean; }
 	| { readonly origin: 'local'; readonly actionId: string; }
 	| { readonly origin: 'server'; readonly delivery: 'message' | 'command'; }
 	| { readonly origin: 'client'; readonly executeDuringRequest: boolean; };
@@ -22,12 +24,14 @@ export type SlashCommandInput =
 /** Registers one canonical definition with its Desktop-only execution binding. */
 export interface LocalSlashCommandRegistration {
 	readonly definition: SlashCommandDefinition;
+	readonly parameters?: readonly SlashCommandParameter[];
 	readonly actionId: string;
 	readonly suggest?: false;
 }
 
 interface CatalogEntry {
 	readonly command: SlashCommandDefinition;
+	readonly parameters?: readonly SlashCommandParameter[];
 	readonly binding: SlashCommandBinding;
 	readonly aliases: readonly string[];
 }
@@ -70,9 +74,9 @@ export class SlashCommandCatalog {
 	private rebuild(): void {
 		const entriesByName = new Map<string, CatalogEntry>();
 		const commands: SlashCommandDefinition[] = [];
-		const append = (command: SlashCommandDefinition, binding: SlashCommandBinding, suggest = true, aliases: readonly string[] = []): void => {
+		const append = (command: SlashCommandDefinition, binding: SlashCommandBinding, suggest = true, aliases: readonly string[] = [], parameters?: readonly SlashCommandParameter[]): void => {
 			const normalized = validateDefinition(command);
-			const entry = Object.freeze({ command: normalized, binding, aliases });
+			const entry = Object.freeze({ command: normalized, binding, aliases, parameters });
 			for (const name of [normalized.name, ...aliases]) {
 				validateName(name);
 				if (entriesByName.has(name)) throw new RangeError(`Duplicate Slash Command name: /${name}`);
@@ -84,11 +88,14 @@ export class SlashCommandCatalog {
 		};
 		for (const local of this.local) {
 			if (!local.actionId.trim()) throw new TypeError(`Local Slash Command /${local.definition.name} requires an action ID`);
-			append(local.definition, Object.freeze({ origin: 'local', actionId: local.actionId }), local.suggest);
+			append(local.definition, Object.freeze({ origin: 'local', actionId: local.actionId }), local.suggest, [], local.parameters);
 		}
 		for (const command of this.client) {
+			// An extension must not shadow a local action or a server command.
+			if (command.ui && (entriesByName.has(command.command) || this.server.some(item => item.name === command.command))) continue;
 			append({ name: command.command, description: command.detail, argumentMode: 'optional', argumentHint: command.argumentHint },
-				Object.freeze({ origin: 'client', executeDuringRequest: command.executeDuringRequest === true }), true, command.aliases);
+				command.ui ? Object.freeze({ origin: 'ui', runOnAccept: command.ui.runOnAccept === true })
+					: Object.freeze({ origin: 'client', executeDuringRequest: command.executeDuringRequest === true }), true, command.aliases, command.parameters);
 		}
 		for (const command of this.server) {
 			const delivery = isTaskSlashCommandName(command.name) ? 'message' : 'command';
@@ -104,6 +111,10 @@ export class SlashCommandCatalog {
 
 	binding(name: string): SlashCommandBinding | undefined {
 		return this.entriesByName.get(name)?.binding;
+	}
+
+	parameters(name: string): readonly SlashCommandParameter[] | undefined {
+		return this.entriesByName.get(name)?.parameters;
 	}
 
 	matching(query: string): readonly SlashCommandDefinition[] {

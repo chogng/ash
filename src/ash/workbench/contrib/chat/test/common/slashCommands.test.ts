@@ -4,11 +4,75 @@ import { join } from 'node:path';
 import { test } from 'mocha';
 import { ProductSlashCommands, type SlashCommandDefinition } from '../../../../services/chat/common/chatService.js';
 import { DesktopSlashCommands, isCodeWorkflowSlashCommand, matchedCharacterIndices, parseSlashCommandInput, SlashCommandCatalog } from '../../common/slashCommands.js';
+import { parseSlashParameters, suggestSlashParameters, type SlashCommandParameter } from '../../common/slashCommandParameters.js';
 
 const local = [{
 	definition: { name: 'history', description: 'Show chat history', argumentMode: 'none' as const },
 	actionId: 'chat.history',
 }];
+
+test('parameter completion follows positional and named values, quotes spaces and preserves a trailing option', async () => {
+	const parameters: SlashCommandParameter[] = [
+		{ name: 'target', required: true, choices: ['North Bay', 'West'] },
+		{ name: 'color', choices: values => values.target === 'North Bay' ? ['Indigo', 'Mint'] : ['Tan'] },
+		{ name: 'format', kind: 'option', choices: ['a4', 'letter'] },
+		{ name: 'copies', kind: 'option', choices: ['1', '2'] },
+	];
+	const complete = async (source: string, cursor = source.length) => suggestSlashParameters(parameters, source, cursor);
+	assert.deepEqual((await complete(''))?.items.map(item => item.insert), ['"North Bay"', 'West']);
+	assert.deepEqual((await complete('"North B'))?.items.map(item => item.insert), ['"North Bay"']);
+	assert.deepEqual((await complete('"North Bay" '))?.items.map(item => item.label), ['Indigo', 'Mint', '--format', '--copies']);
+	assert.equal((await complete('"North Bay" '))?.preselect, false);
+	assert.deepEqual((await complete('"North Bay" Mint --format '))?.items.map(item => item.label), ['a4', 'letter']);
+	assert.deepEqual((await complete('West Tan --format a4 '))?.items.map(item => item.label), ['--copies']);
+	assert.deepEqual((await complete('West Tan --format a4 --copies 2 '))?.items, []);
+	const middle = await complete('West Tan --format a4', 6);
+	assert.deepEqual([middle?.start, middle?.end, middle?.items[0]?.insert], [5, 8, 'Tan']);
+	assert.deepEqual(parseSlashParameters(parameters, '"North Bay" --copies 2 Indigo --format a4'), {
+		target: 'North Bay', copies: '2', color: 'Indigo', format: 'a4',
+	});
+	for (const invalid of ['', 'West --format', 'West --format a4 --format letter', 'West --unknown x', '"West', 'West Tan Extra']) {
+		assert.equal(parseSlashParameters(parameters, invalid), undefined);
+	}
+});
+
+test('parameter completion searches the decoded value only to the cursor and preserves adjacent options', async () => {
+	const queries: unknown[] = [];
+	const parameters: SlashCommandParameter[] = [
+		{ name: 'area', kind: 'option' },
+		{
+			name: 'term', rest: true, choices: {
+				search(query, params) {
+					queries.push([query, params]);
+					return ['West Lake', '西湖'];
+				}
+			}
+		},
+	];
+	const prefix = '--area CN "A\\"B';
+	const source = prefix + 'trailing" --other private';
+	const result = await suggestSlashParameters(parameters, source, prefix.length);
+	assert.deepEqual(queries, [['A"B', { area: 'CN' }]]);
+	assert.equal(source.slice(0, result!.start) + result!.items[0].insert + source.slice(result!.end), '--area CN "West Lake" --other private');
+	const rest = '--area CN Xi Hu';
+	const second = await suggestSlashParameters(parameters, rest, rest.length);
+	assert.deepEqual(queries[1], ['Xi Hu', { area: 'CN' }]);
+	assert.deepEqual(second?.items.map(item => item.label), ['West Lake', '西湖']);
+	assert.equal(second?.start, rest.indexOf('Xi'));
+	const flag = 'Xi --ar';
+	assert.deepEqual((await suggestSlashParameters(parameters, flag, flag.length))?.items.map(item => item.label), ['--area']);
+	assert.equal(queries.length, 2);
+});
+
+test('Mod commands are local UI operations and cannot shadow product or server commands', () => {
+	const catalog = new SlashCommandCatalog(local, [{ name: 'remote', description: 'Remote', argumentMode: 'optional' }]);
+	catalog.setClientCommands(['history', 'remote', 'show-count'].map(command => ({ command, detail: 'Mod', ui: { runOnAccept: true } })));
+	assert.equal(catalog.binding('history')?.origin, 'local');
+	assert.equal(catalog.binding('remote')?.origin, 'server');
+	assert.deepEqual(catalog.binding('show-count'), { origin: 'ui', runOnAccept: true });
+	catalog.setClientCommands([]);
+	assert.equal(catalog.binding('show-count'), undefined);
+});
 
 test('Chat discovers Extensions through the sidebar and preserves old slash bindings', () => {
 	const catalog = new SlashCommandCatalog(DesktopSlashCommands, []);

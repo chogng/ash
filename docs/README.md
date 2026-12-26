@@ -31,6 +31,7 @@
 - **模型调用：** [模型 API](model-api.md)、[模型调用客户端](model-client.md)、[Provider](model-provider.md)、[模型与供应商声明](../crates/model-provider-info/docs/model-provider-info.md)、[模型目录](models-manager.md)。
 - **配置：** [配置](config.md)、[模型接入](model-provider.md)、[登录](login.md)、[Agent 定制](agent-customizations.md)。
 - **Extensions（扩展）：** [产品层级与扩展架构](editor-extensions.md#extensions-的产品层级)；包含 [Skills](skills.md)、[MCP](mcp.md)、[Connectors](connectors.md)、[LSP / 语言服务器](lsp.md)、编辑器扩展、主题和语言包等能力。[包管理](../crates/docs/core-plugins.md)与 [Plugin 包及来源授权](plugins.md)说明底层安装和授权契约。
+- **对话扩展** [Agent Window 的 Mod 扩展机制](design/agent-mods.md)介绍动态场景的使用与开发，以及交互面板、事件订阅和执行前检查的后续设计。
 - **权限与安全：** [权限](permissions.md)、[沙箱](sandboxing.md)、[环境访问](environment-access.md)、[工作区安全](workspace-security.md)、[凭据](secrets.md)。
 - **界面开发：** [浏览器基础](browser-foundation.md)、[Preferences 与 Settings](preferences-and-settings.md)、[样式职责](ui-styling-ownership.md)、[主题变量](design-tokens.md)、[面板与布局](pane-composites.md)、[菜单](menu-system.md)、[本地化](localization.md)。
 - **Agent 诊断与评测：** [rollout-trace、Chat Debug 与评测分工](../crates/rollout-trace/docs/trace.md)、[Agent Debug Logs 用法](chat-session-inspector.md#agent-debug-logs)、[任务评测](../test/agent-eval/README.md)。

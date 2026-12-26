@@ -13,6 +13,10 @@ Start from the user's example request, expected result and target window. Check 
 
 ## Choose the smallest template
 
+For Agent Window slash commands, UI slots, callbacks or scene packs use `ash-mod-creator`. Interactive Mods declare `contributes.mods[].commands` and call `mods.register` from `@ash/sdk`. Put `parameters` on `$.command.register`. Use a `choices` array for fixed values, `choices(params, token)` for suggestions based on earlier arguments or `choices: { search(query, params, token) { … } }` to search by the current prefix. Only search receives that prefix. Both providers may run before submission. Keep them read-only and respect cancellation. Validate submitted `event.params` in `command.run`. Use `event.args` for the original trimmed argument text.
+
+For a local Node package follow `examples/extensions/mod-slots`, including the startup trigger, `dataChannel`, user approval and disable checks. Use `$.ui.slots` to discover placement names. For a theme pack follow `extensions/theme-examples/package.json`. Ash puts declarative scenes in its native `/theme` picker without an executable entry or a separate command.
+
 - Prefer `rust` for a local Agent Window tool. Use `rust-ide` for a tool available only to IDE chat.
 - Use `hybrid` for a Rust tool with TypeScript editor UI. Keep computation in Rust. Use the editor SDK for commands, menus and messages.
 - Use `typescript` or `ide` for a TypeScript or JavaScript editor command. Use `both` for an editor command with an Agent skill.

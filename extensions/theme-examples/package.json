@@ -1,0 +1,278 @@
+{
+  "name": "theme-examples",
+  "publisher": "ash",
+  "version": "1.0.0",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "ashUiTargets": [
+    "agents"
+  ],
+  "engines": {
+    "ash": "*"
+  },
+  "categories": [
+    "Themes"
+  ],
+  "contributes": {
+    "mods": [
+      {
+        "id": "backdrops",
+        "apiVersion": 1,
+        "scenes": [
+          {
+            "id": "lagoon",
+            "label": "%lagoon%",
+            "still": "media/shoals.png",
+            "motion": {
+              "kind": "drift",
+              "layer": "media/sunlight.png",
+              "periodMs": 85000
+            },
+            "sprites": [
+              {
+                "layer": "media/coral.png",
+                "frames": 4,
+                "periodMs": 31000,
+                "x": 90,
+                "y": 58,
+                "width": 14,
+                "travel": -23
+              },
+              {
+                "layer": "media/coral.png",
+                "frames": 4,
+                "periodMs": 24000,
+                "x": 8,
+                "y": 46,
+                "width": 9,
+                "travel": -16
+              }
+            ]
+          },
+          {
+            "id": "windward",
+            "label": "%windward%",
+            "art": {
+              "palette": [
+                "#739FEB",
+                "#FBD9BA",
+                "#FFF2D8",
+                "#FFF1D3"
+              ],
+              "effect": "gradient",
+              "particles": "none",
+              "speed": "slow",
+              "layers": [
+                {
+                  "path": "M 723 306 C 723 157 947 157 947 306 C 947 455 723 455 723 306 Z",
+                  "fill": "#FFF5CF",
+                  "opacity": 0.92,
+                  "motion": {
+                    "x": 0,
+                    "y": -4,
+                    "periodMs": 28000
+                  }
+                },
+                {
+                  "path": "M -200 420 Q 200 320 500 421 Q 800 535 1500 332 L 1500 800 L -200 800 Z",
+                  "fill": "#516BA1",
+                  "opacity": 0.54,
+                  "motion": {
+                    "x": 8,
+                    "y": 2,
+                    "periodMs": 28000
+                  }
+                },
+                {
+                  "path": "M -300 434 C 230 654 710 305 1500 508 L 1500 800 L -300 800 Z",
+                  "fill": "#355F93",
+                  "opacity": 0.68,
+                  "motion": {
+                    "x": -12,
+                    "y": 1,
+                    "periodMs": 36000
+                  }
+                },
+                {
+                  "path": "M 199 491 L 259 397 L 259 490 Z M 266 413 L 302 486 L 266 486 Z M 189 497 L 311 492 L 292 513 L 212 513 Z",
+                  "fill": "#FFF8D8",
+                  "opacity": 1,
+                  "motion": {
+                    "x": 10,
+                    "y": 1,
+                    "periodMs": 34000
+                  }
+                },
+                {
+                  "path": "M -280 513 C 210 440 720 721 1500 432 L 1500 800 L -280 800 Z",
+                  "fill": "#244E7D",
+                  "opacity": 0.9,
+                  "motion": {
+                    "x": 9,
+                    "y": 2,
+                    "periodMs": 28000
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "polar-night",
+            "label": "%polar-night%",
+            "art": {
+              "palette": [
+                "#091836",
+                "#15426B",
+                "#53F4B0",
+                "#D7FDF2"
+              ],
+              "effect": "aurora",
+              "particles": "stars",
+              "speed": "slow",
+              "layers": [
+                {
+                  "path": "M 0 532 L 240 435 L 352 497 L 681 340 L 936 512 L 1100 428 L 1200 450 L 1200 720 L 0 720 Z",
+                  "fill": "#1B3553",
+                  "opacity": 0.78
+                },
+                {
+                  "path": "M 0 470 L 125 451 L 450 622 L 654 587 L 970 434 L 1200 541 L 1200 720 L 0 720 Z",
+                  "fill": "#0A203F",
+                  "opacity": 1
+                }
+              ]
+            }
+          },
+          {
+            "id": "blossom",
+            "label": "%blossom%",
+            "art": {
+              "palette": [
+                "#7772B2",
+                "#D59BBD",
+                "#FFE7CF",
+                "#FFF4E3"
+              ],
+              "effect": "mist",
+              "particles": "petals",
+              "speed": "slow"
+            }
+          },
+          {
+            "id": "lanterns",
+            "label": "%lanterns%",
+            "art": {
+              "palette": [
+                "#321D43",
+                "#BB5051",
+                "#F4AC64",
+                "#FFE7A6"
+              ],
+              "effect": "dusk",
+              "particles": "fireflies",
+              "speed": "gentle"
+            }
+          },
+          {
+            "id": "rain",
+            "label": "%rain%",
+            "art": {
+              "palette": [
+                "#6C9F98",
+                "#BCD7BF",
+                "#F0F6CA",
+                "#F6FFF0"
+              ],
+              "effect": "ocean",
+              "particles": "rain",
+              "speed": "gentle",
+              "layers": [
+                {
+                  "path": "M -120 393 Q 60 356 192 274 Q 254 244 372 325 Q 595 440 749 334 Q 934 210 1105 253 L 1350 305 L 1350 410 L -120 410 Z",
+                  "fill": "#3A6C70",
+                  "opacity": 0.48,
+                  "motion": {
+                    "x": -5,
+                    "y": 1,
+                    "periodMs": 43000
+                  }
+                },
+                {
+                  "path": "M -180 394 C 270 364 385 244 676 370 Q 770 415 1300 314 L 1300 426 L -180 426 Z",
+                  "fill": "#245F63",
+                  "opacity": 0.62,
+                  "motion": {
+                    "x": 6,
+                    "y": 0,
+                    "periodMs": 36000
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "moonrise",
+            "label": "%moonrise%",
+            "art": {
+              "palette": [
+                "#070F2E",
+                "#162C64",
+                "#525EAF",
+                "#CCECFF"
+              ],
+              "effect": "gradient",
+              "particles": "stars",
+              "speed": "slow",
+              "layers": [
+                {
+                  "path": "M 956 82 C 814 115 848 306 980 296 Q 1039 290 1069 230 C 974 269 890 159 956 82 Z",
+                  "fill": "#FFE3A9",
+                  "motion": {
+                    "x": 1,
+                    "y": -3,
+                    "periodMs": 48000
+                  }
+                },
+                {
+                  "path": "M 53 251 Q 48 222 106 220 C 129 166 221 161 249 213 Q 298 194 321 227 Q 386 225 380 251 Z",
+                  "fill": "#809DDB",
+                  "opacity": 0.38,
+                  "motion": {
+                    "x": 16,
+                    "y": 1,
+                    "periodMs": 35000
+                  }
+                },
+                {
+                  "path": "M 836 359 Q 831 330 889 328 C 912 274 1004 269 1032 321 Q 1081 302 1104 335 Q 1169 333 1163 359 Z",
+                  "fill": "#9BB4EC",
+                  "opacity": 0.43,
+                  "motion": {
+                    "x": -9,
+                    "y": 2,
+                    "periodMs": 27000
+                  }
+                },
+                {
+                  "path": "M 340 569 Q 335 540 393 538 C 416 484 508 479 536 531 Q 585 512 608 545 Q 673 543 667 569 Z",
+                  "fill": "#799AE6",
+                  "opacity": 0.31,
+                  "motion": {
+                    "x": 9,
+                    "y": -1,
+                    "periodMs": 22000
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

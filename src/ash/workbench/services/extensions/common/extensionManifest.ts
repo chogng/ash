@@ -3,6 +3,7 @@ import { parseKeybinding } from '../../../../base/common/keybindingParser.js';
 import { isMacintosh, isLinux } from '../../../../base/common/platform.js';
 import type { IKeybindingRule } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ExtensionsRegistry } from './extensionsRegistry.js';
+import { parseModArtwork, type ModArtwork } from './modArtwork.js';
 import { localize } from '../../../../nls.js';
 import { validateJsonValue } from '../../../../base/common/jsonValue.js';
 import { ConfigurationScope, type IConfigurationDefaults, type IConfigurationNode, type IConfigurationPropertySchema } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -40,6 +41,34 @@ export interface ExtensionSnippetContribution {
 	readonly language: readonly string[];
 	readonly path: string;
 }
+
+interface SceneIdentity {
+	readonly id: string;
+	readonly label: string;
+}
+
+export type ExtensionScene = SceneIdentity & ({ readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; } | {
+	readonly art?: never;
+	readonly still: string;
+	readonly motion?: { readonly kind: 'drift'; readonly layer: string; readonly periodMs: number; };
+	readonly sprites: readonly {
+		readonly layer: string; readonly frames: number; readonly periodMs: number;
+		readonly x: number; readonly y: number; readonly width: number; readonly travel: number;
+	}[];
+});
+
+export interface ExtensionModContribution {
+	readonly id: string;
+	readonly apiVersion: 1;
+	readonly commands?: readonly string[];
+	readonly gallery?: { readonly command: string; readonly title: string; };
+	readonly scenes: readonly ExtensionScene[];
+}
+
+export const modsExtensionPoint = ExtensionsRegistry.registerExtensionPoint({
+	extensionPoint: 'mods',
+	validate: parseMods,
+});
 
 export interface ExtensionThemeContribution {
 	readonly id?: string;
@@ -103,6 +132,7 @@ export interface ExtensionManifest {
 		readonly treeSitter: readonly ExtensionTreeSitterContribution[];
 		readonly snippets: readonly ExtensionSnippetContribution[];
 		readonly themes: readonly ExtensionThemeContribution[];
+		readonly mods: readonly ExtensionModContribution[];
 		readonly iconThemes: readonly ExtensionThemeContribution[];
 		readonly productIconThemes: readonly ExtensionThemeContribution[];
 		readonly debuggers: readonly ExtensionDebugAdapterContribution[];
@@ -194,6 +224,7 @@ export function parseExtensionManifestValue(value: unknown, descriptor: Extensio
 			treeSitter: Object.freeze(parseTreeSitter(contributes.treeSitter, descriptor.id)),
 			snippets: Object.freeze(contributes.snippets === undefined ? [] : parseSnippets(contributes.snippets, descriptor.id)),
 			themes: Object.freeze(themes),
+			mods: modsExtensionPoint.validate(contributes.mods),
 			iconThemes: Object.freeze(contributes.iconThemes === undefined ? [] : parseThemes(contributes.iconThemes, descriptor.id)),
 			productIconThemes: Object.freeze(contributes.productIconThemes === undefined ? [] : parseThemes(contributes.productIconThemes, descriptor.id)),
 			colors: parseColors(contributes.colors, descriptor.id),
@@ -613,6 +644,84 @@ function scopeNameValue(value: unknown, owner: string): string {
 	const scope = boundedText(value, owner, 256);
 	if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/u.test(scope)) throw new TypeError(`${owner} is invalid`);
 	return scope;
+}
+
+/** Declarative scenes use bounded artwork or package resources. No markup, URLs or extension code. */
+function parseMods(value: unknown): readonly ExtensionModContribution[] {
+	if (value === undefined) return Object.freeze([]);
+	function invalid(): never { throw new TypeError('Invalid contributes.mods scene declaration'); }
+	function fields(input: unknown, keys: readonly string[]) {
+		const item = record(input, 'contributes.mods');
+		if (Object.keys(item).some(key => !keys.includes(key))) invalid();
+		return item;
+	}
+	function bounded(input: unknown, min: number, max: number) {
+		if (typeof input !== 'number' || !Number.isInteger(input) || input < min || input > max) invalid();
+		return input;
+	}
+	function image(input: unknown) {
+		const path = normalizeResourcePath(input, 'contributes.mods');
+		if (!/^[a-z0-9_./-]+\.png$/i.test(path)) invalid();
+		return path;
+	}
+	function unique(input: unknown, ids: Set<string>) {
+		const id = requiredString(input, 'contributes.mods.id', 64);
+		if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || ids.has(id)) invalid();
+		ids.add(id);
+		return id;
+	}
+	if (!Array.isArray(value) || value.length > 16) invalid();
+	const mods = new Set<string>();
+	const commands = new Set<string>();
+	return Object.freeze(value.map(entry => {
+		const mod = fields(entry, ['id', 'apiVersion', 'commands', 'gallery', 'scenes']);
+		const id = unique(mod.id, mods);
+		let allowed: readonly string[] | undefined;
+		if (mod.commands !== undefined) {
+			if (mod.gallery !== undefined || !Array.isArray(mod.commands) || !mod.commands.length || mod.commands.length > 16) invalid();
+			allowed = Object.freeze(mod.commands.map(name => unique(name, commands)));
+			if (allowed.some(name => name.endsWith('-'))) invalid();
+		}
+		const entries = mod.scenes === undefined && allowed ? [] : mod.scenes;
+		if (mod.apiVersion !== 1 || !Array.isArray(entries) || !allowed && !entries.length || entries.length > 32) invalid();
+		let gallery: ExtensionModContribution['gallery'];
+		if (mod.gallery !== undefined) {
+			const data = fields(mod.gallery, ['command', 'title']);
+			const command = unique(data.command, commands);
+			if (command.endsWith('-')) invalid();
+			gallery = Object.freeze({ command, title: requiredString(data.title, 'contributes.mods.gallery.title', 80) });
+		}
+		const sceneIds = new Set<string>();
+		const scenes = entries.map((input: unknown): ExtensionScene => {
+			if (record(input, 'contributes.mods').art !== undefined) {
+				const scene = fields(input, ['id', 'label', 'art']);
+				const art = parseModArtwork(scene.art);
+				if (!art) return invalid();
+				return Object.freeze({ id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100), art });
+			}
+			const scene = fields(input, ['id', 'label', 'still', 'motion', 'sprites']);
+			let motion: ExtensionScene['motion'];
+			if (scene.motion !== undefined) {
+				const drift = fields(scene.motion, ['kind', 'layer', 'periodMs']);
+				if (drift.kind !== 'drift') invalid();
+				motion = Object.freeze({ kind: 'drift', layer: image(drift.layer), periodMs: bounded(drift.periodMs, 10000, 300000) });
+			}
+			const layers = scene.sprites === undefined ? [] : scene.sprites;
+			if (!Array.isArray(layers) || layers.length > 2) invalid();
+			const sprites = layers.map(input => {
+				const sprite = fields(input, ['layer', 'frames', 'periodMs', 'x', 'y', 'width', 'travel']);
+				return Object.freeze({
+					layer: image(sprite.layer), frames: bounded(sprite.frames, 1, 8), periodMs: bounded(sprite.periodMs, 10000, 300000),
+					x: bounded(sprite.x, 0, 100), y: bounded(sprite.y, 0, 100), width: bounded(sprite.width, 1, 20), travel: bounded(sprite.travel, -30, 30),
+				});
+			});
+			return Object.freeze({
+				id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100),
+				still: image(scene.still), motion, sprites: Object.freeze(sprites),
+			});
+		});
+		return Object.freeze({ id, apiVersion: 1 as const, ...(allowed && { commands: allowed }), gallery, scenes: Object.freeze(scenes) });
+	}));
 }
 
 function normalizeResourcePath(value: unknown, owner: string): string {

@@ -1,0 +1,24 @@
+{
+  "name": "mod-slots",
+  "publisher": "example",
+  "version": "0.1.0",
+  "private": true,
+  "main": "extension.js",
+  "engines": {
+    "ash": ">=0.1.0"
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "contributes": {
+    "mods": [
+      {
+        "id": "counter",
+        "apiVersion": 1,
+        "commands": [
+          "slot-demo"
+        ]
+      }
+    ]
+  }
+}

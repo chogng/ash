@@ -44,6 +44,16 @@ export const SESSIONS_GENERAL_SETTINGS_TAG = 'sessionsGeneral';
 
 /** Appearance preferences owned by the dedicated Sessions window. */
 export const SessionsConfiguration = Object.freeze({
+	conversationScene: configurationRegistry.registerConfiguration<string>({
+		key: 'sessions.conversationScene',
+		defaultValue: '',
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'string', maxLength: 12304 },
+		parse(value: unknown) {
+			if (typeof value === 'string' && value.length <= 12304) return value;
+			throw new TypeError(localize('sessions.scene.invalid', 'Choose a conversation background from the available scenes.'));
+		},
+	}),
 	detailsPosition: configurationRegistry.registerConfiguration<SessionsDetailsPosition>({
 		key: 'sessions.detailsPosition',
 		defaultValue: 'right',

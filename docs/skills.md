@@ -52,6 +52,8 @@ Skill 内容是带来源的外部 instruction：
 `SkillSourceRoot::built_in` 校验。打包后的内容仍须通过[目录扫描](#71-目录扫描)。
 
 `skill-creator` 和 `create-instructions` 用于编写 Skill 和指令。
+`ash-theme-creator` 用于[创建个人动态主题](design/agent-mods.md#用自然语言生成主题)，
+`ash-mod-creator` 用于[编写第三方或内置 Mod](../crates/skills/assets/ash-mod-creator/SKILL.md)，涵盖注册命令、选择界面插槽、处理按钮事件和预览场景。
 Code Review 角色依赖内置 `code-review`，Issue 角色按内置来源引用 `github-workflow`。
 项目或市场中的同名 Skill 无法替代这些引用。工作流本身不授予仓库访问权限。
 
@@ -114,7 +116,7 @@ Ash [解析 frontmatter](../crates/skills/src/format.rs) 时先检查 UTF-8、�
 | `description`   | 必填，说明用途和适用场景，供用户、选择器和模型判断                                                    |
 | `license`       | 用于展示和分发，不改变运行权限                                                                        |
 | `compatibility` | 声明环境要求，按[兼容性规则](#12-兼容性)处理                                                          |
-| `metadata`      | 字符串映射。                                                                                          |
+| `metadata`      | 字符串映射。内置 Skill 可声明[自动选择短语](#83-内置-skill-自动选择)                                  |
 | `allowed-tools` | 通过 `SkillMetadata::allowed_tools_hint` 表达作者意图，不授予工具权限                                 |
 | Markdown 正文   | 激活或模型明确请求时加载                                                                              |
 
@@ -290,8 +292,16 @@ App Server 持有 [`SkillWatcher`](../crates/ext/skills/src/watcher.rs)，释放
 
 [选择器](../crates/ext/skills/src/selector.rs) 排除已显式选择的 `SkillId`，只考虑已启用、兼容且
 [来源](../crates/skills/src/source.rs)为 `SkillSourceKind::BuiltIn` 的条目。
-它最多读取当前 Turn 的 16 KiB 文本，根据名称和描述打分，
+它最多读取当前 Turn 的 16 KiB 文本，根据名称、描述和可选的短语匹配打分，
 不读取候选正文，也不调用模型。每轮最多自动选择一个 Skill，最高分不足 60 分或并列时不选。
+
+对中文等没有空格分词的输入，内置 Skill 可在 `SKILL.md` 的 `metadata` 中分别声明
+`activation-context`（场景）和 `activation-intent`（意图）。每组用 `|` 分隔，只检查前 16 项，
+忽略规范化后不足两个字符的短语。两组各命中至少一项才加 60 分，多次命中不重复加分。
+纯 ASCII 短语两侧不能紧邻 ASCII 字母或数字。
+
+例如，[主题创建用例](../crates/ext/skills/src/selector_tests.rs)中的“让这个窗口下雪”
+同时命中“这个窗口”和“下雪”。“给网站做一个动态背景”只命中意图，不能获得这项加分。
 
 选择器只做词语匹配，不从描述推断互斥关系或执行顺序。用户明确拒绝某个 Skill 时应排除该项，
 当前匹配器尚不能识别自然语言中的否定。

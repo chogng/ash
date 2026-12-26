@@ -658,7 +658,11 @@ export class SessionsPreferences extends Disposable {
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
 		const openWidthEditor = () => { void handoff(this.adjustChatContentWidth, false); };
-		const readSections = () => this.sections(openWidthEditor).map(section => ({
+		const openScenePicker = () => {
+			const commands = this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService));
+			void handoff(() => commands.executeCommand<void>('sessions.browseConversationScenes'), false);
+		};
+		const readSections = () => this.sections(openWidthEditor, openScenePicker).map(section => ({
 			...section,
 			categories: section.categories.filter(category => category.settings.length || category.settingGroups?.length || categoryContents(category).length),
 		})).filter(section => section.categories.length);
@@ -950,7 +954,7 @@ export class SessionsPreferences extends Disposable {
 		});
 	}
 
-	private sections(openWidthEditor: () => void): readonly SettingsSection[] {
+	private sections(openWidthEditor: () => void, openScenePicker: () => void): readonly SettingsSection[] {
 		const defaults = new DefaultSettings();
 		const colors = defaults.get(ThemeConfigurationSettings.colorCustomizations);
 		if (colors.valueType !== 'stringMap') throw new TypeError('Color customizations must be a string map');
@@ -998,6 +1002,18 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [
 				themeSetting,
+				{
+					id: SessionsConfiguration.conversationScene,
+					configuration: Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(SessionsConfiguration.conversationScene)!,
+					valueType: 'complex',
+					title: localize('sessions.scene.background', 'Animated background'),
+					description: localize('sessions.scene.description', 'Choose a global theme or set a theme for Chat, Code or a project.'),
+					editor: {
+						label: localize('sessions.scene.choose', 'Choose'),
+						ariaLabel: localize('sessions.scene.browse', 'Browse Animated Themes'),
+						open: openScenePicker,
+					},
+				},
 				defaults.get(SessionsConfiguration.backgroundColor),
 				...((isWindows || isMacintosh) && environment.runtime === 'electron' ? [defaults.get(SessionsConfiguration.sidebarMica)] : []),
 				{

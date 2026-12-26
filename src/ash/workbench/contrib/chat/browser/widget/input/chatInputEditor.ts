@@ -78,7 +78,11 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		this.element.style.minHeight = `${this.minimumHeight}px`;
 		options.container.append(this.element);
 		const completionProviders = [
-			...(options.slashCommands ? [createChatCommandCompletionProvider(options.slashCommands)] : []),
+			...(options.slashCommands ? [createChatCommandCompletionProvider(options.slashCommands, text => {
+				if (!this.isDisposed && this.value === text) this._onDidSubmit.fire();
+			}, text => {
+				if (!this.isDisposed && this.value === text && this.editor.hasTextFocus()) SuggestController.get(this.editor)?.triggerSuggest();
+			})] : []),
 			...(!options.hostCompletions && options.skills ? [createChatSkillCompletionProvider(options.skills)] : []),
 		];
 		// Keep basic text commands alongside Chat features; unrelated editor features add work to every Chat tab.
@@ -143,6 +147,8 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 			}
 			if (this.editor.getOption(EditorOption.readOnly)) return;
 			stopEvent(event);
+			// A selected suggestion has already handled Enter. Keep an unselected slash menu open.
+			if (SuggestController.get(this.editor)?.widget.visible && this.value.trim() === '/') return;
 			this._onDidSubmit.fire();
 		}));
 		this._register(toDisposable(() => this.element.remove()));

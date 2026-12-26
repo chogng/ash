@@ -472,14 +472,15 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		const ownerDocument = container.ownerDocument;
 		this.delegate = delegate;
-		if (!this.replyOnly || options.replySideChat) {
-			const updateClientCommands = () => {
-				const commands = clientCommands.getCommands().filter(command => command.command !== 'btw' || delegate.supportsInlineFollowUps);
-				this.slashCommands.setClientCommands(this.replyOnly ? commands.filter(command => command.command === ProductSlashCommands.side.name || command.command === 'btw') : commands);
-			};
-			updateClientCommands();
-			this._register(clientCommands.onDidChangeCommands(updateClientCommands));
-		}
+		const updateClientCommands = () => {
+			this.slashCommands.setClientCommands(clientCommands.getCommands().filter(command => {
+				if (command.ui) return true;
+				if (command.command === 'btw' && !delegate.supportsInlineFollowUps) return false;
+				return !this.replyOnly || !!options.replySideChat && (command.command === ProductSlashCommands.side.name || command.command === 'btw');
+			}));
+		};
+		updateClientCommands();
+		this._register(clientCommands.onDidChangeCommands(updateClientCommands));
 		this.history = this._register(instantiationService.createInstance(ChatHistoryNavigator<InputHistoryDraft>));
 		this.element = h(ownerDocument, 'div');
 		this.element.className = `ash-chat-input-part ${chatInputStackClass}`;
@@ -1443,6 +1444,14 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			// Preparation can outlast the permission to send. Recheck before consuming the draft or recording history.
 			if (this.isSubmissionBlocked(localCommand)) return;
 			if (!this.commandText(draft.text, contexts).trim() && !this.state.draft?.files.length && !contexts.some(attachment => attachment.kind !== 'toolSelection')) return;
+			if (input.kind === 'command' && input.binding.origin === 'ui') {
+				// A draft has an input URI even before a session or a model exists.
+				await this.clientCommands.executeCommand(input.command.name, input.argumentsText, this.inputUri, { signal: lifecycle });
+				if (!this.isDisposed && !lifecycle.aborted && this.textRevision === textRevision) {
+					this.setInputValue('');
+				}
+				return;
+			}
 			if ((input.kind === 'message' && options?.sideChat || input.kind === 'command' && input.binding.origin === 'client') && !this.supportsImages() && contexts.some(attachment => attachment.kind === 'image')) {
 				throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 			}
@@ -1961,7 +1970,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	private isManagementCommand(input: SlashCommandInput): boolean {
-		return input.kind === 'command' && (input.binding.origin === 'local'
+		return input.kind === 'command' && (input.binding.origin === 'local' || input.binding.origin === 'ui'
 			|| input.binding.origin === 'server' && input.command.name === 'advisor' && !input.argumentsText.trim());
 	}
 

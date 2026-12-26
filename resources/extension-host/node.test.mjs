@@ -115,6 +115,83 @@ async function host(t, source, entry = 'extension.cjs', capabilities = ['command
 	};
 }
 
+test('a local Mod requires dataChannel and updates a single counter above the prompt', async t => {
+	const sample = new URL('../../examples/extensions/mod-slots/', import.meta.url);
+	const manifest = JSON.parse(await readFile(new URL('package.json', sample), 'utf8'));
+	const source = await readFile(new URL(manifest.main, sample), 'utf8');
+	const plugin = JSON.parse(await readFile(new URL('plugin.json', sample), 'utf8'));
+	const [entry] = plugin.extensions['io.github.chogng.ash'].contributions.editorExtensions;
+	assert.equal(entry.entrypoint, manifest.main);
+	assert.deepEqual(entry.capabilities, ['dataChannel']);
+	await host(t, source, manifest.main, [], undefined, { manifest, expectActivationFailure: true });
+	await host(t, source, manifest.main, entry.capabilities, undefined, { manifest: { ...manifest, contributes: {} }, expectActivationFailure: true });
+	const h = await host(t, source, manifest.main, entry.capabilities, undefined, { manifest });
+	const registration = h.registrations.find(item => item.channelId === 'mod.ui.v1');
+	assert.equal(registration.registrationId, 'ash.mod.counter');
+	const invoke = async event => {
+		const data = { ...event, slots: ['abovePrompt', 'pane', 'statusLine', 'sidebar', 'host.inspector'] };
+		const result = await h.request('invoke', {
+			extensionId: 'test.node', registrationId: registration.registrationId, operation: 'receiveData',
+			payload: { data }, deadlineUnixMillis: Date.now() + 5000,
+		}).result;
+		return result.body.body.payload;
+	};
+	const [{ command }] = await invoke({ type: 'activate' });
+	assert.equal(command.name, 'slot-demo');
+	assert.deepEqual(command.parameters[0].choices, ['0', '5', '10']);
+	assert.equal(command.parameters[1].choices, 'search');
+	const complete = { type: 'command.complete', command: 'slot-demo', parameter: 'step', params: { start: '5' }, query: '' };
+	assert.deepEqual(await invoke(complete), ['1', '2', '5']);
+	assert.deepEqual(await invoke({ ...complete, params: { start: '10' } }), ['1', '5', '10']);
+	assert.deepEqual(await invoke({ ...complete, query: 'Tw' }), ['2']);
+	assert.deepEqual(await invoke({ ...complete, query: '五' }), ['5']);
+	assert.deepEqual(await invoke({ ...complete, params: { start: '10' }, query: 'Tw' }), []);
+	assert.deepEqual(await invoke({ ...complete, parameter: 'start' }), []);
+	assert.deepEqual(await invoke({ ...complete, command: 'another' }), []);
+	const run = { type: 'command.run', command: 'slot-demo', args: '' };
+	const action = { type: 'ui.action', id: 'count' };
+	assert.deepEqual((await invoke(run)).map(op => op.view.slot), ['abovePrompt']);
+	assert.deepEqual((await invoke({ ...action, action: 'add' })).map(op => op.view.text), ['1']);
+	assert.equal((await invoke({ ...run, args: 'sidebar' }))[0].view.slot, 'abovePrompt');
+	assert.equal((await invoke({ ...run, args: '5 --step 2', params: { start: '5', step: '2' } }))[0].view.text, '5');
+	assert.equal((await invoke({ ...action, action: 'add' }))[0].view.text, '7');
+	assert.deepEqual(await invoke({ ...action, action: 'close' }), [{ kind: 'close', id: 'count' }]);
+});
+
+test('Mod async choices observe cancellation without disabling later completions', { timeout: 10000 }, async t => {
+	const manifest = { contributes: { mods: [{ id: 'region', apiVersion: 1, commands: ['pick'] }] } };
+	const h = await host(t, `const { mods } = require('@ash/sdk');
+exports.activate = () => {
+	mods.register('region', on => {
+		on('activate', $ => $.command.register({ name: 'pick', description: 'Pick', parameters: [
+			{ name: 'region' },
+			{ name: 'city', choices: async (params, token) => {
+				if (!Object.isFrozen(params)) throw new Error('Expected read-only values');
+				if (params.region === 'west') return ['Bay'];
+				await new Promise(resolve => {
+					token.onCancellationRequested(resolve);
+					process.stdout.write('ready');
+				});
+				return ['Late'];
+			} },
+		] }));
+		on('command.run', { command: 'pick' }, () => {});
+	});
+};`, 'extension.cjs', ['dataChannel'], undefined, { manifest });
+	const invoke = data => h.request('invoke', {
+		extensionId: 'test.node', registrationId: 'ash.mod.region', operation: 'receiveData',
+		payload: { data }, deadlineUnixMillis: Date.now() + 5000,
+	});
+	assert.equal((await invoke({ type: 'activate' }).result).body.body.payload[0].command.parameters[1].choices, 'dynamic');
+	const complete = region => invoke({ type: 'command.complete', command: 'pick', parameter: 'city', params: { region } });
+	const ready = once(h.child.stdout, 'data', { signal: t.signal });
+	const pending = complete('east');
+	await ready;
+	assert.equal((await h.request('cancel', { targetRequestId: pending.requestId, reason: 'caller' }).result).body.result, 'cancelled');
+	assert.deepEqual((await pending.result).body.body.payload, []);
+	assert.deepEqual((await complete('west').result).body.body.payload, ['Bay']);
+});
+
 test('Ash ESM and CommonJS commands use the same host-bound SDK', { timeout: 10000 }, async t => {
 	for (const commonjs of [false, true]) {
 		const source = commonjs
