@@ -144,7 +144,7 @@ export class DiscussionView extends Disposable {
 		const people = room.memberIds ? space?.members.filter(m => room.memberIds!.includes(m.id)).map(m => m.name) ?? []
 			: room.channel ? [localize('sessions.discussions.everyone', 'Everyone in {0}', space?.name)] : [localize('sessions.discussions.local', 'Local discussion')];
 		const labels = room.direct
-			? isArchivedDirect(room) ? localize('sessions.discussions.formerMember', 'This member has left the space.') : localize('sessions.discussions.private', 'Private conversation')
+			? isArchivedDirect(room) ? localize('sessions.discussions.formerMember', 'This member has left the space.') : localize('sessions.discussions.private', 'Private chat')
 			: [...people, ...room.bots.map(name => '@' + name)].join(' · ');
 		const pinned = this.discussions.isPinned(room.id);
 		const proactive = this.discussions.proactive(room.id);

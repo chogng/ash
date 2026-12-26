@@ -57,7 +57,7 @@ export const profileUsageSection: SettingsSectionContribution = {
 			kind: 'widget', id: 'profile.usage', title: activityTitle(),
 			description: localize({ bundle: 'ash.settings', key: 'categories.profile.description' }, 'Review token usage and activity across chats and sessions.'),
 			keywords: ['profile', 'usage', 'tokens', 'activity', 'cache', 'reasoning', 'background', byPurposeTitle(), byModelTitle(), bySessionTitle(), clearUsageLabel(), localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile')],
-			help: localize({ bundle: 'ash.settings', key: 'profile.help' }, 'View daily, weekly, or cumulative token usage for the last 365 days or a previous calendar year. Totals include conversation calls, activity titles, session titles and recaps. Background calls do not count toward the conversation’s context usage. Striped cells indicate unreported token usage. Input includes cache reads and writes. Output includes reasoning tokens. Focus the chart and use the arrow keys to inspect dates. Home and End move to the first and last dates. Refresh reads the latest usage.'),
+			help: localize({ bundle: 'ash.settings', key: 'profile.help' }, 'View daily, weekly, or cumulative token usage for the last 365 days or a previous calendar year. Totals include model calls for chats, activity titles, session titles and recaps. Background calls do not count toward the chat’s context usage. Striped cells indicate unreported token usage. Input includes cache reads and writes. Output includes reasoning tokens. Focus the chart and use the arrow keys to inspect dates. Home and End move to the first and last dates. Refresh reads the latest usage.'),
 			create: (instantiation, element) => instantiation.createInstance(ProfileUsage, element),
 		}],
 	}),
@@ -336,7 +336,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		const doc = this.byPurpose.ownerDocument;
 		const title = byPurposeTitle();
 		const names = {
-			conversation: localize({ bundle: 'ash.settings', key: 'profile.conversation' }, 'Conversation'),
+			conversation: localize({ bundle: 'ash.settings', key: 'profile.conversation' }, 'Chat'),
 			activityTitle: localize({ bundle: 'ash.settings', key: 'profile.activityTitle' }, 'Activity titles'),
 			threadTitle: localize({ bundle: 'ash.settings', key: 'profile.threadTitle' }, 'Session titles'),
 			threadRecap: localize({ bundle: 'ash.settings', key: 'profile.threadRecap' }, 'Session recaps'),

@@ -36,7 +36,7 @@ suite('Sessions Chat accessibility help', () => {
 			expect(text).toMatch(locale === 'en' ? /Type @ and part of a session title.*selected host/ : /输入 @ 和部分会话标题可查找所选主机上的会话/);
 			expect(text).toMatch(locale === 'en' ? /you can also use #session: before the title/ : /也可在标题前输入 #session:/);
 			expect(text).toMatch(locale === 'en' ? /reach Browsers above the input/ : /聚焦输入框上方的浏览器页签按钮/);
-			expect(text).toMatch(locale === 'en' ? /Press Enter or Space on Autopilot or Activities/ : /在“自动跟进”或“活动”上按 Enter 或空格/);
+			expect(text).toMatch(locale === 'en' ? /Use Tab to reach a pull request and Enter to open it/ : /使用 Tab 到达拉取请求，按 Enter 打开/);
 			expect(text).toMatch(locale === 'en' ? /Run New Session in Folder from the Command Palette/ : /从命令面板运行“在文件夹中创建会话”/);
 			const worktreeHelp = locale === 'en' ? /Use Enter or Space on New worktree to toggle it/ : /在“新建工作树”上按 Enter 或空格可切换开关/;
 			expect(text).toMatch(worktreeHelp);

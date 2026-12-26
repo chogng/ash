@@ -210,7 +210,7 @@ export class Discussions extends Disposable {
 				direct = find(current);
 			} finally { this.openingDirect = false; }
 		}
-		if (!direct) throw new Error(localize('sessions.discussions.directFailed', 'Unable to open the private conversation. Check space permissions.'));
+		if (!direct) throw new Error(localize('sessions.discussions.directFailed', 'Unable to open the private chat. Check space permissions.'));
 		this.open(discussionId(space, direct.id));
 	}
 

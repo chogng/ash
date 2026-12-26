@@ -81,7 +81,7 @@ test('Agent Debug Logs recording settings persist in the IDE and stay out of the
 	const agentsSettings = page.getByRole('region', { name: 'Settings', exact: true });
 	await expect(agentsSettings).toBeVisible();
 	await sessionsSettingsNavigation(agentsSettings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Agent Debug Logs', exact: true }).click();
-	await expect(agentsSettings.getByRole('searchbox', { name: 'Search conversations' })).toBeVisible();
+	await expect(agentsSettings.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
 	await expect(agentsSettings.getByText('Recording settings', { exact: true })).toHaveCount(0);
 	await expect(agentsSettings.getByRole('switch', { name: 'Record detailed requests and responses', includeHidden: true })).toHaveCount(0);
 	await expect(agentsSettings.getByRole('textbox', { name: 'Save directory on the App Server host', includeHidden: true })).toHaveCount(0);
@@ -119,9 +119,9 @@ test('Agent Debug Logs opens the selected conversation while detailed recording 
 		await expect(conversation).toBeVisible();
 		await expect(current).toBeVisible();
 		await expect(settings.getByText('录制设置', { exact: true })).toHaveCount(0);
-		await expect(settings.getByRole('button', { name: '刷新对话列表' })).toBeVisible();
+		await expect(settings.getByRole('button', { name: '刷新会话列表' })).toBeVisible();
 		await testInfo.attach('trace-conversations', { body: await page.screenshot(), contentType: 'image/png' });
-		const search = settings.getByRole('searchbox', { name: '搜索对话' });
+		const search = settings.getByRole('searchbox', { name: '搜索会话' });
 		await search.fill('启动');
 		await expect(current).toBeHidden();
 		await expect(conversation).toBeVisible();

@@ -184,8 +184,8 @@ export class ModalEditorPart extends Disposable {
 				async () => this.closeEditor(input),
 			);
 			const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, this.uriIdentity.retainUri(input.resource));
-			pane.create(instance.domNode);
-			void pane.setInput(input, instance.signal);
+			const signal = instance.create();
+			void pane.setInput(input, signal);
 			this.active.value?.setVisible(false);
 			this.active.value = instance;
 			this.currentEntry = { input, instance };
@@ -218,9 +218,9 @@ export class ModalEditorPart extends Disposable {
 		const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, this.uriIdentity.retainUri(input.resource));
 		this.pending.set(sequence, instance);
 		try {
-			pane.create(instance.domNode);
+			const signal = instance.create();
 			instance.setVisible(false);
-			await pane.setInput(input, instance.signal);
+			await pane.setInput(input, signal);
 		} catch (error) {
 			this.pending.deleteAndDispose(sequence);
 			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
@@ -348,24 +348,28 @@ export class ModalEditorPart extends Disposable {
 
 class ModalEditorPaneInstance extends Disposable {
 	public readonly domNode: HTMLDivElement;
-	public readonly signal: AbortSignal;
 
-	constructor(container: HTMLElement, public readonly pane: IEditorPane, identityLifetime: IDisposable) {
+	constructor(container: HTMLElement, public readonly pane: EditorPane, identityLifetime: IDisposable) {
 		super();
 		this._register(identityLifetime);
 		const ownerDocument = container.ownerDocument;
-		const AbortControllerConstructor = ownerDocument.defaultView?.AbortController ?? AbortController;
-		const abortController = new AbortControllerConstructor();
-		this.signal = abortController.signal;
 		this.domNode = h(ownerDocument, 'div');
 		this.domNode.className = 'ash-modal-editor-pane-host';
 		this.domNode.hidden = true;
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
 		this._register(pane);
-		this._register(toDisposable(() => pane.clearInput()));
-		this._register(toDisposable(() => pane.setVisible(false)));
+	}
+
+	public create(): AbortSignal {
+		// A failed create still owns the pane, but its controls cannot handle visibility or input yet.
+		this.pane.create(this.domNode);
+		const AbortControllerConstructor = this.domNode.ownerDocument.defaultView?.AbortController ?? AbortController;
+		const abortController = new AbortControllerConstructor();
+		this._register(toDisposable(() => this.pane.clearInput()));
+		this._register(toDisposable(() => this.pane.setVisible(false)));
 		this._register(toDisposable(() => abortController.abort()));
+		return abortController.signal;
 	}
 
 	public setVisible(visibility: boolean): void {

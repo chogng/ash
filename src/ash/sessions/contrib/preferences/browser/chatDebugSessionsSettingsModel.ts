@@ -39,14 +39,14 @@ export class ChatDebugSessionsSettingsModel extends ManagementSnapshot<ChatDebug
 	}
 
 	get title(): string { return chatDebugTitle.value; }
-	get help(): string { return localize({ bundle: 'ash.settings', key: 'chatDebug.conversationsHelp' }, 'Search conversations, then press Tab to reach a result. Enter or Space opens Agent Debug Logs for that conversation. Escape clears the search.'); }
+	get help(): string { return localize({ bundle: 'ash.settings', key: 'chatDebug.conversationsHelp' }, 'Search sessions, then press Tab to reach a result. Enter or Space opens Agent Debug Logs for that session. Escape clears the search.'); }
 	get ariaBusy(): boolean { return this.snapshot.kind === 'loading'; }
 	private get searchTooLong(): boolean { return [...this.query.trim()].length > maxSearchLength; }
 
 	get fields(): readonly ManagementFormField[] {
 		const catalog = this.snapshot.value;
 		const rows = catalog?.search === this.query.trim() ? catalog.rows : [];
-		const search = localize({ bundle: 'ash.settings', key: 'chatDebug.search' }, 'Search conversations');
+		const search = localize({ bundle: 'ash.settings', key: 'chatDebug.search' }, 'Search sessions');
 		return [
 			{
 				id: 'search', kind: 'text', inputType: 'search', label: search, placeholder: search,
@@ -55,7 +55,7 @@ export class ChatDebugSessionsSettingsModel extends ManagementSnapshot<ChatDebug
 			},
 			{
 				id: 'refresh', kind: 'action', presentation: 'heading', tone: 'quiet', icon: Lxicon.refresh, iconOnly: true,
-				label: localize({ bundle: 'ash.settings', key: 'chatDebug.refreshConversations' }, 'Refresh conversations'),
+				label: localize({ bundle: 'ash.settings', key: 'chatDebug.refreshConversations' }, 'Refresh sessions'),
 				enabled: !this.ariaBusy && this.snapshot.kind !== 'disconnected', run: () => this.refresh(),
 			},
 			{ id: 'conversations', kind: 'list', label: this.title, projectRows: true, rows },
@@ -71,16 +71,16 @@ export class ChatDebugSessionsSettingsModel extends ManagementSnapshot<ChatDebug
 	private status(): string {
 		switch (this.snapshot.kind) {
 			case 'idle': return '';
-			case 'disconnected': return localize({ bundle: 'ash.settings', key: 'chatDebug.disconnected' }, 'Connect to App Server to view conversations.');
-			case 'loading': return localize({ bundle: 'ash.settings', key: 'chatDebug.loading' }, 'Loading conversations…');
-			case 'error': return localize({ bundle: 'ash.settings', key: 'chatDebug.loadFailed' }, 'Could not load conversations. Refresh to try again.');
+			case 'disconnected': return localize({ bundle: 'ash.settings', key: 'chatDebug.disconnected' }, 'Connect to App Server to view sessions.');
+			case 'loading': return localize({ bundle: 'ash.settings', key: 'chatDebug.loading' }, 'Loading sessions…');
+			case 'error': return localize({ bundle: 'ash.settings', key: 'chatDebug.loadFailed' }, 'Could not load sessions. Refresh to try again.');
 			case 'ready':
-				if (this.snapshot.value.moreFailed) return localize({ bundle: 'ash.settings', key: 'chatDebug.moreFailed' }, 'Could not load more conversations.');
+				if (this.snapshot.value.moreFailed) return localize({ bundle: 'ash.settings', key: 'chatDebug.moreFailed' }, 'Could not load more sessions.');
 				if (this.snapshot.value.rows.length) return '';
 				if (this.searchTooLong) return localize({ bundle: 'ash.settings', key: 'chatDebug.searchTooLong' }, 'Search is limited to {0} characters.', maxSearchLength);
 				return this.query.trim()
-					? localize({ bundle: 'ash.settings', key: 'chatDebug.noMatches' }, 'No matching conversations')
-					: localize({ bundle: 'ash.settings', key: 'chatDebug.empty' }, 'No conversations yet');
+					? localize({ bundle: 'ash.settings', key: 'chatDebug.noMatches' }, 'No matching sessions')
+					: localize({ bundle: 'ash.settings', key: 'chatDebug.empty' }, 'No sessions yet');
 		}
 	}
 

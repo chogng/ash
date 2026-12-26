@@ -218,7 +218,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			const name = localize('symphony.githubRepository', 'GitHub repository');
 			const field = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, name));
 			form.append(field, h(document, 'p', { className: 'ash-symphony-muted' },
-				localize('symphony.publishLocalNotice', 'Only titles and descriptions will be published. Conversations and execution history stay local.')));
+				localize('symphony.publishLocalNotice', 'Only titles and descriptions will be published. Sessions and execution history stay local.')));
 			const destination = resources.add(new SelectBox(field, {
 				ariaLabel: name, presentation: 'field', selectedValue: repositories.length === 1 ? repositories[0] : '',
 				options: [

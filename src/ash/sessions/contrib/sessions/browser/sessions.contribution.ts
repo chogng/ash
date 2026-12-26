@@ -146,7 +146,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: {
 		valueType: 'boolean',
 		title: localize({ bundle: 'ash.sessions', key: 'sessions.drafts.title' }, 'Show drafts in the sidebar'),
-		description: localize({ bundle: 'ash.sessions', key: 'sessions.drafts.enabled' }, 'Show unsent new conversations in Drafts after switching away. Hiding the section keeps saved input available in search and history.'),
+		description: localize({ bundle: 'ash.sessions', key: 'sessions.drafts.enabled' }, 'Show new sessions with unsent messages in Drafts after switching away. Hiding the section keeps saved input available in search and history.'),
 	},
 });
 

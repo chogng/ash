@@ -4357,6 +4357,23 @@ test('EditorPart tracks MRU editors and reopens with another pane', async () => 
 	dom.window.close();
 });
 
+test('a modal pane that fails to create is disposed without hiding or clearing uninitialized controls', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using windowLifetime = toDisposable(() => dom.window.close());
+	const registry = new EditorPaneRegistry();
+	const cause = new Error('Pane creation failed');
+	const pane = new class extends TestEditorPane {
+		override create(): void { throw cause; }
+		override clearInput(): void { assert.fail('The pane never received an input'); }
+	}('test.editor.broken');
+	using registration = registry.registerEditorPane(descriptor(pane.id, '.ts', () => pane));
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	await assert.rejects(editor.openEditor(input('C:/project/broken.ts'), { ignoreError: true }, 'modalGroup'), error => error === cause);
+	assert.deepEqual(pane.visibilities, []);
+	assert.ok(pane.disposed);
+	assert.equal(dom.window.document.querySelector('.ash-modal-editor-pane-host'), null);
+});
+
 test('EditorPart reveals a replacement pane inside the active modal editor', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using domCleanup = toDisposable(() => dom.window.close());

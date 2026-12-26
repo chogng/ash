@@ -13,6 +13,7 @@ import '../../../codebase/browser/codebase.contribution.js';
 import { IAiSettingsSearchService } from '../../../../services/aiSettingsSearch/common/aiSettingsSearch.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../../../platform/codebase/common/codebaseService.js';
 import '../../../chat/browser/chat.shared.contribution.js';
+import '../../../inlineChat/browser/inlineChat.contribution.js';
 import { IBrowserPasswordService, UnavailableBrowserPasswordService } from '../../../../../platform/browserView/common/browserPasswordService.js';
 import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { ScreenshotGlobalShortcutSetting } from '../../../screenshotTool/common/constants.js';
@@ -2114,6 +2115,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	const model = new SettingsEditorModel(defaults.all);
 	assert.equal(findSettingCategory(layout, 'workbench.browser.openLinks'), 'browser');
 	assert.equal(findSettingCategory(layout, 'chat.tools.autoExpandFailures'), 'chat-tools');
+	assert.equal(findSettingCategory(layout, 'inlineChat.affordance'), 'chat-inline');
 	assert.deepEqual(layout.find(category => category.id === 'browser')?.groups.find(group => group.id === 'downloads')?.settings.map(setting => setting.id), [
 		'workbench.browser.downloadDirectory', 'workbench.browser.askBeforeDownload',
 	]);
@@ -2154,6 +2156,7 @@ test('settingsLayout is the single projection from registered settings to catego
 			'interaction',
 			'chat-usage',
 			'chat-appearance',
+			'chat-inline',
 			'chat-sharing',
 			'agents',
 			'chat-tools',

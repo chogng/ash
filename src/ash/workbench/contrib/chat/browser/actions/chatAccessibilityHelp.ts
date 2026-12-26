@@ -82,7 +82,7 @@ export function getReplyInputAccessibilityHelp(providerManagesDraft: boolean, ha
 			: localize({ bundle: 'ash.workbench', key: 'chat.input.replyWithoutModelControlHelp' }, 'Press Enter to send and Shift+Enter for a new line. Use Tab to reach the attachment and dictation controls. Press Enter or Space to open a menu and Escape to return.'),
 		!hasCommands && localize({ bundle: 'ash.workbench', key: 'chat.input.literalSlashHelp' }, 'Slash-prefixed text is sent as a normal message.'),
 		providerManagesDraft ? undefined : chatMenu
-			? localize('chat.input.chatMenuHelp', 'Open Add context and choose Upload for files and photos or Add folder to reference a folder by its path. Saved files use their paths. Images include their data. Use Right Arrow to open Design system, Plugins or Skills. Type @ and part of a session title to attach a conversation. Press Enter to select or Escape to cancel. Messages sent during a reply wait until it finishes.')
+			? localize('chat.input.chatMenuHelp', 'Open Add context and choose Upload for files and photos or Add folder to reference a folder by its path. Saved files use their paths. Images include their data. Use Right Arrow to open Design system, Plugins or Skills. To attach a session, type @ and part of its title. Press Enter to select or Escape to cancel. Messages sent during a reply wait until it finishes.')
 			: localize({ bundle: 'ash.workbench', key: 'chat.input.replyContextHelp' }, 'Use Add context to upload files or search for attachments. Use the arrow keys to choose a result and Enter to add it. While a reply is running, sending a follow-up queues it until the reply finishes.'),
 		getChatInputNoticeHelp(),
 	].filter(Boolean).join('\n');

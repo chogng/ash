@@ -180,7 +180,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const region = focused?.closest<HTMLElement>('.ash-bots-page, .ash-contacts-editor, .ash-contacts-toolbar');
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Open a conversation or choose Contacts to find people and Bots. In a group, mention a Bot with @ to request a reply. In a private Bot session, start a message with @ and choose a role to ask the current agent to delegate a task and report back here. Use Up and Down Arrow to move between roles and Enter to open one. Press Shift+F10 for role actions, or choose Create Bot in Contacts. Press Enter to send or Shift+Enter for a new line. <keybinding:editor.action.accessibleView> reads the current region.');
+					return localize('sessions.bots.help', 'Open a chat or choose Contacts to find people and Bots. In a group, mention a Bot with @ to request a reply. In a private Bot session, start a message with @ and choose a role to ask the current agent to delegate a task and report back here. Use Up and Down Arrow to move between roles and Enter to open one. Press Shift+F10 for role actions, or choose Create Bot in Contacts. Press Enter to send or Shift+Enter for a new line. <keybinding:editor.action.accessibleView> reads the current region.');
 				}
 				return region?.innerText ?? '';
 			}, () => {

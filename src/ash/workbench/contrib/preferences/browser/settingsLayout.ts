@@ -144,6 +144,12 @@ export const SettingsNavigation = [
 							'workbench.list.smoothScrolling',
 						],
 					},
+					{
+						id: 'session-list',
+						label: localize('settings.sessionList.label', 'Session list'),
+						description: '',
+						settings: ['sessions.drafts.enabled', 'sessions.list.*', 'sessions.swipeToNavigate'],
+					},
 				],
 			},
 			{
@@ -736,6 +742,20 @@ export const SettingsNavigation = [
 						label: localize('settings.chatConversationDisplay.label', 'Chat'),
 						description: localize('settings.chatConversationDisplay.description', 'Choose how Chat displays messages.'),
 						settings: ['chat.maxContentWidth', 'chat.stickyScroll.enabled', 'sessions.chatTimeline.display', 'chat.tips.enabled'],
+					},
+				],
+			},
+			{
+				id: 'chat-inline',
+				label: localize('settings.chatInline.label', 'Inline Chat'),
+				description: '',
+				presentation: 'general',
+				groups: [
+					{
+						id: 'inline-chat',
+						label: localize('settings.chatInline.label', 'Inline Chat'),
+						description: '',
+						settings: ['inlineChat.*'],
 					},
 				],
 			},
