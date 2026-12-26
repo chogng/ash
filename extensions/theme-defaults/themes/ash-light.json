@@ -5,6 +5,7 @@
   "include": "./light_syntax.json",
   "colors": {
     "foreground": "#3b3b3b",
+    "toolbar.iconForeground": "#1c1c1c",
     "editor.background": "#ffffff",
     "editor.foreground": "#333333",
     "scrollbar.shadow": "#00000000",

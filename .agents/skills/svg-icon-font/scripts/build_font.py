@@ -246,7 +246,33 @@ def convert_alternates(alternates, color_glyphs):
             yield name, None, path, outline
 
 
-def build(manifest, out, color_glyphs=(), *, alternates=None):
+def add_foreground_paints(font, names):
+    # Foreground paints use the same glyf outlines, including weight deltas.
+    # Drawing them as shapes avoids LCD text fringing on glyph edges.
+    existing = font["COLR"].table.BaseGlyphList if "COLR" in font else None
+    painted = {record.BaseGlyph for record in existing.BaseGlyphPaintRecord} if existing is not None else set()
+    paints = {
+        name: {"Format": otTables.PaintFormat.PaintGlyph, "Glyph": name,
+               "Paint": {"Format": otTables.PaintFormat.PaintSolid, "PaletteIndex": 0xFFFF, "Alpha": 1}}
+        for name in sorted(names - painted)
+    }
+    if not paints:
+        return
+    glyph_map = font.getReverseGlyphMap()
+    foreground = buildCOLR(paints, version=1, glyphMap=glyph_map)
+    if existing is None:
+        font["COLR"] = foreground
+        font["CPAL"] = buildCPAL([[(0, 0, 0, 1)]])
+    else:
+        # These paints have no LayerList references. Existing color records and
+        # their palettes can stay exactly as authored.
+        records = existing.BaseGlyphPaintRecord
+        records.extend(foreground.table.BaseGlyphList.BaseGlyphPaintRecord)
+        records.sort(key=lambda record: glyph_map[record.BaseGlyph])
+        existing.BaseGlyphCount = len(records)
+
+
+def build(manifest, out, color_glyphs=(), *, alternates=None, paint_foreground=False):
     family, sources = read_manifest(manifest)
     # Unencoded optical alternates share the base glyphs' palette and layer
     # compiler. Only the public sources belong in the cmap and preview.
@@ -306,6 +332,8 @@ def build(manifest, out, color_glyphs=(), *, alternates=None):
     if color_paints:
         fb.font["CPAL"] = buildCPAL([palette or [(0.0, 0.0, 0.0, 1.0)]])
         fb.font["COLR"] = buildCOLR(color_paints, version=1, glyphMap=fb.font.getReverseGlyphMap())
+    if paint_foreground:
+        add_foreground_paints(fb.font, {name for name, _, _ in sources})
     # Deterministic artifact bytes let callers distinguish artwork changes from
     # a mere rebuild. This fixed OpenType timestamp represents 2000-01-01 UTC.
     fb.font["head"].created = fb.font["head"].modified = 3029529600

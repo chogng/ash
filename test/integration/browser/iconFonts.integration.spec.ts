@@ -82,6 +82,80 @@ test('built-in WOFF2 glyphs preserve the IDE weight, icon cell and theme color',
 	expect(await icon.evaluate(element => getComputedStyle(element, '::before').visibility)).toBe('visible');
 });
 
+test('16px IDE toolbar strokes occupy single pixels at native resolution', async ({ page }) => {
+	// Sample perpendicular to straight strokes, away from caps, arrowheads and corners.
+	const samples: [string, 'row' | 'column', number, number[]][] = [
+		['arrow-left', 'column', 9, [7]],
+		['arrow-right', 'column', 6, [7]],
+		['arrow-up', 'row', 9, [7]],
+		['arrow-down', 'row', 6, [7]],
+		['menu', 'column', 8, [3, 7, 11]],
+		['align-left', 'column', 7, [3, 7, 11]],
+		['align-center', 'column', 8, [3, 7, 11]],
+		['align-right', 'column', 9, [3, 7, 11]],
+		['list-unordered', 'column', 8, [3, 7, 11]],
+		['pause', 'row', 8, [4, 11]],
+		['split-horizontal', 'row', 8, [1, 7, 13]],
+		['split-vertical', 'column', 8, [1, 7, 13]],
+		['terminal-cmd', 'column', 10, [1, 11, 14]],
+	];
+	const { codepoints } = JSON.parse(readFileSync(new URL('../../../resources/icons/font/manifest.json', import.meta.url), 'utf8'));
+	await page.goto('/themes.html');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await expectIconFontLoaded(page.locator('#product-icon .ash-icon'));
+	const profiles = await page.evaluate(samples => {
+		const ctx = new OffscreenCanvas(16, 16).getContext('2d', { willReadFrequently: true })!;
+		ctx.font = '400 16px "Ash UI Icons"';
+		return samples.map(({ character, axis, offset }) => {
+			ctx.clearRect(0, 0, 16, 16);
+			ctx.fillText(character, 0, 16);
+			const { data } = axis === 'row' ? ctx.getImageData(0, offset, 16, 1) : ctx.getImageData(offset, 0, 1, 16);
+			return Array.from({ length: 16 }, (_, i) => data[4 * i + 3]);
+		});
+	}, samples.map(([id, axis, offset]) => ({ character: String.fromCodePoint(parseInt(codepoints[id], 16)), axis, offset })));
+	for (const [index, [id, , , strokes]] of samples.entries()) {
+		expect(profiles[index], id).toEqual(Array.from({ length: 16 }, (_, i) => strokes.includes(i) ? 255 : 0));
+	}
+});
+
+test.describe('IDE icons on fractional displays', () => {
+	test.use({ deviceScaleFactor: 1.25 });
+
+	test('the plus has a solid core and neutral edges on an opaque toolbar', async ({ page }) => {
+		await page.goto('/themes.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const icon = page.locator('#product-icon .ash-icon');
+		await expectIconFontLoaded(icon);
+		await icon.evaluate(element => {
+			Object.assign(element.style, { position: 'fixed', top: '16px', left: '16px', color: '#1c1c1c', background: '#f8f8f8' });
+		});
+		const pixels = await icon.screenshot();
+		const result = await page.evaluate(async bytes => {
+			const image = await createImageBitmap(new Blob([Uint8Array.from(bytes)]));
+			const { width, height } = image;
+			const ctx = new OffscreenCanvas(width, height).getContext('2d')!;
+			ctx.drawImage(image, 0, 0);
+			image.close();
+			const { data } = ctx.getImageData(0, 0, width, height);
+			let fringe = 0;
+			for (let i = 0; i < data.length; i += 4) {
+				const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+				fringe = Math.max(fringe, Math.max(r, g, b) - Math.min(r, g, b));
+			}
+			// Sample each arm away from the round caps and the intersection.
+			const row = Array.from({ length: width }, (_, x) => data[4 * (5 * width + x)]!);
+			const column = Array.from({ length: height }, (_, y) => data[4 * (y * width + 5)]!);
+			return { width, height, fringe, row, column };
+		}, [...pixels]);
+		expect([result.width, result.height]).toEqual([20, 20]);
+		expect(result.fringe).toBeLessThanOrEqual(1);
+		for (const stroke of [result.row, result.column]) {
+			expect(Math.min(...stroke)).toBeLessThanOrEqual(30);
+			expect(stroke.filter(value => value < 245)).toHaveLength(2);
+		}
+	});
+});
+
 test('a failed built-in font load keeps the native glyph node without an SVG fallback', async ({ page }) => {
 	await page.route(/\/lxicon(?:-[\w-]+)?\.woff2(?:\?.*)?$/, route => route.request().resourceType() === 'font' ? route.abort() : route.continue());
 	await page.goto('/themes.html');

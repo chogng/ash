@@ -5,6 +5,7 @@
   "include": "./dark_syntax.json",
   "colors": {
     "foreground": "#cccccc",
+    "toolbar.iconForeground": "#dedede",
     "editor.background": "#1e1e1e",
     "editor.foreground": "#d4d4d4",
     "scrollbar.shadow": "#191b1d4d",

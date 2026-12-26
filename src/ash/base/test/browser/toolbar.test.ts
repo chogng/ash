@@ -484,6 +484,12 @@ suite('ToolBar browser foundation', () => {
 		await expect(showChat.locator('.ash-button-label')).toBeVisible();
 		await expect(close.locator('.ash-button-label')).toBeHidden();
 		await expect(showChat.locator('[data-ash-icon-id="minimize"]')).toBeVisible();
+		await toolbar.evaluate(element => {
+			element.style.setProperty('--ash-toolbar-iconForeground', 'rgb(28, 28, 28)');
+			element.style.setProperty('--ash-button-foreground', 'rgb(59, 59, 59)');
+		});
+		await expect(close.locator('.ash-icon')).toHaveCSS('color', 'rgb(28, 28, 28)');
+		await expect(showChat.locator('.ash-icon')).toHaveCSS('color', 'rgb(59, 59, 59)');
 		await showChat.focus();
 		await page.keyboard.press('ArrowRight');
 		await expect(close).toBeFocused();

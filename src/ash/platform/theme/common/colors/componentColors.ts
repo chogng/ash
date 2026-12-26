@@ -1,5 +1,6 @@
 import { registerColor, transparent } from '../colorUtils.js';
 import { contrastBorder, foreground, widgetBorder } from './baseColors.js';
+import { buttonForeground } from './inputColors.js';
 
 const owner = 'platform.theme.components';
 const color = (id: string, dark: string, light: string, hcDark: string | null, hcLight: string | null, description: string): string =>
@@ -17,6 +18,7 @@ export const actionBarToggledBackground = color('actionBar.toggledBackground', '
 export const tabListHoverBackground = color('tabList.hoverBackground', '#45454b', '#e2e2e4', '#333333', '#dddddd', 'Background for a hovered TabList tab.');
 export const tabListActiveBackground = color('tabList.activeBackground', '#37373d', '#e4e6f2', '#333333', '#dddddd', 'Background for a selected TabList tab.');
 export const toolbarHoverBackground = color('toolbar.hoverBackground', '#5a5d5e50', '#5a5d5e29', '#333333', '#dddddd', 'Hovered toolbar item background.');
+export const toolbarIconForeground = alias('toolbar.iconForeground', buttonForeground, 'Foreground of icon actions in default toolbars.');
 const actionRowColor = (id: string, opacity: number, hcDark: string, hcLight: string, description: string) =>
 	registerColor(id, {
 		dark: transparent(foreground, opacity), light: transparent(foreground, opacity), hcDark, hcLight,

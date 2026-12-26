@@ -55,13 +55,11 @@
 	padding: 0;
 }
 
-.ash-composite-bar-item:hover > .ash-composite-bar-action,
-.ash-composite-bar-item.checked > .ash-composite-bar-action {
-	opacity: 1;
+.ash-composite-bar .ash-composite-bar-item:is(:hover, .checked) {
+	color: var(--ash-compositeBar-foreground);
 }
 
 .ash-composite-bar-item.checked {
-	color: var(--ash-compositeBar-foreground);
 	background: var(--ash-tabList-activeBackground);
 }
 
@@ -76,7 +74,6 @@
 	color: inherit;
 	background: transparent;
 	text-decoration: none;
-	opacity: 0.6;
 	cursor: inherit;
 	font: inherit;
 	font-weight: var(--ash-fontWeight-semiBold);
@@ -301,11 +298,6 @@
 .ash-composite-bar-label .ash-composite-bar-action {
 	width: auto;
 	font-weight: var(--ash-fontWeight-regular);
-	opacity: 1;
-}
-
-.ash-composite-bar-label .ash-composite-bar-item:hover {
-	color: var(--ash-compositeBar-foreground);
 }
 
 .ash-composite-bar-label .ash-composite-bar-item:focus-visible {

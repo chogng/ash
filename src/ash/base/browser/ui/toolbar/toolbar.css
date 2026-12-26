@@ -18,6 +18,11 @@
 	color: inherit;
 }
 
+/* Keep labels, primary buttons and explicit action colors independent. */
+.ash-toolbar-default > .ash-action-view-item.icon {
+	--ash-button-foreground: var(--ash-toolbar-iconForeground);
+}
+
 .ash-toolbar
 	> .ash-action-view-item
 	> .ash-button-quiet:where(:not(:disabled):hover),

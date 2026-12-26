@@ -6,17 +6,15 @@ import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from fontTools.colorLib.builder import buildCOLR, buildCPAL
 from fontTools.otlLib.builder import buildStatTable
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._f_v_a_r import Axis
-from fontTools.ttLib.tables.otTables import PaintFormat
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.varLib.featureVars import addFeatureVariations
 from fontTools.varLib.models import normalizeValue
 from picosvg.svg_types import SVGPath, difference, union
 
-from build_font import SVG_NS, build as build_static, read_manifest
+from build_font import SVG_NS, add_foreground_paints, build as build_static, read_manifest
 
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 DEFINITIONS = {"defs", "mask", "clipPath"}
@@ -303,32 +301,6 @@ def merge_sessions(variable_path, static_path, codepoints, weight_offsets, optic
         return {"codepoints": len(expected), "glyphs": len(font.getGlyphOrder()) - 1,
                 "variableGlyphs": sum(bool(weight_offsets[name]) for name in names),
                 "opticalSizes": {size: len(mapping) for size, mapping in optical_mappings.items()}}
-
-
-def add_foreground_paints(font, names):
-    # Foreground paints use the same glyf outlines, including weight deltas.
-    # Drawing them as shapes avoids LCD text fringing on Sessions glyph edges.
-    existing = font["COLR"].table.BaseGlyphList if "COLR" in font else None
-    painted = {record.BaseGlyph for record in existing.BaseGlyphPaintRecord} if existing is not None else set()
-    paints = {
-        name: {"Format": PaintFormat.PaintGlyph, "Glyph": name,
-               "Paint": {"Format": PaintFormat.PaintSolid, "PaletteIndex": 0xFFFF, "Alpha": 1}}
-        for name in sorted(names - painted)
-    }
-    if not paints:
-        return
-    glyph_map = font.getReverseGlyphMap()
-    foreground = buildCOLR(paints, version=1, glyphMap=glyph_map)
-    if existing is None:
-        font["COLR"] = foreground
-        font["CPAL"] = buildCPAL([[(0, 0, 0, 1)]])
-    else:
-        # These paints have no LayerList references. Existing color records and
-        # their palettes can stay exactly as authored.
-        records = existing.BaseGlyphPaintRecord
-        records.extend(foreground.table.BaseGlyphList.BaseGlyphPaintRecord)
-        records.sort(key=lambda record: glyph_map[record.BaseGlyph])
-        existing.BaseGlyphCount = len(records)
 
 
 def add_optical_sizes(font, optical_fonts):

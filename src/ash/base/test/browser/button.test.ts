@@ -319,14 +319,24 @@ suite('Split button rendering', () => {
 			});
 		}
 
-		test('the IDE glyph stays centered as the toolbar size and position change', async () => {
+		test('the IDE paints the toolbar glyph at its native size as the button changes', async () => {
 			const toolbar = browser.page.locator('#labelled-toolbar');
 			const button = toolbar.getByRole('button', { name: 'Close', exact: true });
 			for (const size of [22, 24, 28, 32]) {
 				await toolbar.evaluate((element, size) => element.style.setProperty('--ash-toolbar-actionSize', size + 'px'), size);
 				await expect(button).toHaveCSS('width', size + 'px');
-				await expect(button.locator('.ash-icon')).toHaveCSS('font-size', '16px');
-				await expectCenteredIcon(button, 1);
+				const icon = button.locator('.ash-icon');
+				await expect(icon).toHaveCSS('font-size', '16px');
+				const paint = await icon.evaluate(element => {
+					const { fontSize, transform, filter } = getComputedStyle(element, '::before');
+					return { fontSize, transform, filter };
+				});
+				expect(paint).toEqual({ fontSize: '16px', transform: 'none', filter: 'none' });
+				const slot = (await button.boundingBox())!;
+				const glyph = (await icon.boundingBox())!;
+				expect(glyph.x + glyph.width / 2).toBeCloseTo(slot.x + slot.width / 2, 2);
+				expect(glyph.y + glyph.height / 2).toBeCloseTo(slot.y + slot.height / 2, 2);
+				await expectCenteredIcon(button, 1, 'pixel-snapped');
 			}
 		});
 	});

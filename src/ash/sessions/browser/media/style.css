@@ -22,6 +22,7 @@
 	--ash-sessions-sidebar-row-inset: var(--ash-spacing-size80);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size20);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
+	--ash-toolbar-iconForeground: var(--ash-button-foreground);
 	--ash-sessions-inline-action-size: var(--ash-spacing-size240);
 	--ash-sessions-scrollbar-thumb-size: 6px;
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
@@ -302,6 +303,34 @@
 .ash-sessions-window .ash-icon-default-font .ash-icon-font-layer::before {
 	/* Some controls size the glyph on ::before. Use its CSS pixels, before display scaling. */
 	font-variation-settings: "opsz" calc(1em / 1px);
+}
+
+@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx) or (resolution: 4dppx)) {
+	:where(.ash-sessions-window .ash-icon-default-font) {
+		position: relative;
+	}
+
+	@container style(--ash-icon-paint-size) {
+		.ash-sessions-window .ash-icon-default-font:not(.ash-icon-layered) {
+			overflow: clip;
+		}
+
+		/* Snap the same origin as the control, then center the glyph at paint
+		   time. A 20px glyph at 125% has 2.5px insets in a 24px control and
+		   5px in a 28px control. Both keep the original layout and optical size. */
+		.ash-sessions-window .ash-icon-default-font::before,
+		.ash-sessions-window .ash-icon-default-font .ash-icon-font-layer::before {
+			contain: none;
+			position: absolute;
+			inset: calc((100% - var(--ash-icon-paint-size)) / 2);
+			font-size: 2em;
+			line-height: 1;
+			text-align: left;
+			transform-origin: 0 0;
+			transform: translate(50%, 50%) scale(0.5) translate(-0.5em, -0.5em);
+			will-change: transform;
+		}
+	}
 }
 
 .ash-sessions-window .ash-chat-sent-image-thumbnails:not([hidden]) {

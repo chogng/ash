@@ -217,7 +217,9 @@ def compile_fonts(source, media, typescript, out):
     agent, agent_layers, agent_colors = face("20")
     if layers != agent_layers:
         raise ValueError("Animated icon layers must share IDs and animation origins across sizes")
-    report = build(ide, out / "static", colors)
+    # Keep IDE strokes on one vector paint path, including on opaque surfaces
+    # where Chromium would otherwise apply LCD subpixel text antialiasing.
+    report = build(ide, out / "static", colors, paint_foreground=True)
     sessions_profile = source / "font/sessions.json"
     optical_sources = {size: {path.stem: path for path in (source / size).glob("*.svg")} for size in OPTICAL_SIZES}
     sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors, layers=agent_layers,

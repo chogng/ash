@@ -333,6 +333,23 @@ suite('composite browser component', () => {
 		await expect(badge).toHaveCount(0);
 	});
 
+	test('inactive activity icons use the theme foreground at full opacity', async () => {
+		const { page } = browserTests;
+		await page.goto('/composite.html?badges&modernBadges');
+		await page.waitForFunction(() => !!window.ashCompositeIntegration);
+		await page.evaluate(async () => {
+			window.ashCompositeIntegration.setBadgeOrientation('vertical');
+			await window.ashCompositeIntegration.setEditorTheme('ash-light');
+		});
+		const tab = page.locator('#badge-icon [data-action-id="second"]');
+		await expect(tab).toHaveAttribute('aria-selected', 'false');
+		const icon = tab.locator('.ash-icon');
+		await expect(tab.locator('.ash-composite-bar-action')).toHaveCSS('opacity', '1');
+		await expect(icon).toHaveCSS('color', 'rgb(97, 97, 97)');
+		await tab.hover();
+		await expect(icon).not.toHaveCSS('color', 'rgb(97, 97, 97)');
+	});
+
 	test('modern activity badges preserve focus above the icon stacking context', async function () {
 		const { page } = browserTests;
 		const testInfo = browserTests.info;

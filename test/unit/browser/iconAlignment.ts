@@ -16,7 +16,7 @@ export async function expectIconLayout(icon: Locator): Promise<void> {
 }
 
 /** Compare symmetric artwork to its painted slot, including antialiased edges. */
-export async function expectCenteredIcon(slot: Locator, offset = 0): Promise<void> {
+export async function expectCenteredIcon(slot: Locator, offset = 0, alignment: 'exact' | 'pixel-snapped' = 'exact'): Promise<void> {
 	const page = slot.page();
 	const icon = slot.locator('.ash-icon:visible');
 	await expect(icon).toBeVisible();
@@ -71,7 +71,10 @@ export async function expectCenteredIcon(slot: Locator, offset = 0): Promise<voi
 			const icon = center(1);
 			return { x: icon.x - slot.x, y: icon.y - slot.y };
 		}, [...pixels]);
-		expect(Math.max(Math.abs(delta.x), Math.abs(delta.y)), JSON.stringify({ offset, delta })).toBeLessThan(0.25);
+		// Native text can snap to the nearest device pixel. Agent Window uses
+		// fractional insets, so its painted center must still match the slot.
+		const rounding = alignment === 'pixel-snapped' ? 0.5 : 0;
+		expect(Math.max(Math.abs(delta.x), Math.abs(delta.y)), JSON.stringify({ offset, delta })).toBeLessThan(rounding + 0.25);
 	} finally {
 		await slot.evaluate(node => node.removeAttribute('data-measure-icon'));
 		await style.evaluate(node => node.parentNode?.removeChild(node));

@@ -311,6 +311,23 @@ glyphs:
             with self.subTest(codepoint=codepoint), self.assertRaises(ValueError):
                 build(self.manifest(entries), self.root / "font")
 
+    def test_foreground_paint_reuses_the_monochrome_outline_and_keeps_its_metrics(self):
+        source = self.svg('<path d="M7 1H8V14H7Z"/>')
+        manifest = self.manifest([{"id": "bar", "unicode": "E001", "source": source.name}])
+        plain = build(manifest, self.root / "plain")
+        painted = build(manifest, self.root / "painted", paint_foreground=True)
+        self.assertEqual(painted["colorGlyphs"], 0)
+        with TTFont(plain["woff2"]) as original, TTFont(painted["woff2"]) as font:
+            self.assertNotIn("COLR", original)
+            self.assertEqual(font["glyf"]["bar"].coordinates, original["glyf"]["bar"].coordinates)
+            self.assertEqual(font["hmtx"].metrics, original["hmtx"].metrics)
+            record, = font["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord
+            self.assertEqual(record.BaseGlyph, "bar")
+            self.assertEqual(record.Paint.Format, otTables.PaintFormat.PaintGlyph)
+            self.assertEqual(record.Paint.Glyph, "bar")
+            self.assertEqual(record.Paint.Paint.PaletteIndex, 0xFFFF)
+            self.assertEqual(record.Paint.Paint.Alpha, 1)
+
     def test_color_font_preserves_palette_foreground_alpha_and_strokes(self):
         source = self.svg('<path fill="#d97757" d="M2 2H7V7H2Z"/><path fill="none" stroke="currentColor" stroke-opacity=".5" d="M9 2V7"/><circle cx="8" cy="12" r="2" fill="white"/>', "painted")
         manifest = self.manifest([{"id": "painted", "unicode": "E001", "source": source.name}])
