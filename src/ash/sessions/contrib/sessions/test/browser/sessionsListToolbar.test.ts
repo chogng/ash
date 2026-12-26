@@ -576,9 +576,10 @@ suite('Sessions list toolbar', () => {
 					await expect(page.getByRole('menuitemradio', { name: chinese ? '平铺' : 'Flat List', exact: true })).toBeVisible();
 					const selected = page.getByRole('menuitemradio', { name: chinese ? '项目' : 'Projects', exact: true, checked: true });
 					await expect(selected).toBeVisible();
-					const parentEdge = await group.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect().right);
-					const submenuEdge = await selected.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect().left);
-					expect(Math.abs(submenuEdge - parentEdge)).toBeLessThan(1);
+					const parent = await group.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect());
+					const submenu = await selected.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect());
+					expect(submenu.left - parent.right).toBeCloseTo(2, 0);
+					expect(submenu.top).toBeCloseTo(parent.top, 0);
 					const label = (await selected.locator('.ash-button-label').boundingBox())!;
 					const check = (await selected.locator('.ash-menu-trailing-slot [data-ash-icon-id="check"]').boundingBox())!;
 					const inset = await selected.evaluate(row => parseFloat(getComputedStyle(row).paddingInlineStart));

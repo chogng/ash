@@ -83,6 +83,28 @@ suite('Menu browser behavior', () => {
 		});
 	}
 
+	for (const side of ['right', 'left'] as const) {
+		test(`positions the submenu outside the parent's ${side} edge and aligns the first row to the trigger`, async () => {
+			await open('nested');
+			const { page } = browser;
+			await page.setViewportSize({ width: 540, height: 400 });
+			await page.evaluate(side => {
+				document.body.style.zoom = '1.25';
+				document.querySelector<HTMLElement>('.ash-menu')!.style.paddingInline = '11px 15px';
+				window.ashMenuTest.popup(side === 'right' ? 12 : innerWidth - 12, 12);
+			}, side);
+			const trigger = page.getByRole('menuitem', { name: 'First', exact: true });
+			await trigger.press('ArrowRight');
+			const choice = page.getByRole('menuitemradio', { name: 'Choice', exact: true });
+			await expect(choice).toBeFocused();
+			const parent = await trigger.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect());
+			const child = await choice.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect());
+			const gap = side === 'right' ? child.left - parent.right : parent.left - child.right;
+			expect(Math.abs(gap - 2 * 1.25)).toBeLessThanOrEqual(0.51);
+			expect(Math.abs((await choice.boundingBox())!.y - (await trigger.boundingBox())!.y)).toBeLessThanOrEqual(0.51);
+		});
+	}
+
 	for (const side of ['left', 'right'] as const) {
 		test(`floating menus avoid ${side} window controls and follow visible overlay geometry`, async () => {
 			await open('basic');

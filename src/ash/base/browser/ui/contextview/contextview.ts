@@ -48,6 +48,8 @@ export interface ContextViewOptions {
 	readonly anchorAlignment?: AnchorAlignment;
 	readonly anchorPosition?: AnchorPosition;
 	readonly anchorAxisAlignment?: AnchorAxisAlignment;
+	/** Position beside this surface while keeping the trigger as the vertical and interaction anchor. */
+	readonly horizontalAnchor?: Element;
 	/** For a side-by-side view, align this content element with the anchor’s top edge. */
 	readonly alignTopTo?: Element;
 	/** For a side-by-side view, align this content element with the anchor’s bottom edge. */
@@ -385,6 +387,7 @@ export class ContextView
 		));
 		const observed: Element[] = [this.element];
 		if (isElementAnchor) observed.push(anchor);
+		if (options.horizontalAnchor) observed.push(options.horizontalAnchor);
 		if (options.dropdownTrigger && options.dropdownTrigger !== anchor) observed.push(options.dropdownTrigger);
 		if (this.menuRegion) observed.push(this.menuRegion.element);
 		this.visibleListeners.add(observeResize(observed, () => this.layout()));
@@ -444,7 +447,8 @@ export class ContextView
 		const besideRegion = region && rightGap !== undefined && options.anchorAxisAlignment === undefined
 			&& region.right + gap + bounds.width <= viewport.left + viewport.width;
 		const axis = besideRegion ? AnchorAxisAlignment.Horizontal : options.anchorAxisAlignment;
-		const anchorRect = { left: anchor.left, top, width: besideRegion ? region.right - anchor.left : anchor.width, height: anchor.height };
+		const horizontal = options.horizontalAnchor?.getBoundingClientRect() ?? anchor;
+		const anchorRect = { left: horizontal.left, top, width: besideRegion ? region.right - horizontal.left : horizontal.width, height: anchor.height };
 		const result = layout2d(viewport, bounds, anchorRect, {
 			anchorAlignment: besideRegion ? AnchorAlignment.Left : region ? AnchorAlignment.Auto : options.anchorAlignment,
 			alignmentRegion: region,

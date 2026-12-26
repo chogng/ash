@@ -34,8 +34,6 @@
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-position: absolute;
-	/* Bordered menus include the stroke in the distance from the row to the edge. */
-	--ash-menu-submenu-gap: 7px;
 	--ash-menu-item-padding-inline: var(--ash-spacing-size80);
 	--ash-action-widget-pointer-focus-outline-color: var(
 		--ash-contrastBorder,
@@ -575,7 +573,6 @@
 
 	/* Paint the light outline over the shadow so the edge stays darker than its surroundings. */
 	[data-color-scheme="light"] & {
-		--ash-menu-submenu-gap: var(--ash-spacing-size60);
 		border: 0;
 		box-shadow:
 			0 0 0 var(--ash-strokeThickness)

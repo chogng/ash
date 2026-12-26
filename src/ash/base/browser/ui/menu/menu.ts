@@ -471,11 +471,11 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			const content = this.menu.getContainer();
 			const rowSelector = ':scope > .ash-action-view-item > :is(.ash-button, .ash-input-box)';
 			const alignBottom = this.options.submenuOptions?.submenuVerticalAlignment === 'bottom';
-			// The anchor is the row, so the host's gap includes its menu inset.
-			const gap = parseFloat(getWindow(content).getComputedStyle(this.button.element).getPropertyValue('--ash-menu-submenu-gap'));
+			const gap = parseFloat(getWindow(trigger).getComputedStyle(trigger).getPropertyValue('--ash-menu-submenu-gap'));
 			this.onWillOpenSubmenu?.(this);
 			const shown = this.contextView.show({
-				anchor: this.button.element,
+				anchor: trigger,
+				horizontalAnchor: ContextView.getContainingMenu(trigger)?.element,
 				content,
 				anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 				// Resolve the alignment row at layout time because loading can replace it.
