@@ -1,6 +1,8 @@
 use super::ConnectionState;
 use super::RpcError;
 use super::decode;
+use super::request_dispatch::GlobReads;
+use super::request_dispatch::ReadSlots;
 use super::result;
 use ash_app_server_protocol::protocol::common::EmptyParams;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -31,15 +33,16 @@ use search::Page as ContentSearchPage;
 use search::Pattern as ContentSearchPattern;
 use search::Query as ContentSearchQuery;
 use serde_json::Value;
+use std::sync::Arc;
 use std::sync::OnceLock;
 
-pub(super) type GlobSnapshot = OnceLock<CompletedGlob>;
+pub(super) type GlobSnapshot = OnceLock<PendingGlob>;
 
 #[derive(Debug)]
-pub(super) struct CompletedGlob {
+pub(super) struct PendingGlob {
     authorization: ash_file_access::Authorization,
     query: search::GlobQuery,
-    result: FileGlobResult,
+    result: tokio::sync::OnceCell<FileGlobResult>,
 }
 
 /// Coordinates the existing owners needed by the search adapter.
@@ -110,11 +113,10 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             },
             max_results: params.max_results,
         };
-        let found = self
-            .with_file_search(params.target, |service, authorization| {
-                service.fuzzy(authorization.dir(), &query, cancellation)
-            })
-            .await?;
+        let (authorization, service) = self.file_search_target(params.target).await?;
+        let found = run_file_search(&authorization, || {
+            service.fuzzy(authorization.dir(), &query, cancellation)
+        })?;
         Ok(FileFuzzyResult {
             matches: found
                 .matches
@@ -142,7 +144,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         &self,
         params: &Value,
         cancellation: &CancellationToken,
-        snapshot: Option<&GlobSnapshot>,
+        snapshot: Option<(&GlobReads, &Arc<GlobSnapshot>, &ReadSlots)>,
     ) -> Result<Value, RpcError> {
         let params: FileGlobParams = decode(params)?;
         let query = search::GlobQuery {
@@ -152,18 +154,19 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             required_pattern: params.required_pattern,
             max_results: params.max_results,
         };
-        let found = self
-            .with_file_search(params.target, |service, authorization| {
-                // Never wait on another operation's cancellation token. Concurrent
-                // leaders may both scan, but queued readers only reuse a success.
-                if let Some(done) = snapshot.and_then(OnceLock::get)
-                    && done.authorization.same_grant(authorization)
-                    && done.query == query
-                    && !cancellation.is_cancelled()
-                {
-                    return Ok(done.result.clone());
+        let (authorization, service) = {
+            // Do not carry a session resolution permit into a shared wait.
+            let _resolution = match (&params.target, snapshot) {
+                (FileGlobTarget::Session { .. }, Some((_, _, slots))) => {
+                    Some(slots.acquire().await)
                 }
-                let found = service.glob(authorization.dir(), &query, cancellation)?;
+                _ => None,
+            };
+            self.file_search_target(params.target).await?
+        };
+        let scan = |query: &search::GlobQuery| {
+            run_file_search(&authorization, || {
+                let found = service.glob(authorization.dir(), query, cancellation)?;
                 let paths = found
                     .paths
                     .into_iter()
@@ -176,30 +179,57 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
                             .join("/")
                     })
                     .collect();
-                let result = FileGlobResult {
+                Ok(FileGlobResult {
                     paths,
                     total_matches: found.total_matches,
-                };
-                if let Some(snapshot) = snapshot
-                    && snapshot.get().is_none()
-                {
-                    let _ = snapshot.set(CompletedGlob {
-                        authorization: authorization.clone(),
-                        query,
-                        result: result.clone(),
-                    });
-                }
-                Ok(result)
+                })
             })
-            .await?;
-        result(&found)
+        };
+        let Some((reads, batch, slots)) = snapshot else {
+            return result(&scan(&query)?);
+        };
+        // Join at resource admission, but match only after authorization.
+        // An unrelated query gets its own read without waiting for this key.
+        let candidate = PendingGlob {
+            authorization: authorization.clone(),
+            query,
+            result: tokio::sync::OnceCell::new(),
+        };
+        let other = batch.set(candidate).err();
+        let first = batch.get().expect("glob batch has a query");
+        let selected = other
+            .as_ref()
+            .filter(|entry| {
+                !first.authorization.same_grant(&entry.authorization) || first.query != entry.query
+            })
+            .unwrap_or(first);
+        let read = slots.snapshot(&selected.result, async || {
+            reads.detach(batch);
+            scan(&selected.query)
+        });
+        let found = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(RpcError::new(-32800, AppServerErrorName::RequestCancelled)),
+            found = read => found?,
+        };
+        // Revocation may have occurred while the caller was waiting.
+        let _lease = authorization
+            .admit_async()
+            .await
+            .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?;
+        result(found)
     }
 
-    async fn with_file_search<T>(
+    async fn file_search_target(
         &self,
         target: FileGlobTarget,
-        run: impl FnOnce(&search::Service, &ash_file_access::Authorization) -> Result<T, search::Error>,
-    ) -> Result<T, RpcError> {
+    ) -> Result<
+        (
+            ash_file_access::Authorization,
+            std::sync::Arc<search::Service>,
+        ),
+        RpcError,
+    > {
         let (authorization, service) = match target {
             FileGlobTarget::Workspace { dir_id } => {
                 let runtime = self
@@ -236,17 +266,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         };
         let service =
             service.ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
-        // Directory replacement or revocation waits for the full authorized scan.
-        crate::host_runtime::blocking(|| {
-            authorization.execute(
-                authorization.subject(),
-                authorization.dir(),
-                Permission::SearchFiles,
-                || run(&service, &authorization),
-            )
-        })
-        .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
-        .map_err(file_search_error)
+        Ok((authorization, service))
     }
 
     pub(super) fn file_glob_cancel(
@@ -462,6 +482,22 @@ fn protocol_freshness(freshness: search::Freshness) -> ContentSearchFreshness {
         search::Freshness::Indexed => ContentSearchFreshness::Indexed,
         search::Freshness::Current => ContentSearchFreshness::Current,
     }
+}
+
+fn run_file_search<T>(
+    authorization: &ash_file_access::Authorization,
+    run: impl FnOnce() -> Result<T, search::Error>,
+) -> Result<T, RpcError> {
+    crate::host_runtime::blocking(|| {
+        authorization.execute(
+            authorization.subject(),
+            authorization.dir(),
+            Permission::SearchFiles,
+            run,
+        )
+    })
+    .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
+    .map_err(file_search_error)
 }
 
 fn file_search_error(error: search::Error) -> RpcError {

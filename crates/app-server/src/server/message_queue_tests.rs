@@ -23,9 +23,37 @@ fn byte_leases_release_on_completion_and_control_has_independent_capacity() {
 }
 
 #[test]
+fn concurrent_reservations_share_one_limit_and_release_on_another_thread() {
+    let budget = MessageBudget::new(8);
+    let start = std::sync::Barrier::new(8);
+    let leases = thread::scope(|scope| {
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    budget.try_reserve(3)
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(leases.len(), 2);
+    assert!(budget.try_reserve(usize::MAX).is_none());
+    let last = budget.try_reserve(2).unwrap();
+    assert!(budget.try_reserve(1).is_none());
+    drop(leases);
+    assert!(budget.try_reserve(7).is_none());
+    drop(last);
+    assert!(budget.try_reserve(8).is_some());
+}
+
+#[test]
 fn output_bytes_remain_reserved_during_write_and_writer_close_wakes_producers() {
     let (sender, receiver) = mpsc::sync_channel(4);
-    let budget = MessageBudget::new(8);
+    let budget = OutboundBudget::new(8);
     let sender = OutboundSender {
         sender,
         budget: budget.clone(),

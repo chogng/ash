@@ -203,3 +203,29 @@ fn glob_merges_metadata_batches_before_limiting_and_keeps_full_counts() {
         );
     }
 }
+
+#[test]
+fn repeated_scans_refresh_metadata_and_membership_under_contention() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = Dir::open_local(temp.path()).unwrap();
+    let root = dir.canonical_path();
+    for i in 0..128 {
+        write(root, &format!("{i}.rs"), i);
+    }
+    let mut q = query();
+    q.max_results = 1;
+    let cancellation = CancellationSource::new();
+    let scan = || Service.glob(&dir, &q, &cancellation.token()).unwrap();
+    assert_eq!(scan().paths, [PathBuf::from("127.rs")]);
+    write(root, "0.rs", 999);
+    fs::remove_file(root.join("127.rs")).unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                let result = scan();
+                assert_eq!(result.total_matches, 127);
+                assert_eq!(result.paths, [PathBuf::from("0.rs")]);
+            });
+        }
+    });
+}

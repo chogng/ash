@@ -401,6 +401,63 @@ impl GlmOAuth {
         Ok(())
     }
 
+    /// Resolves subscription availability for one selection pass. Batch reads
+    /// only within a single store and retain the normal per-account error path.
+    pub fn ready_connections<'a>(accounts: impl Iterator<Item = &'a Self>) -> Vec<&'static str> {
+        let accounts: Vec<_> = accounts.collect();
+        let Some(first) = accounts.first() else {
+            return Vec::new();
+        };
+        let individual = || {
+            accounts
+                .iter()
+                .filter(|auth| auth.account_id().is_ok_and(|id| id.is_some()))
+                .map(|auth| auth.connection_id())
+                .collect()
+        };
+        if accounts.len() == 1
+            || accounts
+                .iter()
+                .any(|auth| !Arc::ptr_eq(&first.secrets, &auth.secrets))
+        {
+            return individual();
+        }
+        // Check disconnects before touching either credential source, as in load().
+        let keys: Vec<_> = accounts
+            .iter()
+            .map(|auth| auth.provider.disconnected_key())
+            .collect();
+        let Ok(disconnected) = first.secrets.presence(&keys) else {
+            return individual();
+        };
+        let mut ready = Vec::new();
+        let mut internal = Vec::new();
+        for (auth, disconnected) in accounts.iter().zip(disconnected) {
+            if disconnected {
+                continue;
+            }
+            if auth.external_credential().is_some() {
+                ready.push(auth.connection_id());
+            } else {
+                internal.push(auth);
+            }
+        }
+        let keys: Vec<_> = internal
+            .iter()
+            .map(|auth| auth.provider.credential_key())
+            .collect();
+        let Ok(present) = first.secrets.presence(&keys) else {
+            return individual();
+        };
+        for (auth, present) in internal.into_iter().zip(present) {
+            // Presence alone does not establish a decodable account.
+            if present && auth.load_internal().is_ok_and(|value| value.is_some()) {
+                ready.push(auth.connection_id());
+            }
+        }
+        ready
+    }
+
     pub fn account_id(&self) -> Result<Option<String>, LoginError> {
         Ok(self.load()?.map(|credential| credential.account_id.clone()))
     }
@@ -463,12 +520,14 @@ impl GlmOAuth {
         {
             return Ok(None);
         }
-        if let Some(zcode) = &self.zcode
-            && let Some(credential) = zcode.reusable_credential(self.provider)
-        {
+        if let Some(credential) = self.external_credential() {
             return Ok(Some(credential));
         }
         self.load_internal()
+    }
+
+    fn external_credential(&self) -> Option<Credential> {
+        self.zcode.as_ref()?.reusable_credential(self.provider)
     }
 
     fn load_internal(&self) -> Result<Option<Credential>, LoginError> {

@@ -11,9 +11,9 @@ use std::fmt;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -185,55 +185,82 @@ impl Scan<'_> {
         &self,
         entries: &mut impl Iterator<Item = Result<DirEntry, Error>>,
     ) -> Result<Newest, Error> {
-        // Overlap metadata reads with directory traversal. Only one scan per process
-        // can borrow a helper, and a full queue makes the walker rank its own batch.
-        static HELPER: Mutex<()> = Mutex::new(());
-        const BATCH: usize = 64;
+        // Leave the walker on its caller. Helpers are shared across all roots,
+        // and a competing scan never queues behind another directory's I/O.
+        const BATCH: usize = 32;
+        static POOL: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
+            let count = std::thread::available_parallelism()
+                .ok()?
+                .get()
+                .saturating_sub(1)
+                .min(2);
+            if count == 0 {
+                return None;
+            }
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(count)
+                .thread_name(|i| format!("glob-metadata-{i}"))
+                .build()
+                .ok()
+        });
+        static TEAM: Mutex<()> = Mutex::new(());
         let mut next = || entries.by_ref().take(BATCH).collect::<Result<Vec<_>, _>>();
         let mut batch = next()?;
         let mut local = Newest::default();
-        let permit = (batch.len() == BATCH)
-            .then(|| HELPER.try_lock().ok())
+        let team = (batch.len() == BATCH)
+            .then(|| TEAM.try_lock().ok())
             .flatten();
-        thread::scope(|scope| {
-            let (sender, receiver) = mpsc::sync_channel(1);
-            let worker = permit.as_ref().and_then(|_| {
-                thread::Builder::new()
-                    .name("glob-metadata".into())
-                    .spawn_scoped(scope, move || {
-                        let mut newest = Newest::default();
-                        for batch in receiver {
-                            self.rank(&mut newest, batch)?;
-                        }
-                        Ok::<_, Error>(newest)
-                    })
-                    .ok()
-            });
+        let Some(pool) = team.as_ref().and_then(|_| POOL.as_ref()) else {
             while !batch.is_empty() {
-                if worker.is_none() {
-                    self.rank(&mut local, batch)?;
-                } else {
-                    match sender.try_send(batch) {
-                        Ok(()) => {}
-                        Err(mpsc::TrySendError::Full(batch)) => self.rank(&mut local, batch)?,
-                        Err(mpsc::TrySendError::Disconnected(_)) => break,
-                    }
-                }
+                self.rank(&mut local, batch)?;
                 batch = next()?;
             }
-            drop(sender);
-            if let Some(worker) = worker {
-                let mut other = worker
-                    .join()
-                    .map_err(|_| failed("metadata worker failed"))??;
-                local.total = local.total.saturating_add(other.total);
-                local.paths.append(&mut other.paths);
-                while local.paths.len() > self.limit {
-                    local.paths.pop();
-                }
+            return Ok(local);
+        };
+
+        // Finish every borrowed read before the authorization guard is released,
+        // including when the walk fails or the caller cancels.
+        let (results, completed) = mpsc::channel();
+        pool.in_place_scope(|scope| {
+            let mut workers = Vec::new();
+            for _ in 0..pool.current_num_threads() {
+                let (sender, receiver) = mpsc::sync_channel(1);
+                workers.push(sender);
+                let results = results.clone();
+                scope.spawn(move |_| {
+                    let mut newest = Newest::default();
+                    let ranked = receiver
+                        .into_iter()
+                        .try_for_each(|batch| self.rank(&mut newest, batch));
+                    let _ = results.send(ranked.map(|()| newest));
+                });
             }
-            Ok(local)
-        })
+            'walk: while !batch.is_empty() {
+                for worker in &workers {
+                    match worker.try_send(batch) {
+                        Ok(()) => {
+                            batch = next()?;
+                            continue 'walk;
+                        }
+                        Err(mpsc::TrySendError::Full(returned)) => batch = returned,
+                        Err(mpsc::TrySendError::Disconnected(_)) => break 'walk,
+                    }
+                }
+                self.rank(&mut local, batch)?;
+                batch = next()?;
+            }
+            Ok::<_, Error>(())
+        })?;
+        drop(results);
+        for result in completed {
+            let mut other = result?;
+            local.total = local.total.saturating_add(other.total);
+            local.paths.append(&mut other.paths);
+            while local.paths.len() > self.limit {
+                local.paths.pop();
+            }
+        }
+        Ok(local)
     }
 }
 

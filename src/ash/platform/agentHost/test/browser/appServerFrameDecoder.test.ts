@@ -25,6 +25,28 @@ test('small frames decode synchronously and the Worker is lazy and reused for la
 	}
 });
 
+test('live routing only looks up the current response and never crosses the Worker boundary', () => {
+	using decoder = new AppServerFrameDecoder(() => { throw new Error('unexpected Worker'); });
+	const ids: number[] = [];
+	let canceled = false;
+	const routes = {
+		firstRequestId: 2,
+		lookup: (id: number) => {
+			ids.push(id);
+			return id === 2 ? { method: 'session/list' as const, canceled } : undefined;
+		},
+	};
+	assert.equal(decoder.decodeInline(response, 256 * 1024, routes), undefined);
+	assert.deepEqual(ids, []);
+	assert.deepEqual(decoder.decodeInline(response, response.length, routes), decodeAppServerFrame(response, context));
+	canceled = true;
+	const reply = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, result: { unused: true } });
+	assert.deepEqual(decoder.decodeInline(reply(2), 80, routes), { kind: 'retiredResponse', id: 2 });
+	assert.deepEqual(decoder.decodeInline(reply(1), 80, routes), { kind: 'retiredResponse', id: 1 });
+	assert.throws(() => decoder.decodeInline(reply(3), 80, routes), /unmatched response/);
+	assert.deepEqual(ids, [2, 2, 3]);
+});
+
 test('preparing the decoder starts one worker and expires even if the frame never completes', () => {
 	const ports: TestAppServerDecodePort[] = [];
 	mock.timers.enable({ apis: ['setTimeout'] });

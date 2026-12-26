@@ -23,6 +23,37 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_request_futures_keep_cold_handlers_out_of_the_read_path() {
+    let server = server().await;
+    let mut connection = server.connection();
+    let now = Instant::now();
+    let admission = server.prepare_envelope(
+        &connection,
+        json!({"jsonrpc":"2.0", "id":1, "method":"config/read", "params":{}}),
+        now,
+        SystemTime::now(),
+    );
+    let bytes = std::mem::size_of_val(&admission);
+    assert!(bytes < 4096, "admission future grew to {bytes} bytes");
+
+    let mut prepared = admission.await.unwrap();
+    let dispatch = server.dispatch_request(
+        &mut connection,
+        &mut prepared.request,
+        &prepared.cancellation,
+        None,
+        crate::server::RequestTiming {
+            received: now,
+            admitted: now,
+            executing: now,
+        },
+        None,
+    );
+    let bytes = std::mem::size_of_val(&dispatch);
+    assert!(bytes < 80 * 1024, "dispatch future grew to {bytes} bytes");
+}
+
 #[test]
 fn activity_titles_leave_the_session_and_control_workers_available() {
     let method = "session/activityTitle";
@@ -1841,29 +1872,97 @@ async fn saturated_search_leaves_interactive_and_cancel_slots_available() {
 #[tokio::test]
 async fn queued_config_reads_share_only_until_snapshot_start() {
     let reads = ConfigReads::default();
+    let lane = Arc::new(Semaphore::new(1));
+    let slots = || ReadSlots::new(&lane);
     let first = reads.join();
     let queued = reads.join();
     let mut late = None;
+    let producer = slots();
     let result = reads
-        .read(&first, async || {
+        .read(&first, &producer, async || {
             late = Some(reads.join());
             Ok::<_, ()>(json!(1))
         })
         .await;
     assert_eq!(result, Ok(json!(1)));
-    assert_eq!(reads.read(&queued, async || Err(())).await, result);
+    // Copies still need delivery capacity through writer enqueue.
+    assert_eq!(lane.available_permits(), 0);
+    {
+        let delivery = slots();
+        let mut follower = std::pin::pin!(reads.read(&queued, &delivery, async || Err(())));
+        assert!(futures::poll!(&mut follower).is_pending());
+        drop(producer);
+        assert_eq!(follower.await, result);
+    }
     let late = late.unwrap();
-    assert!(reads.read(&late, async || Err(())).await.is_err());
+    assert!(reads.read(&late, &slots(), async || Err(())).await.is_err());
     assert_eq!(
-        reads.read(&late, async || Ok::<_, ()>(json!(2))).await,
+        reads
+            .read(&late, &slots(), async || Ok::<_, ()>(json!(2)))
+            .await,
         Ok(json!(2))
     );
     assert!(!Arc::ptr_eq(&reads.join(), &late));
 }
 
+#[tokio::test]
+async fn shared_reader_gives_up_its_permit_until_the_result_is_ready() {
+    let reads = ConfigReads::default();
+    let batch = reads.join();
+    let lane = Arc::new(Semaphore::new(2));
+    let first = ReadSlots::new(&lane);
+    let second = ReadSlots::new(&lane);
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let mut producer = std::pin::pin!(reads.read(&batch, &first, async || receive.await));
+    let mut follower = std::pin::pin!(reads.read(&batch, &second, async || Err(())));
+    assert!(futures::poll!(&mut producer).is_pending());
+    assert!(futures::poll!(&mut follower).is_pending());
+    let other = lane
+        .try_acquire()
+        .expect("the follower must release its slot");
+    send.send(json!(5)).unwrap();
+    assert_eq!(producer.await.unwrap(), json!(5));
+    assert!(futures::poll!(&mut follower).is_pending());
+    drop(other);
+    assert_eq!(follower.await.unwrap(), json!(5));
+    assert_eq!(lane.available_permits(), 0);
+}
+
+#[tokio::test]
+async fn config_waiters_retry_when_the_producer_is_dropped() {
+    let reads = ConfigReads::default();
+    let lane = Arc::new(Semaphore::new(2));
+    let busy = lane.try_acquire_many(2).unwrap();
+    let leader = reads.join();
+    let queued = reads.join();
+    let delivery = ReadSlots::new(&lane);
+    let mut follower =
+        std::pin::pin!(reads.read(&queued, &delivery, async || Ok::<_, ()>(json!(3))));
+    {
+        let producer = ReadSlots::new(&lane);
+        let mut load = std::pin::pin!(reads.read(&leader, &producer, async || {
+            std::future::pending::<Result<Value, ()>>().await
+        }));
+        assert!(futures::poll!(&mut load).is_pending());
+        assert!(Arc::ptr_eq(&leader, &reads.join()));
+        drop(busy);
+        assert!(futures::poll!(&mut load).is_pending());
+        assert!(!Arc::ptr_eq(&leader, &reads.join()));
+        assert!(futures::poll!(&mut follower).is_pending());
+        // Only the producer consumes a permit while its result is pending.
+        assert_eq!(lane.available_permits(), 1);
+    }
+    assert_eq!(lane.available_permits(), 2);
+    assert_eq!(follower.await, Ok(json!(3)));
+}
+
 #[test]
-fn queued_globs_detach_before_scanning_and_never_detach_a_later_batch() {
-    let reads = GlobReads::default();
+fn abandoned_reads_and_late_completions_do_not_own_the_next_batch() {
+    let reads = ConfigReads::default();
+    let batch = reads.join();
+    let abandoned = Arc::downgrade(&batch);
+    drop(batch);
+    assert!(abandoned.upgrade().is_none());
     let first = reads.join();
     let concurrent = reads.join();
     assert!(Arc::ptr_eq(&first, &concurrent));
@@ -1872,4 +1971,71 @@ fn queued_globs_detach_before_scanning_and_never_detach_a_later_batch() {
     assert!(!Arc::ptr_eq(&first, &later));
     reads.detach(&concurrent);
     assert!(Arc::ptr_eq(&later, &reads.join()));
+}
+
+#[tokio::test]
+async fn queued_lists_only_share_matching_reads_admitted_before_io() {
+    let reads = Arc::new(ListReads::default());
+    let join = || ReadBatch::List(reads.join());
+    let first = join();
+    let same = join();
+    let other = join();
+    let params = json!({"clientId":"native", "accountIds":["a"]});
+    let mut late = None;
+    let result = reads
+        .read(Some(&first), &params, async || {
+            late = Some(join());
+            Ok::<_, ()>(json!(1))
+        })
+        .await;
+    assert_eq!(result, Ok(json!(1)));
+    assert_eq!(
+        reads
+            .read(
+                Some(&other),
+                &json!({"clientId":"native","accountIds":["b"]}),
+                async || Ok::<_, ()>(json!(2))
+            )
+            .await,
+        Ok(json!(2))
+    );
+    drop(first);
+    drop(other);
+    assert_eq!(
+        reads.read(Some(&same), &params, async || Err(())).await,
+        result
+    );
+    assert_eq!(
+        reads
+            .read(late.as_ref(), &params, async || Ok::<_, ()>(json!(3)))
+            .await,
+        Ok(json!(3))
+    );
+}
+
+#[tokio::test]
+async fn aborted_and_failed_list_loads_leave_queued_readers_free_to_retry() {
+    let reads = Arc::new(ListReads::default());
+    let join = || ReadBatch::List(reads.join());
+    let canceled = join();
+    let failed = join();
+    let next = join();
+    let params = json!({});
+    {
+        let task = reads.read(Some(&canceled), &params, async || {
+            std::future::pending::<Result<Value, ()>>().await
+        });
+        let mut task = std::pin::pin!(task);
+        assert!(futures::poll!(&mut task).is_pending());
+    }
+    assert_eq!(
+        reads.read(Some(&failed), &params, async || Err(())).await,
+        Err(())
+    );
+    assert_eq!(
+        reads
+            .read(Some(&next), &params, async || Ok::<_, ()>(json!(4)))
+            .await,
+        Ok(json!(4))
+    );
 }

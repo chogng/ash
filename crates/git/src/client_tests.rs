@@ -12,6 +12,21 @@ use crate::GitError;
 use crate::test_support::TestRepository;
 
 #[tokio::test]
+async fn bounded_read_keeps_pipe_storage_out_of_the_future_and_drains_excess() {
+    let input = vec![7; 40 * 1024];
+    for limit in [0, 17 * 1024, input.len()] {
+        let mut pipe = input.as_slice();
+        let read = super::read_bounded(&mut pipe, limit);
+        let size = std::mem::size_of_val(&read);
+        assert!(size < 1024, "pipe future grew to {size} bytes");
+        let output = read.await.unwrap();
+        assert_eq!(output.bytes, &input[..limit]);
+        assert_eq!(output.truncated, limit < input.len());
+        assert!(pipe.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn overlapping_metadata_reads_share_only_the_same_owner_and_arguments() {
     #[derive(Debug, Default)]
     struct Observer(std::sync::atomic::AtomicUsize);

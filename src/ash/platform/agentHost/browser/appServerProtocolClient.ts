@@ -397,10 +397,21 @@ export class AppServerProtocolClient {
 		}
 	};
 
+	private readonly lookupResponse = (id: number) => {
+		const request = this.pending.get(id);
+		return request && { method: request.method, canceled: !request.resolve };
+	};
+
 	private readonly handleFrame = (payload: unknown): void => {
 		if (this.disposed || this.isClosing || this.receiving?.closed || this._state === 'stopped' || this._state === 'crashed') return;
 		try {
 			const { frame, byteLength } = validateFramePayload(payload);
+			// Most replies can use one Map lookup without copying all pending
+			// requests. Live routing must never survive a turn or a queued frame.
+			if (!this.receiving) {
+				const inline = this.decoder.decodeInline(frame, byteLength, { firstRequestId: this.firstRequestId, lookup: this.lookupResponse });
+				if (inline) { this.dispatchFrame(inline, byteLength); return; }
+			}
 			// Freeze only routing at receipt: queued replies cannot match a request
 			// created later. Pending requests and their lifetimes remain owned here.
 			const methods: [number, AppServerMethod][] = [];

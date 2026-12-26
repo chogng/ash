@@ -826,3 +826,34 @@ async fn start_plan_generation_keeps_preflight_identity_and_rejects_rotation_dur
         assert_eq!(client.requests.lock().unwrap().len(), 2);
     }
 }
+
+#[test]
+fn selection_reads_live_disconnects_and_rejects_malformed_accounts() {
+    let secrets = Arc::new(MemorySecretStore::default());
+    let client = Arc::new(ScriptedClient::new(vec![]));
+    let a = GlmOAuth::with_client(GlmProvider::BigModel, secrets.clone(), client.clone());
+    let b = GlmOAuth::with_client(GlmProvider::Zai, secrets.clone(), client);
+    let ready = || GlmOAuth::ready_connections([a.as_ref(), b.as_ref()].into_iter());
+    assert!(ready().is_empty());
+    a.store(&Credential {
+        account_id: "test".into(),
+        email: None,
+        display_name: None,
+        model_key: "test".into(),
+        revision: 1,
+    })
+    .unwrap();
+    secrets
+        .store(
+            &b.provider.credential_key(),
+            &SecretValue::new(b"invalid".to_vec()),
+        )
+        .unwrap();
+    assert_eq!(ready(), [a.connection_id()]);
+    secrets
+        .store(&a.provider.disconnected_key(), &SecretValue::new(vec![1]))
+        .unwrap();
+    assert!(ready().is_empty());
+    secrets.delete(&a.provider.disconnected_key()).unwrap();
+    assert_eq!(ready(), [a.connection_id()]);
+}

@@ -205,13 +205,15 @@ impl AppServer {
                 .map(Some),
             None => Ok(None),
         };
+        let ready_at = Instant::now();
         self.execute_request(
             connection,
             prepared,
             request_dispatch::RequestAdmission {
                 read_batch: None,
                 permit,
-                ready_at: Instant::now(),
+                ready_at,
+                first_poll: ready_at,
             },
             deliver,
         )
@@ -235,6 +237,17 @@ impl AppServer {
                 )));
             }
         };
+        self.prepare_envelope(connection, raw_request, received_at, received_time)
+            .await
+    }
+
+    pub(super) async fn prepare_envelope(
+        &self,
+        connection: &ConnectionState,
+        raw_request: Value,
+        received_at: Instant,
+        received_time: SystemTime,
+    ) -> Result<PreparedRequest, String> {
         let request = match serde_json::from_value::<JsonRpcRequest<Value>>(raw_request) {
             Ok(request)
                 if request.jsonrpc == JsonRpcVersion::V2
@@ -400,6 +413,16 @@ impl AppServer {
                         "rpc.execution_queue_wait_ms",
                         execution_started.duration_since(admission.ready_at),
                     );
+                    // Keep the aggregate for existing consumers. A saturated executor
+                    // delays the first poll even when the lane has spare permits.
+                    request_span.record_duration(
+                        "rpc.executor_wait_ms",
+                        admission.first_poll.duration_since(admission.ready_at),
+                    );
+                    request_span.record_duration(
+                        "rpc.lane_wait_ms",
+                        execution_started.duration_since(admission.first_poll),
+                    );
                     let _permit = match admission.permit {
                         Ok(permit) => permit,
                         Err(_) => {
@@ -465,6 +488,9 @@ impl AppServer {
                             } else {
                                 (dispatch.await, Default::default())
                             };
+                            if let Some(batch) = admission.read_batch.as_ref() {
+                                batch.record_waits(&request_span);
+                            }
                             request_span.record_count(
                                 "git.process.count",
                                 processes.records.len() + processes.omitted,

@@ -2,7 +2,7 @@ import { Disposable } from '../../../base/common/lifecycle.js';
 import { IdleWebWorkerClient, WebWorkerClient, type WebWorkerClientPort, type IWebWorkerClient } from '../../../base/common/worker/webWorker.js';
 import type { IWebWorkerService } from '../../webWorker/browser/webWorkerService.js';
 import { WebWorkerDescriptor } from '../../webWorker/browser/webWorkerDescriptor.js';
-import { appServerDecodeChannel, decodeAppServerFrame, readDecodedAppServerFrame, type AppServerDecodeContext, type DecodedAppServerFrame } from './appServerProtocolDecoding.js';
+import { appServerDecodeChannel, decodeAppServerFrame, readDecodedAppServerFrame, type AppServerDecodeContext, type AppServerInlineRoutes, type DecodedAppServerFrame } from './appServerProtocolDecoding.js';
 
 export const workerFrameBytes = 256 * 1024;
 
@@ -25,10 +25,14 @@ export class AppServerFrameDecoder extends Disposable {
 		catch { /* Normal decode will report any persistent startup failure. */ }
 	}
 
-	public decode(frame: string, byteLength: number, context: AppServerDecodeContext): DecodedAppServerFrame | Promise<DecodedAppServerFrame> {
+	public decodeInline(frame: string, byteLength: number, context: AppServerInlineRoutes | AppServerDecodeContext): DecodedAppServerFrame | undefined {
 		this.assertNotDisposed();
-		if (byteLength < workerFrameBytes || !this.worker) return decodeAppServerFrame(frame, context);
-		return this.worker.request({ frame, context }, new AbortController().signal).then(value => readDecodedAppServerFrame(value, context));
+		if (byteLength >= workerFrameBytes && this.worker) return undefined;
+		return decodeAppServerFrame(frame, context);
+	}
+
+	public decode(frame: string, byteLength: number, context: AppServerDecodeContext): DecodedAppServerFrame | Promise<DecodedAppServerFrame> {
+		return this.decodeInline(frame, byteLength, context) ?? this.worker!.request({ frame, context }, new AbortController().signal).then(value => readDecodedAppServerFrame(value, context));
 	}
 
 	/** Terminate work from a retired connection; never retry invalid data on the UI thread. */

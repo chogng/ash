@@ -1,6 +1,7 @@
 use super::message_queue::HostInputBudgets;
 use super::message_queue::InputBudgets;
 use super::message_queue::MessageBytes;
+use super::message_queue::OutboundBytes;
 use super::request_serialization::ConnectionClosed;
 use super::request_serialization::RequestPermit;
 use super::request_serialization::RequestScheduler;
@@ -15,6 +16,9 @@ use std::ops::Deref;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::Weak;
+use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
 use tokio::sync::OnceCell;
@@ -82,7 +86,7 @@ impl Deref for IncomingRequest {
 pub(crate) struct OutgoingMessage {
     pub(crate) raw: String,
     trace: ash_otel::OutboundTrace,
-    pub(super) bytes: Option<MessageBytes>,
+    pub(super) bytes: Option<OutboundBytes>,
 }
 
 impl From<String> for OutgoingMessage {
@@ -199,60 +203,213 @@ pub(super) fn inline_admission(
     Ok((reserve_host_request(&budgets, lane)?, bytes))
 }
 
-pub(super) type ConfigReads = PendingReads<OnceCell<serde_json::Value>>;
+type ConfigSnapshot = OnceCell<serde_json::Value>;
+pub(super) type ConfigReads = PendingReads<ConfigSnapshot>;
+pub(super) type ListReads = PendingReads<ListSnapshot>;
+
 pub(super) type GlobReads = PendingReads<super::search_operations::GlobSnapshot>;
 
 enum ReadQueue {
     Config(Arc<ConfigReads>),
+    List(Arc<ListReads>),
     Glob(Arc<GlobReads>),
 }
 
 pub(super) enum ReadBatch {
-    Config(Arc<OnceCell<serde_json::Value>>),
-    Glob(Arc<super::search_operations::GlobSnapshot>),
+    Config(Arc<ConfigSnapshot>, ReadSlots),
+    Glob(Arc<super::search_operations::GlobSnapshot>, ReadSlots),
+    List(Arc<ListSnapshot>),
 }
 
 impl ReadQueue {
-    fn join(self) -> ReadBatch {
+    fn join(self, lane: &Arc<Semaphore>) -> ReadBatch {
         match self {
-            Self::Config(queue) => ReadBatch::Config(queue.join()),
-            Self::Glob(queue) => ReadBatch::Glob(queue.join()),
+            Self::Config(queue) => ReadBatch::Config(queue.join(), ReadSlots::new(lane)),
+            Self::List(queue) => ReadBatch::List(queue.join()),
+            Self::Glob(queue) => ReadBatch::Glob(queue.join(), ReadSlots::new(lane)),
         }
     }
 }
 
-/// Only reads admitted before a snapshot starts can share it. Detaching the
-/// batch before I/O keeps completed results out of the connection's queue.
+/// A batch exists only while it has readers. If all readers cancel before
+/// getting a permit, the next request must not inherit an abandoned query.
 #[derive(Debug, Default)]
 pub(super) struct PendingReads<T> {
-    pending: Mutex<Option<Arc<T>>>,
+    pending: Mutex<Weak<T>>,
 }
 
 impl<T: Default> PendingReads<T> {
-    fn join(&self) -> Arc<T> {
+    pub(super) fn join(&self) -> Arc<T> {
         let mut pending = self
             .pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Arc::clone(pending.get_or_insert_with(Default::default))
+        pending.upgrade().unwrap_or_else(|| {
+            let batch = Arc::default();
+            *pending = Arc::downgrade(&batch);
+            batch
+        })
     }
 
     pub(super) fn detach(&self, batch: &Arc<T>) {
-        self.pending
+        let mut pending = self
+            .pending
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take_if(|pending| Arc::ptr_eq(batch, pending));
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending.ptr_eq(&Arc::downgrade(batch)) {
+            *pending = Weak::new();
+        }
+    }
+}
+
+/// A request waits for a shared value without holding capacity. Limit the
+/// producer and the copies made after publication using the original lane.
+/// Both keep their permit through writer enqueue for bounded backpressure.
+pub(super) struct ReadSlots {
+    lane: Arc<Semaphore>,
+    delivery: OnceLock<ReadDelivery>,
+}
+
+struct ReadDelivery {
+    _permit: OwnedSemaphorePermit,
+    source: ReadSource,
+}
+
+enum ReadSource {
+    Producer { capacity: Duration, work: Duration },
+    Shared { wait: Duration, credit: Duration },
+}
+
+impl ReadSlots {
+    pub(super) fn new(lane: &Arc<Semaphore>) -> Self {
+        Self {
+            lane: Arc::clone(lane),
+            delivery: OnceLock::new(),
+        }
+    }
+
+    pub(super) async fn acquire(&self) -> OwnedSemaphorePermit {
+        Arc::clone(&self.lane)
+            .acquire_owned()
+            .await
+            .expect("request lane remains open")
+    }
+
+    fn deliver(&self, permit: OwnedSemaphorePermit, source: ReadSource) {
+        let delivery = ReadDelivery {
+            _permit: permit,
+            source,
+        };
+        assert!(self.delivery.set(delivery).is_ok(), "one reply per request");
+    }
+
+    /// A dropped or failed initializer lets the next live caller retry.
+    /// Detach the batch inside load, after capacity is available, so a busy
+    /// lane does not turn a burst of identical reads into separate producers.
+    pub(super) async fn snapshot<'a, T, E>(
+        &self,
+        cell: &'a OnceCell<T>,
+        load: impl AsyncFnOnce() -> Result<T, E>,
+    ) -> Result<&'a T, E> {
+        // Preserve FIFO between completed replies and new producers. Otherwise
+        // producers can immediately take every slot while a whole batch of
+        // readers is still waking up to copy the previous result.
+        let queued = Instant::now();
+        let permit = self.acquire().await;
+        let joined = Instant::now();
+        let initial_wait = joined.duration_since(queued);
+        if let Some(value) = cell.get() {
+            self.deliver(
+                permit,
+                ReadSource::Shared {
+                    wait: Duration::ZERO,
+                    credit: initial_wait,
+                },
+            );
+            return Ok(value);
+        }
+        // The initializer takes ownership before its first await. A pending
+        // first poll with the permit still here means another reader owns
+        // the load. Give its waiter no slot until publication or takeover.
+        let initial = Mutex::new(Some(permit));
+        let take = || {
+            initial
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        };
+        let mut read = std::pin::pin!(cell.get_or_try_init(|| async {
+            let permit = match take() {
+                Some(permit) => permit,
+                None => self.acquire().await,
+            };
+            let acquired = Instant::now();
+            let value = load().await?;
+            self.deliver(
+                permit,
+                ReadSource::Producer {
+                    capacity: acquired.duration_since(queued),
+                    work: acquired.elapsed(),
+                },
+            );
+            Ok::<_, E>(value)
+        }));
+        let value = match futures::poll!(&mut read) {
+            std::task::Poll::Ready(value) => value?,
+            std::task::Poll::Pending => {
+                drop(take());
+                read.await?
+            }
+        };
+        if self.delivery.get().is_none() {
+            let published = Instant::now();
+            let permit = match take() {
+                Some(permit) => permit,
+                None => self.acquire().await,
+            };
+            self.deliver(
+                permit,
+                ReadSource::Shared {
+                    wait: published.duration_since(joined),
+                    credit: initial_wait + published.elapsed(),
+                },
+            );
+        }
+        Ok(value)
+    }
+}
+
+impl ReadBatch {
+    pub(super) fn record_waits(&self, span: &ash_otel::TelemetrySpan<()>) {
+        let slots = match self {
+            Self::Config(_, slots) | Self::Glob(_, slots) => slots,
+            Self::List(_) => return,
+        };
+        let Some(delivery) = slots.delivery.get() else {
+            return;
+        };
+        match delivery.source {
+            ReadSource::Producer { capacity, work } => {
+                span.record_duration("rpc.producer_queue_wait_ms", capacity);
+                span.record_duration("rpc.snapshot_load_ms", work);
+            }
+            ReadSource::Shared { wait, credit } => {
+                span.record_duration("rpc.shared_result_wait_ms", wait);
+                span.record_duration("rpc.reply_credit_wait_ms", credit);
+            }
+        }
     }
 }
 
 impl ConfigReads {
     pub(super) async fn read<E>(
         &self,
-        batch: &Arc<OnceCell<serde_json::Value>>,
+        batch: &Arc<ConfigSnapshot>,
+        slots: &ReadSlots,
         load: impl AsyncFnOnce() -> Result<serde_json::Value, E>,
     ) -> Result<serde_json::Value, E> {
-        batch
-            .get_or_try_init(|| async {
+        slots
+            .snapshot(batch, async || {
                 self.detach(batch);
                 load().await
             })
@@ -261,14 +418,44 @@ impl ConfigReads {
     }
 }
 
+/// Each connection has a separate queue per list method. Only the first
+/// parameter set in a batch is shared, so the queue never grows with key count.
+#[derive(Debug, Default)]
+pub(super) struct ListSnapshot {
+    params: OnceLock<serde_json::Value>,
+    result: OnceCell<serde_json::Value>,
+}
+
+impl ListReads {
+    pub(super) async fn read<E>(
+        &self,
+        batch: Option<&ReadBatch>,
+        params: &serde_json::Value,
+        load: impl AsyncFnOnce() -> Result<serde_json::Value, E>,
+    ) -> Result<serde_json::Value, E> {
+        let Some(ReadBatch::List(batch)) = batch else {
+            return load().await;
+        };
+        self.detach(batch);
+        // A solitary read needs neither a key nor a copy of the result.
+        if (Arc::strong_count(batch) == 1 && batch.params.get().is_none())
+            || batch.params.get_or_init(|| params.clone()) != params
+        {
+            return load().await;
+        }
+        batch.result.get_or_try_init(|| load()).await.cloned()
+    }
+}
+
 pub(crate) struct RequestAdmission {
     pub(super) read_batch: Option<ReadBatch>,
     pub(crate) permit: Result<Option<RequestPermit>, ConnectionClosed>,
     pub(crate) ready_at: Instant,
+    pub(super) first_poll: Instant,
 }
 
 /// The connection slot covers queued and executing requests. Host budgets,
-/// lane concurrency and task tracking also cover response delivery.
+/// delivery credit and task tracking also cover response delivery.
 struct Reservation {
     read_queue: Option<ReadQueue>,
     _host: HostRequestPermit,
@@ -403,12 +590,15 @@ impl RequestDispatchHandle {
         let executor = self.executor.clone();
         let failure = Arc::clone(&self.failure);
         let ready = move |permit| {
-            let admission = RequestAdmission {
-                read_batch: reservation.read_queue.map(ReadQueue::join),
-                permit,
-                ready_at: Instant::now(),
-            };
+            let read_batch = reservation.read_queue.map(|q| q.join(&available));
+            let ready_at = Instant::now();
             executor.spawn(async move {
+                let admission = RequestAdmission {
+                    read_batch,
+                    permit,
+                    ready_at,
+                    first_poll: Instant::now(),
+                };
                 let Reservation {
                     read_queue: _,
                     connection_slot,
@@ -416,10 +606,15 @@ impl RequestDispatchHandle {
                     _network,
                     _tracked,
                 } = reservation;
-                let _slot = available
-                    .acquire()
-                    .await
-                    .expect("request lane remains open");
+                let _slot = match admission.read_batch {
+                    Some(ReadBatch::Config(..) | ReadBatch::Glob(..)) => None,
+                    Some(ReadBatch::List(_)) | None => Some(
+                        available
+                            .acquire()
+                            .await
+                            .expect("request lane remains open"),
+                    ),
+                };
                 let result =
                     std::panic::AssertUnwindSafe(
                         async move { job(admission, connection_slot).await },
@@ -452,8 +647,35 @@ impl RequestDispatchHandle {
         raw: impl Into<IncomingRequest>,
         deliver: impl FnOnce(String) -> D + Send + 'static,
     ) -> io::Result<()> {
-        let mut raw = raw.into();
+        let raw = raw.into();
         let prepared = server.prepare_request(connection, &raw).await;
+        self.dispatch_prepared(server, connection, raw, prepared, deliver)
+            .await
+    }
+
+    pub(super) async fn dispatch_decoded<D: Future<Output = io::Result<()>> + Send + 'static>(
+        &self,
+        server: Arc<super::AppServer>,
+        connection: &super::ConnectionState,
+        raw: IncomingRequest,
+        envelope: serde_json::Value,
+        deliver: impl FnOnce(String) -> D + Send + 'static,
+    ) -> io::Result<()> {
+        let prepared = server
+            .prepare_envelope(connection, envelope, raw.received_at, raw.received_time)
+            .await;
+        self.dispatch_prepared(server, connection, raw, prepared, deliver)
+            .await
+    }
+
+    async fn dispatch_prepared<D: Future<Output = io::Result<()>> + Send + 'static>(
+        &self,
+        server: Arc<super::AppServer>,
+        connection: &super::ConnectionState,
+        mut raw: IncomingRequest,
+        prepared: Result<super::PreparedRequest, String>,
+        deliver: impl FnOnce(String) -> D + Send + 'static,
+    ) -> io::Result<()> {
         let mut prepared = match prepared {
             Ok(prepared) => prepared,
             Err(response) => {
@@ -470,6 +692,9 @@ impl RequestDispatchHandle {
         let resource = prepared.scope.clone();
         let cancellation = prepared.cancellation.clone();
         let mut connection = connection.clone();
+        // Bound the cost of retaining and comparing a list's parameter set.
+        let share_list =
+            raw.len() <= 4096 && connection.authority == super::ConnectionAuthority::ProductHost;
         let retained = self.retain_input(&mut raw, lane);
         raw.clear();
         let bytes = (raw.bytes.take(), raw.host_bytes.take());
@@ -488,6 +713,12 @@ impl RequestDispatchHandle {
         reservation.read_queue = match super::client_method(&prepared.request.method) {
             Some(super::ClientMethod::ConfigRead) => {
                 Some(ReadQueue::Config(Arc::clone(&connection.config_reads)))
+            }
+            Some(super::ClientMethod::ProjectList) if share_list => {
+                Some(ReadQueue::List(Arc::clone(&connection.project_reads)))
+            }
+            Some(super::ClientMethod::ArtifactCatalogList) if share_list => {
+                Some(ReadQueue::List(Arc::clone(&connection.artifact_reads)))
             }
             Some(super::ClientMethod::FileGlob) => {
                 Some(ReadQueue::Glob(Arc::clone(&connection.glob_reads)))

@@ -163,7 +163,7 @@ async fn run_on_host(
                 .await?
                 .into_shared();
             let queue = server.start_queue()?;
-            let result = Box::pin(server.serve_stdio()).await;
+            let result = Box::pin(server.serve_process_stdio()).await;
             if let Some(queue) = queue {
                 queue.shutdown().await;
             }

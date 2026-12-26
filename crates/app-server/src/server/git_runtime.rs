@@ -1020,7 +1020,9 @@ impl GitRuntime {
         if self.has_discovered()? {
             return Ok(());
         }
-        self.reconcile_discovery(Discovery::Initial, &CancellationSource::new().token())
+        // Every RPC embeds repository lookup in its admission future. Only the
+        // first lookup needs the much larger discovery and watcher setup state.
+        Box::pin(self.reconcile_discovery(Discovery::Initial, &CancellationSource::new().token()))
             .await
     }
 

@@ -244,6 +244,7 @@ export class AppServerConnectionRelay extends Disposable {
 		const { port1, port2 } = new MessageChannelMain();
 		this.setState('initializing');
 		const sent: number[] = [];
+		let paused = false;
 		let bytes = 0;
 		let writes = 0;
 		let writeBytes = 0;
@@ -303,7 +304,10 @@ export class AppServerConnectionRelay extends Disposable {
 			// A JSONL reply can span many pipe reads. Let the reader finish a modest
 			// frame while the renderer is busy, then apply backpressure at its newline.
 			// Both limits also bound a fragmented or unterminated frame.
-			if ((sent.length >= 4 && chunk.includes(10)) || sent.length >= 64 || bytes >= readWindowBytes) { transport.pause(); }
+			if (!paused && ((sent.length >= 4 && chunk.includes(10)) || sent.length >= 64 || bytes >= readWindowBytes)) {
+				paused = true;
+				transport.pause();
+			}
 		});
 		const ended = transport.onClose(error => {
 			if (closed) { return; }
@@ -324,7 +328,10 @@ export class AppServerConnectionRelay extends Disposable {
 				const size = sent.shift();
 				if (size === undefined) { close(); return; }
 				bytes -= size;
-				if (sent.length < 4 && bytes < readWindowBytes) { transport.resume(); }
+				if (paused && sent.length < 4 && bytes < readWindowBytes) {
+					paused = false;
+					transport.resume();
+				}
 				return;
 			}
 			if (!(value.data instanceof Uint8Array) || writes >= 128) { close(); return; }

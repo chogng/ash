@@ -379,19 +379,12 @@ async fn synchronize_authority(
     config_path: &Path,
     cache: Option<&crate::store_file::DocumentCache>,
 ) -> Result<ConfigAuthority, ConfigError> {
-    let has_pending: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM config_pending_command)")
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(sql_error)?;
-    if !has_pending {
-        let observed = read_authority(connection, config_path, cache).await?;
-        if !observed.content_changed
-            && !observed.rewrite_required
-            && !observed.digest_upgrade_required
-        {
-            return Ok(observed.authority);
-        }
+    if let Some(observed) = read_authority(connection, config_path, cache).await?
+        && !observed.content_changed
+        && !observed.rewrite_required
+        && !observed.digest_upgrade_required
+    {
+        return Ok(observed.authority);
     }
     // Re-read under the same writer lock as commands. The optimistic read may have
     // decoded a legacy file that another writer has since replaced.
@@ -410,7 +403,9 @@ async fn reconcile_authority(
         content_changed,
         digest_upgrade_required,
         rewrite_required,
-    } = read_authority(transaction, config_path, None).await?;
+    } = read_authority(transaction, config_path, None)
+        .await?
+        .ok_or_else(|| ConfigError("pending config command after recovery".into()))?;
     if rewrite_required {
         crate::store_file::write_document(config_path, &authority.document)?;
     }
@@ -517,45 +512,52 @@ async fn finish_pending(
     Ok(PendingCommand::Published)
 }
 
+/// Read pending publication and its revision from one SQLite snapshot.
+/// A pending command must be recovered under the writer lock before the
+/// document can be interpreted against the stored metadata.
 async fn read_authority(
     connection: &mut SqliteConnection,
     config_path: &Path,
     cache: Option<&crate::store_file::DocumentCache>,
-) -> Result<ObservedAuthority, ConfigError> {
-    let metadata = sqlx::query_as::<_, (u32, i64, i64, String)>(
-        "SELECT document_schema_version, revision, generation, content_digest
+) -> Result<Option<ObservedAuthority>, ConfigError> {
+    let (schema_version, revision, generation, stored_digest, pending) =
+        sqlx::query_as::<_, (u32, i64, i64, String, bool)>(
+            "SELECT document_schema_version, revision, generation, content_digest,
+                EXISTS(SELECT 1 FROM config_pending_command)
              FROM config_metadata WHERE authority_id = ?1",
-    )
-    .bind(CONFIG_AUTHORITY_ID)
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(sql_error)?;
-    if metadata.0 != CONFIG_DOCUMENT_SCHEMA_VERSION {
+        )
+        .bind(CONFIG_AUTHORITY_ID)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(sql_error)?;
+    if pending {
+        return Ok(None);
+    }
+    if schema_version != CONFIG_DOCUMENT_SCHEMA_VERSION {
         return Err(ConfigError(format!(
-            "unsupported config document schema version {}",
-            metadata.0
+            "unsupported config document schema version {schema_version}"
         )));
     }
     let decoded = crate::store_file::read_with_cache(config_path, cache)?;
     let content_digest = crate::store_file::document_digest(&decoded.document)?;
-    let digest_upgrade_required = crate::store_file::is_legacy_digest(&metadata.3);
+    let digest_upgrade_required = crate::store_file::is_legacy_digest(&stored_digest);
     let content_changed = if digest_upgrade_required {
-        !crate::store_file::document_matches_digest(&decoded.document, &metadata.3)?
+        !crate::store_file::document_matches_digest(&decoded.document, &stored_digest)?
     } else {
-        content_digest != metadata.3
+        content_digest != stored_digest
     };
-    Ok(ObservedAuthority {
+    Ok(Some(ObservedAuthority {
         content_changed,
         digest_upgrade_required,
         rewrite_required: decoded.rewrite_required,
         authority: ConfigAuthority {
-            schema_version: metadata.0,
-            revision: ConfigRevision::new(from_sql_integer(metadata.1)?),
-            generation: ConfigGeneration::new(from_sql_integer(metadata.2)?),
+            schema_version,
+            revision: ConfigRevision::new(from_sql_integer(revision)?),
+            generation: ConfigGeneration::new(from_sql_integer(generation)?),
             content_digest,
             document: decoded.document,
         },
-    })
+    }))
 }
 
 async fn write_metadata(

@@ -501,6 +501,8 @@ impl EnvironmentStateMode {
 pub struct ConnectionState {
     config_reads: Arc<request_dispatch::ConfigReads>,
     glob_reads: Arc<request_dispatch::GlobReads>,
+    project_reads: Arc<request_dispatch::ListReads>,
+    artifact_reads: Arc<request_dispatch::ListReads>,
     tcp_streams: Arc<network_proxy::TcpStreams>,
     sandbox_relays: Arc<sandbox::Relays>,
     pub(super) connection_id: u64,
@@ -795,6 +797,7 @@ struct PreparedRequest {
 }
 
 enum InputEnd {
+    ProcessStdio,
     Drain,
     Disconnect,
 }
@@ -3592,6 +3595,18 @@ impl AppServer {
             .map_err(resource_error)
     }
 
+    /// Only the CLI's top-level Runtime::block_on owns a dedicated calling thread.
+    /// Embedded hosts and sockets must keep their async reader interruptible.
+    pub(crate) async fn serve_process_stdio(self: &Arc<Self>) -> std::io::Result<()> {
+        self.serve_jsonl_connection(
+            std::io::stdin(),
+            std::io::stdout(),
+            self.product_host_connection(),
+            InputEnd::ProcessStdio,
+        )
+        .await
+    }
+
     pub async fn serve_stdio(self: &Arc<Self>) -> Result<(), std::io::Error> {
         self.serve_product_host_jsonl(std::io::stdin(), std::io::stdout())
             .await
@@ -3786,7 +3801,12 @@ impl AppServer {
             loop {
                 // Dispatch one frame at a time, but avoid a blocking-pool round trip
                 // when the previous read already brought in the entire next frame.
-                let line = if let Some(line) = reader.read_buffered_message()? {
+                let line = if matches!(input_end, InputEnd::ProcessStdio) {
+                    let Some(line) = reader.read_message()? else {
+                        break;
+                    };
+                    line
+                } else if let Some(line) = reader.read_buffered_message()? {
                     line
                 } else {
                     let (next_reader, Some(line)) = read_connection_frame(reader).await? else {
@@ -3826,10 +3846,11 @@ impl AppServer {
                 if connection.is_initialized() {
                     let output = outbound_tx.clone();
                     requests
-                        .dispatch(
+                        .dispatch_decoded(
                             Arc::clone(self),
                             &connection,
                             line,
+                            envelope,
                             move |response| async move {
                                 output.send_response(response.into()).await.map_err(|_| {
                                     std::io::Error::new(
@@ -3925,6 +3946,8 @@ impl AppServer {
         Ok(())
     }
 
+    // All methods share one future. Box large handlers at the selected arm so
+    // ordinary requests never move their task or agent state through dispatch.
     async fn dispatch_request(
         &self,
         connection: &mut ConnectionState,
@@ -4437,9 +4460,11 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::SessionRequest) => {
-                self.agent_processor()
-                    .session_request(connection, &request.params)
-                    .await
+                Box::pin(
+                    self.agent_processor()
+                        .session_request(connection, &request.params),
+                )
+                .await
             }
             Some(ClientMethod::SessionUnsubscribe) => {
                 self.session_processor()
@@ -4547,8 +4572,13 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::ProjectList) => {
-                self.project_processor()
-                    .project_list(connection, &request.params)
+                connection
+                    .project_reads
+                    .read(read_batch, &request.params, async || {
+                        self.project_processor()
+                            .project_list(connection, &request.params)
+                            .await
+                    })
                     .await
             }
             Some(ClientMethod::ExtensionItems) => {
@@ -4803,7 +4833,7 @@ impl AppServer {
                     .automation_processor
                     .automation_write(params, connection.automation_scope())
                     .await?;
-                self.advance_stopping_automations().await?;
+                Box::pin(self.advance_stopping_automations()).await?;
                 Ok(response)
             }
             Some(ClientMethod::AutomationDelete) => {
@@ -4831,7 +4861,7 @@ impl AppServer {
                     .automation_processor
                     .automation_stop(decode(&request.params)?, connection.automation_scope())
                     .await?;
-                self.advance_stopping_automations().await?;
+                Box::pin(self.advance_stopping_automations()).await?;
                 Ok(response)
             }
             Some(ClientMethod::ProjectRead) => {
@@ -4925,9 +4955,11 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::TeamRunStart) => {
-                self.team_processor()
-                    .team_run_start(connection, &request.params)
-                    .await
+                Box::pin(
+                    self.team_processor()
+                        .team_run_start(connection, &request.params),
+                )
+                .await
             }
             Some(ClientMethod::TeamRunAttach) => {
                 self.team_processor()
@@ -4955,10 +4987,12 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::ConfigRead) => match read_batch {
-                Some(request_dispatch::ReadBatch::Config(batch)) => {
+                Some(request_dispatch::ReadBatch::Config(batch, slots)) => {
                     connection
                         .config_reads
-                        .read(batch, async || self.config_processor().config_read().await)
+                        .read(batch, slots, async || {
+                            self.config_processor().config_read().await
+                        })
                         .await
                 }
                 _ => self.config_processor().config_read().await,
@@ -5626,9 +5660,12 @@ impl AppServer {
                 self.mcp_processor().tool_app_list(&request.params).await
             }
             Some(ClientMethod::ToolAppCall) => {
-                self.mcp_processor()
-                    .tool_app_call(connection, &request.params, cancellation)
-                    .await
+                Box::pin(self.mcp_processor().tool_app_call(
+                    connection,
+                    &request.params,
+                    cancellation,
+                ))
+                .await
             }
             Some(ClientMethod::ToolAppResourceOpen) => {
                 self.mcp_processor()
@@ -5773,8 +5810,13 @@ impl AppServer {
                 .artifact_catalog_processor
                 .remove_document(connection.authority, &request.params, &self.updates),
             Some(ClientMethod::ArtifactCatalogList) => {
-                self.artifact_catalog_processor
-                    .list(connection.authority, &request.params)
+                connection
+                    .artifact_reads
+                    .read(read_batch, &request.params, async || {
+                        self.artifact_catalog_processor
+                            .list(connection.authority, &request.params)
+                            .await
+                    })
                     .await
             }
             Some(ClientMethod::BackupWorkspaces) => {
@@ -6183,7 +6225,7 @@ impl AppServer {
                 git().git_worktree_create(&request.params).await
             }
             Some(ClientMethod::GitWorktreeDelete) => {
-                git().git_worktree_delete(&request.params).await
+                Box::pin(git().git_worktree_delete(&request.params)).await
             }
             Some(ClientMethod::GitWorktreeList) => {
                 git().git_worktree_list(connection, &request.params).await
@@ -6210,12 +6252,11 @@ impl AppServer {
             Some(ClientMethod::GitPull) => git().git_pull(&request.params, cancellation).await,
             Some(ClientMethod::GitPush) => git().git_push(&request.params, cancellation).await,
             Some(ClientMethod::FileGlob) => {
-                let snapshot = if let Some(request_dispatch::ReadBatch::Glob(batch)) = read_batch {
-                    connection.glob_reads.detach(batch);
-                    (Arc::strong_count(batch) > 1 || batch.get().is_some())
-                        .then_some(batch.as_ref())
-                } else {
-                    None
+                let snapshot = match read_batch {
+                    Some(request_dispatch::ReadBatch::Glob(batch, slots)) => {
+                        Some((connection.glob_reads.as_ref(), batch, slots))
+                    }
+                    _ => None,
                 };
                 self.search_processor()
                     .file_glob(&request.params, cancellation, snapshot)

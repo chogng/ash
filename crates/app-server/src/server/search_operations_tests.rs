@@ -2,6 +2,7 @@ use super::*;
 use crate::AppServer;
 use search::Match as ContentSearchMatch;
 use search::MatchRange as ContentSearchMatchRange;
+use tokio::sync::Semaphore;
 
 #[test]
 fn maps_protocol_query_to_content_search_query() {
@@ -813,26 +814,46 @@ async fn file_glob_snapshot_checks_query_cancellation_and_grant_on_each_read() {
         .await
         .unwrap();
     let processor = server.search_processor();
-    let snapshot = GlobSnapshot::new();
+    let reads = GlobReads::default();
+    let batch = reads.join();
+    let lane = Arc::new(Semaphore::new(2));
+    let slots = || ReadSlots::new(&lane);
     let token = ash_async_utils::CancellationSource::new();
     let mut params = serde_json::json!({"operationId":"scan","target":{"type":"workspace","dirId":"folder"},"includePatterns":[],"excludePatterns":[],"maxResults":1});
     std::fs::write(root.path().join("a"), "a").unwrap();
-    let read = processor
-        .file_glob(&params, &token.token(), Some(&snapshot))
-        .await
-        .unwrap();
-    std::fs::write(root.path().join("b"), "b").unwrap();
-    params["operationId"] = "queued".into();
+    {
+        // Both calls have joined before the scan begins. Hold all search
+        // permits until the follower is really waiting, without a sleep.
+        let busy = lane.try_acquire().unwrap();
+        let free = lane.try_acquire().unwrap();
+        let producer = slots();
+        let delivery = slots();
+        let live = token.token();
+        let mut first =
+            std::pin::pin!(processor.file_glob(&params, &live, Some((&reads, &batch, &producer))));
+        assert!(futures::poll!(&mut first).is_pending());
+        let mut second = params.clone();
+        second["operationId"] = "queued".into();
+        let mut follower =
+            std::pin::pin!(processor.file_glob(&second, &live, Some((&reads, &batch, &delivery))));
+        assert!(futures::poll!(&mut follower).is_pending());
+        drop(busy);
+        let read = first.await.unwrap();
+        assert_eq!(read["totalMatches"], 1);
+        std::fs::write(root.path().join("b"), "b").unwrap();
+        let late = reads.join();
+        assert!(!Arc::ptr_eq(&late, &batch));
+        assert!(futures::poll!(&mut follower).is_pending());
+        drop(free);
+        assert_eq!(follower.await.unwrap(), read);
+    }
     assert_eq!(
         processor
-            .file_glob(&params, &token.token(), Some(&snapshot))
-            .await
-            .unwrap(),
-        read
-    );
-    assert_eq!(
-        processor
-            .file_glob(&params, &token.token(), None)
+            .file_glob(
+                &params,
+                &token.token(),
+                Some((&reads, &reads.join(), &slots()))
+            )
             .await
             .unwrap()["totalMatches"],
         2
@@ -840,7 +861,7 @@ async fn file_glob_snapshot_checks_query_cancellation_and_grant_on_each_read() {
     params["maxResults"] = 2.into();
     assert_eq!(
         processor
-            .file_glob(&params, &token.token(), Some(&snapshot))
+            .file_glob(&params, &token.token(), Some((&reads, &batch, &slots())))
             .await
             .unwrap()["paths"]
             .as_array()
@@ -853,7 +874,11 @@ async fn file_glob_snapshot_checks_query_cancellation_and_grant_on_each_read() {
     cancelled.cancel();
     assert_eq!(
         processor
-            .file_glob(&params, &cancelled.token(), Some(&snapshot))
+            .file_glob(
+                &params,
+                &cancelled.token(),
+                Some((&reads, &batch, &slots()))
+            )
             .await
             .unwrap_err()
             .code,
@@ -862,7 +887,7 @@ async fn file_glob_snapshot_checks_query_cancellation_and_grant_on_each_read() {
     first.revoke();
     assert_eq!(
         processor
-            .file_glob(&params, &token.token(), Some(&snapshot))
+            .file_glob(&params, &token.token(), Some((&reads, &batch, &slots())))
             .await
             .unwrap_err()
             .code,
@@ -874,9 +899,84 @@ async fn file_glob_snapshot_checks_query_cancellation_and_grant_on_each_read() {
         .unwrap();
     assert_eq!(
         processor
-            .file_glob(&params, &token.token(), Some(&snapshot))
+            .file_glob(&params, &token.token(), Some((&reads, &batch, &slots())))
             .await
             .unwrap()["totalMatches"],
         2
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_glob_can_cancel_while_another_reader_owns_the_scan() {
+    use ash_file_access::Dir;
+    use ash_file_access::Grant;
+    use ash_file_access::GrantSource;
+    use ash_file_access::Permissions;
+
+    let root = tempfile::tempdir().unwrap();
+    let grant = Grant::for_environment(
+        Dir::open_local(root.path()).unwrap(),
+        GrantSource::HostConfiguration,
+        Permissions::inspection(),
+    );
+    let server = glob_server().await;
+    server
+        .activate_local_dirs(vec![("folder".into(), grant.clone())])
+        .await
+        .unwrap();
+    let processor = server.search_processor();
+    let lane = Arc::new(Semaphore::new(2));
+    let slots = || ReadSlots::new(&lane);
+    let reads = GlobReads::default();
+    let batch = reads.join();
+    batch
+        .set(PendingGlob {
+            authorization: grant.authorize(Permission::SearchFiles).unwrap(),
+            query: search::GlobQuery {
+                scope: Default::default(),
+                include_patterns: vec![],
+                exclude_patterns: vec![],
+                required_pattern: None,
+                max_results: 1,
+            },
+            result: tokio::sync::OnceCell::new(),
+        })
+        .unwrap();
+    let params = serde_json::json!({
+        "operationId":"waiting", "target":{"type":"workspace","dirId":"folder"},
+        "includePatterns":[], "excludePatterns":[], "maxResults":1
+    });
+    {
+        let producer = slots();
+        let cell = &batch.get().unwrap().result;
+        let mut scan = std::pin::pin!(producer.snapshot(cell, async || {
+            std::future::pending::<Result<FileGlobResult, ()>>().await
+        }));
+        assert!(futures::poll!(&mut scan).is_pending());
+        let source = ash_async_utils::CancellationSource::new();
+        let token = source.token();
+        let waiting = slots();
+        let mut follower =
+            std::pin::pin!(processor.file_glob(&params, &token, Some((&reads, &batch, &waiting))));
+        assert!(futures::poll!(&mut follower).is_pending());
+        assert_eq!(lane.available_permits(), 1);
+        // A different limit changes the query key and may proceed now.
+        let mut other = params.clone();
+        other["maxResults"] = 2.into();
+        let alternate = slots();
+        let mut call =
+            std::pin::pin!(processor.file_glob(&other, &token, Some((&reads, &batch, &alternate))));
+        assert!(matches!(
+            futures::poll!(&mut call),
+            std::task::Poll::Ready(Ok(_))
+        ));
+        source.cancel();
+        assert_eq!(follower.await.unwrap_err().code, -32800);
+    }
+    let fresh = ash_async_utils::CancellationSource::new();
+    let result = processor
+        .file_glob(&params, &fresh.token(), Some((&reads, &batch, &slots())))
+        .await
+        .unwrap();
+    assert_eq!(result["totalMatches"], 0);
 }

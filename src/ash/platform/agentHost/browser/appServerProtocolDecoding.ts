@@ -12,6 +12,12 @@ export interface AppServerDecodeContext {
 	readonly methods: readonly (readonly [number, AppServerMethod])[];
 }
 
+/** Inline decoding finishes in the current turn. Never send a live lookup to a Worker. */
+export interface AppServerInlineRoutes {
+	readonly firstRequestId: number;
+	readonly lookup: (id: number) => { readonly method: AppServerMethod; readonly canceled: boolean } | undefined;
+}
+
 export type DecodedAppServerCall =
 	| { readonly kind: 'notification'; readonly notification: ReturnType<typeof decodeAppServerNotification>; }
 	| { readonly kind: 'serverRequest'; readonly request: ReturnType<typeof decodeAppServerServerRequest>; }
@@ -22,12 +28,12 @@ export type DecodedAppServerFrame = DecodedAppServerCall
 	| { readonly kind: 'retiredResponse'; readonly id: number; };
 
 /** Both paths share parsing and method-specific generated payload validation. */
-export function decodeAppServerFrame(frame: string, context: AppServerDecodeContext): DecodedAppServerFrame {
+export function decodeAppServerFrame(frame: string, context: AppServerDecodeContext | AppServerInlineRoutes): DecodedAppServerFrame {
 	return decodeAppServerMessage(JSON.parse(frame), context);
 }
 
 /** Validate and route one decoded wire value; codecs do not own request state. */
-export function decodeAppServerMessage(message: unknown, context: AppServerDecodeContext): DecodedAppServerFrame {
+export function decodeAppServerMessage(message: unknown, context: AppServerDecodeContext | AppServerInlineRoutes): DecodedAppServerFrame {
 	const envelope = decodeAppServerEnvelope(message);
 	if (envelope.kind === 'notification') return { kind: 'notification', notification: decodeAppServerNotification(message) };
 	if (envelope.kind === 'serverRequest') {
@@ -37,12 +43,15 @@ export function decodeAppServerMessage(message: unknown, context: AppServerDecod
 	const id = envelope.id;
 	if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('App Server emitted an invalid response ID');
 	if (id < context.firstRequestId) return { kind: 'retiredResponse', id };
-	const method = context.methods.find(entry => entry[0] === id)?.[1];
-	if (!method) throw new Error('App Server emitted an unmatched response ID');
+	const route = 'lookup' in context ? context.lookup(id) : {
+		method: context.methods.find(entry => entry[0] === id)?.[1],
+		canceled: context.canceledRequests?.includes(id),
+	};
+	if (!route?.method) throw new Error('App Server emitted an unmatched response ID');
 	// Canceled reads still consume their frame in order, but no consumer needs
 	// a recursively validated graph or a large Worker reply anymore.
-	if (context.canceledRequests?.includes(id)) return { kind: 'retiredResponse', id };
-	return { kind: 'response', method, response: decodeAppServerResponse(method, message) };
+	if (route.canceled) return { kind: 'retiredResponse', id };
+	return { kind: 'response', method: route.method, response: decodeAppServerResponse(route.method, message) };
 }
 
 export const appServerDecodeHandler: WebWorkerRequestHandler = {

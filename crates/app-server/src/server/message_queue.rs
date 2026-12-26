@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
 const CONTROL_BYTES: usize = 16 * 1024 * 1024;
@@ -26,24 +28,10 @@ pub(super) fn serialized_value_bytes(value: &serde_json::Value) -> usize {
     counter.0
 }
 
-#[derive(Debug)]
-struct BudgetState {
-    used: usize,
-    closed: bool,
-}
-
-#[derive(Debug)]
-struct BudgetInner {
-    limit: usize,
-    state: Mutex<BudgetState>,
-    changed: Condvar,
-    available: tokio::sync::Notify,
-}
-
-/// Counts the owner's capacity units: retained wire bytes for message queues, and slots
-/// for request or connection admission. Moving a lease between owners does not charge twice.
+/// Nonblocking capacity for retained input, notifications, requests and connections.
+/// A lease owns only a count. The queue or task receiving it publishes the data.
 #[derive(Clone, Debug)]
-pub(crate) struct MessageBudget(Arc<BudgetInner>);
+pub(crate) struct MessageBudget(Arc<AtomicUsize>);
 
 #[derive(Debug)]
 pub(crate) struct MessageBytes {
@@ -51,66 +39,27 @@ pub(crate) struct MessageBytes {
     bytes: usize,
 }
 
-impl Drop for MessageBytes {
-    fn drop(&mut self) {
-        let mut state = self.budget.0.state.lock().unwrap();
-        state.used -= self.bytes;
-        drop(state);
-        self.budget.0.changed.notify_all();
-        self.budget.0.available.notify_waiters();
-    }
-}
-
 impl MessageBudget {
     pub(crate) fn new(limit: usize) -> Self {
-        Self(Arc::new(BudgetInner {
-            limit,
-            state: Mutex::new(BudgetState {
-                used: 0,
-                closed: false,
-            }),
-            changed: Condvar::new(),
-            available: tokio::sync::Notify::new(),
-        }))
+        Self(Arc::new(AtomicUsize::new(limit)))
     }
 
     pub(crate) fn try_reserve(&self, bytes: usize) -> Option<MessageBytes> {
-        let mut state = self.0.state.lock().unwrap();
-        if state.closed || bytes > self.0.limit - state.used {
-            return None;
-        }
-        state.used += bytes;
+        self.0
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |remaining| {
+                remaining.checked_sub(bytes)
+            })
+            .ok()?;
         Some(MessageBytes {
             budget: self.clone(),
             bytes,
         })
     }
+}
 
-    fn reserve(&self, bytes: usize) -> io::Result<MessageBytes> {
-        if bytes > self.0.limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Message exceeds outbound byte capacity",
-            ));
-        }
-        let mut state = self.0.state.lock().unwrap();
-        while !state.closed && bytes > self.0.limit - state.used {
-            state = self.0.changed.wait(state).unwrap();
-        }
-        if state.closed {
-            return Err(io::Error::from(io::ErrorKind::BrokenPipe));
-        }
-        state.used += bytes;
-        Ok(MessageBytes {
-            budget: self.clone(),
-            bytes,
-        })
-    }
-
-    fn close(&self) {
-        self.0.state.lock().unwrap().closed = true;
-        self.0.changed.notify_all();
-        self.0.available.notify_waiters();
+impl Drop for MessageBytes {
+    fn drop(&mut self) {
+        self.budget.0.fetch_add(self.bytes, Ordering::Relaxed);
     }
 }
 
@@ -164,21 +113,109 @@ impl Default for InputBudgets {
     }
 }
 
+// Outbound producers can wait for capacity or writer shutdown. Keep their
+// condition variable and async wakeups off the connection's admission path.
+#[derive(Debug)]
+struct BudgetState {
+    used: usize,
+    closed: bool,
+}
+
+#[derive(Debug)]
+struct BudgetInner {
+    limit: usize,
+    state: Mutex<BudgetState>,
+    changed: Condvar,
+    available: tokio::sync::Notify,
+}
+
+#[derive(Clone, Debug)]
+struct OutboundBudget(Arc<BudgetInner>);
+
+#[derive(Debug)]
+pub(super) struct OutboundBytes {
+    budget: OutboundBudget,
+    bytes: usize,
+}
+
+impl Drop for OutboundBytes {
+    fn drop(&mut self) {
+        let mut state = self.budget.0.state.lock().unwrap();
+        state.used -= self.bytes;
+        drop(state);
+        self.budget.0.changed.notify_all();
+        self.budget.0.available.notify_waiters();
+    }
+}
+
+impl OutboundBudget {
+    fn new(limit: usize) -> Self {
+        Self(Arc::new(BudgetInner {
+            limit,
+            state: Mutex::new(BudgetState {
+                used: 0,
+                closed: false,
+            }),
+            changed: Condvar::new(),
+            available: tokio::sync::Notify::new(),
+        }))
+    }
+
+    fn try_reserve(&self, bytes: usize) -> Option<OutboundBytes> {
+        let mut state = self.0.state.lock().unwrap();
+        if state.closed || bytes > self.0.limit - state.used {
+            return None;
+        }
+        state.used += bytes;
+        Some(OutboundBytes {
+            budget: self.clone(),
+            bytes,
+        })
+    }
+
+    fn reserve(&self, bytes: usize) -> io::Result<OutboundBytes> {
+        if bytes > self.0.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Message exceeds outbound byte capacity",
+            ));
+        }
+        let mut state = self.0.state.lock().unwrap();
+        while !state.closed && bytes > self.0.limit - state.used {
+            state = self.0.changed.wait(state).unwrap();
+        }
+        if state.closed {
+            return Err(io::Error::from(io::ErrorKind::BrokenPipe));
+        }
+        state.used += bytes;
+        Ok(OutboundBytes {
+            budget: self.clone(),
+            bytes,
+        })
+    }
+
+    fn close(&self) {
+        self.0.state.lock().unwrap().closed = true;
+        self.0.changed.notify_all();
+        self.0.available.notify_waiters();
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct OutboundSender {
     sender: mpsc::SyncSender<OutgoingMessage>,
-    budget: MessageBudget,
+    budget: OutboundBudget,
 }
 
 pub(crate) struct OutboundReceiver {
     receiver: mpsc::Receiver<OutgoingMessage>,
-    budget: MessageBudget,
+    budget: OutboundBudget,
 }
 
 /// All outputs for one connection share a byte ceiling, including the frame being written.
 /// Preserve the largest valid editor frame; several large frames must wait for the writer.
 pub(crate) fn outbound_queue(capacity: usize) -> (OutboundSender, OutboundReceiver) {
-    let budget = MessageBudget::new(DEFAULT_MAX_MESSAGE_BYTES);
+    let budget = OutboundBudget::new(DEFAULT_MAX_MESSAGE_BYTES);
     let (sender, receiver) = mpsc::sync_channel(capacity);
     (
         OutboundSender {

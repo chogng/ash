@@ -1112,6 +1112,7 @@ impl ModelProviderRuntime {
                     .map(|connection| &connection.id),
             )
         });
+        let mut glm_ready = None;
         for connection in connections {
             let check_key = |credentials: &ProviderCredentialService| match configured
                 .as_ref()
@@ -1155,10 +1156,11 @@ impl ModelProviderRuntime {
                 "bigmodel-coding-plan"
                 | "zai-coding-plan"
                 | "bigmodel-start-plan"
-                | "zai-start-plan" => runtime
-                    .glm_accounts
-                    .get(connection.id.as_str())
-                    .is_some_and(|auth| auth.account_id().is_ok_and(|id| id.is_some())),
+                | "zai-start-plan" => glm_ready
+                    .get_or_insert_with(|| {
+                        GlmOAuth::ready_connections(runtime.glm_accounts.values().map(Arc::as_ref))
+                    })
+                    .contains(&connection.id.as_str()),
                 _ => match connection.transport.api_key_policy {
                     model_provider_info::ApiKeyPolicy::Unsupported => true,
                     model_provider_info::ApiKeyPolicy::Optional => runtime
