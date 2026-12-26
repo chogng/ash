@@ -27,7 +27,7 @@ import { FileKind, FileNotFoundError, FileRevisionConflictError, IFileService, t
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { BrowserTextResourceStore } from '../../../../contrib/codeEditor/browser/browserTextResourceStore.js';
 import { BrowserTextModelService } from '../../../textmodelResolver/browser/browserTextModelService.js';
-import { ITextModelResourceService } from '../../../textmodelResolver/common/textModelResourceService.js';
+import { IFileTextModelService, ITextModelResourceService } from '../../../textmodelResolver/common/textModelResourceService.js';
 import { TextModelResolverService } from '../../../textmodelResolver/common/textModelResolverService.js';
 import { BrowserWorkingCopyService } from '../../../workingCopy/browser/browserWorkingCopyService.js';
 import { IWorkingCopyService } from '../../../workingCopy/common/workingCopyService.js';
@@ -199,6 +199,7 @@ async function fixture(options: { contents?: ReadonlyMap<string, string>; backen
 	const bulk = lifetime.add(new BulkEditService(models, workingCopies, fileService, configuration, dialogs, workingCopyFiles));
 	const services = lifetime.add(new InstantiationService());
 	services.registerInstance(ITextModelResourceService, models);
+	services.registerInstance(IFileTextModelService, models);
 	services.registerInstance(IBulkEditService, bulk);
 	const languages = lifetime.add(new LanguageFeaturesService());
 	services.registerInstance(ILanguageFeaturesService, languages);
@@ -240,6 +241,138 @@ async function snapshot(transport: Transport, resource: URI): Promise<string> {
 function workingCopy(reference: Awaited<ReturnType<BrowserTextModelService['acquire']>>): IWorkingCopy {
 	return { resource: reference.resource, typeId: 'textFile', backupKind: 'text', get isDirty() { return reference.isDirty; }, get hasExternalChange() { return reference.hasExternalChange; }, onDidChangeDirty: reference.onDidChangeDirty, onDidChangeExternalChange: reference.onDidChangeExternalChange, onDidChangeContent: listener => reference.model.onDidChangeContent(() => listener()), backup: () => reference.model.getText(), restoreBackup: content => { reference.model.reset(content); }, save: signal => reference.save(signal), saveAs: async () => { }, revert: signal => reference.revert(signal), ...toDisposable(() => { }) };
 }
+
+test('Agent file ranges leave cold resources unloaded until a checked edit requests a snapshot', async () => {
+	using host = await fixture();
+	const resource = URI.file('c:/workspace/cold.txt');
+	host.files.contents.set(resource.toString(), 'first\nlast\n');
+	const params = { path: resource.fsPath, readAccess: 'test-read-access' };
+	assert.deepEqual(await host.transport.call('textDocument/read', { ...params, mode: { kind: 'range', offset: 1, limit: 1 } }), { kind: 'unloaded' });
+	assert.equal(host.models.getModel(resource), null);
+	assert.equal(host.transport.fileReads.length, 0);
+	const result = await host.transport.call('textDocument/read', { ...params, mode: { kind: 'checked', version: null } });
+	assert.equal(result.kind, 'document');
+	assert.equal(result.text, 'first\nlast\n');
+	assert.equal(host.transport.fileReads.length, 1);
+	assert.deepEqual(await host.transport.call('textDocument/read', { ...params, mode: { kind: 'checked', version: null } }), { kind: 'conflict' });
+	await host.transport.call('textDocument/release', { snapshots: [result.snapshot] });
+});
+
+test('Agent file ranges use live slices and reject stale versions on edit', async () => {
+	using host = await fixture();
+	const resource = URI.file('c:/workspace/live.txt');
+	host.files.contents.set(resource.toString(), 'a\r\nb\r\n\r\nlast\r\n');
+	const params = { path: resource.fsPath, readAccess: 'test-read-access' };
+	const page = (offset: number) => host.transport.call('textDocument/read', { ...params, mode: { kind: 'range', offset, limit: 1 } });
+	using reference = await host.models.acquire({ resource }, new AbortController().signal);
+	reference.model.applyOperations([{ range: new Range(2, 1, 2, 2), text: 'unsaved' }]);
+	const fullRead = mock.method(reference.model, 'getValue', () => { throw new Error('Unexpected full read'); });
+	const result = await page(2);
+	assert.equal(result.kind, 'range');
+	const { version } = result;
+	try {
+		assert.deepEqual(result, { kind: 'range', version, text: 'unsaved\r\n', more: true });
+		assert.deepEqual(await page(3), { kind: 'range', version, text: '\r\n', more: true });
+		assert.deepEqual(await page(4), { kind: 'range', version, text: 'last\r\n', more: false });
+		assert.deepEqual(await page(5), { kind: 'range', version, text: '', more: false });
+		assert.equal(fullRead.mock.callCount(), 0);
+	} finally {
+		fullRead.mock.restore();
+	}
+	const checked = () => host.transport.call('textDocument/read', { ...params, mode: { kind: 'checked', version } });
+	const snapshot = await checked();
+	assert.equal(snapshot.kind, 'document');
+	assert.equal(snapshot.text, 'a\r\nunsaved\r\n\r\nlast\r\n');
+	await host.transport.call('textDocument/release', { snapshots: [snapshot.snapshot] });
+	reference.model.applyOperations([{ range: new Range(4, 1, 4, 5), text: 'changed' }]);
+	assert.deepEqual(await checked(), { kind: 'conflict' });
+	assert.equal(host.transport.fileReads.length, 0);
+});
+
+test('Agent reads slice an oversized live model without copying its huge line or acquiring an edit snapshot', async () => {
+	using host = await fixture();
+	const resource = URI.file('c:/workspace/huge.txt');
+	const prefix = 'a'.repeat(4001);
+	const initialText = prefix + '🙂' + 'b'.repeat(10 * 1024 * 1024) + '\nlast';
+	using reference = await host.models.acquire({ resource, initialText }, new AbortController().signal);
+	const params = { path: resource.fsPath, readAccess: 'test-read-access' };
+	const full = mock.method(reference.model, 'getValue', () => { throw new Error('Unexpected full model read'); });
+	const slice = mock.method(reference.model, 'getValueInRange');
+	try {
+		const page = await host.transport.call('textDocument/read', { ...params, mode: { kind: 'range', offset: 1, limit: 2 } });
+		assert.equal(page.kind, 'range');
+		assert.equal(page.text, prefix + '\nlast');
+		assert.equal(page.more, false);
+		assert.ok(slice.mock.calls.every(call => (call.result?.length ?? 0) <= 4002));
+		const edit = await host.transport.call('textDocument/read', { ...params, mode: { kind: 'checked', version: page.version } });
+		assert.equal(edit.kind, 'failed');
+		assert.match(edit.message, /10 MiB/);
+		assert.equal(full.mock.callCount(), 0);
+		assert.equal(host.transport.fileReads.length, 0);
+	} finally {
+		full.mock.restore();
+		slice.mock.restore();
+	}
+});
+
+test('Agent model reads cap UTF-8 bytes and return complete lines across page boundaries', async () => {
+	using host = await fixture();
+	const resource = URI.file('c:/workspace/unicode.txt');
+	const initialText = Array.from({ length: 80 }, (_, index) => index + '界'.repeat(1800) + '\r\n').join('');
+	using reference = await host.models.acquire({ resource, initialText }, new AbortController().signal);
+	const params = { path: resource.fsPath, readAccess: 'test-read-access' };
+	let offset = 1;
+	let text = '';
+	do {
+		const result = await host.transport.call('textDocument/read', { ...params, mode: { kind: 'range', offset, limit: 1000 } });
+		assert.equal(result.kind, 'range');
+		assert.ok(new TextEncoder().encode(result.text).byteLength <= 256 * 1024);
+		assert.ok(result.text.endsWith('\r\n'));
+		text += result.text;
+		offset += result.text.split('\n').length - 1;
+		assert.equal(result.more, offset <= 80);
+	} while (offset <= 80);
+	assert.equal(text, initialText);
+	assert.equal(reference.model.getValue(), initialText);
+});
+
+test('Checked reads discard a model edited during asynchronous snapshot acquisition', async () => {
+	using host = await fixture();
+	const resource = URI.file('c:/workspace/pending.txt');
+	host.files.contents.set(resource.toString(), 'original');
+	const params = { path: resource.fsPath, readAccess: 'test-read-access' };
+	const resolver = host.services.get(ITextModelService);
+	const create = resolver.createModelReference.bind(resolver);
+	const intercepted = mock.method(resolver, 'createModelReference', async (...args: Parameters<typeof create>) => {
+		const reference = await create(...args);
+		host.models.getModel(resource)!.applyOperations([{ range: new Range(1, 1, 1, 1), text: 'user' }]);
+		return reference;
+	});
+	try {
+		assert.deepEqual(await host.transport.call('textDocument/read', { ...params, mode: { kind: 'checked', version: null } }), { kind: 'conflict' });
+	} finally {
+		intercepted.mock.restore();
+	}
+	assert.equal(host.models.getModel(resource), null);
+	assert.equal(host.files.contents.get(resource.toString()), 'original');
+});
+
+test('Checked reads reject a reopened model with the same numeric version', async () => {
+	using host = await fixture();
+	const resource = URI.file('c:/workspace/reopened.txt');
+	host.files.contents.set(resource.toString(), 'original');
+	const params = { path: resource.fsPath, readAccess: 'test-read-access' };
+	const signal = new AbortController().signal;
+	const first = await host.models.acquire({ resource }, signal);
+	const version = first.model.getVersionId();
+	const page = await host.transport.call('textDocument/read', { ...params, mode: { kind: 'range', offset: 1, limit: 1 } });
+	first.dispose();
+	assert.equal(page.kind, 'range');
+	host.files.contents.set(resource.toString(), 'replaced');
+	using reopened = await host.models.acquire({ resource }, signal);
+	assert.equal(reopened.model.getVersionId(), version);
+	assert.deepEqual(await host.transport.call('textDocument/read', { ...params, mode: { kind: 'checked', version: page.version } }), { kind: 'conflict' });
+});
 
 test('Agent references use the live editor model and discard a stale provider result', async () => {
 	using host = await fixture();
@@ -1283,17 +1416,19 @@ test('denied scoped reads cannot fall back to the editor grant or publish a snap
 });
 
 
-test('a concurrent broad editor load cannot replace a scoped cold read', async () => {
-	using host = await fixture();
-	const resource = URI.file('c:/workspace/concurrent.txt');
-	host.files.contents.set(resource.toString(), 'content loaded with editor authority');
-	const reading = new DeferredPromise<void>();
-	const content = new DeferredPromise<FsReadFileResult>();
-	host.transport.readFile = async () => { reading.complete(); return content.p; };
-	const scoped = host.transport.call('textDocument/read', { path: resource.fsPath, readAccess: 'test-read-access' });
-	await reading.p;
-	using broad = await host.models.acquire({ resource }, new AbortController().signal);
-	content.complete({ content: 'authorized bytes', revision: 'scoped-revision', encoding: 'utf8' });
-	assert.equal((await scoped).kind, 'failed');
-	assert.equal(broad.model.getText(), 'content loaded with editor authority');
-});
+for (const checked of [false, true]) {
+	test(`a concurrent broad editor load cannot replace a scoped cold read (checked=${checked})`, async () => {
+		using host = await fixture();
+		const resource = URI.file('c:/workspace/concurrent.txt');
+		host.files.contents.set(resource.toString(), 'content loaded with editor authority');
+		const reading = new DeferredPromise<void>();
+		const content = new DeferredPromise<FsReadFileResult>();
+		host.transport.readFile = async () => { reading.complete(); return content.p; };
+		const scoped = host.transport.call('textDocument/read', { path: resource.fsPath, readAccess: 'test-read-access', ...(checked ? { mode: { kind: 'checked' as const, version: null } } : {}) });
+		await reading.p;
+		using broad = await host.models.acquire({ resource }, new AbortController().signal);
+		content.complete({ content: 'authorized bytes', revision: 'scoped-revision', encoding: 'utf8' });
+		assert.equal((await scoped).kind, checked ? 'conflict' : 'failed');
+		assert.equal(broad.model.getText(), 'content loaded with editor authority');
+	});
+}

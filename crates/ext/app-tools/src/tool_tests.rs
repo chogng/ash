@@ -135,10 +135,68 @@ fn parser_rejects_spoofed_identity_and_ambiguous_operations() {
     assert!(AppToolService::operation(&call("list_threads", json!({"connection_id":7}))).is_err());
 }
 
+#[test]
+fn comparison_tools_require_nullable_choices_and_filters_in_strict_calls() {
+    let tools = definitions();
+    for (name, fields) in [
+        ("create_model_comparison", ["judge", "synthesizer"]),
+        ("list_model_comparisons", ["workspace", "cursor"]),
+    ] {
+        let tool = tools
+            .iter()
+            .find(|tool| tool.name.as_str() == name)
+            .unwrap();
+        assert!(tool.strict);
+        let properties = &tool.parameters["properties"];
+        let required = tool.parameters["required"].as_array().unwrap();
+        for field in fields {
+            assert!(required.contains(&json!(field)));
+            let schema = &properties[field];
+            if name == "create_model_comparison" {
+                let attempt = &properties["attempts"]["items"];
+                assert_eq!(attempt["type"], "object");
+                let effort = &attempt["properties"]["reasoning_effort"];
+                assert_eq!(effort["type"], json!(["string", "null"]));
+                assert!(effort["enum"].as_array().unwrap().contains(&Value::Null));
+                assert_eq!(schema["anyOf"], json!([attempt, {"type":"null"}]));
+            } else {
+                assert_eq!(schema["type"], json!(["string", "null"]));
+                assert_eq!(schema["minLength"], 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn comparison_listing_accepts_the_first_page_and_a_nonempty_cursor() {
+    let mut arguments = json!({
+        "include_archived":false, "workspace":null, "comparison_ids":[], "cursor":null
+    });
+    let list = |args| AppToolService::operation(&call("list_model_comparisons", args));
+    assert!(matches!(
+        list(arguments.clone()).unwrap(),
+        AppToolOperation::ListModelComparisons {
+            workspace: None,
+            cursor: None,
+            ..
+        }
+    ));
+    arguments["cursor"] = json!("comparison-20");
+    assert!(list(arguments.clone()).is_ok());
+    arguments["cursor"] = json!("");
+    assert!(list(arguments).is_err());
+}
+
 #[tokio::test]
 async fn creating_a_model_comparison_requires_approval_for_the_validated_scenario() {
-    let selection = json!({"source_id":"directory","agent":"Review","model":{"provider":"fixture","model":"model-1"}});
-    let mut arguments = json!({"prompt":"Review the patch","attempts":[selection,selection]});
+    let selection = json!({
+        "source_id":"directory","agent":"Review","model":{"provider":"fixture","model":"model-1"},
+        "reasoning_effort":null
+    });
+    let mut arguments = json!({
+        "workspace_mode":"worktree","prompt":"Review the patch","attempts":[selection,selection],
+        "judge":null,"synthesizer":null
+    });
     let tools = AppToolService::new(Arc::new(Host));
     let request = tools
         .prepare_with_facts(
@@ -159,6 +217,13 @@ async fn creating_a_model_comparison_requires_approval_for_the_validated_scenari
             .unwrap(),
         ExecutionDecision::AskUser(_)
     ));
+    let create = |args| AppToolService::operation(&call("create_model_comparison", args));
+    arguments["synthesizer"] = selection.clone();
+    assert!(create(arguments.clone()).is_err());
+    arguments["judge"] = selection;
+    assert!(create(arguments.clone()).is_ok());
+    arguments["synthesizer"] = Value::Null;
+    assert!(create(arguments.clone()).is_ok());
     arguments["attempts"][0]["approval_mode"] = json!("bypassPermissions");
     assert!(
         tools

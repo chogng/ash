@@ -1,5 +1,7 @@
 use ash_utils_string::plan_middle_truncation;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use ash_protocol::ContentPart;
 use ash_protocol::ThreadItem;
@@ -193,32 +195,45 @@ fn limit_content(
 }
 
 fn limit_read_result(text: &str, call: &ToolCallContext) -> String {
-    let source_lines = text.lines().collect::<Vec<_>>();
-    let mut rendered = Vec::new();
-    let mut rendered_bytes = 0usize;
+    let mut lines = text.lines().peekable();
+    let mut rendered = String::with_capacity(text.len().min(READ_RESULT_MAX_BYTES));
+    let mut shown = 0usize;
     let mut long_lines = 0usize;
-    for line in source_lines.iter().take(READ_RESULT_MAX_LINES) {
+    while shown < READ_RESULT_MAX_LINES
+        && let Some(&line) = lines.peek()
+    {
         let (line, truncated) = truncate_chars(line, READ_RESULT_MAX_LINE_CHARS);
         long_lines += usize::from(truncated);
-        let next_bytes = rendered_bytes
-            .saturating_add(line.len())
-            .saturating_add(usize::from(!rendered.is_empty()));
-        if next_bytes > READ_RESULT_MAX_BYTES.saturating_sub(512) {
+        if rendered.len() + line.len() + usize::from(shown > 0) > READ_RESULT_MAX_BYTES - 512 {
             break;
         }
-        rendered_bytes = next_bytes;
-        rendered.push(line);
+        if shown > 0 {
+            rendered.push('\n');
+        }
+        rendered.push_str(&line);
+        shown += 1;
+        lines.next();
     }
-    let omitted_lines = source_lines.len().saturating_sub(rendered.len());
+    let omitted_lines = lines.count();
     if omitted_lines == 0 && long_lines == 0 && text.len() <= READ_RESULT_MAX_BYTES {
-        return text.to_owned();
+        // Preserve CRLF and final newlines when the original result fits.
+        if rendered.len() != text.len() {
+            rendered.clear();
+            rendered.push_str(text);
+        }
+        return rendered;
+    }
+    if omitted_lines == 0 && call.name == "read_file" {
+        // Shortened lines already carry a marker. Keep the tool's own continuation
+        // if present, without counting that footer as another line of the file.
+        return rendered;
     }
     let offset = call
         .arguments
         .get("offset")
         .and_then(Value::as_u64)
         .unwrap_or(1);
-    let next_offset = offset.saturating_add(rendered.len() as u64);
+    let next_offset = offset.saturating_add(shown as u64);
     let path = call
         .arguments
         .get("path")
@@ -231,14 +246,15 @@ fn limit_read_result(text: &str, call: &ToolCallContext) -> String {
             "continue with a file-reading tool that supports offsets for path={path:?}, starting near line {next_offset}"
         )
     };
-    rendered.push(format!(
-        "[context truncated: original {} bytes/{} lines; omitted {} lines; {} overlong lines shortened; {continuation}]",
+    write!(
+        rendered,
+        "\n[context truncated: original {} bytes/{} lines; omitted {} lines; {} overlong lines shortened; {continuation}]",
         text.len(),
-        source_lines.len(),
+        shown + omitted_lines,
         omitted_lines,
         long_lines,
-    ));
-    rendered.join("\n")
+    ).unwrap();
+    rendered
 }
 
 fn limit_search_result(text: &str, max_line_chars: usize, continuation: &str) -> String {
@@ -279,7 +295,7 @@ fn limit_search_result(text: &str, max_line_chars: usize, continuation: &str) ->
         total_entries,
         rendered.len(),
         long_lines,
-    ));
+    ).into());
     rendered.join("\n")
 }
 
@@ -322,10 +338,13 @@ fn truncate_head_tail(text: &str, max_bytes: usize, continuation: &str) -> Strin
     }
 }
 
-fn truncate_chars(text: &str, max_chars: usize) -> (String, bool) {
+fn truncate_chars(text: &str, max_chars: usize) -> (Cow<'_, str>, bool) {
+    if text.len() <= max_chars {
+        return (Cow::Borrowed(text), false);
+    }
     let total_chars = text.chars().count();
     if total_chars <= max_chars {
-        return (text.to_owned(), false);
+        return (Cow::Borrowed(text), false);
     }
     let marker = format!("… [{} chars truncated]", total_chars - max_chars);
     let marker_chars = marker.chars().count();
@@ -333,9 +352,11 @@ fn truncate_chars(text: &str, max_chars: usize) -> (String, bool) {
     let omitted = total_chars.saturating_sub(prefix_chars);
     let marker = format!("… [{omitted} chars truncated]");
     let prefix_chars = max_chars.saturating_sub(marker.chars().count());
-    let mut result = text.chars().take(prefix_chars).collect::<String>();
+    let end = text.char_indices().nth(prefix_chars).unwrap().0;
+    let mut result = String::with_capacity(end + marker.len());
+    result.push_str(&text[..end]);
     result.push_str(&marker);
-    (result, true)
+    (Cow::Owned(result), true)
 }
 
 #[cfg(test)]
@@ -398,6 +419,44 @@ mod tests {
         assert!(selected.contains("original"));
         assert!(selected.contains("omitted"));
         assert!(selected.contains("narrower output"));
+    }
+
+    #[test]
+    fn read_file_byte_budget_resumes_at_the_first_omitted_line() {
+        let items = tool_exchange(
+            "read_file",
+            r#"{"path":"/dir/large.txt","offset":51,"limit":null}"#,
+            None,
+            ("x".repeat(1999) + "\n").repeat(200),
+            None,
+        );
+        let limited = limit_model_input_items(&items);
+        let selected = tool_result_text(&limited);
+        let (body, notice) = selected.rsplit_once('\n').unwrap();
+        assert!(selected.len() <= READ_RESULT_MAX_BYTES);
+        assert_eq!(body.lines().count(), 130);
+        assert!(notice.contains("omitted 70 lines"));
+        assert!(notice.contains("offset=181]"));
+    }
+
+    #[test]
+    fn read_file_shortening_a_line_preserves_the_only_continuation() {
+        let page = format!(
+            "    51\t{}\n[... more lines available, continue with offset=52]",
+            "x".repeat(2000)
+        );
+        let items = tool_exchange(
+            "read_file",
+            r#"{"path":"/dir/large.txt","offset":51,"limit":1}"#,
+            None,
+            page,
+            None,
+        );
+        let limited = limit_model_input_items(&items);
+        let selected = tool_result_text(&limited);
+        assert!(selected.contains("chars truncated"));
+        assert_eq!(selected.matches("offset=").count(), 1);
+        assert!(selected.ends_with("offset=52]"));
     }
 
     #[test]

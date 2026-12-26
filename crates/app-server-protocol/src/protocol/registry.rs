@@ -7447,6 +7447,7 @@ typescript_bindings! {
     crate::protocol::host_resource::HostResourceReadResult,
     crate::protocol::host_resource::HostResourceReleaseParams,
     TextDocumentReadParams,
+    crate::protocol::text_document::TextDocumentReadMode,
     TextDocumentReadResult,
     TextDocumentSymbolParams,
     TextDocumentReferencesResult,

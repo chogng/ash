@@ -787,6 +787,277 @@ fn bound_tool_activity_keeps_the_actual_file_search_and_command_inputs() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_file_defaults_to_2000_lines_and_accepts_larger_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("numbered.txt");
+    fs::write(&path, "line\n".repeat(2000) + "last\n").unwrap();
+    let suite = text_edit_suite(dir.path());
+    let authority = ToolAuthorization::Sandboxed(super::super::read_only_sandbox());
+    let token = ash_async_utils::CancellationSource::new().token();
+    let read = async |offset: Option<u64>, limit: Option<u64>| {
+        let call = tool_call(
+            "read_file",
+            json!({"path":path,"offset":offset,"limit":limit}),
+        );
+        let ToolExecutionOutput::Success(text) = suite
+            .execute_scoped(&call, &authority, &token, "direct", None, None)
+            .await
+            .unwrap()
+        else {
+            panic!("expected a successful read");
+        };
+        text
+    };
+    let first = read(None, None).await;
+    assert!(first.starts_with("     1\tline\n"));
+    let (lines, continuation) = first.rsplit_once('\n').unwrap();
+    assert_eq!(lines.lines().count(), 2000);
+    assert!(continuation.contains("offset=2001"));
+    assert_eq!(read(Some(2001), None).await, "  2001\tlast");
+    let all = read(None, Some(2001)).await;
+    assert_eq!(all.lines().count(), 2001);
+    assert!(all.ends_with("  2001\tlast"));
+    assert_eq!(read(Some(u64::MAX), Some(1)).await, "");
+
+    let long = "界".repeat(2000);
+    fs::write(&path, format!("first\r\n{long}🙂\r\n\r\nlast")).unwrap();
+    assert_eq!(
+        read(Some(2), Some(1)).await,
+        format!(
+            "     2\t{long} [... line truncated ...]\n[... more lines available, continue with offset=3]"
+        )
+    );
+    assert_eq!(
+        read(Some(3), Some(u64::MAX)).await,
+        "     3\t\n     4\tlast"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_file_resumes_distant_offsets_and_huge_lines_without_permitting_large_edits() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.log");
+    {
+        let mut file = fs::File::create(&path).unwrap();
+        let block = vec![b'x'; 64 * 1024];
+        for _ in 0..(MAX_READ_SCAN_BYTES * 2 / block.len()) {
+            file.write_all(&block).unwrap();
+        }
+        file.write_all(b"end\nsecond\nthird\n").unwrap();
+    }
+    let length = fs::metadata(&path).unwrap().len();
+    let suite = text_edit_suite(dir.path());
+    let authority = ToolAuthorization::Sandboxed(super::super::read_only_sandbox());
+    let token = ash_async_utils::CancellationSource::new().token();
+    let execute = async |call: ToolCall| {
+        suite
+            .execute_scoped(&call, &authority, &token, "direct", None, None)
+            .await
+            .unwrap()
+    };
+    let read = async |offset: u64| {
+        let result = execute(tool_call(
+            "read_file",
+            json!({"path":path,"offset":offset,"limit":1}),
+        ))
+        .await;
+        let ToolExecutionOutput::Success(text) = result else {
+            panic!("{result:?}")
+        };
+        text
+    };
+    assert_eq!(
+        read(3).await,
+        "[... scan limit reached at byte 10485760, continue with offset=3]"
+    );
+    assert_eq!(
+        read(3).await,
+        "[... scan limit reached at byte 20971520, continue with offset=3]"
+    );
+    assert_eq!(read(3).await, "     3\tthird");
+    let first = read(1).await;
+    assert_eq!(
+        first,
+        format!(
+            "     1\t{} [... line truncated ...]\n[... line tail skipped on next read, continue with offset=2]",
+            "x".repeat(2000)
+        )
+    );
+    assert_eq!(
+        read(2).await,
+        "[... scan limit reached at byte 10493772, continue with offset=2]"
+    );
+    assert_eq!(
+        read(2).await,
+        "     2\tsecond\n[... more lines available, continue with offset=3]"
+    );
+    for call in [
+        tool_call("write_file", json!({"path":path,"content":"replacement"})),
+        tool_call(
+            "edit",
+            json!({"path":path,"old_string":"second","new_string":"new","replace_all":false}),
+        ),
+    ] {
+        assert!(
+            matches!(execute(call).await, ToolExecutionOutput::Failure(message) if message.contains("10 MiB"))
+        );
+    }
+    assert_eq!(fs::metadata(&path).unwrap().len(), length);
+    let new_path = dir.path().join("new.txt");
+    let create = tool_call(
+        "write_file",
+        json!({"path":new_path,"content":"y".repeat(MAX_WRITE_FILE_BYTES+1)}),
+    );
+    assert!(
+        matches!(execute(create).await, ToolExecutionOutput::Failure(message) if message.contains("10 MiB"))
+    );
+    assert!(!new_path.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_file_pages_include_numbering_and_resume_at_the_first_omitted_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("multibyte.txt");
+    let body = "界".repeat(1992);
+    fs::write(
+        &path,
+        (1..=100)
+            .map(|n| format!("{n:03} {body}\r\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let suite = text_edit_suite(dir.path());
+    let authority = ToolAuthorization::Sandboxed(super::super::read_only_sandbox());
+    let token = ash_async_utils::CancellationSource::new().token();
+    let mut offset = 1;
+    let mut pages = 0;
+    while offset <= 100 {
+        let call = tool_call(
+            "read_file",
+            json!({"path":path, "offset":offset, "limit":u64::MAX}),
+        );
+        let ToolExecutionOutput::Success(text) = suite
+            .execute_scoped(&call, &authority, &token, "direct", None, None)
+            .await
+            .unwrap()
+        else {
+            panic!("expected a successful read");
+        };
+        assert!(text.len() <= 256 * 1024);
+        let previous = offset;
+        for line in text.lines() {
+            if line.starts_with("[...") {
+                assert_eq!(
+                    line,
+                    format!("[... more lines available, continue with offset={offset}]")
+                );
+            } else {
+                assert_eq!(line, format!("{offset:>6}\t{offset:03} {body}"));
+                offset += 1;
+            }
+        }
+        assert!(offset > previous);
+        assert_eq!(text.ends_with(']'), offset <= 100);
+        pages += 1;
+    }
+    assert_eq!(offset, 101);
+    assert_eq!(pages, 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_file_defers_unread_text_validation_until_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("partial.txt");
+    let mut original = b"first\n".to_vec();
+    original.extend_from_slice(&[b'x'; 8192]);
+    original.push(0);
+    fs::write(&path, &original).unwrap();
+    let suite = text_edit_suite(dir.path());
+    let authority = ToolAuthorization::Sandboxed(super::super::read_only_sandbox());
+    let token = ash_async_utils::CancellationSource::new().token();
+    let read = tool_call("read_file", json!({"path":path,"offset":1,"limit":1}));
+    let page = suite
+        .execute_scoped(&read, &authority, &token, "direct", None, None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(page, ToolExecutionOutput::Success(text) if text.contains("first") && text.contains("offset=2"))
+    );
+    let write = tool_call("write_file", json!({"path":path,"content":"replacement"}));
+    let error = suite
+        .execute_scoped(&write, &authority, &token, "direct", None, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("binary document"));
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_file_partial_edits_reject_changed_or_deleted_unseen_content() {
+    for change in ["rewrite", "replace", "delete"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("partial.txt");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        let suite = text_edit_suite(dir.path());
+        let authority = ToolAuthorization::Sandboxed(super::super::read_only_sandbox());
+        let token = ash_async_utils::CancellationSource::new().token();
+        let execute = async |call: ToolCall| {
+            suite
+                .execute_scoped(&call, &authority, &token, "direct", None, None)
+                .await
+                .unwrap()
+        };
+        let read = || tool_call("read_file", json!({"path":path,"offset":1,"limit":1}));
+        let edit = || {
+            tool_call(
+                "edit",
+                json!({"path":path,"old_string":"one","new_string":"new","replace_all":false}),
+            )
+        };
+        assert!(matches!(
+            execute(read()).await,
+            ToolExecutionOutput::Success(_)
+        ));
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        if change == "delete" {
+            fs::remove_file(&path).unwrap();
+            let write = tool_call("write_file", json!({"path":path,"content":"new"}));
+            assert!(matches!(
+                execute(write).await,
+                ToolExecutionOutput::Failure(_)
+            ));
+            assert!(!path.exists());
+            continue;
+        }
+        if change == "replace" {
+            fs::rename(&path, dir.path().join("old.txt")).unwrap();
+        }
+        fs::write(&path, "one\nsix\n").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(
+            matches!(execute(edit()).await, ToolExecutionOutput::Failure(_)),
+            "{change}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one\nsix\n");
+        assert!(matches!(
+            execute(read()).await,
+            ToolExecutionOutput::Success(_)
+        ));
+        assert!(matches!(
+            execute(edit()).await,
+            ToolExecutionOutput::Success(_)
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new\nsix\n");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn document_writes_reacquire_snapshots_when_the_write_grant_selects_a_different_root() {
     for changed_on_disk in [false, true] {
         let temp = tempfile::tempdir().unwrap();
@@ -2400,7 +2671,20 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
                     Some("textDocument/list") => {
                         json!({"kind":"documents","documents":[{"relativePath":"file.txt","text":live_text}]})
                     }
+                    Some("textDocument/read") if request["params"]["mode"]["kind"] == "range" => {
+                        assert_eq!(
+                            request["params"]["mode"],
+                            json!({"kind":"range","offset":1,"limit":2000})
+                        );
+                        json!({"kind":"range","version":"model:1","text":live_text,"more":false})
+                    }
                     Some("textDocument/read") => {
+                        if edits == 0 {
+                            assert_eq!(
+                                request["params"]["mode"],
+                                json!({"kind":"checked","version":"model:1"})
+                            );
+                        }
                         json!({"kind":"document","snapshot":"snapshot-1","text":live_text})
                     }
                     Some("textDocument/references") => {

@@ -18,8 +18,8 @@
 | 模型调用失败怎么办？           | 运行时按错误类别重试、压缩或稳定失败；终态错误在对话内提供重试、换模型、新对话或改方案动作                                     | [§7](#7-turn-内循环与失败策略)       |
 | Agent 运行中用户发消息怎么办？ | durable 追加到当前 Turn；本地模型输出在安全点与 steer 原子仲裁，再从最新 snapshot 重规划                                       | [§8](#8-引导与并发输入)              |
 | 提示词怎么做？                 | 分域拥有：模型基础 instructions 归 models-manager，工具描述归工具 owner，Directory/Goal/Skill 各自贡献 fragment，Core 统一组装 | [§4](#4-提示词)                      |
-| 工具选哪些？                   | 统一八件套；`apply_patch` 是默认代码变更协议，`edit` 是唯一字符串微编辑和降级工具；逐工具规格见 tools-spec                     | [§5](#5-工具集)                      |
-| 工具什么时候注册？             | Turn 接受时冻结；内置静态平铺，MCP 超阈值切检索式；不做运行时动态增删                                                          | [§6](#6-工具注册时机)                |
+| 工具选哪些？                   | 按产品、宿主和本轮范围选择。代码修改默认用 `apply_patch`，单点精确替换用 `edit`                                                | [§5](#5-工具集)                      |
+| 工具什么时候注册？             | 接纳轮次时冻结范围。每次模型请求绑定目录快照，已获准的延迟工具可在发现后加载                                                   | [§6](#6-工具注册时机)                |
 | 上下文怎么裁剪/压缩？          | 输入侧逐条限幅；历史语义单元保留；阈值用 `ModelInfo.effective_auto_compact_token_limit`                                        | [§9](#9-上下文裁剪)、[§10](#10-压缩) |
 | 缓存怎么搞？                   | 前缀字节稳定 + append-only；`cache_control` 由 Anthropic adapter 注入                                                          | [§11](#11-prompt-缓存)               |
 | 怎么知道 harness 变好了？      | 普通行为用 Rust/TS 回归；多 Agent 安全边界已有版本化模型在环评测；真实任务质量仍需单 Agent 对照                                | [§14](#14-评测)                      |
@@ -32,7 +32,7 @@
 | ------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model instructions | 每次调用注入身份、策略和通用工作行为       | ✅ `ash-prompts::AGENT_INSTRUCTIONS` 与所选模型指导在 Turn 创建前冻结，Core 通过 `ContextPlan` 与当前 Role 组合                                     |
 | 环境上下文         | cwd、平台、日期、git 状态、目录指令        | ✅ Local Environment host 在 model safe point 提供环境与 `.ash/instructions` snapshot                                                               |
-| 工具面             | 读/搜/改/执行闭环                          | ✅ `coding-v1` 在 Turn 接受时冻结模型中立的 exact 工具定义；canonical direct 文件工具、`apply_patch`、shell 与 durable `update_plan` 已进入本地闭环 |
+| 工具面             | 读/搜/改/执行闭环                          | ✅ `coding-v1` 在 Turn 接受时冻结模型中立的 exact 工具定义；本地已接入文件、搜索、补丁、命令和计划工具                                              |
 | 模型失败弹性       | 429/5xx 退避重试、溢出压缩重试、空响应处理 | ✅ 类型化错误、退避、单次溢出恢复、空响应重试、Refusal 完成语义和对话内错误动作已接通                                                               |
 | Steering           | 运行中排队注入用户消息                     | ✅ typed command、receipt、delivery fact、App Server、Desktop 与本地重规划均已接通                                                                  |
 | 工具结果限幅       | 模型侧截断 + 保留头尾                      | 已实现：ContextPlan 为 shell、read、search、MCP 生成带 continuation 的 bounded clone，durable 原值不改写                                            |
@@ -170,7 +170,7 @@ reminder 声明自己是背景信息而非用户指令。这是 Skill 激活、h
 2. **`edit` 是微编辑与降级原语**：只在修改唯一字符串、单个常量等小范围确定性变更时使用，或在窄 patch 上下文无法匹配时作为降级；它不是与 `apply_patch` 并列竞争的默认入口。
 3. **结构化优于 shell 万能**：结构化工具才能给 `ash-action-policy` 精确的审查材料（参数级 capability、路径级沙箱判定），审批 UX 与 diff 展示也依赖结构。
 4. **工具描述就是提示词**：进入每次调用的 tools 前缀，与 system prompt 同级打磨。
-5. **少而精**：v1 ≤ 10 个。
+5. **按需加载**。初始请求只包含当前可用的直接工具。延迟工具通过发现和复核后加入后续请求。
 
 `apply_patch` 能把多文件变更表达为一个逻辑请求，但这不等于存储层事务。执行器应在第一次写入前完成全部解析、读取和上下文校验；在事务提交或回滚能力落地前，提交阶段若可能已写入部分文件，必须返回 unknown outcome、禁止自动重放，并要求重新检查工作树状态。
 
@@ -178,19 +178,9 @@ reminder 声明自己是背景信息而非用户指令。这是 Skill 激活、h
 
 ### 5.2 工具面与配置档案
 
-```text
-ToolProfile = 默认 coding profile + MCP 暴露策略
+[当前工具表](tools/tool-catalog.md)列出所有内置定义及适用条件。[产品组合和本轮范围](tools/tools.md#74-范围解析)决定候选工具。实际模型请求还受宿主能力和加载方式限制。
 
-默认 coding profile：
-  shell / read_file / write_file / glob / grep / update_plan / apply_patch / edit
-编辑选择：
-  跨位置、跨文件、函数重写、接口迁移 → apply_patch（默认）
-  唯一字符串微编辑、单个常量、窄 patch 上下文失配 → edit（微编辑/降级）
-MCP（按 §6 阈值）：直接加载或通过 tool_search 发现
-```
-
-逐工具规格（schema、描述正文、校验、错误文案、限幅、capability 注记）：
-[`agent-tools-spec.md`](agent-tools-spec.md)。
+一次性命令使用 `shell-command`，需要后续读取、等待或输入的进程使用 `shell-session`。参数、描述和限制见[逐工具规格](agent-tools-spec.md)。
 
 Host 在接受 Turn 时冻结 ToolProfile 中的工具顺序、schema、description revision 和并行调用设置。默认采用模型中立的 coding profile。延迟目录清空后，已隐藏的搜索和转调入口仍可用固定定义校验原清单。模型只收到当前可用的冻结工具和通过校验的搜索结果，历史 Tool Call 和 Tool Result 继续保留在 transcript 中。
 
@@ -273,13 +263,13 @@ session/request::SteerTurn { command_id, expected_sequence, thread_id, turn_id, 
 进入模型的每条内容在**选入时**限幅（执行侧上限保护进程与存储，模型侧限幅保护窗口预算，
 两者分开；数值是起点参考值，由 §14 评测调）：
 
-| 内容         | 限幅                                                             | 方式                                    |
-| ------------ | ---------------------------------------------------------------- | --------------------------------------- |
-| shell 结果   | 30 KiB                                                           | 头尾各半，中间标注截断字节数            |
-| read_file    | 2000 行 / 行内 2000 字符                                         | 尾部提示用 offset 继续                  |
-| grep / glob  | 100 条                                                           | 标注总命中数                            |
-| MCP 工具结果 | 25 KiB                                                           | 同 shell                                |
-| 图片         | durable 附件保持原图；调用前按所选模型与供应商上限生成受控 clone | attachment authority + provider adapter |
+| 内容         | 限幅                                                             | 方式                                                           |
+| ------------ | ---------------------------------------------------------------- | -------------------------------------------------------------- |
+| shell 结果   | 30 KiB                                                           | 头尾各半，中间标注截断字节数                                   |
+| read_file    | 2000 行 / 行内 2000 字符 / 256 KiB                               | 按[末尾提示](agent-tools-spec.md#文件读写与搜索)的 offset 继续 |
+| grep / glob  | 100 条                                                           | 标注总命中数                                                   |
+| MCP 工具结果 | 25 KiB                                                           | 同 shell                                                       |
+| 图片         | durable 附件保持原图；调用前按所选模型与供应商上限生成受控 clone | attachment authority + provider adapter                        |
 
 ### 9.2 历史选择：不做静默滑窗
 
@@ -399,7 +389,7 @@ authoring 规则以最严格交集为准：
 | -------------- | ----------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | instructions   | `system` 字段                       | `instructions` 字段                                           | 单值 `instructions`，adapter 映射                                                                                                                                                           |
 | 角色           | user/assistant                      | + developer                                                   | v1 canonical 只产生 System/User/Assistant；`Developer` 保留给 OpenAI 路径未来用                                                                                                             |
-| 工具 schema    | `input_schema`，无 strict           | strict 模式：`additionalProperties:false` + 全字段 `required` | **按通用子集 authoring**（[`agent-tools-spec.md` §1](agent-tools-spec.md#1-模式约定)）：顶层 object、全 required、可选性用 `["T","null"]`，两边同一份 schema 直接可用                       |
+| 工具 schema    | `input_schema`，无 strict           | strict 模式：`additionalProperties:false` + 全字段 `required` | 按[工具定义](agent-tools-spec.md#1-模式约定)读取 `strict` 和各层 `required`。严格模式中用可空类型表达可选值                                                                                 |
 | tool_choice    | auto/any/tool                       | auto/required/function/none                                   | 现有 `ToolChoice` 已覆盖                                                                                                                                                                    |
 | 并行 Tool Call | 支持（`disable_parallel_tool_use`） | 支持（`parallel_tool_calls`）                                 | profile 属性透传                                                                                                                                                                            |
 | Tool result    | user 消息内 `tool_result` block     | `function_call_output` item                                   | assembler 已配对，adapter 负责 wire 形态                                                                                                                                                    |

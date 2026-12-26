@@ -14,14 +14,39 @@ pub struct TextDocumentReadParams {
     /// Connection-bound proof valid only while this callback is pending. Cold model
     /// resolution must return it to fs/readFile instead of using the editor's grant.
     pub read_access: String,
+    /// Omitted for consumers that need an unconditional full document lease.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mode: Option<TextDocumentReadMode>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum TextDocumentReadMode {
+    /// Only inspect an existing model. A cold resource stays on the authorized disk path.
+    Range { offset: u32, limit: u32 },
+    /// Require the observed model version, or a cold resolution when the page came from disk.
+    Checked { version: Option<String> },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum TextDocumentReadResult {
-    Document { snapshot: String, text: String },
+    Document {
+        snapshot: String,
+        text: String,
+    },
+    Range {
+        version: String,
+        text: String,
+        more: bool,
+    },
+    Unloaded,
+    Conflict,
     NotFound,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

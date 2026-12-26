@@ -199,11 +199,22 @@ fn tool_parameters(tool: AppTool) -> Value {
         }
         AppTool::GetComparisonModels => json!({"workspace_mode":comparison_workspace()}),
         AppTool::CreateModelComparison => {
-            json!({"workspace_mode":comparison_workspace(), "prompt":{"type":"string","minLength":1,"maxLength":16000}, "attempts":{"type":"array","minItems":2,"maxItems":10,"items":comparison_selection(&string)}, "judge":comparison_selection(&string), "synthesizer":comparison_selection(&string)})
+            let selection = comparison_selection(&string);
+            let optional_selection = json!([selection, {"type":"null"}]);
+            json!({
+                "workspace_mode":comparison_workspace(),
+                "prompt":{"type":"string","minLength":1,"maxLength":16000},
+                "attempts":{"type":"array","minItems":2,"maxItems":10,"items":selection},
+                "judge":{"anyOf":optional_selection,"description":"Model to evaluate completed attempts, or null to skip evaluation."},
+                "synthesizer":{"anyOf":optional_selection,"description":"Model for user-initiated synthesis, or null. Requires a judge when set."}
+            })
         }
-        AppTool::ListModelComparisons => {
-            json!({"include_archived":{"type":"boolean"}, "workspace":string, "comparison_ids":{"type":"array","items":string,"maxItems":100}, "cursor":string})
-        }
+        AppTool::ListModelComparisons => json!({
+            "include_archived":{"type":"boolean"},
+            "workspace":{"type":["string","null"],"minLength":1,"maxLength":16384,"description":"Workspace filter, or null for all workspaces."},
+            "comparison_ids":{"type":"array","items":string,"maxItems":100,"description":"Comparison IDs to include. Use [] for all IDs."},
+            "cursor":{"type":["string","null"],"minLength":1,"maxLength":128,"description":"Use null for the first page, then nextCursor with the same filters."}
+        }),
         AppTool::ReadModelComparison => json!({"comparison_id":string}),
         AppTool::TasksList => json!({"directory":string}),
         AppTool::TasksRun => json!({"directory":string,"task_id":string,"revision":string}),
@@ -286,7 +297,7 @@ fn comparison_selection(string: &Value) -> Value {
         "properties": {
             "source_id":string, "agent":string,
             "model":{"type":"object", "properties":{"provider":string,"model":string}, "required":["provider","model"], "additionalProperties":false},
-            "reasoning_effort":{"type":"string", "enum":["none","minimal","low","medium","high","extraHigh","max"]}
+            "reasoning_effort":{"type":["string","null"], "enum":["none","minimal","low","medium","high","extraHigh","max",null]}
         }
     })
 }

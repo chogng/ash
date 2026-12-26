@@ -12,6 +12,7 @@ use ash_action_policy::SandboxCompatibility;
 use ash_app_server_protocol::protocol::language::LanguagePositionDto;
 use ash_app_server_protocol::protocol::text_document::TextDocumentApplyResult;
 use ash_app_server_protocol::protocol::text_document::TextDocumentPrepareRenameResult;
+use ash_app_server_protocol::protocol::text_document::TextDocumentReadResult;
 use ash_app_server_protocol::protocol::text_document::TextDocumentReferencesResult;
 use ash_async_utils::CancellationToken;
 use ash_core::ToolAuthorization;
@@ -22,8 +23,13 @@ use ash_file_access::Authorization;
 use ash_file_access::Dir;
 use ash_file_access::PathAccessPolicy;
 use ash_file_access::Permission as DirPermission;
+use ash_file_system::FileSystemError;
 use ash_file_system::FileTextDocuments;
+use ash_file_system::LocalFileSystem;
 use ash_file_system::TextFileFormat;
+use ash_file_system::TextPageCursor;
+use ash_file_system::TextPageEnd;
+use ash_file_system::TextPageRequest;
 use ash_protocol::ActionDigest;
 use ash_protocol::ActionKind;
 use ash_protocol::ActionProvenance;
@@ -49,15 +55,13 @@ use ash_shell_command::CommandSessionStatus;
 use ash_shell_command::CommandTerminalOutput;
 use ash_shell_command::CommandTerminalReader;
 use ash_shell_command::CommandTerminalSize;
-use ash_tools::{
-    TextDocumentChange, TextDocumentEditor, TextDocumentEditorProvider, TextDocumentError,
-    TextDocumentSnapshot,
-};
+use ash_tools::{TextDocumentChange, TextDocumentEditor, TextDocumentError, TextDocumentSnapshot};
 use core_api::CoreError;
 use serde_json::Value;
 use serde_json::json;
 use sha2::Digest;
 use sha2::Sha256;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -96,13 +100,15 @@ pub(crate) fn suite_file_permission(name: &str) -> Option<DirPermission> {
     }
 }
 
-const READ_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path to the file to read."},"offset":{"type":["integer","null"],"description":"1-based line number to start from. Defaults to 1."},"limit":{"type":["integer","null"],"description":"Maximum lines to return. Defaults to 2000."}},"required":["path","offset","limit"],"additionalProperties":false}"#;
+const READ_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path to the file to read."},"offset":{"type":["integer","null"],"minimum":1,"description":"First line to read (1-based). Use null to start at line 1."},"limit":{"type":["integer","null"],"minimum":1,"description":"Number of lines to request. Use null for 2000 lines."}},"required":["path","offset","limit"],"additionalProperties":false}"#;
 const WRITE_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the file to write."},"content":{"type":"string","description":"Full content to write. The previous content is replaced entirely."}},"required":["path","content"],"additionalProperties":false}"#;
 const EDIT_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the file to modify."},"old_string":{"type":"string","description":"Exact text to replace. Must be unique in the file unless replace_all is true."},"new_string":{"type":"string","description":"Replacement text. Must differ from old_string."},"replace_all":{"type":["boolean","null"],"description":"Replace every occurrence. Defaults to false."}},"required":["path","old_string","new_string","replace_all"],"additionalProperties":false}"#;
 const GREP_SCHEMA: &str = r#"{"type":"object","properties":{"pattern":{"type":"string","description":"Regular expression to search for."},"path":{"type":["string","null"],"description":"File or directory to search. Defaults to the selected directory."},"glob":{"type":["string","null"],"description":"Restrict to files matching this glob, e.g. \"*.rs\"."},"case_insensitive":{"type":["boolean","null"],"description":"Case-insensitive search. Defaults to false."},"output_mode":{"type":"string","enum":["content","files_with_matches","count"],"description":"Choose matching lines, paths, or matching line counts per file."}},"required":["pattern","path","glob","case_insensitive","output_mode"],"additionalProperties":false}"#;
 const GLOB_SCHEMA: &str = r#"{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern to match file paths against."},"path":{"type":["string","null"],"description":"Directory to search in. Defaults to the selected directory."}},"required":["pattern","path"],"additionalProperties":false}"#;
 const SHELL_SESSION_SCHEMA: &str = r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","read","wait","write","close_input","interrupt","resize","terminate"]},"session_id":{"type":["string","null"]},"program":{"type":["string","null"]},"arguments":{"type":["array","null"],"items":{"type":"string"}},"working_directory":{"type":["string","null"]},"input":{"type":["string","null"]},"stdout_cursor":{"type":["integer","null"],"minimum":0},"stderr_cursor":{"type":["integer","null"],"minimum":0},"timeout_ms":{"type":["integer","null"],"minimum":1,"maximum":43200000},"wait_ms":{"type":["integer","null"],"minimum":0,"maximum":43200000},"terminal_rows":{"type":["integer","null"],"minimum":1,"maximum":1000},"terminal_cols":{"type":["integer","null"],"minimum":1,"maximum":1000}},"required":["action","session_id","program","arguments","working_directory","input","stdout_cursor","stderr_cursor","timeout_ms","wait_ms","terminal_rows","terminal_cols"],"additionalProperties":false}"#;
-const MAX_READ_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_READ_PAGE_BYTES: usize = 256 * 1024;
+const MAX_READ_SCAN_BYTES: usize = 10 * 1024 * 1024;
+const MAX_READ_LINE_CHARS: usize = 2000;
 const MAX_WRITE_FILE_BYTES: usize = 10 * 1024 * 1024;
 
 struct CommandAccess {
@@ -173,11 +179,18 @@ pub(crate) struct LocalToolSuite<B> {
     grant: ash_file_access::Grant,
     dir_grants: Arc<DirGrants>,
     command_authorizations: Mutex<std::collections::HashMap<CommandSessionId, CommandAccess>>,
-    read_fingerprints: Mutex<std::collections::BTreeMap<(String, PathBuf), String>>,
     definitions: Vec<ToolDefinition>,
     permission_requests: Option<super::permission_requests::PermissionRequests>,
     documents: Option<Arc<crate::text_document_host::TextDocumentHost>>,
-    document_reads: Mutex<std::collections::BTreeMap<(String, PathBuf), DocumentRead>>,
+    document_reads: Mutex<std::collections::BTreeMap<(String, PathBuf), ReadBaseline>>,
+}
+
+#[derive(Clone)]
+enum ReadBaseline {
+    Disk(TextPageCursor),
+    Editor(String),
+    // Only a successful write leaves a content fingerprint for subsequent edits.
+    Written([u8; 32]),
 }
 
 struct DocumentRead {
@@ -337,7 +350,6 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             grant,
             dir_grants,
             command_authorizations: Mutex::default(),
-            read_fingerprints: Mutex::new(std::collections::BTreeMap::new()),
             definitions,
             permission_requests: None,
             documents: None,
@@ -610,7 +622,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         let editor = self
             .documents
             .as_ref()
-            .map(|provider| provider.for_turn(identity.thread_id(), identity.turn_id()))
+            .map(|provider| provider.connection_for_turn(identity.thread_id(), identity.turn_id()))
             .transpose()
             .map_err(|error| CoreError::Execution(error.to_string()))?
             .flatten();
@@ -620,7 +632,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 cancellation,
                 Some(session_id),
                 Some(identity.thread_id()),
-                editor.as_deref(),
+                editor
+                    .as_ref()
+                    .map(|owner| owner as &dyn TextDocumentEditor),
             )
             .await?
         } else {
@@ -653,7 +667,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         scope: &str,
         session: Option<&SessionId>,
         thread: Option<&ThreadId>,
-        editor: Option<Arc<dyn TextDocumentEditor>>,
+        editor: Option<ConnectionDocuments>,
         reviewed: Option<&FileWriteReview>,
         cancellation: &CancellationToken,
     ) -> Result<ToolExecutionOutput, CoreError> {
@@ -695,106 +709,117 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         }
         // An external attachment authorizes the selected disk resource only. It does
         // not expand the editor workspace or expose unrelated unsaved buffers.
-        let editor: Arc<dyn TextDocumentEditor> =
-            match editor.filter(|_| resolved.source == PathSource::DirectoryGrant) {
-                Some(editor) => editor,
-                None => Arc::new(FileTextDocuments::new(resolved.root.clone())),
-            };
-        let document_owner = editor.clone();
-        let editor = Arc::new(ash_file_system::AuthorizedTextDocuments::new(
-            resolved.authorization.clone(),
-            editor,
-            [],
-        ));
+        let editor = editor.filter(|_| resolved.source == PathSource::DirectoryGrant);
         let key = (scope.to_string(), resolved.absolute.clone());
-        if reading {
-            let snapshot = editor
-                .read(&resolved.absolute, cancellation)
-                .await
-                .map_err(|e| CoreError::Execution(e.to_string()))?
-                .ok_or_else(|| CoreError::Execution(format!("file not found: {path}")))?;
-            if snapshot.text.len() > MAX_READ_FILE_BYTES as usize {
-                editor.release(vec![snapshot.id]);
-                return Ok(ToolExecutionOutput::Failure(format!(
-                    "file too large to read: {path}"
-                )));
-            }
-            let output = read_output(call, &snapshot.text);
-            self.remember_read(key.clone(), &snapshot.text);
-            // One bounded lease per read target. Release RPCs run outside the cache lock.
-            let retired = {
-                let mut reads = self
-                    .document_reads
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let mut retired = reads
-                    .insert(
-                        key,
-                        DocumentRead {
-                            editor: document_owner.clone(),
-                            snapshot,
-                        },
-                    )
-                    .into_iter()
-                    .collect::<Vec<_>>();
-                while reads.len() > 128 {
-                    if let Some((_, read)) = reads.pop_first() {
-                        retired.push(read);
-                    }
-                }
-                retired
-            };
-            drop(retired);
-            return output;
-        }
-        let cached = self
-            .document_reads
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&key);
-        // Directory-relative policies cannot be applied to an owner from another root.
-        // Reacquire the disk snapshot in the current root while retaining the original
-        // content baseline below, so changing grants cannot overwrite an intervening edit.
-        let cached = cached.filter(|read| {
-            read.editor
-                .file_directory()
-                .is_none_or(|dir| dir == &resolved.root)
-        });
-        let read = match cached {
-            Some(read) => Some(read),
-            None => {
-                // After our own write a fresh lease is needed, but the previous content baseline
-                // still prevents silently overwriting a user's intervening edit.
-                self.resolve(&path, false, session, thread, DirPermission::ReadFiles)
-                    .await
-                    .map_err(CoreError::Execution)?;
-                let snapshot = editor
-                    .read(&resolved.absolute, cancellation)
-                    .await
-                    .map_err(|e| CoreError::Execution(e.to_string()))?;
-                snapshot.map(|snapshot| DocumentRead {
-                    editor: document_owner.clone(),
-                    snapshot,
-                })
-            }
-        };
         let baseline = self
-            .read_fingerprints
+            .document_reads
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&key)
             .cloned();
-        if let Some(read) = &read {
-            if baseline.as_ref()
-                != Some(&format!(
-                    "{:x}",
-                    Sha256::digest(read.snapshot.text.as_bytes())
-                ))
-            {
-                return Ok(ToolExecutionOutput::Failure(format!(
-                    "{path} must be read again before editing"
-                )));
+        if reading {
+            let (output, observed) = read_page(
+                call,
+                &resolved,
+                editor.as_ref(),
+                baseline.as_ref(),
+                cancellation,
+            )
+            .await?;
+            self.remember_read(key, observed);
+            return Ok(output);
+        }
+
+        let stale =
+            || ToolExecutionOutput::Failure(format!("{path} must be read again before editing"));
+        // Recheck the current read grant independently of the reviewed write target.
+        let access = self
+            .resolve(&path, false, session, thread, DirPermission::ReadFiles)
+            .await
+            .map_err(CoreError::Execution)?;
+        if access.absolute != resolved.absolute || access.source != resolved.source {
+            return Ok(stale());
+        }
+        let access_path = access
+            .root
+            .strip_canonical_prefix(&access.absolute)
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+        let disk = match &baseline {
+            Some(ReadBaseline::Disk(cursor)) => Some((
+                LocalFileSystem::from_authorization(access.authorization.clone()),
+                cursor,
+            )),
+            _ => None,
+        };
+        let disk_matches = || {
+            let Some((files, cursor)) = &disk else {
+                return Ok(true);
+            };
+            match ash_async_utils::runtime::blocking(|| {
+                files.validate_text_page(access_path, cursor)
+            }) {
+                Ok(()) => Ok(true),
+                Err(FileSystemError::RevisionConflict(_) | FileSystemError::NotFound(_)) => {
+                    Ok(false)
+                }
+                Err(error) => Err(CoreError::Execution(error.to_string())),
             }
+        };
+        if !disk_matches()? {
+            return Ok(stale());
+        }
+        if disk
+            .as_ref()
+            .is_some_and(|(_, cursor)| cursor.file_size() > MAX_WRITE_FILE_BYTES as u64)
+        {
+            return Ok(ToolExecutionOutput::Failure(
+                "file exceeds the 10 MiB edit limit".into(),
+            ));
+        }
+        let document_owner: Arc<dyn TextDocumentEditor> = match (editor, &baseline) {
+            (Some(owner), Some(ReadBaseline::Editor(version))) => {
+                Arc::new(owner.checked(Some(version.clone())))
+            }
+            (Some(owner), Some(ReadBaseline::Disk(_))) => Arc::new(owner.checked(None)),
+            (Some(owner), _) => Arc::new(owner),
+            (None, Some(ReadBaseline::Editor(_))) => return Ok(stale()),
+            (None, _) => Arc::new(FileTextDocuments::new(resolved.root.clone())),
+        };
+        // A disk snapshot must be acquired in the directory that will publish the edit.
+        let proof = if document_owner.file_directory().is_some() && access.root != resolved.root {
+            &resolved.authorization
+        } else {
+            &access.authorization
+        };
+        let documents = ash_file_system::AuthorizedTextDocuments::new(
+            proof.clone(),
+            document_owner.clone(),
+            [],
+        );
+        let snapshot = match documents.read(&resolved.absolute, cancellation).await {
+            Ok(snapshot) => snapshot,
+            Err(TextDocumentError::Conflict) => return Ok(stale()),
+            Err(e) => return Err(CoreError::Execution(e.to_string())),
+        };
+        let read = snapshot.map(|snapshot| DocumentRead {
+            editor: document_owner.clone(),
+            snapshot,
+        });
+        if read.as_ref().is_some_and(|read| {
+            read.snapshot.text.len() > MAX_WRITE_FILE_BYTES || read.snapshot.text.contains('\0')
+        }) {
+            return Ok(ToolExecutionOutput::Failure(
+                "document exceeds the 10 MiB edit limit or contains binary data".into(),
+            ));
+        }
+        match (&baseline, &read) {
+            (None, None) => {}
+            (Some(ReadBaseline::Disk(_)), Some(_)) if disk_matches()? => {}
+            (Some(ReadBaseline::Editor(_)), Some(_)) => {}
+            (Some(ReadBaseline::Written(expected)), Some(read))
+                if &<[u8; 32]>::from(Sha256::digest(read.snapshot.text.as_bytes())) == expected => {
+            }
+            _ => return Ok(stale()),
         }
         let (text, output) = if call.name.as_str() == "write_file" {
             let content = string_arg(&call.arguments, "content")?;
@@ -827,29 +852,26 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         };
         if text.len() > MAX_WRITE_FILE_BYTES {
             return Ok(ToolExecutionOutput::Failure(
-                "file exceeds the write size limit".into(),
+                "file exceeds the 10 MiB write limit".into(),
             ));
         }
+        let written = ReadBaseline::Written(Sha256::digest(text.as_bytes()).into());
         let change = match &read {
             Some(read) => TextDocumentChange::Update {
                 snapshot: read.snapshot.id.clone(),
-                text: text.clone(),
+                text,
             },
             None => TextDocumentChange::Create {
                 path: resolved.absolute.clone(),
-                text: text.clone(),
+                text,
             },
         };
-        let owner = read
-            .as_ref()
-            .map(|read| Arc::clone(&read.editor))
-            .unwrap_or(document_owner);
         let snapshots = read
             .as_ref()
             .map(|read| (read.snapshot.id.clone(), resolved.absolute.clone()));
         let editor = ash_file_system::AuthorizedTextDocuments::new(
             resolved.authorization.clone(),
-            owner,
+            document_owner,
             snapshots,
         );
         match editor.apply(vec![change], cancellation).await {
@@ -859,21 +881,22 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             }
             Err(error) => return Ok(ToolExecutionOutput::Failure(error.to_string())),
         }
-        self.remember_read(key, &text);
+        self.remember_read(key, written);
         self.search
             .paths_changed(&resolved.root, &[resolved.absolute]);
         Ok(ToolExecutionOutput::Success(output))
     }
 
-    fn remember_read(&self, key: (String, PathBuf), text: &str) {
-        let mut fingerprints = self
-            .read_fingerprints
+    fn remember_read(&self, key: (String, PathBuf), baseline: ReadBaseline) {
+        let mut reads = self
+            .document_reads
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        fingerprints.insert(key, format!("{:x}", Sha256::digest(text.as_bytes())));
-        while fingerprints.len() > 128 {
-            fingerprints.pop_first();
+        // Evict before insertion so a newly read path always has a usable baseline.
+        if reads.len() >= 128 && !reads.contains_key(&key) {
+            reads.pop_first();
         }
+        reads.insert(key, baseline);
     }
 
     async fn sandbox_scope_for(
@@ -2378,17 +2401,6 @@ fn nullable_bool(arguments: &Value, name: &str) -> Result<Option<bool>, CoreErro
     }
 }
 
-fn truncate_line(line: &str) -> String {
-    if line.chars().count() <= 2000 {
-        line.to_owned()
-    } else {
-        format!(
-            "{} [... line truncated ...]",
-            line.chars().take(2000).collect::<String>()
-        )
-    }
-}
-
 pub(super) fn limit_matches(output: &str, line_limit: usize) -> String {
     let lines = output.lines().collect::<Vec<_>>();
     let total = lines.len();
@@ -2413,11 +2425,13 @@ pub(super) fn limit_matches(output: &str, line_limit: usize) -> String {
     result
 }
 
-fn read_output(call: &ToolCall, text: &str) -> Result<ToolExecutionOutput, CoreError> {
-    if text.is_empty() {
-        return Ok(ToolExecutionOutput::Success("(file is empty)".into()));
-    }
-    let lines = text.lines().collect::<Vec<_>>();
+async fn read_page(
+    call: &ToolCall,
+    resolved: &ResolvedFilePath,
+    editor: Option<&ConnectionDocuments>,
+    baseline: Option<&ReadBaseline>,
+    cancellation: &CancellationToken,
+) -> Result<(ToolExecutionOutput, ReadBaseline), CoreError> {
     let offset = nullable_u64(&call.arguments, "offset")?.unwrap_or(1);
     let limit = nullable_u64(&call.arguments, "limit")?.unwrap_or(2000);
     if offset == 0 || limit == 0 {
@@ -2425,21 +2439,173 @@ fn read_output(call: &ToolCall, text: &str) -> Result<ToolExecutionOutput, CoreE
             "offset and limit must be greater than zero".into(),
         ));
     }
-    let start = (offset - 1) as usize;
-    let end = start.saturating_add(limit as usize).min(lines.len());
-    let mut output = lines[start.min(lines.len())..end]
-        .iter()
-        .enumerate()
-        .map(|(index, line)| format!("{:>6}\t{}", start + index + 1, truncate_line(line)))
-        .collect::<Vec<_>>();
-    if end < lines.len() {
-        output.push(format!(
-            "[... {} more lines, continue with offset={}]",
-            lines.len() - end,
-            end + 1
-        ));
+    let mut page = ReadOutput::new(offset);
+    if let Some(editor) = editor {
+        match editor
+            .read_range(
+                &resolved.absolute,
+                &resolved.authorization,
+                offset,
+                limit,
+                cancellation,
+            )
+            .await
+            .map_err(|e| CoreError::Execution(e.to_string()))?
+        {
+            TextDocumentReadResult::Range {
+                version,
+                text,
+                more,
+            } => {
+                if version.is_empty()
+                    || version.len() > 256
+                    || text.len() > MAX_READ_PAGE_BYTES
+                    || text.contains('\0')
+                {
+                    return Err(CoreError::Execution("invalid editor text range".into()));
+                }
+                let mut more = more;
+                for line in text.lines() {
+                    if page.shown >= limit {
+                        return Err(CoreError::Execution(
+                            "document returned more lines than requested".into(),
+                        ));
+                    }
+                    if !page.push(line) {
+                        more = true;
+                        break;
+                    }
+                }
+                if more && page.shown == 0 {
+                    return Err(CoreError::Execution(
+                        "empty editor page with continuation".into(),
+                    ));
+                }
+                let end = if more {
+                    TextPageEnd::More
+                } else {
+                    TextPageEnd::Eof
+                };
+                return Ok((page.finish(end), ReadBaseline::Editor(version)));
+            }
+            TextDocumentReadResult::Unloaded => {}
+            TextDocumentReadResult::Failed { message } => {
+                return Err(CoreError::Execution(message));
+            }
+            _ => {
+                return Err(CoreError::Execution(
+                    "editor did not return a text range".into(),
+                ));
+            }
+        }
     }
-    Ok(ToolExecutionOutput::Success(output.join("\n")))
+    let previous = match baseline {
+        Some(ReadBaseline::Disk(cursor)) => Some(cursor),
+        _ => None,
+    };
+    ash_async_utils::runtime::blocking(|| {
+        let relative = resolved
+            .root
+            .strip_canonical_prefix(&resolved.absolute)
+            .map_err(|error| CoreError::Policy(error.to_string()))?;
+        let result = LocalFileSystem::from_authorization(resolved.authorization.clone())
+            .read_text_page(
+                relative,
+                TextPageRequest {
+                    offset,
+                    limit,
+                    scan_bytes: MAX_READ_SCAN_BYTES,
+                    // Enough for 2000 four-byte scalars, BOM, CRLF and a truncation witness.
+                    line_bytes: 4 * (MAX_READ_LINE_CHARS + 1) + 8,
+                },
+                previous,
+                cancellation,
+                |raw| {
+                    let line = raw
+                        .strip_suffix("\r\n")
+                        .or_else(|| raw.strip_suffix('\n'))
+                        .unwrap_or(raw);
+                    page.push(line)
+                },
+            )
+            .map_err(|e| match e {
+                FileSystemError::Cancelled => CoreError::Cancelled("file read cancelled".into()),
+                FileSystemError::NotFound(_) => {
+                    CoreError::Execution(format!("file not found: {}", resolved.absolute.display()))
+                }
+                other => CoreError::Execution(other.to_string()),
+            })?;
+        Ok((page.finish(result.end), ReadBaseline::Disk(result.cursor)))
+    })
+}
+
+/// Apply the same byte budget to numbered disk and editor lines. A rejected
+/// line is the next page's first line, including when numbering consumed the space.
+struct ReadOutput {
+    offset: u64,
+    shown: u64,
+    text: String,
+}
+
+impl ReadOutput {
+    fn new(offset: u64) -> Self {
+        Self {
+            offset,
+            shown: 0,
+            text: String::new(),
+        }
+    }
+
+    fn push(&mut self, line: &str) -> bool {
+        let before = self.text.len();
+        if self.shown > 0 {
+            self.text.push('\n');
+        }
+        write!(self.text, "{:>6}\t", self.offset.saturating_add(self.shown)).unwrap();
+        if line.len() > MAX_READ_LINE_CHARS
+            && let Some((end, _)) = line.char_indices().nth(MAX_READ_LINE_CHARS)
+        {
+            self.text.push_str(&line[..end]);
+            self.text.push_str(" [... line truncated ...]");
+        } else {
+            self.text.push_str(line);
+        }
+        // Leave room for our continuation and the model input layer's 512-byte reserve.
+        if self.text.len() > MAX_READ_PAGE_BYTES - 640 {
+            self.text.truncate(before);
+            return false;
+        }
+        self.shown += 1;
+        true
+    }
+
+    fn finish(mut self, end: TextPageEnd) -> ToolExecutionOutput {
+        let separator = if self.shown > 0 { "\n" } else { "" };
+        match end {
+            TextPageEnd::Eof => {
+                if self.shown == 0 && self.offset == 1 {
+                    self.text.push_str("(file is empty)");
+                }
+                return ToolExecutionOutput::Success(self.text);
+            }
+            TextPageEnd::More => write!(self.text, "{separator}[... more lines available"),
+            TextPageEnd::LineTail => {
+                write!(self.text, "{separator}[... line tail skipped on next read")
+            }
+            TextPageEnd::ScanLimit { position } => write!(
+                self.text,
+                "{separator}[... scan limit reached at byte {position}"
+            ),
+        }
+        .unwrap();
+        write!(
+            self.text,
+            ", continue with offset={}]",
+            self.offset.saturating_add(self.shown)
+        )
+        .unwrap();
+        ToolExecutionOutput::Success(self.text)
+    }
 }
 
 fn replace_text(

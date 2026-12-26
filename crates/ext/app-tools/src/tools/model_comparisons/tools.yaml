@@ -21,13 +21,14 @@ tools:
     description: >-
       Request approval to run the same scenario with two to ten model configurations. Worktree mode uses isolated
       checkouts from the calling thread; folderless mode creates independent Ask chats. Inherits the caller's
-      approval mode. An optional Judge evaluates completed attempts; synthesis remains user-initiated. Returns
-      launch outcomes. After a cancellation or uncertain result, list existing comparisons before retrying.
+      approval mode. Use a listed reasoning_effort or null for the model default. Set both judge and synthesizer
+      to null to run only the attempts. Returns launch outcomes.
+      After a cancellation or uncertain result, list existing comparisons before retrying.
   list_model_comparisons:
     input_schema: comparison_filters
     description: >-
-      List saved Ash model comparisons, including those created interactively. Follow the next cursor with the same
-      filters. Use read_model_comparison for results. Do not poll continuously.
+      List saved Ash model comparisons, including those created interactively. Use read_model_comparison for
+      results. Do not poll continuously.
   read_model_comparison:
     input_schema: comparison_id
     description: >-

@@ -10,6 +10,7 @@ use ash_app_server_protocol::protocol::text_document::TextDocumentListParams;
 use ash_app_server_protocol::protocol::text_document::TextDocumentListResult;
 use ash_app_server_protocol::protocol::text_document::TextDocumentPrepareRenameParams;
 use ash_app_server_protocol::protocol::text_document::TextDocumentPrepareRenameResult;
+use ash_app_server_protocol::protocol::text_document::TextDocumentReadMode;
 use ash_app_server_protocol::protocol::text_document::TextDocumentReadParams;
 use ash_app_server_protocol::protocol::text_document::TextDocumentReadResult;
 use ash_app_server_protocol::protocol::text_document::TextDocumentReferencesResult;
@@ -150,6 +151,7 @@ impl TextDocumentHost {
         Ok(Some(ConnectionDocuments {
             clients: Arc::clone(&self.clients),
             owner: binding.connection_id,
+            read_mode: None,
             reads: Arc::clone(&self.reads),
             rename_commits: Arc::clone(&self.rename_commits),
             thread_id: thread.clone(),
@@ -215,6 +217,7 @@ impl Drop for ReadLease<'_> {
 }
 
 pub(crate) struct ConnectionDocuments {
+    read_mode: Option<TextDocumentReadMode>,
     clients: Arc<ClientHost>,
     owner: u64,
     reads: Arc<Mutex<BTreeMap<String, PendingRead>>>,
@@ -262,6 +265,67 @@ impl ConnectionDocuments {
             reads: &self.reads,
             id,
         })
+    }
+
+    pub(crate) fn checked(mut self, version: Option<String>) -> Self {
+        self.read_mode = Some(TextDocumentReadMode::Checked { version });
+        self
+    }
+
+    async fn request_read(
+        &self,
+        path: &Path,
+        authorization: &Authorization,
+        mode: Option<TextDocumentReadMode>,
+        cancellation: &CancellationToken,
+    ) -> Result<TextDocumentReadResult, TextDocumentError> {
+        authorization
+            .ensure_active()
+            .map_err(|e| TextDocumentError::Failed(e.to_string()))?;
+        let lease = self.lease_read(path, authorization, cancellation)?;
+        let result: TextDocumentReadResult = self
+            .clients
+            .request_async(
+                self.owner,
+                host_requests::TextDocumentRead,
+                &TextDocumentReadParams {
+                    path: path.to_string_lossy().into_owned(),
+                    read_access: lease.id.clone(),
+                    mode,
+                },
+                cancellation,
+            )
+            .await
+            .map_err(read_error)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn read_range(
+        &self,
+        path: &Path,
+        authorization: &Authorization,
+        offset: u64,
+        limit: u64,
+        cancellation: &CancellationToken,
+    ) -> Result<TextDocumentReadResult, TextDocumentError> {
+        let mode = TextDocumentReadMode::Range {
+            offset: u32::try_from(offset).unwrap_or(u32::MAX),
+            limit: u32::try_from(limit).unwrap_or(u32::MAX),
+        };
+        let result = self
+            .request_read(path, authorization, Some(mode), cancellation)
+            .await?;
+        if let TextDocumentReadResult::Document { snapshot, .. } = result {
+            self.release(vec![snapshot]);
+            return Err(TextDocumentError::Unavailable);
+        }
+        authorization
+            .ensure_active()
+            .map_err(|e| TextDocumentError::Failed(e.to_string()))?;
+        if cancellation.is_cancelled() {
+            return Err(TextDocumentError::Cancelled);
+        }
+        Ok(result)
     }
 
     pub(crate) async fn references(
@@ -436,25 +500,18 @@ impl TextDocumentEditor for ConnectionDocuments {
         cancellation: &'a CancellationToken,
     ) -> ash_file_system::DocumentFuture<'a, Option<TextDocumentSnapshot>> {
         Box::pin(async move {
-            let lease = self.lease_read(path, authorization, cancellation)?;
-            let result: TextDocumentReadResult = self
-                .clients
-                .request_async(
-                    self.owner,
-                    host_requests::TextDocumentRead,
-                    &TextDocumentReadParams {
-                        path: path.to_string_lossy().into_owned(),
-                        read_access: lease.id.clone(),
-                    },
-                    cancellation,
-                )
-                .await
-                .map_err(read_error)?;
+            let result = self
+                .request_read(path, authorization, self.read_mode.clone(), cancellation)
+                .await?;
             match result {
                 TextDocumentReadResult::Document { snapshot, text } => {
                     Ok(Some(TextDocumentSnapshot { id: snapshot, text }))
                 }
                 TextDocumentReadResult::NotFound => Ok(None),
+                TextDocumentReadResult::Conflict => Err(TextDocumentError::Conflict),
+                TextDocumentReadResult::Range { .. } | TextDocumentReadResult::Unloaded => {
+                    Err(TextDocumentError::Unavailable)
+                }
                 TextDocumentReadResult::Failed { message } => {
                     Err(TextDocumentError::Failed(message))
                 }

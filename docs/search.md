@@ -59,7 +59,7 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 ### Agent 的 grep 输出
 
-调用方必须指定 [`output_mode`](agent-tools-spec.md#8-grep)。需要正文时传 `content`。只需路径时可用 `files_with_matches`，需要各文件命中行数时可用 `count`。两种汇总都按文件截断，最多返回 100 个文件。计数按命中行去重，截断后仅汇总已返回的文件。
+调用方必须指定 [`output_mode`](agent-tools-spec.md#grep)。需要正文时传 `content`。只需路径时可用 `files_with_matches`，需要各文件命中行数时可用 `count`。两种汇总都按文件截断，最多返回 100 个文件。计数按命中行去重，截断后仅汇总已返回的文件。
 
 索引就绪时，tgrep 直接返回路径或行数。实时汇总调用 `rg --files-with-matches` 或 `rg --count`，使用 NUL 分隔路径。两种引擎都无需先生成正文预览。
 

@@ -27,7 +27,7 @@
 - **界面与宿主：** [Desktop 架构](desktop-architecture.md)、[前后端连接](frontend-app-server-boundary.md)、[Sessions 布局与 Changes](sessions.md)、[工作台与文档](workbench.md)、[编辑器架构](editor-architecture.md)、[远程开发](remote-development.md)。
 - **后端与执行：** [Rust 架构](rust-architecture.md)、[Agent 运行时](agent-runtime.md)、[Core](core.md)、[上下文管理](core-context.md)、[多 Agent](core-multi-agent.md)、[进程执行](exec.md)。
 - **Agent 与提示词：** [Agent 定义](agents.md)、[Agent 任务命令](slash-commands.md#任务命令)、[Agent Team](teams.md)、[共享提示词](../crates/prompts/docs/agent-instructions.md#共享提示词与插值)。
-- **协议与接口：** [领域身份](domain-model.md)、[协议](protocol.md)、[App Server API](app-server-api.md)、[客户端](app-server-client.md)、[工具契约](agent-tools-spec.md)、[工具系统](tools/tools.md)、[完整工具目录](tools/tool-catalog.md)。
+- **协议与接口：** [领域身份](domain-model.md)、[协议](protocol.md)、[App Server API](app-server-api.md)、[客户端](app-server-client.md)、[当前工具表](tools/tool-catalog.md)、[预期工具表](tools/tool-plan.md)、[工具参数与校验](agent-tools-spec.md)、[工具系统](tools/tools.md)。
 - **模型调用：** [模型 API](model-api.md)、[模型调用客户端](model-client.md)、[Provider](model-provider.md)、[模型与供应商声明](../crates/model-provider-info/docs/model-provider-info.md)、[模型目录](models-manager.md)。
 - **配置：** [配置](config.md)、[模型接入](model-provider.md)、[登录](login.md)、[Agent 定制](agent-customizations.md)。
 - **Extensions（扩展）：** [产品层级与扩展架构](editor-extensions.md#extensions-的产品层级)；包含 [Skills](skills.md)、[MCP](mcp.md)、[Connectors](connectors.md)、[LSP / 语言服务器](lsp.md)、编辑器扩展、主题和语言包等能力。[包管理](../crates/docs/core-plugins.md)与 [Plugin 包及来源授权](plugins.md)说明底层安装和授权契约。

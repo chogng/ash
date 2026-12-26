@@ -7,10 +7,12 @@ import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { Position } from '../../../../editor/common/core/position.js';
-import { type IRange } from '../../../../editor/common/core/range.js';
+import { Range, type IRange } from '../../../../editor/common/core/range.js';
 import { getReferencesAtPosition } from '../../../../editor/contrib/gotoSymbol/browser/goToSymbol.js';
 import { prepareRenameAtPosition, renameEditOptions } from '../../../../editor/contrib/rename/browser/rename.js';
 import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type WorkspaceEdit, type WorkspaceEditEntry, type LanguageRenameRequest } from '../../../../editor/common/languages.js';
+import { IFileTextModelService, TextModelConflictError } from '../../textmodelResolver/common/textModelResourceService.js';
+import { type ITextModel } from '../../../../editor/common/model.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { ITextModelService, type ITextModelService as ITextModelServiceContract, type IResolvedTextEditorModel } from '../../../../editor/common/services/resolverService.js';
@@ -21,6 +23,11 @@ import { FileNotFoundError } from '../../../../platform/files/common/files.js';
 import { IBulkEditService, WorkspaceEditConflictError } from '../../../../editor/browser/services/bulkEditService.js';
 import { IWorkingCopyService, type IWorkingCopyService as IWorkingCopyServiceContract } from '../../workingCopy/common/workingCopyService.js';
 import type { ChatEditSource, ChatEditOutcome } from '../../chat/common/chatService.js';
+
+const MAX_READ_PAGE_BYTES = 256 * 1024;
+const MAX_EDIT_BYTES = 10 * 1024 * 1024;
+// One extra Unicode scalar lets the tool distinguish an exact fit from a truncated line.
+const LINE_PREFIX_UNITS = 2 * (2000 + 1);
 
 interface DocumentEditReview {
 	applyEdits(edit: WorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<{ readonly isApplied: boolean; }>;
@@ -44,7 +51,7 @@ export class AppServerTextDocumentHost extends Disposable {
 	private readonly snapshots = this._register(new DisposableMap<string, DocumentSnapshot>());
 	private readonly renames = this._register(new DisposableMap<string, RenameSnapshot>());
 
-	constructor(private readonly client: AppServerProtocolClient, private readonly review: DocumentEditReview, @ITextModelService private readonly models: ITextModelServiceContract, @IWorkingCopyService private readonly workingCopies: IWorkingCopyServiceContract, @ILanguageFeaturesService private readonly languageFeatures: ILanguageFeaturesService, @IBulkEditService private readonly bulkEdits: IBulkEditService) {
+	constructor(private readonly client: AppServerProtocolClient, private readonly review: DocumentEditReview, @ITextModelService private readonly models: ITextModelServiceContract, @IWorkingCopyService private readonly workingCopies: IWorkingCopyServiceContract, @ILanguageFeaturesService private readonly languageFeatures: ILanguageFeaturesService, @IBulkEditService private readonly bulkEdits: IBulkEditService, @IFileTextModelService private readonly fileModels: IFileTextModelService) {
 		super();
 		this._register(client.registerRequestHandler(APP_SERVER_SERVER_REQUESTS['textDocument/read'], (params, context) => this.read(params, context.signal)));
 		this._register(client.registerRequestHandler(APP_SERVER_SERVER_REQUESTS['textDocument/references'], (params, context) => this.references(params, context.signal)));
@@ -86,21 +93,49 @@ export class AppServerTextDocumentHost extends Disposable {
 		try {
 			throwIfCancelled(signal);
 			const resource = documentResource(params.path);
-			reference = await this.resolveDocument(resource, params, signal);
+			const mode = params.mode;
+			const current = mode && this.fileModels.getModel(resource);
+			if (mode?.kind === 'range') {
+				return current ? readModelRange(current, mode.offset, mode.limit) : { kind: 'unloaded' };
+			}
+			if (mode?.kind === 'checked' && mode.version !== (current ? modelVersion(current) : null)) {
+				return { kind: 'conflict' };
+			}
+			// A disk page must resolve through its own authorized read. A concurrent
+			// opener or an edit while the model is loading invalidates that baseline.
+			let expected = mode?.version;
+			let readFromDisk = false;
+			using added = expected === null ? this.fileModels.onModelAdded(model => {
+				if (readFromDisk && expected === null && this.fileModels.getModel(resource) === model) {
+					expected = modelVersion(model);
+				}
+			}) : undefined;
+			reference = await this.resolveDocument(resource, params, signal, () => { readFromDisk = true; });
 			// Resolution is not cancellable. Closing must also release a late result.
 			throwIfCancelled(signal);
 			this.assertNotDisposed();
+			const model = reference.object.textEditorModel;
+			if (mode && expected !== modelVersion(model)) { return { kind: 'conflict' }; }
+			if (mode && model.getValueLength() > MAX_EDIT_BYTES) {
+				return { kind: 'failed', message: 'Document exceeds the 10 MiB edit limit' };
+			}
 			// Readers own independent leases, even for the same model. Another agent's
 			// read must not invalidate a pending edit; only a changed version does that.
 			if (this.snapshots.size >= 128) { throw new Error('Document snapshot limit reached'); }
-			const model = reference.object.textEditorModel;
+			const text = model.getValue();
+			// UTF-8 needs at most three bytes per UTF-16 code unit. Only large
+			// checked snapshots need an exact size check before crossing the wire.
+			if (mode && text.length * 3 > MAX_EDIT_BYTES && VSBuffer.fromString(text).byteLength > MAX_EDIT_BYTES) {
+				return { kind: 'failed', message: 'Document exceeds the 10 MiB edit limit' };
+			}
 			const id = crypto.randomUUID();
 			const ownedReference = reference;
 			this.snapshots.set(id, { reference: ownedReference, resource, version: model.getVersionId(), ...toDisposable(() => ownedReference.dispose()) });
 			reference = undefined;
-			return { kind: 'document', snapshot: id, text: model.getValue() };
+			return { kind: 'document', snapshot: id, text };
 		} catch (error) {
 			if (isCancellationError(error)) { throw error; }
+			if (params.mode?.kind === 'checked' && error instanceof TextModelConflictError) { return { kind: 'conflict' }; }
 			if (error instanceof FileNotFoundError || error instanceof AppServerRemoteError && error.errorName === 'FileSystemNotFound') { return { kind: 'notFound' }; }
 			return { kind: 'failed', message: String(error) };
 		} finally {
@@ -108,7 +143,7 @@ export class AppServerTextDocumentHost extends Disposable {
 		}
 	}
 
-	private resolveDocument(resource: URI, params: TextDocumentReadParams, signal: AbortSignal): Promise<IReference<IResolvedTextEditorModel>> {
+	private resolveDocument(resource: URI, params: TextDocumentReadParams, signal: AbortSignal, onDiskRead?: () => void): Promise<IReference<IResolvedTextEditorModel>> {
 		return this.models.createModelReference(resource, {
 			readFile: async (target, encoding, options, readSignal) => {
 				throwIfCancelled(signal);
@@ -121,6 +156,7 @@ export class AppServerTextDocumentHost extends Disposable {
 				});
 				throwIfCancelled(signal);
 				throwIfCancelled(readSignal);
+				onDiskRead?.();
 				return { resource: target, content: result.content, revision: result.revision, ...(result.encoding === undefined ? {} : { encoding: result.encoding }) };
 			},
 		});
@@ -291,6 +327,49 @@ export class AppServerTextDocumentHost extends Disposable {
 			for (const snapshot of consumed) { this.snapshots.deleteAndDispose(snapshot); }
 		}
 	}
+}
+
+function modelVersion(model: ITextModel): string {
+	return `${model.id}:${model.getVersionId()}`;
+}
+
+function readModelRange(model: ITextModel, offset: number, limit: number): TextDocumentReadResult {
+	if (!Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit < 1) {
+		return { kind: 'failed', message: 'Line offset and limit must be positive integers' };
+	}
+	// The editor indexes line boundaries, so even distant lines require no prefix scan.
+	const last = model.getLineCount();
+	const count = last - Number(model.getLineLength(last) === 0);
+	const end = Math.min(count + 1, offset + limit);
+	const version = modelVersion(model);
+	if (offset >= end) { return { kind: 'range', version, text: '', more: false }; }
+
+	// A typical page fits in one slice. Check offsets without extracting the text.
+	const range = end <= last ? new Range(offset, 1, end, 1) : new Range(offset, 1, last, model.getLineMaxColumn(last));
+	const units = model.getOffsetAt(range.getEndPosition()) - model.getOffsetAt(range.getStartPosition());
+	if (units * 3 <= MAX_READ_PAGE_BYTES) {
+		return { kind: 'range', version, text: model.getValueInRange(range), more: end <= count };
+	}
+
+	const lines: string[] = [];
+	const eol = model.getEOL();
+	const encoder = new TextEncoder();
+	const scratch = new Uint8Array(LINE_PREFIX_UNITS * 3);
+	let remaining = MAX_READ_PAGE_BYTES;
+	let line = offset;
+	for (; line < end; line++) {
+		const length = model.getLineLength(line);
+		const column = length > LINE_PREFIX_UNITS
+			? model.validatePosition(new Position(line, LINE_PREFIX_UNITS + 1)).column
+			: length + 1;
+		const text = model.getValueInRange(new Range(line, 1, line, column));
+		const separator = line < last ? eol : '';
+		const bytes = encoder.encodeInto(text, scratch).written + separator.length;
+		if (bytes > remaining) { break; }
+		remaining -= bytes;
+		lines.push(text, separator);
+	}
+	return { kind: 'range', version, text: lines.join(''), more: line <= count };
 }
 
 function documentComparisonResource(resource: URI): URI {

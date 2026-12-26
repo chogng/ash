@@ -2306,3 +2306,239 @@ fn concurrent_async_writers_cannot_publish_the_same_revision_twice() {
         });
     assert_eq!(fs::read_dir(&root.path).unwrap().count(), 1);
 }
+
+struct CollectedPage {
+    text: String,
+    more: bool,
+    cursor: TextPageCursor,
+}
+
+fn read_page(
+    files: &LocalFileSystem,
+    path: &Path,
+    offset: u64,
+    limit: u64,
+    scan_bytes: usize,
+    previous: Option<&TextPageCursor>,
+    token: &ash_async_utils::CancellationToken,
+) -> Result<CollectedPage, FileSystemError> {
+    let mut text = String::new();
+    let request = TextPageRequest {
+        offset,
+        limit,
+        scan_bytes,
+        line_bytes: scan_bytes.min(16384),
+    };
+    let page = files.read_text_page(path, request, previous, token, |line| {
+        text.push_str(line);
+        true
+    })?;
+    Ok(CollectedPage {
+        text,
+        more: page.end != TextPageEnd::Eof,
+        cursor: page.cursor,
+    })
+}
+
+#[test]
+fn text_pages_stop_at_the_requested_lines_and_revalidate_continuations() {
+    let directory = TestDir::new();
+    let path = Path::new("page.txt");
+    let absolute = directory.path.join(path);
+    let files = directory.file_system();
+    let source = ash_async_utils::CancellationSource::new();
+    let token = source.token();
+    fs::write(&absolute, b"\xef\xbb\xbfone\r\n\r\nthree\n\xff").unwrap();
+    let first = read_page(&files, path, 1, 2, 100, None, &token).unwrap();
+    assert_eq!(first.text, "one\r\n\r\n");
+    assert!(first.more);
+    let next = read_page(&files, path, 3, 1, 100, Some(&first.cursor), &token).unwrap();
+    assert_eq!(next.text, "three\n");
+    assert!(next.more);
+    assert!(read_page(&files, path, 4, 1, 100, Some(&next.cursor), &token).is_err());
+    let small = read_page(&files, path, 1, 1, 8, None, &token).unwrap();
+    assert_eq!(small.text, "one\r\n");
+    assert!(small.more);
+    fs::write(&absolute, b"changed\n\nlast").unwrap();
+    assert!(matches!(
+        files.validate_text_page(path, &first.cursor),
+        Err(FileSystemError::RevisionConflict(_))
+    ));
+    let last = read_page(&files, path, 3, 1, 100, Some(&first.cursor), &token).unwrap();
+    assert_eq!(last.text, "last");
+    assert!(!last.more);
+}
+
+#[test]
+fn text_pages_respect_long_lines_buffer_boundaries_and_cancellation() {
+    let directory = TestDir::new();
+    let path = Path::new("page.txt");
+    let files = directory.file_system();
+    let source = ash_async_utils::CancellationSource::new();
+    let token = source.token();
+    let line = "x".repeat(8191) + "界";
+    fs::write(
+        directory.path.join(path),
+        format!("{}\n{line}\nend", "x".repeat(8191)),
+    )
+    .unwrap();
+    let page = read_page(&files, path, 2, 1, 20000, None, &token).unwrap();
+    assert_eq!(page.text, format!("{line}\n"));
+    assert!(page.more);
+    let end = read_page(&files, path, 3, 1, 20000, Some(&page.cursor), &token).unwrap();
+    assert_eq!(end.text, "end");
+    assert!(!end.more);
+    let past = read_page(&files, path, u64::MAX, 1, 20000, None, &token).unwrap();
+    assert!(past.text.is_empty());
+    let last = read_page(&files, path, 3, 1, 20000, Some(&past.cursor), &token).unwrap();
+    assert_eq!(last.text, "end");
+    source.cancel();
+    assert!(matches!(
+        read_page(&files, path, 1, 1, 20000, None, &token),
+        Err(FileSystemError::Cancelled)
+    ));
+}
+
+#[test]
+fn text_pages_bound_disk_reads_and_resume_at_the_previous_byte_position() {
+    let directory = TestDir::new();
+    let path = Path::new("large.txt");
+    let files = directory.file_system();
+    let token = ash_async_utils::CancellationSource::new().token();
+    const SIZE: usize = 10 * 1024 * 1024;
+    let line = "x".repeat(79) + "\n";
+    fs::write(directory.path.join(path), line.repeat(SIZE / line.len())).unwrap();
+    let first = read_page(&files, path, 1, 10, SIZE, None, &token).unwrap();
+    assert_eq!(first.text, line.repeat(10));
+    assert_eq!(first.cursor.bytes_read, 8192);
+    let middle = read_page(&files, path, 65000, 10, SIZE, Some(&first.cursor), &token).unwrap();
+    assert!(middle.cursor.bytes_read < SIZE as u64 / 2);
+    let next = read_page(&files, path, 65010, 10, SIZE, Some(&middle.cursor), &token).unwrap();
+    assert_eq!(next.text, first.text);
+    assert_eq!(next.cursor.bytes_read, 8192);
+    // The model can omit rows beyond 2000 even when the caller requested more.
+    let large = read_page(&files, path, 65020, 2001, SIZE, Some(&next.cursor), &token).unwrap();
+    let resumed = read_page(&files, path, 67020, 10, SIZE, Some(&large.cursor), &token).unwrap();
+    assert_eq!(resumed.text, first.text);
+    assert_eq!(resumed.cursor.bytes_read, 8192);
+}
+
+#[test]
+fn text_page_cursor_crosses_long_lines_and_scan_boundaries_without_rescanning() {
+    let directory = TestDir::new();
+    let path = Path::new("huge.txt");
+    let files = directory.file_system();
+    let token = ash_async_utils::CancellationSource::new().token();
+    let absolute = directory.path.join(path);
+    fs::write(
+        &absolute,
+        format!("{}界{}\nlast\n", "x".repeat(31), "z".repeat(127)),
+    )
+    .unwrap();
+    let page = |offset, previous: Option<&TextPageCursor>| {
+        let request = TextPageRequest {
+            offset,
+            limit: 2,
+            scan_bytes: 64,
+            line_bytes: 32,
+        };
+        let mut text = String::new();
+        let page = files
+            .read_text_page(path, request, previous, &token, |line| {
+                text.push_str(line);
+                true
+            })
+            .unwrap();
+        assert!(page.cursor.bytes_read <= 64);
+        (page, text)
+    };
+    let (a, prefix) = page(1, None);
+    assert_eq!(prefix, "x".repeat(31));
+    assert_eq!(a.end, TextPageEnd::ScanLimit { position: 64 });
+    let (b, empty) = page(2, Some(&a.cursor));
+    assert!(empty.is_empty());
+    assert_eq!(b.end, TextPageEnd::ScanLimit { position: 128 });
+    let (c, last) = page(2, Some(&b.cursor));
+    assert_eq!(last, "last\n");
+    assert_eq!(c.end, TextPageEnd::Eof);
+    assert_eq!(
+        a.cursor.bytes_read + b.cursor.bytes_read + c.cursor.bytes_read,
+        fs::metadata(&absolute).unwrap().len()
+    );
+
+    // Seeking to a distant line may need the same offset on multiple calls.
+    let (first, empty) = page(2, None);
+    assert!(empty.is_empty());
+    assert_eq!(first.end, TextPageEnd::ScanLimit { position: 64 });
+    fs::write(&absolute, "a\nb\n").unwrap();
+    let (_, changed) = page(2, Some(&first.cursor));
+    assert_eq!(changed, "b\n");
+}
+
+#[test]
+fn text_page_never_splits_a_short_line_at_the_scan_or_output_budget() {
+    let directory = TestDir::new();
+    let path = Path::new("lines.txt");
+    let files = directory.file_system();
+    let token = ash_async_utils::CancellationSource::new().token();
+    fs::write(directory.path.join(path), "12345678901234\n界\nend").unwrap();
+    let request = |offset| TextPageRequest {
+        offset,
+        limit: 3,
+        scan_bytes: 16,
+        line_bytes: 16,
+    };
+    let first = files
+        .read_text_page(path, request(2), None, &token, |_| {
+            panic!("incomplete line")
+        })
+        .unwrap();
+    assert_eq!(first.end, TextPageEnd::ScanLimit { position: 15 });
+    let second = files
+        .read_text_page(path, request(2), Some(&first.cursor), &token, |line| {
+            line == "界\n"
+        })
+        .unwrap();
+    assert_eq!(second.end, TextPageEnd::More);
+    assert_eq!(
+        read_page(&files, path, 3, 1, 16, Some(&second.cursor), &token)
+            .unwrap()
+            .text,
+        "end"
+    );
+}
+
+#[test]
+fn text_page_defers_a_huge_tail_until_the_next_line_is_requested() {
+    let directory = TestDir::new();
+    let files = directory.file_system();
+    let path = Path::new("one-long-line.txt");
+    let token = ash_async_utils::CancellationSource::new().token();
+    fs::write(
+        directory.path.join(path),
+        "x".repeat(1024 * 1024) + "\nlast",
+    )
+    .unwrap();
+    let request = |offset| TextPageRequest {
+        offset,
+        limit: 1,
+        scan_bytes: 2 * 1024 * 1024,
+        line_bytes: 8012,
+    };
+    let first = files
+        .read_text_page(path, request(1), None, &token, |line| {
+            assert_eq!(line.len(), 8012);
+            true
+        })
+        .unwrap();
+    assert_eq!(first.end, TextPageEnd::LineTail);
+    assert_eq!(first.cursor.bytes_read, 8192);
+    let last = files
+        .read_text_page(path, request(2), Some(&first.cursor), &token, |line| {
+            assert_eq!(line, "last");
+            true
+        })
+        .unwrap();
+    assert_eq!(last.end, TextPageEnd::Eof);
+    assert_eq!(last.cursor.bytes_read, 1024 * 1024 + 5 - 8012);
+}

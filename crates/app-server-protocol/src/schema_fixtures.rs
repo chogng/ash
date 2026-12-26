@@ -59,6 +59,16 @@ fn document_reads_require_the_callback_proof_and_preserve_it_on_disk_reads() {
     let callback = serde_json::json!({"path":"/workspace/file", "readAccess":"operation-proof"});
     let parsed: TextDocumentReadParams = serde_json::from_value(callback.clone()).unwrap();
     assert_eq!(serde_json::to_value(parsed).unwrap(), callback);
+    for mode in [
+        serde_json::json!({"kind":"range","offset":1,"limit":10}),
+        serde_json::json!({"kind":"checked","version":null}),
+        serde_json::json!({"kind":"checked","version":"model:7"}),
+    ] {
+        let mut request = callback.clone();
+        request["mode"] = mode;
+        let parsed: TextDocumentReadParams = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    }
     assert!(
         serde_json::from_value::<TextDocumentReadParams>(
             serde_json::json!({"path":"/workspace/file"})

@@ -1671,10 +1671,15 @@ async fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentM
             }
             let mut pending_response = None;
             let response = match message["method"].as_str() {
+                Some("textDocument/read") if message["params"]["mode"]["kind"] == "range" => {
+                    json!({"kind":"unloaded"})
+                }
                 Some("textDocument/read") => {
+                    let mut params = message["params"].clone();
+                    params.as_object_mut().unwrap().remove("mode");
                     next_id += 1;
                     let read_id = next_id;
-                    client.send(read_id, "fs/readFile", message["params"].clone());
+                    client.send(read_id, "fs/readFile", params.clone());
                     let read = loop {
                         let response = client.read();
                         if response["id"] == read_id {
@@ -1688,7 +1693,7 @@ async fn run_gateway_file_tools(document_mode: crate::client_host::TextDocumentM
                         read_errors.push(read.clone());
                         json!({"kind":"failed","message":read["error"].to_string()})
                     } else {
-                        reads.push(message["params"].clone());
+                        reads.push(params);
                         let snapshot = format!("snapshot-{}", reads.len());
                         snapshots.insert(
                             snapshot.clone(),

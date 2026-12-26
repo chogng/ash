@@ -33,6 +33,12 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+mod text_page;
+pub use text_page::TextPage;
+pub use text_page::TextPageCursor;
+pub use text_page::TextPageEnd;
+pub use text_page::TextPageRequest;
+
 /// Filesystem bound to an explicitly granted subject and directory.
 /// Every entry obtains and validates the exact action authorization before performing I/O.
 pub struct LocalFileSystem {
@@ -64,7 +70,7 @@ impl FileReadSnapshot {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct FileReadStamp {
     identity: FileInformation,
     length: u64,
@@ -90,16 +96,24 @@ enum Authority {
 }
 
 impl LocalFileSystem {
-    fn open_snapshot(
+    fn open_regular_file(
         files: &ScopedFiles,
         path: &Path,
-        maximum_bytes: usize,
     ) -> Result<(std::fs::File, FileReadStamp), FileSystemError> {
         let file = files.open_file(path)?.into_std();
         if !file.metadata().map_err(io_error)?.is_file() {
             return Err(FileSystemError::NotFile(path.to_path_buf()));
         }
         let stamp = FileReadStamp::observe(&file)?;
+        Ok((file, stamp))
+    }
+
+    fn open_snapshot(
+        files: &ScopedFiles,
+        path: &Path,
+        maximum_bytes: usize,
+    ) -> Result<(std::fs::File, FileReadStamp), FileSystemError> {
+        let (file, stamp) = Self::open_regular_file(files, path)?;
         if maximum_bytes == 0 || stamp.length > maximum_bytes as u64 {
             return Err(FileSystemError::ReadLimitExceeded { maximum_bytes });
         }
