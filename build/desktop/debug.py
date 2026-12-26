@@ -119,17 +119,21 @@ def debug_backend_status() -> None:
             owner = json.loads(marker.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        profile = marker.parent / "profile"
-        workspace = owner.get("workspace") if isinstance(owner, dict) else None
+        if not isinstance(owner, dict):
+            continue
+        workspace = owner.get("workspace")
+        profile = owner.get("profile")
         if (
             not isinstance(workspace, str)
             or Path(workspace).resolve() != ROOT
-            or not profile.is_dir()
+            or not isinstance(profile, str)
+            or not Path(profile).is_absolute()
+            or not Path(profile).is_dir()
         ):
             continue
         result = subprocess.run(
             [str(executable), "version"],
-            env={**os.environ, "ASH_HOME": str(profile)},
+            env={**os.environ, "ASH_HOME": profile},
             text=True,
             stdout=subprocess.PIPE,
             check=True,
@@ -147,7 +151,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--status",
         action="store_true",
-        help="Read the isolated debug backend's PID without starting it",
+        help="Read the active native debug backend's PID without starting it",
     )
     arguments = parser.parse_args()
     if arguments.status:

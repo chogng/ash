@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { parseConfigFileTextToJson } from 'typescript';
 import { isProcessRunning, ProcessRun, registerRunResource } from '../../processes.ts';
 import { pythonCommand } from '../../python.ts';
 import { resolveElectronConfiguration } from '../../../test/automation/electron.ts';
@@ -125,6 +126,20 @@ test('real Ash development services exit after worker death or launcher loss wit
 		while (pids.some(isProcessRunning) && Date.now() < cleanupDeadline) await delay(50);
 		for (const pid of pids) assert.equal(isProcessRunning(pid), false, `Leaked actual Ash process ${pid}: ${output}`);
 		for (const port of [rendererPort, cdpPort]) await bindAndReleasePort(port);
+	}
+});
+
+test('Desktop F5 configurations use the same persistent profile as pnpm dev', async () => {
+	const path = resolve(import.meta.dirname, '../../../.vscode/launch.json');
+	const { config, error } = parseConfigFileTextToJson(path, await readFile(path, 'utf8'));
+	assert.equal(error, undefined);
+	for (const name of ['Ash', 'Ash Agents', 'Ash (Hot Reload)', 'Ash (Native Debug)']) {
+		const launch = config.configurations.find((entry: { name: string }) => entry.name === name);
+		assert.equal(launch?.program, '${workspaceFolder}/build/desktop/launch/electron.ts', name);
+		assert.ok(launch.args.includes('--watch'), name);
+		assert.equal(launch.env?.ASH_DEV_TEMPORARY_PROFILE, undefined, name);
+		assert.equal(launch.env?.ASH_HOME, undefined, name);
+		assert.ok(!launch.args.some((arg: string) => arg === '--user-data-dir' || arg.startsWith('--user-data-dir=')), name);
 	}
 });
 

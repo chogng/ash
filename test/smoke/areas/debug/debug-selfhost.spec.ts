@@ -7,6 +7,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { directoryPermissionPrompt } from '../../../automation/dialogs.js';
+import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import { test as base, expect } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { parseJsonc } from '../../../../src/ash/base/common/jsonc.js';
@@ -14,10 +15,7 @@ import { developmentAshPackagePath } from '../../../../src/ash/platform/environm
 
 const repository = resolve(import.meta.dirname, '../../../..');
 const execute = promisify(execFile);
-const desktopRendererDebugPort = 19222;
-const desktopDebugPorts = [5183, desktopRendererDebugPort, 9229];
-const nativeDebugEndpoint = `http://127.0.0.1:${desktopRendererDebugPort}`;
-// Native and Web self hosting open this checkout without rewriting its launch.json.
+const desktopDebugPorts = [5183, 19222, 9229];
 const test = base.extend<{ selfHostToolchain: void; }>({
 	selfHostToolchain: [async ({ }, use) => {
 		// The application home stays disposable. Build tasks share only the host's
@@ -79,13 +77,12 @@ const desktopTest = test.extend<{ debugTarget: { directory: string; profile: str
 				return value;
 			};
 			await mkdir(join(directory, '.vscode'));
-			const launch = parseJsonc(await readFile(join(repository, '.vscode/launch.json'), 'utf8'), 'launch.json') as { configurations: { args?: string[]; env?: Record<string, string>; }[]; };
+			const launch = parseJsonc(await readFile(join(repository, '.vscode/launch.json'), 'utf8'), 'launch.json') as { configurations: { program?: string; args?: string[]; env?: Record<string, string>; }[]; };
 			for (const configuration of launch.configurations) {
-				if (configuration.env?.ASH_DEV_TEMPORARY_PROFILE !== '1') continue;
+				if (configuration.program !== '${workspaceFolder}/build/desktop/launch/electron.ts') continue;
 				// This fixture owns the profile because it inspects and stops the backend.
-				delete configuration.env.ASH_DEV_TEMPORARY_PROFILE;
-				configuration.env.ASH_HOME = profile;
-				configuration.args?.push('--user-data-dir=' + join(directory, 'user-data'));
+				configuration.env = { ...configuration.env, ASH_HOME: profile };
+				configuration.args = [...configuration.args ?? [], '--user-data-dir=' + join(directory, 'user-data')];
 			}
 			await writeFile(join(directory, '.vscode/launch.json'), JSON.stringify(replace(launch)));
 			const tasks = JSON.parse(await readFile(join(repository, '.vscode/tasks.json'), 'utf8'));
@@ -199,11 +196,12 @@ async function debugServiceProcessIds(directory: string): Promise<number[]> {
 	return processes.filter(process => descendants.has(process.pid) && /watch-app-server[.]ts|vite[/\\]bin[/\\]vite[.]js/u.test(process.command)).map(process => process.pid);
 }
 
-async function stop(workbench: Workbench, browser?: Browser, profile = join(repository, '.build/desktop/debug/profile')): Promise<void> {
+async function stop(workbench: Workbench, browser?: Browser, profile?: string): Promise<void> {
 	if (!workbench.page.isClosed()) {
 		await command(workbench, 'workbench.action.debug.stopAll').catch(() => undefined);
 	}
 	await browser?.close();
+	if (!profile) return;
 	const daemon = join(developmentAshPackagePath(repository, 'host-provided-node'), 'bin', process.platform === 'win32' ? 'ash-app-server-daemon.exe' : 'ash-app-server-daemon');
 	await execute(daemon, ['stop'], { env: { ...process.env, ASH_HOME: profile } });
 }
@@ -296,11 +294,10 @@ base('Stop cancels a pre-launch build and its already started task dependencies 
 	expect(existsSync(join(root, 'unexpected'))).toBe(false);
 });
 
-desktopTest('Ash self hosts Electron main and renderer source breakpoints and releases debug targets', { tag: ['@electron-app-server'] }, async ({ application, debugTarget }, info) => {
-	desktopTest.setTimeout(360_000);
+async function openDebugWorkspace(application: PlaywrightApplication, directory: string, sourceFolders: string[]): Promise<Workbench> {
 	// Mount the breakpoint sources at their original paths without indexing the entire checkout.
-	const sources = ['src/ash/code/electron-main', 'src/ash/workbench/contrib/terminal/browser'].map(path => ({ path: join(repository, path) }));
-	const workspaceFile = join(debugTarget.directory, 'selfhost.code-workspace');
+	const sources = sourceFolders.map(path => ({ path: join(repository, path) }));
+	const workspaceFile = join(directory, 'selfhost.code-workspace');
 	await writeFile(workspaceFile, JSON.stringify({ folders: [{ path: '.' }, ...sources] }));
 	if (!('windows' in application)) throw new Error('Desktop self hosting requires Electron');
 	const opened = application.waitForEvent('window');
@@ -315,6 +312,13 @@ desktopTest('Ash self hosts Electron main and renderer source breakpoints and re
 	}
 	const workbench = new Workbench(page);
 	await workbench.waitForReady();
+	return workbench;
+}
+
+desktopTest('Ash self hosts Electron main and renderer source breakpoints and releases debug targets', { tag: ['@electron-app-server'] }, async ({ application, debugTarget }, info) => {
+	desktopTest.setTimeout(360_000);
+	const workbench = await openDebugWorkspace(application, debugTarget.directory, ['src/ash/code/electron-main', 'src/ash/workbench/contrib/terminal/browser']);
+	const page = workbench.page;
 	let browser: Browser | undefined;
 	let failed = false;
 	const pane = page.locator('[data-view-container-id="ash.debug"]');
@@ -374,16 +378,17 @@ desktopTest('Ash self hosts Electron main and renderer source breakpoints and re
 	}
 });
 
-test('Ash self hosts its symbol-bearing Rust App Server through CodeLLDB attach', { tag: ['@electron-app-server', '@darwin'] }, async ({ workbench }, info) => {
-	test.setTimeout(480_000);
+desktopTest('Ash self hosts its symbol-bearing Rust App Server through CodeLLDB attach', { tag: ['@electron-app-server', '@darwin'] }, async ({ application, debugTarget }, info) => {
+	desktopTest.setTimeout(480_000);
+	const workbench = await openDebugWorkspace(application, debugTarget.directory, ['crates/app-server/src/server/request_processors']);
 	const page = workbench.page;
 	const pane = page.locator('[data-view-container-id="ash.debug"]');
 	let browser: Browser | undefined;
 	let failed = false;
 	try {
 		await start(workbench, 'Ash (Native Debug)');
-		await expect.poll(async () => fetch(`${nativeDebugEndpoint}/json/list`).then(response => response.ok, () => false), { timeout: 240_000 }).toBe(true);
-		browser = await chromium.connectOverCDP(nativeDebugEndpoint);
+		await expect.poll(async () => fetch(`${debugTarget.endpoint}/json/list`).then(response => response.ok, () => false), { timeout: 240_000 }).toBe(true);
+		browser = await chromium.connectOverCDP(debugTarget.endpoint);
 		await expect.poll(() => browser!.contexts()[0]!.pages().some(candidate => candidate.url().includes('workbench.html')), { timeout: 60_000 }).toBe(true);
 		const target = browser.contexts()[0]!.pages().find(candidate => candidate.url().includes('workbench.html'))!;
 		await readyTarget(target);
@@ -395,7 +400,7 @@ test('Ash self hosts its symbol-bearing Rust App Server through CodeLLDB attach'
 		expect(processPath).toContain('/debug/app-server/generations/');
 		await breakpoint(workbench, 'crates/app-server/src/server/request_processors/search.rs', 'let params: ContentSearchStartParams = decode(params)?;');
 		await start(workbench, 'Ash App Server (Attach)');
-		const processInput = page.getByRole('textbox', { name: /^PID of the isolated Ash/ });
+		const processInput = page.getByRole('textbox', { name: /^PID of the Ash \(Native Debug\)/ });
 		await processInput.fill(String(status.pid));
 		await processInput.press('Enter');
 		await expect(pane.getByRole('status')).toHaveText('Ash App Server (Attach): running', { timeout: 60_000 });
@@ -428,7 +433,7 @@ test('Ash self hosts its symbol-bearing Rust App Server through CodeLLDB attach'
 		}
 		throw error;
 	} finally {
-		await finish(workbench, info, failed, browser);
+		await finish(workbench, info, failed, browser, debugTarget.profile);
 	}
 });
 

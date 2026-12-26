@@ -57,7 +57,7 @@ IDE 和 Agents 窗口的“开发人员：调试本地 App Server”附加到当
 - `Ash (Native Debug)` 额外运行 `pnpm debug:backend`：仅为 `ash-app-server` 和 `ash-app-server-runtime` 启用完整调试信息，复用 `dev-small` 的其他设置，并发布独立的 `.build/desktop/debug/app-server/current.json`。macOS 的 packed dSYM 和 Windows 的 PDB 与二进制一起发布，避免 Cargo 后续构建改写已运行实例的符号。Electron 沿既有 generation 选择和 daemon 链路运行这个后端。原有优化仍生效，部分局部变量可能被优化掉。
 - 在终端运行 `pnpm debug:backend:status`，将输出中的 `pid` 填入 `Ash App Server (Attach)` 的输入框，即可通过同一个 CodeLLDB provider 调试当前 App Server 的 Rust 源码。配置关闭自动解引用及 Rust 1.99 的通用结构体摘要，避免暂停时遍历整个 AppServer；需要时手动展开指针。Rust provider 限制通用结构体摘要的递归深度、字段数和总量，防止读取 AppServer 大对象时阻塞适配器；成员仍可按需展开。
 
-Ash、Ash Agents、Ash (Hot Reload) 和 Ash (Native Debug) 每次启动都在系统临时目录创建独立的后端 profile 和窗口数据。停止启动会话时，监督进程先关闭窗口和后端，再清理目录。Native Debug 使用固定的带符号后端版本，单独停止 Rust attach 只会分离调试器。普通开发会话继续使用工作区的开发 profile。
+`Ash`、`Ash Agents`、`Ash (Hot Reload)` 和 `Ash (Native Debug)` 默认与 `pnpm dev` 共用[开发数据目录](build.md)下的 `ash-dev/profile` 和 `ash-dev/user-data`。重新按 F5 会保留外观设置和窗口状态。需要隔离的测试可设置 `ASH_DEV_TEMPORARY_PROFILE=1`，由启动器在测试结束后清理临时数据。Native Debug 使用固定的带符号后端版本，单独停止 Rust attach 只会分离调试器。
 
 `Ash Web (Chrome)`／`Ash Web (Edge)` 及带 `Server` 的配置使用现有 JS 和 server-ready provider，开发服务分别使用 `5184`／`5185`（Agents 使用 `5186`／`5187`），可与普通 Desktop 开发并行。独立 Web 调试浏览器使用隔离 profile，macOS 加入 `--use-mock-keychain`，避免临时 HOME 触发系统钥匙串提示。Renderer 和 Web 的 `webRoot` 均对应 Vite 根目录 `src/ash/code`，入口 source map 才能映射回实际 TS 文件；外部模块的 `/@fs/` URL 由 JS provider 的默认路径映射解析。Node 配置省略 `runtimeExecutable` 时使用 Ash 管理的运行时；Desktop 复用 Electron 的 Node 模式，由 provider 的启动适配跨过 js-debug 清理 `ELECTRON_RUN_AS_NODE` 的边界。显式指定的运行时和版本保留原有语义。
 

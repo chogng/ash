@@ -59,7 +59,6 @@
 			"console": "integratedTerminal",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "1"
 			},
 			"outputCapture": "std",
@@ -92,7 +91,6 @@
 			"console": "integratedTerminal",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_DEV_AGENTS_WINDOW": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "1"
 			},
@@ -126,7 +124,6 @@
 			"console": "integratedTerminal",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "0"
 			},
 			"outputCapture": "std",
@@ -210,7 +207,6 @@
 			"cwd": "${workspaceFolder}",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_NATIVE_DEBUG": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "0",
 				"ASH_DEV_APP_SERVER_GENERATION": "${workspaceFolder}/.build/desktop/debug/app-server/current.json"
@@ -644,7 +640,7 @@
 		{
 			"id": "ashAppServerPid",
 			"type": "promptString",
-			"description": "PID of the isolated Ash (Native Debug) App Server; see pnpm debug:backend:status"
+			"description": "PID of the Ash (Native Debug) App Server from pnpm debug:backend:status"
 		}
 	]
 }

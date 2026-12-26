@@ -108,7 +108,7 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	const environment = { ...process.env };
 	const subsecond = environment.ASH_DEV_SUBSECOND === '1';
 	const temporaryProfile = subsecond || environment.ASH_DEV_TEMPORARY_PROFILE === '1';
-	const session = temporaryProfile ? process.env.ASH_SMOKE_RUN_DIRECTORY : undefined;
+	const session = process.env.ASH_SMOKE_RUN_DIRECTORY;
 	let subsecondSession: string | undefined;
 	if (subsecond) {
 		if (process.platform !== 'darwin' || process.arch !== 'arm64' || !developmentServices || backendPrepared || environment.ASH_DEV_APP_SERVER_RELOAD !== '1' || environment.ASH_DESKTOP_UI_ONLY === '1' || environment.ASH_RUST_LIVE_DIRECTORY) {
@@ -311,9 +311,11 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	if (temporaryProfile && !subsecond && environment.ASH_DESKTOP_UI_ONLY !== '1') {
 		const daemon = resolve(developmentAshPackagePath(sourceRoot), 'bin', process.platform === 'win32' ? 'ash-app-server-daemon.exe' : 'ash-app-server-daemon');
 		await registerRunResource({ executable: daemon, profile: environment.ASH_HOME! });
-		if (process.env.ASH_NATIVE_DEBUG === '1') {
-			writeFileSync(resolve(session!, 'native-debug.json'), JSON.stringify({ workspace: sourceRoot }));
-		}
+	}
+	if (process.env.ASH_NATIVE_DEBUG === '1' && environment.ASH_DESKTOP_UI_ONLY !== '1') {
+		if (!session || !environment.ASH_HOME) throw new Error('Native debugging requires a supervised Desktop profile');
+		// Only the discovery marker belongs to this run. The profile and its daemon can outlive F5.
+		writeFileSync(resolve(session, 'native-debug.json'), JSON.stringify({ workspace: sourceRoot, profile: environment.ASH_HOME }));
 	}
 	if (developmentServices) {
 		try {
