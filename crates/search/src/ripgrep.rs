@@ -1,3 +1,6 @@
+#[path = "ordered_scan.rs"]
+mod ordered_scan;
+
 use crate::Error;
 use crate::Freshness;
 use crate::Match;
@@ -6,6 +9,9 @@ use crate::Query;
 use crate::SearchResult;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
+use ash_install_context::ExecutableCandidates;
+use ash_install_context::InstallContext;
+use ash_install_context::ManagedExecutable;
 use ash_shell_command::RipgrepExecutable;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -23,9 +29,9 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-pub(super) const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
-pub(super) const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
-pub(super) const TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Process(Child);
 impl Drop for Process {
@@ -35,7 +41,46 @@ impl Drop for Process {
     }
 }
 
-pub(super) fn search(
+pub(super) enum Engine {
+    Automatic(RipgrepExecutable),
+    External(RipgrepExecutable),
+}
+
+impl Engine {
+    pub(super) fn installed() -> Result<Self, Error> {
+        match InstallContext::current().executable_candidates(ManagedExecutable::Ripgrep) {
+            ExecutableCandidates::ExplicitOverride(value) => {
+                RipgrepExecutable::from_override(value.variable(), value.path()).map(Self::External)
+            }
+            ExecutableCandidates::SearchPaths(paths) => {
+                RipgrepExecutable::discover_candidates(paths).map(Self::Automatic)
+            }
+        }
+        .map_err(|error| Error::Failed(error.to_string()))
+    }
+
+    pub(super) fn search(
+        &self,
+        dir: &Dir,
+        query: &Query,
+        pattern: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<SearchResult, Error> {
+        match self {
+            Self::Automatic(rg)
+                if std::fs::symlink_metadata(dir.canonical_path().join(&query.scope))
+                    .is_ok_and(|meta| meta.is_dir()) =>
+            {
+                ordered_scan::search(rg, dir, query, pattern, cancellation)
+            }
+            Self::Automatic(rg) | Self::External(rg) => {
+                search_cli(rg, dir, query, pattern, cancellation)
+            }
+        }
+    }
+}
+
+fn search_cli(
     executable: &RipgrepExecutable,
     dir: &Dir,
     query: &Query,
@@ -134,7 +179,7 @@ pub(super) fn search(
     Ok(result)
 }
 
-pub(super) fn globs(query: &Query) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+fn globs(query: &Query) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
     query
         .include_patterns
         .iter()
@@ -147,7 +192,7 @@ pub(super) fn globs(query: &Query) -> impl Iterator<Item = std::borrow::Cow<'_, 
         )
 }
 
-pub(super) fn validate_paths(dir: &Dir, query: &Query, result: &SearchResult) -> Result<(), Error> {
+fn validate_paths(dir: &Dir, query: &Query, result: &SearchResult) -> Result<(), Error> {
     // Both scanners emit all rows for a file together. Scope validation is per
     // distinct spelling and lasts for this response only.
     let mut previous = None;
@@ -169,7 +214,7 @@ pub(super) fn validate_paths(dir: &Dir, query: &Query, result: &SearchResult) ->
     Ok(())
 }
 
-pub(super) fn parse(stdout: impl Read, max_results: usize) -> Result<SearchResult, Error> {
+fn parse(stdout: impl Read, max_results: usize) -> Result<SearchResult, Error> {
     parse_buffered(BufReader::new(stdout), max_results)
 }
 
@@ -201,12 +246,12 @@ struct Text<'a> {
 
 #[derive(Deserialize)]
 struct Span {
-    start: usize,
-    end: usize,
+    pub start: usize,
+    pub end: usize,
 }
 
 fn parse_buffered(mut reader: impl BufRead, max_results: usize) -> Result<SearchResult, Error> {
-    let mut matches = Vec::new();
+    let mut matches = Matches::new(max_results);
     let mut consumed = 0usize;
     let mut line = String::new();
     loop {
@@ -227,41 +272,82 @@ fn parse_buffered(mut reader: impl BufRead, max_results: usize) -> Result<Search
         if record.kind != "match" {
             continue;
         }
-        if matches.len() == max_results {
-            return Ok(SearchResult {
-                matches,
-                limit_hit: true,
-                freshness: Freshness::Current,
-                index_stats: None,
-            });
+        if matches.full() {
+            return Ok(matches.finish(true));
         }
-        let missing = || Error::Failed("grep returned an invalid UTF-8 match".into());
         let data: MatchData<'_> =
-            serde_json::from_str(record.data.ok_or_else(missing)?.get()).map_err(|_| missing())?;
+            serde_json::from_str(record.data.ok_or_else(invalid_match)?.get())
+                .map_err(|_| invalid_match())?;
         let path = Path::new(data.path.text.as_ref());
         let path = path.strip_prefix(".").unwrap_or(path);
-        let text = data.lines.text.as_ref();
-        let mut number = data.line_number;
+        if matches.append(path, data.line_number, &data.lines.text, data.submatches)? {
+            return Ok(matches.finish(true));
+        }
+    }
+    Ok(matches.finish(false))
+}
+
+fn invalid_match() -> Error {
+    Error::Failed("grep returned an invalid UTF-8 match".into())
+}
+
+// Both the CLI and the in-process searcher report blocks of complete lines.
+// Only this collector translates their byte offsets and applies the row limit.
+struct Matches {
+    rows: Vec<Match>,
+    limit: usize,
+}
+
+impl Matches {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            rows: Vec::new(),
+            limit,
+        }
+    }
+
+    pub fn full(&self) -> bool {
+        self.rows.len() == self.limit
+    }
+
+    pub fn finish(self, limit_hit: bool) -> SearchResult {
+        SearchResult {
+            matches: self.rows,
+            limit_hit,
+            freshness: Freshness::Current,
+            index_stats: None,
+        }
+    }
+
+    /// Returns true once another distinct row proves the result was truncated.
+    pub fn append(
+        &mut self,
+        path: &Path,
+        mut number: usize,
+        text: &str,
+        spans: Vec<Span>,
+    ) -> Result<bool, Error> {
         if number == 0
-            || data.submatches.iter().any(|range| {
+            || spans.iter().any(|range| {
                 range.start > range.end
                     || !text.is_char_boundary(range.start)
                     || !text.is_char_boundary(range.end)
             })
         {
-            return Err(missing());
+            return Err(invalid_match());
         }
         // rg reports ranges in byte order. Advance to each starting line once.
         // A multiline preview can look ahead without consuming the next range's line.
         let mut start = 0;
         let mut breaks = text.match_indices('\n').map(|(i, _)| i + 1).peekable();
-        for range in data.submatches {
+        let mut previous_preview = None;
+        for range in spans {
             if range.start < start {
-                return Err(missing());
+                return Err(invalid_match());
             }
             while let Some(offset) = breaks.next_if(|&offset| offset <= range.start) {
                 start = offset;
-                number = number.checked_add(1).ok_or_else(missing)?;
+                number = number.checked_add(1).ok_or_else(invalid_match)?;
             }
             let end = breaks
                 .clone()
@@ -278,36 +364,31 @@ fn parse_buffered(mut reader: impl BufRead, max_results: usize) -> Result<Search
             } else {
                 preview
             };
-            if let Some(previous) = matches.last_mut()
-                && previous.path == path
-                && previous.line_number == number
-                && previous.content == content
+            // Within a block, identical slices share the path and line. Avoid
+            // comparing the entire line for every hit in a dense, long line.
+            let preview = (start, content.len());
+            let repeated = previous_preview.replace(preview) == Some(preview);
+            if let Some(previous) = self.rows.last_mut()
+                && (repeated
+                    || (previous.line_number == number
+                        && previous.path == path
+                        && previous.content == content))
             {
                 previous.ranges.push(relative);
                 continue;
             }
-            if matches.len() == max_results {
-                return Ok(SearchResult {
-                    matches,
-                    limit_hit: true,
-                    freshness: Freshness::Current,
-                    index_stats: None,
-                });
+            if self.full() {
+                return Ok(true);
             }
-            matches.push(Match {
+            self.rows.push(Match {
                 path: path.to_owned(),
                 line_number: number,
                 content: content.to_owned(),
                 ranges: vec![relative],
             });
         }
+        Ok(false)
     }
-    Ok(SearchResult {
-        matches,
-        limit_hit: false,
-        freshness: Freshness::Current,
-        index_stats: None,
-    })
 }
 
 #[cfg(test)]

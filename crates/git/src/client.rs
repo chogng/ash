@@ -1609,7 +1609,9 @@ async fn read_bounded(
     max_bytes: usize,
 ) -> std::io::Result<BoundedRead> {
     let mut bytes = Vec::with_capacity(max_bytes.min(64 * 1024));
-    let mut chunk = [0_u8; 16 * 1024];
+    // Directory startup joins several Git commands, each with two readers.
+    // Keep the buffers out of the nested futures polled on the main stack.
+    let mut chunk = vec![0_u8; 16 * 1024];
     let mut truncated = false;
     loop {
         let read = reader.read(&mut chunk).await?;

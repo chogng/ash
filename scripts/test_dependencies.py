@@ -13,6 +13,28 @@ import dependencies
 
 
 class DependencyTests(unittest.TestCase):
+    def test_ripgrep_checks_the_release_and_only_the_linked_crate_versions(self):
+        runtime = {
+            "version": "16",
+            "source": {"release": "16"},
+            "rustCrates": {"16": {"grep-regex": "1", "ignore": "2"}},
+        }
+        edges = ["grep-regex", "ignore 2", "other"]
+        lock = {
+            "package": [
+                {"name": "ash-search", "dependencies": edges},
+                {"name": "grep-regex", "version": "1"},
+                {"name": "ignore", "version": "1"},
+                {"name": "ignore", "version": "2"},
+            ]
+        }
+        self.assertEqual(dependencies.ripgrep_errors(runtime, lock), [])
+        edges[1] = "ignore 1"
+        self.assertTrue(dependencies.ripgrep_errors(runtime, lock))
+        edges[1] = "ignore 2"
+        runtime["version"] = runtime["source"]["release"] = "17"
+        self.assertTrue(dependencies.ripgrep_errors(runtime, lock))
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)

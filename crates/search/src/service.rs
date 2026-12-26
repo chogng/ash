@@ -15,9 +15,7 @@ use crate::TextSearchMode;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
 use ash_file_access::DirId;
-use ash_install_context::ExecutableCandidates;
 use ash_install_context::InstallContext;
-use ash_install_context::ManagedExecutable;
 use ash_shell_command::RipgrepExecutable;
 use ash_state::DirIndexKind;
 use ash_state::DirIndexLease;
@@ -36,8 +34,7 @@ use std::time::Instant;
 
 /// Shared engine selection, repository storage, and independent directory registrations.
 pub struct Service {
-    ripgrep: RipgrepExecutable,
-    parallel_scan: bool,
+    disk: crate::ripgrep::Engine,
     storage: Option<Arc<StateRuntime>>,
     state: RwLock<State>,
     configuration: Mutex<()>,
@@ -301,25 +298,20 @@ fn cancelled(cancellation: &CancellationToken) -> Result<(), Error> {
 impl Service {
     /// Resolves managed executables once when the host assembles the shared capability.
     pub fn installed(backend: Backend, storage: Option<Arc<StateRuntime>>) -> Result<Self, Error> {
-        let (ripgrep, parallel_scan) =
-            match InstallContext::current().executable_candidates(ManagedExecutable::Ripgrep) {
-                ExecutableCandidates::ExplicitOverride(value) => (
-                    RipgrepExecutable::from_override(value.variable(), value.path()),
-                    false,
-                ),
-                ExecutableCandidates::SearchPaths(paths) => {
-                    (RipgrepExecutable::discover_candidates(paths), true)
-                }
-            };
-        let ripgrep = ripgrep.map_err(|error| Error::Failed(error.to_string()))?;
-        let mut service = Self::new(backend, ripgrep, storage)?;
-        service.parallel_scan = parallel_scan;
-        Ok(service)
+        Self::with_engine(backend, crate::ripgrep::Engine::installed()?, storage)
     }
 
     pub fn new(
         backend: Backend,
         ripgrep: RipgrepExecutable,
+        storage: Option<Arc<StateRuntime>>,
+    ) -> Result<Self, Error> {
+        Self::with_engine(backend, crate::ripgrep::Engine::External(ripgrep), storage)
+    }
+
+    fn with_engine(
+        backend: Backend,
+        disk: crate::ripgrep::Engine,
         storage: Option<Arc<StateRuntime>>,
     ) -> Result<Self, Error> {
         let executable = match backend {
@@ -329,8 +321,7 @@ impl Service {
             Backend::Ripgrep => None,
         };
         Ok(Self {
-            ripgrep,
-            parallel_scan: false,
+            disk,
             storage,
             state: RwLock::new(State {
                 backend,
@@ -929,17 +920,7 @@ impl Service {
                 .acquire()?
         };
         // Current and explicit-file reads must not start watchers or wait for index preparation.
-        let scan = || {
-            if self.parallel_scan
-                && scope.is_dir()
-                && std::fs::symlink_metadata(dir.canonical_path().join(&query.scope))
-                    .is_ok_and(|m| m.is_dir())
-            {
-                crate::ordered_scan::search(&self.ripgrep, dir, query, regex.as_str(), cancellation)
-            } else {
-                crate::ripgrep::search(&self.ripgrep, dir, query, regex.as_str(), cancellation)
-            }
-        };
+        let scan = || self.disk.search(dir, query, regex.as_str(), cancellation);
         if scope.is_file() {
             return scan();
         }

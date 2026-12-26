@@ -193,6 +193,40 @@ fn normal_host_exit_reaps_servers_even_when_sessions_are_retained() {
 }
 
 #[test]
+fn directory_rpc_requires_the_launch_credential_and_verifies_the_reply_instance() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let mut server = Server::start(
+        &Executable::resolve(&InstallContext::current()).unwrap(),
+        root.path(),
+        index.path(),
+        &token,
+    )
+    .unwrap();
+    let status =
+        |server: &Server| server.rpc("status", json!({}), &token, Instant::now() + TIMEOUT);
+    assert!(status(&server).is_ok());
+    let Protocol::Directory(info) = &mut server.protocol else {
+        panic!("expected directory")
+    };
+    let credential = std::mem::take(&mut info.authorization);
+    let error = status(&server).unwrap_err().to_string();
+    assert!(!error.contains(&credential));
+    let Protocol::Directory(info) = &mut server.protocol else {
+        unreachable!()
+    };
+    info.authorization = credential;
+    info.instance = "different launch".into();
+    assert!(
+        status(&server)
+            .unwrap_err()
+            .to_string()
+            .contains("stale or incompatible")
+    );
+}
+
+#[test]
 fn shared_rpc_validates_response_instances_ids_and_null_id_errors() {
     use std::net::TcpListener;
     let root = tempfile::tempdir().unwrap();
@@ -294,6 +328,7 @@ fn managed_protocol_authenticates_and_rejects_wrong_identity_and_untyped_errors(
         (wrong_identity, "identity"),
         (failure("busy", "view-not-ready"), "readiness"),
         (failure("busy", "query-input-changed"), "readiness"),
+        (failure("busy", "query-snapshot-changed"), "readiness"),
         (failure("busy", "query-limit"), "typed"),
         (failure("corrupt-metadata", "view-not-ready"), "typed"),
         (

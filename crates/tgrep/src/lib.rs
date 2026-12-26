@@ -801,12 +801,22 @@ impl Session {
             result.matches.truncate(limit);
             return Ok(result);
         }
-        // Filename attachment does not wait for content. Indexed content callers retain the
-        // existing initialization budget before starting their bounded query deadline.
+        // Cold directory indexes can have full coverage before the first reconciliation.
+        // Once that barrier has passed the search RPC itself checks current readiness.
+        let warm = self.initial_content_ready.load(Ordering::Relaxed);
         let deadline = match admission {
             SearchAdmission::ReadyOnly => deadline,
-            SearchAdmission::Wait if self.initial_content_ready.load(Ordering::Relaxed) => {
-                self.wait_ready(cancellation, deadline)?;
+            SearchAdmission::Wait if warm => {
+                match &self.registration {
+                    Registration::Managed(session) => {
+                        session.synchronize_content(cancellation, deadline)?
+                    }
+                    Registration::Shared { .. } => self.wait_ready(cancellation, deadline)?,
+                    Registration::Directory => {}
+                    Registration::Released => {
+                        return Err(failed("search registration was released"));
+                    }
+                }
                 deadline
             }
             SearchAdmission::Wait => {
@@ -819,7 +829,11 @@ impl Session {
             let changed = self.changed.lock().unwrap_or_else(|e| e.into_inner());
             (changed.revision, changed.since(changed.content_ack))
         };
-        if admission == SearchAdmission::ReadyOnly && !self.status(cancellation)?.ready {
+        // A non-blocking caller must not initiate a refresh of an unready view.
+        if admission == SearchAdmission::ReadyOnly
+            && (!warm || !matches!(changes, Changes::None) || self.process.is_shared())
+            && !self.status(cancellation)?.ready
+        {
             return Err(Error::NotReady("search index is catching up".into()));
         }
         match changes {
@@ -840,13 +854,13 @@ impl Session {
             "scope":portable(query.scope)?,"glob":globs,"files_only":false,
             "ash_max_results":limit+1,"detail":false,"positions":false,"stats":true
         });
-        // Admission already checked readiness. A racing invalidation is reported by the query.
+        // Wait for the engine to catch up without forcing a full rebuild on invalidation.
         let mut result = loop {
             check(cancellation, deadline)?;
             match self.rpc("search", params.clone(), cancellation, deadline) {
                 Ok(value) => break value,
                 Err(Error::NotReady(_)) if admission == SearchAdmission::Wait => {
-                    self.refresh(&[], cancellation, deadline)?;
+                    self.wait_ready(cancellation, deadline)?;
                 }
                 Err(error) => return Err(error),
             }

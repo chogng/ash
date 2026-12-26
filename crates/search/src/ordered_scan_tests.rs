@@ -50,6 +50,14 @@ fn concurrent_scans_share_slots_until_they_need_more_batches() {
     assert_eq!(used.load(Ordering::Relaxed), 0);
 }
 
+fn executable() -> RipgrepExecutable {
+    match InstallContext::current().executable_candidates(ManagedExecutable::Ripgrep) {
+        ExecutableCandidates::ExplicitOverride(value) => RipgrepExecutable::from_path(value.path()),
+        ExecutableCandidates::SearchPaths(paths) => RipgrepExecutable::discover_candidates(paths),
+    }
+    .unwrap()
+}
+
 #[test]
 fn ordered_scan_matches_cli_across_batches_and_limits() {
     let temporary = tempfile::tempdir().unwrap();
@@ -80,6 +88,11 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         .unwrap();
     }
     fs::write(root.join("src/binary.rs"), b"needle\0").unwrap();
+    fs::write(
+        root.join("src/multiple.rs"),
+        "start é\nsecond\nthird\nstart é\nsecond\nthird",
+    )
+    .unwrap();
     let oversized = root.join("src/oversized.rs");
     fs::write(&oversized, "needle\n").unwrap();
     fs::File::options()
@@ -101,11 +114,7 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
     #[cfg(unix)]
     std::os::unix::fs::symlink("a.rs", root.join("src/link.rs")).unwrap();
     let dir = Dir::open_local(root).unwrap();
-    let rg = match InstallContext::current().executable_candidates(ManagedExecutable::Ripgrep) {
-        ExecutableCandidates::ExplicitOverride(value) => RipgrepExecutable::from_path(value.path()),
-        ExecutableCandidates::SearchPaths(paths) => RipgrepExecutable::discover_candidates(paths),
-    }
-    .unwrap();
+    let rg = executable();
     let cancel = CancellationSource::new();
     let cancellation = cancel.token();
     for (scope, pattern, limit, include) in [
@@ -115,6 +124,11 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         ("src", "needle", 5000, false),
         ("src", r"café needle\r?\nnext", 35, true),
         ("src", r"^needle|needle$", 32, false),
+        ("src", r"^start|é\nsecond|third$", 3, true),
+        ("src", r"^start|é\nsecond|third$", 4, true),
+        ("src", r"^start|é\nsecond|third$", 5, true),
+        ("src", r"\Astart|third\z", 100, true),
+        ("src", r"^|$", 5000, false),
         ("src", "absent", 100, false),
     ] {
         let query = Query {
@@ -132,7 +146,8 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
             mode: TextSearchMode::Current,
         };
         let regex = crate::service::validate(&query).unwrap();
-        let expected = ripgrep::search(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
+        let expected =
+            ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
         let actual = scan(&dir, &query, regex.as_str(), &cancellation, 4).unwrap();
         assert_eq!(
             actual, expected,
@@ -160,11 +175,88 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         mode: TextSearchMode::Current,
     };
     let regex = crate::service::validate(&query).unwrap();
-    let expected = ripgrep::search(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
+    let expected = ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
     assert_eq!(
         scan(&dir, &query, regex.as_str(), &cancellation, 4).unwrap(),
         expected
     );
+}
+
+#[test]
+fn parallel_tail_matches_sorted_rg_for_sparse_hits_and_ordered_retries() {
+    let tree = tempfile::tempdir().unwrap();
+    let root = tree.path();
+    for n in 0..super::PARALLEL_DIRECTORIES + 1 {
+        let folder = root.join(format!("a{n:02}"));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("file"), "empty\n").unwrap();
+    }
+    let last = root.join("z");
+    fs::create_dir_all(last.join("a")).unwrap();
+    fs::write(last.join("a/later"), "rare first\nrare second\n").unwrap();
+    fs::write(last.join("a.rs"), "rare third\n").unwrap();
+    fs::write(last.join("tail"), "rare last\n").unwrap();
+    fs::write(last.join(".rgignore"), "ignored\n").unwrap();
+    fs::write(last.join("ignored"), "rare ignored\n").unwrap();
+    let dir = Dir::open_local(root).unwrap();
+    let token = CancellationSource::new().token();
+    let rg = executable();
+    let compare = |pattern: &str, limit| {
+        let query = Query {
+            query: pattern.into(),
+            pattern: Pattern::Regex,
+            case_sensitivity: CaseSensitivity::Sensitive,
+            scope: PathBuf::new(),
+            include_patterns: vec![],
+            exclude_patterns: vec![],
+            max_results: limit,
+            mode: TextSearchMode::Current,
+        };
+        let regex = crate::service::validate(&query).unwrap();
+        let expected = ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &token).unwrap();
+        let actual = scan(&dir, &query, regex.as_str(), &token, 4).unwrap();
+        assert_eq!(actual, expected);
+        actual
+    };
+    assert!(compare("never", 100).matches.is_empty());
+    assert_eq!(compare("rare", 100).matches.len(), 4);
+    assert!(!compare("rare", 4).limit_hit);
+    assert!(compare("rare", 3).limit_hit);
+    assert_eq!(compare("rare", 1).matches[0].content, "rare first");
+    assert_eq!(compare(r"first\nrare", 100).matches.len(), 1);
+    // An alias on a case-insensitive volume invalidates the parallel pass.
+    fs::write(last.join(".IGNORE"), "a.rs\n").unwrap();
+    compare("rare", 100);
+}
+
+#[test]
+fn large_blocks_keep_all_ranges_and_only_decode_rows_within_the_limit() {
+    let root = tempfile::tempdir().unwrap();
+    let dense = "é".repeat(super::OUTPUT_CHUNK);
+    fs::write(root.path().join("a.txt"), format!("{dense}\r\n")).unwrap();
+    fs::write(root.path().join("b.txt"), b"\xc3\xa9\xff\n").unwrap();
+    let dir = Dir::open_local(root.path()).unwrap();
+    let token = CancellationSource::new().token();
+    let mut query = Query {
+        query: "é".into(),
+        pattern: Pattern::Literal,
+        case_sensitivity: CaseSensitivity::Sensitive,
+        scope: PathBuf::new(),
+        include_patterns: vec![],
+        exclude_patterns: vec![],
+        max_results: 1,
+        mode: TextSearchMode::Current,
+    };
+    let regex = crate::service::validate(&query).unwrap();
+    let result = scan(&dir, &query, regex.as_str(), &token, 4).unwrap();
+    assert!(result.limit_hit);
+    assert_eq!(result.matches.len(), 1);
+    assert_eq!(result.matches[0].content, dense);
+    assert_eq!(result.matches[0].ranges.len(), super::OUTPUT_CHUNK);
+    assert_eq!(result.matches[0].ranges.last().unwrap().end, dense.len());
+    query.max_results = 2;
+    let error = scan(&dir, &query, regex.as_str(), &token, 4).unwrap_err();
+    assert!(error.to_string().contains("invalid UTF-8"));
 }
 
 #[test]
@@ -233,28 +325,52 @@ fn current_tree_benchmark() {
         std::env::var_os("ASH_BENCH_ROOT").expect("set ASH_BENCH_ROOT to the directory to scan");
     let dir = Dir::open_local(Path::new(&path)).unwrap();
     let token = CancellationSource::new().token();
-    let query = Query {
-        query: concat!("absent_ash_", "identifier_980122").into(),
-        pattern: Pattern::Literal,
-        case_sensitivity: CaseSensitivity::Sensitive,
-        scope: PathBuf::new(),
-        include_patterns: vec![],
-        exclude_patterns: vec![],
-        max_results: 100,
-        mode: TextSearchMode::Current,
-    };
-    let regex = crate::service::validate(&query).unwrap();
-    for _ in 0..4 {
-        let start = std::time::Instant::now();
-        let result = scan(&dir, &query, regex.as_str(), &token, 8).unwrap();
-        assert!(result.matches.is_empty() && !result.limit_hit);
-        eprintln!("elapsed_us={}", start.elapsed().as_micros());
+    let mut cases = vec![(
+        "absent",
+        concat!("absent_ash_", "identifier_980122").to_owned(),
+        None,
+    )];
+    // Use a real, unique line near the end of the sorted walk. Never write a marker
+    // into the benchmark tree or include the search text in this source file.
+    if let Some(file) = std::env::var_os("ASH_BENCH_LAST") {
+        let path = PathBuf::from(file);
+        let line: usize = std::env::var("ASH_BENCH_LINE").unwrap().parse().unwrap();
+        let contents = fs::read_to_string(dir.canonical_path().join(&path)).unwrap();
+        let text = contents.lines().nth(line - 1).unwrap().trim().to_owned();
+        cases.push(("late", text, Some((path, line))));
+    }
+    for (case, text, expected) in cases {
+        let query = Query {
+            query: text,
+            pattern: Pattern::Literal,
+            case_sensitivity: CaseSensitivity::Sensitive,
+            scope: PathBuf::new(),
+            include_patterns: vec![],
+            exclude_patterns: vec![],
+            max_results: 100,
+            mode: TextSearchMode::Current,
+        };
+        let regex = crate::service::validate(&query).unwrap();
+        for _ in 0..6 {
+            let start = std::time::Instant::now();
+            let result = scan(&dir, &query, regex.as_str(), &token, 8).unwrap();
+            let elapsed = start.elapsed();
+            assert!(!result.limit_hit);
+            match &expected {
+                Some((path, line)) => {
+                    assert_eq!(result.matches.len(), 1);
+                    assert_eq!(&result.matches[0].path, path);
+                    assert_eq!(result.matches[0].line_number, *line);
+                }
+                None => assert!(result.matches.is_empty()),
+            }
+            eprintln!("{case} elapsed_us={}", elapsed.as_micros());
+        }
     }
 }
 
 #[test]
 fn cancellation_discards_buffered_output_before_sending_a_chunk() {
-    use std::io::Write;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::Instant;
@@ -271,10 +387,17 @@ fn cancellation_discards_buffered_output_before_sending_a_chunk() {
             stop: &stop,
         },
         buffer: Vec::new(),
+        bytes: 0,
     };
-    output.write_all(b"partial").unwrap();
+    let block = |size| super::Block {
+        path: "partial.rs".into(),
+        number: 1,
+        lines: vec![b'x'; size],
+        spans: vec![ripgrep::Span { start: 0, end: 1 }],
+    };
+    output.push(block(10)).unwrap();
     source.cancel();
-    assert!(output.write_all(&vec![b'x'; super::OUTPUT_CHUNK]).is_err());
     assert!(output.flush().is_err());
+    assert!(output.push(block(super::OUTPUT_CHUNK)).is_err());
     assert!(receive.try_recv().is_err());
 }

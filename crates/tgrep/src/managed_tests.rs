@@ -730,7 +730,7 @@ fn managed_pending_intent_and_lost_acknowledgment_resume_without_a_new_token() {
     let sequence = op.sequence;
     // The connection failed before submission; only durable intent is available.
     *client.pending.lock().unwrap() = Some(op);
-    client.wait_ready(&token, deadline).unwrap();
+    assert_eq!(search(&session, "before_marker").matches.len(), 1);
     assert!(
         !client
             .journal
@@ -774,8 +774,8 @@ fn managed_pending_intent_and_lost_acknowledgment_resume_without_a_new_token() {
     // The acknowledgment committed but its response was lost. The receipt can have
     // expired upstream; the durable local terminal record still makes completion safe.
     *client.pending.lock().unwrap() = Some(op);
-    client.wait_ready(&token, deadline).unwrap();
     assert_eq!(search(&session, "before_marker").matches.len(), 1);
+    assert!(client.pending.lock().unwrap().is_none());
 }
 
 #[test]

@@ -4,7 +4,6 @@
 mod files;
 mod jobs;
 mod maintenance;
-mod ordered_scan;
 mod ripgrep;
 mod service;
 mod types;

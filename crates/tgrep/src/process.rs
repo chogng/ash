@@ -146,7 +146,7 @@ pub(super) struct Server {
     protocol: Protocol,
 }
 enum Protocol {
-    Directory,
+    Directory(DirectoryDiscovery),
     Shared(Discovery),
     Managed(ManagedIdentity),
 }
@@ -164,7 +164,7 @@ struct ManagedIdentity {
     registration: ManagedDiscovery,
     authorization: String,
 }
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Deserialize, PartialEq)]
 struct ManagedDiscovery {
     pid: u32,
     port: u16,
@@ -179,7 +179,43 @@ struct ManagedDiscovery {
 struct DirectoryDiscovery {
     pid: u32,
     port: u16,
+    instance: String,
+    authorization: String,
 }
+
+fn startup_line(
+    output: std::process::ChildStdout,
+    limit: usize,
+    cancellation: &CancellationToken,
+    deadline: Instant,
+) -> Result<Vec<u8>, Error> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let mut line = Vec::new();
+        let result = BufReader::new(output.take(limit as u64 + 1))
+            .read_until(b'\n', &mut line)
+            .map(|_| line);
+        let _ = sender.send(result);
+    });
+    loop {
+        check(cancellation, deadline)?;
+        match receiver.recv_timeout(POLL) {
+            Ok(result) => {
+                let line = result?;
+                // An owner that rejects a claim may exit immediately after its JSON error.
+                if line.is_empty() || line.len() > limit {
+                    return Err(failed("invalid tgrep startup acknowledgement"));
+                }
+                return Ok(line);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(failed("tgrep startup reader stopped"));
+            }
+        }
+    }
+}
+
 /// Successful version checks are shared by clones of one executable. Never cache
 /// failures or hold the cache lock across subprocess I/O for another repository.
 #[derive(Debug, PartialEq, Eq)]
@@ -325,7 +361,8 @@ impl Server {
         std::fs::create_dir_all(index)?;
         let mut command = Command::new(&executable.0);
         command.arg("serve").arg(root);
-        let marker = if identity.revision.is_some() {
+        let supervised = identity.revision.is_none() || runtime == Runtime::Managed;
+        if identity.revision.is_some() {
             command.arg("--shared").arg("--shared-storage").arg(index);
             if runtime == Runtime::Managed {
                 let installation = InstallContext::current();
@@ -339,9 +376,6 @@ impl Server {
                     .arg("--shared-policy")
                     .arg(policy)
                     .arg("--ash-parent");
-                identity.directory.join("tgrep-daemon-v2.json")
-            } else {
-                identity.directory.join("tgrep-daemon-v1.json")
             }
         } else {
             // A standalone directory rebuild replaces its index with new allocations.
@@ -357,100 +391,99 @@ impl Server {
                 .arg(index)
                 .arg("--no-require-git")
                 .arg("--ash-parent");
-            index.join("serve.json")
-        };
-        command
-            .stdin(
-                if identity.revision.is_none() || runtime == Runtime::Managed {
-                    Stdio::piped()
-                } else {
-                    Stdio::null()
-                },
-            )
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+        }
+        if supervised {
+            command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        } else {
+            command.stdin(Stdio::null()).stdout(Stdio::null());
+        }
+        command.stderr(Stdio::piped());
         let mut process = OwnedChild::spawn(command)?;
         process.capture_diagnostics();
+        let pid = process.child.id();
+        let output = process.child.take_stdout();
         let child = Arc::new(Mutex::new(process));
         register(&child);
-        let mut attempt = 0;
-        let (address, protocol) = loop {
-            check(cancellation, deadline)?;
-            let mut process = child.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(status) = process.try_wait()? {
-                return Err(failed(format!(
-                    "tgrep server exited during startup: {status}: {}",
-                    process.stderr.trim()
-                )));
-            }
-            let pid = process.child.id();
-            drop(process);
-            if let Ok(bytes) = std::fs::read(&marker) {
-                if bytes.len() <= 4096 {
-                    if identity.revision.is_some() && runtime == Runtime::Managed {
-                        if let Ok(info) = serde_json::from_slice::<ManagedDiscovery>(&bytes)
-                            && info.pid == pid
-                            && info.port != 0
-                            && info.protocol == 2
-                            && !info.namespace.is_empty()
-                            && !info.instance.is_empty()
-                            && !info.repository.is_empty()
-                            // Keep the same Windows path prefix on both sides: dunce
-                            // strips it only below MAX_PATH, so a longer child can
-                            // otherwise fail containment against its own parent.
-                            && std::fs::canonicalize(&info.storage)?
-                                .starts_with(std::fs::canonicalize(index)?)
-                        {
-                            let mut credentials = Command::new(&executable.0);
-                            credentials.arg("managed-identity").arg(root);
-                            let lines = capture(credentials, cancellation, deadline, 1)?;
-                            let auth: ManagedIdentity = serde_json::from_str(
-                                lines
-                                    .first()
-                                    .ok_or_else(|| failed("missing managed identity"))?,
-                            )?;
-                            if serde_json::to_value(&info)?
-                                != serde_json::to_value(&auth.registration)?
-                                || auth.authorization.is_empty()
-                            {
-                                return Err(failed("managed credential identity changed"));
-                            }
-                            break (
-                                SocketAddr::from((Ipv4Addr::LOCALHOST, info.port)),
-                                Protocol::Managed(auth),
-                            );
-                        }
-                    } else if identity.revision.is_some() {
-                        if let Ok(info) = serde_json::from_slice::<Discovery>(&bytes)
-                            && info.pid == pid
-                            && info.port != 0
-                            && info.protocol == 1
-                            && !info.instance.is_empty()
-                            && !info.repository.is_empty()
-                            && dunce::canonicalize(&info.storage)? == dunce::canonicalize(index)?
-                        {
-                            break (
-                                SocketAddr::from((Ipv4Addr::LOCALHOST, info.port)),
-                                Protocol::Shared(info),
-                            );
-                        }
-                    } else if let Ok(info) = serde_json::from_slice::<DirectoryDiscovery>(&bytes)
-                        && info.pid == pid
-                        && info.port != 0
-                    {
-                        break (
-                            SocketAddr::from((Ipv4Addr::LOCALHOST, info.port)),
-                            Protocol::Directory,
-                        );
-                    }
+        // Only the owned child can write this pipe. Never obtain credentials from
+        // a workspace marker, and never include the acknowledgement in errors.
+        let (port, protocol) = if let Some(output) = output {
+            let line = startup_line(output, 4096, cancellation, deadline).map_err(|error| {
+                let mut process = child.lock().unwrap_or_else(|e| e.into_inner());
+                if let Ok(Some(status)) = process.try_wait() {
+                    return failed(format!(
+                        "tgrep server exited during startup: {status}: {}",
+                        process.stderr.trim()
+                    ));
                 }
+                error
+            })?;
+            if !line.ends_with(b"\n") {
+                return Err(failed("incomplete tgrep server acknowledgement"));
             }
-            thread::sleep(startup_poll(attempt));
-            attempt += 1;
+            if identity.revision.is_some() {
+                let auth: ManagedIdentity = serde_json::from_slice(&line)
+                    .map_err(|_| failed("invalid managed startup identity"))?;
+                let info = &auth.registration;
+                let marker = identity.directory.join("tgrep-daemon-v2.json");
+                let public: ManagedDiscovery =
+                    serde_json::from_reader(std::fs::File::open(marker)?.take(4096))?;
+                // Canonicalize both sides with the same Windows long path prefix.
+                if info != &public
+                    || info.pid != pid
+                    || info.port == 0
+                    || info.protocol != 2
+                    || info.namespace.is_empty()
+                    || info.instance.is_empty()
+                    || info.repository.is_empty()
+                    || auth.authorization.is_empty()
+                    || !std::fs::canonicalize(&info.storage)?
+                        .starts_with(std::fs::canonicalize(index)?)
+                {
+                    return Err(failed("managed credential identity changed"));
+                }
+                (info.port, Protocol::Managed(auth))
+            } else {
+                let info: DirectoryDiscovery = serde_json::from_slice(&line)
+                    .map_err(|_| failed("invalid directory startup identity"))?;
+                if info.pid != pid
+                    || info.port == 0
+                    || info.instance.is_empty()
+                    || info.authorization.is_empty()
+                {
+                    return Err(failed("invalid directory startup identity"));
+                }
+                (info.port, Protocol::Directory(info))
+            }
+        } else {
+            // Unmanaged v1 is exercised only by compatibility tests.
+            let marker = identity.directory.join("tgrep-daemon-v1.json");
+            let mut attempt = 0;
+            loop {
+                check(cancellation, deadline)?;
+                if let Some(status) = child.lock().unwrap_or_else(|e| e.into_inner()).try_wait()? {
+                    return Err(failed(format!(
+                        "tgrep server exited during startup: {status}"
+                    )));
+                }
+                if let Ok(bytes) = std::fs::read(&marker)
+                    && bytes.len() <= 4096
+                    && let Ok(info) = serde_json::from_slice::<Discovery>(&bytes)
+                    && info.pid == pid
+                    && info.port != 0
+                    && info.protocol == 1
+                    && !info.instance.is_empty()
+                    && !info.repository.is_empty()
+                    && dunce::canonicalize(&info.storage)? == dunce::canonicalize(index)?
+                {
+                    break (info.port, Protocol::Shared(info));
+                }
+                thread::sleep(startup_poll(attempt));
+                attempt += 1;
+            }
         };
         let server = Self {
             child,
-            address,
+            address: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             index: index.into(),
             protocol,
         };
@@ -540,6 +573,9 @@ impl Server {
         if !self.is_managed() && matches!(method, "files/fuzzy" | "files/refresh" | "files/page") {
             envelope["cancellable"] = json!(true);
         }
+        if let Protocol::Directory(info) = &self.protocol {
+            envelope["authorization"] = json!(info.authorization);
+        }
         if let Protocol::Shared(info) = &self.protocol {
             envelope["protocol"] = json!(info.protocol);
             envelope["instance"] = json!(info.instance);
@@ -584,6 +620,11 @@ impl Server {
             }
         }
         let mut response: Value = serde_json::from_slice(&response)?;
+        if let Protocol::Directory(info) = &self.protocol
+            && response["instance"] != info.instance
+        {
+            return Err(failed("stale or incompatible directory service"));
+        }
         if !response.is_object() || response["jsonrpc"] != "2.0" {
             return Err(failed("invalid tgrep response identity"));
         }
@@ -690,27 +731,7 @@ impl Owner {
             .ok_or_else(|| failed("missing owner output"))?;
         let child = Arc::new(Mutex::new(child));
         register(&child);
-        let (sender, receiver) = mpsc::sync_channel(1);
-        thread::spawn(move || {
-            let mut line = Vec::new();
-            let result = BufReader::new(output.take(1024 * 1024 + 1))
-                .read_until(b'\n', &mut line)
-                .map(|_| line);
-            let _ = sender.send(result);
-        });
-        let line = loop {
-            check(cancellation, deadline)?;
-            match receiver.recv_timeout(POLL) {
-                Ok(result) => break result?,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(failed("owner guard exited during startup"));
-                }
-            }
-        };
-        if line.len() > 1024 * 1024 {
-            return Err(failed("owner acknowledgement exceeds limit"));
-        }
+        let line = startup_line(output, 1024 * 1024, cancellation, deadline)?;
         let result: Value = serde_json::from_slice(&line)?;
         if result["ok"] == false && result.get("holding").is_none() {
             return Err(Error::Management(

@@ -101,6 +101,7 @@ impl ManagementError {
                     | "view-not-ready"
                     | "view-input-pending"
                     | "query-input-changed"
+                    | "query-snapshot-changed"
                     | "checkpoint-not-current"
                     | "view-has-no-published-pin"
             )
@@ -607,6 +608,10 @@ impl Session {
             {
                 return Err(failed("managed query publication changed"));
             }
+            // A watcher can invalidate an eventual view between admission and pinning.
+            if method == "search" && value["lagging"] == true {
+                return Err(Error::NotReady("search index is catching up".into()));
+            }
             if method != "status" {
                 let readiness = if method.starts_with("files/") {
                     "files_ready"
@@ -666,6 +671,15 @@ impl Session {
                 Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(25)),
             }
         }
+    }
+    /// Serialize with local rebuilds and recover interrupted operations before a warm query.
+    pub(super) fn synchronize_content(
+        &self,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        let _content = self.content(cancellation, deadline)?;
+        self.await_pending(cancellation, deadline)
     }
     pub(super) fn wait_ready(
         &self,

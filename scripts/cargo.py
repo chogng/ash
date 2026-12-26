@@ -444,7 +444,9 @@ def main(arguments: list[str] | None = None) -> int:
         )
     if (
         cargo_arguments[0] in {"test", "run"}
-        and bool({"ash-cli", "ash-app-server-runtime"}.intersection(packages))
+        and bool(
+            {"ash-cli", "ash-app-server-runtime", "ash-search"}.intersection(packages)
+        )
         and "ASH_RG_PATH" not in environment
     ):
         # Raw backend tests and CLI-launched backends have no package ash-path

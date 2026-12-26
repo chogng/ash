@@ -124,6 +124,16 @@ class CodeModeHostTests(unittest.TestCase):
         self.ripgrep.assert_not_called()
 
     @patch.dict("scripts.cargo.os.environ", {}, clear=True)
+    @patch("scripts.cargo.cargo_command_packages", return_value={"ash-search"})
+    @patch("scripts.cargo.subprocess.run")
+    def test_search_parity_uses_the_pinned_executable(self, run, packages):
+        run.return_value = subprocess.CompletedProcess([], 0)
+        self.assertEqual(main(["test", "-p", "ash-search", "--lib"]), 0)
+        self.assertEqual(
+            run.call_args.kwargs["env"]["ASH_RG_PATH"], str(Path("/runtime/rg"))
+        )
+
+    @patch.dict("scripts.cargo.os.environ", {}, clear=True)
     @patch(
         "scripts.cargo.cargo_command_packages", return_value={"ash-app-server-runtime"}
     )

@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index a0f0f3d..2638109 100644
+index f41ae03..8263b18 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -922,6 +922,15 @@ dependencies = [
@@ -40,7 +40,7 @@ index a0f0f3d..2638109 100644
  name = "unicode-xid"
  version = "0.2.6"
 diff --git a/Cargo.toml b/Cargo.toml
-index 7281f1b..13fd782 100644
+index f737954..1e0330a 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -14,7 +14,7 @@ authors = ["Shengyu Fu"]
@@ -67,10 +67,10 @@ index 8a81e09..c317c0b 100644
 
 diff --git a/tgrep-cli/src/ash.rs b/tgrep-cli/src/ash.rs
 new file mode 100644
-index 0000000..4270dd4
+index 0000000..2abbbed
 --- /dev/null
 +++ b/tgrep-cli/src/ash.rs
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,143 @@
 +//! Ash packaging additions; indexing and worktree lifecycle remain upstream-owned.
 +use anyhow::{Context, Result, ensure};
 +use serde_json::json;
@@ -180,6 +180,23 @@ index 0000000..4270dd4
 +            }
 +        }
 +    });
++}
++
++/// The supervised child's stdout is a private, single-use pipe to its owner.
++/// Never send a credential to a terminal or include it in diagnostics.
++pub fn announce(endpoint: &impl serde::Serialize) -> Result<()> {
++    use std::io::{IsTerminal, Write};
++    if parent_watched() {
++        let mut pipe = std::io::stdout().lock();
++        ensure!(
++            !std::io::stdin().is_terminal() && !pipe.is_terminal(),
++            "supervision requires private pipes"
++        );
++        serde_json::to_writer(&mut pipe, endpoint)?;
++        pipe.write_all(b"\n")?;
++        pipe.flush()?;
++    }
++    Ok(())
 +}
 +
 +pub fn parent_ended() -> bool {
@@ -880,7 +897,7 @@ index 0000000..c18df6a
 +    action(&cancellation)
 +}
 diff --git a/tgrep-cli/src/main.rs b/tgrep-cli/src/main.rs
-index 8cc0db1..6b6af14 100644
+index 54e0fb7..c99f1c0 100644
 --- a/tgrep-cli/src/main.rs
 +++ b/tgrep-cli/src/main.rs
 @@ -1,5 +1,10 @@
@@ -898,18 +915,15 @@ index 8cc0db1..6b6af14 100644
  #[command(
      name = "tgrep",
      about = "Trigram-indexed grep — fast regex search for large codebases",
--    version
-+    version = env!("ASH_TGREP_VERSION")
- )]
- struct Cli {
-     #[command(subcommand)]
-@@ -672,6 +677,14 @@ impl From<IndexStrategyArg> for builder::IndexStrategy {
+-    version,
++    version = env!("ASH_TGREP_VERSION"),
+     // As in ripgrep, a flag may be repeated and its last value counts, so that
+     // an alias or a wrapper script can be given the flags it already sets.
+     args_override_self = true
+@@ -698,6 +703,11 @@ impl From<IndexStrategyArg> for builder::IndexStrategy {
 
  #[derive(Subcommand)]
  enum Command {
-+    /// Read this user's authenticated managed registration for the supervised host.
-+    #[command(hide = true)]
-+    ManagedIdentity { path: PathBuf },
 +    /// Describe the directory identity and shared-service eligibility for Ash.
 +    Identity {
 +        #[arg(default_value = ".")]
@@ -918,7 +932,7 @@ index 8cc0db1..6b6af14 100644
      /// Build or rebuild the trigram index.
      Index {
          /// Root directory to index.
-@@ -722,6 +735,10 @@ enum Command {
+@@ -748,6 +758,10 @@ enum Command {
          #[arg(long, value_name = "FILE", requires_all = ["shared", "shared_storage"], conflicts_with_all = ["shared_max_views", "shared_max_leases", "max_memory_mb", "max_cpu_percent"])]
          shared_policy: Option<PathBuf>,
 
@@ -929,16 +943,15 @@ index 8cc0db1..6b6af14 100644
          /// Maximum shared views; native watches and hint slots are divided by this.
          #[arg(long, requires = "shared", default_value_t = 32, value_parser = clap::value_parser!(u32).range(1..=1024))]
          shared_max_views: u32,
-@@ -1442,6 +1459,8 @@ fn run_cli() {
+@@ -1535,6 +1549,7 @@ fn run_cli() {
      }
 
      let result = match cli.command {
 +        Some(Command::Identity { path }) => ash::identity(&path),
-+        Some(Command::ManagedIdentity { path }) => serve::shared::ash_identity(&path),
          Some(Command::Index {
              path,
              exclude,
-@@ -1467,6 +1486,7 @@ fn run_cli() {
+@@ -1560,6 +1575,7 @@ fn run_cli() {
              path,
              shared_storage,
              shared_policy,
@@ -946,7 +959,7 @@ index 8cc0db1..6b6af14 100644
              shared_max_views,
              shared_max_leases,
              no_watch,
-@@ -1479,6 +1499,9 @@ fn run_cli() {
+@@ -1572,6 +1588,9 @@ fn run_cli() {
              auto_save_mutations,
              watcher_queue_cap,
          }) => {
@@ -957,27 +970,10 @@ index 8cc0db1..6b6af14 100644
                  .map(|mb| mb.saturating_mul(1024 * 1024))
                  .unwrap_or_else(mem::default_memory_cap_bytes);
 diff --git a/tgrep-cli/src/serve.rs b/tgrep-cli/src/serve.rs
-index 99a627f..842efea 100644
+index a4585b0..2711dad 100644
 --- a/tgrep-cli/src/serve.rs
 +++ b/tgrep-cli/src/serve.rs
-@@ -220,10 +220,14 @@ impl ServerInfo {
-         let result = (|| -> std::io::Result<()> {
-             let mut file = File::create(&staged)?;
-             file.write_all(json.as_bytes())?;
--            file.sync_all()?;
-+            // The supervised endpoint expires with this process. Keep atomic
-+            // publication, but only make standalone discovery crash-durable.
-+            if !crate::ash::parent_watched() {
-+                file.sync_all()?;
-+            }
-             drop(file);
-             std::fs::rename(&staged, &path)?;
--            sync_parent_dir(&path)
-+            if crate::ash::parent_watched() { Ok(()) } else { sync_parent_dir(&path) }
-         })();
-         if result.is_err() {
-             let _ = std::fs::remove_file(&staged);
-@@ -430,18 +434,19 @@ impl ContentCache {
+@@ -461,18 +461,19 @@ impl ContentCache {
 
      fn evict_to_fit(&mut self) {
          while self.bytes > self.max_bytes {
@@ -1005,7 +1001,7 @@ index 99a627f..842efea 100644
      fn pop(&mut self, key: &str) {
          if let Some(old) = self.lru.pop(key) {
              self.bytes = self.bytes.saturating_sub(old.heap_bytes());
-@@ -549,6 +554,8 @@ impl RecentReindexCache {
+@@ -580,6 +581,8 @@ impl RecentReindexCache {
  }
 
  struct ServerState {
@@ -1014,7 +1010,7 @@ index 99a627f..842efea 100644
      index: RwLock<HybridIndex>,
      /// Read under the index lock so visibility and content change together at
      /// publication. Native events update it using metadata they already read.
-@@ -833,6 +840,7 @@ impl ServerState {
+@@ -864,6 +867,7 @@ impl ServerState {
  /// Production builds construct every field from the request so a new one can
  /// never be silently left at its zero value.
  #[cfg_attr(test, derive(Default))]
@@ -1022,7 +1018,7 @@ index 99a627f..842efea 100644
  struct SearchOpts {
      files_only: bool,
      invert_match: bool,
-@@ -1004,6 +1012,18 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1035,6 +1039,18 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      );
 
      let state = Arc::new(ServerState {
@@ -1041,7 +1037,7 @@ index 99a627f..842efea 100644
          index: RwLock::new(hybrid),
          visibility: RwLock::new(discovery.visibility),
          hidden_complete: std::sync::atomic::AtomicBool::new(discovery.hidden_complete),
-@@ -1050,9 +1070,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1081,9 +1097,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          index_dir: index_dir.clone(),
          publish_lock: Mutex::new(()),
          publication_recovery_required: std::sync::atomic::AtomicBool::new(false),
@@ -1052,7 +1048,7 @@ index 99a627f..842efea 100644
          snapshot_gate: RwLock::new(()),
          stale_refresh_lock: Mutex::new(()),
          gitignore: RwLock::new(None),
-@@ -1066,6 +1084,36 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1097,6 +1111,36 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          stale_refresh_hook: Mutex::new(build_tests::startup_hook()),
      });
 
@@ -1089,7 +1085,15 @@ index 99a627f..842efea 100644
      // Bind TCP listener on a random port
      let listener = TcpListener::bind("127.0.0.1:0")?;
      let port = listener.local_addr()?.port();
-@@ -1098,6 +1146,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1113,6 +1157,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+     // Write server info
+     let info = Arc::new(ServerInfo::new(port)?);
+     info.save(&index_dir)?;
++    crate::ash::announce(info.as_ref())?;
+
+     eprintln!(
+         "[trace] serve ready in {:.1}ms. TCP on port {}. Cache: max {} entries / {} MiB \
+@@ -1128,6 +1173,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          watcher_queue_cap,
      );
 
@@ -1097,7 +1101,7 @@ index 99a627f..842efea 100644
      // If no pre-existing index, build into the LiveIndex in background
      if needs_build {
          let build_state = Arc::clone(&state);
-@@ -1128,7 +1177,23 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1158,7 +1204,23 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
              // during the gap: it compares the whole tree against the index,
              // so any edit that landed while the matcher was still building is
              // picked up here.
@@ -1121,7 +1125,7 @@ index 99a627f..842efea 100644
          });
      }
 
-@@ -1139,14 +1204,29 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1169,14 +1231,29 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          eprintln!("[trace] refresh mode: poll (no native watcher), interval={poll_interval:?}");
      } else {
          eprintln!("[trace] refresh mode: auto, native watch budget={watch_budget}");
@@ -1155,7 +1159,7 @@ index 99a627f..842efea 100644
 
      // Bound how long a change the watcher never heard about can stay wrong.
      // Pointless without a watcher: `--no-watch` means the index is only ever
-@@ -1165,7 +1245,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1195,7 +1272,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      // `MAX_CONNECTIONS` at once: past that the accept loop waits for a slot,
      // and further clients queue in the listen backlog rather than each
      // costing the server a thread and a search's worth of memory.
@@ -1163,7 +1167,7 @@ index 99a627f..842efea 100644
      for stream in listener.incoming() {
          match stream {
              Ok(stream) => {
-@@ -1700,7 +1779,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1730,7 +1806,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, info: &ServerI
          let line = match read_bounded_line(&mut reader) {
              Ok(Some(line)) => line,
              Ok(None) => break,
@@ -1171,20 +1175,18 @@ index 99a627f..842efea 100644
              Err(error) if is_timeout(&error) => break,
              Err(error) => return Err(error),
          };
-@@ -1713,7 +1791,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1751,7 +1826,18 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, info: &ServerI
              part_lost.set(!sent);
              sent
          };
--        let response = process_request_streaming(&line, state, &send_part);
-+        let envelope: serde_json::Value =
-+            serde_json::from_str(&line).unwrap_or(serde_json::Value::Null);
+-        let response = process_request_streaming(&request, state, &send_part);
 +        let enabled = crate::ash_request::enabled(
-+            envelope["method"].as_str().unwrap_or(""),
-+            envelope["cancellable"] == true,
++            request["method"].as_str().unwrap_or(""),
++            request["cancellable"] == true,
 +        );
 +        let response = crate::ash_request::run(&writer, enabled, |cancellation| {
 +            Ok(process_request_streaming(
-+                &line,
++                &request,
 +                state,
 +                &send_part,
 +                cancellation,
@@ -1193,13 +1195,13 @@ index 99a627f..842efea 100644
          if part_lost.get() {
              // Nobody is left to read the rest of the reply.
              break;
-@@ -1753,7 +1844,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
+@@ -1791,7 +1877,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
 
  #[cfg(test)]
  fn process_request(request: &str, state: &Arc<ServerState>) -> String {
--    process_request_streaming(request, state, &|_| true)
+-    process_request_streaming(&serde_json::from_str(request).unwrap(), state, &|_| true)
 +    process_request_streaming(
-+        request,
++        &serde_json::from_str(request).unwrap(),
 +        state,
 +        &|_| true,
 +        &crate::ash_request::Cancellation::Disabled,
@@ -1207,15 +1209,15 @@ index 99a627f..842efea 100644
  }
 
  /// Serve one request. `send_part` sends an early part of a reply that the
-@@ -1764,6 +1860,7 @@ fn process_request_streaming(
-     request: &str,
+@@ -1802,6 +1893,7 @@ fn process_request_streaming(
+     req: &serde_json::Value,
      state: &Arc<ServerState>,
      send_part: &dyn Fn(&str) -> bool,
 +    cancellation: &crate::ash_request::Cancellation<'_>,
  ) -> String {
-     let req: serde_json::Value = match serde_json::from_str(request) {
-         Ok(v) => v,
-@@ -1782,12 +1879,59 @@ fn process_request_streaming(
+     let id = req.get("id").cloned();
+     let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+@@ -1813,12 +1905,59 @@ fn process_request_streaming(
      match method {
          "search" => handle_search_streaming(id, &params, state, send_part),
          "files" => handle_files(id, &params, state),
@@ -1275,7 +1277,7 @@ index 99a627f..842efea 100644
  fn handle_files(
      id: Option<serde_json::Value>,
      params: &serde_json::Value,
-@@ -1888,6 +2032,8 @@ struct SearchRequest {
+@@ -1919,6 +2058,8 @@ struct SearchRequest {
      scope: SearchScope,
      /// Stop after the file in which this many matching lines have been found.
      max_results: Option<u64>,
@@ -1284,7 +1286,7 @@ index 99a627f..842efea 100644
      /// Send the rows of each chunk of candidates as soon as it is searched,
      /// as `partial` replies ahead of the final one.
      stream: bool,
-@@ -2145,6 +2291,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2176,6 +2317,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
                  .ok_or_else(|| "max_results must be a non-negative integer".to_string())?,
          ),
      };
@@ -1305,7 +1307,7 @@ index 99a627f..842efea 100644
      let stream = match params.get("stream") {
          None | Some(serde_json::Value::Null) => false,
          Some(value) => value
-@@ -2163,6 +2323,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2194,6 +2349,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
          encoding,
          scope: SearchScope::parse(params)?,
          max_results,
@@ -1313,7 +1315,7 @@ index 99a627f..842efea 100644
          stream,
          opts: SearchOpts {
              files_only,
-@@ -2264,13 +2425,14 @@ fn search_with_budget(
+@@ -2295,13 +2451,14 @@ fn search_with_budget(
          Err(e) => return json_rpc_error(id, -32602, &e),
      };
 
@@ -1329,7 +1331,7 @@ index 99a627f..842efea 100644
      let pattern = req.pattern;
      let case_insensitive = req.case_insensitive;
      let scope = req.scope;
-@@ -2285,13 +2447,14 @@ fn search_with_budget(
+@@ -2316,13 +2473,14 @@ fn search_with_budget(
          (query, _) => query,
      };
 
@@ -1347,7 +1349,7 @@ index 99a627f..842efea 100644
          }
          let visibility = state.visibility.read().unwrap();
 
-@@ -2311,7 +2474,7 @@ fn search_with_budget(
+@@ -2342,7 +2500,7 @@ fn search_with_budget(
          let mut first_glob_rejected: Option<String> = None;
          let mut filtered_count: usize = 0;
 
@@ -1356,7 +1358,7 @@ index 99a627f..842efea 100644
              .iter()
              .filter_map(|&fid| {
                  let rel_path = match index.resolve_path(fid, &reader_snapshot) {
-@@ -2347,8 +2510,8 @@ fn search_with_budget(
+@@ -2378,8 +2536,8 @@ fn search_with_budget(
                  // Match local-index stats: count after path filters, before
                  // size checks or reads can discard candidates.
                  filtered_count += 1;
@@ -1366,7 +1368,7 @@ index 99a627f..842efea 100644
                      match open_within_root(state, &full_path).and_then(|file| file.metadata()) {
                          Ok(metadata) if metadata.len() <= limit => {}
                          Ok(_) => return None,
-@@ -2358,7 +2521,7 @@ fn search_with_budget(
+@@ -2389,7 +2547,7 @@ fn search_with_budget(
                          }
                      }
                  }
@@ -1375,7 +1377,7 @@ index 99a627f..842efea 100644
              })
              .collect();
 
-@@ -2381,19 +2544,20 @@ fn search_with_budget(
+@@ -2412,19 +2570,20 @@ fn search_with_budget(
      // Resolve file contents from cache (LRU) or disk.
      // Two-phase approach: read-lock for cache hits, then disk I/O outside the
      // lock, then a single write-lock to promote hits and insert misses.
@@ -1399,7 +1401,7 @@ index 99a627f..842efea 100644
                  && file.metadata()?.len() > limit
              {
                  return Ok(None);
-@@ -2468,31 +2632,31 @@ fn search_with_budget(
+@@ -2499,31 +2658,31 @@ fn search_with_budget(
              .filter_map(|(rel_path, file)| Some((rel_path, file?)))
              .collect()
      };
@@ -1443,7 +1445,7 @@ index 99a627f..842efea 100644
                      misses.push(rel_path.clone());
                  }
              }
-@@ -2506,21 +2670,14 @@ fn search_with_budget(
+@@ -2537,21 +2696,14 @@ fn search_with_budget(
              update_content_cache(state, cache_generation, &hit_keys, &disk_results);
          }
 
@@ -1471,7 +1473,7 @@ index 99a627f..842efea 100644
              })
              .collect()
      };
-@@ -2540,11 +2697,20 @@ fn search_with_budget(
+@@ -2571,11 +2723,20 @@ fn search_with_budget(
      let mut search_stats = Vec::new();
      let mut matched_lines = 0u64;
      let mut truncated = false;
@@ -1493,7 +1495,7 @@ index 99a627f..842efea 100644
          STREAM_FIRST_CHUNK_FILES
      } else {
          SEARCH_CHUNK_FILES
-@@ -2584,6 +2750,7 @@ fn search_with_budget(
+@@ -2615,6 +2776,7 @@ fn search_with_budget(
                  return json_rpc_error(id, -32000, "search abandoned: the client stopped reading");
              }
              remaining.store(reply_budget, Ordering::Release);
@@ -1501,7 +1503,7 @@ index 99a627f..842efea 100644
          }
          let (chunk, later) = unsearched.split_at(chunk_files.min(unsearched.len()));
          unsearched = later;
-@@ -2592,39 +2759,64 @@ fn search_with_budget(
+@@ -2623,39 +2785,64 @@ fn search_with_budget(
          let candidate_contents = resolve_chunk(chunk);
          resolve_time += t_resolve.elapsed();
 
@@ -1596,7 +1598,7 @@ index 99a627f..842efea 100644
          search_time += t_search.elapsed();
          let per_file = match per_file {
              Ok(per_file) => per_file,
-@@ -2638,6 +2830,7 @@ fn search_with_budget(
+@@ -2669,6 +2856,7 @@ fn search_with_budget(
                  unsearched = &candidate_info[searched..];
                  chunk_files = chunk.len() / 2;
                  remaining.store(reply_budget, Ordering::Release);
@@ -1604,7 +1606,7 @@ index 99a627f..842efea 100644
                  continue;
              }
              Err(e) => return json_rpc_error(id, -32603, &format!("{e}")),
-@@ -2657,8 +2850,11 @@ fn search_with_budget(
+@@ -2688,8 +2876,11 @@ fn search_with_budget(
              file_stats.extend(file.stats);
              search_stats.extend(file.search_stats);
          }
@@ -1618,7 +1620,7 @@ index 99a627f..842efea 100644
              chunk_files = (chunk_files * 4).min(SEARCH_CHUNK_FILES);
          }
      }
-@@ -2681,7 +2877,6 @@ fn search_with_budget(
+@@ -2712,7 +2903,6 @@ fn search_with_budget(
      );
 
      let mut result = serde_json::json!({
@@ -1626,7 +1628,7 @@ index 99a627f..842efea 100644
          // The number of rows in `matches`, which is not a ripgrep-style match
          // count: it spans the whole indexed tree (the client applies any
          // subdirectory argument to the reply) and includes context rows.
-@@ -2697,6 +2892,7 @@ fn search_with_budget(
+@@ -2728,6 +2918,7 @@ fn search_with_budget(
          "match_context": true,
          "report_replacements": true,
      });
@@ -1634,7 +1636,7 @@ index 99a627f..842efea 100644
      if truncated {
          // `max_results` ended the search before every candidate was searched.
          result["truncated"] = serde_json::json!(true);
-@@ -2722,7 +2918,7 @@ fn search_with_budget(
+@@ -2753,7 +2944,7 @@ fn search_with_budget(
  fn update_content_cache(
      state: &ServerState,
      expected_generation: u64,
@@ -1643,7 +1645,7 @@ index 99a627f..842efea 100644
      disk_results: &[(String, Arc<DecodedFile>)],
  ) {
      let mut cache = state.cache.write().unwrap();
-@@ -3106,12 +3302,15 @@ fn collect_match_rows_bounded(
+@@ -3137,12 +3328,15 @@ fn collect_match_rows_bounded(
  }
 
  fn handle_status(id: Option<serde_json::Value>, state: &ServerState) -> String {
@@ -1659,7 +1661,7 @@ index 99a627f..842efea 100644
          "num_files": index.num_files(),
          "num_trigrams": index.num_trigrams(),
          "cache_size": cache.len(),
-@@ -3684,6 +3883,17 @@ fn start_file_watcher_using(
+@@ -3715,6 +3909,17 @@ fn start_file_watcher_using(
                          .paths
                          .retain(|path| !path.starts_with(&callback_state.index_dir));
                      if !event.paths.is_empty() || event.need_rescan() {
@@ -1677,7 +1679,7 @@ index 99a627f..842efea 100644
                          enqueue_watcher_event(
                              &tx,
                              &callback_overflow,
-@@ -3699,6 +3909,7 @@ fn start_file_watcher_using(
+@@ -3730,6 +3935,7 @@ fn start_file_watcher_using(
                  // watcher stopped working" from the outside, and silence makes it
                  // impossible to tell apart from a bug in our own filtering.
                  Err(e) => {
@@ -1685,7 +1687,7 @@ index 99a627f..842efea 100644
                      eprintln!("[trace] warning: file watcher error: {e}");
                      if native_capacity_error(&e) {
                          request_polling(&callback_state, watch_failure_reason(&e));
-@@ -6503,7 +6714,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
+@@ -6534,7 +6740,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
      true
  }
 
@@ -1725,7 +1727,7 @@ index 99a627f..842efea 100644
      let mut last_save = Instant::now();
 
      loop {
-@@ -6522,6 +6764,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6553,6 +6790,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
              continue;
          }
 
@@ -1733,7 +1735,7 @@ index 99a627f..842efea 100644
          let dirty = {
              let index = state.index.read().unwrap();
              index.live.dirty_count()
-@@ -6551,12 +6794,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6582,12 +6820,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
  }
 
  fn json_rpc_result(id: Option<serde_json::Value>, result: serde_json::Value) -> String {
@@ -1749,7 +1751,7 @@ index 99a627f..842efea 100644
  }
 
  fn json_rpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> String {
-@@ -7509,6 +7749,8 @@ fn refresh_stale_locked(
+@@ -7540,6 +7775,8 @@ fn refresh_stale_locked(
      // Walk first. This single traversal feeds both the stale diff and the
      // watcher's ignore matcher, and it must run before the early returns below
      // so the matcher can be published on every path out of this function.
@@ -1758,7 +1760,7 @@ index 99a627f..842efea 100644
      let walk = walker::walk_file_metadata_with_ignorecase(
          root,
          &walker::MetaWalkOptions {
-@@ -7522,6 +7764,19 @@ fn refresh_stale_locked(
+@@ -7553,6 +7790,19 @@ fn refresh_stale_locked(
      );
      let walk_ms = start.elapsed().as_millis();
 
@@ -1778,7 +1780,7 @@ index 99a627f..842efea 100644
      // Publish the matcher immediately, before any early return can skip it.
      // Every exit below is a decision about the *index*; none of them is a
      // reason to leave the watcher gated. `gitignore_pending` is what keeps the
-@@ -7584,12 +7839,22 @@ fn refresh_stale_locked(
+@@ -7615,12 +7865,22 @@ fn refresh_stale_locked(
          }
      }
 
@@ -1807,7 +1809,7 @@ index 99a627f..842efea 100644
          }
      };
 
-@@ -10188,6 +10453,15 @@ mod tests {
+@@ -10214,6 +10474,15 @@ mod tests {
      fn test_server_state_from_index(root: &Path, index_dir: &Path) -> Arc<ServerState> {
          let hybrid = HybridIndex::open(index_dir, root).expect("open index");
          Arc::new(ServerState {
@@ -1823,7 +1825,7 @@ index 99a627f..842efea 100644
              index: RwLock::new(hybrid),
              visibility: RwLock::new(Default::default()),
              hidden_complete: std::sync::atomic::AtomicBool::new(true),
-@@ -10342,6 +10616,67 @@ mod tests {
+@@ -10368,6 +10637,67 @@ mod tests {
          assert_eq!(row_files(&tight), expected);
      }
 
@@ -1892,7 +1894,7 @@ index 99a627f..842efea 100644
      /// ends with an error, after parts with every file ahead of it.
      #[test]
 diff --git a/tgrep-cli/src/serve/shared/managed.rs b/tgrep-cli/src/serve/shared/managed.rs
-index a423275..17e0986 100644
+index a423275..82e1109 100644
 --- a/tgrep-cli/src/serve/shared/managed.rs
 +++ b/tgrep-cli/src/serve/shared/managed.rs
 @@ -114,7 +114,8 @@ fn hello(namespace: &Namespace) -> Result<Value> {
@@ -2114,10 +2116,11 @@ index a423275..17e0986 100644
          #[derive(Deserialize)]
          #[serde(deny_unknown_fields)]
          struct Query {
-@@ -2188,14 +2300,88 @@ impl State {
+@@ -2188,14 +2300,102 @@ impl State {
              )
              .into());
          }
+-        if request.method == "status" {
 +        if matches!(
 +            request.method.as_str(),
 +            "files/page" | "files/fuzzy" | "files/refresh"
@@ -2159,13 +2162,26 @@ index a423275..17e0986 100644
 +            result["version"] = json!(record.version);
 +            return Ok(result);
 +        }
-         if request.method == "status" {
--            let status = self.views.status(slot.id())?;
-+            let mut status = self.views.status(slot.id())?;
++        // Ash requires the observed epoch to be current, including on eventual views.
++        // Admit the query here without collecting or transferring watch and policy diagnostics.
++        if request.method == "search" && input.query.get("ash_max_results").is_some() {
+             let status = self.views.status(slot.id())?;
              if status.authoritative.version != input.expected_version {
                  return Err(Error::stale_version(status.authoritative.version).into());
              }
 -            let pin = status.authoritative.pin()?;
++            if let Some(error) = status.error {
++                return Err(serde_json::from_value::<Error>(error)?.into());
++            }
++            if !status.ready {
++                return Err(Error::busy("view-not-ready").into());
++            }
++        }
++        if request.method == "status" {
++            let mut status = self.views.status(slot.id())?;
++            if status.authoritative.version != input.expected_version {
++                return Err(Error::stale_version(status.authoritative.version).into());
++            }
 +            let pin = status.authoritative.intent()?;
              let watch = self.watch_status(slot.id())?;
 +            let monitor = self
@@ -2205,7 +2221,7 @@ index a423275..17e0986 100644
                  "root":slot.root(),"view":slot.id(),"generation":pin.key,"version":status.authoritative.version,
                  "ready":status.ready,"serving":status.serving,"epoch":status.input_epoch,"backend":"shared-v2","status":status,
                  "watch_mode":watch["watch_mode"],
-@@ -2649,6 +2835,9 @@ impl State {
+@@ -2649,6 +2849,9 @@ impl State {
  fn failure(error: anyhow::Error) -> Value {
      let failure = match error.downcast::<Error>() {
          Ok(error) => error,
@@ -2215,7 +2231,7 @@ index a423275..17e0986 100644
          Err(error) => match error.downcast::<std::io::Error>() {
              Ok(error) => Error::io(error),
              Err(error) => match error.downcast::<tgrep_core::Error>() {
-@@ -2669,9 +2858,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
+@@ -2669,9 +2872,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
              data["repository"] = json!(state.registration.repository);
              json!({"jsonrpc":"2.0","id":id,"result":data})
          }
@@ -2232,7 +2248,7 @@ index a423275..17e0986 100644
          Err(error) => json!({"jsonrpc":"2.0","id":id,"error":failure(error)}),
      };
      let result = (|| -> Result<()> {
-@@ -2801,6 +2994,14 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2801,6 +3008,14 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          };
          let sentinel_identity = managed::publish_private_control_file(&sentinel, &sentinel_value)?;
          let monitor = Arc::new(Mutex::new(Monitor {
@@ -2247,7 +2263,7 @@ index a423275..17e0986 100644
              watcher: None,
              watched: HashSet::new(),
              fallback: None,
-@@ -2876,6 +3077,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2876,6 +3091,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          jobs: JobQueue::new(policy.work.queue_items as usize),
          queued: Mutex::new(HashMap::new()),
          admission: Mutex::new(true),
@@ -2255,7 +2271,19 @@ index a423275..17e0986 100644
          requests: AtomicU64::new(0),
          queries: AtomicU64::new(0),
          background_batches: AtomicU64::new(0),
-@@ -2990,7 +3192,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2907,6 +3123,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+     };
+     let sentinel_identity = managed::publish_private_control_file(&sentinel, &sentinel_value)?;
+     registration_guard.files.push((sentinel, sentinel_identity));
++    if crate::ash::parent_watched() {
++        crate::ash::announce(&json!({
++            "registration":registration,"authorization":state.authentication.token
++        }))?;
++    }
+     tgrep_core::diagnostic!(
+         "shared-v2 listening on {} (namespace {})",
+         registration.port,
+@@ -2990,7 +3211,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                              let result = if request.protocol == 1 {
                                  query_state.legacy(&request)
                              } else {
@@ -2268,7 +2296,7 @@ index a423275..17e0986 100644
                              };
                              respond(stream, Some(&request), &query_state, result);
                          }
-@@ -3083,7 +3289,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3083,7 +3308,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                          }
                      };
                      if request.protocol == 1
@@ -2285,7 +2313,7 @@ index a423275..17e0986 100644
                      {
                          let sender = if request.protocol == 1
                              && matches!(request.method.as_str(), "attach" | "detach" | "refresh")
-@@ -3134,6 +3348,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3134,6 +3367,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
              let mut pacer = IdlePacer::default();
              while !scheduler.stopping.load(Ordering::Acquire) {
                  thread::sleep(SCHEDULER_TICK);
@@ -2302,7 +2330,7 @@ index a423275..17e0986 100644
                  let signature = (|| -> Result<(u64, u64, usize, usize)> {
                      let slots = scheduler.views.slots()?;
                      let epochs = slots.iter().fold(0_u64, |sum, slot| sum.wrapping_add(slot.input_epoch()));
-@@ -3170,6 +3394,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3170,6 +3413,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                      // Each phase fails independently: unproductive or failing
                      // maintenance must never stop view reconciliation.
                      let mut failures = PhaseFailures::default();
@@ -2310,7 +2338,7 @@ index a423275..17e0986 100644
                      if recovery_schedule.due(now, retry) {
                          match scheduler.namespace.recover_pass(recovery.clone()) {
                              Ok(progress) => {
-@@ -3462,6 +3687,20 @@ mod watch_tests {
+@@ -3462,6 +3706,20 @@ mod watch_tests {
      use super::*;
      use std::fs;
 
@@ -2331,28 +2359,6 @@ index a423275..17e0986 100644
      fn repository() -> (tempfile::TempDir, PathBuf, PathBuf) {
          let temp = tempfile::tempdir().unwrap();
          let root = temp.path().join("repository");
-diff --git a/tgrep-cli/src/serve/shared/mod.rs b/tgrep-cli/src/serve/shared/mod.rs
-index 81bff8b..afef6b3 100644
---- a/tgrep-cli/src/serve/shared/mod.rs
-+++ b/tgrep-cli/src/serve/shared/mod.rs
-@@ -132,3 +132,17 @@ mod accept_tests {
-         assert_eq!(error.kind(), std::io::ErrorKind::ConnectionAborted);
-     }
- }
-+
-+/// Export credentials only through the packaged helper, using the upstream private-file checks.
-+pub(crate) fn ash_identity(root: &std::path::Path) -> anyhow::Result<()> {
-+    use std::io::Read;
-+    let repository = tgrep_core::generations::Repository::discover(root)?;
-+    let file = std::fs::File::open(repository.common_dir().join(protocol_v2::MARKER))?;
-+    let registration: protocol_v2::Registration = serde_json::from_reader(file.take(4096))?;
-+    let auth = protocol_v2::Authentication::read(repository.common_dir(), &registration)?;
-+    println!(
-+        "{}",
-+        serde_json::json!({"registration":registration,"authorization":auth.token})
-+    );
-+    Ok(())
-+}
 diff --git a/tgrep-cli/src/serve/shared/protocol.rs b/tgrep-cli/src/serve/shared/protocol.rs
 index 3931c4c..c56e0a7 100644
 --- a/tgrep-cli/src/serve/shared/protocol.rs
@@ -3755,7 +3761,7 @@ index c3e917a..b468189 100644
      /// error; they are never repaired/replaced while another reader could map them.
      pub fn open(&self, key: &GenerationKey) -> Result<Arc<Generation>> {
 diff --git a/tgrep-core/src/managed/catalog.rs b/tgrep-core/src/managed/catalog.rs
-index 8bcb590..3ebcdb7 100644
+index 8bcb590..de42397 100644
 --- a/tgrep-core/src/managed/catalog.rs
 +++ b/tgrep-core/src/managed/catalog.rs
 @@ -239,6 +239,7 @@ pub struct Namespace {
@@ -3782,7 +3788,7 @@ index 8bcb590..3ebcdb7 100644
              cursors: Mutex::new(HashMap::new()),
              inventories: Mutex::new(HashMap::new()),
              observations: Mutex::new(super::diagnostics::Observations::default()),
-@@ -610,6 +613,27 @@ impl Namespace {
+@@ -610,6 +613,53 @@ impl Namespace {
          Ok(result)
      }
 
@@ -3807,10 +3813,36 @@ index 8bcb590..3ebcdb7 100644
 +        Ok(result)
 +    }
 +
++    // A query holds its generation guard through completion. If the last
++    // catalog revision already recorded this use, another write cannot move
++    // it higher in LRU order or clear any idle evidence. Check the committed
++    // row under the catalog lock; never cache a timestamp or a generation ID.
++    pub(super) fn record_query_use(&self, id: &Id) -> Result<()> {
++        let current = self.read(|connection| {
++            let object = object_row(connection, id)?;
++            if object.state != ObjectState::Published
++                || object.idle_evidence.is_some()
++                || object.use_sequence.checked_add(1) != Some(object.revision)
++            {
++                return Ok(false);
++            }
++            let latest = connection.query_row(
++                "SELECT revision FROM state WHERE singleton=1",
++                [],
++                |row| unsigned(row, 0),
++            )?;
++            Ok(object.revision == latest)
++        })?;
++        if current {
++            return Ok(());
++        }
++        self.transaction(|transaction| touch_object(transaction, id))
++    }
++
      pub(crate) fn transaction<T>(
          &self,
          action: impl FnOnce(&Transaction<'_>) -> Result<T>,
-@@ -1833,6 +1857,30 @@ mod tests {
+@@ -1833,6 +1883,30 @@ mod tests {
          (temp, namespace)
      }
 
@@ -3841,6 +3873,45 @@ index 8bcb590..3ebcdb7 100644
      #[test]
      fn unreserved_verifier_admission_does_not_hold_the_catalog_before_memory() {
          use crate::managed::faults::{Action, Point, Specification, Stage};
+@@ -2637,6 +2711,38 @@ mod tests {
+             .unwrap();
+     }
+
++    #[test]
++    fn consecutive_queries_only_coalesce_the_latest_published_use() {
++        let (_temp, namespace) = namespace();
++        let (a, _pin_a) = namespace
++            .create_object_inner(ObjectKind::CheckpointStage, None, None, None, None)
++            .unwrap();
++        let (b, _pin_b) = namespace
++            .create_object_inner(ObjectKind::CheckpointStage, None, None, None, None)
++            .unwrap();
++        assert!(namespace.record_query_use(&a.id).is_err());
++        namespace.publish_object(&a.id, None, None).unwrap();
++        namespace.publish_object(&b.id, None, None).unwrap();
++        let use_of = |id: &Id| namespace.object(id).unwrap().use_sequence;
++        namespace.record_query_use(&a.id).unwrap();
++        let first = use_of(&a.id);
++        namespace.record_query_use(&a.id).unwrap();
++        assert_eq!(use_of(&a.id), first);
++        namespace.record_query_use(&b.id).unwrap();
++        assert!(use_of(&b.id) > first);
++        namespace.record_query_use(&a.id).unwrap();
++        assert!(use_of(&a.id) > use_of(&b.id));
++        namespace
++            .transaction(|transaction| {
++                let mut record = object_row(transaction, &a.id)?;
++                record.idle_evidence = Some(serde_json::json!({}));
++                save_object(transaction, &mut record)
++            })
++            .unwrap();
++        namespace.record_query_use(&a.id).unwrap();
++        assert!(namespace.object(&a.id).unwrap().idle_evidence.is_none());
++    }
++
+     #[test]
+     fn catalog_pages_preserve_old_object_versions() {
+         let (_temp, namespace) = namespace();
 diff --git a/tgrep-core/src/managed/catalog_io.rs b/tgrep-core/src/managed/catalog_io.rs
 index 20e75fa..c5d9e53 100644
 --- a/tgrep-core/src/managed/catalog_io.rs
@@ -3899,7 +3970,7 @@ index 4d95d31..f8e2230 100644
                      "collection-byte-bound-below-authentication-block",
                  ));
 diff --git a/tgrep-core/src/managed/housekeeping.rs b/tgrep-core/src/managed/housekeeping.rs
-index 9218c23..dfd9648 100644
+index 311aa4f..86686b2 100644
 --- a/tgrep-core/src/managed/housekeeping.rs
 +++ b/tgrep-core/src/managed/housekeeping.rs
 @@ -153,6 +153,41 @@ mod tests {
@@ -3944,7 +4015,7 @@ index 9218c23..dfd9648 100644
      #[test]
      fn history_pruning_preserves_cursor_versions_then_compacts_collected_incarnations() {
          let (_temp, namespace, owner) = namespace();
-@@ -1167,9 +1202,28 @@ impl Namespace {
+@@ -1172,9 +1207,28 @@ impl Namespace {
          .map_err(|error| error.committed(super::CommitState::Committed))
      }
 
@@ -3975,7 +4046,7 @@ index 9218c23..dfd9648 100644
              5 => ("members", "", true),
              6 => ("objects", "", false),
              7 => ("operations", "", false),
-@@ -1190,7 +1244,7 @@ impl Namespace {
+@@ -1195,7 +1249,7 @@ impl Namespace {
          };
          self.read(|connection| Ok(connection.query_row(
              &format!("SELECT CAST({key} AS TEXT),{record} FROM {table} WHERE {key}>{bound} {condition} ORDER BY {key} LIMIT 1"),
@@ -3984,7 +4055,7 @@ index 9218c23..dfd9648 100644
          ).optional()?))
      }
 
-@@ -1242,7 +1296,7 @@ impl Namespace {
+@@ -1247,7 +1301,7 @@ impl Namespace {
          Ok(self.inspect_owner(scope)?.last_proof == super::OwnerProof::Ended)
      }
 
@@ -3993,7 +4064,7 @@ index 9218c23..dfd9648 100644
          &self,
          phase: u8,
          id: &str,
-@@ -1262,10 +1316,10 @@ impl Namespace {
+@@ -1267,10 +1321,10 @@ impl Namespace {
                      .min()
                      .unwrap_or(i64::MAX as u64);
                  counts.history_rows += self.transaction(|transaction| Ok(transaction.execute(
@@ -4149,7 +4220,7 @@ index c055592..db6563f 100644
                  identity,
                  logical_bytes: metadata
 diff --git a/tgrep-core/src/managed/views.rs b/tgrep-core/src/managed/views.rs
-index 334f987..07180b1 100644
+index 334f987..c449b03 100644
 --- a/tgrep-core/src/managed/views.rs
 +++ b/tgrep-core/src/managed/views.rs
 @@ -593,13 +593,14 @@ impl ViewManager {
@@ -4279,8 +4350,19 @@ index 334f987..07180b1 100644
  pub struct ViewQuery {
      slot: Arc<ViewSlot>,
      published: Arc<PublishedView>,
+@@ -2669,9 +2742,7 @@ impl ViewQuery {
+     pub fn complete(self) -> Result<()> {
+         self.validate()?;
+         if let Some(generation) = &self.published.record.pin()?.incarnation {
+-            self.slot
+-                .namespace
+-                .transaction(|transaction| super::catalog::touch_object(transaction, generation))?;
++            self.slot.namespace.record_query_use(generation)?;
+         }
+         self.validate()
+     }
 diff --git a/tgrep-core/src/meta.rs b/tgrep-core/src/meta.rs
-index bd769bb..9948731 100644
+index 1f0e950..1dac55a 100644
 --- a/tgrep-core/src/meta.rs
 +++ b/tgrep-core/src/meta.rs
 @@ -499,13 +499,15 @@ pub fn read_filestamps(index_dir: &Path) -> Result<HashMap<String, FileStamp>> {
@@ -4321,7 +4403,7 @@ index bd769bb..9948731 100644
          evidence.insert_verified(path, stamp, content_id, version);
      }
 diff --git a/tgrep-core/src/output.rs b/tgrep-core/src/output.rs
-index f85d674..d8edf5a 100644
+index 21fe058..7bf7af2 100644
 --- a/tgrep-core/src/output.rs
 +++ b/tgrep-core/src/output.rs
 @@ -103,19 +103,10 @@ impl Output {
@@ -4382,7 +4464,7 @@ index f85d674..d8edf5a 100644
      Ok(*hasher.finalize().as_bytes())
  }
 diff --git a/tgrep-core/src/rooted.rs b/tgrep-core/src/rooted.rs
-index 4f1cef0..1689852 100644
+index 0c942ed..9e307fd 100644
 --- a/tgrep-core/src/rooted.rs
 +++ b/tgrep-core/src/rooted.rs
 @@ -68,7 +68,20 @@ impl RootedDir {
@@ -4499,7 +4581,7 @@ index 4f1cef0..1689852 100644
          {
              let file = open_child(
 diff --git a/tgrep-core/src/rooted/tests.rs b/tgrep-core/src/rooted/tests.rs
-index 38ed4d4..ce47eb9 100644
+index 6446383..991f73b 100644
 --- a/tgrep-core/src/rooted/tests.rs
 +++ b/tgrep-core/src/rooted/tests.rs
 @@ -188,6 +188,48 @@ fn query_batch_finish_rejects_a_replaced_parent_without_following_it() {
@@ -4551,9 +4633,9 @@ index 38ed4d4..ce47eb9 100644
  #[test]
  fn streaming_file_open_does_not_reuse_a_replaced_parent_handle() {
      let temp = tempfile::tempdir().unwrap();
-@@ -435,3 +477,23 @@ fn fifo_swap_before_final_open_is_nonblocking() {
-     });
-     assert_eq!(opened.unwrap_err().kind(), ErrorKind::InvalidInput);
+@@ -548,3 +590,23 @@ fn index_file_replaced_by_a_link_before_opening_is_refused() {
+         assert_eq!(fs::read_to_string(&original).unwrap(), "original");
+     }
  }
 +
 +#[cfg(unix)]

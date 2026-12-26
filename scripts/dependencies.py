@@ -220,6 +220,34 @@ def agent_handler_errors(root: Path) -> list[str]:
     return errors
 
 
+def ripgrep_errors(runtime: dict, lock: dict) -> list[str]:
+    """Check the CLI release and the libraries actually linked into ash-search together."""
+    release = runtime["version"]
+    expected = runtime["rustCrates"].get(release)
+    if runtime["source"]["release"] != release or not expected:
+        return [
+            f"ripgrep {release}: missing matching release or rustCrates in runtime-lock.json"
+        ]
+    packages = lock["package"]
+    search = next(p for p in packages if p["name"] == "ash-search")
+    actual = {}
+    for edge in search["dependencies"]:
+        # Cargo.lock includes a version on an edge when multiple versions coexist.
+        name, *version = edge.split()
+        if name != "ignore" and not name.startswith("grep-"):
+            continue
+        if version:
+            actual[name] = version[0]
+        else:
+            actual[name] = next(p["version"] for p in packages if p["name"] == name)
+    if actual != expected:
+        return [
+            f"ash-search links {actual}, ripgrep {release} expects {expected}. "
+            "Review third_party/ripgrep/README.md and update both engines together."
+        ]
+    return []
+
+
 def duplicate_versions(lock: dict) -> dict[str, set[str]]:
     versions = defaultdict(set)
     for package in lock["package"]:
@@ -317,8 +345,13 @@ def main(arguments: list[str] | None = None) -> int:
                 text=True,
             )
         )
-        duplicates = duplicate_versions(read_toml(ROOT / "Cargo.lock"))
+        lock = read_toml(ROOT / "Cargo.lock")
+        duplicates = duplicate_versions(lock)
         errors = declaration_errors(ROOT, metadata)
+        errors += ripgrep_errors(
+            json.loads((ROOT / "third_party/ripgrep/runtime-lock.json").read_text()),
+            lock,
+        )
         errors += boundary_errors(ROOT, metadata)
         errors += agent_handler_errors(ROOT)
         errors += version_errors(

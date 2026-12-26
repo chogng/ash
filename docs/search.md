@@ -41,7 +41,13 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 | Agent 的 `grep`                              | `PreferIndexed` | 优先查就绪索引，索引准备期间或遇到可重试的准备冲突时扫描磁盘 |
 | Codebase 文字检索、显式指定 `indexed` 的 RPC | `WaitForIndex`  | 启用索引时等待内容索引就绪                                   |
 
-[`Service::text`](../crates/search/src/service.rs) 统一处理以上请求。单文件查询和关闭索引后的查询直接读取磁盘。磁盘扫描可在进程内使用 ripgrep 的遍历和匹配库，也可启动 `rg` 进程。索引查询的包含模式只筛选符合忽略规则的非隐藏文件，磁盘查询可以显式纳入被忽略的文件。引擎故障、超时或取消会返回错误。
+[`Service::text`](../crates/search/src/service.rs) 统一处理以上请求。单文件查询和关闭索引后的查询直接读取磁盘。索引查询的包含模式只筛选符合忽略规则的非隐藏文件，磁盘查询可以显式纳入被忽略的文件。引擎故障、超时或取消会返回错误。
+
+[`ash-search` 的磁盘搜索模块](../crates/search/src/ripgrep.rs)默认在进程内使用 ripgrep 的 Rust 库。单文件查询、显式指定 `rg` 可执行文件或没有可用扫描线程时，服务启动 `rg --json --sort=path`。两条路径按相同规则合并每行的命中区间，发现额外记录后标记截断。
+
+[目录扫描](../crates/search/src/ordered_scan.rs)先按路径顺序读取文件。单层目录和较早出现命中的查询保持顺序扫描，达到上限后可以提前停止。如果遍历多个目录仍无命中，扫描线程会并行遍历和读取余下文件，只对命中块排序。命中块超过结果上限加一、缓冲超过 8 MiB、出现读取错误或遇到大小写不同的忽略文件别名时，扫描器丢弃这批结果，从保留的顺序遍历位置继续。取消和超时直接结束查询。
+
+两条路径的输出上限均为 64 MiB。进程内扫描按命中块、路径、行文本和区间的字节数计量，外部进程按 JSON 字节数计量。
 
 `SearchResult.freshness` 标明实际来源，`Current` 表示当前文本，`Indexed` 表示索引结果。外部修改可能短暂滞后。索引结果的 `index_stats` 记录查询计划、筛选前后的候选文件数和总文件数。磁盘扫描没有这项统计。
 
@@ -165,7 +171,9 @@ Ash 文件工具写入后，`ash-search` 通过 `Session::paths_changed` 通知�
 
 每次打开只解析一次目录身份，存储租约和会话注册使用同一份结果。共享服务在注册时固定起始提交。后续提交不会自动切换基础索引。宿主调用 `rebuild_index` 时，[`Session::rebuild`](../crates/tgrep/src/managed.rs) 读取当前 `HEAD`。提交变化时更新基础索引，提交相同时刷新检查点。
 
-共享会话复用已校验的视图版本和基础索引标识。每次查询仍由引擎核对版本并返回最新的就绪状态。其他会话切换基础索引后，引擎会拒绝旧版本请求，当前会话在原截止时间内重新查询版本并重试。
+会话首次确认内容就绪后，常规查询由引擎在搜索时检查就绪状态，省去单独的状态请求。若索引再次失效，`PreferIndexed` 改为扫描磁盘，`WaitForIndex` 在原截止时间内等待核对完成。待确认的文件写入仍需先刷新。
+
+共享会话复用已校验的视图版本和基础索引标识。其他会话切换基础索引后，引擎会拒绝旧版本请求，当前会话在原截止时间内重新查询版本并重试。连续查询同一基础索引时，如果它的访问记录仍是目录数据库的最新修订，且没有空闲记录需要清除，引擎会复用这条记录，避免重复写入 SQLite。
 
 ### 释放目录与删除索引
 
@@ -183,7 +191,9 @@ Ash 文件工具写入后，`ash-search` 通过 `Session::paths_changed` 通知�
 
 Ash 使用包内的 `ash-resources/tgrep/tgrep[.exe]`，不会下载引擎或搜索系统 `PATH`。开发环境可用 `ASH_TGREP_PATH` 指定可执行文件。路径无效或版本不符时，启动失败。同一可执行文件的版本校验成功后，后续会话可复用校验结果。文件标识或时间戳变化、无法读取元数据时会重新校验。
 
-升级时，[`VERSION`](../crates/tgrep/src/lib.rs)、[版本锁](../third_party/tgrep/runtime-lock.json)和可执行文件报告的版本必须一致。索引按版本隔离，升级后首次使用会建立新索引。源码、补丁和校验值的更新方法见[引擎构建说明](../third_party/tgrep/README.md)。
+[进程管理器](../crates/tgrep/src/process.rs)通过子进程的专用管道接收启动凭据和实例标识。共享服务还核对 Git 目录中的公开注册信息。每个请求携带凭据，客户端检查响应的实例标识，拒绝来自旧进程的结果。
+
+[`ash-tgrep`](../crates/tgrep/src/lib.rs) 直接读取[版本锁](../third_party/tgrep/runtime-lock.json)，并校验可执行文件报告的版本。索引按版本隔离，升级后首次使用会建立新索引。源码、补丁和校验值的更新方法见[引擎构建说明](../third_party/tgrep/README.md)。
 
 磁盘搜索与 tgrep 共享[目录排除规则](../crates/file-search/src/discovery.rs)和[评分与高亮逻辑](../crates/file-search/src/ranking.rs)。修改任一文件后，需同步更新版本锁中的 SHA-256，并运行 `just test ash-tgrep` 验证两种查询的一致性。
 
@@ -202,8 +212,11 @@ Ash 使用包内的 `ash-resources/tgrep/tgrep[.exe]`，不会下载引擎或搜
 
 Windows 的[长路径测试](../crates/tgrep/src/managed_tests.rs)检查缓存子目录超过 `MAX_PATH` 后的启动和搜索。[进程回收测试](../crates/tgrep/src/process_tests.rs)检查启动器先退出、后代仍持有输出管道时，读取线程能否读到 EOF 并保留未换行的末行。
 
-共享索引的性能测试使用真实引擎和临时 Git 仓库，按需单独运行。
+搜索性能测试按需单独运行。
 
+- 在 Ash 仓库根目录运行 `ASH_BENCH_ROOT="$PWD" ASH_BENCH_LAST=tsfmt.json ASH_BENCH_LINE=19 just test ash-search current_tree_benchmark -- --ignored --nocapture`，只读测量无匹配和末尾命中。测试读取指定行作为查询文本，检查唯一命中的路径和行号。其他目录可以只设置 `ASH_BENCH_ROOT` 测量无匹配。
+- `just test ash-search current_search_benchmark -- --ignored --nocapture` 测量 1,024 个文件的密集命中、末尾命中和无匹配查询。
+- `just test ash-tgrep bounded_content_search_benchmark -- --ignored --nocapture` 对比 2,048 个文件的单目录和共享索引查询，校验结果顺序和截断位置。
 - `just test ash-tgrep managed_cold_benchmark -- --ignored --nocapture` 测量 1 万个文件的首次查询、内容就绪时间，以及状态读取、重复查询和轮换查询的延迟分位数。
 - `just test ash-tgrep managed_collection_benchmark -- --ignored --nocapture` 将单轮回收上限收紧到 8 MiB，触发大文件分段回收。测试记录回收轮次、校验页数、校验字节数和回收字节数，并检查其他工作树仍可查询。
 
