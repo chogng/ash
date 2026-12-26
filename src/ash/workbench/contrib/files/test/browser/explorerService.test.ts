@@ -6,7 +6,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { FileKind, FileSystemProviderCapabilities, type IFileChangeEvent, type IWatchOptions } from '../../../../../platform/files/common/files.js';
+import { FileKind, FileNotFoundError, FileSystemProviderCapabilities, type IFileChangeEvent, type IWatchOptions } from '../../../../../platform/files/common/files.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { ExplorerService } from '../../browser/explorerService.js';
 import { ExplorerItem } from '../../common/explorerModel.js';
@@ -46,6 +46,7 @@ test('Explorer service exposes the current view and releases it on disposal', ()
 test('Explorer service batches workspace file invalidations and discards pending changes on workspace switch', async () => {
 	const firstRoot = URI.file('/project');
 	const secondRoot = URI.file('/next');
+	const missingRoot = URI.file('/missing');
 	using workspace = new TestWorkspaceService({ id: 'project', uri: firstRoot });
 	using changes = new Emitter<IFileChangeEvent>();
 	using configuration = new InMemoryConfigurationService();
@@ -57,6 +58,7 @@ test('Explorer service batches workspace file invalidations and discards pending
 		onDidChangeCapabilities: Event.None,
 		onDidChangeFiles: changes.event,
 		watch: (resource, options) => {
+			if (resource.toString() === missingRoot.toString()) throw new FileNotFoundError(resource);
 			const key = resource.toString();
 			watches.set(key, options);
 			return toDisposable(() => { watches.delete(key); });
@@ -97,6 +99,10 @@ test('Explorer service batches workspace file invalidations and discards pending
 	changes.fire({ resources: [URI.file('/next/another.ts')] });
 	await rescan;
 	assert.deepEqual(batches, [['/project/main.ts', '/project/other.ts'], ['/next/other.ts'], undefined]);
+
+	workspace.updateWorkspace({ id: 'missing', uri: missingRoot });
+	assert.equal(service.getRoot()?.resource.toString(), missingRoot.toString());
+	assert.deepEqual([...watches], []);
 
 	const unavailableRoot = URI.parse('unavailable:/project');
 	workspace.updateWorkspace({ id: 'unavailable', uri: unavailableRoot });

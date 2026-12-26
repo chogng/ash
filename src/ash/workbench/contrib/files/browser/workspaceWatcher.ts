@@ -3,7 +3,7 @@ import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { type URI } from '../../../../base/common/uri.js';
-import { type IFileService } from '../../../../platform/files/common/files.js';
+import { FileNotFoundError, type IFileService } from '../../../../platform/files/common/files.js';
 import { type IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 
 /** Routes file-service changes belonging to the current workspace to Explorer. */
@@ -48,7 +48,13 @@ export class WorkspaceWatcher extends Disposable {
 		this.rescanRequired = false;
 		this.watches.clear();
 		for (const folder of this.workspace.getWorkspace().folders) {
-			if (this.files.hasProvider(folder.uri)) this.watches.add(this.files.watch(folder.uri, { recursive: true, excludes: [] }));
+			if (!this.files.hasProvider(folder.uri)) continue;
+			try {
+				this.watches.add(this.files.watch(folder.uri, { recursive: true, excludes: [] }));
+			} catch (error) {
+				// Let Explorer report a missing root when it reads the directory.
+				if (!(error instanceof FileNotFoundError)) throw error;
+			}
 		}
 	}
 }
