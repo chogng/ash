@@ -1,0 +1,60 @@
+name: Workflow Git retest
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/retest.yml
+      - .github/workflows/frontend.yml
+      - crates/git/**
+      - crates/app-server/src/server/workflow*.rs
+      - crates/app-server/src/server/workflow_steps/**
+      - crates/app-server/src/server/workflow_verification/**
+      - extensions/github/src/actions_retest.rs
+      - scripts/workflow_retest.py
+
+permissions:
+  contents: read
+
+jobs:
+  retest:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Measure Git status latency and write the report
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -B - <<'PY'
+          import json, math, os, pathlib, subprocess, time
+
+          head = os.environ["HEAD_SHA"]
+          if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != head:
+              raise SystemExit("Unexpected checkout")
+          samples = []
+          for _ in range(20):
+              start = time.monotonic_ns()
+              subprocess.run(["git", "status", "--porcelain"], check=True, stdout=subprocess.DEVNULL)
+              samples.append(time.monotonic_ns() - start)
+
+          report = {
+              "version": 1,
+              "headSha": head,
+              "runId": os.environ["GITHUB_RUN_ID"],
+              "runAttempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "p95Ms": math.ceil(sorted(samples)[math.ceil(0.95 * len(samples)) - 1] / 1_000_000),
+          }
+          (pathlib.Path(os.environ["RUNNER_TEMP"]) / "retest.json").write_text(json.dumps(report))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ash-retest
+          path: ${{ runner.temp }}/retest.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
