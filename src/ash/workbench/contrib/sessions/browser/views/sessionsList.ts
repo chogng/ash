@@ -629,7 +629,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private get visibleNavigation(): WorkbenchList<SessionShortcut> | undefined {
-		return this.navigation?.element.parentElement?.hidden ? undefined : this.navigation;
+		return this.navigation?.element.closest('[hidden]') ? undefined : this.navigation;
 	}
 
 	private createNavigation(configurationService: IConfigurationService, keybindings: IKeybindingService | undefined) {
