@@ -40,7 +40,7 @@ pub struct ConfigStore {
     database_path: PathBuf,
     config_path: PathBuf,
     connection: ash_sqlite::Database,
-    document_cache: crate::store_file::DocumentCache,
+    snapshot_cache: crate::store_file::SnapshotCache,
     subscribers: Arc<ChangeSubscribers>,
     committed: Arc<watch::Sender<ResolvedConfigSnapshot>>,
     monitor_shutdown: Option<Sender<()>>,
@@ -145,10 +145,10 @@ impl ConfigStore {
                 },
             )
             .await?;
-            let authority = synchronize_authority(&mut connection, &config_path, None).await?;
+            let snapshot = synchronize_snapshot(&mut connection, &config_path, None).await?;
             drop(connection);
             let subscribers = ChangeSubscribers::new();
-            let (committed, _) = watch::channel(authority.snapshot());
+            let (committed, _) = watch::channel(snapshot);
             let committed = Arc::new(committed);
             let (monitor_shutdown, monitor_receiver) = mpsc::channel();
             let monitor_connection =
@@ -166,7 +166,7 @@ impl ConfigStore {
                 database_path,
                 config_path,
                 connection: db,
-                document_cache: Default::default(),
+                snapshot_cache: Default::default(),
                 subscribers,
                 committed,
                 monitor_shutdown: Some(monitor_shutdown),
@@ -182,15 +182,16 @@ impl ConfigStore {
 
     pub async fn read_snapshot_async(&self) -> Result<ResolvedConfigSnapshot, ConfigError> {
         let mut connection = self.connection.lock().await;
-        let authority = synchronize_authority(
+        let snapshot = synchronize_snapshot(
             &mut connection,
             &self.config_path,
-            Some(&self.document_cache),
+            Some(&self.snapshot_cache),
         )
         .await?;
         drop(connection);
-        let snapshot = authority.snapshot();
-        self.publish_snapshot(snapshot.clone());
+        if self.committed.borrow().generation < snapshot.generation {
+            self.publish_snapshot(snapshot.clone());
+        }
         Ok(snapshot)
     }
 
@@ -370,28 +371,31 @@ pub(crate) async fn reconcile_external_snapshot(
     connection: &mut SqliteConnection,
     config_path: &Path,
 ) -> Result<ResolvedConfigSnapshot, ConfigError> {
-    let authority = synchronize_authority(connection, config_path, None).await?;
-    Ok(authority.snapshot())
+    synchronize_snapshot(connection, config_path, None).await
 }
 
-async fn synchronize_authority(
+async fn synchronize_snapshot(
     connection: &mut SqliteConnection,
     config_path: &Path,
-    cache: Option<&crate::store_file::DocumentCache>,
-) -> Result<ConfigAuthority, ConfigError> {
-    if let Some(observed) = read_authority(connection, config_path, cache).await?
-        && !observed.content_changed
-        && !observed.rewrite_required
-        && !observed.digest_upgrade_required
+    cache: Option<&crate::store_file::SnapshotCache>,
+) -> Result<ResolvedConfigSnapshot, ConfigError> {
+    if let Some(version) = read_version(connection).await?
+        && let Some(snapshot) = crate::store_file::current_snapshot(
+            config_path,
+            version.revision,
+            version.generation,
+            &version.stored_digest,
+            cache,
+        )?
     {
-        return Ok(observed.authority);
+        return Ok(snapshot);
     }
     // Re-read under the same writer lock as commands. The optimistic read may have
     // decoded a legacy file that another writer has since replaced.
     let mut transaction = begin_write!(connection, config_path);
     let (authority, _) = reconcile_authority(&mut transaction, config_path).await?;
     transaction.commit().await.map_err(sql_error)?;
-    Ok(authority)
+    Ok(authority.snapshot())
 }
 
 async fn reconcile_authority(
@@ -403,7 +407,7 @@ async fn reconcile_authority(
         content_changed,
         digest_upgrade_required,
         rewrite_required,
-    } = read_authority(transaction, config_path, None)
+    } = read_authority(transaction, config_path)
         .await?
         .ok_or_else(|| ConfigError("pending config command after recovery".into()))?;
     if rewrite_required {
@@ -512,14 +516,18 @@ async fn finish_pending(
     Ok(PendingCommand::Published)
 }
 
+struct ConfigVersion {
+    revision: ConfigRevision,
+    generation: ConfigGeneration,
+    stored_digest: String,
+}
+
 /// Read pending publication and its revision from one SQLite snapshot.
 /// A pending command must be recovered under the writer lock before the
 /// document can be interpreted against the stored metadata.
-async fn read_authority(
+async fn read_version(
     connection: &mut SqliteConnection,
-    config_path: &Path,
-    cache: Option<&crate::store_file::DocumentCache>,
-) -> Result<Option<ObservedAuthority>, ConfigError> {
+) -> Result<Option<ConfigVersion>, ConfigError> {
     let (schema_version, revision, generation, stored_digest, pending) =
         sqlx::query_as::<_, (u32, i64, i64, String, bool)>(
             "SELECT document_schema_version, revision, generation, content_digest,
@@ -538,7 +546,26 @@ async fn read_authority(
             "unsupported config document schema version {schema_version}"
         )));
     }
-    let decoded = crate::store_file::read_with_cache(config_path, cache)?;
+    Ok(Some(ConfigVersion {
+        revision: ConfigRevision::new(from_sql_integer(revision)?),
+        generation: ConfigGeneration::new(from_sql_integer(generation)?),
+        stored_digest,
+    }))
+}
+
+async fn read_authority(
+    connection: &mut SqliteConnection,
+    config_path: &Path,
+) -> Result<Option<ObservedAuthority>, ConfigError> {
+    let Some(ConfigVersion {
+        revision,
+        generation,
+        stored_digest,
+    }) = read_version(connection).await?
+    else {
+        return Ok(None);
+    };
+    let decoded = crate::store_file::read_authority_document(config_path)?;
     let content_digest = crate::store_file::document_digest(&decoded.document)?;
     let digest_upgrade_required = crate::store_file::is_legacy_digest(&stored_digest);
     let content_changed = if digest_upgrade_required {
@@ -551,9 +578,9 @@ async fn read_authority(
         digest_upgrade_required,
         rewrite_required: decoded.rewrite_required,
         authority: ConfigAuthority {
-            schema_version,
-            revision: ConfigRevision::new(from_sql_integer(revision)?),
-            generation: ConfigGeneration::new(from_sql_integer(generation)?),
+            schema_version: CONFIG_DOCUMENT_SCHEMA_VERSION,
+            revision,
+            generation,
             content_digest,
             document: decoded.document,
         },

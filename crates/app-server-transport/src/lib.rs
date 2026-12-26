@@ -28,6 +28,7 @@ pub use websocket::start_websocket_acceptor;
 
 use std::io;
 use std::io::BufRead;
+use std::io::IoSlice;
 use std::io::Read;
 use std::io::Write;
 
@@ -194,8 +195,18 @@ impl<W: Write> JsonlWriter<W> {
 
     pub fn write_message(&mut self, message: &str) -> io::Result<()> {
         check_size(message, self.max_message_bytes)?;
-        self.writer.write_all(message.as_bytes())?;
-        self.writer.write_all(b"\n")?;
+        // Offer a complete frame to a pipe or socket in one operation. A
+        // non-vectored writer may accept only the first nonempty slice.
+        let mut frame = [IoSlice::new(message.as_bytes()), IoSlice::new(b"\n")];
+        let mut pending = &mut frame[..];
+        while !pending.is_empty() {
+            match self.writer.write_vectored(pending) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => IoSlice::advance_slices(&mut pending, n),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
         self.writer.flush()
     }
 }

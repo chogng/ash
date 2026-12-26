@@ -13,7 +13,7 @@ import { InstantiationService } from '../../../instantiation/common/instantiatio
 import { IRemoteSocketFactoryService, RemoteSocketFactoryService } from '../../../remote/common/remoteSocketFactoryService.js';
 import { ManagedRemoteConnection, RemoteConnectionType, WebSocketRemoteConnection } from '../../../remote/common/remoteAuthorityResolver.js';
 import { AppServerSocketTransport } from '../../browser/appServerSocketTransport.js';
-import { AppServerFrame, AppServerReadBuffer, getAppServerReadConsumption, WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT } from '../../common/appServerTransport.js';
+import { AppServerFrame, AppServerReadBuffer, AppServerReadWindow, getAppServerReadConsumption, WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT } from '../../common/appServerTransport.js';
 
 class PeerSocket extends Disposable implements ISocket {
 	private readonly data = this._register(new Emitter<VSBuffer>());
@@ -330,4 +330,31 @@ test('Desktop batches fragmented replies until a newline or a bounded byte thres
 	const delivered = reads.push(tail);
 	tail.fill(0);
 	assert.deepEqual(delivered, Uint8Array.of(5, 10));
+});
+
+test('Desktop drains a burst of small reads before resuming and rejects excess ACKs', () => {
+	const reads = new AppServerReadWindow(1024);
+	for (let i = 0; i < 15; i++) assert.equal(reads.sent(Uint8Array.of(10)), 'continue');
+	assert.equal(reads.sent(Uint8Array.of(10)), 'pause');
+	for (let i = 0; i < 7; i++) assert.equal(reads.acknowledge(), 'continue');
+	assert.equal(reads.acknowledge(), 'resume');
+	for (let i = 0; i < 8; i++) assert.equal(reads.acknowledge(), 'continue');
+	assert.equal(reads.acknowledge(), 'close');
+});
+
+test('Desktop bounds large, partial and already paused reads independently', () => {
+	const reads = new AppServerReadWindow(1024 * 1024);
+	const frame = new Uint8Array(32 * 1024);
+	frame[0] = 10;
+	for (let i = 0; i < 3; i++) assert.equal(reads.sent(frame), 'continue');
+	assert.equal(reads.sent(frame), 'pause');
+	assert.equal(reads.acknowledge(), 'continue');
+	assert.equal(reads.acknowledge(), 'resume');
+	assert.equal(reads.sent(new Uint8Array(960 * 1024)), 'pause');
+	assert.equal(reads.sent(Uint8Array.of(1)), 'close');
+	assert.equal(reads.acknowledge(), 'continue');
+	assert.equal(reads.acknowledge(), 'continue');
+	assert.equal(reads.acknowledge(), 'resume');
+	for (let i = 0; i < 63; i++) assert.equal(reads.sent(Uint8Array.of(1)), 'continue');
+	assert.equal(reads.sent(Uint8Array.of(1)), 'pause');
 });

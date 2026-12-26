@@ -1884,23 +1884,36 @@ async fn queued_config_reads_share_only_until_snapshot_start() {
             Ok::<_, ()>(json!(1))
         })
         .await;
-    assert_eq!(result, Ok(json!(1)));
-    // Copies still need delivery capacity through writer enqueue.
+    let result = result.unwrap();
+    assert_eq!(result.get(), "1");
+    // Published small replies do not wait behind a subsequent producer.
     assert_eq!(lane.available_permits(), 0);
     {
         let delivery = slots();
-        let mut follower = std::pin::pin!(reads.read(&queued, &delivery, async || Err(())));
-        assert!(futures::poll!(&mut follower).is_pending());
+        let follower = reads
+            .read(&queued, &delivery, async || Err(()))
+            .await
+            .unwrap();
+        assert!(std::ptr::eq(result, follower));
+        let response = ash_app_server_protocol::rpc::JsonRpcSuccess::new(
+            ash_app_server_protocol::rpc::JsonRpcId::Number(9),
+            Reply::Shared(follower),
+        );
+        assert_eq!(
+            serde_json::to_value(response).unwrap(),
+            json!({"jsonrpc":"2.0","id":9,"result":1})
+        );
         drop(producer);
-        assert_eq!(follower.await, result);
     }
     let late = late.unwrap();
     assert!(reads.read(&late, &slots(), async || Err(())).await.is_err());
     assert_eq!(
         reads
             .read(&late, &slots(), async || Ok::<_, ()>(json!(2)))
-            .await,
-        Ok(json!(2))
+            .await
+            .unwrap()
+            .get(),
+        "2"
     );
     assert!(!Arc::ptr_eq(&reads.join(), &late));
 }
@@ -1920,11 +1933,13 @@ async fn shared_reader_gives_up_its_permit_until_the_result_is_ready() {
     let other = lane
         .try_acquire()
         .expect("the follower must release its slot");
-    send.send(json!(5)).unwrap();
-    assert_eq!(producer.await.unwrap(), json!(5));
+    let value = json!("x".repeat(INLINE_CONFIG_BYTES));
+    send.send(value).unwrap();
+    let encoded = producer.await.unwrap();
+    assert!(encoded.get().len() > INLINE_CONFIG_BYTES);
     assert!(futures::poll!(&mut follower).is_pending());
     drop(other);
-    assert_eq!(follower.await.unwrap(), json!(5));
+    assert!(std::ptr::eq(encoded, follower.await.unwrap()));
     assert_eq!(lane.available_permits(), 0);
 }
 
@@ -1953,7 +1968,7 @@ async fn config_waiters_retry_when_the_producer_is_dropped() {
         assert_eq!(lane.available_permits(), 1);
     }
     assert_eq!(lane.available_permits(), 2);
-    assert_eq!(follower.await, Ok(json!(3)));
+    assert_eq!(follower.await.unwrap().get(), "3");
 }
 
 #[test]

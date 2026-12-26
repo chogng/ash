@@ -3948,23 +3948,29 @@ impl AppServer {
 
     // All methods share one future. Box large handlers at the selected arm so
     // ordinary requests never move their task or agent state through dispatch.
-    async fn dispatch_request(
+    async fn dispatch_request<'a>(
         &self,
         connection: &mut ConnectionState,
         request: &mut JsonRpcRequest<Value>,
         cancellation: &CancellationToken,
         admitted_git_runtime: Option<&Arc<git_runtime::GitRuntime>>,
         timing: RequestTiming,
-        read_batch: Option<&request_dispatch::ReadBatch>,
-    ) -> Result<Value, RpcError> {
+        read_batch: Option<&'a request_dispatch::ReadBatch>,
+    ) -> Result<request_dispatch::Reply<'a>, RpcError> {
+        use request_dispatch::Reply;
         match client_method(&request.method) {
             Some(ClientMethod::TransportHello) => {
                 decode::<()>(&request.params)?;
                 return result(
                     &ash_app_server_protocol::protocol::initialize::TransportHelloResult::current(),
-                );
+                )
+                .map(Reply::Value);
             }
-            Some(ClientMethod::Initialize) => return self.initialize(connection, &request.params),
+            Some(ClientMethod::Initialize) => {
+                return self
+                    .initialize(connection, &request.params)
+                    .map(Reply::Value);
+            }
             _ => {}
         }
         if !connection.is_initialized() {
@@ -4988,12 +4994,12 @@ impl AppServer {
             }
             Some(ClientMethod::ConfigRead) => match read_batch {
                 Some(request_dispatch::ReadBatch::Config(batch, slots)) => {
-                    connection
+                    return connection
                         .config_reads
                         .read(batch, slots, async || {
                             self.config_processor().config_read().await
                         })
-                        .await
+                        .await.map(Reply::Shared);
                 }
                 _ => self.config_processor().config_read().await,
             },
@@ -6557,6 +6563,7 @@ impl AppServer {
             }
             None => Err(RpcError::new(-32601, AppServerErrorName::MethodNotFound)),
         }
+        .map(Reply::Value)
     }
 }
 

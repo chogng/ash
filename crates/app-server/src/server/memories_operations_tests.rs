@@ -320,6 +320,7 @@ async fn memory_requests_forward_cancellation_and_only_notify_committed_writes()
                 None,
             ))
             .await
+            .map(|reply| serde_json::to_value(reply).unwrap())
         };
         let active = CancellationSource::new();
         let seed = json!({"commandId":"seed","memoryId":"decision","scope":{"type":"profile"},"title":"Decision","body":"Original fact"});

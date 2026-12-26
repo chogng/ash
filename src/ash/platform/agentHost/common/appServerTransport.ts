@@ -37,6 +37,41 @@ export class AppServerReadBuffer {
 	}
 }
 
+/** Tracks renderer consumption in FIFO order. Small replies may share a
+ * window. Large or fragmented frames still stop at the byte and chunk caps. */
+export class AppServerReadWindow {
+	private readonly pending: number[] = [];
+	private bytes = 0;
+	private paused = false;
+
+	constructor(private readonly maxBytes: number) { }
+
+	sent(chunk: Uint8Array): 'close' | 'pause' | 'continue' {
+		if (this.pending.length >= 128 || this.bytes + chunk.byteLength > this.maxBytes) return 'close';
+		this.pending.push(chunk.byteLength);
+		this.bytes += chunk.byteLength;
+		const limit = this.bytes < 64 * 1024 ? 16 : 4;
+		if (!this.paused && (this.bytes >= 1024 * 1024 || this.pending.length >= 64 ||
+			(this.pending.length >= limit && chunk.includes(10)))) {
+			this.paused = true;
+			return 'pause';
+		}
+		return 'continue';
+	}
+
+	acknowledge(): 'close' | 'resume' | 'continue' {
+		const size = this.pending.shift();
+		if (size === undefined) return 'close';
+		this.bytes -= size;
+		// Leave room for a burst before restarting a paused pipe.
+		if (this.paused && this.pending.length <= (this.bytes < 64 * 1024 ? 8 : 2) && this.bytes < 512 * 1024) {
+			this.paused = false;
+			return 'resume';
+		}
+		return 'continue';
+	}
+}
+
 // A local carrier installs and verifies the bundled backend on first use before
 // it can forward initialize. Main and Renderer must allow that same cold start.
 export const LOCAL_APP_SERVER_INITIALIZE_TIMEOUT_MS = 90_000;

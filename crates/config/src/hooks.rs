@@ -430,9 +430,8 @@ pub fn read_project_hooks(dir: &Dir) -> Result<ProjectHookDocument, ConfigError>
     })
 }
 
-pub(crate) fn read_document(path: &Path, namespace: &str) -> Result<HooksConfig, ConfigError> {
-    let source = read_source(fs::read_to_string(path), path)?;
-    decode_source(&source, path, namespace)
+pub(crate) fn read_user_source(path: &Path) -> Result<String, ConfigError> {
+    read_source(fs::read_to_string(path), path)
 }
 
 fn read_source(source: std::io::Result<String>, path: &Path) -> Result<String, ConfigError> {
@@ -446,7 +445,11 @@ fn read_source(source: std::io::Result<String>, path: &Path) -> Result<String, C
     }
 }
 
-fn decode_source(source: &str, path: &Path, namespace: &str) -> Result<HooksConfig, ConfigError> {
+pub(crate) fn decode_source(
+    source: &str,
+    path: &Path,
+    namespace: &str,
+) -> Result<HooksConfig, ConfigError> {
     decode_document(source, namespace).map_err(|error| {
         ConfigError(format!(
             "invalid Hook configuration '{}': {error}",

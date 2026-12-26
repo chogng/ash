@@ -256,35 +256,35 @@ impl ChatGptOAuth {
         ChatGptApiTarget::new(base_url, &credential, purpose, self.provider_id())
     }
 
+    // Check the two disconnect markers and the selected local source in a
+    // single blocking job. Each invocation still confirms the persisted state
+    // before consulting external credentials.
+    async fn while_connected<T: Send + 'static>(
+        &self,
+        read: impl FnOnce() -> Result<T, ChatGptError> + Send + 'static,
+    ) -> Result<Option<T>, ChatGptError> {
+        let secrets = self.secrets.clone();
+        let key = self.disconnected_key();
+        crate::maintenance::credential_io(move || {
+            let unavailable = |_| ChatGptError::new("Ash connection state could not be read");
+            if secrets.load_confirmed(&key).map_err(unavailable)?.is_some() {
+                return Ok(None);
+            }
+            let old = Self::legacy_disconnected_key();
+            if let Some(legacy) = secrets.load_confirmed(&old).map_err(unavailable)? {
+                // Publish the replacement before deleting the old marker.
+                let failed = |_| ChatGptError::new("Ash connection state could not be saved");
+                secrets.store(&key, &legacy).map_err(failed)?;
+                secrets.delete(&old).map_err(failed)?;
+                return Ok(None);
+            }
+            read().map(Some)
+        })
+        .await
+    }
+
     async fn disconnected_async(&self) -> Result<bool, ChatGptError> {
-        let read = |key| self.secrets.clone().load_confirmed_async(key);
-        let unavailable = |_| ChatGptError::new("Ash connection state could not be read");
-        if read(self.disconnected_key())
-            .await
-            .map_err(unavailable)?
-            .is_some()
-        {
-            return Ok(true);
-        }
-        let Some(legacy) = read(Self::legacy_disconnected_key())
-            .await
-            .map_err(unavailable)?
-        else {
-            return Ok(false);
-        };
-        // Save the new marker before deleting the old one to prevent silent reconnection.
-        let failed = |_| ChatGptError::new("Ash connection state could not be saved");
-        self.secrets
-            .clone()
-            .store_async(self.disconnected_key(), legacy)
-            .await
-            .map_err(failed)?;
-        self.secrets
-            .clone()
-            .delete_async(Self::legacy_disconnected_key())
-            .await
-            .map_err(failed)?;
-        Ok(true)
+        Ok(self.while_connected(|| Ok(())).await?.is_none())
     }
 
     fn disconnected_key(&self) -> SecretKey {
@@ -296,10 +296,11 @@ impl ChatGptOAuth {
     }
 
     pub(crate) async fn load_credential(&self) -> Result<Option<TokenCredential>, ChatGptError> {
-        if self.disconnected_async().await? {
-            return Ok(None);
-        }
-        self.auth.load().await
+        let auth = self.auth.clone();
+        Ok(self
+            .while_connected(move || auth.load_blocking())
+            .await?
+            .flatten())
     }
 
     /// Handles a definite authentication rejection without reusing another account.

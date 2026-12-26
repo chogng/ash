@@ -26,9 +26,7 @@ fn external_in_place_writes_never_publish_an_incomplete_auth_snapshot() {
             writer.write_all(&tail).unwrap();
             writer.flush().unwrap();
         });
-        let bytes = ash_async_utils::block_on(read_auth_file(&file))
-            .unwrap()
-            .unwrap();
+        let bytes = read_auth_file(&file).unwrap().unwrap();
         assert_eq!(&*bytes, &*document);
         write.join().unwrap();
     }
@@ -282,4 +280,28 @@ async fn codex_cli_accepts_the_generated_auth_file() {
         before == fs::read(path).unwrap(),
         "Codex login status must not rewrite the generated credentials"
     );
+}
+
+#[test]
+fn reads_observe_replacements_and_storage_policy_changes_without_a_ttl() {
+    let home = tempfile::tempdir().unwrap();
+    let store = CodexAuthStore::new(home.path().to_owned());
+    let auth = home.path().join("auth.json");
+    let policy = home.path().join("config.toml");
+    let load = || ash_async_utils::block_on(store.load());
+    assert!(load().unwrap().is_none());
+    let doc = encode_new_auth(
+        &tokens(),
+        &TokenCredential::from_parts(&tokens().id_token, tokens().access_token.clone(), None)
+            .unwrap(),
+    )
+    .unwrap();
+    fs::write(&auth, &*doc).unwrap();
+    assert!(load().unwrap().is_some());
+    fs::write(&policy, "cli_auth_credentials_store = 'ephemeral'").unwrap();
+    assert!(load().is_err());
+    fs::write(&policy, "cli_auth_credentials_store = 'file'").unwrap();
+    assert!(load().unwrap().is_some());
+    fs::remove_file(&auth).unwrap();
+    assert!(load().unwrap().is_none());
 }

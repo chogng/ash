@@ -203,7 +203,17 @@ pub(super) fn inline_admission(
     Ok((reserve_host_request(&budgets, lane)?, bytes))
 }
 
-type ConfigSnapshot = OnceCell<serde_json::Value>;
+/// A successful batch serializes only its result. Each subscriber still owns its
+/// JSON-RPC id, cancellation outcome, telemetry and outbound byte reservation.
+type ConfigSnapshot = OnceCell<Box<serde_json::value::RawValue>>;
+
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub(super) enum Reply<'a> {
+    Value(serde_json::Value),
+    Shared(&'a serde_json::value::RawValue),
+}
+
 pub(super) type ConfigReads = PendingReads<ConfigSnapshot>;
 pub(super) type ListReads = PendingReads<ListSnapshot>;
 
@@ -271,7 +281,7 @@ pub(super) struct ReadSlots {
 }
 
 struct ReadDelivery {
-    _permit: OwnedSemaphorePermit,
+    _permit: Option<OwnedSemaphorePermit>,
     source: ReadSource,
 }
 
@@ -295,9 +305,9 @@ impl ReadSlots {
             .expect("request lane remains open")
     }
 
-    fn deliver(&self, permit: OwnedSemaphorePermit, source: ReadSource) {
+    fn deliver(&self, permit: impl Into<Option<OwnedSemaphorePermit>>, source: ReadSource) {
         let delivery = ReadDelivery {
-            _permit: permit,
+            _permit: permit.into(),
             source,
         };
         assert!(self.delivery.set(delivery).is_ok(), "one reply per request");
@@ -401,20 +411,54 @@ impl ReadBatch {
     }
 }
 
+// Host and connection admission bound the number of small envelopes produced
+// concurrently. Large replies retain the original single-copy memory bound.
+const INLINE_CONFIG_BYTES: usize = 64 * 1024;
+
 impl ConfigReads {
-    pub(super) async fn read<E>(
+    pub(super) async fn read<'a, E>(
         &self,
-        batch: &Arc<ConfigSnapshot>,
+        batch: &'a Arc<ConfigSnapshot>,
         slots: &ReadSlots,
         load: impl AsyncFnOnce() -> Result<serde_json::Value, E>,
-    ) -> Result<serde_json::Value, E> {
-        slots
-            .snapshot(batch, async || {
+    ) -> Result<&'a serde_json::value::RawValue, E> {
+        let joined = Instant::now();
+        let value = batch
+            .get_or_try_init(|| async {
+                // Wait for a producer, not a permit per subscriber. Detach only
+                // after acquiring capacity so late arrivals cannot see old data.
+                let permit = slots.acquire().await;
+                let acquired = Instant::now();
                 self.detach(batch);
-                load().await
+                let result = load().await?;
+                let encoded =
+                    serde_json::value::to_raw_value(&result).expect("JSON values always serialize");
+                slots.deliver(
+                    permit,
+                    ReadSource::Producer {
+                        capacity: acquired.duration_since(joined),
+                        work: acquired.elapsed(),
+                    },
+                );
+                Ok::<_, E>(encoded)
             })
-            .await
-            .cloned()
+            .await?;
+        if slots.delivery.get().is_none() {
+            let published = Instant::now();
+            let permit = if value.get().len() > INLINE_CONFIG_BYTES {
+                Some(slots.acquire().await)
+            } else {
+                None
+            };
+            slots.deliver(
+                permit,
+                ReadSource::Shared {
+                    wait: published.duration_since(joined),
+                    credit: published.elapsed(),
+                },
+            );
+        }
+        Ok(value.as_ref())
     }
 }
 

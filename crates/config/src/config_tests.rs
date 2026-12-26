@@ -4646,3 +4646,63 @@ async fn test_database(path: &std::path::Path) -> sqlx::SqliteConnection {
     .await
     .unwrap()
 }
+
+#[test]
+fn strict_reads_key_cached_digest_by_both_current_documents() {
+    let path = config_path("both-config-sources");
+    let store = ConfigStore::open(&path).unwrap();
+    let initial = store.read_snapshot().unwrap();
+    let hooks = HooksConfig {
+        paused_events: BTreeSet::from([HookEvent::BeforeTool]),
+        ..HooksConfig::default()
+    };
+    let file = store.hooks_path();
+    crate::store_file::write_hooks(&file, &hooks).unwrap();
+    let added = store.read_snapshot().unwrap();
+    assert!(added.revision > initial.revision);
+    assert_eq!(added.values.hooks, hooks);
+    assert_eq!(added, store.read_snapshot().unwrap());
+    let content = std::fs::read_to_string(&file).unwrap();
+    let time = std::fs::metadata(&file).unwrap().modified().unwrap();
+    std::fs::write(&file, content.replacen('=', "!", 1)).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(time))
+        .unwrap();
+    assert!(store.read_snapshot().is_err());
+    assert_eq!(store.committed_snapshot(), added);
+    std::fs::remove_file(&file).unwrap();
+    let removed = store.read_snapshot().unwrap();
+    assert!(removed.revision > added.revision);
+    assert_eq!(removed.values.hooks, initial.values.hooks);
+    drop(store);
+    remove_config_files(&path);
+}
+
+#[tokio::test]
+async fn strict_snapshot_tracks_metadata_changes_even_when_both_files_match() {
+    let path = config_path("same-bytes-new-version");
+    let store = ConfigStore::open(&path).unwrap();
+    let first = store.read_snapshot_async().await.unwrap();
+    let mut db = test_database(&path).await;
+    sqlx::query("UPDATE config_metadata SET generation = generation + 2, revision = revision + 2 WHERE authority_id = 1")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let current = store.read_snapshot_async().await.unwrap();
+    assert_eq!(current.generation.get(), first.generation.get() + 2);
+    assert_eq!(current.revision.get(), first.revision.get() + 2);
+    assert_eq!(current.values, first.values);
+    assert_eq!(store.committed_snapshot().generation, current.generation);
+    sqlx::query("UPDATE config_metadata SET document_schema_version = document_schema_version + 1 WHERE authority_id = 1")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert!(store.read_snapshot_async().await.is_err());
+    assert_eq!(store.committed_snapshot().generation, current.generation);
+    drop(db);
+    drop(store);
+    remove_config_files(&path);
+}

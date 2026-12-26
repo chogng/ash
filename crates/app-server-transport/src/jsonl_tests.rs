@@ -68,3 +68,46 @@ fn buffered_frames_keep_limits_order_and_partial_input() {
         std::io::ErrorKind::InvalidData
     );
 }
+
+#[test]
+fn writer_keeps_frame_boundaries_across_short_vectored_writes() {
+    use std::io::IoSlice;
+    use std::io::Write;
+
+    #[derive(Default)]
+    struct Sink {
+        data: Vec<u8>,
+        writes: usize,
+        flushes: usize,
+    }
+    impl Write for Sink {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            panic!("expected a vectored write")
+        }
+
+        fn write_vectored(&mut self, parts: &[IoSlice<'_>]) -> std::io::Result<usize> {
+            self.writes += 1;
+            if self.writes == 1 {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let bytes = parts.iter().flat_map(|part| part.iter()).take(3);
+            let start = self.data.len();
+            self.data.extend(bytes);
+            Ok(self.data.len() - start)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.flushes += 1;
+            Ok(())
+        }
+    }
+    let mut sink = Sink::default();
+    let mut writer = JsonlWriter::new(&mut sink, 5);
+    writer.write_message("hello").unwrap();
+    writer.write_message("").unwrap();
+    writer.write_message("{}").unwrap();
+    assert!(writer.write_message("oversize").is_err());
+    assert_eq!(sink.data, b"hello\n\n{}\n");
+    assert_eq!(sink.writes, 5);
+    assert_eq!(sink.flushes, 3);
+}

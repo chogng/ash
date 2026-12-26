@@ -1,4 +1,4 @@
-import { appServerConnectionChannel, AppServerReadBuffer, type IAppServerByteTransport, type AppServerConnectionTarget } from '../common/appServerTransport.js';
+import { appServerConnectionChannel, AppServerReadBuffer, AppServerReadWindow, type IAppServerByteTransport, type AppServerConnectionTarget } from '../common/appServerTransport.js';
 import { AppServerProtocolIncompatibleError } from '../common/appServerProtocolCompatibility.js';
 import { MessageChannelMain } from 'electron/main';
 import type { WebContents } from 'electron/main';
@@ -14,8 +14,6 @@ import type { AppServerConnectionState } from '../common/appServerApi.js';
 import type { AppServerConnectionLauncher } from './appServerProcessLauncher.js';
 import { ChildProcessJsonlTransport, DEFAULT_MAX_JSONL_FRAME_BYTES } from '../node/childProcessJsonlTransport.js';
 import { localize } from '../../../nls.js';
-
-const readWindowBytes = 1024 * 1024;
 
 /** Owns one renderer's connection carrier; the carrier connects to the shared profile daemon. */
 export class AppServerConnectionRelay extends Disposable {
@@ -243,9 +241,7 @@ export class AppServerConnectionRelay extends Disposable {
 		this.acquiredNavigation = this.navigationGeneration;
 		const { port1, port2 } = new MessageChannelMain();
 		this.setState('initializing');
-		const sent: number[] = [];
-		let paused = false;
-		let bytes = 0;
+		const readWindow = new AppServerReadWindow(DEFAULT_MAX_JSONL_FRAME_BYTES);
 		let writes = 0;
 		let writeBytes = 0;
 		let closed = false;
@@ -296,18 +292,10 @@ export class AppServerConnectionRelay extends Disposable {
 			if (input.byteLength > DEFAULT_MAX_JSONL_FRAME_BYTES) { close(); return; }
 			const chunk = reads.push(input);
 			if (!chunk) return;
-			const size = chunk.byteLength;
-			if (sent.length >= 128 || bytes + size > DEFAULT_MAX_JSONL_FRAME_BYTES) { close(); return; }
-			sent.push(size);
-			bytes += size;
+			const action = readWindow.sent(chunk);
+			if (action === 'close') { close(); return; }
 			port1.postMessage({ data: chunk });
-			// A JSONL reply can span many pipe reads. Let the reader finish a modest
-			// frame while the renderer is busy, then apply backpressure at its newline.
-			// Both limits also bound a fragmented or unterminated frame.
-			if (!paused && ((sent.length >= 4 && chunk.includes(10)) || sent.length >= 64 || bytes >= readWindowBytes)) {
-				paused = true;
-				transport.pause();
-			}
+			if (action === 'pause') transport.pause();
 		});
 		const ended = transport.onClose(error => {
 			if (closed) { return; }
@@ -325,13 +313,9 @@ export class AppServerConnectionRelay extends Disposable {
 			}
 			if (value.restartDrained === true && drained) { void drained.complete(); return; }
 			if (value.ack === true) {
-				const size = sent.shift();
-				if (size === undefined) { close(); return; }
-				bytes -= size;
-				if (paused && sent.length < 4 && bytes < readWindowBytes) {
-					paused = false;
-					transport.resume();
-				}
+				const action = readWindow.acknowledge();
+				if (action === 'close') { close(); return; }
+				if (action === 'resume') transport.resume();
 				return;
 			}
 			if (!(value.data instanceof Uint8Array) || writes >= 128) { close(); return; }

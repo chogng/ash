@@ -1,3 +1,6 @@
+use crate::ConfigGeneration;
+use crate::ConfigRevision;
+use crate::ResolvedConfigSnapshot;
 use crate::document_migration::DecodedDocument;
 use crate::{ConfigError, HooksConfig, UserConfigDocument};
 use sha2::{Digest, Sha256};
@@ -6,47 +9,43 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// Only reuse the parse of the exact current bytes. File timestamps cannot
-// distinguish rapid edits, and the separate Hooks file can change independently.
+// A projection of the two local documents only. Provider readiness and
+// connection-specific state are resolved separately for every RPC batch.
 #[derive(Default)]
-pub(crate) struct DocumentCache(std::sync::Mutex<Option<(String, UserConfigDocument)>>);
+pub(crate) struct SnapshotCache(std::sync::Mutex<Option<Box<CachedSnapshot>>>);
 
-pub(crate) fn read_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
-    read_config(path, None)
+struct CachedSnapshot {
+    config: Option<String>,
+    hooks: String,
+    snapshot: ResolvedConfigSnapshot,
+    digest: String,
 }
 
-fn read_config(path: &Path, cache: Option<&DocumentCache>) -> Result<DecodedDocument, ConfigError> {
-    let source = match fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(DecodedDocument {
-                document: UserConfigDocument::default(),
-                rewrite_required: false,
-            });
-        }
-        Err(error) => return Err(io_error(error)),
-    };
-    if let Some(cache) = cache
-        && let Some((previous, document)) = cache.0.lock().unwrap().as_ref()
-        && previous == &source
-    {
+fn config_source(path: &Path) -> Result<Option<String>, ConfigError> {
+    match fs::read_to_string(path) {
+        Ok(source) => Ok(Some(source)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(io_error(error)),
+    }
+}
+
+fn decode_config(path: &Path, source: Option<&str>) -> Result<DecodedDocument, ConfigError> {
+    let Some(source) = source else {
         return Ok(DecodedDocument {
-            document: document.clone(),
+            document: UserConfigDocument::default(),
             rewrite_required: false,
         });
-    }
-    let decoded = crate::document_migration::decode(&source).map_err(|error| {
+    };
+    crate::document_migration::decode(source).map_err(|error| {
         ConfigError(format!(
             "invalid user configuration '{}': {error}",
             path.display()
         ))
-    })?;
-    if let Some(cache) = cache
-        && !decoded.rewrite_required
-    {
-        *cache.0.lock().unwrap() = Some((source, decoded.document.clone()));
-    }
-    Ok(decoded)
+    })
+}
+
+pub(crate) fn read_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
+    decode_config(path, config_source(path)?.as_deref())
 }
 
 pub(crate) fn write_document(
@@ -65,21 +64,54 @@ pub(crate) fn write_hooks(path: &Path, hooks: &HooksConfig) -> Result<(), Config
 }
 
 pub(crate) fn read_authority_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
-    read_with_cache(path, None)
+    ash_async_utils::runtime::blocking(|| {
+        let mut decoded = read_document(path)?;
+        let hooks_path = crate::hooks::document_path(path);
+        let source = crate::hooks::read_user_source(&hooks_path)?;
+        decoded.document.hooks = crate::hooks::decode_source(&source, &hooks_path, "user")?;
+        Ok(decoded)
+    })
 }
 
-pub(crate) fn read_with_cache(
+/// Return a projection only if the current files agree with the SQLite
+/// version. Pending publication and changes are reconciled by the writer.
+pub(crate) fn current_snapshot(
     path: &Path,
-    cache: Option<&DocumentCache>,
-) -> Result<DecodedDocument, ConfigError> {
+    revision: ConfigRevision,
+    generation: ConfigGeneration,
+    digest: &str,
+    cache: Option<&SnapshotCache>,
+) -> Result<Option<ResolvedConfigSnapshot>, ConfigError> {
     ash_async_utils::runtime::blocking(|| {
-        let mut decoded = match cache {
-            Some(cache) => read_config(path, Some(cache))?,
-            None => read_document(path)?,
-        };
+        let config = config_source(path)?;
         let hooks_path = crate::hooks::document_path(path);
-        decoded.document.hooks = crate::hooks::read_document(&hooks_path, "user")?;
-        Ok(decoded)
+        let hooks = crate::hooks::read_user_source(&hooks_path)?;
+        if let Some(cache) = cache
+            && let Some(cached) = cache.0.lock().unwrap().as_ref()
+            && cached.snapshot.revision == revision
+            && cached.snapshot.generation == generation
+            && cached.digest == digest
+            && cached.config == config
+            && cached.hooks == hooks
+        {
+            return Ok(Some(cached.snapshot.clone()));
+        }
+        let mut decoded = decode_config(path, config.as_deref())?;
+        decoded.document.hooks = crate::hooks::decode_source(&hooks, &hooks_path, "user")?;
+        if decoded.rewrite_required || document_digest(&decoded.document)? != digest {
+            return Ok(None);
+        }
+        let snapshot =
+            ResolvedConfigSnapshot::from_document(revision, generation, &decoded.document);
+        if let Some(cache) = cache {
+            *cache.0.lock().unwrap() = Some(Box::new(CachedSnapshot {
+                config,
+                hooks,
+                snapshot: snapshot.clone(),
+                digest: digest.to_owned(),
+            }));
+        }
+        Ok(Some(snapshot))
     })
 }
 
