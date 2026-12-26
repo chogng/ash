@@ -42,8 +42,14 @@
 
 /* Keep the form anchored when a short suggestion list would only partly cover the welcome content. */
 .ash-sessions-chat-tip-slot[inert],
-.ash-chat-input-part:has(.ash-chat-input-editor .stanza-editor-completion.visible)
-	:is(.ash-sessions-chat-tip-slot, .ash-sessions-native-chat-tip-slot, .ash-sessions-native-chat-welcome-heading) {
+.ash-chat-input-part:has(
+		.ash-chat-input-editor .stanza-editor-completion.visible
+	)
+	:is(
+		.ash-sessions-chat-tip-slot,
+		.ash-sessions-native-chat-tip-slot,
+		.ash-sessions-native-chat-welcome-heading
+	) {
 	visibility: hidden;
 }
 
@@ -83,6 +89,7 @@
 
 .ash-sessions-chat-input-footer .ash-chat-input-context-toolbar {
 	flex: 0 0 auto;
+	margin-inline-start: auto;
 }
 
 .ash-sessions-chat-input-footer > .ash-button {
@@ -93,8 +100,7 @@
 .ash-sessions-chat-input-footer
 	:is(
 		.ash-sessions-environment-picker,
-		.ash-sessions-workspace-picker,
-		.ash-chat-input-permission-picker
+		.ash-sessions-workspace-picker
 	).ash-button:not(.icon-only) {
 	padding: 0 var(--ash-spacing-size80);
 }

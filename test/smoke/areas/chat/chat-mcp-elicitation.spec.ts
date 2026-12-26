@@ -1,3 +1,4 @@
+import { openCodePermissionMenu } from '../sessions/permissionMode.js';
 import { createServer } from 'node:http';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -106,7 +107,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 		const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'MCP optional form' }).click();
 		const bypass = APPROVAL_MODE_DEFINITIONS.find(mode => mode.id === 'bypassPermissions')!;
-		await page.locator('.ash-sessions-chat-slot.active:visible').getByRole('button', { name: /^Permissions:/ }).click();
+		await openCodePermissionMenu(page.locator('.ash-sessions-chat-slot.active:visible'));
 		await page.getByRole('menuitemradio', { name: bypass.label.english, exact: true }).click();
 		await page.getByRole('dialog', { name: 'Confirm', exact: true }).getByRole('button', { name: bypass.label.english, exact: true }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');

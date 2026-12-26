@@ -71,6 +71,54 @@
 	--ash-action-widget-summary-font-size: 1em;
 }
 
+.ash-chat-permission-attach:not(:hover, :focus-visible) > .ash-button-content,
+.ash-chat-permission-attach:is(:hover, :focus-visible)
+	> .ash-chat-permission-indicator {
+	display: none;
+}
+
+.ash-chat-permission-indicator.warning {
+	color: var(--ash-warning-foreground);
+}
+
+.ash-menu.ash-chat-permission-submenu {
+	width: min(370px, calc(100vw - 24px));
+	--ash-menu-check-foreground: var(--ash-accent-foreground);
+}
+
+.ash-menu.ash-chat-permission-submenu > .ash-action-view-item > .ash-button {
+	height: auto;
+	padding-block: var(--ash-spacing-size60);
+}
+
+.ash-chat-permission-submenu .ash-menu-trailing-check {
+	align-self: flex-start;
+	block-size: 1lh;
+}
+
+.ash-chat-permission-submenu .ash-icon-label-container {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-chat-permission-submenu .ash-icon-label-description,
+.ash-chat-permission-trigger .ash-icon-label-description {
+	font-size: calc(var(--ash-fontSize-label1) - 1px);
+	line-height: calc(1em + var(--ash-spacing-size40));
+}
+
+.ash-chat-permission-submenu .ash-icon-label-description {
+	margin: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-permission-trigger .ash-icon-label-description {
+	margin-inline-start: auto;
+	padding-inline-start: var(--ash-spacing-size120);
+}
+
 .ash-chat-input-workspace-slot {
 	display: flex;
 	min-width: 0;

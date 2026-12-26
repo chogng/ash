@@ -17,6 +17,13 @@
 	overflow: auto;
 }
 
+/* ContextView measures a hidden menu, then focuses a row in the same task.
+   Even a short transition on inherited visibility prevents that focus. */
+.ash-reduce-motion .ash-context-view-menu,
+.ash-reduce-motion .ash-context-view-menu * {
+	transition-property: none;
+}
+
 [data-color-scheme] {
 	--ash-menu-contrast-border: initial;
 	--ash-menu-contrast-shadow: initial;

@@ -1,3 +1,4 @@
+import { openCodePermissionMenu } from '../sessions/permissionMode.js';
 import { createServer } from 'node:http';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -169,7 +170,7 @@ const documentTest = test.extend<{
 			const composer = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			await expect(composer).toHaveAttribute('data-thread-id', identity.threadId);
 			const bypass = APPROVAL_MODE_DEFINITIONS.find(mode => mode.id === 'bypassPermissions')!;
-			await composer.getByRole('button', { name: /^Permissions:/ }).click();
+			await openCodePermissionMenu(composer);
 			await page.getByRole('menuitemradio', { name: bypass.label.english, exact: true }).click();
 			await page.getByRole('dialog', { name: 'Confirm', exact: true }).getByRole('button', { name: bypass.label.english, exact: true }).click();
 			await sessions.quickaccess.runCommand('workbench.action.agentSessions.newFileTab');
@@ -420,7 +421,7 @@ test('Agent file edits preserve user text and a failed review save remains retry
 		await expect(composer).toHaveAttribute('data-thread-id', identity.threadId);
 		const bypass = APPROVAL_MODE_DEFINITIONS.find(mode => mode.id === 'bypassPermissions');
 		if (!bypass) { throw new Error('The profile has no bypass permission definition'); }
-		await composer.getByRole('button', { name: /^Permissions:/ }).click();
+		await openCodePermissionMenu(composer);
 		// Sessions owns a BrowserDialogHandler on both hosts. Assert and accept that real dialog.
 		await page.getByRole('menuitemradio', { name: bypass.label.english, exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Confirm', exact: true });

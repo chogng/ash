@@ -137,8 +137,7 @@ import { ModelPickerActionItem } from './modelPicker/modelPickerActionItem.js';
 import { ChatInputModelSelectionController } from './chatInputModelSelectionController.js';
 import { findModelForChatInput, getNextModelInCycle, sameModel } from './chatInputModelUtils.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../../../platform/agentHost/common/approvalModes.js';
-import { PermissionPickerActionItem } from './permissionPickerActionItem.js';
-import type { IActionWidgetDropdownActionProvider } from '../../../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
+import { approvalModeIcons, PermissionAttachActionViewItem, PermissionPickerActionItem } from './permissionPickerActionItem.js';
 import { AgentPickerActionItem } from './agentPickerActionItem.js';
 import { ChatContextUsageWidget } from '../../widgetHosts/viewPane/chatContextUsageWidget.js';
 import { IActionViewItemService } from '../../../../../../platform/actions/browser/actionViewItemService.js';
@@ -177,12 +176,6 @@ interface ChatInputToolbarState {
 	readonly agentName?: string;
 	readonly canSelectAgent: boolean;
 }
-
-const approvalModeIcons: Record<ChatInputState['approvalMode'], Icon> = {
-	auto: Lxicon.sparkle,
-	manual: Lxicon.hand,
-	bypassPermissions: Lxicon.unlimited,
-};
 
 function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selectedTaskCommand']>; label: string; description: string; icon: Icon; }[] {
 	return [
@@ -246,12 +239,6 @@ export interface ChatInputPartOptions {
 	readonly accessibilityHelp?: () => string;
 	/** Lets the host adapt status text using its conversation and attachment policy. */
 	readonly statusText?: (state: ChatInputState, contexts: readonly ChatContextAttachment[], defaultText: string) => string;
-	/** Host-owned permission policy presented after the model picker. */
-	readonly primaryPermissionPicker?: {
-		readonly action: IAction;
-		readonly onDidChange: Event<void>;
-		readonly actionProvider: IActionWidgetDropdownActionProvider;
-	};
 	/** Sessions composers already own persisted drafts; the regular input retains them in memory. */
 	readonly draftStorage?: 'input' | 'host';
 	/** Allows a conversation host to store GitHub references beyond the current draft. */
@@ -1553,7 +1540,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	openPermissionPicker(): void {
 		if (this.isDisposed || !this.visible || this.state.aiDisabled || this.replyOnly) return;
-		if (this.permissionWidget) {
+		if (this.options.attachMenuHost?.permissions) {
+			this.getAttachMenu().showPermissions();
+		} else if (this.permissionWidget) {
 			this.permissionWidget.focus();
 			this.permissionWidget.show();
 		} else {
@@ -1572,13 +1561,16 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	public openAttachMenu(anchor?: HTMLElement, selectFirstItem = true): void {
 		if (this.isDisposed || !this.visible) return;
+		this.getAttachMenu(anchor).show(selectFirstItem);
+	}
+
+	private getAttachMenu(anchor?: HTMLElement): ChatInputAttachMenu {
 		const targetAnchor = anchor
 			?? this.element.querySelector<HTMLElement>('[data-action-id="ash.chat.input.attach"] button')
 			?? this.element.querySelector<HTMLElement>('[data-action-id="ash.chat.input.attach"]')
 			?? this.inputContainer;
 		if (this.attachMenu.value?.anchor === targetAnchor) {
-			this.attachMenu.value.show(selectFirstItem);
-			return;
+			return this.attachMenu.value;
 		}
 		this.attachMenu.value = this.instantiationService.createInstance(ChatInputAttachMenu, {
 			anchor: targetAnchor,
@@ -1590,7 +1582,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			host: this.options.attachMenuHost,
 			focusInput: () => this.focus(),
 		} satisfies ChatInputAttachMenuOptions);
-		this.attachMenu.value.show(selectFirstItem);
+		return this.attachMenu.value;
 	}
 
 	public openContextPicker(anchor?: HTMLElement): void {
@@ -2213,7 +2205,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const inlineModelPicker = this.isModelPickerInline;
 		const pickerActions: IAction[] = agentAction ? [agentAction] : [];
 		if (!commandInput && !inlineModelPicker) pickerActions.push(this.modelAction);
-		if (this.options.primaryPermissionPicker) pickerActions.push(this.options.primaryPermissionPicker.action);
 		const dictationActions: IAction[] = [];
 		if (segmentedVoice) {
 			dictationActions.push(new ChatInputAction(
@@ -2510,10 +2501,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	private createToolbarViewItem(action: IAction, contextViewService: IContextViewService): ActionViewItem | undefined {
-		const permissions = this.options.primaryPermissionPicker;
-		if (permissions && action === permissions.action) {
-			return this.permissionWidget = this.instantiationService.createInstance(PermissionPickerActionItem, action, permissions.onDidChange, permissions.actionProvider);
-		}
 		if (action.id === 'workbench.action.chat.voiceInputMode') {
 			return this.instantiationService.createInstance(VoiceInputModeActionViewItem, action, {
 				toggleDictation: () => void this.runSecondaryAction(() => this.toggleInputDictation()),
@@ -2526,9 +2513,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (factory) return factory(action, { buttonStyles: defaultButtonStyles, actionContext: this.executionContext() }, this.executeInstantiation, 0);
 		}
 		if (action.id === attachActionId && action instanceof MenuItemAction) {
-			return new MenuEntryActionViewItem(action, {
-				menuTrigger: (anchor, fromKeyboard) => new AttachMenuContext(this, anchor, fromKeyboard || !this.options.attachMenuHost),
-			});
+			const menuTrigger = (anchor: HTMLElement, fromKeyboard: boolean) => new AttachMenuContext(this, anchor, fromKeyboard || !this.options.attachMenuHost);
+			const permissions = this.options.attachMenuHost?.permissions;
+			return permissions
+				? new PermissionAttachActionViewItem(action, { menuTrigger }, permissions)
+				: new MenuEntryActionViewItem(action, { menuTrigger });
 		}
 		if (action instanceof DictationToolbarAction) {
 			return this.instantiationService.createInstance(DictationActionViewItem, action.primary, this.dictationSession.activeState);

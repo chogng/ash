@@ -220,6 +220,19 @@ export class ChatWidgetModel extends Disposable {
 		return { type: 'latest', turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true };
 	}
 	protected get submissionApprovalMode(): ApprovalMode | undefined { return this.composerApprovalMode; }
+
+	/** Don't present the input's Manual fallback as a confirmed choice during startup. */
+	get permissionModeState() {
+		const defaultMode = this.defaultApprovalMode.get();
+		const mode = this.composerApprovalMode ?? defaultMode;
+		return {
+			available: !this.readOnly && this.session?.source !== 'automation',
+			enabled: this.state !== 'submitting' && !this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
+			mode: mode ?? (this.state === 'loading' ? undefined : 'manual'),
+			defaultMode,
+		};
+	}
+
 	private get composerApprovalMode(): ApprovalMode | undefined {
 		if (this.selection.kind === 'untitled') return this.draftApprovals.get(this.composerIdentity);
 		return this.composer?.approvalChoice.get() ?? this.lastCodingTurn?.approvalMode ?? this.composer?.ownPermission;

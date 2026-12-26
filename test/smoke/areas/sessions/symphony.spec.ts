@@ -1,3 +1,4 @@
+import { expectCodePermission } from './permissionMode.js';
 import { openSidebarItem } from '../../../automation/sidebar.js';
 import type { Locator, Page } from '@playwright/test';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
@@ -1712,7 +1713,8 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(settings).toBeHidden();
 		const input = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first();
-		await expect(input.getByRole('button', { name: 'Permissions: Auto', exact: true })).toBeVisible();
+		await expectCodePermission(input, 'Auto');
+		await expect(input.getByRole('button', { name: 'Add context', exact: true })).toHaveAccessibleDescription('Permissions: Auto');
 		await openSidebarItem(page, 'Symphony');
 		if (webAppServer) {
 			await expect(page.getByRole('heading', { name: 'Symphony projects are unavailable on this connection.', exact: true })).toBeVisible();

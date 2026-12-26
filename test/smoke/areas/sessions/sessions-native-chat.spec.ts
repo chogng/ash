@@ -17,7 +17,7 @@ test('Code shows its model and effort inside the input', async ({ target, workbe
 	await expect(code.locator('.ash-chat-input-model-action')).toHaveCount(1);
 	await expect(codeModel).toBeVisible();
 	await expect(codeDictation).toBeVisible();
-	await expect(code.locator('.ash-chat-input-footer').getByRole('button', { name: /^Permissions:/u })).toBeVisible();
+	await expect(code.getByRole('button', { name: 'Add context', exact: true })).toHaveAccessibleDescription('Permissions: Manual');
 	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
 	await codeModel.press('ArrowDown');
 	await expect(picker).toBeVisible();
@@ -59,9 +59,10 @@ test('Chat shares input operations with model settings on the right and no mode 
 	await expect(card).toBeVisible();
 	await expect(card.locator('.stanza-editor-placeholder-text:visible')).toHaveCount(0);
 	await expect(composer.locator('[data-action-id="ash.chat.input.agent"]')).toHaveCount(0);
-	await expect(composer.getByRole('button', { name: /^Permissions:/u })).toHaveCount(0);
+	await expect(composer.locator('.ash-chat-permission-indicator')).toHaveCount(0);
 	await expect(card.locator('[data-action-id="ash.chat.input.model"]')).toHaveCount(1);
-	await expect(actions.locator('[data-action-id="ash.chat.input.attach"] button')).toHaveAccessibleName('Add context');
+	const add = card.getByRole('toolbar', { name: 'Add context', exact: true }).getByRole('button', { name: 'Add context', exact: true });
+	await expect(add.locator('[data-ash-icon-id="add"]')).toBeVisible();
 	await expect(actions.locator('[data-action-id="ash.chat.input.voice"] button')).toBeDisabled();
 	await expect(model).toBeVisible();
 	await model.focus();
@@ -87,7 +88,7 @@ test('Chat shares input operations with model settings on the right and no mode 
 	await expect(model).toBeVisible();
 	await page.keyboard.press('Alt+F1');
 	const help = page.locator('.ash-accessible-view-content');
-	await expect(help).toHaveValue(/Enter sends; Shift\+Enter inserts a line/u);
+	await expect(help).toHaveValue(/Press Enter to send and Shift\+Enter for a new line/u);
 	await page.keyboard.press('Escape');
 	await editor.waitForEditorFocus();
 });

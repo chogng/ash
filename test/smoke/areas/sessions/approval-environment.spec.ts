@@ -1,3 +1,4 @@
+import { expectCodePermission } from './permissionMode.js';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Editor } from '../../../automation/editor.js';
@@ -61,18 +62,14 @@ test('Sessions review environment scans a draft, accepts entries, and excludes c
 	await page.keyboard.insertText('/permission auto');
 	await editor.waitForEditorContents(text => text === '/permission auto');
 	await page.keyboard.press('Enter');
-	await expect(page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first().getByRole('button', { name: 'Permissions: Auto', exact: true })).toBeVisible();
+	const composer = page.locator('.ash-sessions-chat-slot.active:visible');
+	await expectCodePermission(composer, 'Auto');
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText('/permission manual');
 	await editor.waitForEditorContents(text => text === '/permission manual');
 	await page.keyboard.press('Enter');
-	const permissions = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first().getByRole('button', { name: 'Permissions: Manual', exact: true });
-	await permissions.press('ArrowDown');
-	const menu = page.getByRole('menu', { name: 'Permissions', exact: true });
-	await expect(menu).toBeVisible();
-	await expect(menu.getByRole('menuitem')).toHaveCount(0);
-	await page.keyboard.press('Escape');
-	await expect(permissions).toBeFocused();
+	await expectCodePermission(composer, 'Manual');
+	await expect(composer.getByRole('button', { name: 'Add context', exact: true })).toHaveAccessibleDescription('Permissions: Manual');
 	if (target.appServerMode === 'disabled') return;
 	const openSetup = async (): Promise<void> => {
 		await editor.input.focus();

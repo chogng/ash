@@ -1,3 +1,4 @@
+import { openCodePermissionMenu } from './permissionMode.js';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -132,12 +133,12 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			await expect(active()).toHaveAttribute('data-untitled-session-id', id);
 			await expectWorktreeEnabled();
 			await new Editor(active()).waitForEditorContents(text => text === marker);
-			await active().getByRole('button', { name: /^Permissions:/ }).press('ArrowDown');
+			await openCodePermissionMenu(active());
 			const bypass = APPROVAL_MODE_DEFINITIONS.find(mode => mode.id === 'bypassPermissions')!;
 			await page.locator('.ash-chat-permission-menu').getByRole('menuitemradio', { name: bypass.label.english, exact: true }).click({ timeout: 10_000 });
 			await page.getByRole('dialog').filter({ hasText: 'Skip most permission approvals?' })
 				.getByRole('button', { name: bypass.label.english, exact: true }).click({ timeout: 10_000 });
-			await expect(active().getByRole('button', { name: `Permissions: ${bypass.label.english}`, exact: true })).toBeVisible();
+			await expect(active().getByRole('button', { name: 'Add context', exact: true })).toHaveAccessibleDescription(`Permissions: ${bypass.label.english}`);
 			await new Editor(active()).input.press('Enter');
 			await expect(active()).toHaveAttribute('data-thread-id', /.+/u);
 			const sessionId = await active().getAttribute('data-session-id');

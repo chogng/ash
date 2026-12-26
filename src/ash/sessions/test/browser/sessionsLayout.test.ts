@@ -6542,7 +6542,7 @@ suite('sessions browser component', () => {
 		await expect(section).toHaveCSS('color', primary);
 		await expect(sidebar.getByRole('button', { name: 'Task from Host A', exact: true })).toHaveCSS('color', primary);
 		await expect(choose).toHaveCSS('color', primary);
-		await expect(chat.locator('.ash-chat-input-permission-picker')).toHaveCSS('color', primary);
+		await expect(chat.locator('.ash-chat-permission-indicator')).toHaveCSS('color', primary);
 		await expect(chat.locator('.ash-sessions-environment-picker')).toHaveCSS('color', primary);
 		await expect(chat.locator('.ash-sessions-workspace-picker')).toHaveCSS('color', primary);
 		await expect(tipText).toHaveCSS('color', onGray);

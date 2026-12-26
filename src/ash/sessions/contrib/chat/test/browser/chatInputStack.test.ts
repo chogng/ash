@@ -64,6 +64,8 @@ suite('Sessions input stack browser layout', () => {
 		const uploadIcon = menu.getByRole('menuitem', { name: upload, exact: true }).locator('[data-ash-icon-id="upload"]');
 		const catalogs = chinese ? ['插件', '技能'] : ['Plugins', 'Skills'];
 		await navigation.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true }).click();
+		await expect(add.locator('[data-ash-icon-id="add"]')).toBeVisible();
+		await expect(add.locator('.ash-chat-permission-indicator')).toHaveCount(0);
 		await add.press('Enter');
 		await expect(menu.getByRole('menuitem', { name: upload, exact: true })).toBeFocused();
 		expect(await rows()).toEqual([upload, folder, null, 'Artifacts', ...catalogs]);
@@ -72,11 +74,28 @@ suite('Sessions input stack browser layout', () => {
 		await page.keyboard.press('Escape');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await navigation.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true }).click();
+		await expect(add).toHaveAccessibleDescription(chinese ? '权限：手动' : 'Permissions: Manual');
 		await add.click();
 		await expect(menu).toBeFocused();
-		expect(await rows()).toEqual([upload, folder, null, ...catalogs]);
+		expect(await rows()).toEqual([upload, folder, null, ...catalogs, chinese ? '权限模式' : 'Permission mode']);
 		await expect(uploadIcon).toBeVisible();
 		await page.screenshot({ path: browserTests.info.outputPath(`code-add-${locale}.png`) });
+		const permission = menu.getByRole('menuitem', { name: chinese ? '权限模式' : 'Permission mode', exact: true });
+		await expect(permission).toHaveAccessibleDescription(chinese ? '手动' : 'Manual');
+		await expect(permission.locator('.ash-icon-label-description')).toHaveCSS('font-size', '13px');
+		await permission.hover();
+		const modes = page.getByRole('menu', { name: chinese ? '权限模式' : 'Permission mode', exact: true });
+		await expect(modes.getByRole('menuitemradio')).toHaveCount(3);
+		for (const row of await modes.getByRole('menuitemradio').all()) {
+			await expect(row.locator('.ash-icon-label-text')).toHaveCSS('font-size', '14px');
+			await expect(row.locator('.ash-icon-label-description')).toHaveCSS('font-size', '13px');
+			await expect(row.locator('.ash-icon-label-description')).toHaveCSS('line-height', '17px');
+		}
+		await expect(modes.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName(chinese ? '手动' : 'Manual');
+		await page.screenshot({ path: browserTests.info.outputPath(`code-permissions-${locale}.png`) });
+		await permission.press('ArrowRight');
+		await page.keyboard.press('Escape');
+		await expect(permission).toBeFocused();
 		await page.evaluate(() => {
 			Object.defineProperty(window, 'showDirectoryPicker', {
 				value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Empty', { create: true }),
@@ -92,6 +111,62 @@ suite('Sessions input stack browser layout', () => {
 		await expect(search).toBeFocused();
 		await search.press('Escape');
 		await expect(input).toBeFocused();
+	});
+
+	test('Code permission changes confirm Bypass and restore Auto without clearing the draft', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		const active = page.locator('.ash-sessions-chat-slot.active');
+		const input = active.locator('.ash-chat-input-editor').getByRole('textbox');
+		await input.focus();
+		await page.keyboard.insertText('Keep the draft');
+		const add = active.getByRole('button', { name: 'Add context', exact: true });
+		const plus = add.locator('[data-ash-icon-id="add"]');
+		const manual = add.locator('[data-ash-icon-id="hand"]');
+		const bypass = add.locator('[data-ash-icon-id="unlimited"]');
+		const auto = add.locator('[data-ash-icon-id="sparkle"]');
+		const selectMode = async (name: string) => {
+			await add.click();
+			await page.getByRole('menuitem', { name: 'Permission mode', exact: true }).hover();
+			await page.getByRole('menuitemradio', { name, exact: true }).click();
+		};
+		const dialog = page.getByRole('dialog').filter({ hasText: 'Skip most permission approvals?' });
+		await expect(manual).toBeVisible();
+		await expect(plus).toBeHidden();
+		const bounds = await add.boundingBox();
+		await page.screenshot({ path: browserTests.info.outputPath('permission-manual.png') });
+		await add.hover();
+		await expect(plus).toBeVisible();
+		await expect(manual).toBeHidden();
+		expect(await add.boundingBox()).toEqual(bounds);
+		await page.screenshot({ path: browserTests.info.outputPath('permission-hover.png') });
+		await active.locator('.ash-chat-input-editor').hover();
+		await expect(manual).toBeVisible();
+		await expect(plus).toBeHidden();
+		await selectMode('Bypass permissions');
+		await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect(manual).toBeVisible();
+		await selectMode('Bypass permissions');
+		await dialog.getByRole('button', { name: 'Bypass permissions', exact: true }).click();
+		await expect(bypass).toBeVisible();
+		await expect(bypass).toHaveClass(/warning/);
+		await page.screenshot({ path: browserTests.info.outputPath('permission-bypass.png') });
+		await selectMode('Auto');
+		await expect(auto).toBeVisible();
+		await expect(add).toHaveAccessibleDescription('Permissions: Auto');
+		expect(await add.boundingBox()).toEqual(bounds);
+		await page.screenshot({ path: browserTests.info.outputPath('permission-auto.png') });
+		await expect(active.locator('.ash-chat-input-editor .view-lines')).toHaveText('Keep the draft');
+		await add.click();
+		const permission = page.getByRole('menuitem', { name: 'Permission mode' });
+		await expect(permission).toHaveAccessibleDescription('Auto');
+		await permission.hover();
+		const checked = page.getByRole('menuitemradio', { name: 'Auto', checked: true, exact: true });
+		await expect(checked.locator('.ash-menu-trailing-check .ash-icon-check')).toBeVisible();
+		await page.screenshot({ path: browserTests.info.outputPath('code-permissions-auto.png') });
 	});
 
 	test('the Chat add menu selects all artifact types in place and keeps draft content', async () => {

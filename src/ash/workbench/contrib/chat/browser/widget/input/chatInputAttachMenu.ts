@@ -1,4 +1,5 @@
 import { DropdownMenu } from '../../../../../../base/browser/ui/dropdown/dropdown.js';
+import { type PermissionMenuProvider, PermissionSubmenuItem } from './permissionPickerActionItem.js';
 import { ContextViewHideReason } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { type IAction, Separator, SubmenuAction } from '../../../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../../../base/common/keybindings.js';
@@ -30,6 +31,8 @@ export interface ChatInputAttachMenuOptions {
 		readonly mode?: 'chat' | 'code';
 		readonly additionalActions?: readonly IAction[];
 		readonly artifactMenu?: SubmenuAction;
+		/** Resolve the current composer's choices each time Add opens. */
+		readonly permissions?: PermissionMenuProvider;
 	};
 	readonly onSelectProject?: (projectId: string) => void;
 	readonly focusInput?: () => void;
@@ -59,6 +62,7 @@ export class ChatInputAttachMenu extends Disposable {
 	private readonly pluginService: IPluginManagementService | undefined;
 
 	private readonly dropdown: DropdownMenu;
+	private permissionItem?: PermissionSubmenuItem;
 
 	constructor(
 		private readonly options: ChatInputAttachMenuOptions,
@@ -70,17 +74,30 @@ export class ChatInputAttachMenu extends Disposable {
 		this.projectService = instantiationService.getOptional(IProjectService);
 		this.connectorService = instantiationService.getOptional(IConnectorService);
 		this.pluginService = instantiationService.getOptional(IPluginManagementService);
-		this.dropdown = this._register(new DropdownMenu(options.anchor, () => this.buildMenuItems().map(item => this.createMenuAction(item)), {
+		const provider = options.host?.permissions;
+		let permissions: SubmenuAction | undefined;
+		this.dropdown = this._register(new DropdownMenu(options.anchor, () => {
+			const actions = this.buildMenuItems().map(item => this.createMenuAction(item));
+			permissions = provider?.getMenu();
+			if (permissions) actions.push(permissions);
+			return actions;
+		}, {
 			showContextMenu: delegate => contextMenus.showContextMenu({
 				...delegate,
 				ariaLabel: localize('chat.attach.menuLabel', 'Add content or context'),
 				iconPlacement: 'leading-with-trailing-check',
+				getActionViewItem: provider && ((action, view) => {
+					if (!permissions || action !== permissions) return undefined;
+					return this.permissionItem = new PermissionSubmenuItem(permissions, view, () => this.showPermissions());
+				}),
 				getKeyBinding: action => action.id === 'upload' && options.showUploadKeybinding !== false ? uploadKeybinding : undefined,
 				submenuHoverDelay: 0,
 				tabLeavesSubmenu: true,
 				gap: 6,
 				layer: 20,
 				onHide: (cancelled, reason) => {
+					this.permissionItem = undefined;
+					permissions = undefined;
 					delegate.onHide?.(cancelled, reason);
 					if (reason === ContextViewHideReason.Escape) options.focusInput?.();
 					if (reason !== ContextViewHideReason.Replaced) options.onClose?.();
@@ -93,6 +110,14 @@ export class ChatInputAttachMenu extends Disposable {
 
 	show(selectFirstItem = true): void {
 		this.dropdown.toggle(selectFirstItem);
+	}
+
+	showPermissions(): void {
+		if (this.isDisposed || !this.anchor.isConnected) return;
+		const menu = this.options.host?.permissions?.getMenu();
+		if (!menu?.enabled) return;
+		this.dropdown.show();
+		this.permissionItem?.open();
 	}
 
 	private createMenuAction(item: MenuItemDef): IAction {

@@ -1270,7 +1270,7 @@ function focusedChatHelp(services: ServicesAccessor) {
 	throw new Error('No accessibility help for the focused composer');
 }
 
-async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () => { }, stored?: string, interrupt: ChatInputDelegate['interrupt'] = async () => { }) {
+async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () => { }, stored?: string, interrupt: ChatInputDelegate['interrupt'] = async () => { }, execution?: IAgentExecutionSettingsService) {
 	const resources = new DisposableStore();
 	try {
 		// jsdom has no canvas measurement; real editor geometry is covered in the browser fixture.
@@ -1283,7 +1283,7 @@ async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () =
 		await sessions.initialize();
 		const draft = sessions.createNewSession().composer!;
 		const chat = resources.add(createChatService(fake.api));
-		const model = resources.add(createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions));
+		const model = resources.add(createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions, execution));
 		await model.initialize();
 		const contextView = resources.add(new BrowserContextViewService(document.body));
 		const parentServices = resources.add(createInputServices(contextView, chat));
@@ -4825,10 +4825,53 @@ test('Chat accessibility help explains task commands in Chinese and restores inp
 	} finally { resetNlsResolver(); }
 });
 
+for (const source of [undefined, 'automation'] as const) test(`Code permission choices for a ${source ?? 'user'} session`, async () => {
+	const current = copySession(session('session-1', 'thread-1'), { source });
+	const fake = fakeApi({ sessions: [current] });
+	using chat = createChatService(fake.api);
+	using sessions = new SessionsManagementService(fake.api);
+	using model = createWidgetModel(chat, { kind: 'session', active: { session: current, threadId: 'thread-1' } }, sessions);
+	await model.initialize();
+	assert.equal(model.permissionModeState.available, source !== 'automation');
+});
+
+test('Code permission icon follows the mode and warns when Auto overrides a Manual default', async () => {
+	using changed = new Emitter<void>();
+	let defaultMode: 'auto' | 'manual' = 'auto';
+	using fixture = await sessionsInputFixture(undefined, undefined, undefined, {
+		onDidChange: changed.event,
+		read: async () => ({ revision: 1, settings: { approvalMode: defaultMode, commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }),
+		configure: async () => { },
+	});
+	const add = fixture.input.element.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.attach"] button')!;
+	const indicator = () => add.querySelector<HTMLElement>('.ash-chat-permission-indicator')!;
+	assert.equal(indicator().dataset.ashIconId, 'sparkle');
+	assert.equal(indicator().classList.contains('warning'), false);
+	fixture.model.selectApprovalMode('manual');
+	assert.equal(indicator().dataset.ashIconId, 'hand');
+	assert.equal(add.getAttribute('aria-description'), 'Permissions: Manual');
+	fixture.model.selectApprovalMode('bypassPermissions');
+	assert.equal(indicator().dataset.ashIconId, 'unlimited');
+	assert.equal(indicator().classList.contains('warning'), true);
+	fixture.model.selectApprovalMode('auto');
+	assert.equal(indicator().dataset.ashIconId, 'sparkle');
+	assert.equal(indicator().classList.contains('warning'), false);
+	defaultMode = 'manual';
+	changed.fire();
+	await nextTask();
+	assert.equal(indicator().classList.contains('warning'), true);
+	assert.equal(add.getAttribute('aria-description'), 'Permissions: Auto');
+	assert.equal(add.querySelectorAll('.ash-chat-permission-indicator').length, 1);
+});
+
 for (const locale of ['en', 'zh-CN']) test(`Permission menu exposes option descriptions and restores focus after accessibility help (${locale})`, async () => {
 	initializeTestLocalization(locale);
 	try {
 		using fixture = await sessionsInputFixture();
+		using menus = fixture.services.createInstance(BrowserContextMenuService);
+		fixture.services.registerInstance(IContextMenuService, menus);
+		const add = fixture.input.element.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.attach"] button')!;
+		assert.ok(add);
 		fixture.input.appendToDraft('Keep this draft');
 		const registrations = AccessibleViewRegistry.getImplementations().length;
 		fixture.input.openPermissionPicker();
@@ -4846,7 +4889,7 @@ for (const locale of ['en', 'zh-CN']) test(`Permission menu exposes option descr
 		firstOption.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(document.activeElement, secondOption);
 		for (const option of options) {
-			const description = option.querySelector('.ash-action-widget-summary')?.textContent;
+			const description = option.querySelector('.ash-icon-label-description')?.textContent;
 			assert.ok(description);
 			assert.equal(option.getAttribute('aria-description'), description);
 			assert.equal(option.getAttribute('aria-expanded'), null);
@@ -4862,9 +4905,12 @@ for (const locale of ['en', 'zh-CN']) test(`Permission menu exposes option descr
 		provider.dispose();
 		assert.equal(document.activeElement, selected);
 		const closingProvider = focusedChatHelp(fixture.services);
-		fixture.services.get(IActionWidgetService).hide();
+		menus.hideContextMenu();
 		closingProvider.dispose();
-		assert.equal(document.activeElement, fixture.input.element.querySelector('.ash-chat-input-permission-picker'));
+		const reopened = document.querySelector('.ash-chat-permission-submenu');
+		assert.ok(reopened && reopened !== menu);
+		assert.equal(document.activeElement, reopened.querySelector('[aria-checked="true"]'));
+		menus.hideContextMenu();
 		assert.equal(AccessibleViewRegistry.getImplementations().length, registrations);
 		assert.equal((await fixture.input.captureDraft())?.draft.text, 'Keep this draft');
 	} finally { resetNlsResolver(); }

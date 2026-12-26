@@ -1114,12 +1114,12 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	await expect(workspace).toHaveAttribute('aria-expanded', 'true');
 	const workspaceSearch = page.locator('.ash-action-widget-filter input');
 	await expect(workspaceSearch).toBeFocused();
-	await workspaceSearch.fill('Open Folder');
+	await workspaceSearch.fill('New project');
 	await workspaceSearch.press('ControlOrMeta+ArrowDown');
-	await expect(page.getByRole('menuitem', { name: 'Open Folder…', exact: true })).toBeFocused();
+	await expect(page.getByRole('menuitem', { name: 'New project', exact: true })).toBeFocused();
 	await page.keyboard.press('ArrowUp');
 	await expect(workspaceSearch).toBeFocused();
-	await expect(workspaceSearch).toHaveValue('Open Folder');
+	await expect(workspaceSearch).toHaveValue('New project');
 	await workspaceSearch.press('ArrowDown');
 	await page.keyboard.press('o');
 	await expect(workspaceSearch).toBeFocused();
@@ -1129,9 +1129,9 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	await expect(workspaceSearch).toBeFocused();
 	await workspaceSearch.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionstart')));
 	await workspaceSearch.fill('no matching workspace');
-	await expect(page.getByRole('menuitem', { name: 'Open Folder…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'New project', exact: true })).toBeVisible();
 	await workspaceSearch.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend')));
-	await expect(page.getByRole('menuitem', { name: 'Open Folder…', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'New project', exact: true })).toHaveCount(0);
 	await page.mouse.click(600, 200);
 	await expect(workspace).toHaveAttribute('aria-expanded', 'false');
 	await expect(workspace).toBeFocused();
@@ -1148,33 +1148,32 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	await expect(workspace).toHaveAttribute('aria-expanded', 'false');
 	await expect(picker).toBeFocused();
 
-	for (const [triggerSelector, menuSelector, nextOption] of [
-		['.ash-chat-input-permission-picker', '.ash-chat-permission-menu', 'Bypass permissions'],
-	]) {
-		const trigger = page.locator('.ash-sessions-chat-slot.active').locator(triggerSelector);
-		const popup = page.locator(menuSelector);
-		const checked = popup.getByRole('menuitemradio', { checked: true });
-		await trigger.click();
-		await expect(checked).toBeVisible();
-		const menuBody = popup.getByRole('menu');
-		await expect(menuBody).toBeFocused();
-		await expect(menuBody).toHaveCSS('outline-style', 'none');
-		await expect(popup.locator('.ash-action-view-item.focused')).toHaveCount(0);
-		await page.keyboard.press('ArrowDown');
-		await expect(popup.getByRole('menuitemradio', { name: nextOption })).toBeFocused();
-		await page.keyboard.press('Escape');
-		await expect(trigger).toBeFocused();
-		await trigger.press('ArrowDown');
-		await expect(checked).toBeFocused();
-		await page.keyboard.press('Tab');
-		await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-		await expect(trigger).not.toBeFocused();
-	}
+	const active = page.locator('.ash-sessions-chat-slot.active');
+	const add = active.getByRole('button', { name: 'Add context', exact: true });
+	const permission = page.getByRole('menuitem', { name: 'Permission mode', exact: true });
+	const plus = add.locator('[data-ash-icon-id="add"]');
+	const hand = add.locator('[data-ash-icon-id="hand"]');
+	await expect(active.locator('.ash-sessions-permission-mode, .ash-chat-input-permission-picker')).toHaveCount(0);
+	await expect(add).toHaveAccessibleDescription('Permissions: Manual');
+	await expect(hand).toBeVisible();
+	await add.click();
+	await expect(permission).toHaveAccessibleDescription('Manual');
+	await permission.press('ArrowRight');
+	const modes = page.getByRole('menu', { name: 'Permission mode', exact: true });
+	await expect(modes.getByRole('menuitemradio', { checked: true })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(modes.getByRole('menuitemradio', { name: 'Bypass permissions' })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(permission).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(modes).toBeHidden();
 
 	const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox');
 	await input.focus();
 	await page.keyboard.press('Tab');
-	await expect(page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: 'Add context' })).toBeFocused();
+	await expect(add).toBeFocused();
+	await expect(plus).toBeVisible();
+	await expect(hand).toBeHidden();
 	await page.keyboard.press('Tab');
 	await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-model-action')).toBeFocused();
 	await page.keyboard.press('Tab');
@@ -1190,8 +1189,19 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	await expect(picker).toBeFocused();
 	await page.keyboard.press('Tab');
 	await expect(workspace).toBeFocused();
-	await page.keyboard.press('Tab');
-	await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-permission-picker')).toBeFocused();
+	await add.press('Enter');
+	await permission.press('ArrowRight');
+	await page.keyboard.press('Home');
+	await expect(modes.getByRole('menuitemradio', { name: 'Auto' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(add).toHaveAccessibleDescription('Permissions: Auto');
+	await add.click();
+	await expect(permission).toHaveAccessibleDescription('Auto');
+	await permission.click();
+	await expect(modes.getByRole('menuitemradio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true');
+	await modes.getByRole('menuitemradio', { name: 'Manual' }).click();
+	await expect(modes).toBeHidden();
+	await expect(hand).toBeVisible();
 	await input.focus();
 	await page.keyboard.insertText('Draft');
 	await expect(voice).toHaveCount(0);
@@ -1238,15 +1248,16 @@ for (const locale of ['en', 'zh-CN']) {
 		const footer = active.locator('.ash-sessions-chat-input-footer');
 		await expect(footer.locator('.ash-chat-input-agent-action')).toHaveCount(0);
 		const controls = footer.locator(
-			'.ash-sessions-environment-picker, .ash-sessions-workspace-picker, .ash-chat-input-permission-picker',
+			'.ash-sessions-environment-picker, .ash-sessions-workspace-picker',
 		);
-		await expect(controls).toHaveCount(3);
+		await expect(controls).toHaveCount(2);
+		await expect(active.locator('[data-action-id="ash.chat.input.attach"] button')).toHaveAccessibleDescription(locale === 'en' ? 'Permissions: Manual' : '权限：手动');
 		for (const control of await controls.all()) {
 			await expect(control).toHaveCSS('padding-inline-start', '8px');
 			await expect(control).toHaveCSS('padding-inline-end', '8px');
 		}
 		await expect.poll(() => footer.locator(
-			'.ash-sessions-environment-picker, .ash-sessions-workspace-picker, .ash-chat-input-permission-picker',
+			'.ash-sessions-environment-picker, .ash-sessions-workspace-picker, .ash-chat-input-context-toolbar',
 		).evaluateAll(buttons => {
 			const bounds = buttons.map(button => button.getBoundingClientRect());
 			return bounds.length === 3 && bounds.slice(1).every((bound, index) => bound.left >= bounds[index]!.right);

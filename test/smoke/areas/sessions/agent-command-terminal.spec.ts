@@ -128,7 +128,7 @@ test('Manually approved Agent terminal keeps the original command across handoff
 			// Protected metadata would require a sandbox even with an explicit grant.
 			expect((await readdir(cwd)).filter(name => /^\.(?:git|agents|codex|ash|env)$/iu.test(name))).toEqual([]);
 		}
-		await expect(chat.getByRole('button', { name: 'Permissions: Manual', exact: true })).toBeVisible();
+		await expect(chat.getByRole('button', { name: 'Add context', exact: true })).toHaveAccessibleDescription('Permissions: Manual');
 		const input = new Editor(chat).input;
 		await input.focus();
 		await page.keyboard.insertText('Run the command terminal fixture');

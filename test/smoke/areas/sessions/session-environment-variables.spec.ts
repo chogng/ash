@@ -1,3 +1,4 @@
+import { openCodePermissionMenu } from './permissionMode.js';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -123,7 +124,7 @@ test('A saved environment reaches the Agent process and stays scoped to its Sess
 				await page.locator('[role="menu"]').getByText(project.name, { exact: true }).click();
 				await expect(projectPicker).toHaveText(project.name);
 			}
-			await active().getByRole('button', { name: /^Permissions:/ }).click();
+			await openCodePermissionMenu(active());
 			const bypass = APPROVAL_MODE_DEFINITIONS.find(mode => mode.id === 'bypassPermissions')!;
 			await page.getByRole('menuitemradio', { name: bypass.label.english, exact: true }).click();
 			await page.getByRole('dialog', { name: 'Confirm', exact: true }).getByRole('button', { name: bypass.label.english, exact: true }).click();

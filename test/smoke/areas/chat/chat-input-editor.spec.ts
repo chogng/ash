@@ -1,3 +1,4 @@
+import { expectCodePermission } from '../sessions/permissionMode.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -277,7 +278,8 @@ for (const host of ['IDE', 'Agents Window'] as const) {
 			await composer.getByRole('button', { name: 'Send', exact: true }).click();
 		};
 		await run('/permission auto');
-		await expect(composer.locator('.ash-chat-input-permission-picker')).toContainText('Auto');
+		if (host === 'IDE') await expect(composer.locator('.ash-chat-input-permission-picker')).toContainText('Auto');
+		else await expectCodePermission(composer, 'Auto');
 		await run('/config');
 		if (host === 'IDE') {
 			await expect(page.getByRole('dialog', { name: 'Ash Settings', exact: true })).toBeVisible();

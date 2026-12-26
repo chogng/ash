@@ -48,13 +48,14 @@ suite('Sessions Chat accessibility help', () => {
 			await expect(content).toBeHidden();
 			await expect(input).toBeFocused();
 			await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .view-lines')).toHaveText('Keep this draft');
-			const permissions = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-permission-picker');
-			await permissions.focus();
+			const add = page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: locale === 'en' ? 'Add context' : '添加上下文', exact: true });
+			await add.focus();
 			await page.keyboard.press('Alt+F1');
 			await expect(content).toHaveValue(locale === 'en' ? /Select context source in the Command Palette and choose Pull Request/ : /运行「选择上下文来源」，再选择拉取请求/);
 			await expect(content).toHaveValue(worktreeHelp);
+			await expect(content).toHaveValue(locale === 'en' ? /Choose Permission mode in this menu/ : /在此菜单中选择「权限模式」/);
 			await page.keyboard.press('Escape');
-			await expect(permissions).toBeFocused();
+			await expect(add).toBeFocused();
 		});
 	}
 

@@ -683,7 +683,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(initialWidgets.filter(widget => widget.isDisposed).length, 1);
 	const firstTip = part.domNode.querySelector('.ash-chat-input-tip');
 	assert.ok(firstTip);
-	assert.match(firstTip.textContent ?? '', /Attach text files or images with the \+ button/u);
+	assert.match(firstTip.textContent ?? '', /Attach text files or images with Add context at the lower left/u);
 	viewService.activateSelection(viewService.codeHost.selection.get()!);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-tip'), firstTip);
 	const configuration = paneServices.get(IConfigurationService);

@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 export const TIP_CATALOG = [
 	{
 		id: 'attach-files',
-		message: () => localize('chat.tip.attachFiles', 'Tip: Attach text files or images with the + button. You can also paste or drop images into your message.'),
+		message: () => localize('chat.tip.attachFiles', 'Tip: Attach text files or images with Add context at the lower left. You can also paste or drop images.'),
 	},
 	{
 		id: 'plan',

@@ -18,7 +18,7 @@ import type { IChatInputEditorProvider } from '../../../chat/browser/widget/inpu
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from './chatPresentation.js';
-import { approvalModeDefinition, approvalModeDefinitions } from '../../../../../platform/agentHost/common/approvalModes.js';
+import { SessionPermissionMode } from './sessionPermissionMode.js';
 import { getSessionsChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
@@ -65,29 +65,7 @@ export class SharedChatInputComposer extends Disposable {
 		super();
 		const { inputLabel, replyOnly, layout = 'compact' } = options ?? {};
 		const hasFooter = layout === 'compact';
-		const permissionPicker: ChatInputPartOptions['primaryPermissionPicker'] = replyOnly ? undefined : {
-			action: {
-				id: 'sessions.chat.permissions',
-				get label() {
-					const definition = approvalModeDefinition(model.inputState.approvalMode);
-					return localize(definition.label.key, definition.label.text);
-				},
-				get tooltip() { return localize('sessions.chat.permission.label', 'Permissions: {0}', this.label); },
-				get enabled() { return !model.inputState.aiDisabled && model.inputState.phase !== 'submitting'; },
-				run: () => this.input.openPermissionPicker(),
-			},
-			onDidChange: chatInputStateChanges(model),
-			actionProvider: {
-				getActions: () => approvalModeDefinitions.map(definition => ({
-					id: definition.id,
-					label: localize(definition.label.key, definition.label.text),
-					tooltip: localize(definition.description.key, definition.description.text),
-					enabled: true,
-					checked: definition.id === model.inputState.approvalMode,
-					run: () => commands.executeCommand(`sessions.chat.permission.${definition.id}`, model),
-				})),
-			},
-		};
+		const permissions = hasFooter && !replyOnly ? this._register(new SessionPermissionMode(model, commands)) : undefined;
 		const input = this.input = instantiationService.createInstance(ChatInputPart, container, delegate, contextMenus, contextViews, accessibleViews, notifications, {
 			create: options => {
 				const editor = instantiationService.createInstance(ChatInputEditor, {
@@ -132,8 +110,8 @@ export class SharedChatInputComposer extends Disposable {
 			attachMenuHost: {
 				mode: hasFooter ? 'code' : undefined,
 				additionalActions: options?.additionalActions,
+				permissions,
 			},
-			primaryPermissionPicker: permissionPicker,
 		} satisfies ChatInputPartOptions);
 		const form = input.composerForm;
 		this._register(addDisposableListener(form, 'focusin', event => {
