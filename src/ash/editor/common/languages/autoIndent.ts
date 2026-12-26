@@ -377,9 +377,7 @@ export function getIndentActionForType(
 	}
 
 	const indentationContextProcessor = new IndentationContextProcessor(model, languageConfigurationService);
-	const processedContextTokens = indentationContextProcessor.getProcessedTokenContextAroundRange(range);
-	const beforeRangeText = processedContextTokens.beforeRangeProcessedTokens.getLineContent();
-	const afterRangeText = processedContextTokens.afterRangeProcessedTokens.getLineContent();
+	const { before: beforeRangeText, after: afterRangeText } = indentationContextProcessor.getProcessedTextAroundRange(range);
 	const textAroundRange = beforeRangeText + afterRangeText;
 	const textAroundRangeWithCharacter = beforeRangeText + ch + afterRangeText;
 

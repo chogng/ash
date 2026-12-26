@@ -17,6 +17,13 @@ interface MonospaceMetrics {
 	readonly requiresNormalWeight: boolean;
 }
 
+// The built-in bracket palette in editor.css changes only foreground color.
+// Other decoration classes can change glyph advances even on ASCII lines.
+function preservesMonospaceWidth(decoration: InlineDecoration): boolean {
+	return decoration.type === InlineDecorationType.Regular && decoration.widthInEm === undefined
+		&& /^stanza-editor-bracket-level-[1-6]$/.test(decoration.inlineClassName);
+}
+
 /** Owns one reusable virtual-line DOM subtree rendered by ViewLines. */
 export class ViewLine {
 	public static readonly CLASS_NAME = 'view-line';
@@ -188,7 +195,7 @@ class RenderedViewLine {
 		// Retained inputs keep their eligibility with the width cache. Arbitrary
 		// decorations, font styles and non-basic text still require DOM advances.
 		this.monospaceMetrics = this.useMonospaceMeasurement && options.useMonospaceOptimizations && options.fontLigatures === EditorFontLigatures.OFF
-			&& /^[\x20-\x7e]*$/u.test(text) && inlineDecorations.length === 0
+			&& /^[\x20-\x7e]*$/u.test(text) && inlineDecorations.every(preservesMonospaceWidth)
 			&& tokens.every(token => !token.modifiers?.length && !token.syntaxPresentation?.fontStyle?.length)
 			&& (stopRenderingLineAfter < 0 || text.length <= stopRenderingLineAfter)
 			? { spaceWidth: options.spaceWidth, requiresNormalWeight: tokens.some(token => token.syntaxPresentation?.fontStyle !== undefined) } : undefined;
@@ -280,6 +287,7 @@ const renderedLineInputs = new WeakMap<HTMLElement, {
 	readonly key: string;
 	readonly tokenKey: string;
 	readonly decorationKey: string;
+	readonly spanStyles?: string;
 	readonly mapping: CharacterMapping;
 	readonly segments?: { boundaries: number[]; decorated: Set<number> };
 }>();
@@ -309,6 +317,13 @@ export function projectStanzaSemanticTokenLine(
 	if (sameTokens && previous.decorationKey === decorationKey) {
 		return previous.mapping;
 	}
+	// Short, undecorated rows have one span per token and one per gap.
+	// Ignore only the offsets, retaining the exact sequence of styles and gaps.
+	const spanStyles = !inlineDecorations.length && visibleText.length > 0 && visibleText.length === lineText.length && tokens.length <= 32
+		? JSON.stringify([tokens.map(({ startColumn, endColumn: _, ...style }, i) => [
+			startColumn > (tokens[i - 1]?.endColumn ?? 0), style,
+		]), (tokens.at(-1)?.endColumn ?? 0) < visibleText.length])
+		: undefined;
 	const ownerDocument = element.ownerDocument;
 	const fragment = createFragment(ownerDocument);
 	// View ranges can span wrapped rows. Only the first and last row use the range's endpoint columns.
@@ -324,6 +339,8 @@ export function projectStanzaSemanticTokenLine(
 		.filter(decoration => decoration.range.startColumn - 1 <= visibleText.length);
 	const boundary = (column: number) => Math.max(0, Math.min(visibleText.length, column));
 	const boundaries = [...new Set([0, visibleText.length, ...tokens.flatMap(token => [boundary(token.startColumn), boundary(token.endColumn)]), ...lineDecorations.flatMap(decoration => [boundary(decoration.range.startColumn - 1), boundary(decoration.range.endColumn - 1)])])].sort((left, right) => left - right);
+	const patchText = spanStyles !== undefined && previous?.spanStyles === spanStyles && element.childNodes.length === boundaries.length - 1
+		&& Array.from(element.childNodes).every(span => span.childNodes.length === 1 && span.firstChild?.nodeType === 3);
 	// Decoration updates on dense lines often touch just two brackets. Keep
 	// unchanged spans when every segment still maps to the same DOM child.
 	const segments = boundaries.length > 64 && !lineDecorations.some(d => d.type === InlineDecorationType.WidthOnly)
@@ -369,6 +386,12 @@ export function projectStanzaSemanticTokenLine(
 			visibleColumn += visibleText.charCodeAt(offset) === 9 ? tabSize - visibleColumn % tabSize : 1;
 		}
 		if (endColumn === visibleText.length) characterMapping.setColumnInfo(visibleText.length + 1, index, endColumn - startColumn, visibleColumn);
+		if (patchText) {
+			const node = element.childNodes[index]!.firstChild as Text;
+			const text = visibleText.slice(startColumn, endColumn);
+			if (node.data !== text) node.data = text;
+			continue;
+		}
 		if (decorations.length) segments?.decorated.add(index);
 		else if (reuse && !reuse.decorated.has(index)) continue;
 		const tokenElement = h(ownerDocument, 'span');
@@ -406,7 +429,7 @@ export function projectStanzaSemanticTokenLine(
 			fragment.append(tokenElement);
 		}
 	}
-	if (!reuse && fragment.textContent !== visibleText) {
+	if (!reuse && !patchText && fragment.textContent !== visibleText) {
 		throw new Error('Stanza semantic token projection changed line text');
 	}
 	if (!reuse && visibleText.length < lineText.length) {
@@ -415,8 +438,8 @@ export function projectStanzaSemanticTokenLine(
 		marker.textContent = '…';
 		fragment.append(marker);
 	}
-	if (!reuse) reset(element, fragment);
-	renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, segments, mapping: characterMapping });
+	if (!reuse && !patchText) reset(element, fragment);
+	renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, spanStyles, segments, mapping: characterMapping });
 	return characterMapping;
 }
 

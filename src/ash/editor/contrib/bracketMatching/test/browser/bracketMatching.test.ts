@@ -79,6 +79,25 @@ test('Bracket match controller distinguishes near, always, and never modes', () 
 	assert.equal(alwaysDecorations.size, 0);
 });
 
+test('matching decorations follow tracked positions without replacing an unchanged pair', () => {
+	using configurations = new TestLanguageConfigurationService();
+	using registration = configurations.register('typescript', { brackets: [['{', '}']] });
+	using model = new TextModel('{ value } { other }', { languageId: 'typescript', languageConfigurationService: configurations });
+	using selections = createTestCursorsController(model, [Selection.fromPositions(new Position(1, 3))]);
+	using decorations = new TextDecorationCollection<void>(model);
+	using controller = new BracketMatchingController(editorFor(model, selections), model.bracketPairs, decorations, 'always');
+	const changes: string[] = [];
+	using listener = decorations.onDidChange(e => changes.push(e.reason));
+	selections.setSelections([Selection.fromPositions(new Position(1, 4))]);
+	assert.deepEqual(changes, []);
+	model.applyEdits([{ range: new Range(1, 5, 1, 5), text: 'x' }]);
+	assert.deepEqual(changes, ['range']);
+	assert.equal(decorations.decorations[1]?.range.startColumn, 10);
+	selections.setSelections([Selection.fromPositions(new Position(1, 15))]);
+	assert.deepEqual(changes, ['range', 'content']);
+	assert.equal(decorations.decorations[0]?.range.startColumn, 12);
+});
+
 test('bracket matching preserves distant pairs after disjoint multiline edits and undo', () => {
 	using configurations = new TestLanguageConfigurationService();
 	using registration = configurations.register('bracket-test', { brackets: [['{', '}'], ['(', ')']] });

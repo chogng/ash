@@ -2,6 +2,7 @@ import {
 	type Keybinding,
 	type KeybindingEvent,
 	matchesResolvedChord,
+	normalizeLogicalKey,
 	type ResolvedKeybinding,
 	resolveKeybinding,
 } from '../../../base/common/keybindings.js';
@@ -65,6 +66,7 @@ export interface KeybindingResolverOptions {
  * Resolves command conflicts and multi-chord prefixes against one context.
  */
 export class KeybindingResolver {
+	private index?: { version: number; all: ResolvedRule[]; byKey: Map<string, ResolvedRule[]> };
 	private readonly registry: KeybindingRegistry;
 	private readonly resolveKeybinding: (
 		keybinding: Keybinding,
@@ -88,13 +90,12 @@ export class KeybindingResolver {
 			return { kind: KeybindingResolveKind.NoMatch };
 		}
 
-		const candidates = this.resolvedRules(context)
+		const candidates = this.resolvedRules(context, events[0])
 			.filter(({ rule, keybinding }) =>
-				(!rule.when || rule.when.evaluate(context)) &&
 				keybinding.chords.length >= events.length &&
 				events.every((event, index) =>
 					matchesResolvedChord(keybinding.chords[index], event)
-				)
+				) && (!rule.when || rule.when.evaluate(context))
 			)
 			.sort(compareResolvedRules);
 		const winner = candidates[0];
@@ -173,21 +174,51 @@ export class KeybindingResolver {
 		return [...winners.values()];
 	}
 
-	private resolvedRules(context: Context): readonly ResolvedRule[] {
+	invalidateKeyboardLayout(): void {
+		this.index = undefined;
+	}
+
+	// Index the layout-dependent chords only. Conditions and user removals
+	// are resolved against the current target even on consecutive key presses.
+	private candidates(first?: KeybindingEvent): readonly ResolvedRule[] {
+		const version = this.registry.version;
+		if (this.index?.version !== version) {
+			const all: ResolvedRule[] = [];
+			const byKey = new Map<string, ResolvedRule[]>();
+			for (const rule of this.registry.getKeybindings()) {
+				const resolved = this.resolveKeybinding(rule.keybinding);
+				for (const keybinding of Array.isArray(resolved) ? resolved : [resolved]) {
+					const entry = { rule, keybinding };
+					all.push(entry);
+					const key = keybinding.chords[0]?.key;
+					if (key === undefined) continue;
+					const bucket = byKey.get(key);
+					if (bucket) bucket.push(entry);
+					else byKey.set(key, [entry]);
+				}
+			}
+			this.index = { version, all, byKey };
+		}
+		if (!first) return this.index.all;
+		const logical = normalizeLogicalKey(first.key);
+		const candidates = this.index.byKey.get(logical) ?? [];
+		const physical = logical === first.code ? undefined : this.index.byKey.get(first.code);
+		return physical ? candidates.concat(physical) : candidates;
+	}
+
+	private resolvedRules(context: Context, first?: KeybindingEvent): readonly ResolvedRule[] {
 		const result: ResolvedRule[] = [];
 		const removals = new Map<string, Set<string>>();
-		for (const rule of this.registry.getKeybindings()) {
+		for (const { rule, keybinding } of this.candidates(first)) {
 			const removal = rule.kind === KeybindingRuleKind.Command && rule.source === KeybindingSource.User && rule.command.startsWith('-');
-			if (removal && rule.when && !rule.when.evaluate(context)) continue;
-			const resolved = this.resolveKeybinding(rule.keybinding);
-			const keybindings = Array.isArray(resolved) ? resolved : [resolved];
 			if (removal) {
+				if (rule.when && !rule.when.evaluate(context)) continue;
 				const command = rule.command.slice(1);
 				const keys = removals.get(command) ?? new Set<string>();
-				for (const binding of keybindings) keys.add(keybindingIdentity(binding));
+				keys.add(keybindingIdentity(keybinding));
 				removals.set(command, keys);
 			} else {
-				for (const keybinding of keybindings) result.push({ rule, keybinding });
+				result.push({ rule, keybinding });
 			}
 		}
 		// Negative commands remove defaults only. A user binding for the same

@@ -185,14 +185,12 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 		this._register(contextMenuService.onDidShowContextMenu(() => { this.contextMenuVisible = true; }));
 		this._register(contextMenuService.onDidHideContextMenu(() => { this.contextMenuVisible = false; }));
 		const onEscape = (event: KeyboardEvent): void => {
+			if (!this.open || event.key !== 'Escape' || this.contextMenuVisible || this.headerMenu) return;
 			if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-			const dialogHasFocus = Boolean(document.activeElement?.closest('[role="dialog"]'));
-			const accessibleDialogOpen = Boolean(document.querySelector('.ash-accessible-view-dialog'));
-			if (this.open && event.key === 'Escape' && !this.contextMenuVisible && !this.headerMenu && !dialogHasFocus && !accessibleDialogOpen) {
-				event.preventDefault();
-				event.stopPropagation();
-				this.hide();
-			}
+			if (document.activeElement?.closest('[role="dialog"]') || document.querySelector('.ash-accessible-view-dialog')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			this.hide();
 		};
 		this._register(addDisposableListener(document, 'keydown', onEscape, true));
 		this.status = this._register(instantiationService.createInstance(NotificationsStatus, model, statusbar, () => this.toggle()));

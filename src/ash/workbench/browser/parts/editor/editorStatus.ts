@@ -1,3 +1,5 @@
+import { TextModelChangeReason } from '../../../../editor/common/core/textChange.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { closeModal, registerModalDismissal, showModal } from '../../../../base/browser/ui/dialog/modal.js';
 import { ITextFileService } from '../../../services/textfile/common/textfiles.js';
 import { IFileTextModelService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
@@ -7,7 +9,7 @@ import { IWorkingCopyService } from '../../../services/workingCopy/common/workin
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { isEditorPaneWithStatus } from '../../../common/editor.js';
+import { type EditorPaneStatus, isEditorPaneWithStatus } from '../../../common/editor.js';
 import './media/editorstatus.css';
 import { addDisposableListener, h, isHTMLElement } from '../../../../base/browser/dom.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -155,31 +157,42 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 		} else {
 			this.activeControl = registered.find(editor => editor === control);
 		}
-		if (isEditorPaneWithStatus(pane)) { this.paneListeners.add(pane.onDidChangeStatus(() => this.updateEntries())); }
+		if (!this.activeControl?.getModel() && isEditorPaneWithStatus(pane)) { this.paneListeners.add(pane.onDidChangeStatus(() => this.updateEntries())); }
 		if (pane?.workingCopy) {
 			this.paneListeners.add(pane.workingCopy.onDidChangeExternalChange(() => this.updateEntries()));
 		}
 		const editor = this.activeControl;
 		if (editor) {
 			this.controlListeners.add(editor.onDidChangeModel(() => this.update()));
-			this.controlListeners.add(editor.onDidChangeCursorSelection(() => this.updateEntries()));
+			const cursor = this.controlListeners.add(new RunOnceScheduler(() => this.updateCursor(editor), 0));
+			this.controlListeners.add(editor.onDidChangeCursorSelection(event => {
+				if (!editor.getModel()) { this.updateEntries(); return; }
+				if (event.source === 'keyboard') { cursor.schedule(); return; }
+				cursor.cancel();
+				this.updateCursor(editor);
+			}));
 			this.controlListeners.add(editor.onDidChangeConfiguration(() => this.updateEntries()));
 			const model = editor.getModel();
 			if (model) {
 				this.controlListeners.add(model.onDidChangeOptions(() => this.updateEntries()));
 				this.controlListeners.add(model.onDidChangeLanguage(() => this.updateEntries()));
-				this.controlListeners.add(model.onDidChangeContent(() => this.updateEntries()));
+				let eol = model.getEOL();
+				this.controlListeners.add(model.onDidChangeContent(change => {
+					if (change.reason === TextModelChangeReason.Reset || change.eol !== eol) {
+						eol = model.getEOL();
+						this.updateEntries();
+					} else {
+						// Edits inside a selection can change its length without moving the cursor.
+						cursor.schedule();
+					}
+				}));
 			}
 		}
 		this.updateEntries();
 	}
 
-	private updateEntries(): void {
-		const input = this.editorPart.activeInput;
-		const pane = this.editorPart.activePane;
-		const editor = this.activeControl;
+	private updateCursor(editor: ICodeEditor | undefined, status?: EditorPaneStatus): void {
 		const model = editor?.getModel();
-		const status = input && isEditorPaneWithStatus(pane) ? pane.getStatus() : undefined;
 		const selections = editor?.getSelections();
 		const position = selections?.[0]?.getPosition();
 		const line = position?.lineNumber ?? status?.lineNumber;
@@ -194,6 +207,15 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 			tooltip: localize('status.editor.gotoLine', 'Go to Line/Column'),
 			run: () => { editor?.focus(); return this.commands.executeCommand('workbench.action.gotoLine'); },
 		} : undefined, 'ash.status.editor.cursor', 40);
+	}
+
+	private updateEntries(): void {
+		const input = this.editorPart.activeInput;
+		const pane = this.editorPart.activePane;
+		const editor = this.activeControl;
+		const model = editor?.getModel();
+		const status = input && isEditorPaneWithStatus(pane) ? pane.getStatus() : undefined;
+		this.updateCursor(editor, status);
 		const options = model?.getOptions();
 		const indentation = options ? options.insertSpaces
 			? localize('status.editor.spaces', 'Spaces: {0}', options.indentSize)

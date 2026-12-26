@@ -122,7 +122,7 @@ host adapter；修改 symbol category 时必须同步检查未来 workspace inde
 - Potential：继续增加按需 structural operations；mutation 仍由 Editor 生成 undo transaction 并验证
   revision，本 crate 不拥有 editor history。
 
-## 共用后台树的按需查询
+## 视口和文档结构的按需查询
 
 Desktop 共享会话按 UTF-8 字节数限制文档大小，上限为 20 MiB。完整快照仍默认限制为 4 MiB。
 高亮按行扫描捕获边界，重叠区域优先选取模式优先级高的捕获，同级取后出现的捕获。每段文本只计算一次 UTF-16 长度。
@@ -136,7 +136,7 @@ App Server 通过 `viewport_document` 准备当前版本，随后由 `editor_vie
 高亮只查询视口并返回 UTF-16 行捕获，括号查询覆盖视口及祖先。查询使用完整文档树或经过局部校验的同版本视图。
 局部截断输入可能改变跨行注释、模板字符串或嵌入语言的含义，未经验证的局部树不能标记为准确。
 
-结构查询始终使用完整文档树。首次编辑保留解析器使用的已平移旧树，之后的编辑继续平移这份结构基线。
+结构查询覆盖整个文档，已验证的局部声明从替换树读取。首次编辑保留已平移的旧树，之后的编辑继续平移这份结构基线。
 `editor_facts` 在有结构请求且存在未经局部校验的树更新时比较基线和当前树的 changed ranges，并合并显式编辑范围，
 避免遗漏语法形状不变的改名。跨过多个版本也只比较一次。取消后仍保留基线与待处理区间。
 在一次有效编辑后，缓存用弱引用记录原结构快照。只有下一次编辑的范围和替换字节完全还原原文，
@@ -255,7 +255,7 @@ RSS 来自进程级 ps 采样，含分配器保留和先前用例的内存。仅
 - `editor/delta.rs` 对两个不可变结构快照生成补丁。消费者只可在对应基线上应用补丁。
 
 Interactive Recovery 从最后一次输入计至当前版本的可见着色、局部结构和交互就绪。
-Desktop 对照目前只测其中的模型着色。Background Completion 从同一输入计至该版本的文档树、
+Desktop 对照默认只测其中的模型着色。Background Completion 从同一输入计至该版本的文档树、
 符号与折叠全部就绪。按需任务未触发或缺少某一项的可观测信号时，标为未测。
 语言服务提供的 Semantic Tokens、类型和诊断应单独计时。
 原生审计的 `viewport_ready_ms` 和 `structure_ready_ms` 分别计至前 24 行高亮与括号返回、
@@ -270,25 +270,82 @@ Desktop 对照目前只测其中的模型着色。Background Completion 从同�
 ### 按顶层语句校验局部视图
 
 Desktop 共享会话对 JavaScript、TypeScript 的单个合并区间尝试局部校验。旧文档必须无语法错误且无嵌入规则。
-编辑限于一个 ASCII 标识符、属性名、类型名、十进制整数或简单字符串片段，不能触及语句首个 token。
+语句内编辑限于一个 ASCII 标识符、属性名、类型名、十进制整数或简单字符串片段，不能触及语句首个 token。
 校验范围包含完整顶层语句，支持以右花括号结束的函数、生成器和类，以及显式分号结束的单行声明、
 表达式和以箭头函数或函数表达式为首个初始化值的多行变量声明。导出声明保留 export 上下文。
 新旧语句各限 8192 字节。临时 Parser 使用相同语法重新解析新语句，逐节点检查
-类型、语法符号、字段、子节点数量及字节边界，并与已平移坐标的完整旧树对照。任何不确定情况回到文档解析。
+类型、语法符号、字段、子节点数量及字节边界，并与已平移坐标的完整旧树对照。
+
+块注释可以独立校验。编辑必须完全位于原注释内部，保留两端分隔符且不增删任何换行符，
+以保持自动分号插入语义。新旧注释各限 8192 字节。局部语法树必须恰好包含一个注释，
+并且与平移后原树的叶节点边界一致。结束符后的代码可以和注释在同一行。
 
 校验通过后，视口使用最新 Rope 和平移后的完整树查询着色与括号，名称相关谓词仍按新文本求值。
-一次校验只适用于当前版本。后续结构、选择和预览请求通过 `prepare` 提交该树，保留原生变更标志，
-更新已确认版本的 UTF-16 编辑历史。前台没有发起查询时，`prepare` 自行校验。
+一次校验只适用于当前版本。切换编辑位置前可以直接提交已校验的树，保留原生变更标志。
+后台独立校验变更，维护已确认版本的 UTF-16 编辑历史。
 显式编辑范围仍会使对应顶层单元的事实失效。只有上次结构发布以来的每次树更新都通过校验，才可跳过全树比较。
-节点形状变化、跨语句编辑、错误恢复或缺少边界证明时仍走原生增量解析，最坏情况可能重读全文。
 
-Desktop 的 Rust 高亮结果可以标记 `stableIdentifier`。当前规则限于无语法错误、无注入的内置 JavaScript，
-要求完整的 ASCII 成员属性捕获，或首尾字符足以排除关键字、内置名称及大小写谓词的变量声明名。
-仅当版本连续、视口完整、编辑严格位于该捕获内部且只含 ASCII 标识符字符时，
-编辑器同步更新这一行的捕获和相关括号的 UTF-16 坐标，照常向 Rust 发送编辑。
-其他输入继续请求视口。不同版本的结构不能共用，前台请求可抢占 Rust 结构遍历。
-同版本的消费者共享请求，滚动结束后再恢复被抢占的计算。Rust 模型的自动诊断在停键 100 ms 后启动，
-显式请求不受此延迟影响。未命中同步路径时，同一文档的 Rust 操作仍串行执行。
+### 声明形状变化
+
+`statement_unit.rs` 处理 JavaScript、TypeScript 顶层声明内的结构修改，包括成对插入和同一声明内的多处编辑。
+原声明须独占完整行。解析范围向两侧各扩展到一个完整声明或文档边界，合计最多 32 KiB。
+解析器通过 included range 读取同一份 Rope，保留绝对坐标。两侧声明的类型、字段、子树和位置
+必须与平移后的原树一致。中间可以替换为一条或多条有明确结束符的变量、函数、类或导出声明。
+JavaScript 额外允许单行赋值前多出标识符，严格检查唯一的标识符错误或缺失分号及完整赋值。
+
+会话用原顶层子节点序号定位替换单元，最多保留 32 个互不相邻的单元。原树只提供这些位置的边界。
+视口按行划分查询范围，结构查询按相同位置合并局部符号、折叠和诊断。前文插入或删除行时同步移动后续单元。
+相邻单元、跨边界修改、注入语言、未闭合注释或其他无法验证的语法都会回到原生文档解析，
+最坏情况可能重读全文。选择范围和预览等要求完整原生树的操作会先合并所有待处理编辑，再构建一棵树。
+
+### 前后台调度
+
+App Server 为共享文档分别维护视口和结构会话，初始共享不可变 Rope 和树，各自持有解析器和缓存。
+高亮与文本更新按文档顺序执行。`facts` 在文本确认后进入独立的后台队列，短暂核对版本并取走编辑日志，
+随后释放前台锁，在后台重放编辑并计算结构。日志限 1024 批和 1 MiB，超出时从当前视口会话重新建立基线。
+新编辑使旧结构请求失效，发布前还会核对文档句柄。相同版本和缩进宽度的消费者共享结构请求，
+滚动不会中断独立的后台计算。Rust 模型的自动诊断在停键 100 ms 后启动，显式请求不受此延迟影响。
+
+Desktop 在 Rust Native App Server 维护内置语言的文档树与结构，扩展语法可以走 WASM Worker。
+`editor.textBufferBackend` 只控制文本缓冲区，默认用 TypeScript，选择 Rust 时加载文本内核的 WASM 版本。
+实际语法通道看 `execution` 和 `operation`，缓冲区看回放记录的 `rust`。
+
+当版本连续、视口已准确、没有查询在途且行尾未变时，先尝试下面两种复用，再尝试同步局部解析。
+所有路径都向 Native 同步编辑、取消旧版结构请求并按新版本获取结构。无法证明局部正确性时，
+原生会话按顺序发出更新和高亮查询，与后续输入监听器并行。已有更新在途时合并后续编辑。
+
+- `reuseKind=identifier` 依赖原生 `stableIdentifier` 标记，仅适用于无语法错误、无注入的内置 JavaScript。
+  单行修改只允许 ASCII 标识符字符。变量声明名必须保留原首尾字符，以排除关键字和名称谓词变化。
+  成员属性名没有拼写谓词，保留首字符时可修改末尾。相关捕获和括号同步调整 UTF-16 坐标。
+- `reuseKind=inverse` 保存一次单行插入前的准确视口。下一版必须在相同偏移精确撤销该插入，
+  或精确重做刚撤销的插入。按完整视口恢复捕获和括号，避免跨行注释只恢复一行。
+  缓存限 8 段、256 行、4096 个捕获、512 对括号，单次插入限 8192 个 UTF-16 码元。
+  版本跳跃、行尾或缩进宽度变化、视口超出原覆盖范围时失效。
+
+### 同步局部解析
+
+`operation=local` 表示在渲染线程重新解析编辑后的源码，不使用旧版着色结果。该通道只处理
+Desktop 内置 JavaScript 的单行编辑。Rust 模块 `ash-syntax-viewport` 限定显式分号结尾的
+声明、返回语句及首行的简单赋值错误恢复，也可检查完整的块注释。每个解析单元最多
+1024 个 UTF-16 码元，语句限 ASCII，注释允许 Unicode。每个窗口延迟初始化一套解析器，
+每次查询结束即释放临时树。解析器未就绪时，输入不等待初始化。
+
+- `localParser=tree-sitter` 使用内置 Tree-sitter WASM 语法包及扩展查询，捕获合并与 Web Worker 共用。
+- `localParser=rust` 从当前行源码生成捕获类型和 UTF-16 区间。表达式支持普通名称、成员访问、
+  十进制数和无转义字符串，允许用 `+`、`-`、`*`、`%` 连接至多 16 个操作数，每个操作数最多访问 16 层属性。
+  首次进入每种形态时用 Tree-sitter 查询逐项验证所有捕获。仅紧邻版本、同一行且语句类型、捕获序列、
+  关键字、运算符和引号等一致时可直接采用重新解析的结果。内置名称等仍走查询。
+
+首次接管需要从插入操作还原旧行，并确认旧行捕获与已有结果一致。后续同一行可用上次
+成功解析的原文验证替换或删除，限紧邻的上一版。非首行的声明和所有返回语句须保持开头关键字不变，
+接管时分别要求原生解析标记的变量和成员属性。变量位置上的 `await` 和 `yield` 交给原生解析判定上下文。
+仅文件首行允许特定的标识符错误恢复，存在下一行时要求它是完整且不受影响的声明。
+
+块注释处理起始行中 `/*` 之后及中间行的编辑，前一版须已将该行识别为唯一的注释捕获。
+从第 1 列开始的捕获可能是续行，只能沿上一版已确认的注释行回溯至文件开头或带缩进的起始行。
+最多检查含起止行在内的 16 行，编辑前后必须在同一个后续行的同一位置首次遇到 `*/`。
+解析范围截止于结束符，仅发布编辑行的捕获，保留结束符后未改动的代码。
+跨行编辑、注入、模板字符串或其他不明确边界均保留原生查询。局部结果不提供结构事实。
 
 ### Desktop 计时与取消审计
 
@@ -306,23 +363,69 @@ Rust 以收到请求的 T2 为零点，记录进入可执行状态、开始执�
 | T5 | `query.appliedAt` 或 `reuse.appliedAt` | 模型已应用捕获与括号 |
 | T6 | `visibleAt` | 全部可见行的模型高亮对当前版本准确，不含屏幕绘制 |
 
-同步复用没有 T1 到 T4。Rust 在 macOS 和 Linux 上用线程 CPU 时钟测量同步处理函数，
+同步复用没有 T1 到 T4。进程内解析用 `local.requestedAt`、`local.duration` 和 `local.appliedAt`
+记录开始、局部解析及应用结束，不产生高亮 RPC。线程跟踪用 `localStart`、`localEnd` 包围局部调用。
+`paths` 分列重新解析、原生请求和复用，`initialInput` 单列首轮预热的第一键。
+`--require-local` 检查两个文件每轮末键都执行本地新解析，首个文件在 WASM 初始化期间的正常回退也会使检查失败。
+常规计时保留所有路径，通过逐版记录区分首次启动回退和目标文件的实际执行方式。
+`--oracle` 在操作完成后新开独立原生会话，
+用整份当前文本重新建树，对比所有可见行捕获和括号及全文符号、折叠和诊断。单独运行对照，避免干扰性能统计。
+Rust 在 macOS 和 Linux 上用线程 CPU 时钟测量同步处理函数，
 其余平台返回空值。`--cpu` 单独采样 Chromium 同一渲染线程上输入监听器到 T6 的墙钟和线程 CPU。
+分段记录 `publish`、`update`、`request`、`reply`、`ready`，每段起点为上一个已记录标记。
+其中 `request` 和 `reply` 包围渲染器的会话调用，包括请求分发、响应转换和期间运行的其他渲染线程代码。
+RPC 的收发时间差与 Rust 工作可能重叠，扣除 Rust 耗时后的剩余时间也包含消息处理和队列等待。
 墙钟减 CPU 包含阻塞、空闲和调度等待，无法单独归因给调度器。跟踪结果与常规 P95 分开报告。
+`--timeline` 包含 `--cpu`，另按同一线程的时间戳截取请求发出到回复之间的区间。
+`renderer.cpu` 中 `cursor` 包含光标操作内分发的事件，`render` 包含 DOM 和 GPU 提交调用。
+`gpu` 是渲染线程提交命令的 CPU 时间。布局和绘制事件来自 Chromium，可能与上述区间嵌套，不能直接相加。
+大文件的后台语言查询可用 `syntaxDocumentId` 引用同一连接已确认的文本。仅当前版本可引用，
+未确认、远程会话或重连时保留内联快照。Rust 在视口锁内只克隆 Rope，锁外展开文本。
+版本已过期的操作按取消处理，不重发旧文本。语言同步和存储仍发送完整快照。
+`--paint` 单独关闭 GPU 加速，检查当前版本实际行文本出现在 DOM 的时刻及之后一次动画帧回调。
+两者均不能证明屏幕已经显示该帧。
+`--microtask` 按 VS Code 对照脚本的时机在内容或令牌事件之后的微任务中检查前 24 行，
+另存为 `microtaskMs`。同步事件时的前 24 行和整个视口仍分别记录为 `commonMs` 和 `recoveryMs`。
 `--audit` 在计时结束后并发请求两次末版结构，核对对象共享和版本，并按会话、缩进宽度、版本
 检查重复完成。旧版本失效记为 `superseded`，视口抢占记为 `viewport`。
 
 ```sh
 just test ash-syntax --lib binding_recovery_probe -- --ignored --nocapture
 just test ash-syntax --lib function_recovery_probe -- --ignored --nocapture
+just test ash-syntax --lib structure_unit_recovery_probe -- --ignored --nocapture
 out=.build/editor-perf/syntax-crate
 mkdir -p "$out/with-facts"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 30 1 toggle --audit > "$out/ash-toggle.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 30 1 append --audit > "$out/ash-append.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 100 1 prefix --audit --microtask > "$out/ash-prefix.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 70 1 prefix --paint --audit > "$out/ash-prefix-paint.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 40 1 expression --audit --microtask > "$out/ash-expression.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 expression --oracle > "$out/verify-expression.jsonl"
+node scripts/editor-text-poc/tx/vscode-syntax-recovery.mjs 100 1 prefix > "$out/vscode-prefix.jsonl"
+node scripts/editor-text-poc/tx/vscode-syntax-recovery.mjs 40 1 expression > "$out/vscode-expression.jsonl"
+node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" --prefix --expression
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 3 1 literal --oracle --require-local > "$out/verify-literal.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 comment --oracle > "$out/verify-comment.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 commentCode --oracle > "$out/verify-comment-code.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 commentBody --oracle > "$out/verify-comment-body.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 2 1 commentFar --oracle > "$out/verify-comment-fallback.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 24 1 commentCode --facts --audit > "$out/with-facts/ash-comment-code.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 1 prefix --timeline --audit > "$out/ash-prefix-timeline.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 10 1 prefix --cpu --audit > "$out/ash-prefix-cpu.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 1 toggle --facts --audit > "$out/with-facts/ash-toggle.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 2 1 toggle --overlap --audit > "$out/ash-overlap.jsonl"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 identifier --facts > "$out/with-facts/ash-identifier.jsonl"
 node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" "$out/with-facts"
 ```
 
-原生探针在文件头、中、尾各执行二十次连续追加，分别记录 24 行视口的 P95 和随后一次
-结构请求耗时，并对照冷解析检查全文件着色、视口括号、符号、折叠和诊断。Desktop 的 `--facts` 模式在每轮末键的可见高亮
+`toggle` 在首行交替插入和删除前缀，`append` 在函数体成员名末尾连续追加字符。
+`prefix` 在声明前连续输入，`expression` 在函数体内 `return input.price * count + 201040;` 的
+`count` 末尾连续输入。后两组每次都产生尚未查询的文本，分别报告同步复用次数和端到端延迟。
+结构探针在 201040 行文件首、中、尾交替破坏和修复声明，在文件中部交替替换导出类和函数。
+每组 20 次编辑都要命中局部路径，最后两个版本逐行对照冷解析，检查着色、括号、符号、折叠和诊断。
+`--overlap` 在首次结构请求期间读取同版本末尾 24 行。用后台处理时长和 RPC 收发时间界定最晚开始、
+最早结束时点，要求新视口在这个区间内完成。该模式改变了视口和缓存状态，单独运行。
+Desktop 的 `--facts` 模式在每轮末键的可见高亮
 就绪后请求同版本结构。输出 `structureMs` 从该键的 keydown 时间戳计至结构结果返回，
 包含前台阶段。与不主动请求结构的默认测试分开报告。
 

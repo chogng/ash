@@ -14,6 +14,7 @@ import { editorSelectionForeground } from '../../../common/core/editorColorRegis
 import { InlineDecoration, InlineDecorationType } from '../../../common/viewModel/inlineDecorations.js';
 import { type TextModelChange } from '../../../common/core/textChange.js';
 import { type ViewportData } from '../../../common/viewLayout/viewLinesViewportData.js';
+import { type ViewModelDecoration } from '../../../common/viewModel/viewModelDecoration.js';
 import { type TextModel } from '../../../common/model/textModel.js';
 import { type IEditorConfiguration } from '../../../common/config/editorConfiguration.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
@@ -57,6 +58,9 @@ export class ViewLines extends ViewPart implements IViewLines {
 	private readonly textMeasurer: TextMeasurer;
 	private _viewLineOptions: ViewLineOptions;
 	private lastViewportData: ViewportData | undefined;
+	private hadSelection = false;
+	private decorationsChanged = false;
+	private renderedDecorations: readonly ViewModelDecoration[] = [];
 	private _maxLineWidth = 0;
 	private contentRevision = 0;
 	private horizontalRevealRequest: { readonly range: Range; readonly minimalReveal: boolean; readonly scrollType: ScrollType; readonly originScrollTop: number; readonly targetScrollTop: number; } | undefined;
@@ -90,7 +94,8 @@ export class ViewLines extends ViewPart implements IViewLines {
 				isDirty: line => line.isDirty,
 				renderLine: (line, visualLine) => {
 					const lineDomNode = line.getDomNode();
-					lineDomNode.dataset.logicalLineIndex = String(visualLine.logicalLineIndex);
+					const index = String(visualLine.logicalLineIndex);
+					if (lineDomNode.dataset.logicalLineIndex !== index) lineDomNode.dataset.logicalLineIndex = index;
 					const renderedOnGpu = this.isGpuLine(visualLine.visualLineIndex + 1);
 					lineDomNode.classList.toggle('gpu-rendered', renderedOnGpu);
 					if (renderedOnGpu) {
@@ -136,12 +141,24 @@ export class ViewLines extends ViewPart implements IViewLines {
 
 	public renderText(viewportData: ViewportData): void {
 		this.lastViewportData = viewportData;
+		this.hadSelection = viewportData.selections.some(selection => !selection.isEmpty());
+		// Tokenization may republish identical bracket colors. Only changes
+		// to the inline projection require re-rendering the underlying text.
+		const decorations = viewportData.getDecorationsInViewport();
+		if (this.decorationsChanged && !sameInlineDecorations(this.renderedDecorations, decorations)) {
+			for (const group of [this.renderedDecorations, decorations]) {
+				for (const { range } of group) {
+					const start = Math.max(viewportData.startLineNumber, range.startLineNumber);
+					const end = Math.min(viewportData.endLineNumber, range.endLineNumber);
+					for (let i = start - 1; i < end; i++) this._visibleLines.renderedLines.get(i)?.onDecorationsChanged();
+				}
+			}
+		}
+		this.renderedDecorations = decorations;
+		this.decorationsChanged = false;
 		this._checkMonospaceFontAssumptions();
 		this._visibleLines.render(viewportData);
 		this.updateLineWidths();
-		// Reveal uses the measured extent of the new rows before the host binds
-		// its RenderingContext, including text wider than the model estimate.
-		this.applyHorizontalReveal(viewportData);
 	}
 
 	public render(context: RestrictedRenderingContext): void {
@@ -152,7 +169,8 @@ export class ViewLines extends ViewPart implements IViewLines {
 		return this._onOptionsMaybeChanged(this._context.configuration, this._context.theme.type);
 	}
 
-	public override onCursorStateChanged(_event?: ViewCursorStateChangedEvent): boolean {
+	public override onCursorStateChanged(event?: ViewCursorStateChangedEvent): boolean {
+		if (event && !this.hadSelection && event.selections.every(selection => selection.isEmpty())) return false;
 		if (this._context.theme.value.getColor(editorSelectionForeground)) return this.invalidateContent();
 		let changed = false;
 		for (const line of this._visibleLines.renderedLines.values()) changed = line.onSelectionChanged() || changed;
@@ -161,7 +179,7 @@ export class ViewLines extends ViewPart implements IViewLines {
 	}
 
 	public override onDecorationsChanged(_event?: ViewDecorationsChangedEvent): boolean {
-		for (const line of this._visibleLines.renderedLines.values()) line.onDecorationsChanged();
+		this.decorationsChanged = true;
 		this.contentRevision += 1;
 		this._maxLineWidth = 0;
 		return this._visibleLines.renderedLines.size > 0;
@@ -171,8 +189,17 @@ export class ViewLines extends ViewPart implements IViewLines {
 		return this.invalidateContent();
 	}
 
-	public override onLinesChanged(_event?: ViewLinesChangedEvent): boolean {
-		return this.invalidateContent();
+	public override onLinesChanged(event?: ViewLinesChangedEvent): boolean {
+		if (!event) return this.invalidateContent();
+		this._visibleLines.acceptLineChange(this.model.version);
+		this.lastViewportData = undefined;
+		this._maxLineWidth = 0;
+		this.contentRevision += 1;
+		const start = event.fromLineNumber - 1;
+		for (const [index, line] of this._visibleLines.renderedLines) {
+			if (index >= start && index < start + event.count) line.onContentChanged();
+		}
+		return this._visibleLines.renderedLines.size > 0;
 	}
 
 	public override onLinesDeleted(_event?: ViewLinesDeletedEvent): boolean {
@@ -496,20 +523,20 @@ export class ViewLines extends ViewPart implements IViewLines {
 		);
 	}
 
-	private applyHorizontalReveal(viewportData: ViewportData): void {
+	public applyHorizontalReveal(viewportData: ViewportData, gpu: IViewLines | undefined): void {
 		const request = this.horizontalRevealRequest;
 		if (!request) return;
 		const visualLineNumber = request.range.startLineNumber;
 		if (visualLineNumber < viewportData.startLineNumber || visualLineNumber > viewportData.endLineNumber) return;
-		const ranges = this._visibleRangesForLineRange(
-			visualLineNumber,
-			request.range.startColumn,
-			request.range.endColumn,
-		);
-		if (!ranges || ranges.ranges.length === 0) return;
+		// GPU rows intentionally have empty DOM glyphs. Both renderers have
+		// finished this frame, including any GPU fallback to DOM.
+		const ranges = this.isGpuLine(visualLineNumber)
+			? gpu?.linesVisibleRangesForRange(request.range, false)?.[0]?.ranges
+			: this._visibleRangesForLineRange(visualLineNumber, request.range.startColumn, request.range.endColumn)?.ranges;
+		if (!ranges?.length) return;
 		this.horizontalRevealRequest = undefined;
-		let boxStart = Math.min(...ranges.ranges.map(range => range.left));
-		let boxEnd = Math.max(...ranges.ranges.map(range => range.left + range.width));
+		let boxStart = Math.min(...ranges.map(range => range.left));
+		let boxEnd = Math.max(...ranges.map(range => range.left + range.width));
 		if (!request.minimalReveal) {
 			boxStart = Math.max(0, boxStart - 30);
 			boxEnd += this._context.configuration.options.get(EditorOption.revealHorizontalRightPadding);
@@ -522,6 +549,18 @@ export class ViewLines extends ViewPart implements IViewLines {
 		else if (boxEnd > viewportEnd) scrollLeft = boxEnd - (viewportEnd - viewport.left);
 		this._context.viewLayout.setScrollPosition({ scrollLeft }, request.scrollType);
 	}
+}
+
+function sameInlineDecorations(previous: readonly ViewModelDecoration[], current: readonly ViewModelDecoration[]): boolean {
+	return previous.length === current.length && previous.every(({ range, options: a }, i) => {
+		const { range: next, options: b } = current[i]!;
+		// Injected text also affects the line mapping and may carry its own
+		// inline styles. Leave those updates on the full invalidation path.
+		return !a.before && !a.after && !b.before && !b.after && range.equalsRange(next)
+			&& a.inlineClassName === b.inlineClassName && a.inlineClassNameAffectsLetterSpacing === b.inlineClassNameAffectsLetterSpacing
+			&& a.beforeContentClassName === b.beforeContentClassName && a.afterContentClassName === b.afterContentClassName
+			&& a.affectsFont === b.affectsFont;
+	});
 }
 
 function revealRange(event: ViewRevealRangeRequestEvent): Range | null {
@@ -630,7 +669,7 @@ export class LineWidthIndex extends Disposable {
 	private readonly widthCounts = new Map<number, number>();
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	private readonly pendingMeasurement = this._register(new MutableDisposable<IDisposable>());
-	private readonly observedLineIndexes = new Set<number>();
+	private readonly observedWidths = new Map<number, number>();
 	private readonly initialMeasurement: ResolvedInitialMeasurement | undefined;
 	private maximumWidth = 0;
 	private nextLineIndex = 0;
@@ -669,7 +708,7 @@ export class LineWidthIndex extends Disposable {
 		const previousMaximum = this.maximumWidth;
 		this.widths = [];
 		this.widthCounts.clear();
-		this.observedLineIndexes.clear();
+		this.observedWidths.clear();
 		this.maximumWidth = 0;
 		for (let lineIndex = 0; lineIndex < this.model.lineCount; lineIndex++) {
 			const width = this.measure(lineIndex);
@@ -682,12 +721,28 @@ export class LineWidthIndex extends Disposable {
 	}
 
 	applyModelChange(change: TextModelChange): void {
-		if (this.initialMeasurement && !this.complete) {
-			this.startInitialMeasurement();
-			return;
-		}
 		const previousMaximum = this.maximumWidth;
 		const groups = groupAffectedLines(change);
+		if (this.initialMeasurement && (!this.complete || this.observedWidths.size)) {
+			// Keep the scheduled scan and already measured rows while typing.
+			// Structural edits can shift both the prefix and sparse observations.
+			if (this.scanVersion + 1 !== change.version || change.version !== this.model.version
+				|| groups.some(group => group.lineDelta !== 0 || group.oldStartLineIndex !== group.oldEndLineIndex)) {
+				this.startInitialMeasurement();
+				return;
+			}
+			for (const { oldStartLineIndex: index } of groups) {
+				const oldWidth = index < this.nextLineIndex ? this.widths[index] : this.observedWidths.get(index);
+				if (oldWidth === undefined) continue;
+				const width = this.measure(index);
+				if (index < this.nextLineIndex) this.widths[index] = width;
+				else this.observedWidths.set(index, width);
+				this.removeWidth(oldWidth);
+				this.addWidth(width);
+			}
+			this.finishChange(previousMaximum);
+			return;
+		}
 		let cumulativeLineDelta = 0;
 		const measured: MeasuredLineGroup[] = [];
 		for (const group of groups) {
@@ -722,13 +777,17 @@ export class LineWidthIndex extends Disposable {
 			this.rebuild();
 			return;
 		}
+		this.nextLineIndex = this.model.lineCount;
+		this.finishChange(previousMaximum);
+	}
+
+	private finishChange(previousMaximum: number): void {
 		if (!this.widthCounts.has(this.maximumWidth)) {
 			this.maximumWidth = 0;
 			for (const width of this.widthCounts.keys()) {
 				this.maximumWidth = Math.max(this.maximumWidth, width);
 			}
 		}
-		this.nextLineIndex = this.model.lineCount;
 		this.scanVersion = this.model.version;
 		if (this.maximumWidth !== previousMaximum) this.changeEmitter.fire();
 	}
@@ -740,9 +799,10 @@ export class LineWidthIndex extends Disposable {
 			if (!Number.isSafeInteger(lineIndex) || lineIndex < 0 || lineIndex >= this.model.lineCount) {
 				throw new RangeError('Observed Stanza line index is outside the text model');
 			}
-			if (lineIndex < this.nextLineIndex || this.observedLineIndexes.has(lineIndex)) continue;
-			this.observedLineIndexes.add(lineIndex);
-			this.maximumWidth = Math.max(this.maximumWidth, this.measure(lineIndex));
+			if (lineIndex < this.nextLineIndex || this.observedWidths.has(lineIndex)) continue;
+			const width = this.measure(lineIndex);
+			this.observedWidths.set(lineIndex, width);
+			this.addWidth(width);
 		}
 		if (this.maximumWidth !== previousMaximum) this.changeEmitter.fire();
 	}
@@ -754,7 +814,7 @@ export class LineWidthIndex extends Disposable {
 		this.pendingMeasurement.clear();
 		this.widths = [];
 		this.widthCounts.clear();
-		this.observedLineIndexes.clear();
+		this.observedWidths.clear();
 		this.maximumWidth = 0;
 		this.nextLineIndex = 0;
 		this.scanVersion = this.model.version;
@@ -782,9 +842,15 @@ export class LineWidthIndex extends Disposable {
 	private measureNextSlice(lineCount: number): void {
 		const endLineIndex = Math.min(this.initialScanLineCount, this.nextLineIndex + lineCount);
 		for (; this.nextLineIndex < endLineIndex; this.nextLineIndex += 1) {
-			const width = this.measure(this.nextLineIndex);
-			this.widths.push(width);
-			this.addWidth(width);
+			const observed = this.observedWidths.get(this.nextLineIndex);
+			if (observed !== undefined) {
+				this.observedWidths.delete(this.nextLineIndex);
+				this.widths.push(observed);
+			} else {
+				const width = this.measure(this.nextLineIndex);
+				this.widths.push(width);
+				this.addWidth(width);
+			}
 		}
 	}
 

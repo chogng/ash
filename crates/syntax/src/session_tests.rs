@@ -252,7 +252,7 @@ fn local_binding_falls_back_on_ambiguous_edits() {
 }
 
 #[test]
-fn local_binding_rechecks_text_predicates_and_merges_following_edits() {
+fn local_binding_rechecks_text_predicates_and_commits_before_moving() {
     let rev = DocumentRevision::new;
     let language = SyntaxLanguage::Javascript;
     let mut text = "const old = 0;\nconst cons = fn('😀', [1]);\nconst next = 3;".to_string();
@@ -278,9 +278,15 @@ fn local_binding_rechecks_text_predicates_and_merges_following_edits() {
         );
         assert_eq!(
             session.parsed.document().revision(),
-            rev(if version == 4 { 4 } else { 1 })
+            rev(if version == 4 { 3 } else { 1 })
         );
+        assert_eq!(session.checked.as_ref().unwrap().revision(), rev(version));
     }
+    let cold = SyntaxDocument::open(language, rev(4), &text).unwrap();
+    assert_eq!(
+        session.prepare(&|| false).unwrap().document().snapshot(),
+        cold.snapshot()
+    );
 }
 
 #[test]
@@ -531,6 +537,62 @@ fn checked_viewport_preserves_replacements_and_deletions_until_commit() {
 }
 
 #[test]
+fn comment_leaf_matches_cold_with_trailing_code_and_rejects_boundary_edits() {
+    let rev = DocumentRevision::new;
+    for language in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
+        let mut text = "/* 说明🦀\r\n * body\r\nend */ const n = 1;\r\nfunction f() { return /* price */ n; }\r\n// tail".to_owned();
+        let mut session = ScheduledSyntaxSession::new(
+            SyntaxSession::open_shared(language, rev(1), &text).unwrap(),
+        );
+        session.facts_delta(4, None, &|| false).unwrap();
+        for (i, (find, replacement, local)) in [
+            ("🦀", "🦀x", true),
+            ("body", "内容😀", true),
+            ("内容😀", "body", true),
+            ("end", "ending", true),
+            ("price", "金额", true),
+            ("金额", "x\ny", false),
+            ("tail", "line", false),
+            ("body", "*/ const extra = 2; /*", false),
+            ("*/ const extra = 2; /*", "body", false),
+            ("ending */", "ending", false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let version = rev(2 + i as u64);
+            let start = text.find(find).unwrap();
+            let range = start..start + find.len();
+            text.replace_range(range.clone(), replacement);
+            session
+                .update(version, &[SyntaxEdit::replace(range, replacement)])
+                .unwrap();
+            let cold = SyntaxDocument::open(language, version, &text).unwrap();
+            assert!(matches!(
+                session.prepare_structure(&|| true),
+                Err(SyntaxError::ParseCancelled)
+            ));
+            let rows = [0..cold.line_count()];
+            let (tokens, pairs, _) = session.query_viewport(&rows, 4, &|| false).unwrap();
+            assert_eq!(session.checked.is_some(), local, "{language:?} {find}");
+            assert_eq!(
+                (tokens, pairs),
+                cold.editor_viewport(&rows, 4, &|| false).unwrap()
+            );
+            let facts = session.facts_delta(4, None, &|| false).unwrap().delta;
+            let fresh = cold.editor_facts(4, &|| false).unwrap().delta(None, &[]);
+            assert_eq!(facts.symbols.items, fresh.symbols.items);
+            assert_eq!(facts.folds.items, fresh.folds.items);
+            assert_eq!(facts.diagnostics.items, fresh.diagnostics.items);
+            assert_eq!(
+                session.prepare(&|| false).unwrap().document().snapshot(),
+                cold.snapshot()
+            );
+        }
+    }
+}
+
+#[test]
 fn checked_publication_matches_cold_structure_through_renames_and_fallback() {
     let rev = DocumentRevision::new;
     for language in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
@@ -654,4 +716,339 @@ fn only_complete_text_invariant_js_captures_allow_interior_edits() {
             .collect::<Vec<_>>();
         assert_eq!(marked, expected, "{text}");
     }
+}
+
+fn compare_unit(session: &mut ScheduledSyntaxSession, language: SyntaxLanguage, text: &str) {
+    let cold = SyntaxDocument::open(language, session.revision(), text).unwrap();
+    let rows = [0..1, 1..cold.line_count()];
+    let (tokens, pairs, _) = session.query_viewport(&rows, 4, &|| false).unwrap();
+    assert!(
+        !session.units.is_empty(),
+        "expected local structure for {text}"
+    );
+    assert_eq!(
+        (tokens, pairs),
+        cold.editor_viewport(&rows, 4, &|| false).unwrap()
+    );
+    let current = session.facts_delta(4, None, &|| false).unwrap().delta;
+    let expected = cold.editor_facts(4, &|| false).unwrap().delta(None, &[]);
+    assert_eq!(current.symbols.items, expected.symbols.items);
+    assert_eq!(current.folds.items, expected.folds.items);
+    assert_eq!(current.diagnostics.items, expected.diagnostics.items);
+}
+
+#[test]
+fn local_structure_matches_cold_through_shape_changes_and_materialization() {
+    let rev = DocumentRevision::new;
+    for lang in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
+        let mut text="const before = '😀';\r\nexport class Counter {\r\n  value(input) { return input.count; }\r\n}\r\nfunction tail() { return true; }".to_string();
+        let mut s =
+            ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &text).unwrap());
+        s.facts_delta(4, None, &|| false).unwrap();
+        for (i, (old, new)) in [
+            ("input.count", "input.count + 42"),
+            (" + 42", "?.map(x => [x, '💡'])"),
+            (
+                "value(input)",
+                "reset() {\r\n    this.count = 0;\r\n  }\r\n  value(input)",
+            ),
+            ("reset", "clear"),
+            ("this.count = 0;", "if (ready) { this.count = 1; }"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = text.find(old).unwrap();
+            let range = at..at + old.len();
+            text.replace_range(range.clone(), new);
+            s.update(rev(i as u64 + 2), &[SyntaxEdit::replace(range, new)])
+                .unwrap();
+            assert!(matches!(
+                s.query_viewport(&[0..1], 4, &|| true),
+                Err(SyntaxError::ParseCancelled)
+            ));
+            compare_unit(&mut s, lang, &text);
+        }
+        let mut fork = s.fork_shared().unwrap();
+        compare_unit(&mut fork, lang, &text);
+        let cold = SyntaxDocument::open(lang, s.revision(), &text).unwrap();
+        assert_eq!(
+            s.prepare(&|| false).unwrap().document().snapshot(),
+            cold.snapshot()
+        );
+        let at = text.find("this.count").unwrap();
+        text.insert_str(at, "/*");
+        fork.update(rev(7), &[SyntaxEdit::insert(at, "/*")])
+            .unwrap();
+        let cold = SyntaxDocument::open(lang, rev(7), &text).unwrap();
+        let ranges = [0..cold.line_count()];
+        let (rows, pairs, _) = fork.query_viewport(&ranges, 4, &|| false).unwrap();
+        assert!(fork.units.is_empty());
+        assert_eq!(
+            (rows, pairs),
+            cold.editor_viewport(&ranges, 4, &|| false).unwrap()
+        );
+    }
+}
+
+#[test]
+fn recovered_binding_unit_tracks_error_and_repair_at_each_position() {
+    let rev = DocumentRevision::new;
+    let lang = SyntaxLanguage::Javascript;
+    for row in [0, 1, 2] {
+        let mut text = "const value0 = 123;\nconst value1 = 2;\nconst value2 = 3;".to_string();
+        let at = text.find(&format!("const value{row}")).unwrap();
+        let mut s =
+            ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &text).unwrap());
+        s.facts_delta(4, None, &|| false).unwrap();
+        for version in 2..=7 {
+            let insert = version % 2 == 0;
+            let range = at..at + usize::from(!insert);
+            let value = if insert { "x" } else { "" };
+            text.replace_range(range.clone(), value);
+            s.update(rev(version), &[SyntaxEdit::replace(range, value)])
+                .unwrap();
+            compare_unit(&mut s, lang, &text);
+        }
+    }
+}
+
+#[test]
+#[ignore = "Manual 201040-line structure recovery and cold equivalence"]
+fn structure_unit_recovery_probe() {
+    let rev = DocumentRevision::new;
+    use SyntaxLanguage::Javascript;
+    use SyntaxLanguage::Typescript;
+    let n = 201040;
+    let source = (0..n)
+        .map(|i| format!("const value{i} = {};", if i == 0 { n } else { i }))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for (lang, row, valid) in [
+        (Javascript, 0, false),
+        (Javascript, n / 2, false),
+        (Javascript, n - 1, false),
+        (Javascript, n / 2, true),
+        (Typescript, n / 2, true),
+    ] {
+        let mut s =
+            ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &source).unwrap());
+        s.facts_delta(4, None, &|| false).unwrap();
+        let at = s.text.line_to_byte(row);
+        let mut visible = Vec::new();
+        let mut structure = Vec::new();
+        for version in 2..=21 {
+            let insert = version % 2 == 0;
+            let edit = if valid {
+                let replacement = if insert {
+                    "export class Counter { next() { return 1; } }"
+                } else {
+                    "export function next(value) { return value + 1; }"
+                };
+                SyntaxEdit::replace(at..s.text.line_to_byte(row + 1) - 1, replacement)
+            } else if insert {
+                SyntaxEdit::insert(at, "x")
+            } else {
+                SyntaxEdit::delete(at..at + 1)
+            };
+            let started = Instant::now();
+            s.update(rev(version), &[edit]).unwrap();
+            let view = [row.min(n - 24)..(row + 24).min(n)];
+            let (tokens, pairs, _) = s.query_viewport(&view, 4, &|| false).unwrap();
+            visible.push(started.elapsed());
+            assert!(!s.units.is_empty(), "row {row} version {version}");
+            let started = Instant::now();
+            let delta = s
+                .facts_delta(4, Some((rev(version - 1), 4)), &|| false)
+                .unwrap();
+            structure.push(started.elapsed());
+            assert_eq!(delta.base_revision, Some(rev(version - 1)));
+            if version >= 20 {
+                let cold =
+                    SyntaxSession::open_shared(lang, rev(version), &s.text.to_string()).unwrap();
+                assert_eq!(
+                    (tokens, pairs),
+                    cold.document()
+                        .editor_viewport(&view, 4, &|| false)
+                        .unwrap()
+                );
+                for start in (0..n).step_by(4096) {
+                    let ranges = [start..(start + 4096).min(n)];
+                    let (rows, pairs, _) = s.query_viewport(&ranges, 4, &|| false).unwrap();
+                    assert!(
+                        (rows, pairs)
+                            == cold
+                                .document()
+                                .editor_viewport(&ranges, 4, &|| false)
+                                .unwrap()
+                    );
+                }
+                let fresh = cold
+                    .document()
+                    .editor_facts(4, &|| false)
+                    .unwrap()
+                    .delta(None, &[]);
+                let facts = s.facts_delta(4, None, &|| false).unwrap().delta;
+                assert_eq!(facts.symbols.items, fresh.symbols.items);
+                assert_eq!(facts.folds.items, fresh.folds.items);
+                assert_eq!(facts.diagnostics.items, fresh.diagnostics.items);
+            }
+        }
+        visible.sort();
+        structure.sort();
+        eprintln!(
+            "row={} language={lang:?} valid={valid} local=20 visible_p95={:?} facts_p95={:?} cold_checked=2x{n}",
+            row + 1,
+            visible[18],
+            structure[18]
+        );
+    }
+}
+
+#[test]
+fn independent_statement_units_follow_moved_lines_and_stay_out_of_neighbor_queries() {
+    let rev = DocumentRevision::new;
+    let lang = SyntaxLanguage::Javascript;
+    let mut text="function first() { return 1; }\nconst separator = 0;\nfunction second(obj) { return obj.test; }\nconst next = 1;\nconst last = 3;".to_string();
+    let mut s =
+        ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &text).unwrap());
+    s.facts_delta(4, None, &|| false).unwrap();
+    for (version, (old, new, count)) in [
+        ("obj.test", "obj.test([1,2])", 1),
+        ("return 1;", "\n  return ['😀', 1];\n", 2),
+        ("const last", "xconst last", 3),
+        ("test([1,2])", "value?.map(x => (x + 1))", 3),
+        ("['😀', 1]", "true", 3),
+        ("xconst last", "const last", 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = text.find(old).unwrap();
+        let edit = SyntaxEdit::replace(start..start + old.len(), new);
+        text.replace_range(edit.range(), new);
+        s.update(rev(2 + version as u64), &[edit]).unwrap();
+        compare_unit(&mut s, lang, &text);
+        assert_eq!(s.units.len(), count);
+        let cold = SyntaxDocument::open(lang, s.revision(), &text).unwrap();
+        let ranges = [0..cold.line_count(), 1..3];
+        let (rows, pairs, _) = s.query_viewport(&ranges, 4, &|| false).unwrap();
+        assert_eq!(
+            (rows, pairs),
+            cold.editor_viewport(&ranges, 4, &|| false).unwrap()
+        );
+    }
+    let cold = SyntaxDocument::open(lang, s.revision(), &text).unwrap();
+    assert_eq!(
+        s.prepare(&|| false).unwrap().document().snapshot(),
+        cold.snapshot()
+    );
+}
+
+#[test]
+fn paired_edits_preserve_unit_and_descending_history_after_moving_from_a_token_edit() {
+    let rev = DocumentRevision::new;
+    let lang = SyntaxLanguage::Javascript;
+    let mut text =
+        "const value = '😀';\nfunction f(arg) { return arg + 1; }\nconst tail = 2;".to_owned();
+    let mut s =
+        ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &text).unwrap());
+    s.facts_delta(4, None, &|| false).unwrap();
+    s.update(rev(2), &[SyntaxEdit::insert(8, "x")]).unwrap();
+    text.insert(8, 'x');
+    s.query_viewport(&[0..3], 4, &|| false).unwrap();
+    assert!(s.checked.is_some());
+
+    let start = text.find("arg +").unwrap();
+    let end = text.find("; }").unwrap();
+    s.update(
+        rev(3),
+        &[SyntaxEdit::insert(start, "["), SyntaxEdit::insert(end, "]")],
+    )
+    .unwrap();
+    text.insert(end, ']');
+    text.insert(start, '[');
+    let patch = s.facts_delta(4, Some((rev(1), 4)), &|| false).unwrap();
+    assert_eq!(patch.base_revision, Some(rev(1)));
+    assert_eq!(patch.edits.len(), 3);
+    assert!(patch.edits[1][1] > patch.edits[2][1]);
+    compare_unit(&mut s, lang, &text);
+    let at = text.find("const tail").unwrap();
+    s.update(rev(4), &[SyntaxEdit::insert(at, "x")]).unwrap();
+    s.update(rev(5), &[SyntaxEdit::delete(at..at + 1)]).unwrap();
+    compare_unit(&mut s, lang, &text);
+    assert_eq!(s.units.len(), 1);
+    assert_eq!(s.parsed.document().revision(), rev(5));
+
+    // A declaration adjacent to a replacement lacks a reliable native guard.
+    s.update(rev(6), &[SyntaxEdit::insert(at, "x")]).unwrap();
+    text.insert(at, 'x');
+    let cold = SyntaxDocument::open(lang, rev(6), &text).unwrap();
+    let (rows, pairs, _) = s.query_viewport(&[0..3], 4, &|| false).unwrap();
+    assert!(s.units.is_empty());
+    assert_eq!(
+        (rows, pairs),
+        cold.editor_viewport(&[0..3], 4, &|| false).unwrap()
+    );
+}
+
+#[test]
+fn declaration_split_and_rejoin_preserve_symbols_and_offsets() {
+    let rev = DocumentRevision::new;
+    for lang in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
+        let mut text = "const first = 0;\n  const old = 1;\nconst last = 2;".to_owned();
+        let mut s =
+            ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &text).unwrap());
+        s.facts_delta(4, None, &|| false).unwrap();
+        let start = text.find("const old").unwrap();
+        for (version, replacement) in [
+            "function café() { return '💡'; } class B { method() {} }",
+            "export function run() {\n    return 1;\n  }\n  const b = () => 2;",
+            "const old = 1;",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let end = text.find("\nconst last").unwrap();
+            s.update(
+                rev(version as u64 + 2),
+                &[SyntaxEdit::replace(start..end, replacement)],
+            )
+            .unwrap();
+            text.replace_range(start..end, replacement);
+            compare_unit(&mut s, lang, &text);
+        }
+    }
+}
+
+#[test]
+fn snapshot_journal_only_retains_changed_bytes_and_replays_skipped_revisions() {
+    let rev = DocumentRevision::new;
+    let lang = SyntaxLanguage::Javascript;
+    let source = "const label = '😀';\nconst value = 0;\nconst end = 3;\n".repeat(22000);
+    let mut front =
+        ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &source).unwrap());
+    let mut back = front.fork_shared().unwrap();
+    let changed = source.replacen("0;", "[0, 1];", 1);
+    let mut previous = &source;
+    for (revision, text) in [(2, &source), (3, &changed), (4, &changed)] {
+        let edits = front
+            .update_recorded(
+                rev(revision),
+                vec![SyntaxEdit::replace(0..previous.len(), text.as_str())],
+            )
+            .unwrap();
+        if revision == 3 {
+            assert_eq!(edits.len(), 1);
+            assert_eq!(edits[0].replacement(), "[0, 1]");
+        } else {
+            assert!(edits.is_empty());
+        }
+        back.update(rev(revision), &edits).unwrap();
+        previous = text;
+    }
+    assert_eq!(front.text, back.text);
+    assert_eq!(back.text, changed.as_str());
+    back.prepare_structure(&|| false).unwrap();
+    assert_eq!(back.units.len(), 1);
 }

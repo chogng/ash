@@ -8,6 +8,9 @@ import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { StatementViewport } from '../../browser/statementViewport.js';
+import { TreeSitterSyntaxTokenBackend } from '../../../../../editor/common/model/tokens/treeSitter/treeSitterSyntaxTokenBackend.js';
 import { after, before, test } from 'mocha';
 import * as treeSitterNamespace from '@vscode/tree-sitter-wasm';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
@@ -246,6 +249,122 @@ test('Markdown hypothetical edits preserve embedded language and relative Unicod
 	assert.equal(model.getLineContent(4), 'print("你好🙂")');
 });
 
+
+test('in-process statement queries match whole documents and leave uncertain edits pending', async () => {
+	const url = pathToFileURL('.build/syntax-viewport/web/ash_syntax_viewport.js');
+	const bindings = await import(url.href);
+	bindings.initSync({ module: readFileSync(new URL('ash_syntax_viewport_bg.wasm', url)) });
+	const js = (await load('javascript'))!;
+	const parser = new js.Parser();
+	parser.setLanguage(js.language);
+	using release = toDisposable(() => parser.delete());
+	const viewport = new StatementViewport(bindings, parser, js.query);
+	// A declaration-looking source line is insufficient evidence. A different
+	// host context or a multiline token on that row rules out local publication.
+	{
+		using model = new TextModel('const total = 1;', { languageId: 'javascript' });
+		const parse = viewport.forModel(model);
+		let checked = false;
+		using listener = model.onDidChangeContent(change => {
+			checked = true;
+			assert.equal(parse(change, [{ name: 'comment', start: 0, end: 16 }]), undefined);
+		});
+		model.applyOperations([{ range: new Range(1, 15, 1, 15), text: '2' }]);
+		assert.ok(checked);
+	}
+	for (const [source, edits] of [
+		['const result = 42;\r\nlet other = 3;', [[1, 0, 'x'], [2, 0, 'z'], [1, 2, ''], [16, 0, '1']]],
+		['let n = 1;\n// 🦀', [[10, 0, ' + ctx.amount'], [9, 1, '99']]],
+		["let name = 'a';", [[14, 0, 'b'], [13, 2, 'c']]],
+		['const first = 1;\nlet second = 2;', [[7, 0, 'A'], [7, 6, 'ALL_CAPS']]],
+		['var n = 1;', [[10, 0, '2'], [9, 2, '34.5'], [5, 1, 'console'], [5, 7, 'local']]],
+		['const answer = 1;\nlet next = 2;', [[1, 0, 'x'], [1, 0, 'pending'], [2, 0, 'z']]],
+		['const net0 = input.price * count + 10;', [[33, 0, 's'], [33, 0, 'x'], [26, 1, '%'], [14, 5, 'console']]],
+		['function total(input) {\n  return input.price * count + 10;\n}', [[29, 0, 's'], [29, 0, 'x'], [22, 1, '-'], [10, 5, 'cart']]],
+		['/* note\n * [example]\n */\nconst x = 2;', [[8, 0, 's'], [9, 0, '[]'], [8, 3, '']]],
+		['  /* note\r\nend */\r\nlet a = 2;', [[10, 0, 's'], [11, 0, '()']]],
+		['/* note\nend */ let x = 2;', [[8, 0, '张'], [9, 0, '🦀'], [8, 3, 'a']]],
+		['/* 说明🦀\r\n * 内容\r\n */ const v = "*/";', [[6, 0, '🦀'], [8, 0, '()'], [6, 4, '更新']]],
+	] as const) {
+		using model = new TextModel(source, { languageId: 'javascript' });
+		const row = source.startsWith('function total') || source.startsWith('/* 说明') ? 2 : 1;
+		const parse = viewport.forModel(model);
+		const session = library.createSession(model);
+		const sent: number[] = [], queries: number[] = [], local: number[] = [];
+		const engines: string[] = [];
+		using backend = new TreeSitterSyntaxTokenBackend(model, {
+			...session, execution: 'rust',
+			parseLocal(change, tokens, previousLine) {
+				if (!source.startsWith('function total')) return parse(change, tokens, previousLine);
+				// The worker does not attach the native member-access witness.
+				if (change.version === 2) assert.equal(parse(change, tokens), undefined);
+				return parse(change, tokens.map(t => ({ ...t, stableIdentifier: t.name === 'property' })));
+			},
+			update(change) { sent.push(change.version); session.update(change); },
+			request(operation, data, token) {
+				if (operation === 'highlight') queries.push(model.version);
+				return session.request(operation, data, token);
+			},
+		}, () => undefined, sample => {
+			if (sample.operation === 'local') {
+				local.push(sample.version!);
+				engines.push(sample.localParser!);
+			}
+		});
+		const ranges = [{ startLineNumber: 1, endLineNumber: model.getLineCount() }];
+		backend.setVisibleLines(ranges);
+		await backend.whenReady(CancellationToken.None);
+		for (const [column, length, text] of edits) {
+			const requests = queries.length;
+			model.applyOperations([{ range: new Range(row, column, row, column + length), text }]);
+			assert.equal(backend.modelVersion, model.version, model.getValue());
+			assert.equal(queries.length, requests);
+			assert.equal(sent.at(-1), model.version);
+			using cold = new TreeSitterSyntaxTokenBackend(model, library.createSession(model), () => undefined);
+			cold.setVisibleLines(ranges);
+			await cold.whenReady(CancellationToken.None);
+			for (let i = 1; i <= model.getLineCount(); i++) {
+				assert.deepEqual(backend.getTokenCaptures(i), cold.getTokenCaptures(i), model.getValue());
+			}
+		}
+		assert.ok(local.length >= 2);
+		if (source.startsWith('var n')) assert.deepEqual(engines, ['tree-sitter', 'rust', 'tree-sitter', 'tree-sitter']);
+		if (source.trimStart().startsWith('/*')) assert.deepEqual(engines.slice(0, 2), ['tree-sitter', 'rust']);
+		if (source.startsWith('const net0')) assert.deepEqual(engines, ['tree-sitter', 'rust', 'tree-sitter', 'tree-sitter']);
+		if (source.startsWith('function total')) assert.deepEqual(engines, ['tree-sitter', 'rust', 'tree-sitter', 'rust']);
+		if (source.startsWith('const answer') || source.startsWith('let name')) assert.equal(engines[1], 'rust', source);
+		model.applyOperations([{ range: new Range(1, 1, 1, 1), text: '/* open\nclose */' }]);
+		assert.equal(backend.hasAccurateTokensForLine(1), false);
+		await backend.whenReady(CancellationToken.None);
+		assert.equal(queries.at(-1), model.version);
+		assert.equal(backend.getTokenCaptures(1)[0]?.name, 'comment');
+	}
+	for (const [source, line, insert] of [
+		['/* note\nend */', 1, ' */'],
+		['/* note\nend */ let x = 2;', 1, '*/ /*'],
+		['/* note\nbody\nend */', 2, 'x'],
+		['/* note\nmissing end', 1, 'x'],
+		['/* outer\n/*\nend */', 2, '/'],
+		['/* note\n' + 'x'.repeat(1024) + '*/', 1, 'x'],
+		['/* note\n' + '\n'.repeat(15) + '*/', 1, 'x'],
+	] as const) {
+		using model = new TextModel(source, { languageId: 'javascript' });
+		const parse = viewport.forModel(model);
+		const end = model.getLineLength(line);
+		let checked = false;
+		using listener = model.onDidChangeContent(change => {
+			checked = true;
+			assert.equal(parse(change, [{ name: 'comment', start: 0, end }]), undefined);
+			if (line === 2) {
+				const prior = { name: 'comment', start: 0, end: model.getLineLength(1) };
+				assert.equal(parse(change, [{ name: 'comment', start: 0, end }], () => [{ ...prior, languageId: 'html' }]), undefined);
+				if (insert === '/') assert.equal(parse(change, [{ name: 'comment', start: 0, end }], () => [prior]), undefined);
+			}
+		});
+		model.applyOperations([{ range: new Range(line, end + 1, line, end + 1), text: insert }]);
+		assert.ok(checked);
+	}
+});
 
 test('token inspection reads current UTF-16 captures from the shared backend and excludes stale revisions', async () => {
 	using model = new TextModel('/* 😀 */ function demo() {}', { languageId: 'javascript' });

@@ -154,6 +154,10 @@ test('status bar entries compact adjacent members of the same group', () => {
 	assert.equal(branchElement.classList.contains('compact-entry-hover'), true);
 	assert.equal(syncElement.classList.contains('compact-group-hover'), true);
 	assert.equal(syncElement.classList.contains('compact-entry-hover'), false);
+	problems.update({ text: '1' });
+	assert.equal(branchElement.classList.contains('compact-entry-hover'), true);
+	assert.equal(syncElement.classList.contains('compact-group-hover'), true);
+	assert.equal(problemsElement.textContent, '1');
 
 	syncElement.querySelector('.ash-statusbar-item-label')?.dispatchEvent(new dom.window.MouseEvent('mouseover', { bubbles: true }));
 	assert.equal(branchElement.classList.contains('compact-group-hover'), true);

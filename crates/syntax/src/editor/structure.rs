@@ -25,6 +25,15 @@ impl SyntaxDocument {
         tab_size: usize,
         cancelled: &impl Fn() -> bool,
     ) -> Result<Arc<EditorFacts>, SyntaxError> {
+        self.facts_with_units(tab_size, &[], cancelled)
+    }
+
+    pub(crate) fn facts_with_units(
+        &self,
+        tab_size: usize,
+        units: &[crate::document::StatementUnit],
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Arc<EditorFacts>, SyntaxError> {
         if cancelled() {
             return Err(SyntaxError::ParseCancelled);
         }
@@ -125,6 +134,30 @@ impl SyntaxDocument {
                 } else {
                     root.child(index as u32).unwrap()
                 };
+                if let Ok(slot) = units.binary_search_by_key(&index, |unit| unit.index) {
+                    let unit = &units[slot];
+                    // A recovered error or a split declaration can have several
+                    // children. Their ranges share the original slot's origin.
+                    let mut combined = NodeFacts {
+                        folds: Vec::new(),
+                        symbols: Vec::new(),
+                        diagnostics: Vec::new(),
+                    };
+                    let local = unit.local.tree.root_node();
+                    for child in unit.children.clone() {
+                        let facts = unit.local.collect_editor_node(
+                            local.child(child).unwrap(),
+                            node.start_position(),
+                            &mut symbol_cursor,
+                            cancelled,
+                        )?;
+                        combined.folds.extend(facts.folds);
+                        combined.symbols.extend(facts.symbols);
+                        combined.diagnostics.extend(facts.diagnostics);
+                    }
+                    nodes.push(Arc::new(combined));
+                    continue;
+                }
                 let old = previous.as_ref().and_then(|old| {
                     let root = old.tree.root_node();
                     let ids = old_ids.get_or_insert_with(|| {
@@ -141,8 +174,12 @@ impl SyntaxDocument {
                 } else if let Some(facts) = cache.pending.get(&node.id()) {
                     Arc::clone(facts)
                 } else {
-                    let facts =
-                        Arc::new(self.collect_editor_node(node, &mut symbol_cursor, cancelled)?);
+                    let facts = Arc::new(self.collect_editor_node(
+                        node,
+                        node.start_position(),
+                        &mut symbol_cursor,
+                        cancelled,
+                    )?);
                     cache.pending.insert(node.id(), Arc::clone(&facts));
                     facts
                 };
@@ -260,6 +297,7 @@ impl SyntaxDocument {
     fn collect_editor_node(
         &self,
         root: Node<'_>,
+        origin: tree_sitter::Point,
         symbol_cursor: &mut QueryCursor,
         cancelled: &impl Fn() -> bool,
     ) -> Result<NodeFacts, SyntaxError> {
@@ -319,7 +357,7 @@ impl SyntaxDocument {
             )
         });
         symbols.dedup();
-        let origin = root.start_position();
+
         // Adjacent range/selection endpoints often share a line. Reuse its
         // Rope slice rather than seeking from the document root for each field.
         let input = self.query_input();

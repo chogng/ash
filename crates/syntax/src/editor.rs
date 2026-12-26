@@ -142,7 +142,7 @@ struct FactChange {
     right: usize,
 }
 
-fn child_boundary(root: Node<'_>, before: impl Fn(Node<'_>) -> bool) -> usize {
+pub(super) fn child_boundary(root: Node<'_>, before: impl Fn(Node<'_>) -> bool) -> usize {
     let mut low = 0;
     let mut high = root.child_count() as usize;
     while low < high {

@@ -3,6 +3,7 @@ import { CancellationError } from '../../../base/common/errors.js';
 
 /** Transport-neutral entry point for workspace language-server locations. */
 export interface LanguageRequestOptions {
+	readonly getSyntaxDocumentId?: () => string | undefined;
 	readonly signal?: AbortSignal;
 }
 

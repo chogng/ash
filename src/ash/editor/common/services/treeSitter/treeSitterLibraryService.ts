@@ -9,15 +9,24 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 
 export const ITreeSitterLibraryService = createDecorator<ITreeSitterLibraryService>('treeSitterLibraryService');
 export interface TreeSitterSyntaxSession extends IDisposable {
+	/** Only available after the native server acknowledges this exact revision. */
+	getSharedDocumentId?(revision: number): string | undefined;
 	/** Optional first paint only. Never certifies syntax or structural facts. */
 	readonly initialPaint?: Promise<Pick<TreeSitterSyntaxResult, 'revision' | 'rows'> | undefined>;
 	readonly execution?: 'rust' | 'worker';
+	/** Viewport requests can progress while this session computes facts. */
+	readonly independentFacts?: boolean;
+	/** A complete replacement row, only if syntax outside this row is unchanged.
+	 * During this synchronous call previousLine reads accurate rows of the predecessor revision. */
+	parseLocal?(change: TextModelChange, previous: readonly RelativeToken[],
+		previousLine?: (lineNumber: number) => readonly RelativeToken[] | undefined,
+	): { tokens: readonly RelativeToken[]; parser: 'rust' | 'tree-sitter' } | undefined;
 	update(change: TextModelChange): void;
 	setTabSize(tabSize: number): void;
 	request(operation: 'highlight' | 'facts' | 'selection' | 'preview', data: object, token: CancellationToken): Promise<TreeSitterSyntaxResult>;
 }
 
-/** Window-owned background analysis; parser resources and trees never enter the renderer. */
+/** Window-owned syntax sessions. Document trees remain in the background. */
 export interface ITreeSitterLibraryService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
@@ -31,7 +40,9 @@ export interface TreeSitterTokenStyle extends LanguageTokenPresentation {
 }
 
 export interface TreeSitterTokenizationMeasure {
-	readonly operation: 'parse' | 'query' | 'facts' | 'reuse';
+	readonly operation: 'parse' | 'query' | 'facts' | 'reuse' | 'local';
+	readonly reuseKind?: 'identifier' | 'inverse';
+	readonly localParser?: 'rust' | 'tree-sitter';
 	readonly requestedAt?: number;
 	readonly dispatchedAt?: number;
 	readonly receivedAt?: number;
@@ -49,7 +60,7 @@ export interface TreeSitterTokenizationMeasure {
 }
 
 export interface RelativeToken {
-	/** The parser allows edits strictly inside this ASCII identifier. */
+	/** The parser allows interior ASCII edits and, for member properties, suffix edits. */
 	readonly stableIdentifier?: boolean;
 	readonly languageId?: string;
 	readonly start: number;

@@ -33,6 +33,7 @@ export class TreeSitterLibraryService extends Disposable implements ITreeSitterL
 	private extensionGrammars = new Map<string, ExtensionTreeSitterGrammar>();
 	private canRecover = true;
 	private documentId = 0;
+	private viewport?: Promise<import('./statementViewport.js').StatementViewport | undefined>;
 	private requestId = 0;
 
 	constructor(@ISyntaxApi private readonly syntax: ISyntaxApi, @IWebWorkerService private readonly workers: IWebWorkerService) { super(); }
@@ -63,10 +64,38 @@ export class TreeSitterLibraryService extends Disposable implements ITreeSitterL
 		const builtin = syntaxLanguageForEditorLanguage(languageId);
 		return this.extensionGrammars.has(builtin ?? languageId) || builtin !== undefined && bundledEditorSyntaxLanguages.has(builtin) && (isWeb || this.syntax.isAvailable);
 	}
+	private async loadViewport() {
+		const [{ TreeSitterWasmLibrary }, { StatementViewport }, wasm] = await Promise.all([
+			import('./treeSitterWasmLibrary.js'), import('./statementViewport.js'),
+			import('../../../../../../.build/syntax-viewport/web/ash_syntax_viewport.js'),
+		]);
+		if (this.isDisposed) return;
+		const library = this._register(new TreeSitterWasmLibrary());
+		const [language, Parser] = await Promise.all([library.getLanguagePromise('javascript'), library.getParserClass(), wasm.default()]);
+		const query = library.getHighlightingQueries('javascript');
+		if (!language || !query || library.getInjectionQueries('javascript') || this.isDisposed) return;
+		const parser = new Parser();
+		this._register(toDisposable(() => parser.delete()));
+		parser.setLanguage(language);
+		return new StatementViewport(wasm, parser, query);
+	}
+
 	createSession(model: TextModel): TreeSitterSyntaxSession {
 		this.assertNotDisposed();
 		const languageId = model.getLanguageId();
-		if (!this.extensionGrammars.has(syntaxLanguageForEditorLanguage(languageId) ?? languageId) && (!isWeb || this.syntax.isAvailable)) return createAppServerTreeSitterSession(this.syntax, model, `shared-tree-${++this.documentId}`);
+		if (!this.extensionGrammars.has(syntaxLanguageForEditorLanguage(languageId) ?? languageId) && (!isWeb || this.syntax.isAvailable)) {
+			const session = createAppServerTreeSitterSession(this.syntax, model, `shared-tree-${++this.documentId}`);
+			if (languageId !== 'javascript' || isWeb) return session;
+			// Native syntax is ready independently of the optional foreground parser.
+			const viewport = this.viewport ??= this.loadViewport().catch(() => undefined);
+			let parse: TreeSitterSyntaxSession['parseLocal'];
+			void viewport.then(value => { if (value && !model.isDisposed()) parse = value.forModel(model); });
+			return { ...session, parseLocal: (change, tokens, previousLine) => {
+				if (!parse || this.isDisposed) return;
+				try { return parse(change, tokens, previousLine); }
+				catch { parse = undefined; return; }
+			} };
+		}
 		const worker = this.worker.value ?? this.createWorker(), document = ++this.documentId;
 		worker.send('open', { document, text: model.getValue(), eol: model.getEOL(), revision: model.version, language: model.getLanguageId() });
 		let disposed = false;
@@ -162,7 +191,7 @@ export function createTreeSitterSyntaxSession(model: TextModel, configuration: I
 		}, measure: configuration.getValue('editor.experimental.treeSitterTelemetry') === true ? sample => {
 			performance.measure(`ash.treeSitter.${sample.operation}`, {
 				start: performance.now() - sample.duration, duration: sample.duration,
-				detail: { ...sample, version: sample.version ?? model.version, model: model.uri.path, execution: session.execution,
+				detail: { ...sample, version: sample.version ?? model.version, model: model.uri.path, execution: sample.operation === 'local' ? 'wasm' : session.execution,
 					sessionId, tabSize: model.getOptions().tabSize },
 			});
 		} : undefined

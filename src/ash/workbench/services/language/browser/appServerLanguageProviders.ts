@@ -27,6 +27,14 @@ type LocationKind = 'declaration' | 'definition' | 'implementation' | 'typeDefin
 // navigation, completion and formatting commands bypass this gate.
 const pendingRevisions = new WeakMap<ITextModel, { version: number; ready: Promise<void> }>();
 
+function backgroundOptions(signal: AbortSignal, model: ITextModel, revision: number) {
+	return {
+		signal,
+		getSyntaxDocumentId: () => !model.isDisposed() && model.getVersionId() === revision && model.getValueLength() >= largeDocumentLength
+			? model.tokenization.syntaxTree?.getSharedDocumentId?.(revision) : undefined,
+	};
+}
+
 async function backgroundRevisionReady(model: ITextModel, token: CancellationToken): Promise<boolean> {
 	const length = model.getValueLength();
 	const delay = languageDocumentDelay(length);
@@ -422,7 +430,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 			range: dtoRange(request.range),
 			diagnostics: request.diagnostics.map(diagnostic => ({ range: dtoRange(diagnostic.range), severity: diagnosticSeverity(diagnostic.severity), message: diagnostic.message, code: diagnostic.code ?? null, source: diagnostic.source ?? null })),
 			only: [...(request.only ?? [])],
-		}, { signal }));
+		}, backgroundOptions(signal, request.model, document.revision)));
 		if (!result || token.isCancellationRequested || this.capabilities.get(key) !== capabilities) return Object.freeze([]);
 		return Object.freeze(result.actions.map(action => codeAction(root, action)));
 	}
@@ -489,7 +497,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const root = workspaceRootForResource(this.workspace, request.resource);
 		const document = languageInlayHintsDocument(root, request);
 		if (!document) return { hints: Object.freeze([]), ...noneDisposable };
-		const result = await this.requestFeature('inlayHints', document, token, signal => this.api.inlayHints({ document, range: dtoRange(request.range) }, { signal }));
+		const result = await this.requestFeature('inlayHints', document, token, signal => this.api.inlayHints({ document, range: dtoRange(request.range) }, backgroundOptions(signal, model, document.revision)));
 		if (!result || result.revision !== request.snapshot.version) return { hints: Object.freeze([]), ...noneDisposable };
 		return {
 			hints: Object.freeze(result.hints.map(hint => Object.freeze({
@@ -506,7 +514,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		if (!await backgroundRevisionReady(model, token)) return undefined;
 		const document = this.documentForModel(model);
 		if (!document) return undefined;
-		const result = await this.requestFeature('linkedEditingRanges', document, token, signal => this.api.linkedEditingRanges({ document, position: dtoPosition(position) }, { signal }));
+		const result = await this.requestFeature('linkedEditingRanges', document, token, signal => this.api.linkedEditingRanges({ document, position: dtoPosition(position) }, backgroundOptions(signal, model, document.revision)));
 		if (!result || result.revision !== model.getVersionId() || result.ranges.length < 2) return undefined;
 		let wordPattern: RegExp | undefined;
 		if (result.wordPattern) {
@@ -531,7 +539,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const document = languageSnapshotDocument(root, request);
 		if (!document) return undefined;
 		throwIfCancelled(token);
-		const result = await this.requestFeature('semanticTokens', document, token, signal => this.api.semanticTokens({ document }, { signal }));
+		const result = await this.requestFeature('semanticTokens', document, token, signal => this.api.semanticTokens({ document }, backgroundOptions(signal, model, document.revision)));
 		throwIfCancelled(token);
 		if (!result || result.revision !== request.snapshot.version) return undefined;
 		const data: number[] = [];
@@ -563,7 +571,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const document = this.documentForRequest(request);
 		if (!document) return Object.freeze([]);
 		throwIfCancelled(token);
-		const result = await this.requestFeature('documentSymbols', document, token, signal => this.api.documentSymbols({ document }, { signal }));
+		const result = await this.requestFeature('documentSymbols', document, token, signal => this.api.documentSymbols({ document }, backgroundOptions(signal, model, document.revision)));
 		throwIfCancelled(token);
 		return result && result.revision === request.snapshot.version ? Object.freeze(result.symbols.map(documentSymbol)) : Object.freeze([]);
 	}
@@ -572,7 +580,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		if (!await backgroundRevisionReady(model, token)) return Object.freeze({ lenses: Object.freeze([]) });
 		const document = this.documentForModel(model);
 		if (!document) return Object.freeze({ lenses: Object.freeze([]) });
-		const result = await this.requestFeature('codeLens', document, token, signal => this.api.codeLenses({ document }, { signal }));
+		const result = await this.requestFeature('codeLens', document, token, signal => this.api.codeLenses({ document }, backgroundOptions(signal, model, document.revision)));
 		return Object.freeze({
 			lenses: result && result.revision === model.getVersionId() ? Object.freeze(result.lenses.map(codeLens)) : Object.freeze([]),
 		});
@@ -593,7 +601,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const key = `${workspaceRootForResource(this.workspace, request.resource).id}:${request.languageId}`;
 		const capabilities = this.capabilities.get(key);
 		throwIfCancelled(token);
-		const result = await this.requestFeature('documentLinks', document, token, signal => this.api.documentLinks({ document }, { signal }));
+		const result = await this.requestFeature('documentLinks', document, token, signal => this.api.documentLinks({ document }, backgroundOptions(signal, model, document.revision)));
 		throwIfCancelled(token);
 		if (!result || result.revision !== request.snapshot.version) return { links: Object.freeze([]) };
 		const resolved = await Promise.all(result.links.map(async link => link.target ? link : this.resolveDocumentLink(document, link, token)));
@@ -608,7 +616,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const document = this.documentForRequest(request);
 		if (!document || !this.capabilities.get(`${workspaceRootForResource(this.workspace, request.resource).id}:${request.languageId}`)?.features.has('documentColors')) return Object.freeze([]);
 		throwIfCancelled(token);
-		const result = await this.requestFeature('documentColors', document, token, signal => this.api.documentColors({ document }, { signal }));
+		const result = await this.requestFeature('documentColors', document, token, signal => this.api.documentColors({ document }, backgroundOptions(signal, model, document.revision)));
 		throwIfCancelled(token);
 		return result && result.revision === request.snapshot.version ? Object.freeze(result.colors.map(item => Object.freeze({ range: range(item.range), color: Object.freeze({ red: item.color.red / 255, green: item.color.green / 255, blue: item.color.blue / 255, alpha: item.color.alpha / 255 }) }))) : Object.freeze([]);
 	}
@@ -634,7 +642,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const document = this.documentForRequest(request);
 		if (!document) return undefined;
 		throwIfCancelled(token);
-		const result = await this.requestFeature('foldingRanges', document, token, signal => this.api.foldingRanges({ document, ...(previous?.resultId ? { previousResultId: previous.resultId } : {}) }, { signal }));
+		const result = await this.requestFeature('foldingRanges', document, token, signal => this.api.foldingRanges({ document, ...(previous?.resultId ? { previousResultId: previous.resultId } : {}) }, backgroundOptions(signal, model, document.revision)));
 		throwIfCancelled(token);
 		if (!result || result.revision !== request.snapshot.version) return undefined;
 		const ranges = Object.freeze(result.ranges.map(item => Object.freeze({ start: item.startLineIndex + 1, end: item.endLineIndex + 1, ...(item.kind ? { kind: languages.FoldingRangeKind.fromValue(item.kind) } : {}) })));

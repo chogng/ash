@@ -99,6 +99,35 @@ test('Unchanged token and decoration notifications retain spans and measured wid
 	}
 });
 
+test('Edits retain styled text nodes while updating columns and rebuilding changed gaps', () => {
+	const dom = new JSDOM('<main></main>');
+	try {
+		using configuration = createTestConfiguration(dom.window.document.body);
+		const line = new ViewLine(dom.window.document.body, 0, new ViewLineOptions(configuration, ColorScheme.Dark), 4);
+		const render = (name: string, space: string) => {
+			const start = name.length + space.length;
+			line.renderLine(name + space + '42', [
+				{ startColumn: 0, endColumn: name.length, presentation: SemanticTokenPresentation.Variable },
+				{ startColumn: start, endColumn: start + 2, presentation: SemanticTokenPresentation.Number },
+			]);
+		};
+		render('n', ' ');
+		const row = line.getDomNode().firstElementChild!;
+		const first = row.firstElementChild!.firstChild;
+		const last = row.lastElementChild as HTMLElement;
+		render('total', '\t');
+		assert.equal(row.textContent, 'total\t42');
+		assert.strictEqual(row.firstElementChild!.firstChild, first);
+		assert.strictEqual(row.lastElementChild, last);
+		assert.equal(line.getColumnOfNodeOffset(last, 1), 8);
+		render('total', '');
+		assert.equal(row.childElementCount, 2);
+		assert.equal(row.textContent, 'total42');
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Indent and font options invalidate geometry even when text spans are unchanged', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
@@ -242,6 +271,19 @@ test('Trusted short ASCII ranges avoid layout and preserve shaped range fallback
 		assert.equal(line.getVisibleRangesForRange(1, 0, 2, context), null);
 		assert.equal(line.getVisibleRangesForRange(1, 4, 2, context), null);
 
+		const bracket = new Range(1, 2, 1, 3);
+		const color = 'stanza-editor-bracket-level-1';
+		line.renderLine('f()', [], 0, [new InlineDecoration(bracket, color, InlineDecorationType.Regular)]);
+		assert.deepEqual(line.getVisibleRangesForRange(1, 2, 3, context)?.ranges.map(r => [r.left, r.width]), [[8, 8]]);
+		assert.equal(rangeReads, 0);
+		for (const decoration of [
+			new InlineDecoration(bracket, color, InlineDecorationType.Regular, 2),
+			new InlineDecoration(bracket, color, InlineDecorationType.RegularAffectingLetterSpacing),
+			new InlineDecoration(bracket, color + ' custom-width', InlineDecorationType.Regular),
+		]) {
+			line.renderLine('f()', [], 0, [decoration]);
+			assert.equal(line.getVisibleRangesForRange(1, 2, 3, context)?.ranges[0]?.left, 30);
+		}
 		for (const value of ['\ttext', '中文', 'ab🙂', 'مرحبا']) {
 			line.renderLine(value, []);
 			assert.equal(line.getVisibleRangesForRange(1, 1, 2, new DomReadingContext(row, text))?.ranges[0]?.left, 30);
@@ -259,7 +301,7 @@ test('Trusted short ASCII ranges avoid layout and preserve shaped range fallback
 		line.onMonospaceAssumptionsInvalidated();
 		line.renderLine('ascii', []);
 		assert.equal(line.getVisibleRangesForRange(1, 1, 2, context)?.ranges[0]?.left, 30);
-		assert.equal(rangeReads, 9);
+		assert.equal(rangeReads, 12);
 	} finally {
 		dom.window.close();
 	}

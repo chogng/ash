@@ -37,6 +37,10 @@ export class EditorVisualLineProjection {
 		Object.freeze(this);
 	}
 
+	get isIdentity(): boolean {
+		return this.identityModel !== undefined && !this.injectedLines && !this.visibleRows;
+	}
+
 	/** Builds an unwrapped one-to-one projection without materializing one object per logical line. */
 	static identity(model: TextModel): EditorVisualLineProjection {
 		return new EditorVisualLineProjection(model.version, model.lineCount, undefined, undefined, undefined, model);

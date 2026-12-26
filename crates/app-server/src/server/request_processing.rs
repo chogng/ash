@@ -138,6 +138,11 @@ impl RequestLane {
 
     pub(crate) fn for_message(method: &str, params: &serde_json::Value) -> Self {
         let method = super::client_method(method);
+        if method == Some(ClientMethod::SyntaxQuery)
+            && params.get("kind").and_then(Value::as_str) == Some("facts")
+        {
+            return Self::Background;
+        }
         // Inspect only the routing tag; the domain processor remains the typed params owner.
         if method == Some(ClientMethod::SessionRequest)
             && matches!(

@@ -128,3 +128,7 @@ class EditorViewBuildTests(ArkdownBuildTests):
 
 class TextBuildTests(ArkdownBuildTests):
     module = wasm.TEXT
+
+
+class SyntaxViewportBuildTests(ArkdownBuildTests):
+    module = wasm.SYNTAX_VIEWPORT

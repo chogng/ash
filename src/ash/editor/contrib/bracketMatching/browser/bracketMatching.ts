@@ -56,7 +56,12 @@ export class BracketMatchingController extends Disposable {
 			ranges.set(rangeKey(match[0]), match[0]);
 			ranges.set(rangeKey(match[1]), match[1]);
 		}
-		this.decorations.replaceAll([...ranges.values()].map(range => ({
+		// Cursor, token and content notifications can all report the same pair.
+		// Compare against the live tracked ranges, including any shifts by edits.
+		if (ranges.size === 0 && this.decorations.size === 0) return;
+		const next = [...ranges.values()];
+		if (this.decorations.size === next.length && this.decorations.decorations.every((entry, i) => entry.range.equalsRange(next[i]!))) return;
+		this.decorations.replaceAll(next.map(range => ({
 			range,
 			stickiness: TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
 			options: { description: 'bracket-match', className: 'bracket-match' },

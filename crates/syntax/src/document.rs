@@ -18,6 +18,8 @@ mod editor;
 mod injections;
 #[path = "local_viewport.rs"]
 mod local_viewport;
+#[path = "statement_unit.rs"]
+mod statement_unit;
 use crate::{
     AnalysisLimits, DocumentSymbol, DocumentSymbolKind, FoldingRange, SelectionRange,
     SyntaxDiagnostic, SyntaxDiagnosticKind, SyntaxError, SyntaxLanguage, SyntaxPoint, SyntaxRange,
@@ -27,6 +29,7 @@ pub use editor::{
     EditorBracket, EditorDiagnostic, EditorFacts, EditorFactsDelta, EditorFactsSplice, EditorFold,
     EditorRow, EditorSymbol, EditorToken,
 };
+pub(crate) use statement_unit::StatementUnit;
 
 /// Monotonic host-owned revision attached to source text and derived analysis.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -281,7 +284,7 @@ impl SyntaxDocument {
     }
 }
 
-fn reduce_edit(text: &Rope, edit: &SyntaxEdit) -> Option<SyntaxEdit> {
+pub(crate) fn reduce_edit(text: &Rope, edit: &SyntaxEdit) -> Option<SyntaxEdit> {
     let source = text.byte_slice(edit.range.clone());
     let replacement = edit.replacement();
     let mut prefix = source

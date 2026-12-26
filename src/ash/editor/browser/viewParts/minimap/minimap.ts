@@ -113,6 +113,7 @@ export class Minimap extends ViewPart {
 	}
 
 	public override onFlushed(): boolean { return this.invalidateRaster(); }
+	public override onLinesChanged(): boolean { return this.invalidateRaster(); }
 	public override onScrollChanged(event: viewEvents.ViewScrollChangedEvent): boolean {
 		if (event.scrollTopChanged && this._context.configuration.options.get(EditorOption.minimap).autohide === 'scroll') {
 			this.domNode.classList.add('stanza-editor-minimap-scrolling');

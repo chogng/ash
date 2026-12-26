@@ -58,6 +58,8 @@ export class SynchronousTokenizationUnavailableError extends Error {
 
 /** Optional analysis backend supplied by a provider; the text model never creates a parser. */
 export interface ISyntaxTreeTextModelPart extends IDisposable {
+	/** Only available after the native server acknowledges this exact revision. */
+	getSharedDocumentId?(revision: number): string | undefined;
 	readonly execution: 'rust' | 'worker';
 	readonly modelVersion: number;
 	readonly tokenCount: number;

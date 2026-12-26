@@ -229,6 +229,7 @@ members = [
     "crates/sqlite",
     "crates/language",
     "crates/syntax",
+    "crates/syntax-viewport",
     "crates/thread-store",
     "crates/thread-transcript",
     "crates/git-turn-changes",

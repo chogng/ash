@@ -1,3 +1,5 @@
+import { CancellationError } from '../../../base/common/errors.js';
+import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import { APP_SERVER_METHODS, type AppServerMethod, type LanguageOperationParams, type MethodParams, type MethodResult } from '../../../../../.build/protocol/typescript/index.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest, voidResult } from '../../agentHost/browser/appServerRequest.js';
@@ -50,12 +52,22 @@ function languageRequest<M extends AppServerMethod, P extends { readonly dirId?:
 	method: M,
 	request: P,
 	options: LanguageRequestOptions | undefined,
-	wrap: (operationId: string, request: P) => MethodParams<M>,
+	wrap: (operationId: string, request: P, syntaxDocumentId?: string) => MethodParams<M>,
 ): Promise<MethodResult<M>> {
 	const dirId = request.document?.dirId ?? request.dirId;
 	return runCancellableLanguageRequest(
 		options,
-		operationId => languageServerRequest(connection, method, wrap(operationId, request)),
+		operationId => {
+			const id = request.document && !dirId?.startsWith('session:') ? options?.getSyntaxDocumentId?.() : undefined;
+			const wire = id ? { ...request, document: { ...request.document, text: '' } } : request;
+			const pending = languageServerRequest(connection, method, wrap(operationId, wire, id));
+			// A subsequent edit can win the race after the local revision check.
+			// Never replay the superseded document as an inline request.
+			return id ? pending.catch(error => {
+				if (error instanceof AppServerRemoteError && error.errorName === 'RequestCancelled') throw new CancellationError();
+				throw error;
+			}) : pending;
+		},
 		operationId => appServerRequest(connection, 'language/cancel', { operationId, ...(dirId?.startsWith('session:') ? { dirId } : {}) }),
 	);
 }
@@ -66,6 +78,6 @@ function languageServerRequest<M extends AppServerMethod>(connection: AppServerP
 	return connection.request(APP_SERVER_METHODS[method], params, { timeoutMs: 120_000 });
 }
 
-function languageOperationParams<P>(operationId: string, request: P): LanguageOperationParams<P> {
-	return { operationId, request };
+function languageOperationParams<P>(operationId: string, request: P, syntaxDocumentId?: string): LanguageOperationParams<P> {
+	return { operationId, request, ...(syntaxDocumentId ? { syntaxDocumentId } : {}) };
 }

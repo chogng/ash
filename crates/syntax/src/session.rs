@@ -8,6 +8,7 @@ use crate::SyntaxError;
 use crate::SyntaxLanguage;
 use crate::SyntaxSnapshot;
 use crate::Utf16PositionIndex;
+use crate::document::StatementUnit;
 use ropey::Rope;
 use std::ops::Range;
 use std::sync::Arc;
@@ -143,10 +144,20 @@ impl SyntaxSession {
         requested: Option<(DocumentRevision, usize)>,
         cancelled: &impl Fn() -> bool,
     ) -> Result<RevisionedFactsDelta, SyntaxError> {
+        self.facts_with_units(tab_size, requested, &[], cancelled)
+    }
+
+    fn facts_with_units(
+        &mut self,
+        tab_size: usize,
+        requested: Option<(DocumentRevision, usize)>,
+        units: &[StatementUnit],
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<RevisionedFactsDelta, SyntaxError> {
         let Analysis::Shared(history) = &mut self.analysis else {
             return Err(SyntaxError::RequiresSharedSession);
         };
-        let current = self.document.editor_facts(tab_size, cancelled)?;
+        let current = self.document.facts_with_units(tab_size, units, cancelled)?;
         let matches =
             |base: &FactsBase| requested == Some((base.facts.revision(), base.facts.tab_size()));
         // A response may be lost. Keep the last base actually observed by the
@@ -238,8 +249,12 @@ pub struct ScheduledSyntaxSession {
     changes: Vec<Change>,
     // Only the current revision may reuse a successful statement proof.
     checked: Option<SyntaxDocument>,
+    // While present, the internal tree supplies positions outside these units.
+    // prepare() materializes a single tree before exposing a SyntaxSession.
+    units: Vec<StatementUnit>,
 }
 
+#[derive(Clone)]
 struct Change {
     base: Range<usize>,
     current: Range<usize>,
@@ -253,16 +268,69 @@ impl ScheduledSyntaxSession {
             parsed,
             changes: Vec::new(),
             checked: None,
+            units: Vec::new(),
         }
+    }
+
+    /// Independent parser and caches, sharing immutable Rope and tree storage.
+    pub fn fork_shared(&self) -> Result<Self, SyntaxError> {
+        if self.parsed.snapshot().is_some() {
+            return Err(SyntaxError::RequiresSharedSession);
+        }
+        Ok(Self {
+            parsed: SyntaxSession {
+                document: self.parsed.document.fork_tree()?,
+                analysis: Analysis::Shared(FactsHistory::default()),
+                initial_revision: self.parsed.initial_revision,
+                parse_time: Duration::ZERO,
+            },
+            revision: self.revision,
+            text: self.text.clone(),
+            changes: self.changes.clone(),
+            checked: None,
+            units: self
+                .units
+                .iter()
+                .map(StatementUnit::fork)
+                .collect::<Result<_, _>>()?,
+        })
     }
 
     pub fn revision(&self) -> DocumentRevision {
         self.revision
     }
 
+    /// Snapshot the latest accepted edits without preparing either syntax tree.
+    pub fn text_snapshot(&self) -> Rope {
+        self.text.clone()
+    }
+
     pub fn byte_offset_at_utf16_index(&self, requested: usize) -> Option<usize> {
         let index = self.text.try_utf16_cu_to_char(requested).ok()?;
         (self.text.char_to_utf16_cu(index) == requested).then(|| self.text.char_to_byte(index))
+    }
+
+    /// Return the accepted batch for an independent structure session. Hosts
+    /// may send an entire snapshot for a one-character change. Trim it before
+    /// staging or charging it to the journal, including unchanged revisions.
+    pub fn update_recorded(
+        &mut self,
+        revision: DocumentRevision,
+        mut edits: Vec<SyntaxEdit>,
+    ) -> Result<Vec<SyntaxEdit>, SyntaxError> {
+        if let [edit] = edits.as_slice()
+            && !edit.range().is_empty()
+            && !edit.replacement().is_empty()
+        {
+            self.parsed.document.validate_batch(&self.text, &edits)?;
+            if let Some(reduced) = crate::document::reduce_edit(&self.text, edit) {
+                edits[0] = reduced;
+            } else {
+                edits.clear();
+            }
+        }
+        self.update(revision, &edits)?;
+        Ok(edits)
     }
 
     pub fn update(
@@ -280,7 +348,19 @@ impl ScheduledSyntaxSession {
             self.parsed.update(revision, edits)?;
             self.text = self.parsed.document.text().into();
         } else {
-            for edit in self.parsed.document.validate_batch(&self.text, edits)? {
+            let edits = self.parsed.document.validate_batch(&self.text, edits)?;
+            // Publish an already proven token edit before moving elsewhere.
+            // Otherwise a later edit in a different declaration would be
+            // unnecessarily combined with the previous, uncommitted one.
+            if self.checked.is_some()
+                && let [change] = self.changes.as_slice()
+                && edits.iter().any(|e| {
+                    e.range().end < change.current.start || e.range().start > change.current.end
+                })
+            {
+                self.commit_changes(&|| false)?;
+            }
+            for edit in edits {
                 self.stage(edit);
             }
         }
@@ -318,13 +398,12 @@ impl ScheduledSyntaxSession {
         for change in &mut self.changes[last..] {
             change.current = shift(change.current.start)..shift(change.current.end);
         }
-        self.changes.splice(
-            first..last,
-            [Change {
-                base,
-                current: start..shift(end),
-            }],
-        );
+        let current = start..shift(end);
+        if base.is_empty() && current.is_empty() {
+            self.changes.drain(first..last);
+        } else {
+            self.changes.splice(first..last, [Change { base, current }]);
+        }
         let at = self.text.byte_to_char(range.start);
         self.text.remove(at..self.text.byte_to_char(range.end));
         self.text.insert(at, edit.replacement());
@@ -351,7 +430,8 @@ impl ScheduledSyntaxSession {
     }
 
     fn check_statement(&mut self, cancelled: &impl Fn() -> bool) -> Result<(), SyntaxError> {
-        if self.checked.is_none()
+        if self.units.is_empty()
+            && self.checked.is_none()
             && let [change] = self.changes.as_slice()
         {
             let started = Instant::now();
@@ -367,12 +447,7 @@ impl ScheduledSyntaxSession {
         Ok(())
     }
 
-    /// Prepare just the tree required for the requested rows. A checked tree
-    /// does not publish facts or advance their consumer's acknowledged base.
-    pub fn viewport_document(
-        &mut self,
-        cancelled: &impl Fn() -> bool,
-    ) -> Result<&SyntaxDocument, SyntaxError> {
+    fn prepare_editor(&mut self, cancelled: &impl Fn() -> bool) -> Result<(), SyntaxError> {
         if self.parsed.snapshot().is_some() {
             return Err(SyntaxError::RequiresSharedSession);
         }
@@ -380,10 +455,78 @@ impl ScheduledSyntaxSession {
             return Err(SyntaxError::ParseCancelled);
         }
         self.check_statement(cancelled)?;
-        if self.checked.is_none() {
-            self.commit_changes(cancelled)?;
+        if self.checked.is_none() && self.revision != self.parsed.document.revision() {
+            // Paired delimiters and multi-cursor edits can still lie wholly
+            // within one declaration. Bound the entire span including gaps.
+            if let (Some(first), Some(last)) = (self.changes.first(), self.changes.last()) {
+                let base = first.base.start..last.base.end;
+                let current = first.current.start..last.current.end;
+                let started = Instant::now();
+                let replacement = self.parsed.document.statement_unit(
+                    &self.text,
+                    self.revision,
+                    base.clone(),
+                    current.clone(),
+                    &self.units,
+                    cancelled,
+                )?;
+                self.parsed.parse_time += started.elapsed();
+                if let Some((layout, unit)) = replacement {
+                    if cancelled() {
+                        return Err(SyntaxError::ParseCancelled);
+                    }
+                    // The last cancellation check precedes the entire publication.
+                    // No observer may ever see a layout without its replacement.
+                    unit.install(
+                        &mut self.units,
+                        &self.parsed.document,
+                        &layout,
+                        base,
+                        current,
+                    );
+                    self.checked = Some(layout);
+                    self.commit_changes(&|| false)?;
+                    return Ok(());
+                }
+            }
+            if self.units.is_empty() || self.changes.is_empty() {
+                self.commit_changes(cancelled)?;
+                for unit in &mut self.units {
+                    unit.advance_revision(self.revision);
+                }
+            } else {
+                self.prepare(cancelled)?;
+            }
         }
-        Ok(self.checked.as_ref().unwrap_or(&self.parsed.document))
+        Ok(())
+    }
+
+    /// The viewport and structure paths use the same versioned statement proof.
+    pub fn viewport_document(
+        &mut self,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<ViewportDocument<'_>, SyntaxError> {
+        self.prepare_editor(cancelled)?;
+        Ok(ViewportDocument {
+            document: self.checked.as_ref().unwrap_or(&self.parsed.document),
+            units: &self.units,
+        })
+    }
+
+    pub fn prepare_structure(&mut self, cancelled: &impl Fn() -> bool) -> Result<(), SyntaxError> {
+        self.prepare_editor(cancelled)?;
+        self.commit_changes(cancelled)
+    }
+
+    pub fn facts_delta(
+        &mut self,
+        tab_size: usize,
+        requested: Option<(DocumentRevision, usize)>,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<RevisionedFactsDelta, SyntaxError> {
+        self.prepare_structure(cancelled)?;
+        self.parsed
+            .facts_with_units(tab_size, requested, &self.units, cancelled)
     }
 
     /// The duration covers the query alone, excluding tree preparation.
@@ -409,23 +552,43 @@ impl ScheduledSyntaxSession {
         if cancelled() {
             return Err(SyntaxError::ParseCancelled);
         }
+        if !self.units.is_empty() {
+            let started = Instant::now();
+            let edits = self.pending_edits();
+            let previous: Rope = self.parsed.document.text().into();
+            self.parsed
+                .document
+                .materialize(self.revision, &edits, cancelled)?;
+            if let Analysis::Shared(history) = &mut self.parsed.analysis {
+                history.record(previous.slice(..), &edits);
+            }
+            self.parsed.parse_time += started.elapsed();
+            self.units.clear();
+            self.changes.clear();
+            return Ok(&mut self.parsed);
+        }
         self.check_statement(cancelled)?;
         self.commit_changes(cancelled)?;
         Ok(&mut self.parsed)
     }
 
+    fn pending_edits(&self) -> Vec<SyntaxEdit> {
+        self.changes
+            .iter()
+            // The consumer applies UTF-16 replacements in descending order.
+            .rev()
+            .map(|change| {
+                SyntaxEdit::replace(
+                    change.base.clone(),
+                    self.text.byte_slice(change.current.clone()).to_string(),
+                )
+            })
+            .collect()
+    }
+
     fn commit_changes(&mut self, cancelled: &impl Fn() -> bool) -> Result<(), SyntaxError> {
         if self.revision != self.parsed.document.revision() {
-            let edits = self
-                .changes
-                .iter()
-                .map(|change| {
-                    SyntaxEdit::replace(
-                        change.base.clone(),
-                        self.text.byte_slice(change.current.clone()).to_string(),
-                    )
-                })
-                .collect::<Vec<_>>();
+            let edits = self.pending_edits();
             if cancelled() {
                 return Err(SyntaxError::ParseCancelled);
             }
@@ -436,7 +599,7 @@ impl ScheduledSyntaxSession {
                 history.record(self.parsed.document.text(), &edits);
                 self.parsed
                     .document
-                    .commit_checked_statement(checked, &edits[0]);
+                    .commit_checked_statement(checked, &edits);
             } else {
                 self.parsed
                     .update_cancellable(self.revision, &edits, cancelled)?;
@@ -445,6 +608,22 @@ impl ScheduledSyntaxSession {
             self.text = self.parsed.document.text().into();
         }
         Ok(())
+    }
+}
+
+pub struct ViewportDocument<'a> {
+    document: &'a SyntaxDocument,
+    units: &'a [StatementUnit],
+}
+
+impl ViewportDocument<'_> {
+    pub fn editor_viewport(
+        &self,
+        ranges: &[Range<usize>],
+        tab_size: usize,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<(Vec<crate::EditorRow>, Vec<crate::EditorBracket>), SyntaxError> {
+        StatementUnit::viewport(self.units, self.document, ranges, tab_size, cancelled)
     }
 }
 

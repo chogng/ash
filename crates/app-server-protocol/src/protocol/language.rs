@@ -159,6 +159,12 @@ pub struct LanguageCloseParams {
 pub struct LanguageOperationParams<P> {
     #[schemars(length(min = 1, max = 128))]
     pub operation_id: String,
+    /// Read request.document.text from this connection's shared syntax session.
+    /// The inline text must be empty and the document revision must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[schemars(length(min = 1, max = 128))]
+    pub syntax_document_id: Option<String>,
     pub request: P,
 }
 

@@ -1,0 +1,6 @@
+load("//:defs.bzl", "ash_rust_crate")
+
+ash_rust_crate(
+    name = "syntax-viewport",
+    crate_name = "ash_syntax_viewport",
+)

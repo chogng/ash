@@ -22,6 +22,7 @@ pub use language::SyntaxLanguage;
 pub use session::RevisionedFactsDelta;
 pub use session::ScheduledSyntaxSession;
 pub use session::SyntaxSession;
+pub use session::ViewportDocument;
 pub use snapshot::{
     AnalysisLimits, DocumentSymbol, DocumentSymbolKind, FoldingRange, SelectionRange,
     SyntaxDiagnostic, SyntaxDiagnosticKind, SyntaxPoint, SyntaxRange, SyntaxSnapshot, SyntaxToken,

@@ -109,6 +109,9 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	}
 	return {
 		execution: 'rust',
+		getSharedDocumentId: version => ready && !pending && !updating && !failure && !disposed
+			&& generation === api.generation && api.isAvailable && version === model.version ? documentId : undefined,
+		independentFacts: true,
 		initialPaint,
 		[Symbol.dispose]() { this.dispose(); },
 		setTabSize: value => { tabSize = value; },
@@ -144,15 +147,22 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 		},
 		request: async (operation, data, token): Promise<TreeSitterSyntaxResult> => {
 			const revision = model.version, queuedAt = performance.now();
-			// Synchronous content listeners may request intermediate versions. Let
-			// their cancellation win before flushing or querying that input burst.
-			await Promise.resolve();
+			// A fresh viewport can use the same document FIFO as its update.
+			// Let other requests and already outstanding edits coalesce first.
+			if (operation !== 'highlight' || !ready || !pending || updating) await Promise.resolve();
 			if (pending && updating && revision === model.version) {
 				await raceCancellationError(updating, token, 'Syntax update superseded');
 			}
 			throwIfCancelled(token);
 			if (revision !== model.version) throw new CancellationError('Obsolete syntax query');
 			flush();
+			// Only facts use a separate server FIFO. Wait for the corresponding
+			// text acknowledgement there, keeping highlights pipelined.
+			if (operation === 'facts' && updating) {
+				await raceCancellationError(updating, token, 'Syntax update superseded');
+				throwIfCancelled(token);
+				if (revision !== model.version) throw new CancellationError('Obsolete syntax facts');
+			}
 			if (operation === 'selection') {
 				const { ranges } = data as { ranges: readonly IRange[]; };
 				const result = await raceCancellationError(send(() => api.selectionRanges({ documentId, revision, ranges: ranges.map(toSyntaxRange) }), token), token, 'Syntax selection cancelled');

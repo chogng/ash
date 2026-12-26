@@ -2,6 +2,8 @@ import './nativeEditContext.css';
 import { addDisposableListener, getActiveElement, h } from '../../../../../base/browser/dom.js';
 import { FastDomNode } from '../../../../../base/browser/fastDomNode.js';
 import { StandardKeyboardEvent, type IKeyboardEvent } from '../../../../../base/browser/keyboardEvent.js';
+import { disposableTimeout } from '../../../../../base/common/async.js';
+import { MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { IME } from '../../../../../base/common/ime.js';
 import { AbstractEditContext, type EditContextCharacterBounds, type EditContextCompositionData, type EditContextOptions, type EditContextPosition, type EditContextTextFormat, type EditContextTextFormatUpdate, type EditContextTextUpdate } from '../editContext.js';
@@ -15,7 +17,6 @@ import { ScreenReaderSupport } from './screenReaderSupport.js';
 import { EditContext } from './editContextFactory.js';
 import { type RenderingContext, type RestrictedRenderingContext } from '../../../view/renderingContext.js';
 import { type ViewContext } from '../../../../common/viewModel/viewContext.js';
-import { type ViewportData } from '../../../../common/viewLayout/viewLinesViewportData.js';
 import * as viewEvents from '../../../../common/viewEvents.js';
 import { EditorOption } from '../../../../common/config/editorOptions.js';
 import { type ILogService } from '../../../../../platform/log/common/log.js';
@@ -61,8 +62,7 @@ export class NativeEditContext extends AbstractEditContext {
 	private pendingHighSurrogate: TextUpdateEvent | undefined;
 	private compositionPosition: EditContextPosition | undefined;
 	private lastRenderPosition: Position | null = null;
-	private renderPosition: EditContextPosition | undefined;
-	private boundsOrigin: BoundsOrigin | undefined;
+	private readonly pendingBounds = this._register(new MutableDisposable());
 	private readonly characterBoundsProvider: (modelOffset: number) => EditContextCharacterBounds | undefined;
 	private readonly focusTracker: FocusTracker;
 	private readonly screenReaderSupport: ScreenReaderSupport;
@@ -388,11 +388,6 @@ export class NativeEditContext extends AbstractEditContext {
 		this.screenReaderSupport.writeScreenReaderContent();
 	}
 
-	public override onBeforeRender(_viewportData: ViewportData): void {
-		// Measure before the view writes to the DOM, and only for the input that can use the bounds.
-		this.boundsOrigin = this.isFocused() ? this.readBoundsOrigin() : undefined;
-	}
-
 	public override onFocusChanged(event: viewEvents.ViewFocusChangedEvent): boolean {
 		return event.isFocused;
 	}
@@ -455,12 +450,19 @@ export class NativeEditContext extends AbstractEditContext {
 	}
 
 	public override prepareRender(context: RenderingContext): void {
-		this.renderPosition = this.isFocused() ? this.readPosition() : undefined;
 		this.screenReaderSupport.prepareRender(context);
 	}
 
 	public override render(context: RestrictedRenderingContext): void {
-		if (this.renderPosition) this.updateBounds(this.renderPosition);
+		// Measuring the input parent here forces layout while the view is
+		// writing rows. Coalesce renders and read the latest caret and scroll
+		// together. Composition and character bounds requests stay synchronous.
+		if (this.isFocused() && !this.composing && !this.pendingBounds.value) {
+			this.pendingBounds.value = disposableTimeout(() => {
+				this.pendingBounds.clear();
+				if (this.isFocused() && !this.composing) this.updateBounds(this.readPosition());
+			});
+		}
 		this.screenReaderSupport.render(context);
 	}
 
@@ -480,7 +482,7 @@ export class NativeEditContext extends AbstractEditContext {
 	private handleElementBlur(): void {
 		if (!this.focused) return;
 		this.focused = false;
-		this.boundsOrigin = undefined;
+		this.pendingBounds.clear();
 		this._context.viewModel.setHasFocus(false);
 		this.blurEmitter.fire(undefined);
 	}
@@ -546,13 +548,14 @@ export class NativeEditContext extends AbstractEditContext {
 		if (!this.isFocused()) {
 			return;
 		}
-		const bounds = this.createBounds(position, this.boundsOrigin ?? this.readBoundsOrigin());
+		const bounds = this.createBounds(position, this.readBoundsOrigin());
 		if (!bounds) return;
 		this.nativeContext.updateSelectionBounds?.(bounds);
 		this.nativeContext.updateControlBounds?.(bounds);
 	}
 
 	prepareComposition(): void {
+		this.pendingBounds.clear();
 		this.composing = true;
 		this.shadowModelVersion = undefined;
 		this.pendingHighSurrogate = undefined;
@@ -744,7 +747,7 @@ export class NativeEditContext extends AbstractEditContext {
 		}
 		const bounds: DOMRect[] = [];
 		// An IME can request character bounds before the first focused frame.
-		let origin = this.boundsOrigin;
+		let origin: BoundsOrigin | undefined;
 		let fallbackPosition = this.compositionPosition;
 		for (let offset = updateStart; offset < updateEnd; offset += 1) {
 			origin ??= this.readBoundsOrigin();

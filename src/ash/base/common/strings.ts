@@ -265,17 +265,20 @@ export function getLeftDeleteOffset(offset: number, value: string): number {
 	return offset - prevCharLength(value, offset);
 }
 
+let graphemeSegmenter: Intl.Segmenter | undefined;
+
+function graphemes(value: string): Intl.Segments {
+	return (graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(value);
+}
+
 /** Returns the UTF-16 boundaries of the grapheme containing one offset. */
 export function getCharContainingOffset(value: string, offset: number): readonly [number, number] {
 	if (!Number.isSafeInteger(offset) || offset < 0 || offset > value.length) {
 		throw new RangeError('Grapheme offset is outside the string');
 	}
-	const boundaries = graphemeBoundaries(value);
-	for (let boundaryIndex = 1; boundaryIndex < boundaries.length; boundaryIndex += 1) {
-		const endOffset = boundaries[boundaryIndex]!;
-		if (offset < endOffset) return [boundaries[boundaryIndex - 1]!, endOffset];
-	}
-	return [value.length, value.length];
+	if (offset === value.length) return [offset, offset];
+	const part = graphemes(value).containing(offset)!;
+	return [part.index, part.index + part.segment.length];
 }
 
 export function regExpLeadsToEndlessLoop(regexp: RegExp): boolean {
@@ -286,7 +289,7 @@ export function regExpLeadsToEndlessLoop(regexp: RegExp): boolean {
 
 function graphemeBoundaries(value: string): readonly number[] {
 	const boundaries = [0];
-	for (const segment of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)) {
+	for (const segment of graphemes(value)) {
 		const end = segment.index + segment.segment.length;
 		if (end > boundaries.at(-1)!) {
 			boundaries.push(end);

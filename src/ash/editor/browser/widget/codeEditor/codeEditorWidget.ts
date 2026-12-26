@@ -1024,10 +1024,10 @@ export class CodeEditorWidget extends Disposable implements ICodeEditor {
 			this.pushUndoStop();
 			viewModel.executeCommands(viewModel.getSelections().map(selection => new ReplaceCommand(selection, text)), source);
 			this.pushUndoStop();
+			viewModel.revealPrimaryCursor(source, true);
 		} else {
 			viewModel.type(text, source);
 		}
-		viewModel.revealPrimaryCursor(source, true);
 		if (source === 'keyboard') this.typeEmitter.fire(text);
 	}
 
@@ -1035,7 +1035,6 @@ export class CodeEditorWidget extends Disposable implements ICodeEditor {
 		const viewModel = this.viewModel;
 		const start = viewModel.getSelection().getStartPosition();
 		viewModel.paste(text, pasteOnNewLine, multicursorText, source);
-		viewModel.revealPrimaryCursor(source, true);
 		if (source === 'keyboard') {
 			this.pasteEmitter.fire({ range: Range.fromPositions(start, viewModel.getSelection().getStartPosition()), languageId: mode, clipboardEvent });
 		}
@@ -1057,13 +1056,11 @@ export class CodeEditorWidget extends Disposable implements ICodeEditor {
 			case Handler.ReplacePreviousChar: {
 				const replacement = args as Partial<ReplacePreviousCharPayload>;
 				this.viewModel.compositionType(replacement.text ?? '', replacement.replaceCharCnt ?? 0, 0, 0, source);
-				this.viewModel.revealPrimaryCursor(source, true);
 				return;
 			}
 			case Handler.CompositionType: {
 				const composition = args as Partial<CompositionTypePayload>;
 				this.viewModel.compositionType(composition.text ?? '', composition.replacePrevCharCnt ?? 0, composition.replaceNextCharCnt ?? 0, composition.positionDelta ?? 0, source);
-				this.viewModel.revealPrimaryCursor(source, true);
 				return;
 			}
 			case Handler.Paste: {
@@ -1073,7 +1070,6 @@ export class CodeEditorWidget extends Disposable implements ICodeEditor {
 			}
 			case Handler.Cut:
 				this.viewModel.cut(source);
-				this.viewModel.revealPrimaryCursor(source, true);
 				return;
 		}
 		try {

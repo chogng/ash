@@ -562,8 +562,13 @@ test('model bracket matching, coloring and guides consume the shared Worker tree
 	assert.deepEqual(model.bracketPairs.findEnclosingBrackets(new Position(2, 3)), [new Range(1, 14, 1, 15), new Range(4, 1, 4, 2)]);
 	assert.equal(model.bracketPairs.getBracketPairsInRangeWithMinIndentation(model.getFullModelRange()).toArray().length, 3);
 	assert.equal(model.getLineDecorations(2).filter(value => value.options.description === 'BracketPairColorization').length, 0);
+	const encoded = model.tokenization.getLineTokens(1);
+	assert.strictEqual(model.tokenization.getLineTokens(1), encoded);
+	model.tokenization.syntaxTree!.resetStyles();
+	assert.notStrictEqual(model.tokenization.getLineTokens(1), encoded);
 	model.applyOperations([{ range: new Range(1, 10, 1, 11), text: 'renamed' }]);
 	await model.tokenization.whenReady(CancellationToken.None);
+	assert.equal(model.tokenization.getLineTokens(1).getLineContent(), 'function renamed() {');
 	assert.equal((await model.tokenization.syntaxTree!.getFacts(CancellationToken.None)).symbols[0]?.name, 'renamed');
 });
 
@@ -668,7 +673,7 @@ test('Rust session fails a replaced connection without replaying the old documen
 	assert.equal(closed, 0, 'an old session cannot close a new connection document');
 });
 
-test('Rust session composes an input burst and pipelines its query without waiting for an acknowledgement', async () => {
+test('Rust session composes an input burst and pipelines highlighting without waiting for an acknowledgement', async () => {
 	using model = new TextModel('function item() {}');
 	const calls: string[] = [];
 	const releases: (() => void)[] = [];
@@ -687,7 +692,7 @@ test('Rust session composes an input burst and pipelines its query without waiti
 	await session.request('highlight', {}, CancellationToken.None);
 	calls.length = 0;
 	for (let index = 0; index < 10; index++) model.applyOperations([{ range: new Range(1, 14, 1, 14), text: 'x' }]);
-	await session.request('facts', {}, CancellationToken.None);
+	await session.request('highlight', {}, CancellationToken.None);
 	assert.deepEqual(calls, ['update-11', 'query-11']);
 	for (let index = 0; index < 80; index++) {
 		model.applyOperations([{ range: new Range(1, 14, 1, 14), text: 'x' }]);
@@ -967,6 +972,119 @@ test('certified member edits update UTF-16 tokens and bracket endpoints synchron
 	assert.deepEqual(requests, [1, 5, 6, 7, 8]);
 });
 
+test('certified member suffix edits preserve cold JS captures and the closing bracket at the insertion point', async () => {
+	using model = new TextModel('const value0 = (input.d);');
+	using worker = workerFor('javascript');
+	const ranges = [{ startLineNumber: 1, endLineNumber: 1 }];
+	const cold = async () => {
+		const document = model.version;
+		worker.handleNotification({ kind: 'open', document, revision: document, language: 'javascript', text: model.getValue(), eol: model.getEOL() });
+		return worker.handleRequest({ document, revision: document, operation: 'highlight', ranges }, CancellationToken.None);
+	};
+	const requests: number[] = [];
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request() {
+			requests.push(model.version);
+			const result = await cold();
+			return { ...result, rows: result.rows!.map(row => ({ row: row.row, tokens: row.tokens.map(t =>
+				t.name === 'property' || t.name === 'variable' && t.start === 6 ? { ...t, stableIdentifier: true } : t) })) };
+		},
+	}, () => undefined);
+	await value.whenReady(CancellationToken.None);
+	for (const [remove, text] of [[0, 'efault'], [6, 'elete'], [0, '_$0'], [8, '']] as const) {
+		const end = model.getLineContent(1).indexOf(')') + 1;
+		model.applyOperations([{ range: new Range(1, end - remove, 1, end), text }]);
+		assert.equal(value.modelVersion, model.version);
+		const expected = await cold();
+		const captures = value.getTokenCaptures(1).map(({ stableIdentifier: _, ...token }) => token);
+		assert.deepEqual(captures, expected.rows![0]!.tokens);
+		assert.deepEqual(value.getBracketPairs(new Range(1, 1, 1, model.getLineMaxColumn(1))), expected.brackets);
+	}
+	assert.deepEqual(requests, [1]);
+	// A variable binding may acquire a keyword or builtin predicate at its edge.
+	model.applyOperations([{ range: new Range(1, 13, 1, 13), text: 'x' }]);
+	await value.whenReady(CancellationToken.None);
+	assert.deepEqual(requests, [1, 6]);
+});
+
+test('exact inverse edits restore all visible captures and bracket pairs but always update the document and its facts', async () => {
+	using model = new TextModel('function f() {\r\n  return "😀";\r\n}\r\n// */');
+	using worker = workerFor('javascript');
+	const open = (document: number) => worker.handleNotification({ kind: 'open', document, revision: model.version,
+		language: 'javascript', text: model.getValue(), eol: model.getEOL() });
+	open(1);
+	const highlights: number[] = [], updates: number[] = [], facts: number[] = [];
+	const ranges = [{ startLineNumber: 1, endLineNumber: 4 }];
+	const samples: TreeSitterTokenizationMeasure[] = [];
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', independentFacts: true,
+		update(change) {
+			updates.push(change.version);
+			worker.handleNotification({ kind: 'update', document: 1, change });
+		},
+		setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		request(operation, data, token) {
+			if (operation === 'highlight') highlights.push(model.version);
+			if (operation === 'facts') facts.push(model.version);
+			return worker.handleRequest({ ...data, document: 1, revision: model.version, operation }, token);
+		}
+	}, () => undefined, sample => samples.push(sample));
+	value.setVisibleLines(ranges);
+	await value.whenReady(CancellationToken.None);
+	for (const version of [2, 3, 4, 5]) {
+		const insert = version % 2 === 0;
+		model.applyOperations([{ range: new Range(1, 1, 1, insert ? 1 : 3), text: insert ? '/*' : '' }]);
+		if (version > 2) {
+			assert.equal(value.modelVersion, version);
+			assert.ok(value.hasAccurateTokensForLine(3));
+		}
+		await value.whenReady(CancellationToken.None);
+		open(version);
+		const cold = await worker.handleRequest({ document: version, revision: version, operation: 'highlight', ranges }, CancellationToken.None);
+		for (const row of cold.rows!) assert.deepEqual(value.getTokenCaptures(row.row + 1), row.tokens);
+		assert.deepEqual(value.getBracketPairs(new Range(1, 1, 4, 6)), cold.brackets);
+		const expected = await worker.handleRequest({ document: version, revision: version, operation: 'facts' }, CancellationToken.None);
+		assert.deepEqual(await value.getFacts(CancellationToken.None), expected.facts);
+	}
+	assert.deepEqual(highlights, [1, 2]);
+	assert.deepEqual(updates, [2, 3, 4, 5]);
+	assert.deepEqual(facts, updates);
+	assert.deepEqual(samples.filter(m => m.operation === 'reuse').map(m => m.reuseKind), ['inverse', 'inverse', 'inverse']);
+});
+
+test('viewport restoration rejects a new spelling, a different offset, a changed tab size and uncovered lines', async () => {
+	for (const variant of ['spelling', 'offset', 'tab', 'viewport', 'eol', 'oversize']) {
+		using model = new TextModel('abc\ndef');
+		const calls: number[] = [];
+		using value = new TreeSitterSyntaxTokenBackend(model, {
+			execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+			async request(_operation, data) {
+				calls.push(model.version);
+				const { ranges } = data as { ranges: { startLineNumber: number }[]; };
+				return { revision: model.version, measures: [], rows: ranges.map(r => ({ row: r.startLineNumber - 1, tokens: [] })) };
+			},
+		}, () => undefined);
+		await value.whenReady(CancellationToken.None);
+		const text = variant === 'oversize' ? 'x'.repeat(8193) : 'x';
+		model.applyOperations([{ range: new Range(1, 1, 1, 1), text }]);
+		await value.whenReady(CancellationToken.None);
+		if (variant === 'tab') model.updateOptions({ tabSize: 7 });
+		if (variant === 'viewport') value.setVisibleLines([{ startLineNumber: 2, endLineNumber: 2 }]);
+		if (variant === 'eol') model.setEOL(1);
+		await value.whenReady(CancellationToken.None);
+		const at = variant === 'offset' ? 2 : 1;
+		model.applyOperations([{ range: new Range(1, at, 1, at + text.length), text: '' }]);
+		await value.whenReady(CancellationToken.None);
+		if (variant === 'spelling') {
+			assert.equal(calls.at(-1), model.version - 1);
+			model.applyOperations([{ range: new Range(1, 1, 1, 1), text: 'y' }]);
+			await value.whenReady(CancellationToken.None);
+		}
+		assert.equal(calls.at(-1), model.version, variant);
+	}
+});
+
 test('a rejected structure request is evicted without evicting a newer revision or retrying a cancelled consumer', async () => {
 	using model = new TextModel('class Item {}');
 	const replies: DeferredPromise<void>[] = [];
@@ -1040,6 +1158,51 @@ test('rapid viewport changes await the last highlight before retrying shared str
 	assert.equal(await second, facts);
 	assert.equal(attempts, 2);
 	assert.deepEqual(samples.filter(s => s.operation === 'facts').map(s => s.cancellation), ['viewport']);
+});
+
+test('an independent structure query waits for acknowledged text without blocking a viewport or restarting on scroll', async () => {
+	using model = new TextModel('one\ntwo');
+	const acknowledged = new DeferredPromise<void>(), structure = new DeferredPromise<void>();
+	const entered = new DeferredPromise<void>();
+	const calls: string[] = [];
+	const api: ISyntaxApi = {
+		isAvailable: true, generation: 1, onDidChangeConnection: Event.None,
+		async open() { }, async update() { await acknowledged.p; },
+		async query(params, signal) {
+			calls.push(params.kind + '-' + params.revision);
+			const empty = { start: 0, deleteCount: 0, items: [] };
+			if (params.kind === 'facts') {
+				await entered.complete();
+				await structure.p;
+				signal.throwIfAborted();
+			}
+			return { revision: params.revision, brackets: [], parseMs: 0, queryMs: 0, incremental: true,
+				rows: params.ranges.map(r => ({ row: r.startLineIndex, tokens: [] })),
+				facts: params.kind === 'facts' ? { baseRevision: null, edits: [], symbols: empty, folds: empty, diagnostics: empty } : null };
+		},
+		async analyze() { throw new Error('unused'); }, async selectionRanges() { throw new Error('unused'); }, async close() { },
+	};
+	using value = new TreeSitterSyntaxTokenBackend(model, createAppServerTreeSitterSession(api, model, 'independent'), () => undefined);
+	await value.whenReady(CancellationToken.None);
+	assert.equal(value.getSharedDocumentId(1), 'independent');
+	model.applyOperations([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+	assert.deepEqual(calls, ['highlight-1', 'highlight-2'], 'dispatch visible syntax before returning from the edit');
+	assert.equal(value.getSharedDocumentId(2), undefined);
+	const facts = value.getFacts(CancellationToken.None);
+	await value.whenReady(CancellationToken.None);
+	assert.deepEqual(calls, ['highlight-1', 'highlight-2']);
+	await acknowledged.complete();
+	await entered.p;
+	assert.equal(value.getSharedDocumentId(1), undefined);
+	assert.equal(value.getSharedDocumentId(2), 'independent');
+	value.setVisibleLines([{ startLineNumber: 2, endLineNumber: 2 }]);
+	await value.whenReady(CancellationToken.None);
+	assert.ok(value.hasAccurateTokensForLine(2));
+	await structure.complete();
+	assert.equal(await facts, await value.getFacts(CancellationToken.None));
+	assert.deepEqual(calls, ['highlight-1', 'highlight-2', 'facts-2', 'highlight-2']);
+	Object.assign(api, { generation: 2 });
+	assert.equal(value.getSharedDocumentId(2), undefined);
 });
 
 const modelFeatures = registerTextModelFeatures(createTextModelFeatures);

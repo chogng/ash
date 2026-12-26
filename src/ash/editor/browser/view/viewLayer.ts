@@ -38,7 +38,7 @@ export class ViewLayer<TLine> extends Disposable {
 	private readonly lineRenderer: ViewLayerLineRenderer<TLine>;
 	private lines = new Map<number, TLine>();
 	private renderedRange: EditorLineRange = { startLineIndex: 0, endLineIndexExclusive: 0 };
-	private renderedModelVersion = -1;
+	private mappedModelVersion = -1;
 	private renderedLineHeight = -1;
 	private renderedHeights?: readonly number[];
 	private renderedProjectionRevision = -1;
@@ -69,8 +69,14 @@ export class ViewLayer<TLine> extends Disposable {
 	clear(): void {
 		this.lines.clear();
 		this.renderedRange = { startLineIndex: 0, endLineIndexExclusive: 0 };
-		this.renderedModelVersion = -1;
+		this.mappedModelVersion = -1;
 		this.domNode.replaceChildren();
+	}
+
+	/** An in-place line event certifies the row mapping for exactly one edit.
+	 * Missed events, a flush or a new projection still force reconciliation. */
+	acceptLineChange(version: number): void {
+		if (this.mappedModelVersion + 1 === version) this.mappedModelVersion = version;
 	}
 
 	render(viewportData: ViewportData): void {
@@ -79,7 +85,7 @@ export class ViewLayer<TLine> extends Disposable {
 		const projectionRevision = this.readProjectionRevision();
 		const contentRevision = this.readContentRevision();
 		const renderRange = { startLineIndex: viewportData.startLineNumber - 1, endLineIndexExclusive: viewportData.endLineNumber };
-		const structureChanged = this.renderedModelVersion !== visualProjection.modelVersion || this.renderedProjectionRevision !== projectionRevision;
+		const structureChanged = this.mappedModelVersion !== visualProjection.modelVersion || this.renderedProjectionRevision !== projectionRevision;
 		const contentChanged = this.renderedContentRevision !== contentRevision;
 		if (
 			!structureChanged &&
@@ -121,7 +127,7 @@ export class ViewLayer<TLine> extends Disposable {
 		reconcileChildren(this.domNode, ordered);
 		this.lines = next;
 		this.renderedRange = renderRange;
-		this.renderedModelVersion = visualProjection.modelVersion;
+		this.mappedModelVersion = visualProjection.modelVersion;
 		this.renderedLineHeight = viewportData.lineHeight;
 		this.renderedHeights = viewportData.lineHeights;
 		this.renderedProjectionRevision = projectionRevision;
@@ -140,6 +146,7 @@ function lineRangesEqual(left: EditorLineRange, right: EditorLineRange): boolean
 export class ViewPartRows extends Disposable {
 	public readonly domNode: FastDomNode<HTMLDivElement>;
 	private rows = new Map<number, FastDomNode<HTMLDivElement>>();
+	private projected = new Map<number, HTMLElement>();
 
 	constructor(host: HTMLElement, className: string, private readonly rowClassName: string) {
 		super();
@@ -159,11 +166,23 @@ export class ViewPartRows extends Disposable {
 	}
 
 	public render(context: RestrictedRenderingContext): ReadonlyMap<number, HTMLElement> {
+		this.domNode.setTop(context.bigNumbersDelta);
+		const { startLineNumber, endLineNumber, relativeVerticalOffset } = context.viewportData;
+		if (this.hasViewport(startLineNumber, endLineNumber)) {
+			// Content and cursor changes need new overlay HTML, but leave the
+			// row order intact. Heights and offsets may still change in place.
+			for (const [index, row] of this.rows) {
+				const height = context.getLineHeightForLineNumber(index + 1);
+				row.setHeight(height);
+				row.setLineHeight(height);
+				row.setTop(relativeVerticalOffset[index + 1 - startLineNumber]!);
+			}
+			return this.projected;
+		}
 		const ordered: HTMLElement[] = [];
 		const next = new Map<number, FastDomNode<HTMLDivElement>>();
 		const projected = new Map<number, HTMLElement>();
-		this.domNode.setTop(context.bigNumbersDelta);
-		for (let lineNumber = context.viewportData.startLineNumber; lineNumber <= context.viewportData.endLineNumber; lineNumber += 1) {
+		for (let lineNumber = startLineNumber; lineNumber <= endLineNumber; lineNumber += 1) {
 			const lineIndex = lineNumber - 1;
 			let row = this.rows.get(lineIndex);
 			if (!row) {
@@ -176,13 +195,14 @@ export class ViewPartRows extends Disposable {
 			row.setHeight(height);
 			row.setLineHeight(height);
 			row.setPosition('absolute');
-			row.setTop(context.viewportData.relativeVerticalOffset[lineNumber - context.viewportData.startLineNumber]!);
+			row.setTop(relativeVerticalOffset[lineNumber - startLineNumber]!);
 			next.set(lineIndex, row);
 			projected.set(lineIndex, row.domNode);
 			ordered.push(row.domNode);
 		}
 		reconcileChildren(this.domNode.domNode, ordered);
 		this.rows = next;
+		this.projected = projected;
 		return projected;
 	}
 }

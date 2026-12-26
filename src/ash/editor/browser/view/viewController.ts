@@ -299,7 +299,7 @@ export class ViewController extends Disposable {
 	}
 
 	public type(text: string, inputType = 'insertText'): TextModelChange | undefined {
-		return this.executeType(this.viewModel.getSelections(), text, inputType);
+		return this.runViewModelEdit(inputType, text, () => this.commandDelegate.type(text), false);
 	}
 
 	public paste(text: string, pasteOnNewLine: boolean, multicursorText: string[] | null, mode: string | null = null): void {
@@ -323,7 +323,7 @@ export class ViewController extends Disposable {
 	}
 
 	public enter(inputType = 'insertLineBreak'): TextModelChange | undefined {
-		return this.executeEnter(this.viewModel.getSelections(), inputType);
+		return this.type('\n', inputType);
 	}
 
 	public deleteBackward(inputType = 'deleteContentBackward'): TextModelChange | undefined {
@@ -351,7 +351,10 @@ export class ViewController extends Disposable {
 	}
 
 	public insertTab(): TextModelChange | undefined {
-		return this.runViewModelEdit('insertText', '\t', () => this.viewModel.executeCommands(TypeOperations.tab(this.viewport.cursorConfig, this.viewport.textModel, this.viewModel.getSelections()), 'keyboard'), false);
+		return this.runViewModelEdit('insertText', '\t', () => {
+			this.viewModel.executeCommands(TypeOperations.tab(this.viewport.cursorConfig, this.viewport.textModel, this.viewModel.getSelections()), 'keyboard');
+			this.viewModel.revealPrimaryCursor('keyboard', true);
+		}, false);
 	}
 
 	public applyTextUpdate(update: EditContextTextUpdate): TextModelChange | undefined {
@@ -359,14 +362,13 @@ export class ViewController extends Disposable {
 		const selections = this.viewModel.getSelections();
 		const primary = selections[0]!;
 		const primaryStart = model.getOffsetAt(primary.getStartPosition());
-		const primaryEnd = model.getOffsetAt(primary.getEndPosition());
+		const primaryEnd = primary.isEmpty() ? primaryStart : model.getOffsetAt(primary.getEndPosition());
 		const matchesSelection = primaryStart === update.previousSelectionStart && primaryEnd === update.previousSelectionEnd;
 		const inputType = update.inputType ?? (update.text.length > 0 ? 'insertText' : 'deleteContentBackward');
 		const replacesSelection = matchesSelection && update.updateRangeStart === primaryStart && update.updateRangeEnd === primaryEnd;
 		const collapsesAfterInsertion = update.selectionStart === update.updateRangeStart + update.text.length && update.selectionEnd === update.selectionStart;
 		if (replacesSelection && collapsesAfterInsertion && update.text.length > 0) {
-			if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') return this.executeEnter(selections, inputType, update.text);
-			return this.executeType(selections, update.text, inputType);
+			return this.type(update.text, inputType);
 		}
 
 		// Browser ranges describe the edit, not the selection to restore on undo.
@@ -383,7 +385,10 @@ export class ViewController extends Disposable {
 			update.selectionEnd - update.updateRangeStart,
 		));
 		model.pushStackElement();
-		const change = this.runViewModelEdit(inputType, update.text, () => this.viewModel.executeCommands(commands, inputType));
+		const change = this.runViewModelEdit(inputType, update.text, () => {
+			this.viewModel.executeCommands(commands, inputType);
+			this.viewModel.revealPrimaryCursor(inputType, true);
+		});
 		model.pushStackElement();
 		return change;
 	}
@@ -391,23 +396,13 @@ export class ViewController extends Disposable {
 	public undo(): void {
 		if (this.viewModel.cursorConfig.readOnly) return;
 		this.viewport.textModel.undo();
-		this.revealPrimary();
+		this.viewModel.revealPrimaryCursor('keyboard', true);
 	}
 
 	public redo(): void {
 		if (this.viewModel.cursorConfig.readOnly) return;
 		this.viewport.textModel.redo();
-		this.revealPrimary();
-	}
-
-	private executeType(selections: readonly Selection[], text: string, inputType: string): TextModelChange | undefined {
-		this.viewModel.setSelections(inputType, selections);
-		return this.runViewModelEdit(inputType, text, () => this.commandDelegate.type(text), false);
-	}
-
-	private executeEnter(selections: readonly Selection[], inputType: string, text = '\n'): TextModelChange | undefined {
-		this.viewModel.setSelections(inputType, selections);
-		return this.runViewModelEdit(inputType, undefined, () => this.commandDelegate.type(text), false);
+		this.viewModel.revealPrimaryCursor('keyboard', true);
 	}
 
 	private executeDelete(direction: 'left' | 'right', selections: readonly Selection[], inputType: string): TextModelChange | undefined {
@@ -430,6 +425,7 @@ export class ViewController extends Disposable {
 			this.viewModel.executeCommands([...commands], inputType);
 			this.viewModel.setPrevEditOperationType(type);
 			if (pushAfter) this.viewport.textModel.pushStackElement();
+			this.viewModel.revealPrimaryCursor(inputType, true);
 		});
 	}
 
@@ -441,13 +437,9 @@ export class ViewController extends Disposable {
 		} finally {
 			capture.dispose();
 		}
-		this.revealPrimary();
+		if (change) this.viewport.scheduleInputRender();
 		if (change && emitDidEdit) this.didEditEmitter.fire(Object.freeze({ inputType, insertedText, change }));
 		return change;
-	}
-
-	private revealPrimary(): void {
-		this.viewport.revealPosition(this.viewModel.getSelections()[0]!.getPosition());
 	}
 
 	/** Forwards view-originated input without taking ownership of its policy. */

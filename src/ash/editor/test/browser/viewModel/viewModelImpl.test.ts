@@ -22,7 +22,7 @@ import { MonospaceLineBreaksComputerFactory } from '../../../common/viewModel/mo
 import { ViewModel } from '../../../common/viewModel/viewModelImpl.js';
 import { CursorStateChangedEvent, ModelTokensChangedEvent } from '../../../common/viewModelEventDispatcher.js';
 import { ViewEventHandler } from '../../../common/viewEventHandler.js';
-import { type ViewCursorStateChangedEvent, type ViewDecorationsChangedEvent, type ViewFlushedEvent, type ViewLanguageConfigurationEvent, type ViewLineMappingChangedEvent, type ViewRevealRangeRequestEvent, type ViewTokensChangedEvent } from '../../../common/viewEvents.js';
+import { type ViewCursorStateChangedEvent, type ViewDecorationsChangedEvent, type ViewFlushedEvent, type ViewLanguageConfigurationEvent, type ViewLineMappingChangedEvent, type ViewLinesChangedEvent, type ViewRevealRangeRequestEvent, type ViewTokensChangedEvent } from '../../../common/viewEvents.js';
 
 test('ViewModel selects the configured wrapping strategy and recomputes when it changes', () => {
 	const dom = new JSDOM('<body><main></main></body>');
@@ -79,6 +79,12 @@ test('viewport wrapping waits for available text width and preserves coordinates
 	const selection = new Selection(2, 10, 2, 10);
 	viewModel.setSelections('test', [selection], CursorChangeReason.Explicit);
 	const assertCoordinates = (): void => {
+		for (let row = 1; row <= viewModel.getLineCount(); row++) {
+			const line = viewModel.getViewLineData(row);
+			assert.equal(viewModel.getLineMinColumn(row), line.minColumn);
+			assert.equal(viewModel.getLineMaxColumn(row), line.maxColumn);
+			assert.equal(viewModel.getLineLength(row), line.content.length);
+		}
 		assert.deepEqual(viewModel.getSelection(), selection);
 		const position = selection.getPosition();
 		const viewPosition = viewModel.coordinatesConverter.convertModelPositionToViewPosition(position);
@@ -107,6 +113,7 @@ class CapturedViewEvents extends ViewEventHandler {
 	readonly cursorEvents: ViewCursorStateChangedEvent[] = [];
 	readonly revealEvents: ViewRevealRangeRequestEvent[] = [];
 	readonly decorationsEvents: ViewDecorationsChangedEvent[] = [];
+	readonly linesChanged: ViewLinesChangedEvent[] = [];
 	readonly flushedEvents: ViewFlushedEvent[] = [];
 	readonly languageConfigurationEvents: ViewLanguageConfigurationEvent[] = [];
 	readonly lineMappingEvents: ViewLineMappingChangedEvent[] = [];
@@ -134,6 +141,11 @@ class CapturedViewEvents extends ViewEventHandler {
 
 	public override onLanguageConfigurationChanged(event: ViewLanguageConfigurationEvent): boolean {
 		this.languageConfigurationEvents.push(event);
+		return false;
+	}
+
+	public override onLinesChanged(event: ViewLinesChangedEvent): boolean {
+		this.linesChanged.push(event);
 		return false;
 	}
 
@@ -325,6 +337,47 @@ test('ViewModel owns line projection, cursor, layout, and visible-line publicati
 		{ startLineNumber: 1, endLineNumber: 1 },
 		{ startLineNumber: 3, endLineNumber: 3 },
 	]);
+});
+
+test('ViewModel invalidates only the edited row while the line mapping stays unchanged', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	const container = dom.window.document.querySelector('main')!;
+	using cleanup = toDisposable(() => dom.window.close());
+	using resources = new DisposableStore();
+	const services = createConfigurationServices(resources, container);
+	using configuration = services.createInstance(EditorConfiguration, false, MenuId.EditorContext, { dimension: { width: 200, height: 40 } }, container);
+	using languages = createTestLanguageConfigurationService();
+	using model = new TextModel('one\ntwo', { languageConfigurationService: languages });
+	using theme = new TestThemeService(darkColorTheme);
+	const factory = MonospaceLineBreaksComputerFactory.create(configuration.options);
+	using viewModel = new ViewModel(
+		1,
+		configuration,
+		model,
+		factory,
+		factory,
+		() => Disposable.None,
+		languages,
+		theme,
+		{ setVisibleLines: () => { } },
+		{ batchChanges: callback => callback() },
+	);
+	using captured = new CapturedViewEvents();
+	viewModel.addViewEventHandler(captured);
+	using detachCaptured = toDisposable(() => viewModel.removeViewEventHandler(captured));
+	model.applyEdits([{ range: new Range(2, 4, 2, 4), text: '!' }]);
+	assert.equal(viewModel.getLineContent(2), 'two!');
+	assert.deepEqual(captured.linesChanged.map(e => [e.fromLineNumber, e.count]), [[2, 1]]);
+	assert.equal(captured.lineMappingEvents.length, 0);
+	assert.equal(captured.flushedEvents.length, 0);
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: '\n' }]);
+	assert.equal(viewModel.getLineContent(3), 'two!');
+	assert.equal(captured.flushedEvents.length, 1);
+	assert.equal(captured.linesChanged.length, 1);
+	configuration.updateOptions({ wordWrap: 'wordWrapColumn', wordWrapColumn: 2 });
+	model.applyEdits([{ range: new Range(2, 1, 2, 1), text: 'long' }]);
+	assert.equal(captured.flushedEvents.length, 2);
+	assert.equal(captured.linesChanged.length, 1);
 });
 
 test('ViewModel preserves cursor markers across structural edits and resets them only on model replacement', () => {

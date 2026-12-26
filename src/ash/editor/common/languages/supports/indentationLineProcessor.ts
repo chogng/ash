@@ -96,6 +96,25 @@ export class IndentationContextProcessor {
 		return { beforeRangeProcessedTokens, afterRangeProcessedTokens, previousLineProcessedTokens };
 	}
 
+	/** Typing needs the text around the selection, without Enter's previous-line context. */
+	getProcessedTextAroundRange(range: Range): { before: string; after: string } {
+		if (range.isEmpty()) {
+			this.model.tokenization.forceTokenization(range.startLineNumber);
+			const tokens = this.model.tokenization.getLineTokens(range.startLineNumber);
+			const language = tokens.getLanguageId(0);
+			let i = 0;
+			while (i < tokens.getCount() && tokens.getStandardTokenType(i) === StandardTokenType.Other && tokens.getLanguageId(i) === language) i++;
+			if (i === tokens.getCount()) {
+				const text = tokens.getLineContent();
+				return { before: text.slice(0, range.startColumn - 1), after: text.slice(range.startColumn - 1) };
+			}
+		}
+		return {
+			before: this._getProcessedTokensBeforeRange(range).getLineContent(),
+			after: this._getProcessedTokensAfterRange(range).getLineContent(),
+		};
+	}
+
 	private _getProcessedTokensBeforeRange(range: Range): IViewLineTokens {
 		this.model.tokenization.forceTokenization(range.startLineNumber);
 		const lineTokens = this.model.tokenization.getLineTokens(range.startLineNumber);

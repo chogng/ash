@@ -342,7 +342,7 @@ const keyCodeAliases = new Map<string, KeyCode>();
 
 function defineKeyCode(keyCode: KeyCode, ...aliases: readonly string[]): void {
 	for (const alias of aliases) {
-		keyCodeAliases.set(alias.toLocaleLowerCase('en-US'), keyCode);
+		keyCodeAliases.set(alias.toLowerCase(), keyCode);
 	}
 }
 
@@ -441,7 +441,7 @@ for (let scanCode = ScanCode.None; scanCode < ScanCode.MaxValue; scanCode += 1) 
 		continue;
 	}
 	scanCodeStrings[scanCode] = name;
-	scanCodeAliases.set(name.toLocaleLowerCase('en-US'), scanCode);
+	scanCodeAliases.set(name.toLowerCase(), scanCode);
 }
 
 /** Legacy DOM keyCode to logical key identity, retained for Electron/browser edge cases. */
@@ -587,10 +587,10 @@ Object.freeze(SCAN_CODE_STR_TO_EVENT_KEY_CODE);
 
 export const ScanCodeUtils = {
 	lowerCaseToEnum(code: string): ScanCode {
-		return scanCodeAliases.get(code.toLocaleLowerCase('en-US')) ?? ScanCode.None;
+		return scanCodeAliases.get(code.toLowerCase()) ?? ScanCode.None;
 	},
 	toEnum(code: string): ScanCode {
-		return scanCodeAliases.get(code.toLocaleLowerCase('en-US')) ?? ScanCode.None;
+		return scanCodeAliases.get(code.toLowerCase()) ?? ScanCode.None;
 	},
 	toString(scanCode: ScanCode): string {
 		return scanCodeStrings[scanCode] ?? 'None';
@@ -599,7 +599,7 @@ export const ScanCodeUtils = {
 
 export const KeyCodeUtils = {
 	fromString(key: string): KeyCode {
-		return keyCodeAliases.get(key.toLocaleLowerCase('en-US')) ?? KeyCode.Unknown;
+		return keyCodeAliases.get(key.toLowerCase()) ?? KeyCode.Unknown;
 	},
 	toString(keyCode: KeyCode): string {
 		if (keyCode >= KeyCode.Digit0 && keyCode <= KeyCode.Digit9) {
@@ -611,7 +611,7 @@ export const KeyCodeUtils = {
 		return namedKeyCodes.find(([candidate]) => candidate === keyCode)?.[1][0] ?? KeyCode[keyCode] ?? 'Unknown';
 	},
 	toUserSettings(keyCode: KeyCode): string {
-		return this.toString(keyCode).toLocaleLowerCase('en-US');
+		return this.toString(keyCode).toLowerCase();
 	},
 	toUserSettingsUS(keyCode: KeyCode): string {
 		return userSettingsAlias(keyCode, true);

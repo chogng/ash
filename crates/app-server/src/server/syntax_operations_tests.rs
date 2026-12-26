@@ -325,6 +325,38 @@ async fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection
     assert_eq!(facts["facts"]["symbols"]["items"][0][0], "café");
     assert!(facts["facts"]["baseRevision"].is_null());
     server.syntax_processor.syntax_update(&first, &json!({"documentId":"shared","previousRevision":1,"revision":5,"edits":[{"startOffset":20,"endOffset":20,"text":"新"}]})).unwrap();
+    let reference = |revision| json!({"syntaxDocumentId":"shared", "request":{"document":{"revision":revision,"text":""}}});
+    let mut current = reference(5);
+    server
+        .syntax_processor
+        .resolve_language_text(&first, &mut current, &token)
+        .await
+        .unwrap();
+    assert_eq!(
+        current["request"]["document"]["text"],
+        "// 😀\r\nfunction café新() {\r\n  return [1];\r\n}\r\n"
+    );
+    assert!(
+        server
+            .syntax_processor
+            .resolve_language_text(&first, &mut current, &token)
+            .await
+            .is_err()
+    );
+    assert!(
+        server
+            .syntax_processor
+            .resolve_language_text(&first, &mut reference(1), &token)
+            .await
+            .is_err()
+    );
+    assert!(
+        server
+            .syntax_processor
+            .resolve_language_text(&second, &mut reference(5), &token)
+            .await
+            .is_err()
+    );
     let mut updated_query = query("facts", 5);
     updated_query["factsRevision"] = json!(1);
     updated_query["factsTabSize"] = json!(4);
@@ -932,4 +964,64 @@ async fn shared_markdown_snapshot_updates_send_only_effective_utf16_fact_edits()
         assert_eq!(current.diagnostics, cold.diagnostics.items);
     }
     server.close_connection(connection).await;
+}
+
+#[test]
+fn structure_does_not_hold_the_viewport_resource_or_its_session() {
+    use super::super::request_dispatch::RequestLane;
+    use ash_app_server_protocol::protocol::registry::ClientRequestSerializationScope;
+    use ash_app_server_protocol::protocol::registry::client_method_definition;
+    use ash_app_server_protocol::protocol::syntax::SyntaxQueryKindDto;
+    let namespace = |kind: &str| {
+        let params = json!({"kind":kind,"documentId":"shared"});
+        let method = client_method_definition("syntax/query").unwrap();
+        let Some(ClientRequestSerializationScope::ConnectionResource { namespace, .. }) =
+            method.serialization_scope(&params).unwrap()
+        else {
+            panic!("expected per-document serialization")
+        };
+        (namespace, RequestLane::for_message("syntax/query", &params))
+    };
+    let (foreground, viewport_lane) = namespace("highlight");
+    let (background, structure_lane) = namespace("facts");
+    assert_ne!(foreground, background);
+    assert_ne!(viewport_lane, structure_lane);
+    let rev = DocumentRevision::new;
+    let source = "const value = 1;\nconst next = 2;";
+    let handle = super::SyntaxHandle::new(
+        ash_syntax::SyntaxSession::open_shared(SyntaxLanguage::Javascript, rev(1), source).unwrap(),
+    )
+    .unwrap();
+    let mut running = handle.for_query(SyntaxQueryKindDto::Facts, 1).unwrap();
+    {
+        // Keep the background guard alive for the entire edit and paint.
+        let mut front = handle
+            .viewport
+            .try_lock()
+            .expect("a running facts traversal must not hold the viewport lock");
+        let edits = vec![ash_syntax::SyntaxEdit::insert(0, "x")];
+        front.update(rev(2), &edits).unwrap();
+        handle.record(rev(2), edits).unwrap();
+        let (rows, _, _) = front.query_viewport(&[0..2], 4, &|| false).unwrap();
+        let cold =
+            SyntaxDocument::open(SyntaxLanguage::Javascript, rev(2), format!("x{source}")).unwrap();
+        assert_eq!(rows, cold.editor_highlight(0..2, &|| false).unwrap());
+    }
+    let obsolete = || handle.revision.load(std::sync::atomic::Ordering::Acquire) != 1;
+    assert!(matches!(
+        running.facts_delta(4, None, &obsolete),
+        Err(ash_syntax::SyntaxError::ParseCancelled)
+    ));
+    drop(running);
+    assert!(handle.for_query(SyntaxQueryKindDto::Facts, 1).is_err());
+    let mut latest = handle.for_query(SyntaxQueryKindDto::Facts, 2).unwrap();
+    let facts = latest.facts_delta(4, None, &|| false).unwrap();
+    assert!(!facts.delta.diagnostics.items.is_empty());
+    drop(latest);
+    // A bounded journal can reset to the latest foreground fork.
+    *handle.journal.lock().unwrap() = None;
+    let mut reset = handle.for_query(SyntaxQueryKindDto::Facts, 2).unwrap();
+    let full = reset.facts_delta(4, Some((rev(1), 4)), &|| false).unwrap();
+    assert!(full.base_revision.is_none());
+    assert_eq!(facts.delta.diagnostics.items, full.delta.diagnostics.items);
 }

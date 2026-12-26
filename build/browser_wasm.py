@@ -37,6 +37,7 @@ class BrowserModule:
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
 DIFF = BrowserModule("diff", "release")
 EDITOR_VIEW = BrowserModule("editor-view", "release")
+SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
 TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
 
@@ -167,5 +168,5 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
 
 
 if __name__ == "__main__":
-    for module in (ARKDOWN, DIFF, EDITOR_VIEW, TEXT, FOLDING):
+    for module in (ARKDOWN, DIFF, EDITOR_VIEW, SYNTAX_VIEWPORT, TEXT, FOLDING):
         print(f"Prepared {module.name}: {prepare(module)}")

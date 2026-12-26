@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 
-import { burst, fixtures, keys, position, rounds, scenario, sizes, visibleLines } from './syntax-workload.mjs';
+import { burst, editedLine, fixtures, keys, position, rounds, scenario, sizes, visibleLines } from './syntax-workload.mjs';
 
 const app = '/Applications/Visual Studio Code.app/Contents';
 const build = JSON.parse(readFileSync(join(app, 'Resources/app/product.json'), 'utf8')).commit;
@@ -92,7 +92,7 @@ try {
 			version = await burst(page, abort.signal, n, round, version,
 				([v, line, row]) => syntaxModel.getVersionId() === v && syntaxModel.getLineContent(row) === line);
 			await page.waitForFunction(v => window.sample?.version === v && sample.ready !== undefined && window.accurate(), version);
-			const row = await page.evaluate(() => ({ firstLineMs: sample.firstLine, recoveryMs: sample.ready, tokens: syntaxModel.tokenization.getLineTokens(1).getCount() }));
+			const row = await page.evaluate(line => ({ firstLineMs: sample.firstLine, recoveryMs: sample.ready, tokens: syntaxModel.tokenization.getLineTokens(line).getCount() }), editedLine);
 			assert.ok(row.tokens > 1 && row.firstLineMs <= row.recoveryMs);
 			console.log(JSON.stringify({ build, scenario, n, round, version, ...row }));
 			samples.push(row.recoveryMs);

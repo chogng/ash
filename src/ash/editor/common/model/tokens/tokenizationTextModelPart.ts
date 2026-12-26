@@ -40,6 +40,7 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 	private readonly hasWorkerProvider: boolean;
 	private readonly lineBackendListeners = this._register(new DisposableStore());
 	private readonly lineBackend = this._register(new MutableDisposable<TokenizerSyntaxTokenBackend | ISyntaxTreeTextModelPart>());
+	private lastEncodedLine?: { version: number; line: number; language: string; source: readonly LanguageToken[]; tokens: LineTokens };
 	private visibleLines: readonly { startLineNumber: number; endLineNumber: number; }[] = [];
 	private requestGeneration = 0;
 	private pendingAnalysis: Promise<void> = Promise.resolve();
@@ -145,6 +146,7 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 			this.scheduleAnalysis();
 		}));
 		this._register(TokenizationRegistry.onDidChange(event => {
+			if (event.changedColorMap) this.lastEncodedLine = undefined;
 			if (event.changedLanguages.includes(textModel.getLanguageId())) this.resetTokenization();
 		}));
 		this.scheduleAnalysis();
@@ -255,13 +257,22 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 
 	getLineTokens(lineNumber: number): LineTokens {
 		this.validateLineNumber(lineNumber);
-		const lineContent = this.textModel.getLineContent(lineNumber);
-		const syntacticTokens = createLineTokens(
-			lineContent,
-			this.getLanguageTokens(lineNumber - 1),
-			this.textModel.getLanguageId(),
-			this.languageIdCodec,
-		);
+		// Indentation, language detection and pair insertion read the same row
+		// repeatedly before a keystroke. Only share its immutable encoding
+		// within this revision. Semantic overlays always use their current data.
+		const source = this.getLanguageTokens(lineNumber - 1);
+		const language = this.textModel.getLanguageId();
+		const version = this.textModel.version;
+		const cached = this.lastEncodedLine;
+		let syntacticTokens: LineTokens;
+		if (cached?.source === source && cached.version === version && cached.line === lineNumber && cached.language === language) {
+			syntacticTokens = cached.tokens;
+		} else {
+			const text = this.textModel.getLineContent(lineNumber);
+			syntacticTokens = createLineTokens(text, source, language, this.languageIdCodec);
+			this.lastEncodedLine = this.syntaxTree && text.length <= 4096 && Object.isFrozen(source)
+				? { version, line: lineNumber, language, source, tokens: syntacticTokens } : undefined;
+		}
 		return this.semanticTokensStore.addSparseTokens(lineNumber, syntacticTokens);
 	}
 

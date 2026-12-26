@@ -3940,6 +3940,13 @@ impl AppServer {
         if connection.workspace_sessions_only() {
             self.check_workspace_session_access(&request.params).await?;
         }
+        if request.method.starts_with("language/")
+            && request.params.get("syntaxDocumentId").is_some()
+        {
+            self.syntax_processor
+                .resolve_language_text(connection, &mut request.params, cancellation)
+                .await?;
+        }
         let git = || {
             self.git_processor(
                 connection,
@@ -5786,12 +5793,26 @@ impl AppServer {
             Some(ClientMethod::SyntaxOpenShared) => self
                 .syntax_processor
                 .syntax_open_shared(connection, &request.params),
-            Some(ClientMethod::SyntaxQuery) => self.syntax_processor.syntax_query_at(
-                connection,
-                &request.params,
-                cancellation,
-                timing,
-            ),
+            Some(ClientMethod::SyntaxQuery) => {
+                let query = || {
+                    self.syntax_processor.syntax_query_at(
+                        connection,
+                        &request.params,
+                        cancellation,
+                        timing,
+                    )
+                };
+                // A cold structure traversal can occupy a runtime thread for
+                // hundreds of milliseconds. Let Tokio service input meanwhile.
+                if request.params.get("kind").and_then(Value::as_str) == Some("facts")
+                    && tokio::runtime::Handle::current().runtime_flavor()
+                        == tokio::runtime::RuntimeFlavor::MultiThread
+                {
+                    tokio::task::block_in_place(query)
+                } else {
+                    query()
+                }
+            }
             Some(ClientMethod::SyntaxCancel) => self
                 .syntax_processor
                 .syntax_cancel(connection, &request.params),

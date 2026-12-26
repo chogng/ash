@@ -90,6 +90,9 @@ export class KeybindingRegistry {
 	private readonly rules: IRegisteredKeybindingRule[] = [];
 	private readonly _onDidChangeKeybindings = new Emitter<void>();
 	private nextOrder = 1;
+	private revision = 0;
+
+	get version(): number { return this.revision; }
 
 	readonly onDidChangeKeybindings: Event<void> =
 		this._onDidChangeKeybindings.event;
@@ -129,11 +132,13 @@ export class KeybindingRegistry {
 
 	private register(registered: IRegisteredKeybindingRule): IDisposable {
 		this.rules.push(registered);
+		this.revision++;
 		this._onDidChangeKeybindings.fire();
 		return toDisposable(() => {
 			const index = this.rules.indexOf(registered);
 			if (index < 0) return;
 			this.rules.splice(index, 1);
+			this.revision++;
 			this._onDidChangeKeybindings.fire();
 		});
 	}

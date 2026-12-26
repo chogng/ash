@@ -4,8 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
-const [directory = '.build/editor-perf/syntax-crate', factsDirectory] = args.filter(arg => arg !== '--function');
-const scenarios = args.includes('--function') ? ['function'] : ['toggle', 'identifier'];
+const [directory = '.build/editor-perf/syntax-crate', factsDirectory] = args.filter(arg => !arg.startsWith('--'));
+const selected = args.filter(arg => arg.startsWith('--')).map(arg => arg.slice(2));
+assert.ok(selected.every(s => ['function', 'prefix', 'expression', 'literal', 'comment', 'commentCode', 'commentBody', 'commentFar', 'toggle', 'identifier', 'append'].includes(s)));
+const scenarios = selected.length ? selected : ['toggle', 'identifier'];
 function rows(product, scenario, source = directory) {
 	const file = join(source, product + '-' + scenario + '.jsonl');
 	const data = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
@@ -21,8 +23,8 @@ function p95(samples, value) {
 
 console.log('## Interactive Recovery · model tokens only · P95 (ms)\n');
 console.log('Keydown to current-version token accuracy. Brackets, input response and paint are not observed.\n');
-console.log('| Scenario | Lines | Buffer | VS Code 24 | Ash 24 | Ash visible | Reused | Queue | Parse | Query | Apply |');
-console.log('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+console.log('| Scenario | Lines | Buffer | VS Code 24 microtask | Ash 24 microtask | Ash 24 event | Ash visible | Reused | Local | WASM parse | RPC | Queue | Native parse | Query | Apply |');
+console.log('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
 for (const scenario of scenarios) {
 	const vs = rows('vscode', scenario);
 	const ash = rows('ash', scenario);
@@ -44,13 +46,18 @@ for (const scenario of scenarios) {
 				assert.equal(reference[i].version, 3 + (i + 1) * keys);
 				assert.equal(r.version, reference[i].version);
 				assert.ok(reference[i].tokens > 1);
-				const source = r.reuse ?? r.query;
+				assert.equal([r.local, r.reuse, r.query].filter(Boolean).length, 1);
+				const source = r.local ?? r.reuse ?? r.query;
 				assert.equal(source.version, r.version);
-				assert.ok(source.completed && source.execution === 'rust');
+				assert.ok(source.completed && source.execution === (r.local ? 'wasm' : 'rust'));
+				if (r.local) assert.equal(r.local.operation, 'local');
 				if (r.reuse) assert.equal(r.reuse.operation, 'reuse');
 			}
-			const rpc = samples.filter(r => !r.reuse);
-			const metrics = [p95(samples, r => r.commonMs), p95(samples, r => r.recoveryMs), samples.length - rpc.length,
+			const rpc = samples.filter(r => r.query);
+			const local = samples.filter(r => r.local);
+			const microtask = samples.some(r => r.microtaskMs !== undefined) ? p95(samples, r => r.microtaskMs) : '—';
+			const metrics = [microtask, p95(samples, r => r.commonMs), p95(samples, r => r.recoveryMs), samples.filter(r => r.reuse).length,
+				local.length, local.length ? p95(local, r => r.local.duration) : '—', rpc.length,
 				...[r => r.query.queueMs, r => r.parseMs, r => r.query.duration, r => r.query.applyMs]
 					.map(value => rpc.length ? p95(rpc, value) : '—')];
 			console.log('| ' + [scenario, n, backend, p95(reference.slice(0, rounds), r => r.recoveryMs), ...metrics].join(' | ') + ' |');
@@ -75,10 +82,10 @@ if (factsDirectory) {
 				assert.equal(row.round, i);
 				assert.equal(row.version, 3 + (i + 1) * keys);
 				assert.equal(row.facts.version, row.version);
-				assert.equal(row.facts.model, (row.reuse ?? row.query).model);
+				assert.equal(row.facts.model, (row.local ?? row.reuse ?? row.query).model);
 				assert.ok(row.facts.completed && row.facts.execution === 'rust');
 				assert.ok(row.structureMs >= row.recoveryMs);
-				if (scenario === 'function') {
+				if (scenario === 'function' || scenario === 'append' || scenario === 'expression') {
 					assert.equal(row.symbols, 1);
 					assert.equal(row.folds, 1);
 					assert.equal(row.diagnostics, 0);

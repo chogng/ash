@@ -7,7 +7,7 @@ use super::*;
 // binding path allowed up to 4 KiB of source plus 4 KiB of inserted text.
 const MAX_STATEMENT_BYTES: usize = 8192;
 
-fn supported_statement(statement: Node<'_>, text: &Rope) -> bool {
+pub(super) fn supported_statement(statement: Node<'_>, text: &Rope) -> bool {
     let declaration = if statement.kind() == "export_statement" {
         let Some(decl) = statement.child_by_field_name("declaration") else {
             return false;
@@ -52,12 +52,13 @@ fn supported_token(kind: &str, value: RopeSlice<'_>) -> bool {
 }
 
 impl SyntaxDocument {
-    pub(crate) fn commit_checked_statement(&mut self, checked: Self, edit: &SyntaxEdit) {
+    pub(crate) fn commit_checked_statement(&mut self, checked: Self, edits: &[SyntaxEdit]) {
         // This is the same edited tree that would be passed to the full
         // parser. Explicit invalidation still re-runs text-dependent queries.
+        let edits = edits.iter().collect::<Vec<_>>();
         self.editor_cache
             .get_mut()
-            .shift_baseline(&[edit], &self.text, checked.tree.clone());
+            .shift_baseline(&edits, &self.text, checked.tree.clone());
         self.text = checked.text;
         self.tree = checked.tree;
         self.injection_cache.get_mut().clear();
@@ -98,23 +99,51 @@ impl SyntaxDocument {
         if token.child_count() != 0 || token.start_byte() > anchor || token.end_byte() < base.end {
             return Ok(None);
         }
-        let Some(statement) = root.child_with_descendant(token) else {
-            return Ok(None);
+        // A block comment is a complete lexical unit even if code follows
+        // its terminator on the same row. Preserve both delimiters and every
+        // line terminator (ASI). The local parse below must still yield one
+        // comment with exactly the shifted bounds, ruling out early closes.
+        let comment = token.kind() == "comment";
+        let statement = if comment {
+            let changes_line = |slice: RopeSlice<'_>| {
+                slice
+                    .chars()
+                    .any(|ch| matches!(ch, '\r' | '\n' | '\u{2028}' | '\u{2029}'))
+            };
+            if token.byte_range().len() > MAX_STATEMENT_BYTES
+                || base.start < token.start_byte() + 2
+                || base.end + 2 > token.end_byte()
+                || self
+                    .text
+                    .byte_slice(token.start_byte()..token.start_byte() + 2)
+                    != "/*"
+                || changes_line(self.text.byte_slice(base.clone()))
+                || changes_line(text.byte_slice(current.clone()))
+            {
+                return Ok(None);
+            }
+            token
+        } else {
+            let Some(statement) = root.child_with_descendant(token) else {
+                return Ok(None);
+            };
+            statement
         };
         let start = statement.start_byte();
         let end = statement.end_byte() - base.len() + current.len();
         // Keep statement entry stable, including the first token of an
         // expression statement following automatic semicolon insertion.
-        if token.start_byte() <= start
-            || statement.byte_range().len() > MAX_STATEMENT_BYTES
+        if statement.byte_range().len() > MAX_STATEMENT_BYTES
             || end - start > MAX_STATEMENT_BYTES
-            || !supported_statement(statement, &self.text)
+            || (!comment
+                && (token.start_byte() <= start || !supported_statement(statement, &self.text)))
         {
             return Ok(None);
         }
         let token_end = token.end_byte() - base.len() + current.len();
-        if !supported_token(token.kind(), self.text.byte_slice(token.byte_range()))
-            || !supported_token(token.kind(), text.byte_slice(token.start_byte()..token_end))
+        if !comment
+            && (!supported_token(token.kind(), self.text.byte_slice(token.byte_range()))
+                || !supported_token(token.kind(), text.byte_slice(token.start_byte()..token_end)))
         {
             return Ok(None);
         }
@@ -169,7 +198,7 @@ impl SyntaxDocument {
     }
 }
 
-fn same_statement(old: Node<'_>, new: Node<'_>, offset: usize) -> bool {
+pub(super) fn same_statement(old: Node<'_>, new: Node<'_>, offset: usize) -> bool {
     let mut a = old.walk();
     let mut b = new.walk();
     loop {

@@ -47,6 +47,7 @@ export class StatusbarPart extends Part implements IStatusbarEntryContainer {
 	private readonly leftItems: HTMLDivElement;
 	private readonly rightItems: HTMLDivElement;
 	private readonly items = new Map<string, StatusbarEntryItem>();
+	private rendered: readonly IStatusbarEntryItem[] = [];
 	private readonly compactGroupByItemId = new Map<string, string>();
 	private readonly compactGroups = new Map<string, StatusbarEntryItem[]>();
 	private readonly viewModel: StatusbarViewModel;
@@ -129,7 +130,19 @@ export class StatusbarPart extends Part implements IStatusbarEntryContainer {
 		const focused = isHTMLElement(activeElement) && this.domNode.contains(activeElement) ? activeElement : undefined;
 		const leftEntries = this.visibleEntries(StatusbarAlignment.Left);
 		const rightEntries = this.visibleEntries(StatusbarAlignment.Right);
-		const visibleIds = new Set([...leftEntries, ...rightEntries].map(({ id }) => id));
+		const entries = [...leftEntries, ...rightEntries];
+		const previous = this.rendered;
+		this.rendered = entries;
+		// A cursor position change replaces just one entry. Retain the existing
+		// groups, focus and hover when placement is unchanged.
+		if (previous.length === entries.length && entries.every(({ id, alignment, compactGroup }, i) =>
+			id === previous[i]!.id && alignment === previous[i]!.alignment && compactGroup === previous[i]!.compactGroup)) {
+			for (const [index, { id, entry }] of entries.entries()) {
+				if (entry !== previous[index]!.entry) this.items.get(id)?.update(entry);
+			}
+			return;
+		}
+		const visibleIds = new Set(entries.map(({ id }) => id));
 		for (const [id, item] of this.items) {
 			if (visibleIds.has(id)) continue;
 			item.dispose();
@@ -319,6 +332,7 @@ export class StatusbarPart extends Part implements IStatusbarEntryContainer {
 	}
 
 	private disposeItems(): void {
+		this.rendered = [];
 		for (const item of this.items.values()) item.dispose();
 		this.items.clear();
 	}

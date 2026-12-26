@@ -15,6 +15,37 @@ import { KeybindingSource } from '../../common/keybindingsRegistry.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 
+test('first-chord lookup tracks layouts, registrations and conditional removals', () => {
+	using registrations = new DisposableStore();
+	const registry = new KeybindingRegistry();
+	let mappings = 0;
+	let layout = 'x';
+	const resolver = new KeybindingResolver({ registry, resolveKeybinding: () => {
+		mappings++;
+		return resolveKeybinding(parseKeybinding(layout)!, OperatingSystem.Windows);
+	} });
+	let disabled = false;
+	const context: Context = { getValue: <T extends ContextKeyValue>() => disabled as T };
+	const resolve = (key: string) => resolver.resolve(context, [keybindingEvent({ key })]).kind;
+	const keybinding = parseKeybinding('x')!;
+	registrations.add(registry.registerKeybindingRule({ command: 'test.edit', keybinding }));
+	const removal = registrations.add(registry.registerKeybindingRule({
+		command: '-test.edit', keybinding, source: KeybindingSource.User, when: ContextKeyExpr.has('disabled'),
+	}));
+	assert.equal(resolve('X'), KeybindingResolveKind.Command);
+	disabled = true;
+	assert.equal(resolve('x'), KeybindingResolveKind.NoMatch);
+	assert.equal(resolve('z'), KeybindingResolveKind.NoMatch);
+	assert.equal(mappings, 2);
+	removal.dispose();
+	assert.equal(resolve('x'), KeybindingResolveKind.Command);
+	layout = 'z';
+	resolver.invalidateKeyboardLayout();
+	assert.equal(resolve('x'), KeybindingResolveKind.NoMatch);
+	assert.equal(resolve('z'), KeybindingResolveKind.Command);
+	assert.equal(mappings, 4);
+});
+
 test('shortcut presentation prefers matching command bindings and survives leaving their context', () => {
 	using registrations = new DisposableStore();
 	const registry = new KeybindingRegistry();

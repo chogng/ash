@@ -202,7 +202,10 @@ export class ViewModel extends Disposable implements IViewModel {
 	}
 
 	getTextDirection(lineNumber: number): TextDirection {
-		const content = this.getLineContent(lineNumber);
+		return this.textDirection(this.getLineContent(lineNumber));
+	}
+
+	private textDirection(content: string): TextDirection {
 		return /[\u0590-\u08ff]/u.test(content) ? TextDirection.RTL : TextDirection.LTR;
 	}
 
@@ -221,7 +224,7 @@ export class ViewModel extends Disposable implements IViewModel {
 			[...decorations.inlineDecorations[lineIndex] ?? [], ...line.inlineDecorations ?? []],
 			this.model.getOptions().tabSize,
 			line.startVisibleColumn,
-			this.getTextDirection(lineNumber),
+			this.textDirection(line.content),
 			decorations.hasVariableFonts[lineIndex] ?? false,
 		);
 	}
@@ -489,8 +492,17 @@ export class ViewModel extends Disposable implements IViewModel {
 		try {
 			const eventsCollector = this.events.beginEmitViewEvents();
 			if (event instanceof textModelEvents.ModelInjectedTextChangedEvent) this.lines.onModelFlushed();
+			const changes = event instanceof textModelEvents.InternalModelContentChangeEvent ? event.rawContentChangedEvent.changes : undefined;
+			const line = changes?.length === 1 ? changes[0] : undefined;
+			const unchangedMapping = line?.changeType === textModelEvents.RawContentChangedType.LineChanged
+				&& (!this.hasHeightDecorations || !this.configuration.options.get(EditorOption.allowVariableLineHeights))
+				&& this.lines instanceof ViewModelLinesFromProjectedModel && this.lines.acceptUnwrappedLineChange();
 			this.cursor.onModelContentChanged(eventsCollector, event);
 			this.decorations.onLineMappingChanged();
+			if (unchangedMapping) {
+				eventsCollector.emitViewEvent(new viewEvents.ViewLinesChangedEvent(line.lineNumber, 1));
+				return;
+			}
 			this.viewLayout.onFlushed(this.lines.getViewLineCount(), this.projectLineHeights());
 			this.events.emitSingleViewEvent(new viewEvents.ViewFlushedEvent());
 			this.configuration.setModelLineCount(this.model.getLineCount());
@@ -584,19 +596,19 @@ export class ViewModel extends Disposable implements IViewModel {
 	}
 
 	type(text: string, source?: string | null): void {
-		this.executeCursorEdit(eventsCollector => this.cursor.type(eventsCollector, text, source));
+		this.executeCursorInput(source, eventsCollector => this.cursor.type(eventsCollector, text, source));
 	}
 
 	compositionType(text: string, replacePrevCharCnt: number, replaceNextCharCnt: number, positionDelta: number, source?: string | null): void {
-		this.executeCursorEdit(eventsCollector => this.cursor.compositionType(eventsCollector, text, replacePrevCharCnt, replaceNextCharCnt, positionDelta, source));
+		this.executeCursorInput(source, eventsCollector => this.cursor.compositionType(eventsCollector, text, replacePrevCharCnt, replaceNextCharCnt, positionDelta, source));
 	}
 
 	paste(text: string, pasteOnNewLine: boolean, multicursorText?: string[] | null, source?: string | null): void {
-		this.executeCursorEdit(eventsCollector => this.cursor.paste(eventsCollector, text, pasteOnNewLine, multicursorText, source));
+		this.executeCursorInput(source, eventsCollector => this.cursor.paste(eventsCollector, text, pasteOnNewLine, multicursorText, source));
 	}
 
 	cut(source?: string | null): void {
-		this.executeCursorEdit(eventsCollector => this.cursor.cut(eventsCollector, source));
+		this.executeCursorInput(source, eventsCollector => this.cursor.cut(eventsCollector, source));
 	}
 
 	executeCommand(command: ICommand, source?: string | null): void {
@@ -658,6 +670,15 @@ export class ViewModel extends Disposable implements IViewModel {
 		} finally {
 			this.collectedCursorEventDepth -= 1;
 		}
+	}
+
+	// Collect the reveal with the final cursor state, before publishing the
+	// batch. The view resolves horizontal geometry against the edited rows.
+	private executeCursorInput(source: string | null | undefined, edit: (eventsCollector: ViewModelEventsCollector) => void): void {
+		this.executeCursorEdit(eventsCollector => {
+			edit(eventsCollector);
+			this.cursor.revealPrimary(eventsCollector, source, false, viewEvents.VerticalRevealType.Simple, true, ScrollType.Smooth);
+		});
 	}
 
 	private executeCursorEdit(callback: (eventsCollector: ViewModelEventsCollector) => void): void {

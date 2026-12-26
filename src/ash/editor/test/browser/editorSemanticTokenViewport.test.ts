@@ -2,6 +2,9 @@ import './testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
+import { Event } from '../../../base/common/event.js';
+import { Selection } from '../../common/core/selection.js';
+import { CursorChangeReason } from '../../common/cursorEvents.js';
 import { SemanticTokenPresentation, createLanguageTokenStore, type LanguageToken } from '../../common/tokens/languageTokens.js';
 import { LanguageTokenLineIndex, StyledTokenSource } from '../../common/tokens/languageTokenLineIndex.js';
 import { LanguageResultAcceptance } from '../../common/model/languageResultStore.js';
@@ -169,6 +172,70 @@ test('Viewport rejects cross-model token sources and owns none of their common s
 	}]);
 	assert.equal(model.getText(), 'alpha!');
 	dom.window.close();
+});
+
+test('Inline edits reproject only changed rows and preserve selection, decoration and structural invalidation', () => {
+	const dom = new JSDOM('<main></main>');
+	try {
+		using model = new TextModel(lines(100).join('\n'));
+		const reads = new Set<number>();
+		using view = new View({
+			container: requiredElement<HTMLElement>(dom.window.document, 'main'), model,
+			lineHeight: 20, minimap: { enabled: false }, renderWhitespace: 'selection', textMeasurer: new FixedTextMeasurer(),
+			semanticTokenSource: {
+				textModel: model, onDidChange: Event.None, lines: [],
+				getLineTokens(index) { reads.add(index); return []; },
+			},
+		});
+		view.layout({ width: 300, height: 300 });
+		view.render(true, false);
+		const render = () => view.render(true, false);
+		const read = (index: number) => requiredElement(requiredLine(view.domNode.domNode, index), '.stanza-editor-line-text').textContent;
+		assert.ok(reads.size > 5);
+		reads.clear();
+		for (const line of [2, 4]) model.applyEdits([{ range: new Range(line, 1, line, 1), text: 'x' }]);
+		render();
+		assert.deepEqual([...reads], [1, 3]);
+		assert.equal(read(1), 'xline1');
+		assert.equal(read(3), 'xline3');
+		const select = (end: number) => view.testViewModel.setSelections('test', [new Selection(1, 1, 1, end)], CursorChangeReason.Explicit);
+		select(3);
+		render();
+		reads.clear();
+		select(1);
+		render();
+		assert.ok(reads.has(0));
+		reads.clear();
+		const ids = model.deltaDecorations([], [{ range: new Range(3, 1, 3, 3), options: { description: 'test', inlineClassName: 'sample-mark' } }]);
+		render();
+		assert.ok(view.domNode.domNode.querySelector('.sample-mark'));
+		assert.deepEqual([...reads], [2]);
+		reads.clear();
+		const same = model.deltaDecorations(ids, [{ range: new Range(3, 1, 3, 3), options: { description: 'test', inlineClassName: 'sample-mark' } }]);
+		render();
+		assert.equal(reads.size, 0);
+		const changed = model.deltaDecorations(same, [{ range: new Range(3, 1, 3, 3), options: { description: 'test', inlineClassName: 'changed-mark' } }]);
+		render();
+		assert.deepEqual([...reads], [2]);
+		assert.equal(view.domNode.domNode.querySelector('.sample-mark'), null);
+		assert.ok(view.domNode.domNode.querySelector('.changed-mark'));
+		reads.clear();
+		const moved = model.deltaDecorations(changed, [{ range: new Range(5, 1, 6, 3), options: { description: 'test', inlineClassName: 'sample-mark' } }]);
+		render();
+		assert.deepEqual([...reads], [2, 4, 5]);
+		assert.equal(requiredLine(view.domNode.domNode, 2).querySelector('.changed-mark'), null);
+		reads.clear();
+		model.deltaDecorations(moved, []);
+		render();
+		assert.deepEqual([...reads], [4, 5]);
+		assert.equal(view.domNode.domNode.querySelector('.sample-mark'), null);
+		model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'new\n' }]);
+		render();
+		assert.equal(read(0), 'new');
+		assert.equal(read(4), 'xline3');
+	} finally {
+		dom.window.close();
+	}
 });
 
 test('Viewport resolves semantic tokens only for virtualized lines', () => {

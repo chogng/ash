@@ -393,7 +393,7 @@ export class CursorsController extends Disposable {
 		return this.cursors.getAll();
 	}
 
-	public setStates(eventsCollector: ViewModelEventsCollector, source: string | null | undefined, reason: CursorChangeReason, states: PartialCursorState[] | null): boolean {
+	public setStates(eventsCollector: ViewModelEventsCollector, source: string | null | undefined, reason: CursorChangeReason, states: PartialCursorState[] | null, beforeEdit?: Selection[]): boolean {
 		this.assertNotDisposed();
 		if (states === null) return false;
 
@@ -405,8 +405,12 @@ export class CursorsController extends Disposable {
 		if (states.length === 0) throw new RangeError('Cursor states must not be empty');
 
 		const oldStates = this.cursors.getAll();
-		const oldSelections = this.cursors.getSelections();
+		// Model listeners may already have advanced the tracked selections. Edit
+		// events still describe the selection at the start of the command.
 		const modelVersion = this.commandVersion ?? this.model.version;
+		// A reentrant edit owns the intervening cursor state.
+		const original = modelVersion + 1 === this.model.version ? beforeEdit : undefined;
+		const oldSelections = original ?? this.cursors.getSelections();
 		this.cursors.setStates(states);
 		this.cursors.normalize();
 		this.currentSelections = this.cursors.getSelections();
@@ -414,7 +418,7 @@ export class CursorsController extends Disposable {
 		this.pruneAutoClosedActions();
 
 		const newStates = this.cursors.getAll();
-		if (cursorStatesEqual(oldStates, newStates)) return false;
+		if (cursorStatesEqual(oldStates, newStates) && (!original || selectionsEqual(original, this.currentSelections))) return false;
 
 		const selections = this.cursors.getSelections();
 		eventsCollector.emitViewEvent(new ViewCursorStateChangedEvent(this.cursors.getViewSelections(), selections, reason));
@@ -541,7 +545,7 @@ export class CursorsController extends Disposable {
 		this.commandVersion = this.model.version;
 		try {
 			const after = this.model.pushEditOperations(before, edits, cursorStateComputer, undefined, reason);
-			if (after) this.setStates(eventsCollector, source, CursorChangeReason.NotSet, CursorState.fromModelSelections(after));
+			if (after) this.setStates(eventsCollector, source, CursorChangeReason.NotSet, CursorState.fromModelSelections(after), before);
 			// Formatting may extend the typing transaction while moving its tracked cursors.
 			// Redo must restore those final positions rather than the pre-format typing result.
 			if (change) this.rememberSelectionHistory(change.transactionId, { before, after: this.getSelections() });
@@ -918,7 +922,7 @@ export class CursorsController extends Disposable {
 		try {
 			const after = CommandExecutor.executeCommands(this.model, before, operation.commands, reason, this.activeComposition?.historyGroup);
 			if (after) {
-				this.setStates(eventsCollector, source, cursorChangeReason, CursorState.fromModelSelections(after));
+				this.setStates(eventsCollector, source, cursorChangeReason, CursorState.fromModelSelections(after), before);
 				const closers: Range[] = [];
 				const enclosing: Range[] = [];
 				for (const command of operation.commands) {

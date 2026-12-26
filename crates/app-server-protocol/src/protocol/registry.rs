@@ -3864,7 +3864,15 @@ impl ClientMethodDefinition {
             }
             SerializationScopeDefinition::ResourceExclusive(parameter) => {
                 Some(ClientRequestSerializationScope::ConnectionResource {
-                    namespace: parameter,
+                    // Facts consume an acknowledged revision. Keep their own FIFO
+                    // without holding the text/viewport resource during traversal.
+                    namespace: if self.kind == ClientMethod::SyntaxQuery
+                        && params.get("kind").and_then(serde_json::Value::as_str) == Some("facts")
+                    {
+                        "syntax/facts"
+                    } else {
+                        parameter
+                    },
                     resource_id: serialization_parameter(params, parameter)?,
                     access: SerializationAccess::Exclusive,
                 })

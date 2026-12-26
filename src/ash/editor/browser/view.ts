@@ -186,6 +186,7 @@ export class View extends ViewEventHandler {
 	private readonly pixelRatio: IPixelRatioMonitor;
 	private changingLayout = false;
 	private projectionRevision = 0;
+	private inputRenderQueued = false;
 	private readonly pendingRender = this._register(new MutableDisposable<IDisposable>());
 	private renderedLayout: EditorViewportLayout | undefined;
 	private glyphMarginLanesDirty = true;
@@ -517,7 +518,15 @@ export class View extends ViewEventHandler {
 				this._register(this.textModel.onDidChangeTokens(updateTokenReadiness));
 				const documentTokens = this.textModel.tokenization.semanticTokens;
 				if (documentTokens) {
-					this._register(documentTokens.onDidChange(refreshSemanticTokens));
+					let hadTokens = documentTokens.lines.length > 0;
+					this._register(documentTokens.onDidChange(() => {
+						// Version notifications from an empty semantic provider
+						// leave the lexical row invalidations intact.
+						const hasTokens = documentTokens.lines.length > 0;
+						const refresh = hadTokens || hasTokens;
+						hadTokens = hasTokens;
+						if (refresh) refreshSemanticTokens();
+					}));
 				}
 			} else {
 				this._register(semanticTokenSource.onDidChange(refreshSemanticTokens));
@@ -1051,6 +1060,7 @@ export class View extends ViewEventHandler {
 						this.viewLines.onDidRender();
 					}
 				}
+				this.viewLines.applyHorizontalReveal(viewportData, this.viewLinesGpu);
 				const textLayout = this.viewport.layout;
 				this.domNode.domNode.classList.toggle('horizontally-scrollable', textLayout.maximumScrollPosition.left > 0);
 				this.domNode.domNode.classList.toggle('vertically-scrollable', textLayout.maximumScrollPosition.top > 0);
@@ -1093,6 +1103,18 @@ export class View extends ViewEventHandler {
 		this.viewModel.glyphLanes.reset(maxLineNumber);
 		for (const glyph of glyphs) this.viewModel.glyphLanes.push(glyph.lane, glyph.range, glyph.persist);
 		this.editorConfiguration.setGlyphMarginDecorationLaneCount(this.viewModel.glyphLanes.requiredLanes);
+	}
+
+	// Input can arrive just before the frame deadline. Flush the pending
+	// projection once the edit and all its view events have been collected.
+	// Keep the scheduled frame as a fallback, and respect explicit flushes.
+	public scheduleInputRender(): void {
+		if (this.isDisposed || this.inputRenderQueued || !this.pendingRender.value) return;
+		this.inputRenderQueued = true;
+		queueMicrotask(() => {
+			this.inputRenderQueued = false;
+			if (!this.isDisposed && this.pendingRender.value) this.render(true, false);
+		});
 	}
 
 	private scheduleProjection(): void {

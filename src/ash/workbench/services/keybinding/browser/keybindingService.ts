@@ -174,6 +174,7 @@ export class WorkbenchKeybindingService
 			this._onDidUpdateKeybindings.fire();
 		}));
 		this._register(this.keyboardLayoutService.onDidChangeKeyboardLayout(() => {
+			this.resolver.invalidateKeyboardLayout();
 			this.leaveChordMode();
 			this._onDidUpdateKeybindings.fire();
 		}));
@@ -442,11 +443,11 @@ export class WorkbenchKeybindingService
 			altGraphKey: event.altGraphKey,
 			isComposing: event.isComposing,
 		};
-		this.logTroubleshooting(`Keydown: ${formatKeyboardEvent(nextEvent)}`);
+		if (this.troubleshootingEnabled) this._onDidLog.fire(`Keydown: ${formatKeyboardEvent(nextEvent)}`);
 		this.keyboardLayoutService.validateCurrentKeyboardMapping(nextEvent);
 		if (isModifierKey(browserEvent)) {
 			this.singleModifierCandidate = singleModifierCandidate(event);
-			this.logTroubleshooting(
+			if (this.troubleshootingEnabled) this._onDidLog.fire(
 				this.singleModifierCandidate
 					? `Modifier candidate: ${this.singleModifierCandidate}`
 					: 'Modifier key is not eligible for a single-modifier binding.',
@@ -454,7 +455,7 @@ export class WorkbenchKeybindingService
 			return false;
 		}
 		if (this.singleModifierCandidate) {
-			this.logTroubleshooting(
+			if (this.troubleshootingEnabled) this._onDidLog.fire(
 				`Modifier candidate cancelled: ${this.singleModifierCandidate} was used with another key.`,
 			);
 		}
@@ -471,7 +472,7 @@ export class WorkbenchKeybindingService
 			this.keyboardLayoutService.getKeyboardMapper().resolveKeyboardEvent(nextEvent),
 			nextEvent,
 		);
-		this.logTroubleshooting(`Mapper: ${formatKeyboardEvent(dispatchEvent)}`);
+		if (this.troubleshootingEnabled) this._onDidLog.fire(`Mapper: ${formatKeyboardEvent(dispatchEvent)}`);
 		return this.dispatchResolvedEvent(browserEvent, event, dispatchEvent);
 	}
 
@@ -496,7 +497,7 @@ export class WorkbenchKeybindingService
 		const candidate = this.singleModifierCandidate;
 		this.singleModifierCandidate = undefined;
 		if (!released || released !== candidate || hasAnyModifier(browserEvent)) {
-			this.logTroubleshooting('Keyup: no unused single-modifier candidate.');
+			if (this.troubleshootingEnabled) this._onDidLog.fire('Keyup: no unused single-modifier candidate.');
 			return false;
 		}
 		const event = new StandardKeyboardEvent(browserEvent);
@@ -515,7 +516,7 @@ export class WorkbenchKeybindingService
 		};
 		const resolved = this.keyboardLayoutService.getKeyboardMapper().resolveKeyboardEvent(keybindingEvent);
 		const dispatchEvent = toDispatchEvent(resolved, keybindingEvent);
-		this.logTroubleshooting(`Keyup mapper: ${formatKeyboardEvent(dispatchEvent)}`);
+		if (this.troubleshootingEnabled) this._onDidLog.fire(`Keyup mapper: ${formatKeyboardEvent(dispatchEvent)}`);
 		return this.dispatchResolvedEvent(browserEvent, event, dispatchEvent);
 	}
 
@@ -528,7 +529,7 @@ export class WorkbenchKeybindingService
 		const target = keyboardEventTarget(browserEvent);
 		const context = this.contextKeyService.getContext(target);
 		const result = this.resolver.resolve(context, events);
-		this.logTroubleshooting(`Resolver: ${formatResolveResult(result)}`);
+		if (this.troubleshootingEnabled) this._onDidLog.fire(`Resolver: ${formatResolveResult(result)}`);
 
 		switch (result.kind) {
 			case KeybindingResolveKind.NoMatch:
@@ -612,12 +613,6 @@ export class WorkbenchKeybindingService
 		if (this.disabledIme) {
 			this.disabledIme = false;
 			IME.enable();
-		}
-	}
-
-	private logTroubleshooting(message: string): void {
-		if (this.troubleshootingEnabled) {
-			this._onDidLog.fire(message);
 		}
 	}
 }

@@ -1072,6 +1072,31 @@ test('routes bounded syntax analysis through the connected renderer host', async
 	connected.dispose();
 });
 
+test('language requests use an acknowledged local snapshot without altering the fallback text', async () => {
+	const hot = new FakeTransport();
+	const connected = await connectWebRendererApi(hot, connectorHostServices);
+	const document = { path: 'src/main.rs', languageId: 'rust', revision: 1, text: 'fn main() {}' };
+	for (const dirId of [undefined, 'session:other']) {
+		const pending = connected.api.language.hover({
+			document: { ...document, ...(dirId ? { dirId } : {}) },
+			position: { lineIndex: 0, columnIndex: 3 },
+		}, { getSyntaxDocumentId: () => 'local' });
+		const params = hot.requests.at(-1)?.params;
+		assert.ok(isRecord(params) && isRecord(params.request) && isRecord(params.request.document));
+		assert.equal(params.syntaxDocumentId, dirId ? undefined : 'local');
+		assert.equal(params.request.document.text, dirId ? document.text : '');
+		hot.respondAt(-1, { revision: 1, contents: 'main', range: null });
+		await pending;
+	}
+	const stale = connected.api.language.hover({ document, position: { lineIndex: 0, columnIndex: 3 } }, { getSyntaxDocumentId: () => 'local' });
+	const sent = hot.requests.length;
+	hot.rejectAt(-1, { code: -32072, message: 'RequestCancelled', data: { kind: 'RequestCancelled' } });
+	await assert.rejects(stale, isCancellationError);
+	assert.equal(hot.requests.length, sent);
+	connected.dispose();
+	assert.equal(document.text, 'fn main() {}');
+});
+
 for (const operation of ['hover', 'formatOnType'] as const) test(`uses a stable operation ID to cancel language ${operation}`, async () => {
 	const hot = new FakeTransport();
 	const connected = await connectWebRendererApi(hot, connectorHostServices);

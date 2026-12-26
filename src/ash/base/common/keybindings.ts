@@ -239,9 +239,6 @@ function resolveChord(
 }
 
 export function normalizeLogicalKey(key: string): string {
-	const trimmed = key.trim();
-	if (key === ' ' || trimmed.toLocaleLowerCase('en-US') === 'space') {
-		return ' ';
-	}
-	return trimmed.toLocaleLowerCase('en-US');
+	const normalized = key.trim().toLowerCase();
+	return key === ' ' || normalized === 'space' ? ' ' : normalized;
 }

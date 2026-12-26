@@ -21,7 +21,8 @@ import { Selection } from '../../../common/core/selection.js';
 import { TextModel } from '../../../common/model/textModel.js';
 import { ScrollType } from '../../../common/editorCommon.js';
 import { EditorLineWrapping, EditorOption } from '../../../common/config/editorOptions.js';
-import { type ViewConfigurationChangedEvent, ViewFlushedEvent, ViewLineMappingChangedEvent } from '../../../common/viewEvents.js';
+import { ViewEventHandler } from '../../../common/viewEventHandler.js';
+import { type ViewRevealRangeRequestEvent, type ViewConfigurationChangedEvent, ViewFlushedEvent, ViewLineMappingChangedEvent } from '../../../common/viewEvents.js';
 import { AccessibilitySupport, IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { CursorChangeReason } from '../../../common/cursorEvents.js';
 import { ViewContext } from '../../../common/viewModel/viewContext.js';
@@ -76,6 +77,58 @@ test('code editor reports vertical scroll changes for linked editor views', () =
 	using listener = editor.onDidScrollChange(event => changes.push(event));
 	editor.setScrollTop(80, ScrollType.Immediate);
 	assert.ok(changes.some(change => change.scrollTopChanged));
+});
+
+test('keyboard edits request the final cursor once and share a pending render', async () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	using model = new TextModel('abc');
+	using editor = createTestCodeEditor({ container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20 });
+	editor.layout({ width: 320, height: 80 });
+	const viewModel = editor._getViewModel()!;
+	const reveals: ViewRevealRangeRequestEvent[] = [];
+	using observer = new class extends ViewEventHandler {
+		override onRevealRangeRequest(event: ViewRevealRangeRequestEvent): boolean {
+			reveals.push(event);
+			return false;
+		}
+	}();
+	viewModel.addViewEventHandler(observer);
+	using detach = toDisposable(() => viewModel.removeViewEventHandler(observer));
+	const render = editor.view.render.bind(editor.view);
+	let immediate = 0;
+	editor.view.render = (now, everything) => {
+		if (now) immediate++;
+		render(now, everything);
+	};
+	for (const edit of [
+		() => editor.controller.type('xy'),
+		() => editor.controller.deleteBackward(),
+		() => editor.controller.insertTab(),
+		() => editor.controller.paste('one\ntwo', false, null),
+		() => editor.controller.enter(),
+	]) {
+		reveals.length = 0;
+		edit();
+		assert.equal(reveals.length, 1);
+		assert.deepEqual(reveals[0]!.selections?.[0]?.getPosition(), editor.getPosition());
+		assert.equal(immediate, 0);
+	}
+	await Promise.resolve();
+	assert.equal(immediate, 1);
+	assert.equal(model.getLineCount(), 3);
+});
+
+test('keyboard edits reveal the cursor after adding rows beyond the viewport', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	using model = new TextModel('');
+	using editor = createTestCodeEditor({ container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20 });
+	editor.layout({ width: 320, height: 80 });
+	editor.controller.paste('row\n'.repeat(20), false, null);
+	editor.view.render(true, false);
+	assert.deepEqual(editor.getPosition(), new Position(21, 1));
+	assert.ok(editor.getScrollTop() >= 340);
 });
 
 test('textarea system-caret movement returns through TextAreaInput and stops after blur', () => {
@@ -488,7 +541,7 @@ test('native input reuses the selected text across view notifications for the sa
 	}
 });
 
-test('native input measures scrolling geometry only with focus and answers requests before the first frame', () => {
+test('native input coalesces layout reads and answers character requests before the first frame', async () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	const TestEditContext = installTestNativeEditContext(dom);
@@ -536,10 +589,17 @@ test('native input measures scrolling geometry only with focus and answers reque
 		assert.equal(measurements, 1);
 
 		editor.view.render(true, false);
+		editor.view.render(true, false);
+		assert.equal(measurements, 1);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(measurements, 2);
 		assert.equal(context.selectionBounds?.top, expectedTop);
 		assert.equal(context.controlBounds?.top, expectedTop);
 
+		editor.view.render(true, false);
 		input.blur();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(measurements, 2);
 		containerTop = 300;
 		editor.setScrollTop(70);
 		const beforeUnfocusedRender = measurements;
@@ -556,6 +616,7 @@ test('native input measures scrolling geometry only with focus and answers reque
 		const refocusedTop = containerTop + editor.getTopForLineNumber(5) - editor.getScrollTop();
 		assert.deepEqual(context.characterBounds?.map(bounds => bounds.top), [refocusedTop, refocusedTop, refocusedTop]);
 		editor.view.render(true, false);
+		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(context.selectionBounds?.top, refocusedTop);
 		assert.equal(context.controlBounds?.top, refocusedTop);
 	} finally {

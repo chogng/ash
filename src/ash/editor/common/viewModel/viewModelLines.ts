@@ -214,11 +214,13 @@ export class ViewModelLinesFromProjectedModel extends Disposable implements ICur
 	}
 
 	getViewLineLength(viewLineNumber: number): number {
-		return this.ensureCurrent().getViewLineData(this.model, viewLineNumber).maxColumn - 1;
+		return this.getLineMaxColumn(viewLineNumber) - 1;
 	}
 
 	getLineMinColumn(lineNumber: number): number {
-		return this.ensureCurrent().getViewLineData(this.model, lineNumber).minColumn;
+		const line = this.ensureCurrent().lineAt(lineNumber - 1);
+		if (!line) throw new RangeError('View line number is outside the projection');
+		return (line.projectionData?.getMinOutputOffset(line.outputLineIndex!) ?? 0) + 1;
 	}
 
 	getViewLineMinColumn(viewLineNumber: number): number {
@@ -226,7 +228,9 @@ export class ViewModelLinesFromProjectedModel extends Disposable implements ICur
 	}
 
 	getLineMaxColumn(lineNumber: number): number {
-		return this.ensureCurrent().getViewLineData(this.model, lineNumber).maxColumn;
+		const line = this.ensureCurrent().lineAt(lineNumber - 1);
+		if (!line) throw new RangeError('View line number is outside the projection');
+		return (line.projectionData?.getMaxOutputOffset(line.outputLineIndex!) ?? (line.endColumn - line.startColumn)) + 1;
 	}
 
 	getViewLineMaxColumn(viewLineNumber: number): number {
@@ -268,6 +272,16 @@ export class ViewModelLinesFromProjectedModel extends Disposable implements ICur
 	/** Whether the current soft-wrap projection includes every model line. */
 	get complete(): boolean {
 		return !this.pendingBreaks || this.nextLineIndex >= this.model.lineCount;
+	}
+
+	/** Advance the projection before cursor reads, without announcing a change to the line mapping. */
+	acceptUnwrappedLineChange(): boolean {
+		if (this.wrapping !== EditorLineWrapping.Off || this.hiddenAreas.length || !this.currentProjection.isIdentity
+			|| this.currentProjection.modelVersion + 1 !== this.model.version || this.currentProjection.logicalLineCount !== this.model.lineCount
+			|| this.model.getInjectedTextDecorations(this.editorId).length) return false;
+		this.scanVersion = this.model.version;
+		this.replaceWrappingProjection(EditorVisualLineProjection.identity(this.model), false);
+		return true;
 	}
 
 	ensureCurrent(): EditorVisualLineProjection {

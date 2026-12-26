@@ -46,6 +46,9 @@ export class ViewportData {
 	public readonly whitespaceViewportData: IViewWhitespaceViewportData[];
 
 	private readonly _model: IViewModel;
+	// A new viewport is built for each render pass. DOM eligibility checks
+	// and GPU encoding must use the same text, decorations and token snapshot.
+	private readonly _lineData: ViewLineRenderingData[] = [];
 
 	public readonly lineHeight: number;
 	public readonly lineHeights?: readonly number[];
@@ -76,7 +79,9 @@ export class ViewportData {
 	}
 
 	public getViewLineRenderingData(lineNumber: number): ViewLineRenderingData {
-		return this._model.getViewportViewLineRenderingData(this.visibleRange, lineNumber);
+		const index = lineNumber - this.startLineNumber;
+		if (index < 0 || lineNumber > this.endLineNumber) return this._model.getViewportViewLineRenderingData(this.visibleRange, lineNumber);
+		return this._lineData[index] ??= this._model.getViewportViewLineRenderingData(this.visibleRange, lineNumber);
 	}
 
 	public getDecorationsInViewport(): ViewModelDecoration[] {

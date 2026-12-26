@@ -60,7 +60,7 @@ test('LineWidthIndex refines large initial scans without blocking construction',
 	assert.deepEqual(maxima, [20, 33]);
 });
 
-test('LineWidthIndex restarts an incomplete scan after an edit', () => {
+test('LineWidthIndex finishes an incomplete scan after an edit', () => {
 	const scheduler = new ManualMeasurementScheduler();
 	const measurer = new WeightedTextMeasurer();
 	using model = new TextModel('a\nbbbbbbbb\ncccccccccc\nddddddddddd');
@@ -81,6 +81,30 @@ test('LineWidthIndex restarts an incomplete scan after an edit', () => {
 
 	assert.equal(index.complete, true);
 	assert.equal(index.maximumLineWidth, fullScanMaximum(model, measurer));
+});
+
+test('LineWidthIndex keeps scan progress and updates a measured outlier while typing', () => {
+	const scheduler = new ManualMeasurementScheduler();
+	const measurer = new WeightedTextMeasurer();
+	const measured: string[] = [];
+	measurer.measureLineWidth = line => { measured.push(line); return line.length; };
+	using model = new TextModel('abc\nbb\nc\nddddddddd');
+	using index = new LineWidthIndex(model, measurer, {
+		initialMeasurement: { initialLineCount: 1, linesPerSlice: 1, schedule: callback => scheduler.schedule(callback) },
+	});
+	using listener = model.onDidChangeContent(change => index.applyModelChange(change));
+	scheduler.runNext();
+	index.observeLines([3]);
+	assert.equal(index.maximumLineWidth, 9);
+	measured.length = 0;
+	model.applyEdits([{ range: new Range(4, 1, 4, 10), text: 'd' }, { range: new Range(2, 1, 2, 3), text: 'bbbb' }]);
+	assert.deepEqual(measured, ['bbbb', 'd']);
+	assert.equal(index.maximumLineWidth, 4);
+	scheduler.runAll();
+	assert.deepEqual(measured, ['bbbb', 'd', 'c']);
+	assert.equal(index.complete, true);
+	model.applyEdits([{ range: new Range(2, 1, 2, 5), text: 'b' }]);
+	assert.equal(index.maximumLineWidth, 3);
 });
 
 test('LineWidthIndex bounds initial work and measures later visible lines on demand', () => {

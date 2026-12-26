@@ -50,12 +50,109 @@ use ash_syntax::Utf16PositionIndex;
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
+
+// The viewport never takes the structure lock. Both sessions initially
+// share immutable Rope and Tree storage. A bounded journal lets structure
+// catch up lazily without retaining an unbounded history during typing.
+struct SyntaxHandle {
+    viewport: Mutex<ScheduledSyntaxSession>,
+    structure: Option<Mutex<ScheduledSyntaxSession>>,
+    journal: Mutex<Option<EditJournal>>,
+    revision: AtomicU64,
+}
+
+#[derive(Default)]
+struct EditJournal {
+    updates: Vec<(DocumentRevision, Vec<SyntaxEdit>)>,
+    bytes: usize,
+}
+
+impl SyntaxHandle {
+    fn new(session: SyntaxSession) -> Result<Arc<Self>, RpcError> {
+        let shared = session.snapshot().is_none();
+        let viewport = ScheduledSyntaxSession::new(session);
+        let structure = if shared {
+            Some(Mutex::new(viewport.fork_shared().map_err(syntax_error)?))
+        } else {
+            None
+        };
+        Ok(Arc::new(Self {
+            revision: AtomicU64::new(viewport.revision().value()),
+            viewport: Mutex::new(viewport),
+            structure,
+            journal: Mutex::new(Some(EditJournal::default())),
+        }))
+    }
+
+    fn record(&self, revision: DocumentRevision, edits: Vec<SyntaxEdit>) -> Result<(), RpcError> {
+        self.revision.store(revision.value(), Ordering::Release);
+        if self.structure.is_some() {
+            let mut pending = self.journal.lock().map_err(|_| internal_error())?;
+            if let Some(journal) = pending.as_mut() {
+                journal.bytes += edits
+                    .iter()
+                    .map(|e| std::mem::size_of::<SyntaxEdit>() + e.replacement().len())
+                    .sum::<usize>();
+                if journal.updates.len() >= 1024 || journal.bytes > 1024 * 1024 {
+                    *pending = None;
+                } else {
+                    journal.updates.push((revision, edits));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn for_query(
+        &self,
+        kind: SyntaxQueryKindDto,
+        revision: u64,
+    ) -> Result<MutexGuard<'_, ScheduledSyntaxSession>, RpcError> {
+        if kind != SyntaxQueryKindDto::Facts {
+            return self.viewport.lock().map_err(|_| internal_error());
+        }
+        let mut structure = self
+            .structure
+            .as_ref()
+            .ok_or_else(invalid_params)?
+            .lock()
+            .map_err(|_| internal_error())?;
+        // Hold the viewport only for the revision fence and the journal swap.
+        // Replay edits, parse and build facts after releasing it.
+        let (journal, replacement) = {
+            let viewport = self.viewport.lock().map_err(|_| internal_error())?;
+            validate_revision(&viewport, revision)?;
+            let mut pending = self.journal.lock().map_err(|_| internal_error())?;
+            let replacement = pending
+                .is_none()
+                .then(|| viewport.fork_shared())
+                .transpose()
+                .map_err(syntax_error)?;
+            (pending.replace(EditJournal::default()), replacement)
+        };
+        if let Some(replacement) = replacement {
+            // Releasing an old facts cache can be expensive too.
+            *structure = replacement;
+        }
+        if let Some(journal) = journal {
+            for (version, edits) in journal.updates {
+                if let Err(error) = structure.update(version, &edits) {
+                    *self.journal.lock().map_err(|_| internal_error())? = None;
+                    return Err(syntax_error(error));
+                }
+            }
+        }
+        Ok(structure)
+    }
+}
 
 /// Owns connection-scoped syntax documents; request cancellation shares the RPC registry.
 pub(super) struct SyntaxRequestProcessor {
-    syntax_documents:
-        Mutex<std::collections::HashMap<(u64, String), Arc<Mutex<ScheduledSyntaxSession>>>>,
+    syntax_documents: Mutex<std::collections::HashMap<(u64, String), Arc<SyntaxHandle>>>,
     request_scheduler: super::request_serialization::RequestScheduler,
     request_cancellations: super::request_serialization::RequestCancellationRegistry,
 }
@@ -96,7 +193,7 @@ impl SyntaxRequestProcessor {
             .map_err(|_| internal_error())?
             .insert(
                 (connection.connection_id, params.document_id),
-                Arc::new(Mutex::new(ScheduledSyntaxSession::new(session))),
+                SyntaxHandle::new(session)?,
             );
         result(&())
     }
@@ -120,7 +217,7 @@ impl SyntaxRequestProcessor {
             .map_err(|_| internal_error())?
             .insert(
                 (connection.connection_id, params.document_id),
-                Arc::new(Mutex::new(ScheduledSyntaxSession::new(session))),
+                SyntaxHandle::new(session)?,
             );
         result(&())
     }
@@ -145,8 +242,8 @@ impl SyntaxRequestProcessor {
         cancellation
             .check()
             .map_err(|_| syntax_error(SyntaxError::ParseCancelled))?;
-        let session = self.syntax_document(connection, &params.document_id)?;
-        let mut session = session.lock().map_err(|_| internal_error())?;
+        let handle = self.syntax_document(connection, &params.document_id)?;
+        let mut session = handle.for_query(params.kind, params.revision)?;
         validate_revision(&session, params.revision)?;
         let ranges = params
             .ranges
@@ -162,7 +259,10 @@ impl SyntaxRequestProcessor {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let started;
-        let cancelled = || cancellation.is_cancelled();
+        let cancelled = || {
+            cancellation.is_cancelled()
+                || handle.revision.load(Ordering::Acquire) != params.revision
+        };
         let mut response = SyntaxQueryResult {
             revision: params.revision,
             rows: Vec::new(),
@@ -211,10 +311,9 @@ impl SyntaxRequestProcessor {
                     .collect();
             }
             SyntaxQueryKindDto::Facts => {
-                let session = session.prepare(&cancelled).map_err(syntax_error)?;
-                if session.snapshot().is_some() {
-                    return Err(invalid_params());
-                }
+                session
+                    .prepare_structure(&cancelled)
+                    .map_err(syntax_error)?;
                 started = Instant::now();
                 let requested = params
                     .facts_revision
@@ -306,9 +405,15 @@ impl SyntaxRequestProcessor {
                 );
             }
         }
-        cancellation
-            .check()
-            .map_err(|_| syntax_error(SyntaxError::ParseCancelled))?;
+        if cancelled()
+            || (params.kind == SyntaxQueryKindDto::Facts
+                && !Arc::ptr_eq(
+                    &handle,
+                    &self.syntax_document(connection, &params.document_id)?,
+                ))
+        {
+            return Err(syntax_error(SyntaxError::ParseCancelled));
+        }
         response.parse_ms = session.take_parse_time().as_secs_f64() * 1000.0;
         let finished = Instant::now();
         response.query_ms = finished.duration_since(started).as_secs_f64() * 1000.0;
@@ -347,8 +452,8 @@ impl SyntaxRequestProcessor {
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SyntaxUpdateParams = decode(params)?;
-        let session = self.syntax_document(connection, &params.document_id)?;
-        let mut session = session.lock().map_err(|_| internal_error())?;
+        let handle = self.syntax_document(connection, &params.document_id)?;
+        let mut session = handle.viewport.lock().map_err(|_| internal_error())?;
         if session.revision().value() != params.previous_revision
             || params.revision <= params.previous_revision
         {
@@ -364,9 +469,11 @@ impl SyntaxRequestProcessor {
                 .ok_or_else(invalid_params)?;
             edits.push(SyntaxEdit::replace(start..end, edit.text));
         }
-        session
-            .update(DocumentRevision::new(params.revision), &edits)
+        let revision = DocumentRevision::new(params.revision);
+        let edits = session
+            .update_recorded(revision, edits)
             .map_err(syntax_error)?;
+        handle.record(revision, edits)?;
         result(&())
     }
 
@@ -377,7 +484,7 @@ impl SyntaxRequestProcessor {
     ) -> Result<Value, RpcError> {
         let params: SyntaxAnalyzeParams = decode(params)?;
         let document = self.syntax_document(connection, &params.document_id)?;
-        let mut document = document.lock().map_err(|_| internal_error())?;
+        let mut document = document.viewport.lock().map_err(|_| internal_error())?;
         validate_revision(&document, params.revision)?;
         let document = document.prepare(&|| false).map_err(syntax_error)?;
         let Some(snapshot) = document.snapshot() else {
@@ -393,7 +500,7 @@ impl SyntaxRequestProcessor {
     ) -> Result<Value, RpcError> {
         let params: SyntaxSelectionRangesParams = decode(params)?;
         let document = self.syntax_document(connection, &params.document_id)?;
-        let mut document = document.lock().map_err(|_| internal_error())?;
+        let mut document = document.viewport.lock().map_err(|_| internal_error())?;
         validate_revision(&document, params.revision)?;
         let document = document.prepare(&|| false).map_err(syntax_error)?;
         let mut ranges = Vec::new();
@@ -440,11 +547,52 @@ impl SyntaxRequestProcessor {
         result(&())
     }
 
+    /// Detach the immutable text under the revision fence. The language
+    /// worker can flatten it without holding either parser's lock.
+    pub(super) async fn resolve_language_text(
+        &self,
+        connection: &ConnectionState,
+        params: &mut Value,
+        cancellation: &CancellationToken,
+    ) -> Result<(), RpcError> {
+        let Some(id) = params.get("syntaxDocumentId") else {
+            return Ok(());
+        };
+        let handle = self.syntax_document(connection, id.as_str().ok_or_else(invalid_params)?)?;
+        let document = params
+            .pointer_mut("/request/document")
+            .ok_or_else(invalid_params)?;
+        let revision = document["revision"].as_u64().ok_or_else(invalid_params)?;
+        if handle.structure.is_none() || document["text"].as_str() != Some("") {
+            return Err(invalid_params());
+        }
+        let token = cancellation.clone();
+        let text = tokio::task::spawn_blocking(move || {
+            let snapshot = {
+                let viewport = handle.viewport.lock().map_err(|_| internal_error())?;
+                if token.is_cancelled() || viewport.revision().value() != revision {
+                    return Err(super::language_operations::language_error(
+                        AppServerErrorName::RequestCancelled,
+                    ));
+                }
+                viewport.text_snapshot()
+            };
+            if snapshot.len_bytes() > 10 * 1024 * 1024 {
+                return Err(invalid_params());
+            }
+            Ok(snapshot.to_string())
+        })
+        .await
+        .map_err(|_| internal_error())??;
+        document["text"] = Value::String(text);
+        Ok(())
+    }
+
     fn syntax_document(
         &self,
         connection: &ConnectionState,
         document_id: &str,
-    ) -> Result<Arc<Mutex<ScheduledSyntaxSession>>, RpcError> {
+    ) -> Result<Arc<SyntaxHandle>, RpcError> {
         validate_document_id(document_id)?;
         self.syntax_documents
             .lock()

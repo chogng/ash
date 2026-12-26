@@ -1634,7 +1634,7 @@ suite('notification review regressions', () => {
 	test('center leaves modified, composing and previously consumed Escape to its owner', () => {
 		using fixture = new NotificationsFixture();
 		fixture.center.show();
-		for (const options of [{ altKey: true }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { isComposing: true }]) {
+		for (const options of [{ key: 'x' }, { altKey: true }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { isComposing: true }]) {
 			const event = new fixture.document.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...options });
 			fixture.panel.dispatchEvent(event);
 			assert.equal(fixture.panel.hidden, false);
