@@ -573,6 +573,7 @@ export class DesktopWorkbenchLayout
 				() => this.hidePart('sidebar'),
 			));
 		}
+		this.view('sidebar').frame.setAttribute('data-window-material-sidebar', '');
 		this.view('auxiliarybar').frame.classList.add('ash-sessions-auxiliarybar-frame');
 		const updateTitlebarHeight = () => {
 			const height = this.titlebarHeight;

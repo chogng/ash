@@ -68,7 +68,6 @@ import { assertDefined } from '../../base/common/types.js';
 import { AshApplicationId, AshApplicationName } from '../common/application.js';
 import { ElectronContextMenu } from '../../base/parts/contextmenu/electron-main/contextmenu.js';
 import { ContextMenuWindow } from '../../base/parts/contextmenu/electron-main/contextMenuWindow.js';
-import { scheduleMacMainWindowRestore } from '../../base/parts/contextmenu/electron-main/macContextMenuWindow.js';
 import { isContextMenuWindowName } from '../../base/parts/contextmenu/common/contextmenu.js';
 import { ElectronMainClipboardService } from '../../platform/clipboard/electron-main/electronMainClipboardService.js';
 import { IClipboardService } from '../../platform/clipboard/common/clipboardService.js';
@@ -131,7 +130,7 @@ import { UpdateChannel } from '../../platform/update/common/updateIpc.js';
 import { NATIVE_HOST_ACCESSIBILITY_SUPPORT_CHANGED_CHANNEL, NATIVE_HOST_TERMINAL_REQUEST_CHANNEL, validateOpenAgentsWindow, type AgentWindowMode, type INativeSystemWideKeybinding } from '../../platform/native/common/nativeHost.js';
 import { DialogMainService, IDialogMainService } from '../../platform/dialogs/electron-main/dialogMainService.js';
 import type { DialogRequest } from '../../platform/dialogs/common/dialogs.js';
-import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_MICA_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
+import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, validateAgentsWindowHandoffComplete, validateAgentsWindowHandoffTake, type AgentsWindowHandoff, type IAgentsWindowHandoffResult } from '../../platform/window/common/window.js';
 import { GlobalKeybindingsMainService } from '../../platform/globalKeybindings/electron-main/globalKeybindingsMainService.js';
 import { ScreenshotCommandId, ScreenshotShortcutId } from '../../workbench/contrib/screenshotTool/common/constants.js';
@@ -156,7 +155,7 @@ import {
 import { WindowsStateHandler, WindowSessionStateHandler, type IWindowSessionEntry, type IWindowSessionWindow } from '../../platform/windows/electron-main/windowsStateHandler.js';
 import { WindowsMainService, windowOperationIpcRoute, workspaceContextIpcRoutes, workspaceRecoveryIpcRoute } from '../../platform/windows/electron-main/windowsMainService.js';
 import { LifecycleMainService, ILifecycleMainService, windowCloseResponseIpcRoute } from '../../platform/lifecycle/electron-main/lifecycleMainService.js';
-import { defaultWindowState, WorkspaceContextMainService, type IWindowState } from '../../platform/window/electron-main/window.js';
+import { defaultWindowState, scheduleMacMainWindowRestore, WorkspaceContextMainService, type IWindowState } from '../../platform/window/electron-main/window.js';
 import { type IAnyWorkspaceIdentifier, type IWorkspace, getWorkspacePrimaryFolderUri, getWorkspaceRemoteAuthority, hasWorkspaceFileExtension, isRemoteWorkspaceIdentifier, isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, serializeWorkspace, UNKNOWN_EMPTY_WINDOW_WORKSPACE, WorkbenchState, workspaceFromIdentifier } from '../../platform/workspace/common/workspace.js';
 import { createEmptyWorkspaceIdentifier, getSingleFolderWorkspaceIdentifier, getWorkspaceIdentifier } from '../../platform/workspaces/node/workspaces.js';
 import { packagedRemoteRuntimeCatalogSource } from '../../platform/remote/electron-main/packagedRemoteRuntimeCatalog.js';
@@ -2064,7 +2063,7 @@ export class AshApplication extends Disposable {
 			windowOperationIpcRoute(this.windowsMainService, window),
 			windowCloseResponseIpcRoute(this.lifecycleMainService, window),
 			this.windowsMainService.fileOpenResponseIpcRoute(window),
-			...windowSplashIpcRoutes(this.themeMainService, () => `workbench:${workspaceContext.getWorkspace().id}`, color => window.setBackgroundColor(color)),
+			...windowSplashIpcRoutes(this.themeMainService, () => `workbench:${workspaceContext.getWorkspace().id}`, color => windowHost.setBackgroundColor(color)),
 			...nativeHostIpcRoutes({
 				getTitleBarStyle: () => titleBarStyle,
 				...this.windowHostOperations(window, windowDisposables),
@@ -2287,6 +2286,7 @@ export class AshApplication extends Disposable {
 			setWindowTheme: theme => this.windowsMainService.getWindowById(window.id)!.updateWindowControls({
 				backgroundColor: theme.backgroundColor, foregroundColor: theme.symbolColor, backdropColor: theme.backdropColor,
 			}),
+			setWindowMaterial: options => this.windowsMainService.getWindowById(window.id)!.setWindowMaterial(options),
 			setWindowDimmed: dimmed => this.windowsMainService.getWindowById(window.id)!.updateWindowControls({ dimmed }),
 			toggleDeveloperTools: () => window.webContents.toggleDevTools(),
 		};
@@ -2601,9 +2601,6 @@ export class AshApplication extends Disposable {
 						prepareForRuntimeReplacement: () => this.windowsMainService.getWindowById(window.id)?.send('ash:terminal:prepareReplacement'),
 					}));
 					const themeScope = () => `sessions:${session.workspaceContext.getWorkspace().id}`;
-					// Electron supports system backdrops starting with Windows 11 22H2.
-					const supportsMica = process.platform === 'win32' && Number(process.getSystemVersion().split('.')[2]) >= 22621;
-					let micaEnabled = false;
 					const ipcRoutes = [
 						...this.mainProcessIpcRoutes(window, () => getWorkspaceRemoteAuthority(session.workspaceContext.getWorkspace()) ? undefined : sessionsRelay),
 						...this.extensionHostDebug.projectRoutes('agents', window, windowDisposables),
@@ -2616,25 +2613,7 @@ export class AshApplication extends Disposable {
 						...this.windowScreenshotRoutes(window, windowDisposables, themeScope),
 						...remoteWindowContext.ipcRoutes,
 						windowOperationIpcRoute(this.windowsMainService, window),
-						...windowSplashIpcRoutes(this.themeMainService, themeScope, color => {
-							if (!micaEnabled) window.setBackgroundColor(color);
-						}),
-						{
-							channel: AGENTS_WINDOW_MICA_CHANNEL,
-							validate: (value: unknown) => {
-								if (typeof value !== 'boolean') throw new TypeError('Expected a boolean for the sidebar material');
-								return value;
-							},
-							invoke: (value: unknown) => {
-								const enabled = supportsMica && value === true;
-								if (micaEnabled !== enabled) {
-									window.setBackgroundMaterial(enabled ? 'mica' : 'none');
-									window.setBackgroundColor(enabled ? '#00000000' : this.themeMainService.getBackgroundColor(themeScope()));
-									micaEnabled = enabled;
-								}
-								return micaEnabled;
-							},
-						},
+						...windowSplashIpcRoutes(this.themeMainService, themeScope, color => this.windowsMainService.getWindowById(window.id)!.setBackgroundColor(color)),
 						...nativeHostIpcRoutes({
 							getTitleBarStyle: () => titleBarStyle,
 							...this.windowHostOperations(window, windowDisposables),

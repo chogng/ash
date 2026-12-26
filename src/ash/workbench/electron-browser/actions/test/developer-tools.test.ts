@@ -92,6 +92,7 @@ test('native host routes validate folder picking and developer tools', async () 
 		setWindowTheme: (theme) => {
 			windowThemes.push(theme);
 		},
+		setWindowMaterial: () => 'none',
 		setWindowDimmed: dimmed => { windowDimmed.push(dimmed); },
 		toggleDeveloperTools: () => {
 			toggles += 1;
@@ -253,6 +254,7 @@ test('desktop commands are available from the command palette', async () => {
 		isAccessibilitySupportEnabled: async () => false,
 		onDidChangeAccessibilitySupport: () => ({ dispose() { } }),
 		setWindowTheme: async () => { },
+		setWindowMaterial: async () => 'none',
 		setWindowDimmed: async () => { },
 		async toggleDeveloperTools() {
 			toggles += 1;

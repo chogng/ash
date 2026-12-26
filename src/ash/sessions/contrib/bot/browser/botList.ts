@@ -9,7 +9,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
-import { defaultListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { sidebarListStyles } from '../../../../workbench/contrib/sessions/browser/parts/sidebar/sidebarRenderers.js';
 import { contactsTitle } from './bot.js';
 import { showBotItemMenu, type IBotItemAction } from './botActions.js';
 import { renderBotAvatar } from './botAvatar.js';
@@ -46,13 +46,7 @@ export class DiscussionTree extends Disposable {
 		const tree = this.tree = this._register(new WorkbenchObjectTree<DiscussionItem>(this.section, {
 			configurationService: configuration,
 			ariaLabel: contactsTitle.value,
-			styles: {
-				...defaultListStyles,
-				listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
-				listActiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
-				listInactiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
-				listActiveSelectionForeground: 'var(--ash-foreground)',
-			},
+			styles: sidebarListStyles,
 			scrolling: 'external',
 			indent: 24,
 			multipleSelectionSupport: false,

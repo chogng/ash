@@ -146,6 +146,7 @@ test('Sessions layout commands resolve the current window and release its contex
 	services.registerInstance(IEditorPartsService, hosts.editor);
 	let historyIndex = 1;
 	let activeSelection: ReturnType<ISessionsService['codeHost']['selection']['get']>;
+	const editingDraftId = observableValue<string | undefined>('Visible draft', undefined);
 	const sessions: ISessionsService = {
 		setChatSource() { },
 		async openNewChatInSession() { },
@@ -163,7 +164,7 @@ test('Sessions layout commands resolve the current window and release its contex
 
 		get canNavigateBack() { return historyIndex === 1; },
 		get canNavigateForward() { return historyIndex === 0; },
-		recentSessions: [], editingDraftId: constObservable(undefined),
+		recentSessions: [], editingDraftId,
 		async initialize() { },
 		async openSession() { },
 		async openUntitledSession() { },
@@ -208,6 +209,10 @@ test('Sessions layout commands resolve the current window and release its contex
 		assert.equal(fileTools().length, 2);
 		assert.equal(terminalAction()?.enabled, true);
 		hasDesktopChatSource.set(true, undefined);
+		assert.equal(contextKeys.getValue(IsNewChatSessionContext.key), false);
+		editingDraftId.set('chat-draft', undefined);
+		assert.equal(contextKeys.getValue(IsNewChatSessionContext.key), true);
+		editingDraftId.set(undefined, undefined);
 		assert.equal(contextKeys.getValue(IsNewChatSessionContext.key), false);
 		hasDesktopChatSource.set(false, undefined);
 		assert.equal(contextKeys.getValue(IsNewChatSessionContext.key), true);

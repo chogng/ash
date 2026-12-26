@@ -55,57 +55,9 @@
 	flex-direction: column;
 }
 
-/* Reveal the native material through the window shell. Content and floating
-   navigation keep their own opaque surfaces. */
-html.ash-sessions-mica,
-html.ash-sessions-mica :is(body, #app, .ash-workbench, .ash-sessions-window) {
+html[data-window-material]
+	:is(.ash-sessions-window, .ash-sessions-workbench-layout) {
 	background: transparent;
-}
-
-/* Keep the layout shell transparent so native Mica runs uniformly to the divider. */
-html.ash-sessions-mica .ash-sessions-workbench-layout {
-	background: transparent;
-}
-
-.ash-sessions-mica
-	.ash-sessions-workbench-layout
-	.ash-workbench-sidebar:not(.ash-sessions-sidebar-peek *) {
-	--ash-sideBar-background: transparent;
-	--ash-activity-bar-active-highlight: color-mix(
-		in srgb,
-		var(--ash-foreground) 8%,
-		transparent
-	);
-	--ash-activity-bar-hover-highlight: color-mix(
-		in srgb,
-		var(--ash-foreground) 4%,
-		transparent
-	);
-}
-
-/* Windows paints Mica in the system palette even when Ash uses the opposite theme. */
-@media (prefers-color-scheme: dark) {
-	html.ash-sessions-mica
-		.ash-workbench[data-color-scheme="light"]
-		.ash-sessions-workbench-layout {
-		background-color: color-mix(
-			in srgb,
-			var(--ash-sideBar-background) 85%,
-			transparent
-		);
-	}
-}
-
-@media (prefers-color-scheme: light) {
-	html.ash-sessions-mica
-		.ash-workbench[data-color-scheme="dark"]
-		.ash-sessions-workbench-layout {
-		background-color: color-mix(
-			in srgb,
-			var(--ash-sideBar-background) 85%,
-			transparent
-		);
-	}
 }
 
 .ash-sessions-workbench-layout {

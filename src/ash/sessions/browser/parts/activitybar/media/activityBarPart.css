@@ -52,9 +52,7 @@
 .ash-sessions-navigation
 	> .ash-action-row:has(> .ash-sessions-activity-actions:not([hidden])) {
 	position: relative;
-	--ash-actionRow-hoverBackground: var(
-		--ash-sessions-sidebar-hover-background
-	);
+	--ash-actionRow-hoverBackground: var(--ash-sidebar-hover-background);
 
 	> .ash-sessions-activity-item {
 		padding-inline-end: calc(
@@ -80,20 +78,18 @@
 	border: 0;
 	color: var(--ash-sessions-activityBar-foreground);
 	background: transparent;
-	--ash-popup-trigger-background: var(
-		--ash-sessions-sidebar-hover-background
-	);
+	--ash-popup-trigger-background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-activity-item:not(:disabled):hover {
-	background: var(--ash-sessions-sidebar-hover-background);
+	background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-window
 	.ash-sessions-activity-item:is(.selected, .active):enabled {
-	--ash-actionRow-hoverBackground: var(--ash-sessions-selectionBackground);
-	--ash-popup-trigger-background: var(--ash-sessions-selectionBackground);
-	background: var(--ash-sessions-selectionBackground);
+	--ash-actionRow-hoverBackground: var(--ash-sidebar-selection-background);
+	--ash-popup-trigger-background: var(--ash-sidebar-selection-background);
+	background: var(--ash-sidebar-selection-background);
 }
 
 .ash-sessions-activity-item .ash-icon {

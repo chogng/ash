@@ -45,7 +45,7 @@ test('desktop dialog and window routes reject malformed requests', async () => {
 		revealFile: () => { },
 		showSaveDialog: async () => ({ canceled: true, filePath: '' }),
 		isAccessibilitySupportEnabled: () => false,
-		setWindowTheme: () => { }, setWindowDimmed: () => { }, toggleDeveloperTools: () => { },
+		setWindowTheme: () => { }, setWindowMaterial: () => 'none', setWindowDimmed: () => { }, toggleDeveloperTools: () => { },
 		syncSystemWideKeybindings: () => ({ failed: [] }),
 	});
 	const dialog = routes.find(route => route.channel === NATIVE_HOST_DIALOG_CHANNEL);
@@ -140,6 +140,7 @@ test('desktop window commands reach the window host', async () => {
 		previewFile: async () => { },
 		revealFile: async () => { },
 		setWindowTheme: async () => { },
+		setWindowMaterial: async () => 'none',
 		setWindowDimmed: async () => { },
 		toggleDeveloperTools: async () => { },
 		showSaveDialog: async () => ({ canceled: true, filePath: '' }),

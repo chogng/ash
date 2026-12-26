@@ -57,6 +57,8 @@ export const NATIVE_HOST_TERMINAL_REQUEST_CHANNEL = 'ash:native-host:terminal-re
 
 export const NATIVE_HOST_SET_WINDOW_THEME_CHANNEL =
 	'ash:native-host:set-window-theme';
+export const NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL =
+	'ash:native-host:set-window-material';
 export const NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL =
 	'ash:native-host:set-window-dimmed';
 export const NATIVE_HOST_SAVE_FILE_CHANNEL =
@@ -143,6 +145,23 @@ export interface INativeWindowTheme {
 	readonly backgroundColor: string;
 	readonly symbolColor: string;
 	readonly backdropColor: string;
+}
+
+/** The docked sidebar spans the window height. Width is in renderer CSS pixels. */
+export interface IWindowMaterialOptions {
+	readonly sidebarWidth: number;
+	readonly dark: boolean;
+}
+
+export type WindowMaterial = 'none' | 'mica' | 'appkit-sidebar' | 'sidebar-vibrancy';
+
+export function validateWindowMaterialOptions(value: unknown): IWindowMaterialOptions | null {
+	if (value === null) return null;
+	if (!isRecord(value) || Object.keys(value).length !== 2 || typeof value.dark !== 'boolean'
+		|| typeof value.sidebarWidth !== 'number' || !Number.isFinite(value.sidebarWidth) || value.sidebarWidth <= 0) {
+		throw new TypeError('Invalid window material options');
+	}
+	return { sidebarWidth: value.sidebarWidth, dark: value.dark };
 }
 
 export type AgentWindowMode = 'chat' | 'code';
@@ -272,6 +291,7 @@ export interface INativeHostApi extends ICommonNativeHostService {
 	previewFile(path: string): Promise<void>;
 	revealFile(path: string): Promise<void>;
 	setWindowTheme(theme: INativeWindowTheme): Promise<void>;
+	setWindowMaterial(options: IWindowMaterialOptions | null): Promise<WindowMaterial>;
 	setWindowDimmed(dimmed: boolean): Promise<void>;
 	toggleDeveloperTools(): Promise<void>;
 	showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;

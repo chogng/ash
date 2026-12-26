@@ -131,6 +131,7 @@ class Fixture extends Disposable {
 			previewFile: async () => { },
 			revealFile: async () => { },
 			setWindowTheme: async () => { },
+			setWindowMaterial: async () => 'none',
 			setWindowDimmed: async () => { },
 			toggleDeveloperTools: async () => { },
 			showSaveDialog: async () => ({ canceled: true, filePath: '' }),

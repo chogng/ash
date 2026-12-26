@@ -117,7 +117,7 @@ test('Sessions common entry supplies the shared editor Worker service in each wi
 	assert.notEqual(secondWindow.get(IWebWorkerService), first);
 });
 
-test('New Chat opens a draft without selecting a page in the activity bar', async () => {
+test('New Chat is selected only while the current page shows a new draft', async () => {
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
 	const executedActions: string[] = [];
@@ -163,6 +163,10 @@ test('New Chat opens a draft without selecting a page in the activity bar', asyn
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 0);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
 		assert.ok(!buttons[0]?.classList.contains('selected'));
+		const contexts = services.get(IContextKeyService);
+		contexts.setContext('sessions.isNewSession', true);
+		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
+		assert.ok(buttons[0]?.classList.contains('selected'));
 		buttons[2]?.click();
 		assert.equal(buttons[2]?.getAttribute('aria-current'), 'page');
 		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
@@ -175,8 +179,10 @@ test('New Chat opens a draft without selecting a page in the activity bar', asyn
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		buttons[0]?.click();
 		assert.deepEqual(executedActions, ['projects', 'artifacts', 'customize', 'chat']);
-		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
+		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
 		assert.equal(buttons[4]?.getAttribute('aria-current'), null);
+		contexts.setContext('sessions.isNewSession', false);
+		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
 		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
 		const add = buttons[2]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
 		assert.equal(add.getAttribute('aria-label'), 'New project');
@@ -316,6 +322,9 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 	newSession.click();
 	assert.equal(newSession.getAttribute('aria-current'), null);
 	assert.ok(!newSession.classList.contains('selected'));
+	contexts.setContext('sessions.isNewSession', true);
+	assert.equal(newSession.getAttribute('aria-current'), 'page');
+	assert.ok(newSession.classList.contains('selected'));
 	contexts.setContext('sessions.agentWindowMode', 'chat');
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts', 'More']);
 });

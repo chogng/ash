@@ -327,6 +327,12 @@ App Server、模式和产品资源。Windows 最近项目跳转列表由 `Worksp
 边框策略由 `windowImpl.ts` 拥有，辅助窗口复用同一实现；持久化位置的屏幕校验与调整由
 `windowsStateHandler.ts` 拥有，与位置恢复和保存保持在同一模块。
 
+Agent Window 注册 Workbench 的 [`WindowMaterialContribution`](../src/ash/workbench/contrib/modernUI/electron-browser/windowMaterial.contribution.ts)，
+提供侧栏设置和固定侧栏容器。贡献根据主题、透明度偏好和侧栏尺寸调用 `INativeHostService.setWindowMaterial`。
+每个 `CodeWindow` 的 [`WindowMaterialController`](../src/ash/platform/windows/electron-main/windowMaterial.ts)
+负责选择 Windows Mica、AppKit 原生侧栏或 Electron 侧栏材质。macOS 26 及以上使用单个 `NSSplitViewItem` 侧栏，由 AppKit 随窗口激活状态调整外观。Workbench 控制宽度和交互。材质关闭时，控制器恢复最近一次收到的主题底色。
+[`platform/window/electron-main/window.ts`](../src/ash/platform/window/electron-main/window.ts) 统一读取原生窗口句柄。Windows 用它查询客户区尺寸，macOS 侧栏和菜单共用 Objective-C 绑定，各自按需加载 AppKit 方法。
+
 辅助窗口创建后由 `app.ts` 接入 `LifecycleMainService.registerAuxWindow`。退出期间，生命周期
 服务阻止 Electron 提前关闭辅助窗口，让所属主窗口先完成 Renderer 布局保存握手，再由主窗口的
 资源作用域释放辅助窗口；普通关闭及退出被否决后的关闭仍走原有流程。
@@ -1456,7 +1462,7 @@ Shadow DOM 隔离同一 Renderer 内的菜单样式；Popover 将 DOM 浮层放�
 
 Main 创建菜单窗口时设置 `show: false`，并独占原生窗口的显隐控制。初始窗口参数由 Main 统一设置，并保持在父窗口所在显示器。Renderer 通过 `cloneDocumentStyles` 镜像样式；首次按级联顺序批量附加，后续更新保留已加载的样式链接。等待样式加载、挂载菜单并测量最终尺寸后，再通过受校验的 `presentWindow` IPC 请求 Main 定位并显示。Main 仅接受所属窗口树内的菜单请求，先设置最终边界，再调用 `show()`；菜单随后获取焦点。该顺序避免窗口先在左上角闪现，也避免隐藏窗口首次缩放导致焦点丢失。取消后到达的呈现结果不再聚焦或重开菜单。
 
-macOS 将主窗口身份与键盘输入归属分开：父窗口保持 AppKit `main window`，菜单接收 `key window` 输入。Main 在菜单获得键盘焦点时，通过[原生窗口桥](../src/ash/base/parts/contextmenu/electron-main/macContextMenuWindow.ts)调用公开的 `NSWindow.makeMainWindow` 保留父窗口身份，交通灯继续显示激活状态。桥接复用现有 Koffi，只绑定公开 Objective-C runtime 与 AppKit 方法，不修改 Electron 窗口类。该操作不调用父窗口的 `focus()`，不会从菜单抢走方向键或 Escape；菜单失焦时也不会重新激活父窗口。
+macOS 将主窗口身份与键盘输入归属分开。父窗口保持 AppKit `main window`，菜单接收 `key window` 输入。菜单获得键盘焦点后，主进程通过 `scheduleMacMainWindowRestore` 在下一轮事件循环调用 `NSWindow.makeMainWindow`，让父窗口的交通灯保持激活状态。方向键和 Escape 仍由菜单处理。菜单失焦时，主进程取消尚未执行的调用。
 
 菜单动作、取消、失焦和窗口关闭均释放临时窗口、样式镜像与监听器。父窗口移动、缩放、隐藏、最小化、导航或关闭也会结束菜单。父窗口失焦时，Main 取消尚未显示的菜单，阻止等待中的样式或呈现请求随后抢回焦点；已显示菜单的正常焦点交接不受影响。Escape 先恢复来源控件的焦点，再通知调用方；调用方随后打开的菜单或指定的焦点不能被旧请求覆盖。失焦不主动回焦。关闭回调即使抛错，已显示菜单的隐藏事件仍须发出，避免残留可见性状态。
 

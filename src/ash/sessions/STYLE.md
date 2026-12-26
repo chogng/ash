@@ -25,6 +25,7 @@
 | 常规页面标题                                         | 18px       | 600  |
 | 独立引导空状态主标题                                 | 26px       | 600  |
 | 列表与卡片名称、会话标题、正文、输入、导航与控件标签 | 14px       | 400  |
+| 侧栏会话列表的顶层分组标题                           | 13px       | 500  |
 | 辅助说明和局部空状态                                 | 随内容字号 | 400  |
 | 次级正文、类型标签与元数据                           | 12px       | 400  |
 | 徽标计数                                             | 10px       | 400  |
@@ -116,7 +117,7 @@ Agent Window 只选用共享 `Button` 的三种变体。窗口通过 CSS 变量�
 - `.ash-sessions-page` 将 `sessions.page.foreground` 和 `sessions.page.descriptionForeground` 映射到通用主文字和说明色。标题、正文、行标签和可切换的页签使用主文字色，摘要用说明色。交互时需要加强说明文字对比度，可用 `--ash-sessions-page-highlight-description`。条目分隔线用 `sessions.page.separator`。插件详情用主文字色的双倍线宽下划线标记当前页签。
 - 深色主题用明度分出三层：内容区最暗，侧栏亮一级，输入卡片、菜单、弹窗和通知等浮起表面再亮一级。分隔线和描边用白色半透明。浮起表面在顶边加 1px 白色半透明高光，配合深色投影，不依赖半透明材质表达层次。窗口配色只替换 Ash Dark 的默认值。浮起表面底色来自 `sessions.raisedBackground`，高光色来自 `sessions.raisedHighlight`，投影沿用 `widget.shadow` 和 `sessions.inputShadow`。高对比度下不显示高光和投影。
 - Ash Light 下，灰色表面的说明文字应比白色正文区的说明文字更深。侧栏分组标签、Chat 和 Code 输入提示共用这一层级，提示中的 Markdown 正文保持同色。保留用户显式指定的主题配色。
-- 侧栏、列表与工具栏选中按钮共用 `sessions.selectionBackground`。持续选中、悬停与键盘焦点各自可辨。高对比度用明确轮廓。
+- 侧栏导航与列表共用 `--ash-sidebar-selection-background` 和 `--ash-sidebar-hover-background`。默认选中色沿用 `sessions.selectionBackground`，半透明侧栏在原生材质上叠加前景色。持续选中、悬停与键盘焦点各自可辨。高对比度用明确轮廓。
 - 编辑器标签使用 20px 图标，标签之间无分隔线。未选中时默认透明、无边框，悬停时显示轻微底色。选中时使用圆角细边框，浅色主题加轻阴影，深色主题用 `sessions.selectionBackground` 提亮。悬停或键盘聚焦时，标题末尾渐隐，关闭按钮覆盖在右侧，标签宽度保持不变。
 - Customize 列表的安装、更新和详情按钮统一采用[两层底色](../../../.agents/skills/design-system/patterns/inline-actions.design.md#两层底色)。插件发现页的描述可在详情中查看全文，已安装技能的截断描述保留全文提示。
 - 其他卡片在悬停或聚焦时只加深边框和阴影，保持尺寸、内容位置与点击区域。持续操作时保持稳定，离开后回落。
@@ -160,7 +161,7 @@ Activity Bar 承载顺序稳定的产品入口。页面工具靠近对应内容�
 - 除新建外，同一入口使用同一图形。图标和文字保持前景色，未选中底色透明，悬停有轻量反馈，当前页持续高亮并标记 `aria-current="page"`。账户入口表达菜单展开状态。
 - 标题栏的侧栏开关、后退和前进成组，间隔 2px。Chat 和 Code 的编辑器布局按钮静置时透明，最大化与恢复用图标和操作提示区分。
 - Chat／Code 切换复用 Base UI 的 `SegmentedControl`，采用 `icon` 变体。外圈、图标静止，单个高亮滑块横向移动。减少动态效果时直接定位，键盘焦点独立。业务层绑定模式与命令，通用行为见[分段切换规范](../../../docs/ui-styling-ownership.md#分段切换)。
-- 顶部导航选中时保留线框图标，用背景高亮表示选中状态。顶部导航的新建入口始终使用加号 `add`。Chat 标为 New Chat（新建聊天），Code 标为 New Session（新建会话）。标签和可访问名称随模式更新，激活后打开相应输入区。
+- 顶部导航选中时保留线框图标，用背景高亮表示选中状态。新建入口始终使用加号 `add`，当前页面显示新草稿时高亮。打开已有会话或切换页面后，高亮移到对应入口。Chat 标为 New Chat（新建聊天），Code 标为 New Session（新建会话）。标签和可访问名称随模式更新，激活后打开相应输入区。
 - 侧栏导航和分组标题遵循[提示与快捷键](../../../.agents/skills/design-system/patterns/inline-actions.design.md#提示与快捷键)。顶部文字导航和列表新建入口共用[行尾快捷键绑定](../workbench/contrib/sessions/browser/parts/sidebar/sidebarShortcut.ts)，键帽外观见[键帽与快捷键提示](#键帽与快捷键提示)。
 
 ### Session 与 Chat

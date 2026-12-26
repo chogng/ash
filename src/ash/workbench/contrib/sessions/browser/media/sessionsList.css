@@ -214,9 +214,7 @@
 }
 
 :is(.ash-sessions-list-section-row, .ash-sessions-list-subgroup-row) {
-	--ash-list-style-list-hover-background: var(
-		--ash-sessions-sidebar-hover-background
-	);
+	--ash-list-style-list-hover-background: var(--ash-sidebar-hover-background);
 }
 
 /* Hovering the open filter button also matches :hover on its heading. */
@@ -505,11 +503,11 @@
 .ash-sessions-list-row:hover,
 .ash-sessions-list-row:focus-within,
 .ash-sessions-list-row.ash-context-menu-target {
-	--sessions-row-background: var(--ash-sessions-sidebar-hover-background);
+	--sessions-row-background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-list-row.selected {
-	--sessions-row-background: var(--ash-sessions-selectionBackground);
+	--sessions-row-background: var(--ash-sidebar-selection-background);
 }
 
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
@@ -701,7 +699,7 @@
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
 	.ash-tree-row:not(:hover, .selected)
 	:is(.ash-sessions-list-row, .ash-sessions-list-project-row).renaming {
-	background: var(--ash-sessions-sidebar-hover-background);
+	background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-list .renaming > .ash-inline-rename-input {

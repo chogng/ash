@@ -223,11 +223,12 @@ suite('Sessions native titlebar layout', () => {
 			await page.locator('[data-part="titlebar"]').screenshot({ path: browser.info.outputPath('shell-hover.png') });
 			const draft = page.locator('[data-action-id="sessions.newSession"] button');
 			await draft.click();
-			await expect(draft).not.toHaveAttribute('aria-current');
+			await expect(draft).toHaveAttribute('aria-current', 'page');
 			await expect(tab).toBeHidden();
 			// Reopening a saved layout waits for the thread directory.
 			if (!ready) return;
 			await session.click();
+			await expect(draft).not.toHaveAttribute('aria-current');
 			await expect(tab).toBeVisible();
 		});
 	}
@@ -1170,7 +1171,7 @@ suite('Sessions native titlebar layout', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const newSession = page.locator('[data-action-id="sessions.newSession"] button');
 		await newSession.click();
-		await expect(newSession).not.toHaveAttribute('aria-current');
+		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await page.evaluate(() => window.ashSessionsIntegration.setWorkspaceFolderCount(1));
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const sidePanel = titlebar.getByRole('button', { name: '切换侧面板', exact: true });
@@ -1529,7 +1530,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(hint).toContainText('Code');
 	});
 
-	for (const locale of ['en', 'zh-CN']) test(`Mode switcher shows Ash/Code shortcut tooltips, switches via keyboard and keeps Mica uniform (${locale})`, async () => {
+	for (const locale of ['en', 'zh-CN']) test(`Mode switcher shows Ash/Code shortcut tooltips, switches via keyboard and keeps sidebar material uniform (${locale})`, async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1280, height: 800 });
 		await page.goto(`/sessions.html?locale=${locale}`);
@@ -1561,11 +1562,18 @@ suite('Sessions native titlebar layout', () => {
 		await expect(ash).toHaveAttribute('aria-pressed', 'true');
 		await expect(code).toHaveAttribute('aria-pressed', 'false');
 
-		await page.evaluate(() => document.documentElement.classList.add('ash-sessions-mica'));
 		const layout = page.locator('.ash-sessions-workbench-layout');
-		await expect(layout).toHaveCSS('background-image', 'none');
-		await expect(layout).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		await page.evaluate(() => document.documentElement.classList.remove('ash-sessions-mica'));
+		const sidebar = layout.locator('[data-window-material-sidebar] > .ash-workbench-sidebar');
+		const transparent = 'rgba(0, 0, 0, 0)';
+		for (const material of ['mica', 'appkit-sidebar', 'sidebar-vibrancy']) {
+			await page.evaluate(value => { document.documentElement.dataset.windowMaterial = value; }, material);
+			await expect(layout).toHaveCSS('background-image', 'none');
+			await expect(layout).toHaveCSS('background-color', transparent);
+			await expect(sidebar).toHaveCSS('background-color', transparent);
+			await expect(page.locator('.ash-workbench-sessions')).not.toHaveCSS('background-color', transparent);
+		}
+		await page.evaluate(() => { delete document.documentElement.dataset.windowMaterial; });
+		await expect(layout).not.toHaveCSS('background-color', transparent);
 	});
 
 	test('Windows reserves the native button width across viewport and zoom changes', async () => {

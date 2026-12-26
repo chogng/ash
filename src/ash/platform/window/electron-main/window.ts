@@ -2,7 +2,9 @@ import { join } from 'node:path';
 import koffi from 'koffi';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { Lazy } from '../../../base/common/lazy.js';
+import { AbstractDisposable, Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import type { IWindowMaterialOptions, WindowMaterial } from '../../native/common/nativeHost.js';
 import { type IAnyWorkspaceIdentifier, type IWorkspace, type IWorkspaceIdentifier, type ISingleFolderWorkspaceIdentifier, workspaceFromIdentifier } from '../../workspace/common/workspace.js';
 import {
 	DEFAULT_EMPTY_WINDOW_SIZE,
@@ -68,10 +70,24 @@ export interface ICodeWindow<TWindow = Electron.BrowserWindow> extends IDisposab
 	load(configuration: { readonly file: string; readonly url: string; readonly useDevelopmentUrl: boolean; }): Promise<void>;
 	reload(): Promise<void>;
 	reportWindowError(gone: boolean, shutdownSignal?: AbortSignal): Promise<void>;
+	setBackgroundColor(color: string): void;
+	setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial;
 	updateWindowControls(options: { backgroundColor?: string; foregroundColor?: string; backdropColor?: string; dimmed?: boolean; }): void;
 }
 
-type Win32ClientWindow = Pick<Electron.BrowserWindow, 'getNativeWindowHandle' | 'hookWindowMessage' | 'unhookWindowMessage' | 'isDestroyed'>;
+type NativeWindow = Pick<Electron.BrowserWindow, 'getNativeWindowHandle'>;
+
+/** Electron returns an HWND on Windows and the content NSView on macOS. */
+function readNativeWindowHandle(window: NativeWindow): number | bigint {
+	const handle = window.getNativeWindowHandle();
+	if (process.platform === 'win32' && handle.byteLength === 4) return handle.readUInt32LE();
+	if (handle.byteLength !== 8) throw new TypeError('Invalid native window handle');
+	const address = handle.readBigUInt64LE();
+	if (!address && process.platform === 'darwin') throw new TypeError('Missing macOS window view');
+	return address;
+}
+
+type Win32ClientWindow = NativeWindow & Pick<Electron.BrowserWindow, 'hookWindowMessage' | 'unhookWindowMessage' | 'isDestroyed'>;
 
 let getClientRect: ((handle: number | bigint, rect: { left: number; top: number; right: number; bottom: number; }) => number) | undefined;
 
@@ -108,8 +124,7 @@ export class WindowClientArea extends Disposable {
 		if (process.platform !== 'win32' || this.isDisposed || this.window.isDestroyed()) return undefined;
 		if (this.current) return this.current;
 		// A newly registered popup may have received its first WM_SIZE before the hook.
-		const handle = this.window.getNativeWindowHandle();
-		const address = handle.byteLength === 8 ? handle.readBigUInt64LE(0) : handle.readUInt32LE(0);
+		const address = readNativeWindowHandle(this.window);
 		if (!address) return undefined;
 		if (!getClientRect) {
 			const user32 = koffi.load(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'user32.dll'));
@@ -121,6 +136,140 @@ export class WindowClientArea extends Disposable {
 			this.current = { width: rect.right, height: rect.bottom };
 		}
 		return this.current;
+	}
+}
+
+// Only bindings have process lifetime. Each window owns its views and pending work.
+const objc = new Lazy(() => {
+	const library = koffi.load('/usr/lib/libobjc.A.dylib');
+	return {
+		library,
+		getClass: library.func('void *objc_getClass(const char *name)'),
+		selector: library.func('void *sel_registerName(const char *name)'),
+		object: library.func('void *objc_msgSend(void *receiver, void *selector)'),
+	};
+});
+
+const macActivation = new Lazy(() => {
+	const { library, getClass, selector } = objc.value;
+	return {
+		object: getClass('NSObject'),
+		window: selector('window'),
+		makeMainWindow: selector('makeMainWindow'),
+		perform: selector('performSelector:withObject:afterDelay:'),
+		cancel: selector('cancelPreviousPerformRequestsWithTarget:selector:object:'),
+		sendDelayed: library.func('void objc_msgSend(void *receiver, void *selector, void *action, void *object, double delay)'),
+		sendCancel: library.func('void objc_msgSend(void *receiver, void *selector, void *target, void *action, void *object)'),
+	};
+});
+
+/** Keep the document main while its menu owns key-window input. */
+export function scheduleMacMainWindowRestore(parent: Electron.BrowserWindow): IDisposable {
+	if (process.platform !== 'darwin' || parent.isDestroyed() || !parent.isVisible()) return Disposable.None;
+	const bindings = macActivation.value;
+	const window = objc.value.object(readNativeWindowHandle(parent), bindings.window);
+	if (!window) throw new Error('macOS window view is detached');
+	// makeMainWindow synchronously emits Electron/JavaScript notifications. Koffi
+	// forbids that reentry while its native call is active. Cocoa performs this
+	// selector in the next run-loop cycle, after the FFI stack has unwound.
+	bindings.sendDelayed(window, bindings.perform, bindings.makeMainWindow, null, 0);
+	return toDisposable(() => {
+		if (!parent.isDestroyed()) bindings.sendCancel(bindings.object, bindings.cancel, window, bindings.makeMainWindow, null);
+	});
+}
+
+const macSidebar = new Lazy(() => {
+	const { library, getClass } = objc.value;
+	const rect = koffi.struct({ x: 'double', y: 'double', width: 'double', height: 'double' });
+	return {
+		view: getClass('NSView'),
+		viewController: getClass('NSViewController'),
+		splitController: getClass('NSSplitViewController'),
+		splitItem: getClass('NSSplitViewItem'),
+		color: getClass('NSColor'),
+		appearance: getClass('NSAppearance'),
+		string: getClass('NSString'),
+		stringWithUTF8: library.func('void *objc_msgSend(void *receiver, void *selector, const char *text)'),
+		objectWithArgument: library.func('void *objc_msgSend(void *receiver, void *selector, void *argument)'),
+		srgb: library.func('void *objc_msgSend(void *receiver, void *selector, double r, double g, double b, double a)'),
+		send: library.func('void objc_msgSend(void *receiver, void *selector)'),
+		setObject: library.func('void objc_msgSend(void *receiver, void *selector, void *object)'),
+		setBool: library.func('void objc_msgSend(void *receiver, void *selector, bool value)'),
+		setMask: library.func('void objc_msgSend(void *receiver, void *selector, uintptr_t mask)'),
+		setThickness: library.func('void objc_msgSend(void *receiver, void *selector, double thickness)'),
+		setFrame: library.func('objc_msgSend', 'void', ['void *', 'void *', rect]),
+		insert: library.func('void objc_msgSend(void *receiver, void *selector, void *view, long order, void *relativeTo)'),
+	};
+});
+
+export interface IMacWindowSidebar extends IDisposable {
+	layout(width: number, height: number, dark: boolean, backgroundGray: number): void;
+}
+
+/** Let AppKit render a sidebar behind Chromium, which owns all input and accessibility. */
+export function createMacWindowSidebar(window: NativeWindow): IMacWindowSidebar | undefined {
+	if (process.platform !== 'darwin') return undefined;
+	const kit = macSidebar.value;
+	if (!kit.splitController || !kit.splitItem) return undefined;
+	const content = readNativeWindowHandle(window);
+	const { selector, object } = objc.value;
+	const controller = object(kit.splitController, selector('new'));
+	const child = object(kit.viewController, selector('new'));
+	const view = object(kit.view, selector('new'));
+	try {
+		if (!controller || !child || !view) throw new Error('Could not create AppKit sidebar');
+		kit.setObject(child, selector('setView:'), view);
+		const item = kit.objectWithArgument(kit.splitItem, selector('sidebarWithViewController:'), child);
+		const backing = object(controller, selector('view'));
+		if (!item || !backing) throw new Error('Could not create AppKit sidebar item');
+		// The workbench owns the divider. Let the single item fill even narrow or zoomed frames.
+		const unspecifiedDimension = -1; // NSSplitViewItemUnspecifiedDimension
+		kit.setBool(item, selector('setCanCollapse:'), false);
+		kit.setThickness(item, selector('setMinimumThickness:'), unspecifiedDimension);
+		kit.setThickness(item, selector('setMaximumThickness:'), unspecifiedDimension);
+		kit.setObject(controller, selector('addSplitViewItem:'), item);
+		kit.setBool(backing, selector('setWantsLayer:'), true);
+		kit.setMask(backing, selector('setAutoresizingMask:'), 16); // NSViewHeightSizable
+		kit.insert(content, selector('addSubview:positioned:relativeTo:'), backing, -1, null);
+		return new MacWindowSidebar(controller, backing);
+	} catch (error) {
+		kit.send(controller, selector('release'));
+		throw error;
+	} finally {
+		// The split controller retains the item and its child controller and view.
+		kit.send(view, selector('release'));
+		kit.send(child, selector('release'));
+	}
+}
+
+class MacWindowSidebar extends AbstractDisposable implements IMacWindowSidebar {
+	private darkMode: boolean | undefined;
+	private backgroundGray: number | undefined;
+
+	constructor(private readonly controller: bigint, private readonly backing: bigint) { super(); }
+
+	layout(width: number, height: number, dark: boolean, backgroundGray: number): void {
+		this.assertNotDisposed();
+		const { selector, object } = objc.value;
+		const kit = macSidebar.value;
+		if (this.darkMode !== dark) {
+			const name = kit.stringWithUTF8(kit.string, selector('stringWithUTF8String:'), dark ? 'NSAppearanceNameDarkAqua' : 'NSAppearanceNameAqua');
+			kit.setObject(this.backing, selector('setAppearance:'), kit.objectWithArgument(kit.appearance, selector('appearanceNamed:'), name));
+			this.darkMode = dark;
+		}
+		if (this.backgroundGray !== backgroundGray) {
+			const gray = backgroundGray / 255;
+			const color = kit.srgb(kit.color, selector('colorWithSRGBRed:green:blue:alpha:'), gray, gray, gray, 1);
+			kit.setObject(object(this.backing, selector('layer')), selector('setBackgroundColor:'), object(color, selector('CGColor')));
+			this.backgroundGray = backgroundGray;
+		}
+		kit.setFrame(this.backing, selector('setFrame:'), { x: 0, y: 0, width, height });
+	}
+
+	protected disposeCore(): void {
+		const { selector } = objc.value;
+		macSidebar.value.send(this.backing, selector('removeFromSuperview'));
+		macSidebar.value.send(this.controller, selector('release'));
 	}
 }
 

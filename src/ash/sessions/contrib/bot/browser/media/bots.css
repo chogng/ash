@@ -253,8 +253,8 @@
 .ash-discussion-heading {
 	margin: var(--ash-spacing-size160) var(--ash-spacing-size80)
 		var(--ash-spacing-size40);
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-foreground);
+	font-size: var(--ash-sessions-sidebar-heading-size);
 	font-weight: var(--ash-fontWeight-medium);
 }
 

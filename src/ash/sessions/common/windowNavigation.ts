@@ -1,4 +1,3 @@
-export const AGENTS_WINDOW_MICA_CHANNEL = 'ash:sessions:sidebar-mica';
 export const RETURN_TO_WORKBENCH_CHANNEL = 'ash:sessions:return-to-workbench';
 export const AGENTS_WINDOW_STARTUP_INTENT_CHANNEL = 'ash:sessions:startup-intent';
 export const AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL = 'ash:sessions:discard-startup-workspace';

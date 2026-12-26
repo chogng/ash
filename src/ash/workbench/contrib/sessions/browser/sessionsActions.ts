@@ -47,9 +47,12 @@ export function registerSessionSelectionActions(
 	const updateContext = (): void => contextKeys.bufferChangeEvents(() => {
 		backEnabled.set(sessions.canNavigateBack);
 		forwardEnabled.set(sessions.canNavigateForward);
-		const selection = sessions.codeHost.selection.get();
-		isNewSession.set(!hasDesktopChatSource.get() && layout.isPartVisible('sessions') && selection?.kind === 'untitled' && !selection.session.forkSource);
-		hasUsableWorkspace.set(selection?.kind === 'untitled' && hasSelectedCodeWorkspace(selection.session)
+		const code = sessions.codeHost.selection.get();
+		const draft = hasDesktopChatSource.get()
+			? sessions.editingDraftId.get() !== undefined
+			: code?.kind === 'untitled' && !code.session.forkSource;
+		isNewSession.set(layout.isPartVisible('sessions') && draft);
+		hasUsableWorkspace.set(code?.kind === 'untitled' && hasSelectedCodeWorkspace(code.session)
 			&& workspace.getWorkspace().folders.length > 0);
 	});
 	disposables.add(autorun(reader => {
@@ -64,6 +67,7 @@ export function registerSessionSelectionActions(
 		updateContext();
 	}));
 	disposables.add(sessions.onDidChange(updateContext));
+	disposables.add(sessions.editingDraftId.onDidChange(updateContext));
 	disposables.add(workspace.onDidChangeWorkspace(updateContext));
 	disposables.add(workspace.onDidChangeWorkspaceFolders(updateContext));
 	disposables.add(layout.onDidChangePartVisibility(updateContext));

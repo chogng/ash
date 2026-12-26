@@ -13,9 +13,9 @@ import './media/sidebarRenderers.css';
 
 export const sidebarListStyles = {
 	...defaultListStyles,
-	listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
-	listActiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
-	listInactiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
+	listHoverBackground: 'var(--ash-sidebar-hover-background)',
+	listActiveSelectionBackground: 'var(--ash-sidebar-selection-background)',
+	listInactiveSelectionBackground: 'var(--ash-sidebar-selection-background)',
 	listActiveSelectionForeground: 'var(--ash-foreground)',
 };
 

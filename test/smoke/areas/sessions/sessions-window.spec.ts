@@ -2155,8 +2155,8 @@ test('Sessions navigation applies selection and hover styles in the sidebar', as
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
 	const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
-	const selectionToken = '--ash-sessions-selectionBackground';
-	const hoverToken = '--ash-sessions-sidebar-hover-background';
+	const selectionToken = '--ash-sidebar-selection-background';
+	const hoverToken = '--ash-sidebar-hover-background';
 	const background = (token: string): Promise<string> => navigation.evaluate((element, token) => {
 		const probe = element.ownerDocument.createElement('span');
 		probe.style.backgroundColor = `var(${token})`;
@@ -2181,6 +2181,13 @@ test('Sessions navigation applies selection and hover styles in the sidebar', as
 		await expect(chat.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
+	const expectDraft = async (): Promise<void> => {
+		await page.mouse.move(600, 400);
+		await expect(chat).toHaveAttribute('aria-current', 'page');
+		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
+		await expect(projects).not.toHaveAttribute('aria-current');
+	};
+	await expectDraft();
 	await projects.click();
 	await expectActivityIconSize(navigation, 20);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
@@ -2211,6 +2218,8 @@ test('Sessions navigation applies selection and hover styles in the sidebar', as
 	}
 	await workbench.setAppearance(application, 'dark', page);
 	await expectNavigationSkin();
+	await chat.click();
+	await expectDraft();
 });
 
 test(

@@ -12,7 +12,89 @@ import { EditorGroup } from '../../../automation/editors.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
-import type { Locator } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
+
+async function verifyMacSidebarActivation(application: ElectronApplication, page: Page, otherPage: Page): Promise<void> {
+	const agent = await application.browserWindow(page);
+	const other = await application.browserWindow(otherPage);
+	try {
+		// Check the actual AppKit item. Chromium focus and CSS alone cannot distinguish a generic glass view.
+		const nativeState = () => agent.evaluate(window => {
+			const require = process.getBuiltinModule('module')!.createRequire(process.cwd() + '/package.json');
+			const koffi = require('koffi') as typeof import('koffi');
+			const library = koffi.load('/usr/lib/libobjc.A.dylib');
+			const selector = library.func('void *sel_registerName(const char *)');
+			const getClass = library.func('void *objc_getClass(const char *)');
+			const object = library.func('void *objc_msgSend(void *, void *)');
+			const isKindOf = library.func('bool objc_msgSend(void *, void *, void *)');
+			const boolean = library.func('bool objc_msgSend(void *, void *)');
+			const integer = library.func('long objc_msgSend(void *, void *)');
+			const content = window.getNativeWindowHandle().readBigUInt64LE();
+			const native = object(content, selector('window'));
+			const backing = object(object(content, selector('subviews')), selector('firstObject'));
+			const controller = object(backing, selector('nextResponder'));
+			const split = isKindOf(controller, selector('isKindOfClass:'), getClass('NSSplitViewController'));
+			const item = split && object(object(controller, selector('splitViewItems')), selector('firstObject'));
+			return {
+				main: boolean(native, selector('isMainWindow')),
+				key: boolean(native, selector('isKeyWindow')),
+				sidebar: !!item && integer(item, selector('behavior')) === 1, // NSSplitViewItemBehaviorSidebar
+			};
+		});
+		for (const active of [true, false, true]) {
+			await application.evaluate(({ app }) => app.focus({ steal: true }));
+			await (active ? agent : other).evaluate(window => { window.show(); window.focus(); });
+			await expect.poll(nativeState).toEqual({ main: active, key: active, sidebar: true });
+		}
+	} finally {
+		await agent.dispose();
+		await other.dispose();
+	}
+}
+
+test.describe('Agent Window sidebar', () => {
+	test.use({
+		electronWindowMode: process.platform === 'darwin' ? 'active' : undefined,
+		electronUserSettings: { 'workbench.reduceTransparency': 'off' },
+	});
+	test('applies native sidebar material only while docked', { tag: ['@electron-ui', '@darwin', '@win32'] }, async ({ application, target, workbench }) => {
+		if (!('windows' in application)) throw new Error('Expected Electron');
+		const [major, , build] = (await application.evaluate(() => process.getSystemVersion())).split('.').map(Number);
+		test.skip(process.platform === 'win32' && build < 22621, 'Mica requires Windows 11 22H2');
+		const material = process.platform === 'win32' ? 'mica' : major >= 26 ? 'appkit-sidebar' : 'sidebar-vibrancy';
+		const page = await workbench.openAgentsWindow(target.kind);
+		const root = page.locator('html');
+		const sidebar = page.locator('[data-window-material-sidebar] > [data-part="sidebar"]');
+		const toggle = page.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
+		const changeSetting = async (page: Page, enabled: boolean) => {
+			await page.keyboard.press('ControlOrMeta+,');
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const navigation = sessionsSettingsNavigation(settings);
+			await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
+			const control = settings.getByRole('switch', { name: 'Translucent sidebar', exact: true });
+			await expect(control).toHaveAttribute('aria-checked', String(!enabled));
+			await control.press('Space');
+			await expect(control).toHaveAttribute('aria-checked', String(enabled));
+			await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+			await expect(settings).toBeHidden();
+		};
+		await changeSetting(page, true);
+		await expect(root).toHaveAttribute('data-window-material', material);
+		await expect(page.locator('#app')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(sidebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(workbench.page.locator('html')).not.toHaveAttribute('data-window-material');
+		if (material === 'appkit-sidebar') await verifyMacSidebarActivation(application, page, workbench.page);
+		await toggle.click();
+		await expect(root).not.toHaveAttribute('data-window-material');
+		await toggle.click();
+		await expect(root).toHaveAttribute('data-window-material', material);
+		const reopened = await workbench.reopenAgentsWindow(application, page);
+		await expect(reopened.locator('html')).toHaveAttribute('data-window-material', material);
+		await changeSetting(reopened, false);
+		await expect(reopened.locator('html')).not.toHaveAttribute('data-window-material');
+		await expect(reopened.locator('[data-part="sidebar"]')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	});
+});
 
 test('Agent Window footer visibility survives restart across Chat and Code', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, runningApplication }) => {
 	const chat = await workbench.openAgentsWindow(target.kind, 'chat');

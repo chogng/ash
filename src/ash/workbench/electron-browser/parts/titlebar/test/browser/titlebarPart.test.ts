@@ -128,6 +128,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 			performNativeTabAction: async () => { },
 			openNewWindowTab: async () => { },
 			setWindowTheme: async theme => { applied.push(theme); },
+			setWindowMaterial: async () => 'none',
 			setWindowDimmed: async () => { },
 			pickFolder: async () => undefined,
 			showOpenDialog: async () => ({ canceled: true, filePaths: [] }),

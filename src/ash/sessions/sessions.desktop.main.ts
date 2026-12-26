@@ -17,6 +17,8 @@ import '../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAg
 import '../workbench/services/imageEditor/electron-browser/nativeImageEditorService.js';
 import './contrib/agentsLauncher/electron-browser/agentsLauncher.contribution.js';
 import '../workbench/contrib/modernUI/electron-browser/frostedGlass.contribution.js';
+import { WindowMaterialContribution } from '../workbench/contrib/modernUI/electron-browser/windowMaterial.contribution.js';
+import { SessionsConfiguration } from '../workbench/services/sessions/common/configuration.js';
 import '../workbench/contrib/relauncher/browser/relauncher.contribution.js';
 import { ElectronElevatedFileService } from '../workbench/services/files/electron-browser/elevatedFileService.js';
 import { IElevatedFileService } from '../workbench/services/files/common/elevatedFileService.js';
@@ -66,7 +68,11 @@ registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);
 
+registerWorkbenchContribution(WindowMaterialContribution.ID, WorkbenchPhase.BlockRestore,
+	accessor => accessor.get(IInstantiationService).createInstance(WindowMaterialContribution, SessionsConfiguration.sidebarMica));
+
 export const windowContributionIds = [
+	WindowMaterialContribution.ID,
 	SessionsApplicationBadge.ID,
 	SessionsWindowNotifier.ID,
 	'workbench.contrib.nativeWindow',

@@ -1071,7 +1071,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(newSession).toHaveAccessibleName('新建会话');
 		await newSession.click();
-		await expect(newSession).not.toHaveAttribute('aria-current');
+		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 		await expect(sessionTitle).toBeHidden();
 		await row.hover({ position: { x: 2, y: 16 } });
@@ -1107,6 +1107,8 @@ suite('sessions browser component', () => {
 			await page.clock.install();
 			for (const section of ['projects', 'recent']) {
 				const heading = page.locator(`[data-part="sidebar"] [data-section="${section}"] > h3 .ash-sessions-list-section-label`);
+				await expect(heading).toHaveCSS('font-size', '13px');
+				await expect(heading).toHaveCSS('font-weight', '500');
 				await heading.hover();
 				await page.clock.runFor(500);
 				await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -1184,7 +1186,7 @@ suite('sessions browser component', () => {
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 		await expect(activityNavigation.getByRole('button', { name: 'Customize', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
-		await expect(newSession).not.toHaveAttribute('aria-current');
+		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(codeMode.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');
 		await expect(codeMode).toHaveAttribute('aria-pressed', 'false');
 		await page.mouse.move(400, 180);
@@ -1868,7 +1870,9 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		const button = page.locator('[data-action-id="sessions.newSession"] button');
 		const icon = button.locator('.ash-icon');
-		await expect(button).not.toHaveAttribute('aria-current');
+		await expect(button).toHaveAttribute('aria-current', 'page');
+		await expect(button).toHaveCSS('font-size', '14px');
+		await expect(button).toHaveCSS('font-weight', '400');
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
 		const projects = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true });
 		await projects.click();

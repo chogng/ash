@@ -14,7 +14,7 @@
 		:hover,
 		.active
 	) {
-	background: var(--ash-sessions-sidebar-hover-background);
+	background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-inbox-dot {
@@ -72,7 +72,7 @@
 }
 
 .ash-sessions-inbox-row:hover {
-	background: var(--ash-sessions-sidebar-hover-background);
+	background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-inbox:focus-visible,

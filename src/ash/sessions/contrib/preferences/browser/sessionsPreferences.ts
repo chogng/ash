@@ -1000,7 +1000,7 @@ export class SessionsPreferences extends Disposable {
 			settings: [
 				themeSetting,
 				defaults.get(SessionsConfiguration.backgroundColor),
-				...(isWindows && environment.runtime === 'electron' ? [defaults.get(SessionsConfiguration.sidebarMica)] : []),
+				...((isWindows || isMacintosh) && environment.runtime === 'electron' ? [defaults.get(SessionsConfiguration.sidebarMica)] : []),
 				{
 					...colors,
 					themeColorId: 'foreground',

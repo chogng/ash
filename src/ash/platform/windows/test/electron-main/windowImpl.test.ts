@@ -75,6 +75,7 @@ class TestWindow extends EventEmitter implements ICodeWindowHandle<TestWindow> {
 		focus: (): void => { this.workbenchFocused++; },
 		isDestroyed: (): boolean => this.destroyed,
 		getZoomLevel: (): number => 0,
+		getZoomFactor: (): number => 1,
 		reload: (): void => { this.reloads++; this.navigate(); },
 		send: (channel: string, token: unknown): void => { this.messages.push({ channel, token }); },
 	});
@@ -99,6 +100,10 @@ class TestWindow extends EventEmitter implements ICodeWindowHandle<TestWindow> {
 	public isDestroyed(): boolean { return this.destroyed; }
 	public show(): void { this.shown++; }
 	public getBounds(): IWindowBounds { return this.bounds; }
+	public getContentSize(): number[] { return [this.bounds.width, this.bounds.height]; }
+	public setBackgroundColor(_color: string): void { }
+	public setBackgroundMaterial(_material: string): void { }
+	public setVibrancy(_type: string | null): void { }
 	public setTitleBarOverlay(_colors: { color: string; symbolColor: string; height: number; }): void { }
 	public setBounds(bounds: IWindowBounds): void { this.bounds = { ...bounds, width: bounds.width + this.frameRounding.width, height: bounds.height + this.frameRounding.height }; }
 	public maximize(): void { this.maximized++; }

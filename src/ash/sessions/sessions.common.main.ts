@@ -131,7 +131,8 @@ import { MenusRegistry } from '../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from '../workbench/contrib/sessions/browser/menus.js';
-import { AgentWindowModeContext } from '../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IsNewChatSessionContext } from '../workbench/contrib/sessions/common/contextkeys.js';
+import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { CUSTOMIZE_SIDEBAR_COMMAND_ID } from './common/sessionCommands.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { SessionsWorkspaceFolderLabelService } from '../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
@@ -143,12 +144,15 @@ import { WebWorkerService } from '../platform/webWorker/browser/webWorkerService
 registerSingleton(IWebWorkerService, WebWorkerService, InstantiationType.Delayed);
 registerSingleton(IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService, InstantiationType.Delayed);
 
-for (const [title, when] of [
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code')],
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code')],
+for (const [title, when, page] of [
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code'), ChatNavigationSelectedContext],
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code'), CodeConversationPageContext],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-		command: { id: 'sessions.newSession', title, icon: Lxicon.add },
+		command: {
+			id: 'sessions.newSession', title, icon: Lxicon.add,
+			toggled: ContextKeyExpr.and(page.isEqualTo(true), IsNewChatSessionContext.isEqualTo(true)),
+		},
 		group: 'navigation', order: 10,
 		when,
 	});

@@ -193,6 +193,10 @@ class TestWindow implements IWorkbenchWindow<TestWindow> {
 	public show(): void { this.shown++; }
 	public getBounds(): IWindowBounds { return this.bounds; }
 	public getNormalBounds(): IWindowBounds { return this.bounds; }
+	public getContentSize(): number[] { return [this.bounds.width, this.bounds.height]; }
+	public setBackgroundColor(_color: string): void { }
+	public setBackgroundMaterial(_material: string): void { }
+	public setVibrancy(_type: string | null): void { }
 	public setTitleBarOverlay(_colors: { color: string; symbolColor: string; height: number; }): void { }
 	public setBounds(bounds: IWindowBounds): void { this.bounds = bounds; }
 	public maximize(): void { this.maximized++; }

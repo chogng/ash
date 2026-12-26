@@ -16,10 +16,9 @@
 	--ash-sessions-page-highlight-description: var(
 		--ash-description-foreground
 	);
-	--ash-sessions-sidebar-hover-background: var(
-		--ash-list-hoverBackground,
-		ButtonFace
-	);
+	--ash-sidebar-selection-background: var(--ash-sessions-selectionBackground);
+	--ash-sidebar-hover-background: var(--ash-list-hoverBackground, ButtonFace);
+	--ash-sessions-sidebar-heading-size: 13px;
 	--ash-sessions-sidebar-row-inset: var(--ash-spacing-size80);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size20);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
@@ -360,9 +359,14 @@
 		var(--ash-error-foreground) 10%,
 		transparent
 	);
-	--ash-sessions-sidebar-hover-background: color-mix(
+}
+
+/* Resolve hover where the docked sidebar may override the window's selection color. */
+.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	:is(.ash-sessions-window, .ash-sessions-window .ash-workbench-sidebar) {
+	--ash-sidebar-hover-background: color-mix(
 		in srgb,
-		var(--ash-sessions-selectionBackground) 50%,
+		var(--ash-sidebar-selection-background) 50%,
 		transparent
 	);
 }

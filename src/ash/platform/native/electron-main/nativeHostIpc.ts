@@ -23,6 +23,10 @@ import {
 	NATIVE_HOST_GET_ACCESSIBILITY_SUPPORT_CHANNEL,
 	NATIVE_HOST_SAVE_FILE_CHANNEL,
 	NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
+	NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL,
+	type IWindowMaterialOptions,
+	type WindowMaterial,
+	validateWindowMaterialOptions,
 	NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL,
 	NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
 	NATIVE_HOST_SYNC_SYSTEM_WIDE_KEYBINDINGS_CHANNEL,
@@ -80,6 +84,7 @@ export interface INativeHostMainService {
 	showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;
 	isAccessibilitySupportEnabled(): boolean;
 	setWindowTheme(theme: INativeWindowTheme): void;
+	setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial;
 	setWindowDimmed(dimmed: boolean): void;
 	toggleDeveloperTools(): void;
 	syncSystemWideKeybindings(bindings: readonly INativeSystemWideKeybinding[]): INativeSystemWideKeybindingResult;
@@ -201,8 +206,13 @@ export function fileDialogIpcRoutes(service: Pick<INativeHostMainService, 'showO
 }
 
 /** Window appearance is available to every Electron renderer, including Sessions. */
-export function windowAppearanceIpcRoutes(service: Pick<INativeHostMainService, 'setWindowTheme' | 'setWindowDimmed'>): readonly IpcRoute<unknown, unknown>[] {
+export function windowAppearanceIpcRoutes(service: Pick<INativeHostMainService, 'setWindowTheme' | 'setWindowMaterial' | 'setWindowDimmed'>): readonly IpcRoute<unknown, unknown>[] {
 	return [
+		{
+			channel: NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL,
+			validate: validateWindowMaterialOptions,
+			invoke: options => service.setWindowMaterial(options as IWindowMaterialOptions | null),
+		},
 		{
 			channel: NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
 			validate: validateNativeWindowTheme,

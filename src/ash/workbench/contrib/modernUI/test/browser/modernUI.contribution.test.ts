@@ -243,3 +243,96 @@ test('frosted glass prioritizes live GPU updates and respects theme and transpar
 	assert.equal(opacity(), '');
 	assert.equal(root.classList.contains('ash-frosted-glass'), false);
 });
+
+test('window material follows the docked frame, theme, zoom and accessibility and ignores stale replies', async () => {
+	const { WindowMaterialContribution } = await import('../../electron-browser/windowMaterial.contribution.js');
+	const { ContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
+	const { AccessibilityService } = await import('../../../../../platform/accessibility/browser/accessibilityService.js');
+	const { highContrastDarkColorTheme, lightColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
+	const { SessionsConfiguration } = await import('../../../../services/sessions/common/configuration.js');
+	const { DeferredPromise } = await import('../../../../../base/common/async.js');
+	const { toDisposable } = await import('../../../../../base/common/lifecycle.js');
+	const dom = new JSDOM('<main><div data-window-material-sidebar></div></main>');
+	using lifetime = toDisposable(() => dom.window.close());
+	const doc = dom.window.document;
+	const root = doc.querySelector('main')!;
+	const frame = root.firstElementChild!;
+	let resize: ((width: number) => void) | undefined;
+	Object.defineProperty(dom.window, 'ResizeObserver', {
+		value: class {
+			constructor(private readonly callback: (entries: unknown[]) => void) { }
+			observe(element: Element): void {
+				if (element === frame) resize = width => this.callback([{ borderBoxSize: [{ inlineSize: width, blockSize: 600 }] }]);
+			}
+			disconnect(): void { resize = undefined; }
+		}
+	});
+	using config = new WorkbenchConfigurationService();
+	using layout = new TestWorkbenchLayoutService(root);
+	using themes = new TestThemeService(lightColorTheme);
+	using contexts = new ContextKeyService();
+	using accessibility = new AccessibilityService({ root, contextKeyService: contexts, configurationService: config });
+	using log = new NullLoggerService();
+	using zoom = new Emitter<number>();
+	const calls: unknown[] = [];
+	const first = new DeferredPromise<'appkit-sidebar'>();
+	const host = {
+		setWindowMaterial: async options => {
+			calls.push(options);
+			if (calls.length === 1) return first.p;
+			return options ? 'appkit-sidebar' : 'none';
+		},
+		onDidChangeZoomLevel: zoom.event,
+	} satisfies Pick<import('../../../../../platform/native/common/nativeHost.js').INativeHostApi, 'setWindowMaterial' | 'onDidChangeZoomLevel'>;
+	const setting = SessionsConfiguration.sidebarMica;
+	using material = new WindowMaterialContribution(setting, host, layout, config, themes, accessibility, log);
+	const active = () => doc.documentElement.dataset.windowMaterial;
+	assert.equal(calls.length, 0);
+	await config.updateValue(setting, true);
+	resize!(300);
+	assert.equal(active(), undefined);
+	assert.deepEqual(calls[0], { sidebarWidth: 300, dark: false });
+	await config.updateValue(setting, false);
+	await first.complete('appkit-sidebar');
+	await Promise.resolve();
+	assert.equal(active(), undefined);
+	assert.equal(calls.at(-1), null);
+	await config.updateValue(setting, true);
+	resize!(240);
+	await Promise.resolve();
+	assert.equal(active(), 'appkit-sidebar');
+	const mutations = new dom.window.MutationObserver(() => { });
+	mutations.observe(doc.documentElement, { attributeFilter: ['data-window-material'] });
+	themes.setColorTheme(darkColorTheme);
+	resize!(280);
+	zoom.fire(1);
+	await Promise.resolve();
+	assert.equal(mutations.takeRecords().length, 0);
+	mutations.disconnect();
+	assert.deepEqual(calls.slice(-3), [
+		{ sidebarWidth: 240, dark: true },
+		{ sidebarWidth: 280, dark: true },
+		{ sidebarWidth: 280, dark: true },
+	]);
+	resize!(0);
+	assert.equal(active(), undefined);
+	assert.equal(calls.at(-1), null);
+	resize!(260);
+	await Promise.resolve();
+	assert.equal(active(), 'appkit-sidebar');
+	themes.setColorTheme(highContrastDarkColorTheme);
+	assert.equal(active(), undefined);
+	themes.setColorTheme(lightColorTheme);
+	resize!(280);
+	await config.updateValue('workbench.reduceTransparency', 'on');
+	assert.equal(active(), undefined);
+	assert.equal(calls.at(-1), null);
+	await config.updateValue('workbench.reduceTransparency', 'off');
+	resize!(280);
+	await Promise.resolve();
+	assert.equal(active(), 'appkit-sidebar');
+	material.dispose();
+	assert.equal(calls.at(-1), null);
+	assert.equal(active(), undefined);
+	assert.equal(resize, undefined);
+});

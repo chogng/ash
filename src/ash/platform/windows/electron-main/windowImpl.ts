@@ -5,7 +5,8 @@ import { Emitter } from '../../../base/common/event.js';
 import { isRecord } from '../../../base/common/types.js';
 import { localize } from '../../../nls.js';
 import { Color } from '../../../base/common/color.js';
-import type { INativeWindowTheme } from '../../native/common/nativeHost.js';
+import type { INativeWindowTheme, IWindowMaterialOptions, WindowMaterial } from '../../native/common/nativeHost.js';
+import { WindowMaterialController, type IWindowMaterialHost } from './windowMaterial.js';
 import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
 import { IAuxiliaryWindowsMainService } from '../../auxiliaryWindow/electron-main/auxiliaryWindows.js';
 import { ILogService } from '../../log/common/log.js';
@@ -82,7 +83,7 @@ export interface IWindowCreationOptions {
 	readonly tabbingIdentifier?: string;
 }
 
-export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> {
+export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> extends IWindowMaterialHost {
 	readonly id: number;
 	readonly webContents: {
 		focus(): void;
@@ -106,6 +107,7 @@ export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> {
 		): unknown;
 		isDestroyed(): boolean;
 		getZoomLevel(): number;
+		getZoomFactor(): number;
 		send(channel: string, ...args: unknown[]): void;
 		on(
 			event: 'did-start-navigation',
@@ -126,7 +128,6 @@ export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> {
 		listener: () => void,
 	): unknown;
 	once(event: 'ready-to-show' | 'closed', listener: () => void): this;
-	isDestroyed(): boolean;
 	isMinimized(): boolean;
 	restore(): void;
 	focus(): void;
@@ -140,7 +141,6 @@ export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> {
 	setBounds(bounds: IWindowBounds): void;
 	hookWindowMessage(message: number, callback: (wParam: Buffer, lParam: Buffer) => void): void;
 	unhookWindowMessage(message: number): void;
-	getNativeWindowHandle(): Buffer;
 	setTitleBarOverlay(colors: { color: string; symbolColor: string; height: number; }): void;
 	maximize(): void;
 	setFullScreen(fullscreen: boolean): void;
@@ -188,6 +188,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 	private rendererGone = false;
 	private preparedNavigation = false;
 	private readonly controls: WindowControlsOverlay;
+	private readonly material: WindowMaterialController;
 	private readonly titleBarStyle: TitleBarStyleConfiguration;
 	private readonly reopen: () => Promise<void>;
 	private readonly clientArea: WindowClientArea;
@@ -236,6 +237,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 			throw error;
 		}
 		const window = this.win;
+		this.material = this._register(new WindowMaterialController(window, backgroundColor, this.logService));
 		this.clientArea = this._register(new WindowClientArea(window));
 		this._register(this.clientArea.onDidChange(size => this.send(WINDOW_CLIENT_SIZE_CHANGED_CHANNEL, { size })));
 		const overlay = windowOptions.titleBarOverlay;
@@ -498,6 +500,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 	}
 
 	private resetReady(): void {
+		this.material.apply(null);
 		void this.readiness.complete();
 		this.readiness = new DeferredPromise<void>();
 		this.readyState = false;
@@ -612,6 +615,16 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 		};
 		void reloading.then(complete, complete);
 		return reloading;
+	}
+
+	public setBackgroundColor(color: string): void {
+		this.assertNotDisposed();
+		this.material.setBackgroundColor(color);
+	}
+
+	public setWindowMaterial(options: IWindowMaterialOptions | null): WindowMaterial {
+		this.assertNotDisposed();
+		return this.material.apply(options);
 	}
 
 	public updateWindowControls(options: Parameters<ICodeWindow<TWindow>['updateWindowControls']>[0]): void {

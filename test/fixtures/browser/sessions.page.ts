@@ -1,3 +1,4 @@
+import '../../../src/ash/workbench/contrib/modernUI/browser/media/windowMaterial.css';
 import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { HTMLFileSystemProvider } from '../../../src/ash/platform/files/browser/htmlFileSystemProvider.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';

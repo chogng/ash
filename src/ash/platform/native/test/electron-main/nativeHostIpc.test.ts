@@ -9,7 +9,7 @@ import type { IColorScheme } from '../../../window/common/window.js';
 import { WINDOW_ALWAYS_ON_TOP_CHANGED_CHANNEL, type IWindowAlwaysOnTopChangedEvent } from '../../../window/common/window.js';
 import { isAdmin } from '../../electron-main/nativeHostMainService.js';
 import { nativeHostIpcRoutes, type INativeHostMainService } from '../../electron-main/nativeHostIpc.js';
-import { NATIVE_HOST_IS_ADMIN_CHANNEL, NATIVE_HOST_OPEN_AGENTS_WINDOW_CHANNEL, NATIVE_HOST_OPEN_WORKSPACE_CHANNEL } from '../../common/nativeHost.js';
+import { NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL, NATIVE_HOST_IS_ADMIN_CHANNEL, NATIVE_HOST_OPEN_AGENTS_WINDOW_CHANNEL, NATIVE_HOST_OPEN_WORKSPACE_CHANNEL } from '../../common/nativeHost.js';
 import type { BrowserWindow } from 'electron';
 import type { MessageBoxReturnValue } from '../../../../base/parts/sandbox/common/electronTypes.js';
 import type { ISandboxGlobals } from '../../../../base/parts/sandbox/electron-browser/sandboxTypes.js';
@@ -31,6 +31,19 @@ test('application badge IPC rejects invalid counts and oversized image dimension
 	assert.throws(() => route.validate({ count: -1, description: '' }), /Invalid application badge/);
 	route.invoke(route.validate({ count: 0, description: '' }));
 	assert.deepEqual(counts, [2, 0]);
+});
+
+test('window material IPC accepts only a local sidebar width and appearance or a reset', () => {
+	const route = nativeHostIpcRoutes({
+		setWindowMaterial: options => options ? 'appkit-sidebar' : 'none',
+	} as INativeHostMainService).find(route => route.channel === NATIVE_HOST_SET_WINDOW_MATERIAL_CHANNEL)!;
+	const options = { sidebarWidth: 240.5, dark: true };
+	assert.equal(route.invoke(route.validate(options)), 'appkit-sidebar');
+	assert.equal(route.invoke(route.validate(null)), 'none');
+	for (const invalid of [true, undefined, { ...options, windowId: 1 }, { ...options, dark: 1 },
+		...[0, -10, Infinity, NaN, '300'].map(sidebarWidth => ({ ...options, sidebarWidth }))]) {
+		assert.throws(() => route.validate(invalid), /Invalid window material/);
+	}
 });
 
 test('window frame reads use the creation value and reject renderer arguments', async () => {

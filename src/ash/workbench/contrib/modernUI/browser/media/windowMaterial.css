@@ -1,0 +1,56 @@
+/* Reveal the native backdrop only after the window host confirms it. */
+html[data-window-material],
+html[data-window-material] :is(body, #app, .ash-workbench) {
+	background: transparent;
+}
+
+html[data-window-material]
+	[data-window-material-sidebar]
+	> .ash-workbench-sidebar {
+	--ash-sideBar-background: transparent;
+	--ash-sidebar-selection-background: color-mix(
+		in srgb,
+		var(--ash-foreground) 11.5%,
+		transparent
+	);
+}
+
+/* Electron's full-window vibrancy needs a tint. AppKit draws its own backing. */
+html[data-window-material="sidebar-vibrancy"] [data-window-material-sidebar] {
+	background-color: color-mix(
+		in srgb,
+		var(--ash-sideBar-background) 90%,
+		transparent
+	);
+}
+
+html[data-window-material="sidebar-vibrancy"]
+	.ash-workbench[data-color-scheme="light"]
+	[data-window-material-sidebar] {
+	background-color: rgb(255 255 255 / 90%);
+}
+
+/* Mica follows Windows even when the workbench uses the opposite color scheme. */
+@media (prefers-color-scheme: dark) {
+	html[data-window-material="mica"]
+		.ash-workbench[data-color-scheme="light"]
+		[data-window-material-sidebar] {
+		background-color: color-mix(
+			in srgb,
+			var(--ash-sideBar-background) 85%,
+			transparent
+		);
+	}
+}
+
+@media (prefers-color-scheme: light) {
+	html[data-window-material="mica"]
+		.ash-workbench[data-color-scheme="dark"]
+		[data-window-material-sidebar] {
+		background-color: color-mix(
+			in srgb,
+			var(--ash-sideBar-background) 85%,
+			transparent
+		);
+	}
+}

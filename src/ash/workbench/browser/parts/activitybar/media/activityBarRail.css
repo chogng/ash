@@ -62,7 +62,7 @@
 		.ash-activity-bar-navigation .ash-button
 	):where(:not(:disabled):hover)::after {
 	background: var(
-		--ash-activity-bar-hover-highlight,
+		--ash-sidebar-hover-background,
 		var(--ash-modernActivityBarItem-hoverBackground)
 	);
 	outline: var(--ash-activity-bar-hover-outline, none);
@@ -74,7 +74,7 @@
 		.ash-activity-bar-navigation .ash-button:is(.selected, .active)
 	)::after {
 	background: var(
-		--ash-activity-bar-active-highlight,
+		--ash-sidebar-selection-background,
 		var(--ash-modernActivityBarItem-activeBackground)
 	);
 	outline: var(--ash-activity-bar-active-outline, none);
@@ -82,8 +82,8 @@
 
 .ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
 	.ash-activity-bar-rail {
-	--ash-activity-bar-hover-highlight: transparent;
-	--ash-activity-bar-active-highlight: transparent;
+	--ash-sidebar-hover-background: transparent;
+	--ash-sidebar-selection-background: transparent;
 	--ash-activity-bar-hover-outline: var(--ash-strokeThickness) dashed
 		var(--ash-focusBorder);
 	--ash-activity-bar-active-outline: var(--ash-strokeThickness) solid
@@ -92,8 +92,8 @@
 
 @media (forced-colors: active) {
 	.ash-activity-bar-rail {
-		--ash-activity-bar-hover-highlight: transparent;
-		--ash-activity-bar-active-highlight: transparent;
+		--ash-sidebar-hover-background: transparent;
+		--ash-sidebar-selection-background: transparent;
 		--ash-activity-bar-hover-outline: var(--ash-strokeThickness) dashed
 			Highlight;
 		--ash-activity-bar-active-outline: var(--ash-strokeThickness) solid

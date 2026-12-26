@@ -49,7 +49,7 @@ test('a system event wins over an older startup read and disposed windows ignore
 		pickFolder: unexpected, showOpenDialog: unexpected, openWorkspace: unexpected, openWindow: unexpected, openAgentsWindow: unexpected,
 		syncSystemWideKeybindings: unexpected,
 		previewFile: async () => { },
-		revealFile: unexpected, setWindowTheme: unexpected, setWindowDimmed: unexpected, toggleDeveloperTools: unexpected,
+		revealFile: unexpected, setWindowTheme: unexpected, setWindowMaterial: unexpected, setWindowDimmed: unexpected, toggleDeveloperTools: unexpected,
 		showSaveDialog: unexpected, isAccessibilitySupportEnabled: unexpected, onDidChangeAccessibilitySupport: unexpected,
 	};
 	using services = new InstantiationService();
