@@ -28,6 +28,8 @@ for (const [name, value] of Object.entries({
 
 const { createCodeEditorServices } = await import('../../../../../editor/test/browser/testCodeEditor.js');
 const { ChatInputEditor } = await import('../../browser/widget/input/chatInputEditor.js');
+const { ChatInputBoxContentProvider } = await import('../../browser/widget/input/editor/chatEditorInputContentProvider.js');
+const { ITextModelService } = await import('../../../../../editor/common/services/resolverService.js');
 await import('../../browser/chat.shared.contribution.js');
 const { ChatInputConfiguration } = await import('../../common/constants.js');
 const { IConfigurationService } = await import('../../../../../platform/configuration/common/configuration.js');
@@ -436,6 +438,24 @@ function createSnapshotComposer(resources: DisposableStore) {
 	resources.add(services.createInstance(ChatPasteProvidersFeature, editor, () => lifecycle.signal, () => true));
 	return { editor, references, lifecycle, services, attachmentModel };
 }
+
+test('Chat input URI resolves only its live editor and releasing an edit never disposes the draft', async () => {
+	using resources = new DisposableStore();
+	const { editor, services } = createSnapshotComposer(resources);
+	resources.add(services.createInstance(ChatInputBoxContentProvider));
+	const resolver = services.get(ITextModelService);
+	const model = editor.getModel();
+	editor.value = 'Keep this draft';
+	assert.equal(model.uri.scheme, 'ash-chat-input');
+	const ref = await resolver.createModelReference(model.uri);
+	assert.equal(ref.object.textEditorModel, model);
+	ref.dispose();
+	assert.equal(model.isDisposed(), false);
+	assert.equal(editor.value, 'Keep this draft');
+	await assert.rejects(resolver.createModelReference(model.uri.with({ path: '/unknown' })), /not found/u);
+	editor.dispose();
+	await assert.rejects(resolver.createModelReference(model.uri), /not found/u);
+});
 
 class SnapshotClipboard {
 	private readonly values = new Map<string, string>();
@@ -1239,7 +1259,7 @@ test('Chat input emphasizes a description-only command match', async () => {
 	dom.window.close();
 });
 
-test('Chat input discovers Skills through the shared `$` selector', async () => {
+test('Chat input lists Skills on `$` and waits for a choice before accepting with Enter', async () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	using domCleanup = { [Symbol.dispose]: () => dom.window.close() };
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -1265,6 +1285,11 @@ test('Chat input discovers Skills through the shared `$` selector', async () => 
 	await waitFor(() => completionLabels(editor.element).length === 1);
 
 	assert.deepEqual(completionLabels(editor.element), ['$commit']);
+	input.dispatchEvent(keyboardEvent(dom.window, 'Enter'));
+	assert.equal(editor.value, '$');
+	assert.equal(submissions, 0);
+	assert.deepEqual(completionLabels(editor.element), ['$commit']);
+	input.dispatchEvent(keyboardEvent(dom.window, 'ArrowDown'));
 	const accept = keyboardEvent(dom.window, 'Enter');
 	input.dispatchEvent(accept);
 	assert.equal(editor.value, '$commit ');
@@ -1336,6 +1361,12 @@ test('Command hints follow catalog updates without entering the draft or undo hi
 	editor.setReadOnly(true);
 	assert.deepEqual(hints(), []);
 	editor.setReadOnly(false);
+	assert.deepEqual(hints(), ['<revision>']);
+	for (const value of ['/review  ', '/review\t', '/review \n', 'text /review ']) {
+		editor.value = value;
+		assert.deepEqual(hints(), [], value);
+	}
+	editor.value = '\n  /review ';
 	assert.deepEqual(hints(), ['<revision>']);
 	catalog.setServerCommands([]);
 	assert.deepEqual(hints(), []);
@@ -1599,7 +1630,7 @@ function createChatInputServices(
 
 suite('Chat command hint browser behavior', () => {
 	const browser = useBrowserTests();
-	test('Slash completion meets the composer border and uses the Agent Window radius', async () => {
+	test('Slash completion follows the composer with a gap and waits for a choice on a bare slash', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 360, height: 240 });
 		await page.goto('/chatInput.html?inlineCode=1&locale=zh-CN&theme=light');
@@ -1610,7 +1641,6 @@ suite('Chat command hint browser behavior', () => {
 		const composer = page.locator('.ash-chat-input-container').filter({ has: message });
 		const popup = page.locator('.stanza-editor-completion.visible');
 		await composer.evaluate(element => {
-			element.classList.add('ash-sessions-chat-input-card');
 			Object.assign(element.style, { position: 'fixed', bottom: '12.5px', left: '4px', width: '340px' });
 		});
 		await message.pressSequentially('/');
@@ -1620,7 +1650,15 @@ suite('Chat command hint browser behavior', () => {
 		const listbox = popup.locator('.ash-list-scrollable .ash-scrollbar-viewport').getByRole('listbox');
 		await expect(listbox).toBeVisible();
 		await expect(message).toHaveAttribute('aria-controls', (await listbox.getAttribute('id'))!);
+		await expect(listbox.getByRole('option', { selected: true })).toHaveCount(0);
+		await expect(message).not.toHaveAttribute('aria-activedescendant', /.+/);
+		await message.press('Enter');
+		await expect(popup).toBeVisible();
+		assert.equal(await page.evaluate(() => window.ashChatInputIntegration.dropState().text), '/');
+		await expect(page.getByRole('status', { name: 'Submission' })).toBeEmpty();
+		await message.press('ArrowDown');
 		const highlightedItem = listbox.getByRole('option', { selected: true }).locator('.stanza-editor-completion-item');
+		await expect(highlightedItem).toHaveCSS('height', '32px');
 		const highlightInsets = () => highlightedItem.evaluate(item => {
 			const list = item.closest('.ash-list')!;
 			const viewport = list.getBoundingClientRect();
@@ -1632,11 +1670,16 @@ suite('Chat command hint browser behavior', () => {
 		await expect.poll(highlightInsets).toEqual({ left: 8, right: 8 });
 		const firstOption = listbox.getByRole('option').first();
 		await expect(firstOption.locator('.stanza-editor-completion-kind')).toBeHidden();
-		const commandInset = await firstOption.locator('.stanza-editor-completion-label').evaluate(label => {
+		const commandLayout = await firstOption.locator('.stanza-editor-completion-label').evaluate(label => {
 			const row = label.parentElement!;
-			return label.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingLeft);
+			const detail = row.querySelector('.stanza-editor-completion-detail')!;
+			return {
+				inset: label.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingLeft),
+				gap: detail.getBoundingClientRect().left - label.getBoundingClientRect().right,
+				padding: getComputedStyle(row.closest('.stanza-editor-completion')!).paddingBlock,
+			};
 		});
-		expect(commandInset).toBe(0);
+		expect(commandLayout).toEqual({ inset: 0, gap: 8, padding: '4px' });
 		const secondOption = listbox.getByRole('option').nth(1);
 		const secondOptionId = (await secondOption.getAttribute('id'))!;
 		const secondItem = secondOption.locator('.stanza-editor-completion-item');
@@ -1660,8 +1703,8 @@ suite('Chat command hint browser behavior', () => {
 			return {
 				fits: list.top >= 0 && list.bottom <= innerHeight && list.left >= 0 && list.right <= innerWidth,
 				fillsComposer: Math.abs(list.left - composer.left) < 1 && Math.abs(list.right - composer.right) < 1,
-				above: Math.abs(list.bottom - composer.top) < 0.05,
-				below: Math.abs(list.top - composer.bottom) < 0.05,
+				above: Math.abs(list.bottom + 8 - composer.top) < 0.05,
+				below: Math.abs(list.top - 8 - composer.bottom) < 0.05,
 				scrollable: viewport.scrollHeight > viewport.clientHeight,
 			};
 		});
@@ -1709,11 +1752,42 @@ suite('Chat command hint browser behavior', () => {
 		await expect.poll(bounds).toMatchObject({ fits: true, fillsComposer: true, below: true, scrollable: true });
 		const hoveredCommand = await secondOption.locator('.stanza-editor-completion-label').textContent();
 		await secondOption.hover();
-		await expect(listbox.getByRole('option', { selected: true })).toHaveAttribute('id', secondOptionId);
 		await message.press('Enter');
+		await expect(popup).toBeVisible();
+		await secondOption.click();
 		await expect(popup).toHaveCount(0);
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe(`${hoveredCommand} `);
 		await expect(page.getByRole('status', { name: 'Submission' })).toBeEmpty();
+	});
+
+	test('Slash completion fits ten full rows on a tall screen and shrinks to one filtered command', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?inlineCode=1&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.setSlashCommands(
+			Array.from({ length: 12 }, (_, index) => ({ name: `review-${index}`, description: 'Review code', argumentMode: 'none' })),
+		));
+		const message = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		const composer = page.locator('.ash-chat-input-container').filter({ has: message });
+		await composer.evaluate(element => {
+			element.classList.add('ash-sessions-chat-input-card');
+			Object.assign(element.style, { position: 'fixed', bottom: '12px', width: '480px' });
+			element.style.setProperty('--stanza-suggest-top-inset', '44px');
+		});
+		await message.pressSequentially('/');
+		const popup = page.locator('.stanza-editor-completion.visible');
+		await expect(popup.locator('.ash-scrollbar-viewport')).toHaveCSS('height', '320px');
+		await page.setViewportSize({ width: 660, height: 450 });
+		await expect.poll(() => popup.evaluate(element => {
+			const list = element.querySelector('.ash-scrollbar-viewport')!;
+			return list.clientHeight > 0 && list.clientHeight < 320 && list.clientHeight % 32 === 0
+				&& element.getBoundingClientRect().top >= 44 + 8;
+		})).toBe(true);
+		await message.pressSequentially('review-11');
+		await expect(popup.getByRole('option')).toHaveCount(1);
+		await expect(popup).toHaveCSS('height', '42px');
+		await expect(popup.getByRole('option', { selected: true })).toContainText('/review-11');
+		await message.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('/review-11 ');
 	});
 
 	for (const locale of ['en', 'zh-CN']) for (const theme of ['dark', 'light', 'hcDark', 'hcLight']) {
@@ -1781,7 +1855,7 @@ suite('Chat command hint browser behavior', () => {
 });
 
 
-function createContextComposer(resources: DisposableStore) {
+function createContextComposer(resources: DisposableStore, hostTriggers: readonly string[] = []) {
 	const target = createSnapshotComposer(resources);
 	let fail = false;
 	let pending: Promise<void> | undefined;
@@ -1806,7 +1880,7 @@ function createContextComposer(resources: DisposableStore) {
 			return { id: resource.toString(), name: 'source', kind: 'file', resource, resolve: async () => ({ name: 'source', content: 'Captured source' }) };
 		},
 		resolveEditorAttachContext: async () => ({ id: 'open', kind: 'file', name: 'open.ts', resolve: async () => ({ name: 'open.ts', content: 'Unsaved text' }) }),
-	} as unknown as ConstructorParameters<typeof BuiltinDynamicCompletions>[7], { getTriggerCharacters: () => [] } as unknown as ConstructorParameters<typeof BuiltinDynamicCompletions>[8]));
+	} as unknown as ConstructorParameters<typeof BuiltinDynamicCompletions>[7], { getTriggerCharacters: () => hostTriggers } as unknown as ConstructorParameters<typeof BuiltinDynamicCompletions>[8]));
 	const registry = target.services.get(ILanguageFeaturesService).completionProvider;
 	const metadata = registry.providerCatalog.providers.find(provider => provider.id.startsWith('ash.chat.context.'))!;
 	const provider = registry.getProvider(metadata.id)!;
@@ -1824,6 +1898,27 @@ function createContextComposer(resources: DisposableStore) {
 	return { ...target, context, provider, suggest, accept, setFailure: () => { fail = true; }, defer: (value: Promise<void>) => { pending = value; }, get reads() { return reads; } };
 }
 
+test('host-backed @ and # still find attached snapshots by alias, type and fuzzy name without searching workspace files', async () => {
+	using resources = new DisposableStore();
+	const fixture = createContextComposer(resources, ['#', '@']);
+	fixture.references.addReference({ id: 'notes', name: 'Screen-Recording.mov', kind: 'file', resolve: async () => ({ name: 'notes', content: 'Captured notes' }) });
+	const start = fixture.editor.getModel().getPositionAt(fixture.editor.value.length);
+	const queryAtEnd = async (query: string) => {
+		const model = fixture.editor.getModel();
+		fixture.editor.codeEditor.executeEdits('test.typeQuery', [{ range: Range.fromPositions(start, model.getPositionAt(model.length)), text: query }]);
+		return fixture.suggest(fixture.editor.value);
+	};
+	for (const query of ['#attachment:screen-', '@att', '#file', '@scro']) {
+		const result = await queryAtEnd(query);
+		assert.deepEqual(result?.suggestions.map(item => item.label), ['Screen-Recording.mov'], query);
+	}
+	const item = (await queryAtEnd('#attachment:sc'))!.suggestions[0]!;
+	await fixture.accept(item);
+	assert.equal(fixture.references.variables.length, 2);
+	assert.equal((await fixture.references.variables[1]!.resolve()).content, 'Captured notes');
+	assert.equal(fixture.reads, 0);
+});
+
 test('Context completion keeps @ and # separate from commands and Skills and scoped to its own input', async () => {
 	using resources = new DisposableStore();
 	const fixture = createContextComposer(resources);
@@ -1837,6 +1932,15 @@ test('Context completion keeps @ and # separate from commands and Skills and sco
 	assert.equal(fixture.reads, 0);
 	fixture.context.dispose();
 	assert.equal(await fixture.suggest('@notes'), undefined);
+});
+
+test('file and folder qualifiers filter local context suggestions before accepting a resource', async () => {
+	using resources = new DisposableStore();
+	const fixture = createContextComposer(resources);
+	assert.deepEqual((await fixture.suggest('#file:'))?.suggestions.map(item => item.label), ['open.ts']);
+	assert.deepEqual((await fixture.suggest('@folder:wo'))?.suggestions.map(item => item.label), ['workspace']);
+	assert.deepEqual((await fixture.suggest('#session:notes'))?.suggestions, []);
+	assert.equal(fixture.reads, 0);
 });
 
 test('Context completion captures a reference without sending and restores it through undo and redo', async () => {

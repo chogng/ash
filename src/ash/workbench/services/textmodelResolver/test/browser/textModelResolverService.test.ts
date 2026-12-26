@@ -99,6 +99,38 @@ test('provider references share text and release it after the last editor model 
 	assert.equal(second.object.isResolved(), false);
 });
 
+test('a live input owns its model across Workbench edits and retires outstanding references when closed', async () => {
+	using changes = new Emitter<TextResourceChangeEvent>();
+	using models = uriIdentityServices.createInstance(BrowserTextModelService, {
+		onDidChange: changes.event,
+		resolve: async () => assert.fail('Live input must resolve through its provider'),
+		save: async () => assert.fail('Live input must not be saved as a file'),
+	} satisfies ITextResourceStore, {});
+	using services = new InstantiationService();
+	services.registerInstance(ITextModelResourceService, models);
+	const resolver = services.createInstance(TextModelResolverService);
+	const resource = URI.parse('ash-chat-input:/draft');
+	using model = new TextModel('draft', { resource });
+	using provider = resolver.registerTextModelContentProvider(resource.scheme, {
+		managesModelLifetime: true,
+		provideTextContent: async () => model,
+	});
+	using first = await resolver.createModelReference(resource);
+	assert.equal(first.object.isReadonly(), false);
+	first.dispose();
+	assert.equal(model.isDisposed(), false);
+	using second = await resolver.createModelReference(resource);
+	assert.equal(second.object.textEditorModel, model);
+	let notifications = 0;
+	using listener = second.object.onWillDispose(() => notifications++);
+	model.dispose();
+	assert.equal(second.object.isResolved(), false);
+	assert.equal(second.object.isDisposed(), true);
+	second.dispose();
+	assert.equal(notifications, 1);
+	await assert.rejects(resolver.createModelReference(resource), ReferenceError);
+});
+
 function symbol(name: string, startColumn: number, endColumn: number): DocumentSymbol {
 	const range = new Range(1, startColumn, 1, endColumn);
 	return { name, kind: SymbolKind.Function, range, selectionRange: range };

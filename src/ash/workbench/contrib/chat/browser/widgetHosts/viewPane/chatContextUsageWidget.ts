@@ -109,6 +109,8 @@ export class ChatContextUsageWidget extends Disposable {
 			anchor: this.domNode, content: details.domNode,
 			anchorPosition: AnchorPosition.Above, anchorAlignment: AnchorAlignment.Right,
 			isMenu: true, dropdownTrigger: this.domNode,
+			// The usage dialog is non-modal. A click in the composer must also place the caret.
+			blockOutsidePointer: false, dismissOnFocusOut: true,
 			onHide: () => {
 				this.details.clear();
 				this.domNode.removeAttribute('aria-controls');

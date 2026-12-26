@@ -23,7 +23,8 @@ export class InMemoryTextModelService implements ITextModelService {
 		const provider = this.contentProviders.get(resource.scheme);
 		if (!provider) throw new ReferenceError(`Text model not found: ${resource.toString()}`);
 		const model = await provider.provideTextContent(resource);
-		if (!model) throw new ReferenceError(`Text model not found: ${resource.toString()}`);
+		if (!model || model.isDisposed()) throw new ReferenceError(`Text model not found: ${resource.toString()}`);
+		if (provider.managesModelLifetime) return createResolvedTextEditorModelReference(model, () => { });
 		this.providerModelReferences.set(model, (this.providerModelReferences.get(model) ?? 0) + 1);
 		return createResolvedTextEditorModelReference(model, () => this.releaseProviderModel(model));
 	}

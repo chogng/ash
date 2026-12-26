@@ -18,11 +18,12 @@ import { IAgentHostInputCompletionService } from '../../../../../../../../platfo
 import type { AgentHostInputCompletionItem } from '../../../../../../../../platform/agentHost/common/agent.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../../../../../platform/workspace/common/workspace.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from '../../../../../browser/widget/input/editor/agentHostInputCompletions.js';
+import { SkillSelectorCatalog } from '../../../../../common/skillSelectors.js';
 
 suite('AgentHostInputCompletions', () => {
 	const resource = URI.parse('vscode-remote://ssh-remote+test/project/src/main.ts');
 	const file: AgentHostInputCompletionItem = { label: '#src/main.ts', insertText: '#src/main.ts ', start: 7, end: 17, preselect: true, value: { kind: 'resource', resource, isDirectory: false } };
-	function fixture(resources: DisposableStore, complete: IAgentHostInputCompletionService['complete'], capabilities = { skills: true }) {
+	function fixture(resources: DisposableStore, complete: IAgentHostInputCompletionService['complete'], capabilities: Pick<AgentHostInputCompletionHost, 'skills' | 'fallbackSkills'> = { skills: true }) {
 		const services = resources.add(new InstantiationService());
 		const features = resources.add(new LanguageFeaturesService());
 		const model = resources.add(new TextModel('Review #src/ma.ts after', { languageId: 'ash-chat-input' }));
@@ -100,6 +101,28 @@ suite('AgentHostInputCompletions', () => {
 		value.model.setValue('$review ');
 		await value.provider.executeCompletionCommand!({ ...request, snapshot: value.model.createVersionedSnapshot(), command: result!.suggestions[0]!.command! }, CancellationToken.None);
 		assert.deepEqual(value.accepted, [skill]);
+	});
+
+	test('keeps attachment aliases local and falls back to enabled Skills only when the host does not advertise them', async () => {
+		using resources = new DisposableStore();
+		const skills = new SkillSelectorCatalog();
+		skills.setSkills([{ name: 'review', source: 'user', description: 'Review changes',
+			skill: { id: { name: 'review', source: 'user:skill-source:test' }, version: { type: 'pinnedDigest', digest: 'sha256:review' } } }]);
+		const requests: string[] = [];
+		const value = fixture(resources, async request => { requests.push(request.text); return []; }, { skills: true, fallbackSkills: skills });
+		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));
+		const complete = async (text: string) => {
+			value.model.setValue(text);
+			await service.request('ash-chat-input', value.model.getPositionAt(text.length), createLanguageCompletionInvokeContext());
+		};
+		value.changeTriggers(['#']);
+		await complete('#attachment:design');
+		await complete('$rev');
+		assert.deepEqual(requests, []);
+		assert.equal(service.results.result?.value.suggestions[0]?.insertText, '$review ');
+		value.changeTriggers(['#', '$']);
+		await complete('$review');
+		assert.deepEqual(requests, ['$review']);
 	});
 
 	test('queries the host only for advertised tokens through the production completion service', async () => {
@@ -205,6 +228,85 @@ suite('AgentHostInputCompletions', () => {
 
 suite('Agent host completion browser input', () => {
 	const browser = useBrowserTests();
+	test('answer suggestions insert plain text, keep native validation and never attach or submit a message', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.showQuestions());
+		const answer = page.locator('.ash-chat-question-answer input[name="text"]');
+		await answer.pressSequentially('Review #');
+		const options = page.locator('.ash-chat-answer-completions');
+		await expect(options).toBeVisible();
+		await expect(options.locator('.focused')).toHaveCount(0);
+		await expect(options).toHaveCSS('border-radius', '12px');
+		await expect(options).toHaveCSS('padding-block', '4px');
+		await answer.press('Enter');
+		await expect(answer).toHaveValue('Review #');
+		await answer.pressSequentially('src');
+		await expect(options.getByRole('option').filter({ hasText: '#src/nested.txt' })).toBeVisible();
+		const active = options.locator('.focused');
+		await expect(active).toHaveText('#src/nested.txt');
+		const item = active.locator('.stanza-editor-completion-item');
+		await expect(item).toHaveCSS('height', '32px');
+		await expect(item).toHaveCSS('border-radius', '6px');
+		const card = (await page.locator('.ash-chat-interaction').filter({ has: answer }).boundingBox())!;
+		const panel = (await options.boundingBox())!;
+		expect(panel.width).toBeCloseTo(card.width, 0);
+		expect(Math.round(Math.max(panel.y - card.y - card.height, card.y - panel.y - panel.height))).toBe(8);
+		await answer.press('ArrowDown');
+		await expect(active).toHaveText('#src/');
+		await expect(answer).toHaveAttribute('aria-activedescendant', (await active.getAttribute('id'))!);
+		await answer.press('ArrowUp');
+		await expect(active).toHaveText('#src/nested.txt');
+		await answer.press('Enter');
+		await expect(answer).toHaveValue('Review #src/nested.txt ');
+		await expect(answer).toBeFocused();
+		await expect(answer).not.toHaveAttribute('aria-activedescendant');
+		await expect(options).toHaveCount(0);
+		await expect(page.locator('.ash-chat-code-reference')).toHaveCount(0);
+		assert.equal(await page.evaluate(() => window.ashChatInputIntegration.dropState().text), '');
+		await answer.pressSequentially('#src');
+		await expect(options).toBeVisible();
+		await answer.press('Escape');
+		await expect(options).toHaveCount(0);
+		await expect(answer).toHaveValue('Review #src/nested.txt #src');
+		await answer.fill('');
+		assert.equal(await answer.evaluate(element => (element as HTMLInputElement).checkValidity()), false);
+	});
+
+	test('typing the attachment alias keeps fuzzy matches across the colon and reuses the captured file', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&locale=en');
+		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		await page.evaluate(() => window.ashChatInputIntegration.addHistoryContext());
+		const references = page.locator('.ash-chat-code-reference');
+		await expect(references).toHaveText(['draft.txt']);
+		await input.pressSequentially('#attachment:dft');
+		const options = page.locator('.stanza-editor-completion.visible').getByRole('option');
+		await expect(options).toHaveCount(1);
+		await expect(options).toContainText('draft.txt');
+		const requests = await page.evaluate(() => window.ashChatInputIntegration.hostCompletionRequests());
+		assert.ok(!requests.some(request => request.text.includes('#attachment:')));
+		await input.press('Enter');
+		await expect(references).toHaveText(['draft.txt', 'draft.txt']);
+		await expect(page.getByLabel('Submission', { exact: true })).toBeEmpty();
+	});
+
+	test('the session entry opens the current host catalog and accepts a title without submitting', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
+		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		await input.pressSequentially('Check #');
+		const options = page.locator('.stanza-editor-completion.visible').getByRole('option');
+		await options.filter({ hasText: '#session' }).click();
+		await expect(options.filter({ hasText: 'Earlier design' })).toBeVisible();
+		assert.equal(await page.evaluate(() => window.ashChatInputIntegration.dropState().text), 'Check #session:');
+		await input.pressSequentially('Earlier');
+		await expect(options).toHaveCount(1);
+		await input.press('Enter');
+		await expect(page.getByRole('button', { name: 'Open Earlier design', exact: true })).toBeVisible();
+		await expect(page.getByLabel('Submission', { exact: true })).toBeEmpty();
+	});
+
 	test('groups IDE context suggestions and accepts a conversation without sending', async () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=zh-CN');

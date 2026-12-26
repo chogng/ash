@@ -5,6 +5,7 @@ import { IImageEditorService } from '../../../services/imageEditor/common/imageE
 import { ChatUserImageAttachmentService, IChatUserImageAttachmentService } from './attachments/chatUserImageAttachments.js';
 import './promptTimeline/promptTimeline.contribution.js';
 import { ChatInputSessionLinkProvider } from './widget/input/editor/chatInputSessionLinkProvider.js';
+import { ChatInputBoxContentProvider } from './widget/input/editor/chatEditorInputContentProvider.js';
 import './aiCustomization/aiCustomizationManagement.contribution.js';
 import { ISessionSummaryHoverService, SessionSummaryHoverService } from './agentSessions/sessionSummaryHoverService.js';
 import { BtwSlashCommandContribution } from './btwSlashCommand.js';
@@ -238,6 +239,7 @@ registerSingleton(IChatSideChatService, ChatSideChatService, InstantiationType.D
 registerSingleton(IChatSlashCommandService, ChatSlashCommandService, InstantiationType.Delayed);
 registerWorkbenchContribution(SideChatSlashCommandContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SideChatSlashCommandContribution));
 registerWorkbenchContribution(BtwSlashCommandContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(BtwSlashCommandContribution));
+registerWorkbenchContribution('workbench.contrib.chatInputContent', WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatInputBoxContentProvider));
 registerWorkbenchContribution('workbench.contrib.chatInputSessionLinks', WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatInputSessionLinkProvider));
 registerChatQueueActions();
 registerWorkbenchContribution(ChatQueuePickerRendering.ID, WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatQueuePickerRendering));

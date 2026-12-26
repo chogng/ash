@@ -29,9 +29,8 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { createCompletionRequest, CompletionItemKind } from '../../../../../editor/common/languages.js';
-import { Range } from '../../../../../editor/common/core/range.js';
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../chat/browser/widget/input/editor/chatInputCompletions.js';
-import { computeCompletionRanges, getCompletionRangeWord } from '../../../chat/browser/widget/input/editor/chatInputCompletionUtils.js';
+import { computeCompletionRanges, getCompletionRangeWord, isEmptyUpToCompletionWord } from '../../../chat/browser/widget/input/editor/chatInputCompletionUtils.js';
 import { agentBotHandle, qualifiedAgentBotHandle } from '../../common/agentBot.js';
 
 export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly' | 'layout'> & Pick<NonNullable<ChatInputPartOptions['attachMenuHost']>, 'additionalActions'> & {
@@ -180,10 +179,10 @@ export class SharedChatInputComposer extends Disposable {
 				const isCurrent = () => !cancellation.isCancellationRequested && !this.isDisposed && !text.isDisposed()
 					&& request.resource?.toString() === text.uri.toString() && request.snapshot.version === text.getVersionId()
 					&& !editor.codeEditor.getOption(EditorOption.readOnly);
-				if (!isCurrent() || request.position.lineNumber !== 1) return undefined;
+				if (!isCurrent()) return undefined;
 				const ranges = computeCompletionRanges(text, request.position, /@[^\s@]*/u, true);
 				const token = ranges && getCompletionRangeWord(ranges);
-				if (!ranges || !token || text.getValueInRange(new Range(1, 1, 1, ranges.replace.startColumn)).trim()) return undefined;
+				if (!ranges || !token || !isEmptyUpToCompletionWord(text, ranges)) return undefined;
 				const generation = model.composerGeneration;
 				const bots = await model.listAgentBots();
 				if (!isCurrent() || generation !== model.composerGeneration) return undefined;
@@ -199,9 +198,10 @@ export class SharedChatInputComposer extends Disposable {
 						if (!`@${handle}`.toLowerCase().startsWith(token.toLowerCase())) return [];
 						const qualified = qualifiedAgentBotHandle(bot);
 						const mention = counts.get(handle.toLowerCase()) === 1 ? `@${handle}` : `@${qualified}`;
+						const separator = /[ \t]/u.test(text.getLineContent(position.lineNumber)[ranges.replace.endColumn - 1] ?? '') ? '' : ' ';
 						return [{
 							id: qualified, label: `@${handle}`,
-							insertText: `${mention} `, range: ranges.replace, filterText: `@${handle}`,
+							insertText: mention + separator, range: ranges.replace, filterText: `@${handle}`, preselect: token === '@' ? false : undefined,
 							detail: bot.kind === 'member' ? bot.projectName : bot.description,
 							kind: CompletionItemKind.Reference, group: { order: -1, label: localize('sessions.projectBots.completions', 'Agents') }
 						}];

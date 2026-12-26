@@ -59,6 +59,19 @@ suite('Chat execution commands', () => {
 		active.set(true); inChat.set(false);
 		assert.equal(rule.when!.evaluate(context.getContext()), false);
 	});
+	test('switching to the next model runs only on the visible focused composer', async () => {
+		using services = new InstantiationService();
+		let calls = 0;
+		const widget = { visible: true, input: { switchToNextModel: async () => { calls++; } } };
+		services.registerInstance(IChatWidgetService, { lastFocusedWidget: widget } as unknown as IChatWidgetService);
+		const command = CommandsRegistry.getCommand('workbench.action.chat.switchToNextModel')!;
+		await services.invokeFunction(command);
+		assert.equal(calls, 1);
+		widget.visible = false;
+		await services.invokeFunction(command);
+		assert.equal(calls, 1);
+	});
+
 	test('picker commands use the focused input owner and leave hidden composers alone', async () => {
 		using services = new InstantiationService();
 		using context = new ContextKeyService();

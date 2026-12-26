@@ -1,7 +1,24 @@
+import { scoreFuzzy } from '../../../../../../../base/common/fuzzyScorer.js';
 import type { Position } from '../../../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
 import type { IWordAtPosition } from '../../../../../../../editor/common/core/wordHelper.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
+
+/** Opening a list without a search term must not select its first result or send the draft. */
+export function isBareChatCompletion(prefix: string): boolean {
+	return /(?:^|\s)(?:[@#$]|#session:|[@#](?:attachment|file|folder):)$/iu.test(prefix);
+}
+
+/** Keep the actual label for insertion, even when the user searches by kind or by attachment: alias. */
+export function getAttachedContextCompletionMatch(typedWord: string, name: string, kind: string) {
+	const query = typedWord.slice(1).replace(/^attachment:/iu, '');
+	if (!query) return { score: 0, indices: [] };
+	const lower = query.toLowerCase();
+	const [score, indices] = scoreFuzzy(name, query, lower, true);
+	if (score) return { score, indices };
+	if (scoreFuzzy(kind, query, lower, true)[0] || 'attachment:'.startsWith(lower)) return { score: 0, indices: [] };
+	return undefined;
+}
 
 export interface IChatCompletionRangeResult {
 	insert: Range;

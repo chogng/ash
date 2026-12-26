@@ -14,7 +14,7 @@ import type { IInstantiationService } from '../../../../../../platform/instantia
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../../platform/actions/browser/toolbar.js';
 import type { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
-import type { IChatInputEditor } from './chatInputEditorRegistry.js';
+import { CHAT_INPUT_SUGGEST_GAP, type IChatInputEditor } from './chatInputEditorRegistry.js';
 import { installChatInputLayout } from './chatInputLayout.js';
 import '../media/chat.css';
 
@@ -60,7 +60,7 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 		this.form.append(editorHost);
 		this.editor = this._register(options.createEditor(editorHost));
 		if (this.editor.codeEditor) {
-			SuggestController.get(this.editor.codeEditor)?.widget.setAnchorElement(this.form);
+			SuggestController.get(this.editor.codeEditor)?.widget.setAnchorElement(this.form, CHAT_INPUT_SUGGEST_GAP);
 		}
 		this._register(addDisposableListener(this.form, 'mousedown', event => {
 			// Padding belongs to the input; descendants retain their own selection and action handling.

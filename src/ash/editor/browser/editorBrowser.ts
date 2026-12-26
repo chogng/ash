@@ -333,6 +333,8 @@ export interface IContentWidgetPosition {
 	readonly secondaryPosition?: IPosition | null;
 	/** An overflowing widget can match this element's width and place itself against its top or bottom edge. */
 	readonly anchorElement?: HTMLElement;
+	/** Vertical space in CSS pixels between the widget and either edge of its anchor element. */
+	readonly anchorGap?: number;
 	readonly preference: ContentWidgetPositionPreference[];
 	readonly positionAffinity?: PositionAffinity;
 }

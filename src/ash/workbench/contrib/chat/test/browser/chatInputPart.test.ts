@@ -535,6 +535,28 @@ test('Chat configuration requests append without sending or replacing draft atta
 	assert.equal(sends, 0);
 });
 
+test('model cycling follows the current host pool, wraps across providers and respects disabled selection', async () => {
+	const selected: string[] = [];
+	using part = inputPart(sharedNotifications, undefined, { selectModel: async model => { selected.push(model.provider); } });
+	const models = ['first', 'second'].map(provider => ({ model: { provider, model: 'shared' }, displayName: provider, longContext: null }));
+	const state: ChatInputState = {
+		queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models, isAutomaticModel: false,
+		slashCommands: [], skillSelectors: [], canSelectAgent: false,
+	};
+	part.render({ ...state, selectedModel: models[0]!.model });
+	await part.switchToNextModel();
+	part.render({ ...state, selectedModel: models[1]!.model });
+	await part.switchToNextModel();
+	part.render({ ...state, selectedModel: models[0]!.model, isAutomaticModel: true });
+	await part.switchToNextModel();
+	assert.deepEqual(selected, ['second', 'first', 'first']);
+	part.render({ ...state, canSelectModel: false });
+	await part.switchToNextModel();
+	part.render({ ...state, models: [] });
+	await part.switchToNextModel();
+	assert.equal(selected.length, 3);
+});
+
 test('Chat draft handoff moves text and resolved attachments after acknowledgement', async () => {
 	using source = inputPart(sharedNotifications);
 	using target = inputPart(sharedNotifications);

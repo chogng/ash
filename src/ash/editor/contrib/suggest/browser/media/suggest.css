@@ -5,6 +5,7 @@
 	z-index: 6;
 	box-sizing: border-box;
 	min-width: min(220px, var(--stanza-content-widget-available-width));
+	padding-block: var(--stanza-suggest-padding-block, 0px);
 	overflow: hidden;
 	pointer-events: auto;
 	color: var(--ash-editor-foreground);
@@ -24,11 +25,27 @@
 	--ash-list-row-radius: var(--stanza-suggest-row-radius, 0px);
 	--ash-list-row-reserve-scrollbar: 1;
 	--ash-list-style-list-hover-background: transparent;
-	max-height: max(
-		0px,
-		calc(
-			min(240px, var(--stanza-suggest-available-height)) - 2 *
-				var(--ash-strokeThickness)
+	--stanza-suggest-list-height: calc(
+		var(--stanza-suggest-available-height) - 2 *
+			(
+				var(--ash-strokeThickness) +
+					var(--stanza-suggest-padding-block, 0px)
+			)
+	);
+	/* Leave a partial row only when even the first item cannot fit. */
+	max-height: min(
+		var(
+			--stanza-suggest-list-max-height,
+			calc(240px - 2 * var(--ash-strokeThickness))
+		),
+		round(
+			down,
+			var(--stanza-suggest-list-height),
+			clamp(
+				1px,
+				var(--stanza-suggest-row-height, 1px),
+				var(--stanza-suggest-list-height)
+			)
 		)
 	);
 }
@@ -42,11 +59,13 @@
 
 .stanza-editor-completion-item {
 	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+	grid-template-columns:
+		auto var(--stanza-suggest-label-width, minmax(0, 1fr))
+		minmax(0, 1fr);
 	row-gap: var(--ash-spacing-size80);
 	align-items: center;
 	box-sizing: border-box;
-	min-height: var(--ash-list-rowHeight);
+	min-height: var(--stanza-suggest-row-height, var(--ash-list-rowHeight));
 	padding: 0 8px;
 	cursor: default;
 }
@@ -57,15 +76,18 @@
 	border-radius: inherit;
 }
 
+.stanza-editor-completion-list:not(:has(.focused))
+	.stanza-editor-completion-option:hover
+	> .stanza-editor-completion-item {
+	background: var(--ash-list-hoverBackground);
+	border-radius: inherit;
+}
+
 .stanza-editor-completion-kind {
 	min-width: 64px;
 	margin-inline-end: var(--ash-spacing-size80);
 	color: var(--ash-description-foreground);
 	font-size: 0.85em;
-}
-
-.stanza-editor-completion-kind.function {
-	display: var(--stanza-suggest-function-kind-display, block);
 }
 
 .stanza-editor-completion-option.focused .stanza-editor-completion-kind {

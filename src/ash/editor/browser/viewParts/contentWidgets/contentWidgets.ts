@@ -261,7 +261,7 @@ class ContentWidget extends Disposable {
 			};
 		}
 		const secondary = position.secondaryPosition ? anchorCoordinate(context, this.context, position.secondaryPosition, position.positionAffinity) : null;
-		const elementAnchor = this.getElementAnchor(position.anchorElement);
+		const elementAnchor = this.getElementAnchor(position.anchorElement, position.anchorGap);
 		this.updateDimensions(elementAnchor?.width);
 		const anchor = reduceAnchor(primary, secondary?.visualLineIndex === primary.visualLineIndex ? secondary : null, this.cachedWidth, this.context);
 		const placement = this.allowEditorOverflow
@@ -316,7 +316,7 @@ class ContentWidget extends Disposable {
 		}
 	}
 
-	private getElementAnchor(element: HTMLElement | undefined): ElementAnchor | undefined {
+	private getElementAnchor(element: HTMLElement | undefined, gap = 0): ElementAnchor | undefined {
 		if (!this.allowEditorOverflow || !element) return undefined;
 		const document = this.viewDomNode.domNode.ownerDocument;
 		const bounds = element.getBoundingClientRect();
@@ -325,7 +325,7 @@ class ContentWidget extends Disposable {
 		if (right <= left) return undefined;
 		const scrollLeft = this.fixedOverflowWidgets ? 0 : document.defaultView?.scrollX ?? 0;
 		const scrollTop = this.fixedOverflowWidgets ? 0 : document.defaultView?.scrollY ?? 0;
-		return { left: left + scrollLeft, width: right - left, top: bounds.top + scrollTop, bottom: bounds.bottom + scrollTop };
+		return { left: left + scrollLeft, width: right - left, top: bounds.top + scrollTop - gap, bottom: bounds.bottom + scrollTop + gap };
 	}
 
 	private layoutBoxInPage(anchor: AnchorCoordinate, context: RenderingContext, elementAnchor?: ElementAnchor): BoxLayoutResult {

@@ -30,6 +30,7 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 	private preferAbove = false;
 	private revealActiveItem = false;
 	private anchorElement: HTMLElement | undefined;
+	private anchorGap = 0;
 	private readonly anchorResize = this._register(new MutableDisposable<IDisposable>());
 
 	constructor(
@@ -84,7 +85,8 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		this._register(addDisposableListener(view.element, 'blur', () => session.cancel()));
 		this._register(addDisposableListener(view.element, 'compositionstart', () => session.cancel()));
 		this._register(addDisposableListener<MouseEvent>(this.list.element, 'mousemove', event => {
-			if (event.buttons !== 0) return;
+			// In a list that requires an explicit choice, hovering must not arm Enter.
+			if (event.buttons !== 0 || this.list.activeIndex === -1) return;
 			const index = this.readOptionIndex(event);
 			if (index !== undefined) session.selectIndex(index);
 		}));
@@ -116,7 +118,7 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		const above = this.prefersAbove(this.getAnchor(state)?.top ?? 0);
 		const first = above ? ContentWidgetPositionPreference.ABOVE : ContentWidgetPositionPreference.BELOW;
 		const second = above ? ContentWidgetPositionPreference.BELOW : ContentWidgetPositionPreference.ABOVE;
-		return { position: state.position, preference: [first, second], anchorElement: this.anchorElement };
+		return { position: state.position, preference: [first, second], anchorElement: this.anchorElement, anchorGap: this.anchorGap };
 	}
 
 	beforeRender(): null {
@@ -124,9 +126,12 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		const anchor = state && this.getAnchor(state);
 		if (anchor) {
 			const viewportHeight = getClientArea(this.element.ownerDocument.body).height;
-			const spaceAbove = anchor.top - contentWidgetViewportVerticalPadding;
+			const topInset = this.anchorElement
+				? parseFloat(getWindow(this.element).getComputedStyle(this.element).getPropertyValue('--stanza-suggest-top-inset')) || 0
+				: 0;
+			const spaceAbove = anchor.top - Math.max(contentWidgetViewportVerticalPadding, topInset + this.anchorGap);
 			const spaceBelow = viewportHeight - contentWidgetViewportVerticalPadding - anchor.top - anchor.height;
-			const availableHeight = this.prefersAbove(anchor.top) ? spaceAbove : Math.max(spaceAbove, spaceBelow);
+			const availableHeight = (this.prefersAbove(anchor.top) ? spaceAbove : Math.max(spaceAbove, spaceBelow)) - this.anchorGap;
 			this.element.style.setProperty('--stanza-suggest-available-height', `${Math.max(0, Math.floor(availableHeight))}px`);
 		}
 		return null;
@@ -144,8 +149,9 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		this.layout();
 	}
 
-	setAnchorElement(anchor: HTMLElement): void {
+	setAnchorElement(anchor: HTMLElement, gap = 0): void {
 		this.anchorElement = anchor;
+		this.anchorGap = gap;
 		this.anchorResize.value = observeResize(anchor, () => this.layout(), { box: 'border-box' });
 		this.layout();
 	}
@@ -235,7 +241,6 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 			heading.textContent = group;
 			fragment.append(heading);
 		}
-		row.classList.add('stanza-editor-completion-option');
 		row.dataset.completionIndex = String(index);
 		if (group) row.setAttribute('aria-description', group);
 		else row.removeAttribute('aria-description');
@@ -245,9 +250,8 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		if (resolving) row.setAttribute('aria-busy', 'true');
 		else row.removeAttribute('aria-busy');
 
-		const contents = h(ownerDocument, 'div', { className: 'stanza-editor-completion-item' });
+		const contents = renderCompletionItem(row, item, details ? details.detail ?? '' : item.detail);
 		const kind = h(ownerDocument, 'span', { className: 'stanza-editor-completion-kind', attributes: { 'aria-hidden': 'true' } });
-		kind.classList.toggle('function', item.kind === CompletionItemKind.Function);
 		kind.textContent = completionKindLabel(item.kind);
 		if (item.kind === CompletionItemKind.File || item.kind === CompletionItemKind.Folder) {
 			const fileKind = item.kind === CompletionItemKind.File ? FileKind.File : FileKind.Directory;
@@ -259,12 +263,7 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 				? detailClasses : labelClasses;
 			kind.classList.add('ash-themed-file-icon', ...iconClasses, ...(fileKind === FileKind.Directory ? detailClasses : []));
 		}
-		const label = h(ownerDocument, 'span', { className: 'stanza-editor-completion-label' });
-		HighlightedLabel.render(label, item.label, completionMatches(item.label, item.labelMatchIndices));
-		const detail = h(ownerDocument, 'span', { className: 'stanza-editor-completion-detail' });
-		const detailText = (details ? details.detail : item.detail) ?? '';
-		HighlightedLabel.render(detail, detailText, detailText === item.detail ? completionMatches(detailText, item.detailMatchIndices) : undefined);
-		contents.append(kind, label, detail);
+		contents.prepend(kind);
 		if (details?.documentation !== undefined) {
 			const documentation = h(ownerDocument, 'span', { className: 'stanza-editor-completion-documentation' });
 			documentation.textContent = details.documentation;
@@ -321,6 +320,20 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		const index = Number(option.dataset.completionIndex);
 		return Number.isSafeInteger(index) ? index : undefined;
 	}
+}
+
+/** Shared by the editor and native answer fields, which keep their own input and selection handling. */
+export function renderCompletionItem(
+	row: HTMLDivElement,
+	item: Pick<LanguageCompletionItem, 'label' | 'detail' | 'labelMatchIndices' | 'detailMatchIndices'>,
+	detailText = item.detail ?? '',
+): HTMLDivElement {
+	row.classList.add('stanza-editor-completion-option');
+	const label = h(row.ownerDocument, 'span', { className: 'stanza-editor-completion-label' });
+	HighlightedLabel.render(label, item.label, completionMatches(item.label, item.labelMatchIndices));
+	const detail = h(row.ownerDocument, 'span', { className: 'stanza-editor-completion-detail' });
+	HighlightedLabel.render(detail, detailText, detailText === item.detail ? completionMatches(detailText, item.detailMatchIndices) : undefined);
+	return h(row.ownerDocument, 'div', { className: 'stanza-editor-completion-item' }, label, detail);
 }
 
 /** Completion providers index code points. Label ranges use UTF-16 offsets. */

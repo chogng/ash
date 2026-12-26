@@ -47,6 +47,40 @@ suite('Chat input command removal', () => {
 		});
 	}
 
+	test('a bare Skill selector accepts and removes the complete token as one undoable edit', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?inlineCode&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.setHistorySkill('sha256:skill'));
+		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		await input.pressSequentially('$');
+		await page.getByRole('option').filter({ hasText: '$commit' }).click();
+		const value = () => page.evaluate(() => window.ashChatInputIntegration.dropState().text);
+		assert.equal(await value(), '$commit ');
+		await input.press('Backspace');
+		assert.equal(await value(), '');
+		await input.press('ControlOrMeta+z');
+		assert.equal(await value(), '$commit ');
+	});
+
+	test('an open command list follows catalog replacements without modifying the draft', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?inlineCode&locale=en');
+		const publish = (name: string) => page.evaluate(name => window.ashChatInputIntegration.setSlashCommands([
+			{ name, description: 'Review', argumentMode: 'none' },
+		]), name);
+		await publish('review-before');
+		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		await input.pressSequentially('/review-');
+		const options = page.locator('.stanza-editor-completion.visible').getByRole('option');
+		await expect(options).toContainText(['/review-before']);
+		await publish('review-after');
+		await expect(options).toHaveCount(1);
+		await expect(options).toContainText(['/review-after']);
+		assert.equal(await page.evaluate(() => window.ashChatInputIntegration.dropState().text), '/review-');
+		await page.evaluate(() => window.ashChatInputIntegration.setVisible(false));
+		await expect(options).toHaveCount(0);
+	});
+
 	test('typing after acceptance retires whole-command removal', async () => {
 		await acceptCommand();
 		const { page } = browser;

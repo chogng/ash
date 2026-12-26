@@ -6,6 +6,104 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('Session reference completions', () => {
 	const browser = useBrowserTests();
 
+	for (const mode of ['Chat', 'Code']) {
+		async function openComposer(extra = '') {
+			const { page } = browser;
+			await page.goto(`/sessions.html?multiHost&sideThreads&locale=zh-CN${extra}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+			const slot = page.locator('.ash-sessions-chat-slot.active');
+			const form = slot.locator('.ash-chat-input-container');
+			const input = form.getByRole('textbox');
+			const panel = form.locator('.stanza-editor-completion.visible');
+			const options = panel.getByRole('option');
+			const metrics = async () => {
+				await expect(panel).toBeVisible();
+				return panel.evaluate(element => {
+					const anchor = element.closest('form')!.getBoundingClientRect();
+					const box = element.getBoundingClientRect();
+					const label = element.querySelector('.stanza-editor-completion-label')!;
+					return {
+						width: box.width === anchor.width, gap: Math.round(anchor.top - box.bottom),
+						radius: getComputedStyle(element).borderRadius, padding: getComputedStyle(element).paddingBlock,
+						row: label.parentElement!.getBoundingClientRect().height, inset: label.getBoundingClientRect().left - box.left,
+					};
+				});
+			};
+			return { page, slot, form, input, panel, options, metrics };
+		}
+
+		test(`${mode} uses the slash panel for references, command arguments and host skills`, async () => {
+			const { page, slot, form, input, panel, options, metrics } = await openComposer('&scenes&sideChatHostSwitch');
+			const tip = slot.locator('.ash-chat-input-tip');
+			const heading = slot.locator('.ash-sessions-native-chat-welcome-heading');
+			await expect(tip).toBeVisible();
+			if (mode === 'Chat') await expect(heading).toBeVisible();
+			await input.pressSequentially('/');
+			const slash = await metrics();
+			await input.press('Escape');
+			for (const [trigger, label] of [['@', 'Follow-up chat'], ['#', '#session'], ['/theme ', '珊瑚浅海']] as const) {
+				await input.press('ControlOrMeta+a');
+				await input.pressSequentially(trigger);
+				await expect(options.filter({ hasText: label })).toBeVisible();
+				expect(await metrics()).toEqual(slash);
+				await input.press('Escape');
+			}
+			await input.press('ControlOrMeta+a');
+			const anchor = await form.boundingBox();
+			await input.pressSequentially('$');
+			await expect(options.locator('.stanza-editor-completion-label')).toHaveText(['$host-a-skill']);
+			await expect(options.locator('.stanza-editor-completion-kind')).toBeHidden();
+			await expect(options).toHaveAttribute('aria-selected', 'false');
+			expect(await metrics()).toEqual(slash);
+			await expect(tip).toBeHidden();
+			await expect(heading).toBeHidden();
+			expect(await form.boundingBox()).toEqual(anchor);
+			await input.press('ArrowDown');
+			await expect(panel.locator('.focused')).toContainText('$host-a-skill');
+			await input.press('Enter');
+			await expect(panel).toBeHidden();
+			await expect(tip).toBeVisible();
+			if (mode === 'Chat') await expect(heading).toBeVisible();
+			await input.pressSequentially('example');
+			await input.press('Enter');
+			await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([{
+				host: 'Host A', text: '$host-a-skill example',
+				skills: [{ id: { source: 'Host A', name: 'host-a-skill' }, version: { type: 'pinnedDigest', digest: 'host-a-skill' } }],
+			}]);
+		});
+
+		test(`${mode} shares the slash panel with session and attachment suggestions when the workspace is unavailable`, async () => {
+			const { page, form, input, panel, options, metrics } = await openComposer();
+			await input.pressSequentially('/');
+			const slash = await metrics();
+			expect(slash).toEqual({ width: true, gap: 8, radius: '12px', padding: '4px', row: 32, inset: 17 });
+			await input.press('Escape');
+			await input.press('ControlOrMeta+a');
+			await input.pressSequentially('#session:');
+			await expect(options).toHaveCount(2);
+			expect(await metrics()).toEqual(slash);
+			await expect(panel.locator('.focused')).toHaveCount(0);
+			await input.press('Enter');
+			await expect(options).toHaveCount(2);
+			await input.pressSequentially('Foll');
+			await expect(options).toHaveCount(1);
+			await input.press('Enter');
+			await expect(form.getByRole('button', { name: '打开 Follow-up chat', exact: true })).toBeVisible();
+			await input.pressSequentially(' #a');
+			await expect(options.filter({ hasText: 'Follow-up chat' })).toBeVisible();
+			await input.pressSequentially('ttachment:');
+			await expect(options).toHaveCount(1);
+			await expect(panel.locator('.focused')).toHaveCount(0);
+			expect(await metrics()).toEqual(slash);
+			await input.pressSequentially('fol');
+			await expect(panel.locator('.focused')).toContainText('Follow-up chat');
+			await expect(panel.locator('.stanza-editor-completion-kind')).toBeHidden();
+			expect(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toHaveLength(0);
+		});
+	}
+
 	test('offers conversations from the selected host in an unsent Code draft', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&sideThreads&locale=zh-CN');

@@ -12,8 +12,10 @@ import { IAgentHostInputCompletionService } from '../../../../../../../platform/
 import type { AgentHostInputCompletionItem } from '../../../../../../../platform/agentHost/common/agent.js';
 import type { SkillReference } from '../../../../../../../platform/agentHost/common/appServerApi.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../../../../platform/workspace/common/workspace.js';
-import { AgentHostInputCompletionsBase } from './agentHostInputCompletionsBase.js';
-import { chatResourceCompletionGroup } from './chatInputCompletions.js';
+import { AgentHostInputCompletionsBase, createHostCompletionRequest } from './agentHostInputCompletionsBase.js';
+import { chatResourceCompletionGroup, createChatSkillCompletionProvider } from './chatInputCompletions.js';
+import { isBareChatCompletion } from './chatInputCompletionUtils.js';
+import type { SkillSelectorCatalog } from '../../../../common/skillSelectors.js';
 
 interface AcceptedCompletion {
 	readonly item: AgentHostInputCompletionItem;
@@ -25,6 +27,7 @@ interface AcceptedCompletion {
 /** Composer-owned admission; the provider never keeps a second attachment inventory. */
 export interface AgentHostInputCompletionHost {
 	readonly skills: boolean;
+	readonly fallbackSkills?: SkillSelectorCatalog;
 	currentLifecycle(): AbortSignal;
 	getContext(): { readonly sessionId?: string; readonly threadId?: string; };
 	isEnabled(): boolean;
@@ -62,12 +65,20 @@ export class AgentHostInputCompletions extends AgentHostInputCompletionsBase {
 		this.registered = true;
 		const service = this.completions;
 		const host = this.host;
+		const fallback = host.skills && host.fallbackSkills ? createChatSkillCompletionProvider(host.fallbackSkills) : undefined;
 		this.registerProvider({
 			get triggerCharacters() {
-				return service.getTriggerCharacters(host.getContext().sessionId)
+				const triggers = service.getTriggerCharacters(host.getContext().sessionId)
 					.filter(character => character !== '/' && (character !== '$' || host.skills));
+				if (fallback && !triggers.includes('$')) triggers.push('$');
+				return triggers;
 			},
 			provideCompletionItems: (document, position, context, token) => {
+				const prefix = document.getLineContent(position.lineNumber).slice(0, position.column - 1);
+				if (/(?:^|\s)(?:[@#]attachment|#session):\S*$/iu.test(prefix)) return undefined;
+				if (fallback && /(?:^|\s)\$\S*$/u.test(prefix) && !service.getTriggerCharacters(host.getContext().sessionId).includes('$')) {
+					return fallback.provideCompletionItems(document, position, context, token);
+				}
 				const request = createCompletionRequest(document, position, context);
 				return this.provideCandidates(request, token);
 			},
@@ -90,12 +101,12 @@ export class AgentHostInputCompletions extends AgentHostInputCompletionsBase {
 		return withAbortSignal(token, async signal => {
 			signal = AbortSignal.any([signal, this.workspaceLifetime.signal]);
 			const text = request.snapshot.getText();
-			const lines = text.split('\n');
-			const offset = lines.slice(0, request.position.lineNumber - 1).reduce((offset, line) => offset + line.length + 1, 0) + request.position.column - 1;
+			const offset = this.model.getOffsetAt(request.position);
+			const bare = isBareChatCompletion(text.slice(0, offset));
 			const workspace = this.workspace.getWorkspace();
 			const lifecycle = this.currentLifecycle();
 			const generation = ++this.generation;
-			const found = await raceCancellationError(this.completions.complete({ text, offset, ...this.host.getContext(), directories: workspace.folders.map(folder => ({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } })) }, signal), signal);
+			const found = await raceCancellationError(this.completions.complete(createHostCompletionRequest(text, offset, workspace, this.host.getContext()), signal), signal);
 			if (signal.aborted || workspace !== this.workspace.getWorkspace() || generation !== this.generation) throw new CancellationError();
 			this.candidates.clear();
 			return {
@@ -111,7 +122,7 @@ export class AgentHostInputCompletions extends AgentHostInputCompletionsBase {
 						kind: value.kind === 'skill' ? CompletionItemKind.Reference : value.isDirectory ? CompletionItemKind.Folder : CompletionItemKind.File,
 						group: value.kind === 'resource' && text[item.start] === '@' ? chatResourceCompletionGroup(value.isDirectory) : undefined,
 						range: Range.fromPositions(this.model.getPositionAt(item.start), this.model.getPositionAt(item.end)),
-						filterText: text.slice(item.start, offset), detail: item.detail, sortText: index.toString().padStart(6, '0'), preselect: item.preselect,
+						filterText: text.slice(item.start, offset), detail: item.detail, sortText: index.toString().padStart(6, '0'), preselect: !bare && item.preselect,
 						command: { id: 'ash.chat.acceptHostInputCompletion', title: localize('chat.context.add', 'Add context'), arguments: [id] },
 					}];
 				}),

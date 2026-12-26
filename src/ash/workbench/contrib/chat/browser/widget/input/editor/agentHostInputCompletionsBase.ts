@@ -6,8 +6,19 @@ import { generateUuid } from '../../../../../../../base/common/uuid.js';
 import { createCompletionRequest, type CompletionProviderRegistrationOptions, LanguageCompletionProviderRegistration, LanguageCompletionProviderRequest, CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
+import type { AgentHostInputCompletionRequest } from '../../../../../../../platform/agentHost/common/agent.js';
+import type { IWorkspace } from '../../../../../../../platform/workspace/common/workspace.js';
 import { CHAT_INPUT_LANGUAGE_ID } from './chatInputCompletions.js';
 import { isAtTriggerCharacterToken } from './chatInputCompletionUtils.js';
+
+export function createHostCompletionRequest(
+	text: string, offset: number, workspace: IWorkspace, context: Pick<AgentHostInputCompletionRequest, 'sessionId' | 'threadId'>,
+): AgentHostInputCompletionRequest {
+	return {
+		text, offset, ...context,
+		directories: workspace.folders.map(folder => ({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } })),
+	};
+}
 
 /** Registers host-backed candidates for one input model and its current draft lifetime. */
 export abstract class AgentHostInputCompletionsBase extends Disposable {

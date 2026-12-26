@@ -42,6 +42,7 @@ import { IScreenshotToolService } from '../../../../screenshotTool/browser/scree
 import { convertBufferToScreenshotVariable } from '../../attachments/chatScreenshotContext.js';
 import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
+import { AgentHostQuestionAnswerCompletions } from './editor/agentHostQuestionAnswerCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
 import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputCompactControls, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
@@ -118,7 +119,7 @@ import { ChatFollowups } from './chatFollowups.js';
 import { renderChatMarkdownPlaintext } from '../chatMarkdownRichContent.js';
 import type { ChatQuestionAnswerDraft } from '../chatContentParts/chatQuestionAnswerEditor.js';
 import { hasChatAgentPicker, type ChatInputDelegate, type ChatInputState, type IChatInputDraft } from './chatInput.js';
-import { ChatInputEditors, type IChatInputEditor, type IChatInputEditorProvider } from './chatInputEditorRegistry.js';
+import { ChatInputEditors, createChatInputUri, type IChatInputEditor, type IChatInputEditorProvider } from './chatInputEditorRegistry.js';
 import { ChatInputPickerResponsiveLayout, type IChatInputPickerResponsiveLayoutItem } from './chatInputPickerResponsiveLayout.js';
 import {
 	chatInputStackClass, chatInputStackSlotClass, ChatInputStackSlot,
@@ -134,7 +135,7 @@ import { IVoiceModeOnboardingService } from '../../../../agentsVoice/browser/voi
 import { getModelBadge } from './modelPicker/modelPickerBadges.js';
 import { ModelPickerActionItem } from './modelPicker/modelPickerActionItem.js';
 import { ChatInputModelSelectionController } from './chatInputModelSelectionController.js';
-import { findModelForChatInput, sameModel } from './chatInputModelUtils.js';
+import { findModelForChatInput, getNextModelInCycle, sameModel } from './chatInputModelUtils.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../../../platform/agentHost/common/approvalModes.js';
 import { PermissionPickerActionItem } from './permissionPickerActionItem.js';
 import type { IActionWidgetDropdownActionProvider } from '../../../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
@@ -219,6 +220,8 @@ export interface ChatInputPartOptions {
 	readonly replyOnly?: true;
 	/** Lets a reply composer expose the Side Chat controls for an Ash conversation. */
 	readonly replySideChat?: true;
+	/** Enables skill suggestions for reply composers that support skill references. */
+	readonly replySkills?: true;
 	/** Inline places the model before voice and send controls in an adaptive input. */
 	readonly modelPickerPosition: ChatInputModelPickerPosition;
 	/** Append a primary Send button to the voice controls when the draft has content. */
@@ -301,6 +304,7 @@ export interface IChatInputPart extends IDisposable {
 	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
 	acceptInput(value?: string, options?: IChatAcceptInputOptions): Promise<void>;
 	openModelPicker(): void;
+	switchToNextModel(): Promise<void>;
 	openAgentPicker(): void;
 	openPermissionPicker(): void;
 	openWorkspacePicker(): void;
@@ -332,9 +336,8 @@ type HistorySearchItem = IQuickPickItem & ({ readonly kind: 'entry'; readonly en
 export class ChatInputPart extends Disposable implements IChatInputPart {
 	private toolConfirmation: ChatTerminalToolConfirmationSubPart | ChatToolAuthenticationSubPart | ChatToolPostExecuteConfirmationPart | undefined;
 	public readonly attachmentHintContainerElement: HTMLElement;
-	public get inputUri(): URI { return this.input.getModel?.().uri ?? this.notificationUri; }
+	public readonly inputUri = createChatInputUri();
 	readonly noticeHost = this._register(new ChatInputNoticeHost(() => { if (!this.isDisposed && this.visible) this.focus(); }));
-	private readonly notificationUri = URI.from({ scheme: 'ash-chat-input', path: `/${generateUuid()}` });
 	private readonly notificationVisible = observableValue(this, true);
 	private readonly noticeRegistration = this._register(new MutableDisposable());
 	private readonly voiceOnboardingContainer: HTMLElement;
@@ -488,7 +491,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this._register(instantiationService.createInstance(ChatInputNotificationWidget, {
 			container: this.element,
 			noticeHost: this.noticeHost,
-			inputUri: this.notificationUri,
+			inputUri: this.inputUri,
 			hostVisible: this.notificationVisible,
 			focusInput: () => { if (!this.isDisposed && this.visible) this.focus(); },
 			modelSelection: { openPicker: () => this.openModelPicker() },
@@ -555,6 +558,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				dictationConfigured.set(this.speechToText.isConfigured);
 				this._register(this.speechToText.onDidChangeState(() => dictationConfigured.set(this.speechToText.isConfigured)));
 				return editorProvider.create({
+					inputUri: this.inputUri,
 					container: editorHost,
 					placeholder: 'Ask Ash',
 					ariaLabel: options.inputLabel ?? 'Chat message',
@@ -656,7 +660,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				currentLifecycle: () => this.inputLifecycle.signal,
 				getContext: () => this.state.conversation ?? {},
 				acceptSkill: skill => this.captureSkill(skill),
-				skills: !this.replyOnly,
+				skills: !this.replyOnly || options.replySkills === true,
+				fallbackSkills: this.skills,
 				isEnabled: () => this.visible && !this.state.aiDisabled,
 				acceptResource: async (resource, isDirectory, replacement, signal) => {
 					await this.acceptContextCompletion(replacement, async draftSignal => [await this.attachmentResolver.resolveResourceAttachContext(resource, isDirectory, draftSignal)], signal);
@@ -1485,7 +1490,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				const skills = draft.skills.length > 0 ? draft.skills : undefined;
 				if (sendInBackground) await sendInBackground(draft.text, skills, requestContexts, lifecycle);
 				else await this.delegate.send(draft.text, skills, requestContexts, lifecycle, queue);
-				if (!this.isDisposed && !lifecycle.aborted) this.inputNotifications.handleMessageSent({ inputUri: this.notificationUri });
+				if (!this.isDisposed && !lifecycle.aborted) this.inputNotifications.handleMessageSent({ inputUri: this.inputUri });
 			});
 		} finally {
 			// An old send must not release the new conversation’s in-flight submission.
@@ -1501,7 +1506,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.agentPickerActionItem?.hide();
 		this.permissionWidget?.hide();
 		this.modelPickerActionItem?.hide();
-		if (this.input.codeEditor) CopyPasteController.get(this.input.codeEditor)?.clearWidgets();
+		if (this.input.codeEditor) {
+			SuggestController.get(this.input.codeEditor)?.cancel();
+			CopyPasteController.get(this.input.codeEditor)?.clearWidgets();
+		}
 		const previous = this.inputLifecycle;
 		this.inputLifecycle = new AbortController();
 		previous.abort();
@@ -1514,6 +1522,16 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.attachMenu.clear();
 		// Retiring capture must not post its eventual failure into the next input lifetime.
 		void this.dictationSession.cancel().catch(() => undefined);
+	}
+
+	async switchToNextModel(): Promise<void> {
+		if (this.isDisposed || !this.visible || this.state.aiDisabled || this.state.canSelectModel === false
+			|| this.state.phase === 'submitting' || this.submitting) return;
+		const current = this.state.isAutomaticModel ? undefined : this.state.selectedModel;
+		const next = getNextModelInCycle(this.state.models, current);
+		if (!next || sameModel(next.model, current)) return;
+		const selected = await this.modelSelection.run(this.inputLifecycle.signal, () => this.delegate.selectModel(next.model));
+		if (selected) announceStatus(localize('chat.input.modelSelected', 'Selected model: {0}', next.displayName));
 	}
 
 	openModelPicker(): void {
@@ -2355,7 +2373,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.notificationVisible.set(this.visible && showNotifications, undefined);
 		if (error) {
 			this.inputNotifications.setNotification({
-				id: this.notificationId('model'), inputUri: this.notificationUri,
+				id: this.notificationId('model'), inputUri: this.inputUri,
 				severity: ChatInputNotificationSeverity.Error, message: error,
 				actions: [], dismissible: false, autoDismissOnMessage: false,
 			}, { inPlace: true });
@@ -2364,7 +2382,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		if (this.state.modelsError) {
 			this.inputNotifications.setNotification({
-				id: this.notificationId('catalog'), inputUri: this.notificationUri,
+				id: this.notificationId('catalog'), inputUri: this.inputUri,
 				severity: ChatInputNotificationSeverity.Warning, message: this.state.modelsError,
 				actions: [
 					{ kind: ChatInputNotificationActionKind.OpenModelPicker, label: localize('chat.notice.chooseModel', 'Choose a model') },
@@ -2386,7 +2404,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	private notificationId(source: 'model' | 'catalog' | 'dictation'): string {
-		return `${this.notificationUri.toString()}/${source}`;
+		return `${this.inputUri.toString()}/${source}`;
 	}
 
 	private clearInputNotifications(): void {
@@ -2396,7 +2414,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private publishDictationError(error: unknown): void {
 		if (this.isDisposed || !this.visible || this.state.aiDisabled) return;
 		this.inputNotifications.setNotification({
-			id: this.notificationId('dictation'), inputUri: this.notificationUri,
+			id: this.notificationId('dictation'), inputUri: this.inputUri,
 			severity: ChatInputNotificationSeverity.Error,
 			message: localize('chat.input.dictationFailed', 'Dictation failed: {0}', String(error)),
 			actions: [{ kind: ChatInputNotificationActionKind.Command, commandId: 'workbench.action.openManagement', commandArgs: ['dictation'], label: localize('dictation.openSettings', 'Dictation settings') }],
@@ -2640,6 +2658,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					? this.instantiationService.createInstance(ChatPlanReviewPart, this.element.ownerDocument, request.request, draft.fields, draft.plan!, resolve)
 					: new ChatQuestionCarouselPart(this.element.ownerDocument, request.request, draft.fields, resolve));
 				this.interaction.append(questions.domNode);
+				if (state.conversation && !this.delegate.draft && this.input.codeEditor) {
+					this.interactionListeners.add(this.instantiationService.createInstance(AgentHostQuestionAnswerCompletions,
+						questions.domNode, state.conversation, () => this.visible && !this.state.aiDisabled ? this.inputLifecycle.signal : undefined));
+				}
 				break;
 			}
 			case 'dynamicTool': {

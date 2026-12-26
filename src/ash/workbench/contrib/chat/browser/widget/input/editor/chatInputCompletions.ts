@@ -9,8 +9,9 @@ import { URI } from '../../../../../../../base/common/uri.js';
 import { getNLSLanguage, localize } from '../../../../../../../nls.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import { EditorOption } from '../../../../../../../editor/common/config/editorOptions.js';
+import { SuggestController } from '../../../../../../../editor/contrib/suggest/browser/suggestController.js';
 import { IWorkspaceContextService } from '../../../../../../../platform/workspace/common/workspace.js';
-import { IFileService } from '../../../../../../../platform/files/common/files.js';
+import { FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../../../../platform/files/common/files.js';
 import { ISearchService } from '../../../../../../services/search/common/search.js';
 import { QueryBuilder } from '../../../../../../services/search/common/queryBuilder.js';
 import { IEditorGroupsService } from '../../../../../../services/editor/common/editorGroupsService.js';
@@ -25,7 +26,7 @@ import { matchedCharacterIndices, type SlashCommandCatalog } from '../../../../c
 import { suggestSlashParameters, type SlashChoiceCache } from '../../../../common/slashCommandParameters.js';
 import type { SkillSelectorCatalog } from '../../../../common/skillSelectors.js';
 import { createChatReferenceVariableEntry } from '../../../../common/attachments/chatVariableEntries.js';
-import { computeCompletionRanges, getCompletionRangeWord, isEmptyUpToCompletionWord } from './chatInputCompletionUtils.js';
+import { computeCompletionRanges, getAttachedContextCompletionMatch, getCompletionRangeWord, isBareChatCompletion, isEmptyUpToCompletionWord } from './chatInputCompletionUtils.js';
 
 export const CHAT_INPUT_LANGUAGE_ID = 'ash-chat-input';
 
@@ -94,7 +95,7 @@ export class ChatConversationCompletions extends Disposable {
 				if (!destination || !isCurrent(request.resource?.toString(), request.snapshot.version)) return undefined;
 				const ranges = computeCompletionRanges(model, request.position, /[@#][^\s#@]*/u, true);
 				const token = ranges && getCompletionRangeWord(ranges);
-				if (!ranges || !token || token === '#') return undefined;
+				if (!ranges || !token) return undefined;
 				const mention = token.startsWith('@');
 				const input = token.toLowerCase();
 				if (!mention && ('draft' in destination || (!'#session'.startsWith(input) && !input.startsWith('#session:')))) return undefined;
@@ -103,6 +104,16 @@ export class ChatConversationCompletions extends Disposable {
 				const start = model.getOffsetAt(range.getStartPosition());
 				const end = model.getOffsetAt(range.getEndPosition());
 				const text = model.getValueInRange(range);
+				// Make session references discoverable on '#'. Keep direct title suggestions for
+				// existing users who already typed a prefix such as '#sess'.
+				if (token === '#') {
+					if (!getSources(destination, false).length) return undefined;
+					return { incomplete: true, suggestions: [{
+						id: 'session', label: '#session', kind: CompletionItemKind.Reference, range, insertText: '#session:',
+						detail: localize('chat.input.completion.attachSession', 'Attach a chat session'), sortText: 'z', preselect: false,
+						command: { id: 'ash.chat.completeSession', title: localize('chat.context.add', 'Add context'), arguments: [destination, start] },
+					}] };
+				}
 				const sources = getSources(destination, mention).sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
 				const items = sources.flatMap(source => {
 					const current = sameConversationDestination(source, destination);
@@ -116,7 +127,7 @@ export class ChatConversationCompletions extends Disposable {
 						: mention ? source.providerLabel ?? updated : updated;
 					return [{
 						id: JSON.stringify([source.sessionId, source.threadId]), label: title, labelMatchIndices: matches,
-						kind: CompletionItemKind.Reference, range, insertText: text, filterText: token,
+						kind: CompletionItemKind.Reference, range, insertText: text, filterText: token, preselect: isBareChatCompletion(token) ? false : undefined,
 						detail,
 						group: mention ? { order: 0, label: localize('chat.input.completion.conversations', 'Sessions') } : undefined,
 						command: { id: 'ash.chat.acceptConversationCompletion', title: localize('chat.context.add', 'Add context'), arguments: [selection] },
@@ -126,12 +137,21 @@ export class ChatConversationCompletions extends Disposable {
 			},
 			executeCompletionCommand: async (request, token) => {
 				return withAbortSignal(token, async signal => {
-					const selection = request.command.arguments[0] as ConversationCompletionSelection;
 					const destination = host.getDestination();
-					if (signal.aborted || !isCurrent(request.resource?.toString(), request.snapshot.version)
-						|| !destination || !sameConversationDestination(destination, selection.destination)
-						|| request.snapshot.getText().slice(selection.start, selection.end) !== selection.text) return;
+					if (signal.aborted || !destination || !isCurrent(request.resource?.toString(), request.snapshot.version)) return;
 					const cursor = input.getSelection();
+					if (request.command.id === 'ash.chat.completeSession') {
+						const [owner, start] = request.command.arguments;
+						if (typeof start === 'number' && cursor.anchor === cursor.active && cursor.active === start + '#session:'.length
+							&& request.snapshot.getText().slice(start, cursor.active) === '#session:' && editor.hasTextFocus()
+							&& sameConversationDestination(destination, owner as ConversationCompletionDestination)) {
+							SuggestController.get(editor)?.triggerSuggest();
+						}
+						return;
+					}
+					const selection = request.command.arguments[0] as ConversationCompletionSelection;
+					if (!sameConversationDestination(destination, selection.destination)
+						|| request.snapshot.getText().slice(selection.start, selection.end) !== selection.text) return;
 					if (cursor.anchor !== selection.end || cursor.active !== selection.end) return;
 					const source = getSources(destination, selection.mention).find(item => item.sessionId === selection.sessionId && item.threadId === selection.threadId);
 					if (!source) return;
@@ -252,17 +272,15 @@ export function createChatSkillCompletionProvider(
 		id: options.id,
 		languageIds: Object.freeze([options.languageId]),
 		triggerCharacters: Object.freeze(['$']),
-		provideCompletionItems: (document: ITextModel, position: Position, context: CompletionContext, _token: CancellationToken) => {
-			const request = createCompletionRequest(document, position, context);
-			const line = request.snapshot.getText().split('\n')[request.position.lineNumber - 1] ?? '';
-			const token = activeSkillToken(line, request.position.column - 1);
+		provideCompletionItems: (document: ITextModel, position: Position, _context: CompletionContext, _token: CancellationToken) => {
+			const token = activeSkillToken(document.getLineContent(position.lineNumber), position.column - 1);
 			if (!token) {
 				return emptyCompletionResult();
 			}
 			const matches = catalog.matching(token.query);
 			const range = Range.fromPositions(
-				new Position(request.position.lineNumber, token.startColumn + 1),
-				new Position(request.position.lineNumber, token.endColumn + 1),
+				new Position(position.lineNumber, token.startColumn + 1),
+				new Position(position.lineNumber, token.endColumn + 1),
 			);
 			return Object.freeze({
 				suggestions: Object.freeze(matches.map((skill, index) => Object.freeze({
@@ -274,7 +292,7 @@ export function createChatSkillCompletionProvider(
 					detail: skill.description,
 					filterText: `$${skill.name}`,
 					sortText: skill.name,
-					...(index === 0 ? { preselect: true } : {}),
+					preselect: token.query.length > 0 && index === 0,
 				}))),
 				incomplete: true,
 			});
@@ -332,43 +350,57 @@ export class BuiltinDynamicCompletions extends Disposable {
 		this._register(features.completionProvider.register({
 			id,
 			languageIds: [CHAT_INPUT_LANGUAGE_ID],
+			// Incomplete results refresh across ':' and '-'. Registering them as standalone triggers
+			// would exclude the active slash or skill provider when typing a hyphenated name.
 			triggerCharacters: ['@', '#'],
 			provideCompletionItems: async (document, position, context, token) => {
 				const request = createCompletionRequest(document, position, context);
 				if (token.isCancellationRequested || request.resource?.toString() !== model.uri.toString() || lifetime.signal.aborted
 					|| request.snapshot.version !== model.getVersionId()) { return undefined; }
-				const text = request.snapshot.getText();
-				const line = text.split('\n')[request.position.lineNumber - 1] ?? '';
+				const line = model.getLineContent(position.lineNumber);
 				const ranges = computeCompletionRanges(model, request.position, /[@#][^\s@#]*/u, true);
 				const word = ranges && getCompletionRangeWord(ranges);
 				if (!word) { return emptyCompletionResult(); }
-				// The connected host owns resource capture and stale-draft admission when advertised.
-				if (hostCompletions.getTriggerCharacters(host.getSessionId()).includes(word[0]!)) return emptyCompletionResult();
-				const query = word.slice(1);
+				if (/^#session:/iu.test(word)) return emptyCompletionResult();
+				const resourceKind = /^[@#](file|folder):/iu.exec(word)?.[1]?.toLowerCase();
+				const query = word.slice(resourceKind ? resourceKind.length + 2 : 1);
 				const startColumn = ranges!.replace.startColumn;
 				const endColumn = ranges!.replace.endColumn;
 				const separatorLength = /[ \t]/u.test(line[endColumn - 1] ?? '') ? 1 : 0;
 				const range = new Range(request.position.lineNumber, startColumn, request.position.lineNumber, endColumn + separatorLength);
-				const start = text.split('\n').slice(0, request.position.lineNumber - 1).reduce((sum, line) => sum + line.length + 1, 0) + startColumn - 1;
+				const start = model.getOffsetAt(range.getStartPosition());
 				const candidates: ContextCompletion[] = [];
 				const seen = new Set<string>();
 				const add = (candidate: ContextCompletion, matched = false): void => {
+					if (resourceKind && (resourceKind === 'folder') !== !!candidate.directory) return;
 					if (seen.has(candidate.key) || !matched && !candidate.name.toLowerCase().includes(query.toLowerCase()) && !candidate.resource?.path.toLowerCase().includes(query.toLowerCase())) { return; }
 					seen.add(candidate.key);
 					candidates.push(candidate);
 				};
-				for (const attachment of host.getAttachments()) {
-					if (attachment.kind !== 'toolSelection') { add({ key: `attachment:${attachment.id}`, name: attachment.name, attachmentId: attachment.id }); }
+				for (const attachment of resourceKind ? [] : host.getAttachments()) {
+					if (attachment.kind === 'toolSelection') continue;
+					const match = getAttachedContextCompletionMatch(word, attachment.name, attachment.kind);
+					if (match) add({ key: `attachment:${attachment.id}`, name: attachment.name, attachmentId: attachment.id, match }, true);
 				}
-				for (const editor of groups.groups.flatMap(group => group.inputs)) {
+				candidates.sort((a, b) => b.match!.score - a.match!.score);
+				// Host ownership only replaces workspace discovery. Draft captures remain local to the composer.
+				const localFiles = !hostCompletions.getTriggerCharacters(host.getSessionId()).includes(word[0]!) && !/^attachment:/iu.test(query);
+				for (const editor of localFiles ? groups.groups.flatMap(group => group.inputs) : []) {
 					if (files.hasProvider(editor.resource) || editor.initialText !== undefined || editor.resource.scheme === 'untitled') { add({ key: editor.resource.toString(), name: basename(editor.resource), resource: editor.resource }); }
 				}
-				const folders = workspace.getWorkspace().folders;
+				const folders = localFiles ? workspace.getWorkspace().folders : [];
 				for (const folder of folders) { add({ key: folder.uri.toString(), name: folder.name, resource: folder.uri, directory: true }); }
 				if (query && folders.length) {
 					using cancellation = CancellationTokenSource.fromAbortSignal(lifetime.signal);
 					using listener = token.onCancellationRequested(() => cancellation.cancel());
-					const found = await search.fileSearch(new QueryBuilder().file(folders.map(folder => folder.uri), { filePattern: query, sortByScore: true, maxResults: 50 }), cancellation.token);
+					const fileQuery = new QueryBuilder().file(folders.map(folder => folder.uri), { filePattern: query, sortByScore: true, maxResults: 50 });
+					const found = await search.fileSearch(fileQuery, cancellation.token).catch(error => {
+						// A disconnected workspace cannot invalidate references already captured in this draft.
+						const code = toFileSystemProviderErrorCode(error);
+						if (code === FileSystemProviderErrorCode.FileNotFound || code === FileSystemProviderErrorCode.Unavailable
+							|| code === FileSystemProviderErrorCode.NoPermissions) return { results: [] };
+						throw error;
+					});
 					for (const file of found.results) {
 						add({ key: file.resource.toString(), name: basename(file.resource), resource: file.resource }, true);
 						let parent = dirname(file.resource);
@@ -380,14 +412,15 @@ export class BuiltinDynamicCompletions extends Disposable {
 						}
 					}
 				}
-				if (token.isCancellationRequested || lifetime.signal.aborted) { throw canceled(); }
+				if (token.isCancellationRequested || lifetime.signal.aborted || model.isDisposed() || model.getVersionId() !== request.snapshot.version) { throw canceled(); }
 				return {
 					suggestions: candidates.slice(0, 50).map((candidate, index) => ({
 						id: candidate.key, label: candidate.name, kind: candidate.directory ? CompletionItemKind.Folder : candidate.resource ? CompletionItemKind.File : CompletionItemKind.Reference,
 						group: word.startsWith('@') ? candidate.resource ? chatResourceCompletionGroup(!!candidate.directory)
 							: { order: 3, label: localize('chat.input.completion.attached', 'Attached context') } : undefined,
-						detail: candidate.resource?.path, range, insertText: `${candidate.name} `,
-						filterText: word, preselect: index === 0, sortText: String(index).padStart(3, '0'),
+						detail: candidate.resource?.path ?? localize('chat.input.completion.attached', 'Attached context'),
+						labelMatchIndices: candidate.match?.indices, range, insertText: `${candidate.name} `,
+						filterText: word, preselect: index === 0 && !isBareChatCompletion(word), sortText: String(index).padStart(3, '0'),
 						command: { id: 'chat.attachContext', title: localize('chat.context.add', 'Add context'), arguments: [{ ...candidate, resource: candidate.resource?.toString(), start }] },
 					})),
 					incomplete: true,
@@ -435,6 +468,7 @@ export class BuiltinDynamicCompletions extends Disposable {
 }
 
 interface ContextCompletion {
+	readonly match?: ReturnType<typeof getAttachedContextCompletionMatch>;
 	readonly key: string;
 	readonly name: string;
 	readonly resource?: URI;

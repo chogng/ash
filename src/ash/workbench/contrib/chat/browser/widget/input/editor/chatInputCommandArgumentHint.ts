@@ -36,7 +36,7 @@ export class InputEditorCommandArgumentHint extends Disposable {
 	private update(): void {
 		const model = this.editor.getModel();
 		const match = model && !this.editor.getOption(EditorOption.readOnly)
-			? /^(\s*)\/([a-z0-9-]+)[ \t]+$/u.exec(model.getValue()) : null;
+			? /^(\s*)\/([a-z0-9-]+) $/u.exec(model.getValue()) : null;
 		const command = match ? this.catalog.get(match[2]!) : undefined;
 		const hint = command?.argumentMode === 'optional' ? command.argumentHint?.trim() : undefined;
 		const previous = this.hint;
@@ -47,7 +47,7 @@ export class InputEditorCommandArgumentHint extends Disposable {
 		}
 		const prefix = Range.fromPositions(
 			model.getPositionAt(match[1]!.length),
-			model.getPositionAt(match[1]!.length + command!.name.length + 1),
+			model.getPositionAt(match[1]!.length + match[2]!.length + 1),
 		);
 		this.decorations.set([{
 			range: model.validateRange(getRangeForPlaceholder(prefix)),

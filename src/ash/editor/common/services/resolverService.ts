@@ -18,6 +18,8 @@ export interface ITextModelService {
 }
 
 export interface ITextModelContentProvider {
+	/** A live editor owns the model. Releasing a resolver reference must not dispose it. */
+	readonly managesModelLifetime?: boolean;
 	provideTextContent(resource: URI): Promise<ITextModel | null> | null;
 }
 

@@ -22,6 +22,8 @@ export type IChatInputNotificationAction = {
 
 export interface IChatInputNotification {
 	readonly id: string;
+	/** Choose the highest priority applicable member before comparing severity across groups. */
+	readonly group?: { readonly id: string; readonly priority: number; };
 	/** A composer instance, independently of the conversation it currently displays. */
 	readonly inputUri?: URI;
 	readonly severity: ChatInputNotificationSeverity;
@@ -46,6 +48,8 @@ export const IChatInputNotificationService = createDecorator<IChatInputNotificat
 export interface IChatInputNotificationService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
+	/** Automatic dismissal after a message is sent does not count as a user dismissal. */
+	readonly onDidDismiss: Event<string>;
 	setNotification(notification: IChatInputNotification, options?: IChatInputNotificationSetOptions): void;
 	deleteNotification(id: string): void;
 	dismissNotification(id: string, notification?: IChatInputNotification): void;
@@ -66,6 +70,8 @@ export class ChatInputNotificationService extends Disposable implements IChatInp
 	readonly _serviceBrand = undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
+	private readonly dismissed = this._register(new Emitter<string>());
+	readonly onDidDismiss = this.dismissed.event;
 	private readonly entries = new Map<string, NotificationEntry>();
 	private order = 0;
 	private changePending = false;
@@ -91,13 +97,24 @@ export class ChatInputNotificationService extends Disposable implements IChatInp
 		// An asynchronous action acknowledges the notice it displayed, never a later replacement.
 		if (!entry || entry.dismissed || (notification && entry.notification !== notification)) return;
 		entry.dismissed = true;
+		entry.announcement = undefined;
+		this.dismissed.fire(id);
 		this.scheduleChange();
 	}
 
 	getActiveNotification(filter?: (notification: IChatInputNotification) => boolean): IChatInputNotification | undefined {
 		let active: NotificationEntry | undefined;
+		const eligible: NotificationEntry[] = [];
+		const priorities = new Map<string, number>();
 		for (const entry of this.entries.values()) {
 			if (entry.dismissed || (filter && !filter(entry.notification))) continue;
+			eligible.push(entry);
+			const group = entry.notification.group;
+			if (group) priorities.set(group.id, Math.max(group.priority, priorities.get(group.id) ?? group.priority));
+		}
+		for (const entry of eligible) {
+			const group = entry.notification.group;
+			if (group && group.priority !== priorities.get(group.id)) continue;
 			if (!active || entry.notification.severity > active.notification.severity
 				|| (entry.notification.severity === active.notification.severity && entry.order > active.order)) {
 				active = entry;
@@ -113,6 +130,7 @@ export class ChatInputNotificationService extends Disposable implements IChatInp
 			if (!entry.dismissed && notification.autoDismissOnMessage
 				&& (!context || !notification.inputUri || notification.inputUri.toString() === context.inputUri?.toString())) {
 				entry.dismissed = true;
+				entry.announcement = undefined;
 				changed = true;
 			}
 		}

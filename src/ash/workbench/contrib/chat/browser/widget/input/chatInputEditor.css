@@ -12,6 +12,36 @@
 	background-color: transparent;
 }
 
+/* Answer fields render outside the input card in a plain context view. */
+.ash-chat-input-editor .stanza-editor-completion,
+.ash-chat-answer-completions {
+	--stanza-suggest-border-radius: var(--ash-cornerRadius-xLarge);
+	--stanza-suggest-padding-block: var(--ash-spacing-size40);
+	--stanza-suggest-row-height: var(--ash-spacing-size320);
+	--stanza-suggest-list-max-height: calc(
+		10 * var(--stanza-suggest-row-height)
+	);
+	--stanza-suggest-label-width: fit-content(60%);
+	--stanza-suggest-row-inset: var(--ash-spacing-size80);
+	--stanza-suggest-row-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-chat-input-editor .stanza-editor-completion-kind {
+	display: none;
+}
+
+.ash-chat-input-editor .stanza-editor-completion-group-heading {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: var(--stanza-suggest-row-height);
+}
+
+.ash-chat-answer-completions.stanza-editor-completion {
+	min-width: 0;
+	max-inline-size: calc(var(--ash-context-view-viewport-width, 100vw) - 8px);
+}
+
 .ash-chat-input-editor .ash-chat-command-argument-hint {
 	color: var(--ash-input-placeholderForeground);
 	pointer-events: none;

@@ -6,10 +6,6 @@
 	--ash-chat-input-background: var(--ash-sessions-raisedBackground);
 	--ash-chat-input-highlight: var(--ash-sessions-raised-highlight);
 	--ash-chat-input-radius: var(--ash-cornerRadius-xLarge);
-	--stanza-suggest-border-radius: var(--ash-chat-input-radius);
-	--stanza-suggest-function-kind-display: none;
-	--stanza-suggest-row-inset: var(--ash-spacing-size80);
-	--stanza-suggest-row-radius: var(--ash-cornerRadius-medium);
 	--ash-chat-input-toolbar-gap: var(--ash-spacing-size80);
 }
 

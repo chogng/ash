@@ -4,6 +4,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { ITextModel } from '../../../../editor/common/model.js';
 import {
 	ITextModelService,
+	createResolvedTextEditorModelReference,
 	type IResolvedTextEditorModel,
 	type ITextModelContentProvider,
 } from '../../../../editor/common/services/resolverService.js';
@@ -26,7 +27,8 @@ export class TextModelResolverService implements ITextModelService {
 		const provider = options ? undefined : this.contentProviders.get(resource.scheme);
 		if (provider) {
 			const model = await provider.provideTextContent(resource);
-			if (!model) throw new ReferenceError(`Text model not found: ${resource.toString()}`);
+			if (!model || model.isDisposed()) throw new ReferenceError(`Text model not found: ${resource.toString()}`);
+			if (provider.managesModelLifetime) return createResolvedTextEditorModelReference(model, () => { });
 			this.providerModelReferences.set(model, (this.providerModelReferences.get(model) ?? 0) + 1);
 			const release = toDisposable(() => this.releaseProviderModel(model));
 			const object = new TextResourceEditorModel({ object: model, ...release });

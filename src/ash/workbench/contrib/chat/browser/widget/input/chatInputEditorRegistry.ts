@@ -3,6 +3,8 @@ import { StandardKeyboardEvent } from '../../../../../../base/browser/keyboardEv
 import { Emitter, type Event } from '../../../../../../base/common/event.js';
 import { Disposable, type IDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
+import { URI } from '../../../../../../base/common/uri.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import type { ITextModel } from '../../../../../../editor/common/model.js';
 import type { ICodeEditor } from '../../../../../../editor/browser/editorBrowser.js';
 import type { SlashCommandCatalog } from '../../../common/slashCommands.js';
@@ -11,9 +13,16 @@ import type { ChatContextAttachment } from '../../../../../services/chat/common/
 import type { IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 
 export const CHAT_INPUT_DEFAULT_MAX_HEIGHT = 314;
+export const CHAT_INPUT_SUGGEST_GAP = 8;
+export const chatInputScheme = 'ash-chat-input';
+
+export function createChatInputUri(): URI {
+	return URI.from({ scheme: chatInputScheme, path: `/${generateUuid()}` });
+}
 
 /** Construction inputs shared by Chat input editor implementations. */
 export interface ChatInputEditorOptions {
+	readonly inputUri?: URI;
 	readonly container: HTMLElement;
 	readonly placeholder: string;
 	readonly ariaLabel: string;
@@ -36,6 +45,7 @@ export interface ChatInputEditorSelection {
 
 /** Text editing contract consumed by the Chat composer. */
 export interface IChatInputEditor extends IDisposable {
+	readonly inputUri?: URI;
 	readonly codeEditor?: ICodeEditor;
 	readonly element: HTMLElement;
 	readonly onDidChange: Event<string>;
@@ -104,6 +114,7 @@ export class ChatInputEditorRegistry {
 export const ChatInputEditors = new ChatInputEditorRegistry();
 
 class TextareaChatInputEditor extends Disposable implements IChatInputEditor {
+	readonly inputUri: URI;
 	readonly element: HTMLTextAreaElement;
 	private readonly _onDidChange = this._register(new Emitter<string>());
 	private readonly _onDidSubmit = this._register(new Emitter<void>());
@@ -116,6 +127,7 @@ class TextareaChatInputEditor extends Disposable implements IChatInputEditor {
 
 	constructor(options: ChatInputEditorOptions) {
 		super();
+		this.inputUri = options.inputUri ?? createChatInputUri();
 		this.minimumHeight = options.height?.minimum ?? 40;
 		this.maximumHeight = options.height?.maximum ?? CHAT_INPUT_DEFAULT_MAX_HEIGHT;
 		this.defaultPlaceholder = options.placeholder;

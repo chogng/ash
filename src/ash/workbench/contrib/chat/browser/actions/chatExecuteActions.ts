@@ -66,6 +66,22 @@ export const CancelChatActionId = 'workbench.action.chat.cancel';
 
 const taskInputEnabled = ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), ContextKeyExpr.not(ChatContextKeys.replyOnlyInput.key));
 
+export class SwitchToNextModelAction extends Action2 {
+	public static readonly ID = 'workbench.action.chat.switchToNextModel';
+
+	constructor() {
+		super({
+			id: SwitchToNextModelAction.ID, title: localize2('chat.execute.nextModel', 'Chat: Switch to Next Model'),
+			f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true),
+		});
+	}
+
+	public override async run(accessor: ServicesAccessor): Promise<void> {
+		const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
+		if (widget?.visible) await widget.input.switchToNextModel();
+	}
+}
+
 export class OpenModelPickerAction extends Action2 {
 	public static readonly ID = 'workbench.action.chat.openModelPicker';
 	public static get effortLabel() { return localize2('chat.modelPicker.selectEffort', 'Select effort'); }
@@ -222,6 +238,7 @@ export function registerChatExecuteActions(): DisposableStore {
 		}
 	}));
 	store.add(registerAction2(OpenModelPickerAction));
+	store.add(registerAction2(SwitchToNextModelAction));
 	store.add(registerAction2(OpenAgentPickerAction));
 	store.add(registerAction2(OpenPermissionPickerAction));
 	store.add(registerAction2(ChooseChatPermissionAction));

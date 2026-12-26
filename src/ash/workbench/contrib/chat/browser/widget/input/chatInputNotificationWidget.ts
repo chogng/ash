@@ -34,7 +34,7 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 	private readonly actions: HTMLElement;
 	private readonly actionError: HTMLElement;
 	private readonly buttons: Button[] = [];
-	private running = false;
+	private running: IChatInputNotification | undefined;
 
 	get domNode(): HTMLElement { return this.notice.domNode; }
 
@@ -92,7 +92,7 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 		for (const [severity, name] of [[ChatInputNotificationSeverity.Info, 'info'], [ChatInputNotificationSeverity.Warning, 'warning'], [ChatInputNotificationSeverity.Error, 'error']] as const) {
 			this.domNode.classList.toggle(`severity-${name}`, notification.severity === severity);
 		}
-		if (previous?.id !== notification.id) this.actionError.textContent = '';
+		if (previous !== notification) this.actionError.textContent = '';
 		if (replaceActions) {
 			this.content.clear();
 			this.actions.replaceChildren();
@@ -116,7 +116,7 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 			}
 			if (hadFocus) this.focus();
 		}
-		for (const button of this.buttons) button.busy = this.running;
+		for (const button of this.buttons) button.busy = this.running === notification;
 		if (!this.claim.value) {
 			this.claim.value = this.delegate.noticeHost.occupy(ChatInputNoticeLane.Notification, {
 				focusTarget: this,
@@ -134,8 +134,8 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 	private async runAction(index: number): Promise<void> {
 		const notification = this.current;
 		const action = notification?.actions[index];
-		if (!notification || !action || !this.canFocus() || this.running || this.isDisposed) return;
-		this.running = true;
+		if (!notification || !action || !this.canFocus() || this.running === notification || this.isDisposed) return;
+		this.running = notification;
 		this.actionError.textContent = '';
 		for (const button of this.buttons) button.busy = true;
 		try {
@@ -146,8 +146,10 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 				this.actionError.textContent = localize('chat.notice.actionFailed', 'Could not complete the notification action: {0}', String(error));
 			}
 		} finally {
-			this.running = false;
-			for (const button of this.buttons) button.busy = false;
+			if (this.running === notification) {
+				this.running = undefined;
+				if (!this.isDisposed) for (const button of this.buttons) button.busy = false;
+			}
 		}
 	}
 

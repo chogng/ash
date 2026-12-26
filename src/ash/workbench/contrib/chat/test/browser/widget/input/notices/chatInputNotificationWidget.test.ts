@@ -121,6 +121,26 @@ suite('Chat input notification production widget', () => {
 		assert.equal(view.domNode.hidden, false);
 	});
 
+	test('group priority is local to the input and only explicit dismissal fires once', () => {
+		using f = fixture();
+		const { inputUri } = f.widget('first');
+		const other = f.widget('second').inputUri;
+		const dismissed: string[] = [];
+		using listener = f.notifications.onDidDismiss(id => dismissed.push(id));
+		const group = (priority: number) => ({ id: 'setup', priority });
+		f.notifications.setNotification({ ...notice('error', inputUri), group: group(1) });
+		f.notifications.setNotification({ ...notice('repair', inputUri, ChatInputNotificationSeverity.Info), group: group(2) });
+		f.notifications.setNotification({ ...notice('elsewhere', other), group: group(3) });
+		const active = () => f.notifications.getActiveNotification(item => item.inputUri === inputUri)?.id;
+		assert.equal(active(), 'repair');
+		f.notifications.dismissNotification('repair');
+		f.notifications.dismissNotification('repair');
+		assert.equal(active(), 'error');
+		f.notifications.handleMessageSent({ inputUri });
+		assert.equal(active(), undefined);
+		assert.deepEqual(dismissed, ['repair']);
+	});
+
 	test('a command acknowledgement cannot dismiss a replacement published under the same id', async () => {
 		const completed = new DeferredPromise<void>();
 		const executed: unknown[][] = [];
@@ -138,6 +158,8 @@ suite('Chat input notification production widget', () => {
 		assert.deepEqual(executed, [['test.repair', 'captured']]);
 		const replacement = { ...original, message: 'Replacement error' };
 		f.notifications.setNotification(replacement);
+		await flush();
+		assert.notEqual(button.getAttribute('aria-busy'), 'true');
 		await completed.complete();
 		await flush();
 		assert.equal(f.notifications.getActiveNotification(), replacement);

@@ -107,6 +107,7 @@ export class ReplyChatInputFactory {
 		}, () => '', {
 			replyOnly: true,
 			replySideChat: true,
+			replySkills: true,
 			attachMenuHost: { mode: 'chat', get artifactMenu() { return creation?.menu; } },
 			renderCompactControls: hosts => creation = new ChatInputArtifactPill(hosts.contextKeyService, model),
 			accessibilityHelp: () => `${getNativeChatAccessibilityHelp()}\n${getChatCreationHelp()}`,

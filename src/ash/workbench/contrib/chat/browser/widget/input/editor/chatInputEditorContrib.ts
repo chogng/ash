@@ -41,7 +41,7 @@ export class InputEditorDecorations extends Disposable {
 	}
 }
 
-/** Keeps immediate command removal in the input's existing edit and undo lifecycle. */
+/** Keeps immediate token removal in the input's existing edit and undo lifecycle. */
 class ChatTokenDeleter extends Disposable {
 	private pending: { readonly range: Range; readonly version: number; } | undefined;
 
@@ -57,9 +57,9 @@ class ChatTokenDeleter extends Disposable {
 				return;
 			}
 			const change = event.changes[0]!;
-			// Only accepting over the bare slash creates an atomic token. A typed prefix
-			// keeps ordinary character deletion, as do arguments and resource completions.
-			if (change.rangeLength !== 1 || !/^\/[^\s]+[ \t]?$/u.test(change.text)) {
+			// A typed prefix keeps ordinary character deletion. Captured resources are
+			// managed separately by the inline attachment model.
+			if (change.rangeLength !== 1 || !/^[/@$][^\s]+[ \t]?$/u.test(change.text)) {
 				return;
 			}
 			this.pending = {

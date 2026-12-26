@@ -48,6 +48,8 @@ suite('Side Chat', () => {
 		});
 		await expect(skillOption('$host-b-skill')).toBeVisible();
 		await expect(skillOption('$host-a-skill')).toHaveCount(0);
+		await expect(skillOption('$host-b-skill')).toHaveAttribute('aria-selected', 'false');
+		await input.press('ArrowDown');
 		await input.press('Enter');
 		await expect(chat.locator('.ash-chat-input-editor .view-lines')).toContainText('$host-b-skill');
 		await input.press('Enter');

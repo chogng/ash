@@ -1,6 +1,7 @@
 import { getSessionById, type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
 import { SessionEditorHost } from '../../../../services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from './sessionModelSelection.js';
+import { sameModel } from '../../../chat/browser/widget/input/chatInputModelUtils.js';
 import { chatComposer, chatTurnChanges } from '../../common/sessionModel.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -2288,10 +2289,6 @@ function isSteerableTurn(turn: Turn): boolean {
 
 function missingDiscoveredContext(entry: ModelCatalogEntry): boolean {
 	return entry.discovered === true && entry.contextWindow === null;
-}
-
-function sameModel(left: ModelRef | null | undefined, right: ModelRef | null | undefined): boolean {
-	return left?.provider === right?.provider && left?.model === right?.model;
 }
 
 function cloneTranscriptEntry(entry: ThreadTranscriptEntry): ThreadTranscriptEntry {

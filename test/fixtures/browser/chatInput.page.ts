@@ -1016,7 +1016,7 @@ if (inlineCode || new URLSearchParams(location.search).has('screenshotFixture'))
 	resources.add(registerChatScreenshotActions(services.get(IImageEditorService), services.get(ICommandService), () => chatEnabled));
 }
 let inlineEditor: ChatInputEditor | undefined;
-const editorProvider = inlineCode ? { create: (options: Parameters<typeof ChatInputEditors.create>[0]) => inlineEditor = services.createInstance(ChatInputEditor, { ...options, hostCompletions: hostInputCompletions }) } : ChatInputEditors;
+const editorProvider = inlineCode ? { create: (options: Parameters<typeof ChatInputEditors.create>[0]) => inlineEditor = services.createInstance(ChatInputEditor, options) } : ChatInputEditors;
 const imageEditorFixture = new URLSearchParams(location.search).has('screenshotFixture') ? await startImageEditorFixture(services, resources) : undefined;
 
 const workspaceChanged = resources.add(new Emitter<IWorkspacePickerItem | undefined>());

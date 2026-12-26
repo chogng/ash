@@ -21,10 +21,11 @@ import { Position } from '../../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { TextModel } from '../../../../../../editor/common/model/textModel.js';
 import { LineInjectedText } from '../../../../../../editor/common/textModelEvents.js';
-import { CHAT_INPUT_DEFAULT_MAX_HEIGHT, type ChatInputEditorOptions, type IChatInputEditor } from './chatInputEditorRegistry.js';
+import { CHAT_INPUT_DEFAULT_MAX_HEIGHT, createChatInputUri, type ChatInputEditorOptions, type IChatInputEditor } from './chatInputEditorRegistry.js';
 import { CHAT_INPUT_LANGUAGE_ID, createChatCommandCompletionProvider, createChatSkillCompletionProvider } from './editor/chatInputCompletions.js';
 import type { ChatContextAttachment } from '../../../../../services/chat/common/chatContextService.js';
 import { InputEditorCommandArgumentHint } from './editor/chatInputCommandArgumentHint.js';
+import { isBareChatCompletion } from './editor/chatInputCompletionUtils.js';
 import { LinkDetector } from '../../../../../../editor/contrib/links/browser/links.js';
 import { CopyPasteController } from '../../../../../../editor/contrib/dropOrPasteInto/browser/copyPasteController.js';
 import { PlaceholderTextContribution } from '../../../../../../editor/contrib/placeholderText/browser/placeholderTextContribution.js';
@@ -41,7 +42,7 @@ const CHAT_INPUT_MIN_HEIGHT = 40;
 /** Stanza-backed embedded editor hosted by the Chat input part. */
 export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	readonly element: HTMLDivElement;
-	private readonly model = this._register(new TextModel('', { languageId: CHAT_INPUT_LANGUAGE_ID }));
+	private readonly model: TextModel;
 	private readonly editor: CodeEditorWidget;
 	private readonly verticalScrollbarSize: number;
 	private scrollbarInset = 0;
@@ -66,6 +67,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 	) {
 		super();
+		this.model = this._register(new TextModel('', { languageId: CHAT_INPUT_LANGUAGE_ID, resource: options.inputUri ?? createChatInputUri() }));
 		this.minimumHeight = options.height?.minimum ?? CHAT_INPUT_MIN_HEIGHT;
 		this.maximumHeight = options.height?.maximum ?? CHAT_INPUT_DEFAULT_MAX_HEIGHT;
 		this.expandedMinLines = options.expandedMinLines ?? 0;
@@ -119,7 +121,15 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 			(textArea ?? element).setAttribute('aria-describedby', options.ariaDescribedBy);
 		}
 		this.inlineAttachments = this._register(instantiationService.createInstance(ChatInlineAttachments, this.editor, options.imageAnnotationTarget));
-		if (options.slashCommands) { this._register(new InputEditorCommandArgumentHint(this.editor, options.slashCommands)); }
+		if (options.slashCommands) {
+			this._register(new InputEditorCommandArgumentHint(this.editor, options.slashCommands));
+			this._register(options.slashCommands.onDidChange(() => {
+				const suggest = SuggestController.get(this.editor);
+				if (suggest?.widget.visible && this.editor.hasTextFocus() && !this.editor.inComposition && this.value.trimStart().startsWith('/')) {
+					suggest.triggerSuggest();
+				}
+			}));
+		}
 		const layout = this._register(new RunOnceScheduler(() => this.layout(), 0));
 		this._register(onDidChangeLanguage(() => {
 			// Re-read localized defaults without displacing a preview or a dictation prompt.
@@ -147,8 +157,8 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 			}
 			if (this.editor.getOption(EditorOption.readOnly)) return;
 			stopEvent(event);
-			// A selected suggestion has already handled Enter. Keep an unselected slash menu open.
-			if (SuggestController.get(this.editor)?.widget.visible && this.value.trim() === '/') return;
+			// A selected suggestion has already handled Enter. Do not send an unfinished selector.
+			if (SuggestController.get(this.editor)?.widget.visible && (this.value.trim() === '/' || isBareChatCompletion(this.value.slice(0, this.getSelection().active)))) return;
 			this._onDidSubmit.fire();
 		}));
 		this._register(toDisposable(() => this.element.remove()));

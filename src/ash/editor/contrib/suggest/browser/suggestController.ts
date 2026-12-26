@@ -316,7 +316,8 @@ export class SuggestController extends Disposable {
 		this.completionRequest = undefined;
 	}
 
-	private cancel(): void {
+	/** Retire the pending request and the displayed list when a host reuses the editor for another input. */
+	public cancel(): void {
 		this.cancelCompletionRequest();
 		this.completionIsIncomplete = false;
 		if (!this.session.isDisposed) {

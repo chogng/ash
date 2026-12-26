@@ -85,6 +85,10 @@ html[data-window-material]
 	inset: 0;
 }
 
+.ash-sessions-window .ash-sessions-chat-input-card {
+	--stanza-suggest-top-inset: var(--ash-sessions-titlebar-height, 0px);
+}
+
 .ash-sessions-titlebar-frame {
 	position: absolute;
 	inset: 0 var(--ash-titlebar-trailing-region-width, 0px) auto 0;
