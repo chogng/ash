@@ -276,7 +276,7 @@ export class ChatInputAttachMenu extends Disposable {
 		for (const def of skills) {
 			items.push({
 				id: `skill:${def.name}`,
-				label: def.name,
+				label: def.displayName ?? def.name,
 				icon: Lxicon.skill,
 				run: () => {
 					if (def.skill && this.options.onAttachSkill) {

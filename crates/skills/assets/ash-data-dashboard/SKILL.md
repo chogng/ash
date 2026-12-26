@@ -3,6 +3,7 @@ name: ash-data-dashboard
 description: Build, inspect, filter or refresh an Ash Data dashboard with the native Data artifact tools. Covers source snapshots, metrics, charts and grouped summaries.
 metadata:
   author: Ash
+  composer-visibility: hidden
   version: "2.0.0"
 ---
 

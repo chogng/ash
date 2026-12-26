@@ -139,6 +139,9 @@ export function applyDefaultTaskCommand(text: string, command: TaskSlashCommandN
 
 export interface SkillSelectorDefinition {
 	readonly name: string;
+	/** Manual suggestions only. Exact references and skill activation use the full catalog. */
+	readonly visibility?: 'hidden' | 'ide' | 'github';
+	readonly displayName?: string;
 	readonly description: string;
 	readonly source: string;
 	readonly skill: SkillReference;

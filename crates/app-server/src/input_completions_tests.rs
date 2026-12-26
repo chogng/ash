@@ -176,6 +176,12 @@ async fn input_completions_use_enabled_skill_catalog_and_return_pinned_reference
         "---\nname: completion-skill\ndescription: Completion test\n---\n\nInstructions.\n",
     )
     .unwrap();
+    std::fs::create_dir(root.path().join("internal-guide")).unwrap();
+    std::fs::write(
+        root.path().join("internal-guide/SKILL.md"),
+        "---\nname: internal-guide\ndescription: Internal guide\nmetadata:\n  composer-visibility: hidden\n---\n\nInstructions.\n",
+    )
+    .unwrap();
     let server = server()
         .await
         .with_skill_runtime(
@@ -186,6 +192,10 @@ async fn input_completions_use_enabled_skill_catalog_and_return_pinned_reference
         .unwrap();
     let mut connection = server.connection();
     initialize(&server, &mut connection).await;
+    let all = complete(&server, &mut connection, query("$")).await;
+    assert_eq!(all["result"]["items"].as_array().unwrap().len(), 1);
+    let hidden = complete(&server, &mut connection, query("$internal")).await;
+    assert_eq!(hidden["result"]["items"], json!([]));
     let found = complete(&server, &mut connection, query("Use $completion-s")).await;
     let item = &found["result"]["items"][0];
     assert_eq!(item["insertText"], "$completion-skill ");
@@ -205,6 +215,11 @@ async fn input_completions_use_enabled_skill_catalog_and_return_pinned_reference
         json!({"jsonrpc":"2.0","id":21,"method":"skills/list","params":{"reload":"cached"}}),
     )
     .await;
+    assert_eq!(
+        catalog["result"]["skills"][1]["id"]["name"],
+        "internal-guide"
+    );
+    assert_eq!(catalog["result"]["skills"][1]["enablement"], "enabled");
     assert_eq!(
         item["value"]["skill"]["version"]["digest"],
         catalog["result"]["skills"][0]["contentDigest"]

@@ -3,6 +3,7 @@ name: ash-mod-creator
 description: Build and test Ash Mods with slash commands, keyword search, dependent argument suggestions, UI slots, event callbacks and scenes. 为 Ash 智能体窗口制作第三方 Mod、斜杠命令、关键词搜索、动态参数补全、界面插槽、事件回调和主题插件。
 metadata:
   author: Ash
+  composer-visibility: hidden
   version: "1.7.0"
   activation-context: "ash|智能体窗口|agent window|contributes mods|ash sdk"
   activation-intent: "mod|模组|主题插件|场景包|主题包|界面插槽|主题选择器|参数补全|scene pack|theme plugin|斜杠命令|输入框面板|交互面板|ui place|ui slot|slash command"

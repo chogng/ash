@@ -65,7 +65,11 @@ Ash 的打包测试会离线校验副本。构建和启动都不依赖旁边的�
 
 新增内置 Skill 时需明确用途和触发条件，并验证应选和不应选的场景。
 
-TUI 与 Desktop 消费同一 typed catalog，并把 enabled、compatible、名称无歧义的 Skill 显示为 `$name` 候选。选择 `$commit` 后，客户端保留用户可见的 `$commit …` 文本，同时提交 exact pinned `SkillRef`；目录发现阶段不读取正文。Skill 与 Slash Command 使用不同前缀，因此同名不会冲突。`skills/changed` 和 `config/changed` 都会刷新 `$` 候选列表，后者也覆盖仅影响会话目录 Skill 的启停变化。
+TUI 与 Desktop 只为已启用、兼容且名称无歧义的 Skill 提供 `$name` 补全。判断重名时使用完整的可用目录，避免隐藏一个来源后误选另一个来源。
+
+内置 Skill 可在 `metadata` 中声明 `composer-visibility`。`hidden` 隐藏输入框 Skills 菜单和 `$` 补全中的条目，`ide` 仅在具备扩展开发工具的桌面 IDE 中显示。桌面端还根据当前工具目录中的 `core.github` 决定是否推荐内置 `github-workflow`。这些规则只影响候选，不影响管理页面、显式引用、角色依赖或自动加载。用户、工作区和插件提供的 Skill 不受内置规则影响。
+
+选择 `$commit` 后，客户端保留用户可见的 `$commit …` 文本，同时提交 exact pinned `SkillRef`；目录发现阶段不读取正文。Skill 与 Slash Command 使用不同前缀，因此同名不会冲突。`skills/changed` 和 `config/changed` 都会刷新 `$` 候选列表，后者也覆盖仅影响会话目录 Skill 的启停变化。
 
 Desktop 的 AgentHost 接入负责协议适配、目录失效通知和授权资源访问；Workbench 的 `IPromptsService` 负责可读 URI、Skill 发现及正文解析，Code、Cowork 与 Extensions 中的 Skills 窗格和详情消费这个领域服务。Chat contribution 负责 `$name` 到 pinned reference 的映射，`ChatService` 保留 Thread/Turn 执行职责。目录读取和启停验证均传入当前 `sessionId`，新草稿创建 durable Session 后重新读取，并丢弃旧范围或旧请求的迟到结果。TUI 使用相同的会话查询与启停契约。启停仍是 Rust 用户配置中的 source-qualified `SkillId` 策略；`sessionId` 只限定目录发现和验证授权，不产生另一份会话启停状态。
 

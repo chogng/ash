@@ -23,17 +23,24 @@ fn repository_built_in_skills_form_a_valid_catalog() {
         snapshot
             .list()
             .iter()
-            .map(|entry| entry.id().name.as_str())
+            .map(|entry| (
+                entry.id().name.as_str(),
+                entry
+                    .metadata()
+                    .extensions()
+                    .get("composer-visibility")
+                    .map(String::as_str),
+            ))
             .collect::<Vec<_>>(),
         [
-            "ash-data-dashboard",
-            "ash-extension-development",
-            "ash-mod-creator",
-            "ash-theme-creator",
-            "code-review",
-            "create-instructions",
-            "github-workflow",
-            "skill-creator"
+            ("ash-data-dashboard", Some("hidden")),
+            ("ash-extension-development", Some("ide")),
+            ("ash-mod-creator", Some("hidden")),
+            ("ash-theme-creator", Some("hidden")),
+            ("code-review", None),
+            ("create-instructions", Some("hidden")),
+            ("github-workflow", None),
+            ("skill-creator", Some("hidden")),
         ]
     );
     assert!(

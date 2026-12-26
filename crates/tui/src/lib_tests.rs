@@ -486,6 +486,35 @@ fn enabled_unique_skills_become_dollar_selector_items() {
 }
 
 #[test]
+fn dollar_completions_respect_built_in_composer_visibility_only() {
+    let skill = |name: &str, source_kind, visibility: &str| SkillDto {
+        first_installed_at: None,
+        id: SkillId::new(
+            SkillSourceId::new("test:skill-source:test").unwrap(),
+            SkillName::new(name).unwrap(),
+        ),
+        description: "Guide".into(),
+        metadata: [("composer-visibility".into(), visibility.into())].into(),
+        source_kind,
+        content_digest: ContentDigest::sha256(name.as_bytes()),
+        enablement: SkillEnablementDto::Enabled,
+        compatibility: SkillCompatibilityDto::Compatible,
+    };
+    let catalog = SkillListResult {
+        skills: vec![
+            skill("guide", SkillSourceKindDto::BuiltIn, "hidden"),
+            skill("development", SkillSourceKindDto::BuiltIn, "ide"),
+            skill("ash-custom", SkillSourceKindDto::User, "hidden"),
+        ],
+        ..empty_skill_catalog()
+    };
+    let registry = chat_input_catalog_snapshot(&[], &catalog, &[]).unwrap();
+
+    assert_eq!(registry.skills().len(), 1);
+    assert_eq!(registry.skills()[0].name(), "ash-custom");
+}
+
+#[test]
 fn effective_plugins_become_at_mention_items() {
     let plugin = |id: &str, effective: bool| PluginPackageDto {
         id: id.into(),

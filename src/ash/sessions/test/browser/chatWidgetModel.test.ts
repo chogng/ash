@@ -869,10 +869,11 @@ test('Data creation loads the enabled built-in dashboard skill and restricts acc
 	const f = creationDraftFixture('data'); using resources = f.resources;
 	const id = { name: 'ash-data-dashboard', source: 'builtin:skill-source:ash-release' };
 	const digest = 'a'.repeat(64);
+	const guide = { name: id.name, description: 'Data dashboard', enabled: true, compatible: true };
 	f.prompts.findAgentSkills = async () => [
-		{ id: { ...id, source: 'user' }, enabled: true, compatible: true, contentDigest: 'b'.repeat(64) },
-		{ id, enabled: true, compatible: true, contentDigest: digest },
-	] as IAgentSkill[];
+		{ ...guide, id: { ...id, source: 'user' }, sourceKind: 'user', uri: URI.parse('private://skill/user'), contentDigest: 'b'.repeat(64) },
+		{ ...guide, id, sourceKind: 'builtIn', uri: URI.parse('private://skill/builtin'), metadata: { 'composer-visibility': 'hidden' }, contentDigest: digest },
+	];
 	await f.model.initialize();
 	await f.model.send('分析每月收入');
 	assert.deepEqual(f.starts[0].input[0], { type: 'skill', skill: { id, version: { type: 'pinnedDigest', digest } } });

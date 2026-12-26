@@ -8,6 +8,7 @@ use ash_app_server_protocol::protocol::plugins::PluginPackageDto;
 use ash_app_server_protocol::protocol::skills::SkillCompatibilityDto;
 use ash_app_server_protocol::protocol::skills::SkillEnablementDto;
 use ash_app_server_protocol::protocol::skills::SkillListResult;
+use ash_app_server_protocol::protocol::skills::SkillSourceKindDto;
 use ash_protocol::SkillRef;
 use ash_slash_commands::SlashCommandDefinition;
 use std::collections::BTreeMap;
@@ -45,6 +46,14 @@ pub(crate) fn chat_input_catalog_snapshot(
         if skill.enablement != SkillEnablementDto::Enabled
             || !matches!(skill.compatibility, SkillCompatibilityDto::Compatible)
             || name_counts.get(skill.id.name.as_str()) != Some(&1)
+            || (skill.source_kind == SkillSourceKindDto::BuiltIn
+                && matches!(
+                    skill
+                        .metadata
+                        .get("composer-visibility")
+                        .map(String::as_str),
+                    Some("hidden" | "ide")
+                ))
         {
             continue;
         }

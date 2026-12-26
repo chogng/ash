@@ -285,7 +285,7 @@ export function createChatSkillCompletionProvider(
 			return Object.freeze({
 				suggestions: Object.freeze(matches.map((skill, index) => Object.freeze({
 					id: `${skill.source}:${skill.name}`,
-					label: `$${skill.name}`,
+					label: skill.displayName ?? `$${skill.name}`,
 					kind: CompletionItemKind.Reference,
 					range,
 					insertText: `$${skill.name} `,

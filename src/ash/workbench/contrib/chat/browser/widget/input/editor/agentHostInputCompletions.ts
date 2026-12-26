@@ -112,13 +112,21 @@ export class AgentHostInputCompletions extends AgentHostInputCompletionsBase {
 			return {
 				suggestions: found.flatMap((item, index) => {
 					const value = item.value;
-					if (value.kind === 'command' || (value.kind === 'skill' && !this.host.skills)) return [];
+					if (value.kind === 'command') return [];
+					let label = item.label;
+					if (value.kind === 'skill') {
+						if (!this.host.skills) return [];
+						const catalog = this.host.fallbackSkills;
+						const suggestion = catalog?.suggestionFor(value.skill);
+						if (catalog && !suggestion) return [];
+						label = suggestion?.displayName ?? item.label;
+					}
 					const id = `${generation}:${index}`;
 					// A resource is replaced only after capture succeeds. Failed reads preserve the query.
 					const insertText = value.kind === 'resource' ? text.slice(item.start, item.end) : item.insertText;
 					this.candidates.set(id, { item, text: text.slice(0, item.start) + insertText + text.slice(item.end), workspace, lifecycle });
 					return [{
-						id, label: item.label, insertText,
+						id, label, insertText,
 						kind: value.kind === 'skill' ? CompletionItemKind.Reference : value.isDirectory ? CompletionItemKind.Folder : CompletionItemKind.File,
 						group: value.kind === 'resource' && text[item.start] === '@' ? chatResourceCompletionGroup(value.isDirectory) : undefined,
 						range: Range.fromPositions(this.model.getPositionAt(item.start), this.model.getPositionAt(item.end)),

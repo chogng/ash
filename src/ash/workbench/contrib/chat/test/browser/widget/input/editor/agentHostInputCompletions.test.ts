@@ -18,7 +18,7 @@ import { IAgentHostInputCompletionService } from '../../../../../../../../platfo
 import type { AgentHostInputCompletionItem } from '../../../../../../../../platform/agentHost/common/agent.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../../../../../platform/workspace/common/workspace.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from '../../../../../browser/widget/input/editor/agentHostInputCompletions.js';
-import { SkillSelectorCatalog } from '../../../../../common/skillSelectors.js';
+import { SkillSelectorCatalog, toSkillSelectors } from '../../../../../common/skillSelectors.js';
 
 suite('AgentHostInputCompletions', () => {
 	const resource = URI.parse('vscode-remote://ssh-remote+test/project/src/main.ts');
@@ -101,6 +101,28 @@ suite('AgentHostInputCompletions', () => {
 		value.model.setValue('$review ');
 		await value.provider.executeCompletionCommand!({ ...request, snapshot: value.model.createVersionedSnapshot(), command: result!.suggestions[0]!.command! }, CancellationToken.None);
 		assert.deepEqual(value.accepted, [skill]);
+	});
+
+	test('host and local dollar completions omit the same internal guide', async () => {
+		using resources = new DisposableStore();
+		const skills = new SkillSelectorCatalog();
+		const selectors = toSkillSelectors(['guide', 'code-review'].map(name => ({
+			id: { name, source: 'builtin:skill-source:ash-release' }, sourceKind: 'builtIn',
+			description: name, enabled: true, compatible: true, contentDigest: 'sha256:' + name,
+			metadata: name === 'guide' ? { 'composer-visibility': 'hidden' } : undefined,
+		})));
+		skills.setSkills(selectors);
+		const value = fixture(resources, async () => selectors.map(({ name, skill }) => ({
+			label: '$' + name, insertText: '$' + name + ' ', start: 0, end: 1, preselect: false, value: { kind: 'skill', skill },
+		})), { skills: true, fallbackSkills: skills });
+		value.model.setValue('$');
+		const complete = async () => {
+			const result = await value.provider.provideCompletionItems(value.model, new Position(1, 2), value.request().context, CancellationToken.None);
+			return result?.suggestions.map(item => [item.label, item.insertText]);
+		};
+		assert.deepEqual(await complete(), [['Code review', '$code-review ']]);
+		value.changeTriggers(['#']);
+		assert.deepEqual(await complete(), [['Code review', '$code-review ']]);
 	});
 
 	test('keeps attachment aliases local and falls back to enabled Skills only when the host does not advertise them', async () => {

@@ -3,6 +3,7 @@ name: ash-extension-development
 description: Create, inspect, run or debug Ash extensions from a local Ash IDE. Use for Rust Agent Window tools, Rust with TypeScript editor UI, IDE commands, packaged skills and MCP manifests. Skip ordinary app development, using existing tools and installing marketplace plugins.
 metadata:
   author: Ash
+  composer-visibility: ide
   version: "1.0.0"
   updated-at: "2026-12-12"
 ---

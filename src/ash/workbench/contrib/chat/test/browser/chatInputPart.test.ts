@@ -89,6 +89,7 @@ import type { IChatWidgetModel } from '../../browser/widget/chatWidget.js';
 import type { IWillShutdownEvent } from '../../../../services/lifecycle/common/lifecycle.js';
 import type { IChatDraftStorage } from '../../browser/widget/input/chatInputPart.js';
 import { ChatInputPart } from '../../browser/widget/input/chatInputPart.js';
+import { toSkillSelectors } from '../../common/skillSelectors.js';
 import { IChatInputNotificationService } from '../../browser/widget/input/chatInputNotificationService.js';
 import { IChatPasteTargetService } from '../../browser/chat.js';
 import { ChatPasteTargetService } from '../../browser/attachments/chatPasteTargetService.js';
@@ -365,6 +366,57 @@ test('Agent picker ignores a late load and reloads when shown again', async () =
 	assert.ok(document.querySelector('.ash-chat-input-agent-menu'));
 	part.invalidatePendingInput();
 	assert.equal(document.querySelector('.ash-chat-input-agent-menu'), null);
+});
+
+test('Skills menu hides internal guides, keeps user skills and attaches the original reference behind a friendly label', async () => {
+	const sent: unknown[] = [];
+	using part = inputPart(sharedNotifications, undefined, { send: async (text, skills) => { sent.push({ text, skills }); } });
+	const selectors = toSkillSelectors(['guide', 'code-review', 'ash-custom'].map(name => ({
+		id: { name, source: name === 'ash-custom' ? 'user' : 'builtin:skill-source:ash-release' },
+		sourceKind: name === 'ash-custom' ? 'user' : 'builtIn', description: name, contentDigest: 'sha256:' + name,
+		metadata: name === 'code-review' ? undefined : { 'composer-visibility': 'hidden' }, enabled: true, compatible: true,
+	})));
+	part.render({ queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: selectors, canSelectAgent: false });
+	part.openAttachMenu();
+	document.querySelector<HTMLButtonElement>('.ash-menu[aria-label="Add content or context"] button[aria-label="Skills"]')!.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const menu = document.querySelector<HTMLElement>('.ash-menu[aria-label="Skills"]')!;
+	assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Code review', 'ash-custom', 'Browse skills…']);
+	menu.querySelector<HTMLButtonElement>('button[aria-label="Code review"]')!.click();
+	await part.acceptInput();
+	assert.deepEqual(sent, [{ text: '$code-review', skills: [selectors[1]!.skill] }]);
+});
+
+test('the Skills menu follows GitHub tool availability across sessions', async () => {
+	using services = new InstantiationService();
+	services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
+	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
+	registerTestVoiceInputServices(services);
+	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({
+		isAvailable: true,
+		read: async sessionId => ({
+			tools: sessionId === 'connected' ? [{ name: 'github_issue_read', source: 'host', description: 'Read an issue', sourceDetails: [], exposure: 'deferred', authority: 'productService' }] : [],
+			toolSets: [{ id: 'core.github', tools: ['github_issue_read'] }], sourceGroups: [],
+		}),
+	}));
+	using part = inputPart(sharedNotifications, undefined, {}, services);
+	const skillSelectors = toSkillSelectors([{
+		id: { name: 'github-workflow', source: 'builtin:skill-source:ash-release' }, sourceKind: 'builtIn',
+		description: 'GitHub', contentDigest: 'sha256:github', enabled: true, compatible: true,
+	}]);
+	const suggestions = async (sessionId: string) => {
+		part.render({ conversation: { sessionId, threadId: 'thread' }, queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors, canSelectAgent: false });
+		await new Promise<void>(resolve => setImmediate(resolve));
+		part.openAttachMenu();
+		document.querySelector<HTMLButtonElement>('.ash-menu[aria-label="Add content or context"] button[aria-label="Skills"]')!.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		const menu = document.querySelector<HTMLElement>('.ash-menu[aria-label="Skills"]')!;
+		const labels = [...menu.querySelectorAll('button')].map(button => button.textContent);
+		part.openAttachMenu();
+		return labels;
+	};
+	assert.deepEqual(await suggestions('connected'), ['GitHub workflow', 'Browse skills…']);
+	assert.deepEqual(await suggestions('offline'), ['Browse skills…']);
 });
 
 test('Attachment menus preserve submission and stay honest across provider tool capabilities and conversations', async () => {

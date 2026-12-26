@@ -3,6 +3,7 @@ name: ash-theme-creator
 description: Custom animated themes and previews for the Ash desktop window, title bar, sidebar or conversation background. 根据描述创建和预览 Ash 动态主题、全窗口背景、侧边栏配色、对话壁纸和动态效果。Use for personalizing Ash itself.
 metadata:
   author: Ash
+  composer-visibility: hidden
   version: "1.3.0"
   activation-context: "ash|整个窗口|全窗口|这个窗口|整窗|标题栏|侧边栏|聊天窗口|聊天界面|聊天背景|聊天里|对话区|对话里|对话框|会话背景"
   activation-intent: "动态主题|动态背景|动画主题|动画背景|对话壁纸|对话背景|主题预览|飘雪|下雪|下雨|飘落|飘花瓣|极光背景|流星雨|萤火虫|落樱"

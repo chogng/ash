@@ -18,6 +18,7 @@ use ash_config::SkillEnablement;
 use ash_protocol::SkillRef;
 use ash_skills_extension::SkillCatalogReload;
 use ash_skills_extension::SkillCompatibility;
+use ash_skills_extension::SkillSourceKind;
 use ash_slash_commands::SlashCommandInput;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -124,6 +125,16 @@ impl AppServer {
                     check_cancelled(cancellation)?;
                     let catalog = &entry.catalog_entry;
                     let name = catalog.id().name.as_str();
+                    // Keep ambiguity checks over the full catalog. The client owns window-specific visibility.
+                    if catalog.source().kind() == SkillSourceKind::BuiltIn
+                        && catalog
+                            .metadata()
+                            .extensions()
+                            .get("composer-visibility")
+                            .is_some_and(|visibility| visibility == "hidden")
+                    {
+                        continue;
+                    }
                     if names[name] != 1
                         || !name.starts_with(token.query)
                         || items.len() >= MAX_ITEMS
