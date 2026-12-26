@@ -1,43 +1,78 @@
 # Agent 扩展
 
-Agent 能力由 `ext/` 中的 crate 拥有；Core 提交 Thread/Turn 事实并执行工具，App Server 组合扩展和转换产品协议。扩展不能自行签发执行授权。
+Core 提交 Thread 和 Turn 的状态变化并执行工具，App Server 负责组合扩展和转换产品协议。
+`crates/ext/` 中的扩展通过进程内 Rust 接口提供能力，不能自行签发执行授权。
 
-本页记录当前 Agent 贡献接口，其中仍有进程内 Rust trait 与产品组合；它不等于独立 Rust 扩展运行时。目标产品有 Electron/Rust-V8 中的 TS/JS 与独立 Rust 程序两类扩展，可选业务通过公开 Provider contract 供 App/TUI 按需消费。`external-ext` 系列命名、独立协议和根 `sdk/rust` 目录由[扩展架构](../../docs/editor-extensions.md#共享接入与语言适配的-crate-边界)维护，名称与目录已迁移，运行时兼容改造仍待实施。拆出具体服务商能力时保留 Core 的事实提交与最终授权，评估现有贡献接口的复用；不能只把 crate 放到 `ext/` 就宣称已解除核心构建、运行或生命周期依赖，也不要求机械迁移所有 Agent 贡献。
+本文介绍进程内接口。面向 TS/JS 和独立 Rust 程序的[扩展架构](../../docs/editor-extensions.md#共享接入与语言适配的-crate-边界)
+另行定义 SDK、进程隔离和跨进程协议。迁移可选能力时，仍须保留 Core 的状态提交和最终授权职责。
 
 ## 职责
 
-| 目录                                           | 当前职责                                                                                          |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `ext/extension-api`                            | 按身份注册贡献、提示与上下文、续跑、工具与 MCP 生命周期、审核接口、Session/Thread/Turn 临时状态   |
-| `ext/agent`                                    | 根 Agent 与子 Agent 的角色选择、能力范围、工具定义、启动和等待编排                                |
-| `ext/agent-message-board`                      | 同一 Agent 树共享的领域接口、工具、本地存储和未读确认                                             |
-| `agent-message-board-client`                   | 远端读写、树范围凭据和当前 Turn 的 SSE 接收                                                       |
-| `agent-message-board-host`                     | 选择并注册消息板后端，绑定 Thread 树、Turn 与时钟，清理已删除 Session 的讨论数据                  |
-| `ext/workflows`                                | 执行 `/team` 命令，保存协作任务的进度、报告与命令回执，通过 Core 启动专用协调员、恢复或取消子委托 |
-| `ext/goal`                                     | Goal 工具、目标提示、续跑条件与重启恢复；通过 Core 的原子入口创建 Turn                            |
-| `ext/queue`                                    | 消息持久化、FIFO、领取租约、交付结果、空闲唤醒与队列展示                                          |
-| `ext/guardian-reviewer`                        | 严格审核协议、结果绑定、并发上限、异步任务、超时、取消和暂时性失败重试                            |
-| `ext/guardian-v2`                              | 配置解析、隔离的模型适配、审核扩展安装；模型没有工具调用能力                                      |
-| `ext/history-notes`                            | 当前 Thread 的历史检索与读取，以及可跨重启保存的任务笔记                                          |
-| `ext/image-generation`                         | 图片生成与编辑、服务调用、Thread 内图片引用和原子文件发布                                         |
-| `ext/git-attribution`                          | 按宿主策略贡献 Git 提交署名和 PR 说明；不授权提交、推送或创建 PR                                  |
-| `ext/sleep`                                    | 模型侧计时等待，复用运行时的截止与取消机制                                                        |
-| `ext/items`                                    | 文本、搜索来源、图片路径和等待结果的结构化数据与边界校验                                          |
-| [`connectors`](../connectors)                  | 应用注册、账号路由、原生与 MCP 工具归属、工具集和应用权限判断                                     |
-| `ext/connectors`                               | 外部账号连接、认证、目录与声明加载；通过所属执行环境的文件接口读取声明                            |
-| `ext/mcp`                                      | MCP 会话、工具、生命周期，以及 Extensions Connector/MCP 的绑定与调用租约                          |
-| `ext/skills`、`ext/memories`、`ext/web-search` | Skill 激活、记忆访问和网络搜索；搜索同时发布结构化来源                                            |
+| 目录                          | 当前职责                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ext/extension-api`           | 按身份注册贡献、提示与上下文、续跑、工具与 MCP 生命周期、审核接口、Session/Thread/Turn 临时状态                     |
+| `ext/agent`                   | 根 Agent 与子 Agent 的角色选择、能力范围、工具定义、启动和等待编排                                                  |
+| `ext/agent-message-board`     | 同一 Agent 树共享的领域接口、工具、本地存储和未读确认                                                               |
+| `agent-message-board-client`  | 远端读写、树范围凭据和当前 Turn 的 SSE 接收                                                                         |
+| `agent-message-board-host`    | 选择并注册消息板后端，绑定 Thread 树、Turn 与时钟，清理已删除 Session 的讨论数据                                    |
+| `ext/workflows`               | 执行 [Team 工作流](../../docs/core-multi-agent.md#32-team-工作流)，保存进度、报告与回执，协调委托的启动、恢复与取消 |
+| `ext/goal`                    | Goal 工具、目标提示、续跑条件与重启恢复；通过 Core 的原子入口创建 Turn                                              |
+| `ext/queue`                   | 消息持久化、FIFO、领取租约、交付结果、空闲唤醒与队列展示                                                            |
+| `ext/guardian-reviewer`       | 严格审核协议、结果绑定、并发上限、异步任务、超时、取消和暂时性失败重试                                              |
+| `ext/guardian-v2`             | 配置解析、隔离的模型适配、审核扩展安装；模型没有工具调用能力                                                        |
+| `ext/history-notes`           | 当前 Thread 的历史检索与读取，以及可跨重启保存的任务笔记                                                            |
+| `ext/image-generation`        | 图片生成与编辑、服务调用、Thread 内图片引用和原子文件发布                                                           |
+| `ext/git-attribution`         | 按宿主策略贡献 Git 提交署名和 PR 说明；不授权提交、推送或创建 PR                                                    |
+| `ext/sleep`                   | 模型侧计时等待，复用运行时的截止与取消机制                                                                          |
+| `ext/items`                   | 文本、搜索来源、图片路径和等待结果的结构化数据与边界校验                                                            |
+| [`connectors`](../connectors) | 应用注册、账号路由、原生与 MCP 工具归属、工具集和应用权限判断                                                       |
+| `ext/connectors`              | [账号连接与认证](../../docs/connectors.md)，通过所属执行环境的文件接口读取声明                                      |
+| `ext/mcp`                     | [MCP 宿主接入](../../docs/mcp.md#宿主接入与调用校验)、会话、工具绑定与调用租约                                      |
+| `ext/skills`                  | [Skill 的选择、加载和目录刷新](../../docs/skills.md#5-运行时分工)                                                   |
+| `ext/memories`                | [记忆检索、引用读取和授权保存](../../docs/app-server-api.md#memory)                                                 |
+| `ext/web-search`              | 网络搜索与结构化来源                                                                                                |
+| `ext/advisor`                 | [顾问咨询](../../docs/app-server-api.md#advisor)的问题校验、调用次数限制和结果返回                                  |
 
-- crate 用于隔离能力与依赖；目录对齐不要求把所有底层存储、协议或执行库移入扩展。
-- Core 通过通用续跑接口请求后续工作，扩展只返回已由 Thread owner 接受的 Turn；执行仍由 Core 启动。
-- 续跑使用稳定命令身份，恢复和重复通知不会重复创建 Turn；审核 Turn 不参与 Goal 续跑。
-- 工具开始、结果和线程生命周期通知来自已提交事件；回调不得重新进入 Thread 提交锁。
-- MCP 启动、目录变化和结束经扩展接口通知；会话关闭和工具调用仍由 MCP owner 管理。
-- 同名贡献在原注册位置替换；重新组合 registry 保留同一份临时扩展状态。
-- 临时状态按 Session、Thread、Turn 隔离；Turn 结束、Thread 归档和 Session 删除会清理对应范围。
-- `extension/items/list` 保留 `title`、`body`、`status`，通过 `content.type` 区分 `text`、`webSearch`、`image`、`sleep`。最近结果最多保留 64 项，不替代 Thread 的持久历史。
+## 注册与生命周期
 
-时间、等待的工具参数、成本边界及 Codex 对照统一维护在 [Agent 时间与等待](agent-wait.md)。
+宿主通过 [`ExtensionRegistryBuilder`](../ext/extension-api/src/registry.rs) 注册实现，调用 `build()` 生成注册表。
+同类同名的贡献在原位置替换。Skill 激活贡献按注册顺序追加，审核器单独设置。
+`from_registry()` 重新组合时共享原来的 [`ExtensionState`](../ext/extension-api/src/state.rs)。
+临时状态按 Session、Thread、Turn 隔离。Turn 结束、Thread 归档或 Session 删除时清理对应范围及其子范围。
+
+| 何时调用     | 接口和约束                                                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 接受 Turn 前 | [`SkillActivationContributor`](../ext/extension-api/src/contributors.rs) 将选择绑定到确切内容。                                                                                                   |
+| 首次模型调用 | [`ContextContributor`](../ext/extension-api/src/context.rs) 提供带版本的临时证据，Core 按低信任数据处理。                                                                                         |
+| 每次模型调用 | `TurnInputContributor` 提供标明来源、层级和保留策略的[提示片段](../ext/extension-api/src/fragment.rs)，由 [Core](../../docs/core-context.md) 分配预算。                                           |
+| 组装工具     | `ReadOnlyToolContributor` 提供只读工具，`CapabilityToolContributor` 声明所需权限，宿主统一检查并路由。                                                                                            |
+| 执行动作前   | `ApprovalReviewContributor` 只返回[审核建议](../../docs/guardian.md#审核模型与并发限制)，最终授权由 `ActionPolicyEngine` 决定。                                                                   |
+| 状态变化后   | [`LifecycleObserver`、`ToolLifecycleContributor` 和 `McpLifecycleContributor`](../ext/extension-api/src/lifecycle.rs) 接收已提交的事实或 MCP 生命周期通知。回调不能重入提交锁或否决已提交的事实。 |
+| 空闲或续跑   | `IdleContributor` 唤醒调度器，`ContinuationContributor` 在提交锁外通过 Core 的原子入口申请后续 Turn。只有已接纳的 Turn 才交回 Core 执行。                                                         |
+| 展示结果     | `ItemContributor` 为获准访问的 Thread 提供结果。[`ExtensionItemStore`](../ext/extension-api/src/items.rs) 每个 Thread 最多保留 64 项，持久历史由 Core 保存。                                      |
+
+`extension/items/list` 保留标题、正文和状态。[`content.type`](../ext/items/src/lib.rs) 区分 `text`、`webSearch`、`image` 和 `sleep`。
+
+## Agent 与目标续跑
+
+宿主只提供已授权目录的快照。`ext/agent` 按会话、委托或工作流入口校验[角色来源、调用方与能力范围](../../docs/agents.md)，
+通过 Core 启动子任务、发送消息并等待。等待只跟踪本次选定的子任务，条件未满足时不唤醒模型。
+计时等待和子任务等待的参数、取消及成本边界见 [Agent 时间与等待](agent-wait.md)。
+
+`ext/goal` 在每次模型调用前提供目标提示。续跑和恢复使用稳定的命令标识，重复通知不会创建重复 Turn。
+审核 Turn 不自动续跑。Agent 通过工具创建或更新目标不构成用户授权，客户端修改由单独的持久事件记录。
+任务模式的约束见[分析模式、产品命令与 Goal](../task-command-templates/README.md#分析模式产品命令与-goal)。
+
+## 消息队列
+
+协议与客户端共用 [`ash-queue-contract`](../queue-contract/src/lib.rs) 的输入、编辑和状态类型。
+App Server 校验会话、规范化附件并选择执行目录。[`ext/queue`](../ext/queue/src/extension.rs) 注册空闲唤醒与队列展示，
+替换同名贡献时两者都改用新存储。队列通过正常的 Turn 入口交付，不直接调用模型或工具。
+
+- [SQLite 存储](../ext/queue/src/store.rs)按 Thread 保存发送顺序、领取租约、交付结果和去重回执。每个 Thread 最多保留 128 条待交付消息，每条编码后最多 1 MiB。关闭窗口不删除消息。删除 Session 时，待 Thread 停止后清理消息和回执。
+- [交付循环](../ext/queue/src/runtime.rs)在本地入队或关闭时立即唤醒。无待处理消息时每秒检查一次其他进程的写入，有待交付消息或租约时每 100 毫秒检查一次。事务、版本和租约防止重复领取。崩溃后先核对原命令回执，已接收的消息不会另建 Turn。
+- `queue/edit` 校验版本后可暂停、替换、移动或立即发送。编辑时原文保持暂停。普通发送按先进先出交付。立即发送可移到队首或指定当前 Turn 作为追加输入的目标。目标已结束时不会改为新 Turn。
+- 未领取消息可以取消，交付中或已开始的消息走 Turn 中断流程。客户端收到 `queue/changed` 后重新查询 `queue/list`，TUI 不自行出队。
 
 ## 工具活动展示
 
@@ -58,6 +93,10 @@ TUI 将连续的读取、搜索、列出合并展示为 Explore，单次调用�
 | `app-server/src/extensions_connector_runtime.rs`               | `ext/mcp/extensions`；Connector 声明解析归 `ext/connectors/declaration.rs` |
 
 ## Agent 共享讨论板
+
+[`MessageBoardHost`](../agent-message-board-host/src/lib.rs) 提供成员、活动 Turn 和时钟。
+`BoardBackend` 在本地 SQLite 与远端服务之间切换，工具参数和未读确认规则相同。
+本地读取先按游标和首帖索引确定本页话题，再批量查询正文和回复数。单个话题通过主键与回复索引读取。
 
 App Server 默认注册 `board_read` 与 `board_write`。同一 Session 内的根 Agent 和它逐层委托的成员共享讨论板；独立根 Thread、新分叉和其他 Session 各自隔离。默认本地存储已支持同一个 App Server 内的多 Agent 协作，不需要额外消息板进程。调用方 Session、Thread、Turn 来自宿主，模型不能指定。成员参数使用 `spawn_agent` 返回的 Thread ID；`topic` 为消息板根帖的整数 ID。
 
@@ -109,7 +148,7 @@ deletedSessions = ["deleted-session-id"]
 
 每个活动 Turn 在后台取得未读快照，并在通知或重连时刷新。模型请求只读取已经取得的快照，断线时继续运行。显式调用消息板工具返回真实远端结果。完成、失败、中断、归档和 Session 删除会取消接收。确认已读或退订后会丢弃旧快照并重新订阅。完整正文仍用 `board_read` 获取。接收器限制通知帧和预览大小，复用应用 HTTP 的代理、证书、网络权限与取消策略。
 
-一次多 Agent 任务可用频道组织工作，用话题共享发现、阻塞、接口决定和验证证据。此讨论板按 Session 隔离，不保存跨任务 Team 消息；后者的目标契约见 [Agent Team](../teams/README.md)。讨论板不负责分工、权限授予或验收。任务执行见 [Agent 树](../../docs/core-multi-agent.md) 与 [Team 工作流](../ext/workflows/README.md)。
+一次多 Agent 任务可用频道组织工作，用话题共享发现、阻塞、接口决定和验证证据。此讨论板按 Session 隔离，不保存跨任务 Team 消息；后者的目标契约见 [Agent Team](../teams/README.md)。讨论板不负责分工、权限授予或验收。任务执行见 [Agent 树](../../docs/core-multi-agent.md) 与 [Team 工作流](../../docs/core-multi-agent.md#32-team-工作流)。
 
 ## 历史与任务笔记
 
@@ -120,7 +159,16 @@ deletedSessions = ["deleted-session-id"]
 - 持久会话的笔记存入 profile 的 `state.sqlite3`，临时会话仅保存于内存；均与 Session 删除同步清理；它们不替代需要用户授权的长期 Memory。
 - Session、Thread、Turn 身份来自宿主调用上下文，工具参数不能选择其他任务。
 
+## 网络搜索
+
+宿主注入 `WebSearchBackend` 后，[搜索扩展](../ext/web-search/src/extension.rs)才注册 `web_search`。
+工具校验查询参数，后端声明确切网络范围和可选凭据引用。App Server 将范围绑定到动作摘要，执行前检查本次外部访问授权。
+[`JsonWebSearchBackend`](../ext/web-search/src/backend.rs) 通过 HTTP 发送 `WebSearchRequest` 并接收 `WebSearchResponse`，服务地址由宿主提供。
+
 ## 图片服务与署名策略
+
+`ext/git-attribution` 在每次模型调用时重新读取宿主策略，校验提交署名和 PR 说明后提供提示。
+扩展不执行 Git，也不授权提交、推送或创建 PR。
 
 宿主可使用 `AppServerOptions::with_image_generation_backend` 和 `with_git_attribution` 注入实现，也可通过现有 `--product-services` 文件配置：
 
@@ -149,8 +197,6 @@ deletedSessions = ["deleted-session-id"]
 
 ## 审核与验证
 
-- 默认最多四个并发审核，共享隔离的模型运行时；单次任务的等待、执行和重试合计最多 90 秒。
-- 仅明确标记为暂时性服务失败的请求重试，最多三次；无效 JSON、拒绝、权限扩大和取消不重试为批准。
-- 超时、关闭或任务释放会取消并回收审核线程；审核结果必须绑定原 action digest 和 policy revision。
-- Core 的 `decide_turn_action` 和 `ActionPolicyEngine` 保留最终授权权；`TurnActionPolicy` 组合宿主策略、隔离控制策略与审核能力，审核扩展只返回建议。
+- 审核协议、重试与取消见 [Guardian](../../docs/guardian.md#审核模型与并发限制)。Core 的 `decide_turn_action` 与 `ActionPolicyEngine` 保留最终授权，`TurnActionPolicy` 组合宿主策略、隔离控制策略与审核能力。
+- 运行 `just test ash-queue` 检查队列，再用 App Server 队列集成测试检查交付与恢复。讨论板存储和宿主接入分别运行 `just verify ash-agent-message-board` 和 `just verify ash-agent-message-board-host`。
 - 验证覆盖 Goal 续跑与恢复、Agent 角色选择、队列恢复、审核取消和重试、笔记重启与冲突、图片隔离和解码、真实 Turn 中的工具调用与审批，以及协议生成与客户端类型检查。

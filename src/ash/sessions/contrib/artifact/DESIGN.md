@@ -316,8 +316,8 @@ Agent 请求固定版本令牌、目标对象身份、选区或裁切范围、�
 | Library     | [Artifacts README](README.md#依赖与状态归属) 说明已提供图片目录、导入、搜索、收藏、集合与采用入口                                                      | Design 内的素材选择器、版本替换与删除回收；不复制 Design 编辑模型                |
 | Motion      | [motion.ts](../motion/common/motion.ts) 与文档关键帧支持位置、旋转和透明度动画                                                                         | 片段、音轨、统一成片时间线与视频导出                                             |
 | Code        | [designCodeGenerator.ts](../design/browser/code/designCodeGenerator.ts) 从设计对象生成 HTML/CSS/SVG                                                    | 组件映射、应用行为与运行预览；当前导出不支持代码反向修改设计                     |
-| 图片生成    | [image-generation](../../../../../crates/ext/image-generation/README.md) 支持生成、图片编辑和产物保存                                                  | 设计素材版本、选区和引用生命周期                                                 |
-| workflows   | [workflows](../../../../../crates/ext/workflows/README.md) 服务于 `/team`                                                                              | 媒体节点定义、类型校验、依赖执行与局部重跑                                       |
+| 图片生成    | [图片服务](../../../../../crates/docs/extensions.md#图片服务与署名策略) 支持生成、图片编辑和产物保存                                                   | 设计素材版本、选区和引用生命周期                                                 |
+| workflows   | [Team 工作流](../../../../../docs/core-multi-agent.md#32-team-工作流) 服务于 `/team`                                                                   | 媒体节点定义、类型校验、依赖执行与局部重跑                                       |
 
 现有对象关键帧不是视频剪辑，现有 Agent 阶段流程也不是媒体工作流。新增能力按自身内容、执行和生命周期定义，不能仅扩展同名模块就视为完成。
 

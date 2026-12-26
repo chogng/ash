@@ -1,7 +1,6 @@
 # 外部服务连接系统
 
-> 实现：[`crates/ext/connectors/`](../crates/ext/connectors/README.md)，package：
-> `ash-connectors-extension`，调用方使用 `connectors`。
+> [`ash-connectors-extension`](../crates/ext/connectors/src/lib.rs) 提供连接状态、目录和认证服务，调用方使用 `connectors`。
 > Package 入口：[`core-plugins.md`](../crates/docs/core-plugins.md)。
 > Plugin 声明与目录集成：[`plugins.md`](plugins.md)。MCP 调用边界：[`mcp.md`](mcp.md)。
 > 当前状态：Connector domain、SQLite authority、API-token connect/disconnect、App Server 协议、
@@ -104,6 +103,13 @@ adapter；不得成为 `ConnectorId`、connection generation 或本地 runtime r
 
 ## 3. 当前执行路径
 
+[声明读取器](../crates/ext/connectors/src/declaration.rs)通过所属执行环境的 `FileSystem` 限量读取声明。
+[`ConnectorCatalog`](../crates/ext/connectors/src/catalog.rs) 在生产环境通过 `from_activation` 使用已激活包的完整摘要。
+`from_packages` 接受指定包集合，不提供激活代次。`from_manifests` 只读取清单，无法覆盖外部 MCP 定义文件的内容。
+重复标识、无效声明、空标识和含控制字符的展示文本会被拒绝。
+
+### 连接和调用
+
 以下流程适用于支持 API 令牌的连接器。仅由宿主 Provider 管理的账号使用注册的 OAuth 流程，拒绝手动提交 API 令牌。
 
 1. Extensions 路径由 Manager 返回同一 digest 内的 exact Connector/MCP capabilities；legacy 路径由 `PluginActivationSnapshot::resolve` 固定不可变激活快照。两者在扩展内转为带 package digest 的 `ConnectorDefinition`。
@@ -126,16 +132,20 @@ flowchart TD
     D["connector/disconnect"] --> F
 ```
 
-当前 `ConnectorOAuthService` 已实现随机 state、PKCE S256、exact redirect、一次性 callback、超时、
-refresh/revoke 与 stale-generation 防护。`ConnectorDeviceOAuthService` 拥有通用 device-code 生命周期、
-provider poll interval、`slow_down + 5s`、expiry/cancel 与同一 Connector authority transition；provider adapter
-只负责 wire protocol。OAuth credential 在 SecretStore 中以 runtime access token + provider lifecycle bundle
-封装，MCP materialization 只得到 access token，refresh/revoke adapter 只得到 lifecycle bundle。
+### OAuth 连接
 
-GitHub 有三种产品 adapter：confidential direct adapter（host 注入 secret）、推荐的 brokered PKCE adapter
-（client 不持有 GitHub App secret）和 public-client device adapter（无 client secret；GitHub 不提供对应
-public-client remote revoke，因此 UI 只显示 local disconnect）。Desktop 按 `oauthMethods` 优先 browser、否则
-device；browser host 与 TUI 可执行 device flow，user code 复制到 clipboard，且不进入 composer/history。
+[`ConnectorOAuthService`](../crates/ext/connectors/src/oauth.rs) 使用随机 state 和 PKCE S256，
+严格匹配回调地址并校验连接代次。流程标识、state 和 verifier 只保存在内存中。
+回调只能消费一次，过期、state 不符或凭据写入失败时，本次连接转为 `Unavailable`。
+
+[设备授权](../crates/ext/connectors/src/device_oauth.rs)只在内存中保留设备码，遵守服务端轮询间隔、过期和取消要求。
+收到 `slow_down` 后将轮询间隔增加 5 秒。两种授权方式共用连接状态机，服务商适配器负责各自的协议。
+SecretStore 分开保管访问令牌与生命周期凭据。MCP 运行时只取得访问令牌，刷新和撤销所需的凭据仅供认证服务使用。
+
+GitHub 支持三种接入方式。推荐使用代理完成 PKCE 授权，客户端无需持有 GitHub App 密钥。
+直连时由宿主注入密钥。公共客户端可使用无需密钥的设备授权，GitHub 不支持该模式下的远程撤销，
+因此界面只提供本地断开操作。桌面端根据 `oauthMethods` 优先使用浏览器登录，其次使用设备授权。
+浏览器宿主和 TUI 也支持设备授权。用户码复制到剪贴板，不写入输入框或历史记录。
 
 ## 4. 身份、凭据与 generation
 
@@ -147,9 +157,16 @@ device；browser host 与 TUI 可执行 device flow，user code 复制到 clipbo
 | `ConnectorConnectionGeneration` | connect/revoke attempt 的单调身份           | MCP catalog generation                    |
 | `ConnectorSnapshotGeneration`   | 一次 immutable Connector catalog projection | config revision、Tool registry generation |
 
-连接完成必须引用当前 `Connecting` attempt 的 exact connection generation；disconnect 必须推进
-connection generation；任何状态变化都必须同时推进 snapshot generation。这样晚到的 OAuth callback、
-旧 refresh result 或旧 UI command 不能重新激活已撤销的 binding。
+[连接状态机](../crates/ext/connectors/src/connection.rs)在开始连接时递增连接代次并进入 `Connecting`。
+只有当前尝试可以发布 `Connected`，`Unavailable` 也须匹配当前代次。重连与断开都会推进代次，
+每次状态变化也会推进快照版本。旧回调、旧刷新结果和过期客户端命令不能恢复已撤销的连接。
+
+[定义摘要](../crates/ext/connectors/src/definition.rs)包含服务标识、运行时绑定、授权版本和可选的 MCP OAuth 资源地址，排除展示文案与凭据。插件来源使用完整包摘要。
+定义变化后，已连接账号转为 `ReauthorizationRequired`，保留账号信息并停止提供调用入口。
+
+[`ConnectorAuthority::apply`](../crates/ext/connectors/src/authority.rs) 校验预期版本，在同一 SQLite 事务中提交事件和命令回执。
+相同命令重放返回原结果，同一标识对应不同内容则返回 `CommandConflict`。`open_sqlite` 恢复最新状态和回执。
+App Server 通过 `StateRuntime` 提供数据库路径，文件权限、WAL 和等待超时沿用 `ash-sqlite` 的配置。
 
 连接意图由 `ConnectorConnection.enabled` 与账号授权一起保存在 Connector authority。Desktop 详情头部的共享开关和 TUI 的连接切换调用 `connector/enablement/set`：关闭后保留 account 与 credential reference，但 `ready_entries`、runtime admission 和 MCP materialization 均停止提供该连接；重新打开复用原授权和凭据。每次切换都推进 connection 与 snapshot generation，并排空旧代次的调用；重启从 SQLite 事件恢复相同意图。授权定义变化仍要求重新授权。
 
@@ -162,6 +179,13 @@ OAuth refresh/revoke 可以在连接关闭时通过账号生命周期租约访�
 - connect/revoke command 必须由 durable authority 按 expected generation 复核，不能信任客户端 snapshot。
 - MCP tool 仍经过普通 registry collision、policy、approval、durable Tool Call/Result 和 recovery。
 - Extensions/Plugin 验证只证明 declaration/package 合法，不证明外部服务可信或未来调用已批准。
+
+[API 令牌断连](../crates/ext/connectors/src/auth.rs)先停止调用，再清理凭据。清理失败返回 `RetryRequired`，连接保持断开。
+需要远端撤销的 Connector OAuth 流程则先请求服务商撤销，成功后才提交本地断连。远端失败时保留原连接供重试。
+认证码、设备码和刷新令牌不得写入事件或命令回执。
+
+运行 `just check ash-connectors-extension`、`just test ash-connectors-extension` 和 `just rust-warnings ash-connectors-extension`
+检查目录发现、代次校验、SQLite 恢复、重放和认证。跨服务调用还需检查 MCP 测试和 App Server 的 `connector_operations_tests`。
 
 ## 6. 产品接入与部署边界
 

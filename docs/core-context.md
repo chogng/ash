@@ -8,7 +8,7 @@
 >
 > Core 总体边界：[`core.md`](core.md)
 > Canonical Thread/Turn/Item contract：[`protocol.md`](protocol.md)
-> 通用 extension contract：[`crates/ext/extension-api/README.md`](../crates/ext/extension-api/README.md)
+> [扩展注册与生命周期](../crates/docs/extensions.md#注册与生命周期)
 > 多 Agent context inheritance：[`core-multi-agent.md`](core-multi-agent.md)
 > 共享提示词资产契约：[`ash-prompts`](../crates/prompts/README.md)
 > 预算与 token 计量实现：[`ash-context-engine`](../crates/context-engine/README.md)

@@ -113,14 +113,14 @@ Ash 的共享审核数据统一定义在 `guardian.rs`，Core、审核器、上�
 protocol 的类型。审核数据不包含沙箱实例、规则求值器或执行授权；这些仍由实现模块拥有。
 没有新增尚无调用方的模型目录字段。
 
-| 内容                                                     | 归属                                                                                                                 |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 动作和能力身份、审核证据、风险与授权程度、建议及结果绑定 | [`guardian.rs`](src/guardian.rs)；保留原有数据格式与规范化约定                                                       |
-| 风险审核模型、响应约束、并发与取消                       | [`guardian-reviewer`](../ext/guardian-reviewer/README.md)，由 [`guardian-v2`](../ext/guardian-v2/README.md) 接入扩展 |
-| 沙箱执行上下文、审核建议校验、最终执行决定与精确授权     | [`action-policy`](../action-policy/README.md)；审核模型只提供建议                                                    |
-| 人工批准请求和回答                                       | [`interaction/approval.rs`](src/interaction/approval.rs)                                                             |
-| 工具执行前持久化的授权事实                               | [`thread/event.rs`](src/thread/event.rs) 的 `ToolExecutionAuthority`，包括 `AutoReviewed`                            |
-| 审核模型选择、权限模式和系统约束                         | [Guardian 文档](../../docs/guardian.md)；与主模型的推理档位和生成参数分开                                            |
+| 内容                                                     | 归属                                                                                      |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 动作和能力身份、审核证据、风险与授权程度、建议及结果绑定 | [`guardian.rs`](src/guardian.rs)；保留原有数据格式与规范化约定                            |
+| 风险审核模型、响应约束、并发与取消                       | [Guardian 审核模型与并发限制](../../docs/guardian.md#审核模型与并发限制)                  |
+| 沙箱执行上下文、审核建议校验、最终执行决定与精确授权     | [`action-policy`](../action-policy/README.md)；审核模型只提供建议                         |
+| 人工批准请求和回答                                       | [`interaction/approval.rs`](src/interaction/approval.rs)                                  |
+| 工具执行前持久化的授权事实                               | [`thread/event.rs`](src/thread/event.rs) 的 `ToolExecutionAuthority`，包括 `AutoReviewed` |
+| 审核模型选择、权限模式和系统约束                         | [Guardian 文档](../../docs/guardian.md)；与主模型的推理档位和生成参数分开                 |
 
 `turn/review_target.rs` 则表示需要审查的代码变更，与 Guardian 的风险审核没有关系。
 

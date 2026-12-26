@@ -80,7 +80,7 @@ cleanup 完成。
 - `StdioServerCommand` 默认启动受信任的本地命令。`with_clean_environment` 禁止继承宿主环境。
   `with_launcher` 选择执行器，启动失败后不会自动切换为直接执行。启动和初始化共用一个超时预算。
 - `with_authority` 绑定当前授权。宿主在启动前后和发送消息前复核授权，空闲期间定期复核。
-  执行器提供的守卫负责在会话结束或授权撤销时清理进程树。插件策略见[stdio 启动与策略协商](../ext/mcp/README.md#stdio-启动与策略协商)。
+  执行器提供的守卫负责在会话结束或授权撤销时清理进程树。插件策略见[stdio 启动与策略协商](../../docs/mcp.md#stdio-启动与策略协商)。
 - Streamable HTTP 默认 transport 禁止 reqwest redirect（客户端构建时显式设置，同时保留 SDK 的禁用空闲连接池设置），但 OAuth、
   credential refresh 与 credential store 不在本 crate。Managed provider 可提供登录绑定的
   `HttpCredentialScope`；关闭时拒绝新请求、取消等待中的 HTTP／GET 和 POST SSE，排空等待直到

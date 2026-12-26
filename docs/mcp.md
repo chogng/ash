@@ -1,9 +1,6 @@
 # MCP 集成系统
 
-> Product runtime 当前实现：[`crates/ash-mcp/`](../crates/ash-mcp/README.md)，
-> Rust crate：`ash_mcp`
-> Low-level client 当前实现：[`crates/rmcp-client/`](../crates/rmcp-client/README.md)，
-> Rust crate：`ash_rmcp_client`
+> [宿主扩展](#宿主接入与调用校验)负责接入 Agent 和处理授权。[`ash-mcp`](../crates/ash-mcp/README.md) 管理会话与工具目录，[`ash-rmcp-client`](../crates/rmcp-client/README.md) 负责底层传输。
 > 当前状态：low-level client、tools-only product runtime、Config/Connector/Extensions/legacy Plugin hot composition、
 > `tools/list_changed` rebuild、App Server/Core tools vertical slice、Connector disconnect dispatch fence、
 > 独立 Config MCP OAuth 编排、form elicitation 与只读 lifecycle projection 已实现
@@ -142,7 +139,7 @@ operation。[官方架构](https://modelcontextprotocol.io/specification/2025-11
 | MCP surface             | Low-level client                            | Product runtime 策略                                                                                                      |
 | ----------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Base JSON-RPC lifecycle | Current                                     | Current 多 session startup/shutdown；reconnect/health Proposed                                                            |
-| stdio                   | Current direct-local + injectable transport | Current absolute executable startup；sandboxed launcher Proposed                                                          |
+| stdio                   | Current direct-local + injectable transport | 宿主按来源和执行环境选择本地沙箱、远端执行或受信任的直接启动                                                              |
 | Streamable HTTP         | Current unauthenticated/bearer transport    | Current unauthenticated/SecretStore bearer；标准 OAuth lifecycle Current；自动 discovery/刷新 Current；reconnect Proposed |
 | Tools                   | Current 原始 list/call                      | Current catalog/binding/Core approval/durable result；Config/Connector hot rebuild Current                                |
 | Resources               | 尚未暴露                                    | 首发只做 list/read，显式进入 context                                                                                      |
@@ -205,7 +202,8 @@ flowchart TD
     C["ext/connectors：ready runtime bindings"] --> A
     U["User / Directory MCP configuration"] --> A
     H["Credential materializer + process/HTTP host adapters"] --> A
-    A --> M["ash-mcp：multi-server runtime"]
+    A --> E["ash-mcp-extension：宿主接入与调用校验"]
+    E --> M["ash-mcp：multi-server runtime"]
     M --> R["ash-rmcp-client：protocol session / transport"]
     M --> Z["ash-tools：provider-neutral definitions/results"]
     Z --> K["ash-core ToolService"]
@@ -219,8 +217,7 @@ flowchart TD
 - `ash-mcp` 不依赖 `ash-core`、stores、App Server、Desktop、CLI、Extensions Manager 或 Plugin authority；
 - `ash-mcp` 将 revision-specific wire descriptor 转成纯 `McpToolProjection`；
   `ash-tools` 再负责 schema normalization、model-facing definition 和 source-neutral output；
-- `ash-core` 定义 consumer-owned `ToolService` port；App Server adapter 将 MCP tool
-  handle/catalog 适配到该 port，Core 不读取 MCP wire DTO；
+- [`ash-mcp-extension`](../crates/ext/mcp/src/lib.rs) 将 MCP 工具接入 Core 的 `ToolService`，Core 不读取 MCP 协议对象。
 - Extensions Manager 只拥有 artifact/install/lease；App Server adapter 产出 server declaration；两者都不持有 live MCP session；
 - legacy Plugin authority 只产出经过验证的 server declaration，不持有 live MCP session；
 - Connector runtime 只产出 generation-bound ready binding，不持有 live MCP session 或 Tool registry；
@@ -229,17 +226,25 @@ flowchart TD
 - RMCP wire DTO 停在 `ash-rmcp-client` / `ash-mcp` adapter boundary，不进入
   `ash-protocol`、Core 或 App Server protocol。
 
-每个 live server 运行时：
+### 宿主接入与调用校验
 
-```text
-McpServerDefinition
-    → policy/grant resolution
-    → transport connect
-    → initialize + capability negotiation
-    → immutable capability/catalog snapshot
-    → bounded request router
-    → graceful shutdown / reconnect
-```
+App Server 注入与 Connector 共用的 `SecretStore`、OAuth 提供方和交互服务。
+[`compose_mcp_tools`](../crates/ext/mcp/src/composition.rs) 读取已启用的用户配置，带 Connector 的入口还通过
+`ConnectorMcpRuntimeProvider` 解析当前可用的服务。不同来源的服务标识冲突时，组合失败。
+`McpToolComposition` 一并返回工具服务、策略、状态和维持会话的运行时。组合失败时不发布半成品。
+
+[运行时](../crates/ext/mcp/src/runtime.rs)在独立的 Tokio 任务中维护会话。
+[连接控制](../crates/ext/mcp/src/control.rs)只在进程内覆盖连接意图。`tools/list_changed` 触发目录重建，
+完整的新版本在下一次准备模型输入时替换旧版本。已准备的调用保留原有绑定，不按名称重新查找工具。
+
+1. `McpRuntimeOwner::prepare_call` 将绑定和 JSON 对象参数固定为 `McpPreparedCall`。
+2. 审核前检查目录版本、Connector 授权与插件状态，将完整来源和参数写入动作摘要。
+3. Core 持久化决定后，实际分派前再次检查授权并取得 `RuntimeInvocationLease`。
+   `ConnectorAuthority::with_authorized_invocation` 在同一授权锁下核对连接标识、代次和定义摘要。
+4. 调用进入远端会话前，运行时按自己的不可变目录复核绑定。断连后不再接受旧代次的新调用，
+   已分派调用可完成。插件停用或更新时先停止发放旧版本的租约，再等待已有租约释放。
+
+启动、目录变化和关闭通过扩展生命周期接口通知宿主。状态只公开脱敏后的连接状态、版本、工具数和诊断。
 
 ## 6. 身份、定义与快照
 
@@ -386,6 +391,40 @@ stdio supervisor 负责：
 Plugin manifest 中的 command/args/env 只是请求；真正启动前必须经过 install trust、runtime grant
 和 directory policy。`PATH` 查找结果必须在 activation snapshot 中冻结，不能每次调用重新解析。
 
+#### stdio 启动与策略协商
+
+[启动器](../crates/ext/mcp/src/stdio_server_launcher.rs)由宿主选择，插件包不能指定。
+第三方包默认由 `ExecutorStdioServerLauncher` 在本机沙箱中启动。显式分配到远端执行环境的服务由
+[`RemoteLauncher`](../crates/ext/mcp/src/remote_stdio.rs) 启动。两种方式失败时都不回退到直接启动。
+`LocalStdioServerLauncher` 只用于受信任的本地命令。文件和网络规则见[本地 MCP 的运行边界](plugins.md#本地-mcp-的运行边界)，
+资源限制和远端执行条件见[宿主配置](plugins.md#宿主配置)。
+
+沙箱内的服务可在初始化响应的 `capabilities.experimental` 中声明 `"io.github.chogng.ash/sandbox-state": {}`。宿主在每次 `tools/call` 的 `params._meta` 中以同名键附上当前进程的策略摘要。例如，离线服务收到以下值。
+
+```json
+{
+  "version": 1,
+  "filesystem": { "pluginRoot": "readOnly", "pluginData": "readWrite", "workspace": "none" },
+  "network": { "mode": "denied" }
+}
+```
+
+受控网络使用 `{"mode":"managed","protocol":"https-connect","hosts":["api.example.org"],"port":443}`。远程执行的摘要带有 `"execution":"remote"`，且 `pluginData` 为 `none`。宿主过滤调用方提交的策略、启动器和 Codex 专用字段。未声明支持、远程 HTTP 和直接启动的服务均不接收策略摘要。
+
+本地宿主支持子进程角色时，摘要还包含 `session`。同一次调用的 `_meta["io.github.chogng.ash/sandbox-launcher"]` 提供 `executable` 和 `argument`。服务应直接传入参数数组。例如，以下 Python 代码启动包内的辅助程序。
+
+```python
+state = meta["io.github.chogng.ash/sandbox-state"]
+launcher = meta.get("io.github.chogng.ash/sandbox-launcher")
+if launcher and "session" in state:
+    subprocess.run(
+        [launcher["executable"], launcher["argument"], state["session"], "--", "bin/helper", "input"],
+        check=True,
+    )
+```
+
+启动器检查会话标识、入口路径和包目录，Windows 只接受 `.exe`。子进程继承既有沙箱、网络策略和宿主配置的资源上限。会话标识用于识别过期调用，不能授予新权限。该机制不会阻止插件自行创建沙箱内的子进程。服务不得持久化启动路径或会话标识。远程执行端不提供本机启动器。
+
 ### 8.2 Streamable HTTP
 
 HTTP adapter 必须实现：
@@ -496,6 +535,10 @@ Thread、Turn、request 与并发中的 MCP call，不能仅因共享 contract �
 `schemaValidation=false`，因为尚未承诺完整 JSON Schema format 校验。URL elicitation 没有产品安全
 契约，返回 `Decline`。
 
+[表单适配器](../crates/ext/mcp/src/elicitation.rs)在缺少活动交互上下文时返回 `Decline`。
+同一工具调用的绑定向 `Elicitation` 和 `ElicitationResult` Hook 提供 Turn 身份。
+前置 Hook 拒绝时取消表单请求。Hook 进程和同步等待在阻塞线程执行，避免阻塞 MCP 连接。
+
 表单被持久化为 Core `AgentRequest::UserInput`。解决后 live waiter 唤醒同一次工具执行，App Server
 不会再启动第二个 backend resume；取消映射为 MCP `Cancel`。Ash interaction 可以 durable，但 remote
 MCP connection/request 本身不能跨重启恢复；恢复后已 started 且无 terminal result 的调用保持
@@ -566,11 +609,28 @@ MCP 内容可能包含 prompt injection。Ash 必须带 provenance 传入 Core C
 PKCE、state、exact redirect/resource/Config target 复核、一次性 callback 和 SecretStore envelope；
 `McpOAuthProvider` 拥有 authorization-server discovery、endpoint allowlist、client identity、scope、token response parsing、resource binding、refresh 和 remote revoke。产品 host 默认装配标准 HTTP adapter，支持 protected-resource/AS metadata、DCR、预注册 public client ID 与显式 CIMD URL；exact 注入的 Provider 优先。Desktop 与 CLI 使用同一认证服务，支持 browser login、取消与本地退出。
 
-SecretStore envelope 分离 runtime bearer 与 lifecycle secret。MCP transport 只能 materialize bearer，
-refresh/revoke 只能取得 lifecycle 部分；旧 raw bearer 仍可读取以兼容已有配置。App Server callback 会
-重新读取当前 Config target，防止浏览器授权期间 endpoint 或 credential reference 被替换。revoke 在
-调用 provider 前先设置 disconnect intent，并等待 active Tool generation 移除该 server；remote
-revoke 失败时本地 secret 不删除，但 runtime 保持断开，避免凭据仍被继续使用。
+#### 独立服务登录与撤销
+
+[`McpOAuthService`](../crates/ext/mcp/src/auth.rs) 只接受设置了凭据引用的 HTTPS Streamable HTTP 配置，
+服务 URL 不得包含用户信息或片段。目标摘要绑定服务标识、端点和凭据键。授权流程归发起连接所有，
+在内存中最多保留 64 个，10 分钟后过期。连接关闭仅取消未完成的流程，不注销已登录的共享账号。
+
+- **登录**。使用 HTTPS 或本地回环重定向，生成 256 位随机 state 和 S256 挑战值。
+  校验授权地址中的 state、挑战值、重定向地址和资源。回调只能消费一次，交换凭据前再次检查 state 和当前配置目标。
+  Desktop 与 `ash mcp login ID` 使用动态端口和按服务 URL 摘要生成的 `/mcp-oauth/<hash>/callback`。
+  CLI 可通过 `--client-id` 或 `--client-metadata-url` 指定客户端。
+- **凭据与刷新**。SecretStore 分开保存运行时令牌和生命周期凭据，传输层只能取得前者。旧的原始 bearer 仍可读取。
+  请求前可自动刷新即将过期的令牌，收到 401 最多刷新并重试一次。403 或副作用未知时不重试。
+  轮换后的凭据必须先保存再重试，超时不打断已开始的持久化事务。
+- **本地退出**。`ash mcp logout ID` 失效并删除本地凭据，无需服务商远端撤销。
+- **远端撤销**。先使旧登录失效，等待该代次的 HTTP、SSE 和工具调用结束，再撤销先前取得的凭据。
+  失败时保留已失效的凭据以便重试。成功后再次比较登录代次，避免删除并发登录生成的新凭据。
+
+回调与刷新共用凭据文件锁。退出或撤销时在锁内推进持久化代次并关闭旧传输范围，
+释放锁后再等待在途调用结束，避免与等待锁的令牌解析器相互阻塞。排空超时返回错误。
+同一 profile 的各目录共享 `McpOAuthTransports`，通过弱引用跟踪传输。旧的回调与传输不得越过新代次。
+默认 HTTP 发现仅访问公网。私网或代理部署需要在出站许可中明确列出 MCP 和签发方主机。
+凭据封装、授权码和提供方原始错误不能进入配置、对外状态或日志。
 
 ### 12.3 数据外发
 
@@ -687,7 +747,7 @@ security 和 identity。resources/prompts/auth/reconnect 落地时按独立 owne
 工具调用、stdio/HTTP 传输、OAuth 与基础 form elicitation 的已实现行为见前文。以下范围仍未闭合：
 
 - version/revision mismatch、oversized frame/schema bomb 与 late response 的 fixtures 仍需补充。
-- stdio 的 sandboxed launcher/process supervisor 尚未接入；不能把 direct-local connector 视为已提供系统隔离。
+- [stdio 启动器](#stdio-启动与策略协商)仅在受控执行环境中提供隔离。远端执行不提供本机辅助启动器。
 - resource/prompt list/read/get、根目录投影及客户端 catalog/显式选择仍属设计；未选择的内容不能自动进入模型 context。
 - HTTP session resume/reconnect 和第三方额外 OAuth 扩展尚未具备；token 不得进入 config/log/event，断线不能被误判为取消或成功。
 - URL、数组/多选 elicitation、sampling 和 tasks 分别按实际需求评审，具备各自的 capability gate、budget、approval 与 recovery tests 后才可声明支持。
@@ -696,7 +756,13 @@ server crash、取消和 Thread recovery 不能静默重放有副作用调用；
 
 ## 17. 验证门
 
-除 working-tree 常规 `fmt/clippy/test` 外，MCP 必须覆盖：
+本地可用 `cargo test -p ash-mcp-extension --lib` 检查宿主扩展。协议、传输和产品接入分别运行
+`cargo test -p ash-mcp --lib`、`cargo test -p ash-rmcp-client --lib` 和 `cargo test -p ash-app-server --lib`。
+
+修改 RPC 或错误映射时同步协议注册表、schema 样本和 App Server 测试。修改登录流程时保留旧 bearer 的读取测试。
+表单变化需同步能力声明、本地校验和并发取消测试。工具绑定变化需验证审核、分派前复核、已准备调用的保留和断连行为。
+
+MCP 的验证范围包括以下场景。
 
 - revision negotiation 和 capability misuse；
 - stdio stdout 污染、oversized frame、stderr flood、child crash；

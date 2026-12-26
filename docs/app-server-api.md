@@ -492,10 +492,12 @@ list/search 默认每页 20 条，最大 50 条。cursor 绑定 catalog revision
 
 自动召回在当前查询未命中 Project 记忆时，从已获读取授权的关联 Project 取最近更新的最多 3 条作为索引，每条正文至多 320 字节，并计入同一预算。显式搜索仍按查询词返回命中。
 
-`ext/memories` 注册以下模型工具。宿主绑定 Session、Thread 身份；保存只能选择当前任务已授权的 scope，模型不能扩大范围或伪造身份。
+[记忆扩展](../crates/ext/memories/src/lib.rs)通过 `MemoryScopeProvider` 按宿主提供的 Session、Thread 身份解析授权范围，工具参数无法改变任务身份。
+`ContextContributor` 在首次模型调用前提供有界参考资料，由 Core 按低信任数据处理、分配预算并在重试时重读。
+`ReadOnlyToolContributor` 注册查询工具，`memories-save` 单独声明 `ManagedStateWrite` 权限。
 搜索和引用读取复用对应作用域的 `firstInvocation` 读取授权；`disabled` 同时关闭自动召回与工具读取。模型保存由独立的 `modelWrite` 控制。
 
-当前任务存在已开启模型保存的作用域时，ext 通过 `TurnInputContributor` 提供固定的自动整理说明，指导模型保存长期有用的偏好并遵守用户不保存具体信息的要求。每次准备模型输入重新检查授权；说明不包含记忆正文或作用域名称。
+当前任务存在已开启模型保存的作用域时，ext 通过 `TurnInputContributor` 提供固定的自动整理说明，指导模型保存长期有用的偏好并遵守用户不保存具体信息的要求。每次准备模型输入重新检查授权。说明不包含记忆正文或作用域名称。模型只应保存已确认的长期事实，排除凭据、临时进度和未核实的检索结果。
 
 | 模型工具          | 参数                                          | 结果与边界                                                                                                                        |
 | ----------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -506,7 +508,7 @@ list/search 默认每页 20 条，最大 50 条。cursor 绑定 catalog revision
 
 模型不能修改授权或删除记忆。保存使用独立状态写入契约；参数错误和缺少宿主身份会阻止执行；未授权、版本冲突或已删除引用返回明确的工具错误。
 
-模型记忆记录来源 Session、Thread、Turn，同一作用域与标题对应稳定 Memory ID；合并需要精确 revision。用户编辑后取得所有权，模型不能覆盖。写入授权在同一 SQLite 事务中检查，撤销后旧调用不能重放正文。仅已提交写入发布 `memory/changed`。
+模型记忆记录来源 Session、Thread、Turn，同一作用域与标题对应稳定 Memory ID；合并需要精确 revision。用户编辑后取得所有权，模型不能覆盖。写入授权在同一 SQLite 事务中检查，撤销后旧调用不能重放正文。`MemoryEventSink` 只在写入提交后通过 `memory/changed` 发布作用域和目录版本，重放不重复通知。扩展测试可运行 `just test ash-memories-extension`。
 
 `memory/add`、`memory/update` 传递当前 RPC 的取消令牌，`memories-save` 传递当前 Turn 的取消令牌。存储在等待连接或写锁前检查取消，并在取得写事务后、读取或修改记录前再次检查；第二次检查是取消截止点。该检查观察到取消时，正文、记录与 catalog revision、命令回执都不变，不发布通知。取消不会抢占同步锁等待，仍需等到取得锁或存储返回错误。
 
@@ -1504,7 +1506,9 @@ PR 文件最多 3000 个，达到上限的结果设置 `limitReached`，不能�
 
 ## Advisor
 
-此契约由生成协议指纹绑定，客户端与后端必须匹配。工具调用时机、上下文范围和模块归属见 [Advisor](../crates/ext/advisor/README.md)。
+此契约由生成协议指纹绑定，客户端与后端必须匹配。
+[顾问工具](../crates/ext/advisor/src/lib.rs)用于复杂规划、重大决策、反复失败或完成前仍有疑点的任务。
+工作模型按需发起咨询，收到建议后自行核实并继续执行。`question` 必须含非空白字符，UTF-8 编码后最多 8,000 字节。
 
 `session/request` 提供两种顾问操作：
 
@@ -1521,7 +1525,11 @@ Thread 保存普通 Coding Turn 的顾问选择策略；接受 Turn 时将解析
 
 `consultAdvisor` 创建 `kind:"advisor"` 的 Turn，经正常工具权限与取消流程直接执行一次顾问调用，不调用工作模型，也不触发目标自动续跑。普通 Coding Turn 在启用顾问时可以调用 `advisor({question})`。关闭时目录中不提供该工具。
 
-顾问没有可用工具。`advisor` 的唯一参数是 `question`，模型由当前 Turn 的 `AdvisorConfig.model`（`provider` 与模型 ID）确定。Core 固定一次读取的对话序列，带入有效历史、当前任务约束、顾问角色指令和咨询问题；剔除未完成的工具调用，保留已完成调用与结果的配对，沿用已有压缩记录及通用工具结果长度限制。上下文仍超过顾问窗口时明确返回错误。调用过程中固定供应商配置，不会在失败后切换模型。
+顾问没有工具，不能再发起咨询。工具只接受 `question`，模型由本轮冻结的 `AdvisorConfig.model` 确定。
+[`AdvisorModelInvoker`](../crates/core/src/advisor_model_invoker.rs) 固定一次读取的对话序列，带入有效历史、当前任务约束、
+[顾问角色指令](../crates/agent-roles/assets/advisor.md)和咨询问题。附件沿用通用处理流程。
+已完成的工具调用与结果成对保留，当前咨询和其他未完成调用被排除。已有摘要和工具结果长度限制继续生效。
+调用期间固定供应商配置。若仍超出顾问窗口，调用返回错误，不会自动改写主对话的压缩记录或切换模型。
 
 顾问输出作为普通 ToolResult 持久化，成功 JSON 包含 `status:"reviewed"|"declined"`、`model`、`question`、`advice`、`sourceSequence`、`checkpoint`、`elapsedMs`、`usage` 和 `stopReason`；次数超限为 `status:"limitReached"`，模型错误为 `status:"failed"`。权限拒绝及恢复中的结果未知状态使用 Core 的普通工具错误文本。
 
@@ -1529,11 +1537,13 @@ Thread 保存普通 Coding Turn 的顾问选择策略；接受 Turn 时将解析
 
 桌面端和 TUI 的 `/advisor` 打开模型配置，`/advisor <provider/model>` 选择并启用模型，`/advisor off` 关闭顾问但保留选择，`/advisor clear` 清除选择；其他 `/advisor <question>` 参数直接提交一次咨询。`off`、`clear` 和不含空白的 `<provider/model>` 优先按配置命令解析。
 
-桌面端在 Agents 设置中使用单个选择器：选择模型即启用，Off 关闭并保留模型和预算；命令面板的“配置顾问”（`workbench.action.chat.configureAdvisor`）打开同一功能的快捷选择。候选来自统一目录中的可见文本模型。选择器排除已公告退役的型号，并保留已保存的选择。设置页和聊天命令切换模型时保留调用及输出预算，推理档位按目标模型支持情况处理。
+[桌面顾问设置](../src/ash/workbench/contrib/advisor/browser/advisor.contribution.ts)使用单个选择器，选择模型即启用，Off 关闭并保留模型和预算；命令面板的“配置顾问”（`workbench.action.chat.configureAdvisor`）打开同一功能的快捷选择。候选来自统一目录中的可见文本模型。选择器排除已公告退役的型号，并保留已保存的选择。设置页和聊天命令共用[切换规则](../src/ash/workbench/services/chat/common/advisor.ts)，保留调用和输出预算，推理档位按目标模型支持情况处理。
 
 TUI 在“配置 → 通用 → 顾问”中分别设置启用开关和顾问模型；“提供商”只管理供应商。首次在配置页选择模型时保持关闭，须显式开启。
 
 界面从 `model/list` 获取模型；所有端统一请求固定目录 `{}`，通过 `config/read.advisor` 显示当前选择，再通过 `config/update.advisor` 保存。直接咨询使用 `consultAdvisor` 和全局顾问模型，即使旧会话保存了单独的关闭或模型选择也以全局配置为准；只选择模型不创建会话。普通提问中要求“先咨询 Advisor”时，由工作模型决定是否调用 `advisor({question})`。
+
+运行 `just verify ash-advisor --profile ci-test` 可验证咨询工具。接入层还需检查配置冻结、次数限制、取消、上下文超限和工作模型接续执行。
 
 ## 可用语言服务器
 

@@ -89,7 +89,7 @@ model。`origin`、Workbench `actionId` 和 TUI dispatcher identity 都是与 en
 Server-advertised Slash Command 必须有真实执行语义，不能仅凭 origin 猜测统一分发。当前内置
 `/compact` 由 Desktop 直接调用 `SessionRequest::CompactContext`，以独立 Turn 执行并把成功或失败留在
 当前对话；它不会把 `/compact` 文本发给模型。其他 server prompt command 继续把 unchanged invocation
-作为普通 `StartTurn.input`。`/team` 通过 `StartTurn.input` 提交，App Server 将其交给 [Team 工作流](../crates/ext/workflows/README.md) 管理一次协作任务。`/team status` 只读取进度。委托与取消见 [Agent 树](core-multi-agent.md)，持久成员组织见 [Agent Team](../crates/teams/README.md)。Local command 必须存在真实 client execution path，否则不能进入 catalog。
+作为普通 `StartTurn.input`。`/team` 通过 `StartTurn.input` 提交，App Server 将其交给 [Team 工作流](core-multi-agent.md#32-team-工作流) 管理一次协作任务。`/team status` 只读取进度。委托与取消见 [Agent 树](core-multi-agent.md)，持久成员组织见 [Agent Team](../crates/teams/README.md)。Local command 必须存在真实 client execution path，否则不能进入 catalog。
 
 `/ask`、`/plan`、`/debug`、`/swarm` 通过普通消息和队列提交，保留附件。App Server 受理时解析任务命令，队列保存命令身份，Core 在 Turn 中冻结指令和权限约束。只读请求不能通过追加消息转为执行。见 [Agent 任务命令](../crates/task-command-templates/README.md)。
 活跃回合中的 `/compact` 保留草稿，等回合结束后可重新提交。

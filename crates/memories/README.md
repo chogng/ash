@@ -5,7 +5,7 @@
 - 模型通过 ext 在当前 Turn 整理并保存长期事实；`modelWrite` 独立授权、默认关闭，存储事务检查当前授权。
 - 模型记忆按作用域与标题形成稳定身份；合并必须提交已读取的 revision，记录来源 Session、Thread、Turn。用户编辑后归用户所有，模型不能再覆盖。
 - 自动读取按 Profile、Project、Dir 独立授权，默认关闭；显式写入不授予自动读取权限。
-- [Memories 扩展](../ext/memories/README.md) 负责首次调用的上下文贡献和模型搜索、引用读取、保存工具；本 crate 负责读写规则与授权校验。
+- [记忆扩展](../../docs/app-server-api.md#memory) 负责首次调用的上下文贡献和模型搜索、引用读取、保存工具；本 crate 负责读写规则与授权校验。
 - `MemoryStore` 是持久化 port；SQLite 实现由 `ash-state` 提供，App Server 根据 Session 类型和 Project 成员关系选择对应的命名空间，并校验 Code 目录授权。
 - 用户增改与模型保存接收调用方的取消令牌；获得写事务后的检查是取消截止点，具体行为见 [Memory API](../../docs/app-server-api.md#memory)。
 - Dir 使用稳定 `DirId`，不持久化路径；Project 关联不授予目录访问权。

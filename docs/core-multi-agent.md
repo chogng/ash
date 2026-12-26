@@ -162,8 +162,25 @@ child 和等待 delivery receipt 都在 Thread writer 之外。
 - 根 Agent 可为工作建立频道，成员在话题中发布发现、阻塞、接口决定和验证证据。
 - 消息按 Session 与根 Thread 隔离；成员可主动读取历史，提醒只送达其当前活动 Turn。
 - 分工、启动、等待和取消继续使用 Agent 树；讨论内容不能代替委托结果、授权或验收事实。
-- `/team <任务>` 已通过服务端命令启动 `team/coordinator`，由其委托 `team/implementer` 与 `team/reviewer`；这些角色使用同一讨论板。
-- `/team status` 查看结果，`/team resume` 恢复当前执行或重试失败尝试，`/team cancel` 取消协调者及其后代。命令状态由 `crates/ext/workflows` 保存，执行仍归 Core。
+
+### 3.2 Team 工作流
+
+`/team <任务>` 在当前会话启动一次协作。`team/coordinator` 可以委托 `team/implementer` 和 `team/reviewer`，
+所有角色共用本次 Agent 树和讨论板。角色定义见 [Agents](agents.md)。
+
+- 单独输入 `/team` 会恢复已有任务。没有任务时使用最近一条非命令用户消息。
+- `/team status` 读取进度或最终报告，不调用模型。
+- `/team resume` 恢复当前委托。失败或未返回报告时重新委托，可在命令后补充说明。
+- `/team cancel` 取消当前任务及其子委托。
+
+[`ext/workflows`](../crates/ext/workflows/src/lib.rs) 保存进度、报告和命令回执。提交中断后按原命令标识恢复。
+持久会话使用 profile 数据库，临时会话使用内存，删除 Session 时清理。模型执行、权限和 Thread 日志由 Core 管理。
+
+`/team develop` 尚不可用。`parallel` 已记录任务范围、依赖、执行尝试、快照引用、审查、检查与接受结果，
+写入时校验版本并保存命令回执。App Server 根据持久化的委托意图和冻结的 Git 树创建子工作树，缺少意图时拒绝并行委托。
+专用调度、实际检查和代码合入仍待接入。
+
+验证可运行 `just check ash-workflows`、`just test ash-workflows` 和 `just rust-warnings ash-workflows`。
 
 ## 4. 创建（Create）、分叉（Fork）与生成（Spawn）
 

@@ -426,13 +426,34 @@ Guardian 的失败模式必须显式：
 
 ## 10. 当前实现状态
 
+### 审核模型与并发限制
+
+[`guardian-v2`](../crates/ext/guardian-v2/src/lib.rs) 从冻结配置构造无工具的审核模型并注册到扩展。
+[`guardian-reviewer`](../crates/ext/guardian-reviewer/src/classifier.rs) 按[共享协议](../crates/protocol/src/guardian.rs)绑定证据、动作摘要和策略版本。
+审核器先调用 `validate_recommendation` 检查建议的能力范围，[策略引擎](../crates/action-policy/README.md)在授权前再次校验。
+模型不执行动作，也不能签发授权或改变沙箱策略。
+
+[模型契约](../crates/ext/guardian-reviewer/src/model_contract.rs)将提示词和响应格式绑定到 `review-protocol-6`。
+OpenAI 的 `codex-auto-review` 使用 `review-protocol-6-concise`，仅缩短理由，证据要求、响应格式和校验规则相同。
+输入 JSON、提示词、理由长度要求和响应格式合计最多 64 KiB，估算不超过 16,384 个 token。
+[预算检查](../crates/guardian-context/src/budget.rs)将 UTF-8 字节数除以 3 并向上取整，两项限制同时生效。
+`guardian-context` 优先移除较早的可选观察，保留完整的用户指令、回答、委托和待审核动作。必要内容仍超限时不调用模型。
+适配器与分类器都将响应限制在 16 KiB 内。
+
+[`ReviewerPool`](../crates/ext/guardian-reviewer/src/pool.rs) 默认允许 4 个并发审核。排队、退避和模型调用共用 90 秒期限。
+仅临时服务错误和限流允许重试，最多重试两次。同一池共享限流冷却时间。
+[`ReviewModel::complete_async`](../crates/ext/guardian-reviewer/src/review_model.rs) 必须响应取消。取消、超时或无效响应都不能产生批准。
+排队和退避计入审核开销，模型耗时只记录实际调用。
+
+离线回归使用[评估语料及评分规则](../crates/ext/guardian-reviewer/evals/README.md)和[权限契约测试](../crates/ext/guardian-reviewer/tests/eval_contract.rs)。
+
+### 已实现与待验证的行为
+
 已经实现：
 
 - 确定性策略优先的 `ActionPolicyEngine` 决策顺序；
 - 四种风险审查建议；
 - 建议与能力集合两层严格 JSON 解析，以及策略拥有的精确或子集验证；
-- 64 KiB 序列化输入上限，以及适配器和风险审查器两层 16 KiB 响应上限；
-- 提示词、响应模式与审查协议版本的原子绑定；
 - 风险 × 用户授权自动批准矩阵；
 - 绑定审查结论的 `AutoReviewGrant` 与绑定工具调用的执行授权；
 - 长度受限的用户意图和带信任标签的证据；
@@ -442,7 +463,6 @@ Guardian 的失败模式必须显式：
 - 可安全重试的沙箱拒绝二次审查、精确授权、持久化提权与单次重试；
 - 可能已有副作用时禁止重放；
 - 结构化的安全动作建议、拒绝反馈与单 Turn 断路器；
-- App Server 不可变且不带工具的审查模型适配器；
 - 独立的审核连接、模型、思考强度，以及订阅/API 默认分支；
 - 按实际工作目录绑定的审核环境草稿、逐项确认、版本校验、相关证据选择和取消；
 - 合成种子样本集和 Cargo、Bazel 离线契约测试。
@@ -500,7 +520,3 @@ Guardian 的失败模式必须显式：
 - 高风险或极高风险的放宽必须经过确定性策略和可审计版本；
 - 未知执行结果不由风险审查器自动重放；
 - 凭证和密钥不进入评测样本集或普通审查上下文。
-
-Guardian 的实现细节、错误语义和修改指南见
-[`ash-guardian-reviewer` README](../crates/ext/guardian-reviewer/README.md)；确定性决策引擎与授权实现见
-[`ash-action-policy` README](../crates/action-policy/README.md)。

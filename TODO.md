@@ -146,7 +146,7 @@
 
 ## 2026-10-08 main 集成交接余项
 
-- [ ] **并行开发** · `/team develop` 已有持久化和冻结工作树绑定，仍缺专用运行时、调度、review/check 执行、RPC/UI 和 SCM 落地。实现前该入口返回不可用。范围见 [Workflows](crates/ext/workflows/README.md)。
+- [ ] **并行开发** · `/team develop` 已有持久化和冻结工作树绑定，仍缺专用运行时、调度、review/check 执行、RPC/UI 和 SCM 落地。实现前该入口返回不可用。范围见 [Team 工作流](docs/core-multi-agent.md#32-team-工作流)。
 
 ## Rust 函数级增量编译
 
