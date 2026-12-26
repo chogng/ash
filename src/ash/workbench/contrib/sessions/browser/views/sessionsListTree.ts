@@ -12,6 +12,7 @@ import { sessionOrderActions } from './sessionsListActions.js';
 import { attentionSection } from './sessionsListCommon.js';
 import { SessionsListDragAndDrop, type SessionsListDragOptions } from './sessionsListDragAndDrop.js';
 import { getActiveSessionRow } from './sessionsListHelpers.js';
+import { SessionsListProjectMotion } from './sessionsListProjectMotion.js';
 import { SessionsListRenderedRows } from './sessionsListRenderedRows.js';
 import type { SessionListElement } from './sessionsListCommon.js';
 import { SessionItemTemplate } from './sessionsListRenderers.js';
@@ -54,6 +55,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		});
 		// An embedded tree shares its parent's scroll area. Only a measured viewport can window its rows.
 		const virtual = optionsForRows.sizing !== 'fit-content' && !!container.ownerDocument.defaultView?.ResizeObserver;
+		let projectMotion: SessionsListProjectMotion | undefined;
 		super(container, {
 			configurationService,
 			ariaLabel: title,
@@ -71,6 +73,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			findWidgetStyles: defaultFindWidgetStyles,
 			virtualDelegate: renderedRows,
 			virtualized: virtual,
+			onWillRender: () => projectMotion?.willRender(),
 			renderers: renderedRows.renderers,
 			expandOnDoubleClick: false,
 			expandOnlyOnTwistieClick: true,
@@ -87,7 +90,10 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},
 		});
-		if (virtual) this.element.classList.add('ash-sessions-list-virtual');
+		if (virtual) {
+			this.element.classList.add('ash-sessions-list-virtual');
+			projectMotion = this._register(new SessionsListProjectMotion(this));
+		}
 		if (optionsForRows.trackSelection) {
 			this._register(this.onDidChangeSelection(({ browserEvent }) => {
 				if (browserEvent) this.syncSelection();

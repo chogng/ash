@@ -6,6 +6,72 @@ import type { } from '../../../../../../../test/fixtures/browser/sessions.page.j
 suite('Sessions list rendering', () => {
 	const browser = useBrowserTests();
 
+	for (const mode of ['Chat', 'Code']) {
+		test(`${mode} reveals project rows and reverses from the current position without moving focus`, async () => {
+			const { page } = browser;
+			const chat = mode === 'Chat';
+			await page.emulateMedia({ reducedMotion: 'no-preference' });
+			await page.goto(chat ? '/sessions.html?projectCreation&projectSidebarTree' : '/sessions.html?multiHost&sidebarGroups&projectPicker');
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			if (!chat) await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const tree = page.locator('.ash-sessions-list-tree:visible');
+			const project = tree.getByRole('button', { name: chat ? 'Remote research' : 'Search project fixture', exact: true });
+			await expect(project).toHaveAttribute('aria-expanded', String(!chat));
+			await project.focus();
+			const motion = await project.evaluate(async (button: HTMLButtonElement) => {
+				const list = button.closest('.ash-sessions-list-tree')!;
+				const top = () => list.querySelector('[data-section="recent"]')!.getBoundingClientRect().top;
+				const start = top();
+				// Chat's first page arrives after expansion. Sample the frame that inserts the rows.
+				const ready = new Promise<void>(resolve => {
+					const observer = new MutationObserver(() => {
+						if (button.getAttribute('aria-expanded') === 'false' || list.querySelector('[data-parent-project-id]')) {
+							observer.disconnect();
+							resolve();
+						}
+					});
+					observer.observe(list, { childList: true, subtree: true });
+				});
+				button.click();
+				await ready;
+				const child = list.querySelector('[data-parent-project-id]')!.closest('.ash-tree-row')!;
+				const rowAnimations = () => Array.from(list.querySelectorAll('.ash-tree-row')).flatMap(row => row.getAnimations());
+				for (const animation of rowAnimations()) {
+					animation.pause();
+					animation.currentTime = 75;
+				}
+				const halfway = top();
+				const opacity = Number(getComputedStyle(child).opacity);
+				const inert = !!child.closest('[inert]');
+				button.click();
+				const reversed = top();
+				for (const animation of rowAnimations()) animation.finish();
+				return { start, halfway, opacity, inert, reversed, end: top() };
+			});
+			expect(motion.opacity).toBeGreaterThan(0);
+			expect(motion.opacity).toBeLessThan(1);
+			expect(motion.inert).toBe(!chat);
+			expect((motion.halfway - motion.start) * (chat ? 1 : -1)).toBeGreaterThan(0);
+			expect(motion.reversed).toBeCloseTo(motion.halfway, 1);
+			expect(motion.end).toBeCloseTo(motion.start, 1);
+			await expect(project).toBeFocused();
+			await expect(project).toHaveAttribute('aria-expanded', String(!chat));
+			await expect(tree.locator('[inert]')).toHaveCount(0);
+
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await expect(page.locator('.ash-sessions-window')).toHaveClass(/ash-reduce-motion/);
+			const duration = await project.evaluate((button: HTMLButtonElement) => {
+				button.click();
+				const rows = button.closest('.ash-sessions-list-tree')!.querySelectorAll('.ash-tree-row');
+				return Math.max(0, ...Array.from(rows).flatMap(row => row.getAnimations().map(animation => Number(animation.effect!.getTiming().duration))));
+			});
+			// The workbench keeps 0.01ms CSS transitions for transitionend listeners.
+			expect(duration).toBeLessThan(1);
+			await expect(project).toHaveAttribute('aria-expanded', String(chat));
+			await expect(tree.locator('[data-parent-project-id]')).toHaveCount(chat ? 1 : 0);
+		});
+	}
+
 	async function startRename(longList = false) {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost' + (longList ? '&longSessionList' : ''));
