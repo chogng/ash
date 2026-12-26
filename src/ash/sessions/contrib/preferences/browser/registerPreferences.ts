@@ -11,7 +11,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ISessionsPreferences, SessionsPreferences } from './sessionsPreferences.js';
-import { registerWorktreeStorageSuggestion } from '../../sessions/browser/worktreeStorageSuggestion.js';
+import { registerWorktreeStorageSuggestion } from '../../../../workbench/contrib/sessions/browser/views/sessionStorageCleanupNotice.js';
 import { WorktreeCleanupAction } from '../../sessions/browser/worktreeCleanupAction.js';
 import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';

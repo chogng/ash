@@ -137,6 +137,22 @@ impl GitHub {
         }
     }
 
+    pub async fn sandbox(&self, environment: &str, action: SandboxAction) -> Result<SandboxResult> {
+        if self.authorization.host != "github.com" {
+            return Err(Error::PermissionDenied);
+        }
+        match self
+            .invoke(GitHubRequest::Sandbox {
+                environment: environment.to_owned(),
+                action,
+            })
+            .await?
+        {
+            GitHubResponse::Sandbox(value) => Ok(value),
+            _ => Err(Error::InvalidResponse("Unexpected sandbox response".into())),
+        }
+    }
+
     pub async fn search_repositories(
         &self,
         query: &str,

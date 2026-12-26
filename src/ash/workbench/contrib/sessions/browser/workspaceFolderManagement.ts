@@ -1,13 +1,32 @@
 import { extUriBiasedIgnorePathCase, basename } from '../../../../base/common/resources.js';
-import { sessionFileWorkspaces, sessionWorkspaceUri, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { sessionFileWorkspaces, sessionWorkspaceUri, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace } from '../common/agentHostSessionWorkspace.js';
 import { sessionWorkspaceFolderId, type IWorkspace, type IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ISessionsWorkspaceContextService } from '../../../services/workspace/browser/workspaceContextService.js';
-import { IWorkspaceFolderLabelService } from '../../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
+import { ISessionsService } from './sessionsService.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { IWorkspaceFolderLabelService } from '../../../services/workspaces/common/workspaceFolderLabelService.js';
+
+export const ISessionsWorkspaceContextService = createServiceIdentifier<ISessionsWorkspaceContextService>('sessionsWorkspaceContextService');
+
+/** Host workspace and publication of the Explorer's window-local workspace projection. */
+export interface ISessionsWorkspaceContextService {
+	getHostWorkspace(): IWorkspace;
+	bindLocalWorkspaceFolder?(folder: IWorkspaceFolder): Promise<boolean>;
+	updateWorkspace(workspace: IWorkspace, resolvedWorkspace?: Promise<IWorkspace>): void;
+}
+
+/** Undefined directory metadata can project an empty Explorer while the Thread is still loading. */
+export function hasSessionWorkspaceProjection(workspace: IWorkspace, { session, threadId }: IActiveSessionThread): boolean {
+	if (workspace.id !== session.sessionId) return false;
+	const directory = session.getChat(threadId)?.workspace.get();
+	if (directory === undefined) return false;
+	const expected = sessionFileWorkspaces(session, directory);
+	return workspace.folders.length === expected.length && expected.every((folder, index) =>
+		extUriBiasedIgnorePathCase.isEqual(workspace.folders[index]!.uri, sessionWorkspaceUri(folder)));
+}
 
 /** Projects the selected conversation's directory into the window's Explorer workspace. */
 export class WorkspaceFolderManagementContribution extends Disposable {

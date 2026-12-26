@@ -1740,6 +1740,10 @@ use crate::protocol::github::GitHubRepositoryCreateParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubRepositoryParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::github::GitHubSandboxParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::github::GitHubSandboxResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubRepositorySearchParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubRepositorySearchResult;
@@ -6061,6 +6065,7 @@ client_methods! {
     GitHubNotificationsRead => "github/notifications/readAll" { params: GitHubNotificationsReadParams, response: (), serialization: HostedAccountExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubForkCreate => "github/repository/fork" { params: GitHubForkCreateParams, response: GitHubForkResult, serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubAccountList => "github/account/list" { params: GitHubAccountListParams, response: GitHubAccountsResult, serialization: None, cancellation: "operationId", },
+    GitHubSandbox => "github/sandbox" { params: GitHubSandboxParams, response: GitHubSandboxResult, serialization: HostedAccountExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubRepositorySearch => "github/repository/search" { params: GitHubRepositorySearchParams, response: GitHubRepositorySearchResult, serialization: HostedAccountSharedRead, cancellation: "operationId", },
     GitHubRepositoryCreate => "github/repository/create" { params: GitHubRepositoryCreateParams, response: GitHubRemoteRepository, serialization: HostedAccountExclusive, cancellation: "operationId" => PreserveOutcome, },
     GitHubRepositoryBranches => "github/repository/branches" { params: GitHubRepositoryBranchesParams, response: GitHubRepositoryBranchesResult, serialization: HostedRepositorySharedRead, cancellation: "operationId", },
@@ -7146,6 +7151,10 @@ typescript_bindings! {
     crate::protocol::github::GitHubRepositoryVisibility,
     crate::protocol::github::GitHubShareReferenceKind,
     crate::protocol::github::GitHubShareTarget,
+    crate::protocol::github::GitHubSandboxAction,
+    crate::protocol::github::GitHubSandboxParams,
+    crate::protocol::github::GitHubSandboxPort,
+    crate::protocol::github::GitHubSandboxResult,
     crate::protocol::github::GitHubRepositorySearchParams,
     crate::protocol::github::GitHubRepositoryCreateParams,
     crate::protocol::github::GitHubRemoteRepository,

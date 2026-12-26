@@ -1,3 +1,6 @@
+import { Event } from '../../../../../base/common/event.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { ISessionDraftsService, SessionDraftsService } from '../../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { createDraftSession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -61,7 +64,10 @@ test('project continuation seeds a separate Code draft and preserves the source 
 				return current;
 			}
 		} as IProjectService);
-		const management: Pick<ISessionsManagementService, 'sessions' | 'getSession' | 'createNewSession'> = {
+		let parked: ISessionsManagementService['untitledSessions'] = [];
+		const management: Pick<ISessionsManagementService, 'sessions' | 'getSession' | 'createNewSession' | 'untitledSessions' | 'onDidChange'> = {
+			onDidChange: Event.None,
+			get untitledSessions() { return parked; },
 			sessions: [session],
 			getSession: id => session.sessionId === id ? session : undefined,
 			createNewSession(_title, workspace, providerId, activate, forkSource, options) {
@@ -70,14 +76,17 @@ test('project continuation seeds a separate Code draft and preserves the source 
 				assert.equal(activate, false);
 				assert.equal(forkSource, undefined);
 				assert.deepEqual(options, { mode: 'code', projectId: initial.id });
-				return createDraftSession({
+				const created = createDraftSession({
 					untitledSessionId: 'continuation-' + ++drafts, providerId, title: 'New chat', model: undefined,
 					agent: undefined, workspace: workspace ?? { type: 'current' }, mode: 'code'
 				});
+				parked = [created.composer!];
+				return created;
 			},
 		};
 		services.registerInstance(ISessionsManagementService, management as ISessionsManagementService);
 		services.registerInstance(ISessionsService, {
+			editingDraftId: constObservable(undefined),
 			get navigationRevision() { return revision; },
 			async openUntitledSession(id: string, options: unknown) {
 				assert.deepEqual(options, { reveal: 'code' });
@@ -85,6 +94,7 @@ test('project continuation seeds a separate Code draft and preserves the source 
 				opened = id;
 			},
 		} as ISessionsService);
+		services.registerSingleton(ISessionDraftsService, () => services.createInstance(SessionDraftsService, services.get(ISessionsService), constObservable(false)));
 		const total = { reported: 0, complete: true };
 		const usage: ModelUsageSummary = { modelInvocations: 0, inputTokens: total, outputTokens: total, cachedInputTokens: total, cacheWriteInputTokens: total, reasoningTokens: total };
 		const snapshot: ThreadRead = {

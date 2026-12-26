@@ -1,3 +1,8 @@
+import { ISessionPortsService } from '../../../../services/sessions/common/sessionPorts.js';
+import { FocusedChatSessionPortsService } from '../sessionPorts/sessionPortsService.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
+import { ISessionDraftsService, SessionDraftsService } from '../sessionDraftsService.js';
 import { ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { SessionHostService } from '../sessionHostService.js';
 import '../sessionsCoreServices.registration.js';
@@ -16,5 +21,7 @@ class WorkbenchSessionsManagementService extends SessionsManagementService {
 	}
 }
 
+registerSingleton(ISessionPortsService, FocusedChatSessionPortsService, InstantiationType.Delayed);
 registerSingleton(ISessionHostService, SessionHostService, InstantiationType.Delayed);
 registerSingleton(ISessionsManagementService, WorkbenchSessionsManagementService, InstantiationType.Delayed);
+registerSingleton(ISessionDraftsService, new SyncDescriptor(SessionDraftsService, [undefined, constObservable(false)], true));

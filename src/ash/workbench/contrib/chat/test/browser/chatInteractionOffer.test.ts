@@ -1,3 +1,4 @@
+import { AgentSessionApprovalModel } from '../../browser/agentSessions/agentSessionApprovalModel.js';
 import { TestConfigurationService } from '../../../../services/configuration/test/common/testServices.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -166,4 +167,36 @@ test('a refreshed turn waiting on a different request retires the old approval w
 
 	f.offers.fire(next);
 	assert.equal(f.service.getInteractionOffer('session', 'thread'), next);
+});
+
+test('inline session approvals reject stale requests and release only their own thread subscription', async () => {
+	const f = fixture(); using cleanup = f.lifetime;
+	const editor = {};
+	await f.service.subscribeThread('session', 'thread', 0, editor);
+	const pending = new DeferredPromise<ThreadSubscription>();
+	let submissions = 0;
+	f.service.readThread = () => pending.p;
+	f.service.resolveInteraction = async () => { submissions++; };
+	const model = new AgentSessionApprovalModel('session', 'thread', 'turn', f.service);
+	const oldRun = new AgentSessionApprovalModel('session', 'thread', 'old-turn', f.service);
+	f.offers.fire(offer);
+	assert.equal(oldRun.offer.get(), undefined);
+	assert.equal(model.offer.get(), offer);
+	const decision = { type: 'approval', response: { decision: 'approveOnce' } } as const;
+	const submitting = model.respond(offer, decision);
+	const next = { ...offer, interaction: { ...offer.interaction, requestId: 'next' } };
+	f.offers.fire(next);
+	const read = snapshot('request');
+	await pending.complete({ ...read, thread: { ...read.thread, status: 'active' } });
+	await submitting;
+	assert.equal(submissions, 0);
+	assert.equal(model.offer.get(), next);
+	await model.respond(next, decision);
+	assert.equal(submissions, 0);
+	assert.equal(model.offer.get(), undefined);
+	model.dispose();
+	oldRun.dispose();
+	assert.equal(f.service.getInteractionOffer('session', 'thread'), next);
+	await f.service.unsubscribeThread('session', 'thread', editor);
+	assert.equal(f.count().unsubscriptions, 1);
 });

@@ -17,7 +17,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ChecksViewModel, type ChecksEntry } from '../../../../../workbench/contrib/sessions/browser/github/checksViewModel.js';
-import { getCheckStateLabel } from '../../../../../workbench/contrib/sessions/browser/fixCIChecks.js';
+import { CICheckGroup, getCheckGroup, getCheckStateLabel } from '../../../../../workbench/contrib/sessions/browser/fixCIChecks.js';
 import { IChecksOperationService, ChecksOperationService } from '../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
 
 function fixture(api: Partial<IGitHubApi> = {}, chat: Partial<IChatService> = {}, registerOperations = true) {
@@ -58,6 +58,17 @@ async function ready(model: ChecksViewModel): Promise<void> {
 
 suite('Session Changes CI reads', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('only completed failures enable a CI fix', () => {
+		const check = { id: 1, name: 'Build', detailsUrl: null, status: 'completed' };
+		for (const conclusion of ['failure', 'timed_out', 'action_required', 'startup_failure']) {
+			assert.equal(getCheckGroup({ ...check, conclusion }), CICheckGroup.Failed);
+			assert.equal(getCheckGroup({ ...check, conclusion, status: 'in_progress' }), CICheckGroup.Running);
+		}
+		for (const conclusion of ['success', 'skipped', 'cancelled', 'neutral', null]) {
+			assert.notEqual(getCheckGroup({ ...check, conclusion }), CICheckGroup.Failed);
+		}
+	});
 
 	test('quiet checks skip periodic reads and coalesce activity into one catch-up', async () => {
 		mock.timers.enable({ apis: ['setTimeout'] });

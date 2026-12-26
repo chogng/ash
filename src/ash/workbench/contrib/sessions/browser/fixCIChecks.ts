@@ -1,7 +1,7 @@
 import { localize } from '../../../../nls.js';
 import type { GitHubCheckRun } from '../../../../platform/github/common/githubService.js';
 
-const enum CICheckGroup {
+export const enum CICheckGroup {
 	Running,
 	Pending,
 	Failed,
@@ -12,7 +12,7 @@ function isFailedConclusion(conclusion: string | null | undefined): boolean {
 	return conclusion === 'failure' || conclusion === 'timed_out' || conclusion === 'action_required' || conclusion === 'startup_failure';
 }
 
-function getCheckGroup(check: GitHubCheckRun): CICheckGroup {
+export function getCheckGroup(check: GitHubCheckRun): CICheckGroup {
 	if (check.status === 'in_progress') { return CICheckGroup.Running; }
 	if (check.status !== 'completed') { return CICheckGroup.Pending; }
 	return isFailedConclusion(check.conclusion) ? CICheckGroup.Failed : CICheckGroup.Successful;

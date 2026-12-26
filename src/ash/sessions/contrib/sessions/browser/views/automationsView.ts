@@ -1,3 +1,5 @@
+import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import { AutomationHistorySection } from '../../../automations/browser/automationRunHistory.js';
 import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
@@ -77,12 +79,6 @@ interface PlanCard {
 	readonly model: HTMLElement;
 	readonly run: Action;
 	readonly toolbar: WorkbenchToolBar;
-}
-
-interface RunRow {
-	readonly lifetime: DisposableStore;
-	readonly element: HTMLButtonElement;
-	readonly time: HTMLTimeElement;
 }
 
 type AutomationSelection = { readonly kind: 'plan'; readonly id: string; } | { readonly kind: 'run'; readonly id: string; readonly planId?: string; };
@@ -171,6 +167,7 @@ export class AutomationsCardsWidget extends Disposable {
 	private returnFocus: HTMLElement | undefined;
 
 	constructor(container: HTMLElement,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IAutomationService private readonly automations: IAutomationService,
 		@IAutomationDialogService private readonly dialogs: IAutomationDialogService,
 		@IAutomationRunner private readonly runner: IAutomationRunner,
@@ -563,18 +560,6 @@ export class AutomationsCardsWidget extends Disposable {
 			&& (session.backendSessionId ?? session.sessionId) === run.sessionId);
 	}
 
-	private createRunRow(history: HTMLElement, id: string, planId: string): RunRow {
-		const document = history.ownerDocument;
-		const lifetime = new DisposableStore();
-		const time = h(document, 'time');
-		const state = h(document, 'span', { className: 'ash-automation-run-status', attributes: { 'aria-hidden': 'true' } });
-		const element = h(document, 'button', { className: 'ash-automation-run', attributes: { 'data-run-id': id }, properties: { type: 'button' } }, time, state);
-		lifetime.add(addDisposableListener(element, 'click', () => this.openDetails({ kind: 'run', id, planId })));
-		lifetime.add(toDisposable(() => element.remove()));
-		history.append(element);
-		return { lifetime, element, time };
-	}
-
 	private updateAttention(runs: readonly IAutomationRun[]): void {
 		const latest = new Set<string>();
 		const items = runs.filter(run => {
@@ -669,14 +654,13 @@ export class AutomationsCardsWidget extends Disposable {
 				ariaLabel: localize('scheduled.enableSchedule', 'Run on schedule'),
 				onChange: enabled => this.setEnabled(selected.id, enabled),
 			}));
-			const history = h(document, 'div', { className: 'ash-automation-detail-history' });
-			const empty = h(document, 'p', { className: 'ash-automation-empty-history' }, this.emptyHistoryLabel());
-			const historyHeading = h(document, 'h3', {}, localize('automations.history', 'Run history'));
+			const catalogChanged = observableSignalFromEvent(lifetime, this.sessions.onDidChange);
+			const history = lifetime.add(new AutomationHistorySection(document, this.instantiationService, this.historyNotice, (run, openConversation) => {
+				if (openConversation && run.sessionId && run.threadId) this.openRunConversation(run);
+				else this.openDetails({ kind: 'run', id: run.id, planId: selected.id });
+			}));
 			this.details.append(h(document, 'div', { className: 'ash-automation-plan-body' },
-				h(document, 'section', { attributes: { 'aria-label': localize('automations.history', 'Run history') } }, historyHeading, this.historyNotice.element, history, empty),
-				h(document, 'section', {}, instructions, prompt, facts)));
-			const rows = new Map<string, RunRow>();
-			lifetime.add(toDisposable(() => { for (const row of rows.values()) row.lifetime.dispose(); }));
+				history.element, h(document, 'section', {}, instructions, prompt, facts)));
 			lifetime.add(autorun(reader => {
 				const plan = this.automations.automations.read(reader).find(plan => plan.id === selected.id);
 				this.pendingChanged.read(reader);
@@ -696,36 +680,27 @@ export class AutomationsCardsWidget extends Disposable {
 				if (!toggle.busy) toggle.checked = !!plan?.enabled;
 				toggle.enabled = !!plan && this.automations.canUpdateAutomation(selected.id);
 				const historyState = (this.automations.historyState ?? this.automations.catalogueState).read(reader);
-				const message = historyState === 'error'
-					? localize('automations.historyRefreshFailed', 'Could not load run history. Showing the last available history.')
-					: historyState === 'loading' ? localize('sessions.loadingHistory', 'Loading history…') : '';
-				this.historyNotice.update(message, historyState === 'error');
-				history.setAttribute('aria-busy', String(historyState === 'loading'));
-				empty.hidden = historyState !== 'ready' || runs.length > 0;
-				history.hidden = !runs.length;
-				for (const [id, row] of rows) if (!runs.some(run => run.id === id)) {
-					row.lifetime.dispose();
-					rows.delete(id);
-				}
-				for (const item of runs) {
-					let row = rows.get(item.id);
-					if (!row) {
-						row = this.createRunRow(history, item.id, selected.id);
-						rows.set(item.id, row);
+				catalogChanged.read(reader);
+				const sessions = new Map<string, ISession>();
+				if (runs.some(run => run.sessionId && run.definition.target.session.type !== 'newChat')) {
+					for (const session of this.sessions.sessions) {
+						const id = sessionIdentity(session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID, session.backendSessionId ?? session.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID);
+						sessions.set(id, session);
 					}
-					const date = new Date(item.scheduledAt);
-					const time = date.toLocaleString(getNLSLanguage());
-					const label = automationRunStatusLabel(item.status);
-					// Keep the pointer target intact if a refresh arrives during a click.
-					if (row.time.textContent !== time) {
-						row.time.dateTime = date.toISOString();
-						row.time.textContent = time;
-					}
-					row.element.dataset.status = item.status;
-					row.element.ariaLabel = localize('automations.runLink', '{0} · {1}', time, label);
-					row.element.title = label;
 				}
-				this.orderRows(history, runs.map(run => rows.get(run.id)!.element));
+				const titles = new Map<string, string>();
+				const approvals = new Map<string, { session: ISession; threadId: string }>();
+				for (const run of runs) {
+					if (!run.sessionId || run.definition.target.session.type === 'newChat') continue;
+					const session = sessions.get(sessionIdentity(run.providerId, run.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID));
+					if (!session || session.isArchived.read(reader)) continue;
+					titles.set(run.id, session.title.read(reader));
+					if (run.status === 'needsInput' && run.threadId) {
+						const threadId = sessionIdentity(run.providerId, run.threadId, LOCAL_AGENT_HOST_PROVIDER_ID);
+						if (session.getChat(threadId)) approvals.set(run.id, { session, threadId });
+					}
+				}
+				history.update(runs, historyState, titles, approvals);
 			}));
 		} else {
 			const state = h(document, 'span', { className: 'ash-automation-state' });
@@ -852,10 +827,6 @@ export class AutomationsCardsWidget extends Disposable {
 				}
 			}));
 		}
-	}
-
-	private emptyHistoryLabel(): string {
-		return localize('scheduled.emptyHistory', 'No runs yet. Run a task now or wait for its next scheduled time.');
 	}
 
 	private scheduleLabel(schedule: IAutomationSchedule, localZone = localAutomationTimeZone()): string {

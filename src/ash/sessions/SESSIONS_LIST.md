@@ -4,19 +4,25 @@
 
 ## Scope
 
+The editor history follows the window’s workspace folders, including multi-root workspaces. The Agent Window’s Explorer follows the active conversation, so only an explicit workspace pick narrows Chat, Code and Inbox rows. Alerts continue to track other workspaces. The workspace pick belongs to the window and Reset Filters clears it. Neither filtering nor finding changes project membership.
+
+The sidebar uses the shared tree’s find widget and ancestor guides. Find searches the loaded tree and temporarily reveals matching descendants. Global Search remains available from the sidebar toolbar and navigation. The Needs Attention popup uses [SessionsFlatList](../workbench/contrib/sessions/browser/views/sessionsFlatList.ts) to preserve the source order and focused session across updates.
+
 The Sessions list is the primary navigation surface in the Agents Window. It aggregates provider-neutral sessions into a grouped, filterable tree and owns user presentation state such as pins, custom groups, ordering, and collapsed sections.
 
 This specification defines stable placement and state-ownership rules. Row styling, labels, icons, action placement, animation, picker workflows, and implementation algorithms belong in code and focused tests.
 
 ## Ownership
 
+Workbench [SessionsView](../workbench/contrib/sessions/browser/views/sessionsView.ts) manages list visibility, loading, sizing and focus restoration. The Agent Window registers navigation and supplies project commands and dialogs.
+
 | Concern                                           | Owner                                                                                                                                                                    |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Placement, row identity, selection and reordering | Workbench [sessions list](../workbench/contrib/sessions/browser/views/sessionsListTree.ts) and [model](../workbench/contrib/sessions/browser/views/sessionsListModel.ts) |
 | Session catalog and lifecycle                     | `ISessionsManagementService`                                                                                                                                             |
 | Pins, manual row order, and automation filter     | Workbench [`ISessionsListModelService`](../workbench/contrib/sessions/browser/sessionsListModelService.ts)                                                               |
-| Attention classification and ignored occurrences  | `IBlockedSessionsIndicatorService` shared with the title bar                                                                                                             |
-| Sidebar collapse state                            | `WorkbenchObjectTree` and the sidebar's profile preferences                                                                                                              |
+| Attention classification and ignored occurrences  | `BlockedSessions` classifies the catalog. `BlockedSessionsIndicatorModel` filters by window and stores ignored occurrences for the list and title bar. |
+| Sidebar collapse state                            | [`SessionsListStateStorage`](../workbench/contrib/sessions/browser/views/sessionsListStateStorage.ts) and `WorkbenchObjectTree`                                                                                                              |
 | Custom groups and membership                      | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)                                                                       |
 | Top-level group/workspace order                   | `ISessionSectionOrderService`                                                                                                                                            |
 | Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                       |
@@ -82,9 +88,11 @@ Code shows one entry per discussion. An active, pinned or drafted Bot conversati
 
 Scheduled contributes one entry per enabled task using its provider-scoped ID, even before its first run. Opening an entry shows task details. Disabling or deleting the task removes its entry independently of the visibility of its run conversations.
 
-Sessions created by automation runs are hidden by default, with an exception for the active session. Chat and Code share the automation visibility preference and per-session overrides. The reply-based mode lists an automation session after the first accepted user submission. The profile remembers the Include Task Run Conversations filter independently of the default policy. The filter includes task runs unless the user explicitly hid the session. Runs that continue an existing conversation leave its classification intact. Automations retains its own run history. Surfaces that need session-row presentation without sectioning use `SessionsFlatList`.
+Sessions created by automation runs are hidden by default, with an exception for the active session. Chat and Code share the automation visibility preference and per-session overrides. The reply-based mode lists an automation session after the first accepted user submission. The profile remembers the Include Task Run Conversations filter independently of the default policy. The filter includes task runs unless the user explicitly hid the session. Runs that continue an existing conversation leave its classification intact. Automations groups runs by local start date, falling back to scheduled time for unstarted runs. The history starts with the latest 10 runs and expands by 20. Each date group uses a [flat list](../workbench/contrib/sessions/browser/views/sessionsFlatList.ts) keyed by run ID so repeated runs in one conversation remain distinct. Enter opens run details. Alt+Enter opens the linked conversation when available. Surfaces that need session-row presentation without sectioning use `SessionsFlatList`.
 
 ## Placement precedence
+
+The experimental `sessions.drafts.enabled` setting defaults to off. When enabled and AI features are visible, parked inputs appear after Pinned and Needs Attention. Drafts starts collapsed and remembers each mode’s expansion state. Separate Chat and Code composers list their own inputs. When both modes share a composer, both list its unscoped inputs. A fork under its source keeps its nested row. Hiding Drafts preserves inputs and their availability in search and history.
 
 Each session has one primary placement. Recents includes each visible session once regardless of primary placement.
 
@@ -157,7 +165,7 @@ Stale entries that match no current session are inert and may be compacted by th
 
 Chat and Code remember the sort field and direction separately in the profile. Manual row order is scoped to the sidebar mode, section, and sort selection. It applies to durable session rows and leaves nested chats in provider order. Unordered rows follow their default list order. Custom section order is scoped to the sidebar mode and preserves fixed sections.
 
-Filters compose across session type, status, archive/read state, and provider. The archived filter governs both archived sessions and archived nested chats; there is no per-session archive-visibility override. The agent host filter scopes to every provider the selected host entry covers, which is more than one when that entry groups several hosts and none while such a group is empty. The title bar’s Global Search matches linked pull request numbers against the Code session catalog.
+Filters compose across session type, status, archive/read state, and provider. The archived filter governs both archived sessions and archived nested chats; there is no per-session archive-visibility override. The agent host filter scopes to every provider the selected host entry covers, which is more than one when that entry groups several hosts and none while such a group is empty. Global Search matches words across titles and descriptions, ignoring case and combining diacritics. It also matches linked pull request numbers against the Code session catalog.
 
 ## Drag and drop
 
@@ -182,7 +190,9 @@ Session facades may expose catalog-backed peer-chat identities, titles, and inte
 
 ## Persistence
 
-List presentation state is profile-scoped user state. This includes grouping, sorting, filtering, section and nested-session collapse, pins, custom groups, manual sort keys, and section order. A nested session starts expanded, and the user's later collapse or expansion choice persists across list and window recreation. Storage keys are private implementation details; other components change list state through the owning service API.
+Workspace and environment picks belong to the window and filter both saved sessions and parked drafts. Folder windows also remember the provider-qualified IDs of chats they start without a workspace. Promoting a draft records its session, opening a side thread leaves ownership unchanged, and deleting the session removes the record.
+
+Profile preferences include grouping, sorting, visibility filters, section and nested-session collapse, pins, custom groups, manual sort keys, and section order. A session with nested threads starts expanded, and the user's later collapse or expansion choice persists across list and window recreation. A session and its Recents shortcut share that choice within a mode. Folding all projects writes a single profile update through `SessionsListStateStorage`. Storage keys are private implementation details; other components change list state through the owning service API.
 
 ## Change policy
 

@@ -168,7 +168,7 @@ export class ObjectTree<TNode> extends Disposable {
 			expandOnlyOnTwistieClick: typeof expandOnlyOnTwistieClick === 'function' ? (node) => expandOnlyOnTwistieClick(node.element) : expandOnlyOnTwistieClick,
 			getHeight: options.virtualDelegate ? node => options.virtualDelegate!.getHeight(node.element) : options.getHeight ? node => options.getHeight!(node.element) : undefined,
 			dnd: options.dnd ? mapDragAndDrop(options.dnd) : undefined,
-			keyboardNavigationLabelProvider: options.keyboardNavigationLabelProvider ? { getKeyboardNavigationLabel: (element) => options.keyboardNavigationLabelProvider!.getKeyboardNavigationLabel(element) } : undefined,
+			keyboardNavigationLabelProvider: options.keyboardNavigationLabelProvider,
 			findMode: options.findMode,
 			findMatchType: options.findMatchType,
 			selectionPresentation: options.selectionPresentation,

@@ -199,7 +199,7 @@ import type { AgentsWindowHandoff } from '../../platform/window/common/window.js
 import { IStorageService, WillSaveStateReason, StorageScope } from '../../platform/storage/common/storage.js';
 import { IThemeService } from '../../platform/theme/common/themeService.js';
 import { WorkbenchState, IWorkspaceContextService, type IWorkspace } from '../../platform/workspace/common/workspace.js';
-import { ISessionsWorkspaceContextService } from '../services/workspace/browser/workspaceContextService.js';
+import { ISessionsWorkspaceContextService } from '../../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import { IMarkerService } from '../../platform/markers/common/markers.js';
 import { MarkerService } from '../../platform/markers/common/markerService.js';
 import { GitHubService as SessionsGitHubService, IGitHubService as ISessionsGitHubService } from '../../workbench/contrib/sessions/browser/github/githubService.js';

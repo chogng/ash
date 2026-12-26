@@ -1,3 +1,6 @@
+import '../../../../workbench/contrib/sessions/browser/sessionInboxPrioritiesActions.js';
+import { ISessionInboxDecisionsService } from '../../../../workbench/contrib/sessions/common/sessionInboxDecisions.js';
+import { SessionInboxDecisionsService } from '../../../../workbench/contrib/sessions/browser/sessionInboxDecisionsService.js';
 import { inboxVisible } from '../../../browser/parts/sidebarFooter.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -15,6 +18,7 @@ import { InboxNotificationsService } from './inboxNotificationsService.js';
 import { ISessionInbox, SessionInbox } from './sessionInbox.js';
 
 registerSingleton(IInboxNotificationsService, InboxNotificationsService, InstantiationType.Delayed);
+registerSingleton(ISessionInboxDecisionsService, SessionInboxDecisionsService, InstantiationType.Delayed);
 registerSingleton(ISessionInbox, SessionInbox, InstantiationType.Delayed);
 
 const SHOW_INBOX_NOTIFICATIONS_COMMAND_ID = 'sessions.inboxNotifications.show';

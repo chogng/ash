@@ -1,10 +1,11 @@
+import { SessionsListSearchFilter } from './sessionsListSearch.js';
 import { addDisposableListener, isHTMLElement } from '../../../../../base/browser/dom.js';
 import type { IListStyles } from '../../../../../base/browser/ui/list/listWidget.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
-import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { defaultFindWidgetStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
 import type { ISessionsListModelService, ISessionsListTreeNode, SessionsListMode } from '../sessionsListModelService.js';
 import { sessionOrderActions } from './sessionsListActions.js';
@@ -23,6 +24,7 @@ interface SessionTreeRow {
 
 /** Shared tree renderer for the retained controls supplied by each session sidebar. */
 export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
+	private findOrigin?: HTMLElement;
 	private requestedRow: string | undefined;
 	private currentRow: SessionTreeRow | undefined;
 	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
@@ -30,6 +32,7 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly optionsForRows: {
 		readonly rowForId: (id: string) => SessionTreeRow | undefined;
+		readonly searchFields: (element: HTMLElement) => string;
 		readonly sectionTitle: (key: string) => string;
 		readonly trackSelection: boolean;
 		readonly styles?: IListStyles;
@@ -69,7 +72,9 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 			modelOptions: { identityProvider: { getId: SessionsListTree.id } },
 			indent: 0,
 			defaultIndent: 0,
-			indentGuides: 'none',
+			keyboardNavigationLabelProvider: new SessionsListSearchFilter(optionsForRows.searchFields),
+			findMode: 'filter',
+			findWidgetStyles: defaultFindWidgetStyles,
 			reuseRows: true,
 			expandOnDoubleClick: false,
 			expandOnlyOnTwistieClick: true,
@@ -96,6 +101,14 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		this._register(dnd);
 		this.element.classList.add('ash-sidebar-tree', 'ash-sessions-list-tree');
 		this.element.tabIndex = -1;
+		this._register(this.onDidChangeFind(({ pattern }) => {
+			if (pattern || !this.findOrigin || !this.element.querySelector('.ash-tree-find-widget[hidden]')) return;
+			const origin = this.findOrigin;
+			this.findOrigin = undefined;
+			queueMicrotask(() => {
+				if (origin.isConnected && this.element.ownerDocument.activeElement === this.element) origin.focus({ preventScroll: true });
+			});
+		}));
 		// The shared tree owns the indent outside the retained conversation button.
 		this._register(this.onPointer(({ element, browserEvent }) => {
 			const target = browserEvent.target;
@@ -132,6 +145,12 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		}, true));
 	}
 
+	override openFind(): void {
+		const focused = this.element.ownerDocument.activeElement;
+		if (isHTMLElement(focused) && this.element.contains(focused) && !focused.closest('.ash-tree-find-widget')) this.findOrigin = focused;
+		super.openFind();
+	}
+
 	readTree(): readonly ISessionsListTreeNode[] {
 		const read = (nodes: readonly ObjectTreeNode<HTMLElement>[]): ISessionsListTreeNode[] => nodes.flatMap(node => {
 			const { element } = node;
@@ -144,7 +163,9 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 				}];
 			}
 			const item = this.optionsForRows.rowForId(node.id);
-			return item ? [item.describe(children)] : [];
+			if (!item) return [];
+			const row = item.describe(children);
+			return [node.collapsible ? { ...row, collapsed: node.collapsed } : row];
 		});
 		return read(this.model.rootNodes);
 	}

@@ -1,3 +1,4 @@
+import { ISessionDraftsService, SessionDraftsService } from '../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { createDraftSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -42,7 +43,7 @@ import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/l
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { createTestLanguageModelToolsService } from '../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { registerTestVoiceInputServices } from '../../../workbench/test/common/testDictationServices.js';
-import { observableValue } from '../../../base/common/observable.js';
+import { constObservable, observableValue } from '../../../base/common/observable.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
 
@@ -151,7 +152,8 @@ test('opens a local Chat conversation before the backend session request settles
 	viewServices.registerInstance(IEditorGroupsService, emptyEditorGroupsService);
 	viewServices.registerInstance(ISessionGroupsService, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService);
 	viewServices.registerSingleton(ISessionsListModelService, () => viewServices.createInstance(SessionsListModelService));
-	viewServices.registerSingleton(IAgentSessionsService, () => viewServices.createInstance(ChatHistoryModel, undefined));
+	viewServices.registerSingleton(ISessionDraftsService, () => viewServices.createInstance(SessionDraftsService, undefined, constObservable(false)));
+	viewServices.registerSingleton(IAgentSessionsService, () => viewServices.createInstance(ChatHistoryModel));
 	viewServices.registerInstance(IChatWindowService, {
 		_serviceBrand: undefined,
 		registerProvider: () => toDisposable(() => { }),

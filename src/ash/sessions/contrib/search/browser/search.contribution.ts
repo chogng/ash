@@ -26,7 +26,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { SessionsEditorToolContext, SessionsListFocusContext, SessionsSidebarFocusContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { canSearchFiles, NEW_SEARCH_TAB_COMMAND_ID } from '../../editor/browser/addTabActions.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -89,7 +89,7 @@ registerAction2(
 				keybinding: {
 					weight: KeybindingWeight.SessionsContrib,
 					primary: Keybinding.single(logicalKey('f', { primaryKey: true })),
-					when: ContextKeyExpr.or(SessionsSidebarFocusContext.isEqualTo(true), ContextKeyExpr.has('sessionsProjectsListFocused')),
+					when: ContextKeyExpr.or(ContextKeyExpr.and(SessionsSidebarFocusContext.isEqualTo(true), ContextKeyExpr.not(SessionsListFocusContext.key)), ContextKeyExpr.has('sessionsProjectsListFocused')),
 				},
 			});
 		}

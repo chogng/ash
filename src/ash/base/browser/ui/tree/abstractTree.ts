@@ -425,7 +425,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		row.classList.toggle('find-match', this.findController?.isMatch(node) ?? false);
 		row.style.paddingLeft = treeRowPadding(node.depth);
 		row.dataset.treeDepth = String(node.depth);
-		row.dataset.treeExpanded = String(node.collapsible && !node.collapsed);
+		row.dataset.treeExpanded = String(node.collapsible && this.isExpanded(node));
 		row.dataset.treeCollapsible = String(node.collapsible);
 		const inner = h(document, 'div');
 		inner.className = 'ash-tree-row-inner';
@@ -436,7 +436,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		const twistie = h(document, 'span');
 		twistie.className = ['ash-tree-twistie', this.twistieAdditionalCssClass?.(node)].filter(Boolean).join(' ');
 		twistie.setAttribute('aria-hidden', 'true');
-		const twistieState = { collapsible: node.collapsible, expanded: node.collapsible && !node.collapsed };
+		const twistieState = { collapsible: node.collapsible, expanded: node.collapsible && this.isExpanded(node) };
 		if (this.options.renderTwistie) this.options.renderTwistie(node, twistieState, twistie);
 		else if (twistieState.collapsible) appendIcon(twistieState.expanded ? Lxicon.chevronDown : Lxicon.chevronRight, twistie);
 		const contents = h(document, 'div');
@@ -460,8 +460,8 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		}
 		this.updateRowClassName(node, row);
 		row.classList.toggle('collapsible', node.collapsible);
-		row.classList.toggle('expanded', node.collapsible && !node.collapsed);
-		row.classList.toggle('collapsed', node.collapsible && node.collapsed);
+		row.classList.toggle('expanded', node.collapsible && this.isExpanded(node));
+		row.classList.toggle('collapsed', node.collapsible && !this.isExpanded(node));
 		row.classList.toggle('find-match', this.findController?.isMatch(node) ?? false);
 		const padding = treeRowPadding(node.depth);
 		if (row.style.paddingLeft !== padding) row.style.paddingLeft = padding;
@@ -469,7 +469,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		if (!twistie) return;
 		const twistieClass = ['ash-tree-twistie', this.twistieAdditionalCssClass?.(node)].filter(Boolean).join(' ');
 		if (twistie.className !== twistieClass) twistie.className = twistieClass;
-		const expanded = node.collapsible && !node.collapsed;
+		const expanded = node.collapsible && this.isExpanded(node);
 		if (rerender || elementChanged || row.dataset.treeExpanded !== String(expanded) || row.dataset.treeCollapsible !== String(node.collapsible)) {
 			twistie.replaceChildren();
 			const state = { collapsible: node.collapsible, expanded };
@@ -766,8 +766,9 @@ class TreeFindController<T, TNode extends AbstractTreeNode<T>> {
 		this.matched.clear();
 		this.ancestors.clear();
 		const query = pattern.toLocaleLowerCase();
+		const matcher = query ? this.options.labelProvider.createFindMatcher?.(pattern) : undefined;
 		this.matches = query ? candidates.filter(node => {
-			if (!this.matchesNode(node, query)) return false;
+			if (!(matcher ? matcher(node.element) : this.matchesNode(node, query))) return false;
 			this.matched.add(node);
 			if (this.filtering) {
 				for (let parent = node.parent; parent && !this.ancestors.has(parent); parent = parent.parent) {

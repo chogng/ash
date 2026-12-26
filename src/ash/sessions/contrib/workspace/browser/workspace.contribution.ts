@@ -33,7 +33,7 @@ import {
 } from '../../../../workbench/contrib/remote/browser/remoteActions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';
-import { WorkspaceFolderManagementContribution } from './workspaceFolderManagement.js';
+import { WorkspaceFolderManagementContribution } from '../../../../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 
 const retryFolderTrustCommandId = 'sessions.workspace.retryFolderTrust';
 const folderTrustRetryScope = new RawContextKey<string>('sessions.folderTrustRetryScope', '');

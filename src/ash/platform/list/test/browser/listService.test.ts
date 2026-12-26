@@ -1,3 +1,4 @@
+import { ContextKeyService } from '../../../contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
 import { IConfigurationService } from '../../../configuration/common/configuration.js';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { InMemoryConfigurationService } from '../../../configuration/common/inMemoryConfigurationService.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../configuration/common/configurationRegistry.js';
 import { Registry } from '../../../registry/common/platform.js';
-import { ListConfiguration, WorkbenchList, WorkbenchObjectTree, WorkbenchCompressibleAsyncDataTree, type WorkbenchCompressibleAsyncDataTreeOptions, type ResourceOpenEvent } from '../../browser/listService.js';
+import { ListConfiguration, WorkbenchTable, WorkbenchList, WorkbenchObjectTree, WorkbenchCompressibleAsyncDataTree, type WorkbenchCompressibleAsyncDataTreeOptions, type ResourceOpenEvent } from '../../browser/listService.js';
 import { h } from '../../../../base/browser/dom.js';
 import type { IListElementRenderDetails } from '../../../../base/browser/ui/list/list.js';
 
@@ -307,4 +308,32 @@ suite('compressed Tree service assembly', () => {
 		} finally { dom.window.close(); }
 	});
 
+});
+
+test('WorkbenchTable opens the selected row with keyboard and double click and routes context menus', () => {
+	const { window } = new JSDOM('<!doctype html><body></body>');
+	try {
+		using config = new InMemoryConfigurationService();
+		using keys = new ContextKeyService();
+		using table = new WorkbenchTable<string>('Test table', window.document.body, { headerRowHeight: 20, getHeight: () => 24 },
+			[{ label: 'Port', weight: 1, templateId: 'text', project: value => value }],
+			[{ templateId: 'text', renderTemplate: cell => cell, renderElement: (value, _, cell) => { (cell as HTMLElement).textContent = String(value); }, disposeTemplate() { } }],
+			{ configurationService: config, openOnSingleClick: false }, keys);
+		const viewport = table.domNode.querySelector<HTMLElement>('.ash-scrollbar-viewport')!;
+		Object.defineProperties(viewport, { clientWidth: { value: 400 }, clientHeight: { value: 180 } });
+		table.layout(200, 400);
+		table.splice(0, 0, ['one', 'two']);
+		const opened: string[] = [];
+		using open = table.onDidOpen(e => opened.push(e.element));
+		using menu = table.onContextMenu(e => opened.push('menu ' + e.element));
+		const row = table.domNode.querySelectorAll<HTMLElement>('.ash-table-row')[1]!;
+		row.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		row.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+		row.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		row.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true }));
+		assert.deepEqual(opened, ['two', 'two', 'menu two']);
+		assert.equal(table.contextKeyService.getValue('listHasSelectionOrFocus'), true);
+	} finally {
+		window.close();
+	}
 });

@@ -1192,3 +1192,26 @@ fn extension_recommendation_environment_round_trips_without_host_paths() {
         Some(super::ClientMethod::ExtensionsRecommendationEnvironment)
     );
 }
+
+#[test]
+fn github_sandbox_rejects_renderer_credentials_and_arbitrary_targets() {
+    use crate::protocol::github::GitHubSandboxParams;
+    let method = super::client_method_definition("github/sandbox").unwrap();
+    let mut params = serde_json::json!({
+        "operationId":"open", "accountId":"one", "environmentId":"env",
+        "action":{"kind":"open","port":6080,"machine":"sandbox.west"}
+    });
+    let decoded: GitHubSandboxParams = serde_json::from_value(params.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), params);
+    assert_eq!(
+        method.cancellation_operation_id(&params).unwrap(),
+        Some("open".into())
+    );
+    for field in ["url", "accessToken", "authorization"] {
+        params["action"][field] = serde_json::json!("forbidden");
+        assert!(serde_json::from_value::<GitHubSandboxParams>(params.clone()).is_err());
+        params["action"].as_object_mut().unwrap().remove(field);
+    }
+    params["action"]["port"] = serde_json::json!(65536);
+    assert!(serde_json::from_value::<GitHubSandboxParams>(params).is_err());
+}

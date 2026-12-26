@@ -1,3 +1,4 @@
+import { SessionDraftsService } from '../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { createLastViewedReader } from '../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { SessionModel, createDraftSession, copyChat, copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -593,6 +594,51 @@ test('Sessions view navigation skips references that are no longer available', a
 	assert.equal(selectionId(view.codeHost.selection.get()), 'session:session-2:thread-2');
 });
 
+test('an explicit session open supersedes a pending Back without losing the intervening visit', async () => {
+	using sessions = new FakeSessionService([session('first', 'root'), session('second', 'root'), session('third', 'root')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	const reveal = new DeferredPromise<void>();
+	view.recordEntryNavigation('conversation', () => reveal.p, true);
+	await view.openSession('first', 'root');
+	await view.openSession('second', 'root');
+
+	const back = view.openPreviousSession();
+	await view.openSession('third', 'root');
+	await reveal.complete();
+	await back;
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:third:root');
+	assert.equal(view.canNavigateForward, false);
+	await view.openPreviousSession();
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:second:root');
+	await view.openNextSession();
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:third:root');
+});
+
+test('Back cannot supersede a newer thread while the provider prepares it', async () => {
+	using sessions = new FakeSessionService([session('first', 'root'), session('second', 'root'), session('third', 'root')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	const reveal = new DeferredPromise<void>();
+	const prepare = new DeferredPromise<void>();
+	sessions.prepareThread = () => prepare.p;
+	view.recordEntryNavigation('conversation', () => reveal.p, true);
+	await view.openSession('first', 'root');
+	await view.openSession('second', 'root');
+
+	const back = view.openPreviousSession();
+	const opening = view.openThread('third', 'root');
+	await reveal.complete();
+	await back;
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:second:root');
+	assert.equal(view.canNavigateForward, false);
+	await prepare.complete();
+	await opening;
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:third:root');
+});
+
 test('Back skips a Session removed while its history entry is opening', async () => {
 	using sessions = new FakeSessionService([session('first', 'root'), session('removed', 'root'), session('last', 'root')]);
 	using storage = createTestStorage();
@@ -604,7 +650,7 @@ test('Back skips a Session removed while its history entry is opening', async ()
 	view.recordEntryNavigation('conversation', async () => {
 		reveals++;
 		await reveal.p;
-		view.activateSelection(first);
+		view.activateSelection(first, { source: 'history' });
 	}, true);
 	await view.openSession('removed', 'root');
 	await view.openSession('last', 'root');
@@ -933,12 +979,24 @@ test('Chat and Code keep only the current empty composers and skip abandoned one
 	view.openNewSession('', { projectId: 'project' });
 	const code = view.openNewSession();
 	assert.deepEqual(sessions.untitledSessions.map(draft => draft.untitledSessionId), [code.untitledSessionId, chat.id]);
-	assert.deepEqual(view.savedDrafts.get(), []);
+	assert.deepEqual(new SessionDraftsService(view, constObservable(true), sessions, storage).sections.get(), []);
 	await view.openPreviousSession();
 	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:root');
 	assert.equal(view.canNavigateForward, false);
 	assert.deepEqual(loadSessionGridState(storage)?.drafts.map(draft => draft.untitledSessionId), [chat.id]);
 	assert.equal(sessions.startNewSessionCalls, 0);
+});
+
+test('failed draft saves leave no parked session and preserve the active composer', () => {
+	using storage = createTestStorage();
+	using sessions = new FakeSessionService([]);
+	const current = sessions.createNewSession('Current').composer!;
+	const drafts = new SessionDraftsService(undefined, constObservable(true), sessions, storage);
+	assert.throws(() => drafts.save({ text: '  ', contexts: [] }, current), /empty session draft/);
+	storage.store = () => { throw new Error('Storage unavailable'); };
+	assert.throws(() => drafts.save({ text: 'Notes', contexts: [] }, current), /Storage unavailable/);
+	assert.deepEqual(sessions.untitledSessions, [current]);
+	assert.equal(sessions.activeUntitledSession, current);
 });
 
 test('Chat text and Code attachments survive navigation and reload until cleared or sent', async () => {
@@ -956,7 +1014,8 @@ test('Chat text and Code attachments survive navigation and reload until cleared
 		assert.ok(chat?.kind === 'draft');
 		chatId = chat.id;
 		const seen: string[][] = [];
-		using subscription = autorun(reader => seen.push(view.savedDrafts.read(reader).map(draft => draft.untitledSessionId)));
+		const drafts = new SessionDraftsService(view, constObservable(true), sessions, storage);
+		using subscription = autorun(reader => seen.push(drafts.sections.read(reader).flatMap(section => section.items.map(item => item.id))));
 		writeNewChatDraftState(storage, input, `ash-chat:untitled:${chatId}`);
 		assert.deepEqual(seen, [[]]);
 		view.openChatDraft();
@@ -968,6 +1027,7 @@ test('Chat text and Code attachments survive navigation and reload until cleared
 		assert.deepEqual(seen.at(-1), [chatId]);
 		view.recordEntryNavigation('customize', async () => { }, false);
 		assert.deepEqual(seen.at(-1), [codeId, chatId]);
+		assert.equal(drafts.sections.get()[0]?.items[0]?.title, 'Attachments');
 		view.recordEntryNavigation('code', async () => { }, true);
 		assert.deepEqual(seen.at(-1), [chatId]);
 		view.setAgentWindowMode('chat');
@@ -980,7 +1040,8 @@ test('Chat text and Code attachments survive navigation and reload until cleared
 	using sessions = new FakeSessionService([]);
 	using restored = createView(sessions, storage);
 	await restored.initialize();
-	assert.deepEqual(restored.savedDrafts.get().map(draft => draft.untitledSessionId).sort(), [chatId, codeId].sort());
+	const drafts = new SessionDraftsService(restored, constObservable(true), sessions, storage);
+	assert.deepEqual(drafts.sections.get().flatMap(section => section.items.map(item => item.id)).sort(), [chatId, codeId].sort());
 	await restored.restoreChatSelection({ kind: 'draft', id: chatId });
 	assert.deepEqual(readNewChatDraftState(storage, `ash-chat:untitled:${chatId}`), input);
 	writeNewChatDraftState(storage, { text: '  ', contexts: [] }, `ash-chat:untitled:${chatId}`);
@@ -989,7 +1050,7 @@ test('Chat text and Code attachments survive navigation and reload until cleared
 	await restored.openUntitledSession(codeId);
 	assert.deepEqual(readNewChatDraftState(storage, `untitled:${codeId}`), attachment);
 	sessions.promoteUntitledSession(codeId, await sessions.materializeUntitledSession(codeId));
-	assert.deepEqual(restored.savedDrafts.get(), []);
+	assert.deepEqual(drafts.sections.get(), []);
 });
 
 test('organizing and discarding parked Chat drafts use the compact input store', async () => {
@@ -999,10 +1060,11 @@ test('organizing and discarding parked Chat drafts use the compact input store',
 	await view.initialize();
 	const actions = new SessionActionsService(undefined, sessions, storage, {} as IChatSessionNavigationService, {} as ISessionsListModelService, {} as ISessionGroupsService);
 	const input = { text: 'Pending Chat message', contexts: [] };
+	const drafts = new SessionDraftsService(view, constObservable(true), sessions, storage);
 	const park = () => {
 		view.openChatDraft(undefined, id => writeNewChatDraftState(storage, input, `ash-chat:untitled:${id}`));
 		view.openChatDraft();
-		const [draft] = view.savedDrafts.get();
+		const draft = drafts.sections.get()[0]?.items[0]?.draft;
 		assert.ok(draft);
 		return { untitledSessionId: draft.untitledSessionId };
 	};
@@ -1014,7 +1076,7 @@ test('organizing and discarding parked Chat drafts use the compact input store',
 	const removed = park();
 	assert.ok(actions.discardDraft(removed));
 	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${removed.untitledSessionId}`), undefined);
-	assert.deepEqual(view.savedDrafts.get(), []);
+	assert.deepEqual(drafts.sections.get(), []);
 });
 
 test('restore drops abandoned blanks but keeps editor owners, unreadable input and visible panes', async () => {
@@ -1032,7 +1094,8 @@ test('restore drops abandoned blanks but keeps editor owners, unreadable input a
 	view.setDraftRetention(id => id === 'editor');
 	await view.initialize();
 	assert.deepEqual(loadSessionGridState(storage)?.drafts.map(draft => draft.untitledSessionId).sort(), ['editor', 'unreadable', 'visible']);
-	assert.deepEqual(view.savedDrafts.get().map(draft => draft.untitledSessionId), ['unreadable']);
+	const saved = new SessionDraftsService(view, constObservable(true), sessions, storage);
+	assert.deepEqual(saved.sections.get().flatMap(section => section.items.map(item => item.id)), ['unreadable']);
 	assert.equal(selectionId(view.codeHost.selection.get()), 'untitled:visible');
 });
 

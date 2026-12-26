@@ -28,8 +28,7 @@ import { ISessionsManagementService } from '../../../workbench/contrib/sessions/
 import { TestSessionsManagementService as SessionsManagementService } from '../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { ISessionsProvider } from '../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import type { ISession, SessionId } from '../../../workbench/services/sessions/common/session.js';
-import { ISessionsWorkspaceContextService } from '../../services/workspace/browser/workspaceContextService.js';
-import { WorkspaceFolderManagementContribution } from '../../contrib/workspace/browser/workspaceFolderManagement.js';
+import { hasSessionWorkspaceProjection, ISessionsWorkspaceContextService, WorkspaceFolderManagementContribution } from '../../../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import { SessionFileService } from '../../contrib/providers/agentHost/browser/sessionFileService.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
@@ -89,11 +88,18 @@ test('Session files preserve their original directory through selection, directo
 		using files = services.createInstance(SessionFileService, fileHost, () => []);
 		const restoredRoot = 'C:/managed/restored';
 		provider.items[0] = copySession(provider.items[0]!, {
+			fileFolders: [{ authorityId: 'local', root: restoredRoot }, { authorityId: 'local', root: 'C:/shared' }],
 			chats: [...provider.items[0]!.chats.get(), { threadId: 'restored-thread', status: 'active', origin: { type: 'fork', parentThreadId: 'first-thread', parentSequence: 1 }, workspace: { authorityId: 'local', root: restoredRoot } }],
 		});
 		await sessions.openThread('first', 'restored-thread');
 		assert.equal(workspace.getWorkspace().folders[0]!.uri.toString(), URI.file(restoredRoot).toString());
 		assert.equal(workspace.getWorkspace().folders[0]!.name, 'first');
+		const projected = workspace.getWorkspace();
+		const active = { session: provider.items[0]!, threadId: 'restored-thread' };
+		assert.equal(projected.folders.length, 2);
+		assert.ok(hasSessionWorkspaceProjection(projected, active));
+		assert.ok(!hasSessionWorkspaceProjection({ ...projected, folders: projected.folders.slice(0, 1) }, active));
+		assert.ok(!hasSessionWorkspaceProjection({ ...projected, folders: [...projected.folders].reverse() }, active));
 		await files.readFile(URI.file(`${restoredRoot}/main.ts`));
 		assert.deepEqual(calls.pop(), { sessionDirectory: { sessionId: 'first', path: restoredRoot }, path: 'main.ts' });
 		await sessions.openThread('first', 'first-thread');

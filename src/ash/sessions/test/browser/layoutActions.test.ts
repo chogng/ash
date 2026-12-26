@@ -163,7 +163,7 @@ test('Sessions layout commands resolve the current window and release its contex
 
 		get canNavigateBack() { return historyIndex === 1; },
 		get canNavigateForward() { return historyIndex === 0; },
-		recentSessions: [], savedDrafts: constObservable([]),
+		recentSessions: [], editingDraftId: constObservable(undefined),
 		async initialize() { },
 		async openSession() { },
 		async openUntitledSession() { },

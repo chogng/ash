@@ -1,9 +1,8 @@
 import { ISessionsListModelService } from '../sessionsListModelService.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { Event } from '../../../../../base/common/event.js';
-import { localize } from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
-import type { ISessionsService } from '../sessionsService.js';
+import { ISessionDraftsService } from '../sessionDraftsService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import type { IAgentSessionsService } from '../../../chat/browser/agentSessions/agentSessionsService.js';
 import type { IAgentSession, IAgentSessionsModel } from '../../../chat/browser/agentSessions/agentSessionsModel.js';
@@ -22,7 +21,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 	readonly onDidChangeSessions: Event<void>;
 
 	constructor(
-		private readonly view: Pick<ISessionsService, 'savedDrafts' | 'openUntitledSession'> | undefined,
+		@ISessionDraftsService private readonly draftService: ISessionDraftsService,
 		@ISessionsManagementService private readonly owner: ISessionsManagementService,
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
 		@ISessionGroupsService private readonly groups: ISessionGroupsService,
@@ -34,7 +33,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 			this.records = new WeakMap();
 			this.membership = undefined;
 		}));
-		this.onDidChangeSessions = Event.any(owner.onDidChange, presentationChanged, this.view?.savedDrafts.onDidChange ?? Event.None);
+		this.onDidChangeSessions = Event.any(owner.onDidChange, presentationChanged, listModel.windowScope.onDidChange, draftService.onDidChangeInputs);
 	}
 
 	get state(): IAgentSessionsModel['state'] {
@@ -56,7 +55,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 		let id: string;
 		try { id = decodeURIComponent(encoded); } catch { return undefined; }
 		const session = this.owner.getSession(id);
-		const record = session && this.project(session);
+		const record = session && this.listModel.windowScope.includes(session) ? this.project(session) : undefined;
 		if (record?.resource.toString() === key) return record;
 		return record?.children?.find(child => child.resource.toString() === key);
 	}
@@ -64,6 +63,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 	get sessions(): readonly IAgentSession[] {
 		const records = this.drafts();
 		for (const session of this.owner.getSessions()) {
+			if (!this.listModel.windowScope.includes(session)) continue;
 			const record = this.project(session);
 			if (record) records.push(record);
 		}
@@ -71,16 +71,13 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 	}
 
 	private drafts(): IAgentSession[] {
-		return (this.view?.savedDrafts.get() ?? this.owner.untitledSessions).map(draft => ({
+		return this.draftService.drafts.get().filter(({ draft }) => this.listModel.windowScope.includesDraft(draft.untitledSessionId, this.owner)).map(({ draft, title, open }) => ({
 			id: `draft:${draft.untitledSessionId}`, resource: sessionResource('draft', draft.untitledSessionId),
-			label: draft.title.trim() || localize('chat.title.new', 'New Chat'), description: '', kind: 'draft', target: { untitledSessionId: draft.untitledSessionId },
+			label: title, description: '', kind: 'draft', target: { untitledSessionId: draft.untitledSessionId },
 			active: this.owner.activeUntitledSession?.untitledSessionId === draft.untitledSessionId,
 			isArchived: () => false, isPinned: () => false,
 			getEditorInput: () => new ChatEditorInput(`untitled:${draft.untitledSessionId}`, draft.title),
-			open: () => {
-				if (this.view) return this.view.openUntitledSession(draft.untitledSessionId);
-				this.owner.selectUntitledSession(draft.untitledSessionId);
-			},
+			open: () => open(),
 		}));
 	}
 

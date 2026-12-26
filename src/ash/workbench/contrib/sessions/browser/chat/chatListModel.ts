@@ -3,7 +3,7 @@ import { raceCancellationError } from '../../../../../base/common/async.js';
 import { CancellationError, onUnexpectedError } from '../../../../../base/common/errors.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { sessionCopyOperations, type ChatMenuEntry } from '../views/sessionsListActions.js';
-import { ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
+import { getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
 import { ISessionsService } from '../sessionsService.js';
 import { getMainChat, isInlineFollowUp, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
 import { sessionKey, type SessionGroupingContext } from '../views/sessionsListCommon.js';
@@ -595,7 +595,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 				if (group.sessionIds.length && !group.sessionIds.some(id => sessionIds.has(id))) continue;
 				const members = new Set(group.sessionIds);
 				const rows = (recent?.rows ?? []).filter(entry => entry.sessionId && members.has(entry.sessionId));
-				groups.splice(recent ? groups.indexOf(recent) : groups.length, 0, { key: `group:${group.sectionId}`, title: group.name, rows });
+				groups.splice(recent ? groups.indexOf(recent) : groups.length, 0, { key: getSessionGroupSectionId(group.sectionId), title: group.name, rows });
 			}
 			groups.splice(groups[0]?.key === 'pinned' ? 1 : 0, 0,
 				{ key: 'projects', title: localize('projects.title', 'Projects'), rows: [] });

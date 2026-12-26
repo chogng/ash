@@ -9,6 +9,10 @@ import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 export class ChatWidgetService extends Disposable implements IChatWidgetService {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeWidgets = this.changed.event;
+	private readonly focusedSessionChanged = this._register(new Emitter<void>());
+	readonly onDidChangeFocusedSession = this.focusedSessionChanged.event;
+	private lastWidget: IChatWidget | undefined;
+	private lastSessionId: string | undefined;
 	private readonly widgets = new Map<IChatWidget, DisposableStore>();
 	private focused: IChatWidget | undefined;
 	private readonly replyOnlyInput;
@@ -16,7 +20,7 @@ export class ChatWidgetService extends Disposable implements IChatWidgetService 
 	constructor(@IContextKeyService contextKeys: IContextKeyService) {
 		super();
 		this.replyOnlyInput = ChatContextKeys.replyOnlyInput.bindTo(contextKeys);
-		this._register(this.onDidChangeWidgets(() => this.updateFocusedInputContext()));
+		this._register(this.onDidChangeWidgets(() => this.updateFocusedChat()));
 		this._register(toDisposable(() => this.replyOnlyInput.reset()));
 	}
 
@@ -37,7 +41,7 @@ export class ChatWidgetService extends Disposable implements IChatWidgetService 
 		lifetime.add(addDisposableListener(widget.domNode, 'focusin', () => {
 			if (widget.visible && this.focused !== widget) {
 				this.focused = widget;
-				this.updateFocusedInputContext();
+				this.updateFocusedChat();
 			}
 		}));
 		if (widget.visible && widget.domNode.contains(widget.domNode.ownerDocument.activeElement)) this.focused = widget;
@@ -51,12 +55,19 @@ export class ChatWidgetService extends Disposable implements IChatWidgetService 
 		});
 	}
 
-	private updateFocusedInputContext(): void {
-		this.replyOnlyInput.set(this.lastFocusedWidget?.input.replyOnly === true);
+	private updateFocusedChat(): void {
+		const widget = this.lastFocusedWidget;
+		this.replyOnlyInput.set(widget?.input.replyOnly === true);
+		if (widget !== this.lastWidget || widget?.sessionId !== this.lastSessionId) {
+			this.lastWidget = widget;
+			this.lastSessionId = widget?.sessionId;
+			this.focusedSessionChanged.fire();
+		}
 	}
 
 	protected override disposeCore(): void {
 		this.focused = undefined;
+		this.lastWidget = undefined;
 		this.widgets.clear();
 		super.disposeCore();
 	}

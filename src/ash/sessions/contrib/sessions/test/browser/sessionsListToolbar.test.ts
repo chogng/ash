@@ -6,6 +6,62 @@ import { Editor } from '../../../../../../../test/automation/editor.js';
 suite('Sessions list toolbar', () => {
 	const browser = useBrowserTests();
 
+	test('Code scopes results by workspace and resets without altering project membership', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		const more = list.getByRole('button', { name: 'More Sessions Actions', exact: true });
+		const hostB = list.getByRole('button', { name: 'Task from Host B', exact: true }).first();
+		await expect(hostB).toBeVisible();
+		await more.press('Enter');
+		await page.getByRole('menuitem', { name: 'Workspace All Workspaces', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: /host-a$/ }).click();
+		await expect(hostB).toHaveCount(0);
+		await expect(list.locator('[data-parent-project-id]').getByRole('button', { name: 'Task from Host A', exact: true })).toBeVisible();
+		await more.press('Enter');
+		await page.getByRole('menuitem', { name: 'Reset Filters', exact: true }).click();
+		await expect(hostB).toBeVisible();
+		const notice = list.locator('.ash-sessions-list-notification');
+		await expect(notice).toBeVisible();
+		await notice.getByRole('button', { name: /^Undo/ }).press('Enter');
+		await expect(hostB).toHaveCount(0);
+		await expect(notice).toHaveCount(0);
+		await more.press('Enter');
+		await page.getByRole('menuitem', { name: 'Reset Filters', exact: true }).click();
+		await notice.getByRole('button', { name: 'Dismiss' }).press('Escape');
+		await expect(notice).toHaveCount(0);
+		await expect(hostB).toBeVisible();
+	});
+
+	test('list find reveals matching collapsed descendants without changing stored expansion', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
+		const conversation = list.locator('[data-parent-project-id]').getByRole('button', { name: 'Task from Host A', exact: true });
+		await expect(conversation).toBeVisible();
+		const guide = list.locator('.ash-tree-row:has([data-parent-project-id])').filter({ hasText: 'Task from Host A' }).locator('.ash-tree-indent-guide').last();
+		await expect(guide).toBeVisible();
+		await project.press('ArrowLeft');
+		await expect(conversation).toHaveCount(0);
+		await project.press('ControlOrMeta+f');
+		const input = list.locator('.ash-tree-find-widget input');
+		await expect(input).toBeFocused();
+		await input.fill('fixture tásk');
+		await expect(conversation).toBeVisible();
+		await expect(project).toHaveAttribute('aria-expanded', 'true');
+		await input.fill('nonexistent-123');
+		await expect(conversation).toHaveCount(0);
+		await input.press('Escape');
+		await expect(input).toBeHidden();
+		await expect(project).toHaveAttribute('aria-expanded', 'false');
+		await expect(conversation).toHaveCount(0);
+	});
+
 	test('keeps actions visible on devices without hover', async () => {
 		const { page } = browser;
 		const session = await page.context().newCDPSession(page);
@@ -367,7 +423,7 @@ suite('Sessions list toolbar', () => {
 					const showName = chinese ? '显示' : 'Show';
 					const menuItems = filterMenu.getByRole('menuitem');
 					const resetName = chinese ? '重置筛选器' : 'Reset Filters';
-					const names = [groupName, sortName, showName, resetName];
+					const names = [groupName, sortName, showName, chinese ? '在会话列表中查找' : 'Find in Sessions', resetName];
 					await expect(menuItems).toHaveCount(names.length);
 					for (const [index, name] of names.entries()) await expect(menuItems.nth(index)).toHaveAccessibleName(name);
 					const group = filterMenu.getByRole('menuitem', { name: groupName, exact: true });

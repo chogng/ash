@@ -2,7 +2,7 @@ import { copyChat, createSession, copySession } from '../../../src/ash/workbench
 import { SessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
 import { GitHubDiffSide } from '../../../src/ash/platform/github/common/githubService.js';
-import type { AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
+import type { AgentInteractionOffer, AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
@@ -106,8 +106,18 @@ export function installMultiHostSessionsFixture(): {
 				let addressedReply = false;
 				const discussionReplies = new Map<string, Thread['turns']>();
 				const discussionSessions = new Map<string, ISession>();
+				let approval: AgentInteractionOffer | undefined = params.has('inlineApproval') && name === 'Host B' ? {
+					sessionId: 'same', threadId: 'same', connectionGeneration: 1, turnId: 'approval-turn',
+					interaction: { requestId: 'approve-b', request: { type: 'approval', request: {
+						reason: 'Read the release notes', command: { program: 'cat', arguments: ['release notes.md'] },
+						capabilities: [{ kind: 'fileRead', scope: 'release notes.md' }],
+						allowedDecisions: ['approveOnce', 'decline', 'approveForSession'],
+					} } },
+				} : undefined;
 				const read = (sessionId: string, threadId: string): ThreadRead => ({
-					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: discussionReplies.get(sessionId) ?? [] },
+					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: approval ? [{
+						kind: 'coding', execution: 'agent', approvalMode: 'manual', usage, items: [], turnId: approval.turnId, status: 'waitingForApproval', pendingInteraction: { requestId: approval.interaction.requestId, kind: 'approval' },
+					}] : discussionReplies.get(sessionId) ?? [] },
 					transcript: {
 						sessionId, threadId, durableSequence: 1, revision: 1,
 						entries: sessionId === createdChat?.sessionId && addressedReply ? [{
@@ -134,7 +144,13 @@ export function installMultiHostSessionsFixture(): {
 				};
 				const chat = {
 					onDidSubmitRequest: Event.None, onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None, onDidChangeInteractionOffer: Event.None,
-					getInteractionOffer: () => undefined, listSlashCommands: async () => [], readAdvisorDefault: async () => null,
+					getInteractionOffer: () => approval,
+					resolveInteraction: async (options: Parameters<IChatService['resolveInteraction']>[0]) => {
+						if (!approval || options.turnId !== approval.turnId || options.requestId !== approval.interaction.requestId || options.expectedSequence !== 1 || options.response.type !== 'approval') throw new Error('Invalid approval target');
+						record(options.response.response.decision, options.sessionId, options.threadId);
+						approval = undefined;
+					},
+					listSlashCommands: async () => [], readAdvisorDefault: async () => null,
 					readThread: async (sessionId: string, threadId: string) => { record('read', sessionId, threadId); return read(sessionId, threadId); },
 					subscribeThread: async (sessionId: string, threadId: string) => { record('subscribe', sessionId, threadId); return { ...read(sessionId, threadId), updates: [] }; },
 					unsubscribeThread: async (sessionId: string, threadId: string) => { record('unsubscribe', sessionId, threadId); },

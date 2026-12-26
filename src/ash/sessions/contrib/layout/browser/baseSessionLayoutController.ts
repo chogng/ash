@@ -34,7 +34,7 @@ import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
-import { hasSessionWorkspaceProjection } from '../../../services/workspace/browser/workspaceContextService.js';
+import { hasSessionWorkspaceProjection } from '../../../../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';
 
 const conversationEditorsKey = 'sessions.layout.conversationEditors';

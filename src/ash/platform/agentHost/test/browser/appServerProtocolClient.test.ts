@@ -2018,3 +2018,31 @@ test('GitHub CI operations use generated contracts, selected grants and immutabl
 	assert.equal(transport.frames.filter(frame => frame.method === 'github/check/rerun').length, 1);
 	assert.equal(client.state, 'ready');
 });
+
+test('GitHub sandbox uses the selected grant and only sends a machine identifier for relay setup', async () => {
+	const transport = new ProtocolTransport();
+	const client = new AppServerProtocolClient(transport);
+	using cleanup = toDisposable(() => client.dispose());
+	await client.connect();
+	const { api, relay } = new AppServerGitHubService(client).createCloudSandbox('selected');
+	assert.ok(relay);
+	using source = new CancellationTokenSource();
+	const reading = api.listPorts('env', source.token);
+	const list = transport.frames.at(-1)!;
+	assert.equal(list.method, 'github/sandbox');
+	transport.frame({ id: list.id, result: { kind: 'ports', ports: [] } });
+	assert.deepEqual(await reading, []);
+	const opening = relay.open({ environmentId: 'env', port: 6080, machine: 'sandbox.west' }, source.token);
+	const open = transport.frames.at(-1)!;
+	assert.deepEqual(open.params, {
+		operationId: (open.params as { operationId: string }).operationId, accountId: 'selected', environmentId: 'env',
+		action: { kind: 'open', port: 6080, machine: 'sandbox.west' },
+	});
+	transport.frame({ id: open.id, result: { kind: 'opened', id: 'relay', url: 'ws://127.0.0.1:8080/once' } });
+	assert.equal((await opening).kind, 'opened');
+	const closing = relay.close('env', 'relay');
+	const close = transport.frames.at(-1)!;
+	assert.deepEqual((close.params as { action: unknown }).action, { kind: 'close', id: 'relay' });
+	transport.frame({ id: close.id, result: { kind: 'done' } });
+	await closing;
+});

@@ -120,6 +120,7 @@ ignore = { workspace = true }
 github = { workspace = true }
 ash-http-client = { workspace = true }
 ash-websocket-client = { workspace = true }
+tokio-tungstenite = { workspace = true }
 ash-hooks = { workspace = true }
 ash-home = { workspace = true }
 ash-install-context = { workspace = true }
@@ -185,7 +186,6 @@ github-extension = { package = "ash-github-extension", path = "../../extensions/
 http-test-support = { package = "ash-http-test-support", path = "../http-test-support" }
 github-authentication = { package = "ash-github-authentication", path = "../../extensions/github-authentication" }
 mxc-sandbox = { workspace = true }
-tokio-tungstenite = { workspace = true }
 ash-context-engine = { workspace = true }
 image = { workspace = true, features = ["png"] }
 ash-uds = { workspace = true }

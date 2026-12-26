@@ -62,7 +62,7 @@ export function registerAutomationsAccessibility(): IDisposable {
 						const widgets = chatWidgets!.getAllWidgets();
 						const scope = widgets.length ? providerScopes!.getScopes().find(scope => scope.providerId === run.providerId) : undefined;
 						const display = automationRunWithLocalProgress(run, widgets, scope);
-						return `${new Date(display.scheduledAt).toLocaleString(getNLSLanguage())} · ${automationRunStatusLabel(display.status)}${display.message ? ` · ${display.message}` : ''}`;
+						return `${new Date(display.startedAt ?? display.scheduledAt).toLocaleString(getNLSLanguage())} · ${automationRunStatusLabel(display.status)}${display.message ? ` · ${display.message}` : ''}`;
 					}),
 				].filter(Boolean).join('\n'), () => focused?.focus(), AccessibilityVerbositySettingId.Automations);
 		},

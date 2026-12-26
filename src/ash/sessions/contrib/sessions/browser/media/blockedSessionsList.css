@@ -1,0 +1,68 @@
+.ash-blocked-sessions {
+	display: flex;
+	flex-direction: column;
+	width: min(420px, calc(100vw - var(--ash-spacing-size320)));
+	max-height: min(480px, 70vh);
+	padding: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-blocked-header,
+.ash-blocked-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size80);
+}
+
+.ash-blocked-header strong,
+.ash-blocked-row > span {
+	flex: 1;
+}
+
+.ash-blocked-header strong,
+.ash-blocked-row > span,
+.ash-blocked-row > small {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-blocked-results {
+	overflow-y: auto;
+	min-height: 0;
+}
+
+.ash-blocked-row {
+	min-height: var(--ash-spacing-size400);
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-blocked-row > small,
+.ash-blocked-empty {
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+}
+
+.ash-blocked-empty {
+	padding: var(--ash-spacing-size120);
+}
+
+.ash-blocked-row:hover,
+.ash-blocked-sessions .focused .ash-blocked-row {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-blocked-sessions .ash-list:focus-visible .focused .ash-blocked-row {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+
+.ash-blocked-sessions .ash-list-row:not(.focused, :hover, :focus-within) .ash-button {
+	visibility: hidden;
+}
+
+.ash-blocked-sessions [hidden] {
+	display: none;
+}

@@ -64,7 +64,12 @@ class SettingsFile extends Disposable {
 		private readonly onError: (error: unknown) => void,
 	) {
 		super();
-		this._register(files.watch(dirname(resource), { recursive: false, excludes: [] }));
+		try {
+			this._register(files.watch(dirname(resource), { recursive: false, excludes: [] }));
+		} catch (error) {
+			// Browser providers can reject a missing settings directory before the first read.
+			if (!(error instanceof Error) || toFileSystemProviderErrorCode(error) !== FileSystemProviderErrorCode.FileNotFound) throw error;
+		}
 		this._register(files.onDidChangeFiles(event => {
 			if (!event.resources || event.resources.some(candidate => extUriBiasedIgnorePathCase.isEqualOrParent(resource, candidate))) {
 				void this.loadConfiguration().catch(error => { if (!this.stopped) onError(error); });

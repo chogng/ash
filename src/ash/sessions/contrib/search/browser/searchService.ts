@@ -1,3 +1,4 @@
+import { ISessionDraftsService } from '../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
@@ -30,6 +31,7 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ILayoutService private readonly layout: ILayoutService,
+		@ISessionDraftsService private readonly drafts: ISessionDraftsService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionsManagementService private readonly sessionCatalog: ISessionsManagementService,
 		@IAutomationService private readonly automations: IAutomationService,
@@ -77,7 +79,7 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 		// Close the modal and release its model before handing focus to a domain page.
 		switch (target?.kind) {
 			case 'contributed': await target.open(); break;
-			case 'draft': await this.sessions.openUntitledSession(target.id, { reveal: 'code' }); break;
+			case 'draft': await this.drafts.open(target.id); break;
 			case 'project': await this.commands.executeCommand('sessions.open.projects', target.id); break;
 			case 'automation': {
 				const plan = this.automations.getAutomation(target.id);

@@ -1,3 +1,4 @@
+import { ISessionDraftsService } from '../sessionDraftsService.js';
 import { getActiveSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { IsNewChatSessionContext } from '../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -202,7 +203,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				return getSessionChatResource(selection);
 			},
 			// Detached grid views cannot restore the compact Chat input scope.
-			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionsService).savedDrafts.get().filter(draft => draft.mode !== 'chat')),
+			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionDraftsService).drafts.get()
+				.map(item => item.draft).filter(draft => draft.mode !== 'chat')),
 		)));
 		if (options.createComparisonControls) {
 			this._register(options.createComparisonControls(host.contentArea));

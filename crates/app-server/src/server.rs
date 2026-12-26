@@ -216,6 +216,8 @@ mod message_checkpoints;
 #[path = "server/request_processors/message_history.rs"]
 mod message_history_processor;
 pub(crate) mod message_queue;
+#[path = "server/request_processors/sandbox.rs"]
+mod sandbox;
 pub(crate) use git_runtime::SESSION_GIT_REPOSITORY_PREFIX;
 #[path = "server/request_processors/models.rs"]
 mod models_processor;
@@ -496,6 +498,7 @@ pub struct ConnectionState {
     config_reads: Arc<request_dispatch::ConfigReads>,
     glob_reads: Arc<request_dispatch::GlobReads>,
     tcp_streams: Arc<network_proxy::TcpStreams>,
+    sandbox_relays: Arc<sandbox::Relays>,
     pub(super) connection_id: u64,
     authority: ConnectionAuthority,
     chat_project_memories: bool,
@@ -2146,6 +2149,7 @@ impl AppServer {
     pub(crate) fn cancel_connection_requests(&self, connection: &ConnectionState) {
         let id = connection.connection_id;
         connection.tcp_streams.close_all();
+        connection.sandbox_relays.close_all();
         self.request_cancellations.cancel_connection(id);
         self.mcp_processor().cancel_connection_logins(id);
         self.request_scheduler.cancel_connection(id);
@@ -2165,6 +2169,7 @@ impl AppServer {
         self.terminal_processor().release_command_terminals(id);
         connection.wire_log.lock().unwrap().close();
         connection.tcp_streams.close_all();
+        connection.sandbox_relays.close_all();
         self.mcp_processor().cancel_connection_logins(id);
         self.account_processor().cancel_connection_logins(id).await;
         self.memory_diagnostics_processor.connection_closed(id);
@@ -4114,6 +4119,20 @@ impl AppServer {
             Some(ClientMethod::RoomPresenceRead) => self
                 .collaboration_processor
                 .room_presence_read(&request.params),
+            Some(ClientMethod::GitHubSandbox) => {
+                let params = decode(&request.params)?;
+                let network = self.network_diagnostics.as_ref().map(|d| d.network.clone());
+                result(
+                    &sandbox::execute(
+                        self.github_processor()?.as_ref(),
+                        connection,
+                        network,
+                        params,
+                        cancellation,
+                    )
+                    .await?,
+                )
+            }
             Some(
                 method @ (ClientMethod::GitHubNotificationsList
                 | ClientMethod::GitHubManagedSettings

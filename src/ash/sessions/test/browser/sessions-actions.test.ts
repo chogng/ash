@@ -111,7 +111,7 @@ test('Sessions owns its New Session command and routes explicit provider choices
 
 
 		canNavigateBack: false,
-		canNavigateForward: false, recentSessions: [], savedDrafts: constObservable([]),
+		canNavigateForward: false, recentSessions: [], editingDraftId: constObservable(undefined),
 		async initialize() { },
 		async openSession() { },
 		async openUntitledSession() { },

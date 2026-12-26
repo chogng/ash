@@ -26,7 +26,7 @@ export class BlockedSessionsCIFixModel {
 		const checks = item.checks?.filter(request => request.headCommit);
 		if (!checks?.length || !isCurrent(item)) return;
 		const sessionId = item.session.sessionId;
-		const key = JSON.stringify(['blockedSessions.fix', sessionId, item.threadId, item.occurrence]);
+		const key = JSON.stringify(['blockedSessions.fix', sessionId, item.threadId, item.occurrenceId]);
 		if (!this.operations.tryStart(key)) return;
 		try {
 			using connection = this.navigation.captureConnection?.(sessionId);

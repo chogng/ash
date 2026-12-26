@@ -1,3 +1,6 @@
+import { Table, type ITableOptions } from '../../../base/browser/ui/table/tableWidget.js';
+import type { ITableColumn, ITableRenderer, ITableVirtualDelegate } from '../../../base/browser/ui/table/table.js';
+import { IContextKeyService, type IScopedContextKeyService } from '../../contextkey/browser/contextKeyService.js';
 import { addDisposableListener, stopEvent } from '../../../base/browser/dom.js';
 import type { IListRenderer, IListVirtualDelegate } from '../../../base/browser/ui/list/list.js';
 import { List, type ListWidgetOptions } from '../../../base/browser/ui/list/listWidget.js';
@@ -72,6 +75,55 @@ export class WorkbenchList<T> extends List<T> {
 			onDidAccept: Event.map(this.onDidAccept, ({ item, browserEvent }) => ({ element: item, browserEvent })),
 			onDidChangeSelection: selectionNavigation ? Event.map(this.onDidChangeSelection, ({ items, browserEvent }) => ({ elements: items, browserEvent })) : Event.None,
 		}, configurationService, openOnSingleClick)).onDidOpen;
+	}
+}
+
+export interface IWorkbenchTableOptions<T> extends ITableOptions<T>, ResourceNavigatorOptions {
+	readonly selectionNavigation?: boolean;
+}
+
+/** Uses the same open policy as WorkbenchList while keeping native table cell navigation. */
+export class WorkbenchTable<T> extends Table<T> {
+	readonly contextKeyService: IScopedContextKeyService;
+	readonly onDidOpen: Event<ResourceOpenEvent<T>>;
+	private readonly contextMenu = this._register(new Emitter<ResourceInput<T, MouseEvent>>());
+	readonly onContextMenu = this.contextMenu.event;
+
+	constructor(user: string, container: HTMLElement, delegate: ITableVirtualDelegate<T>, columns: readonly ITableColumn<T, unknown>[],
+		renderers: readonly ITableRenderer<unknown, unknown>[], options: IWorkbenchTableOptions<T>,
+		@IContextKeyService contextKeys: IContextKeyService) {
+		super(user, container, delegate, columns, renderers, { scrolling: 'managed', ...options });
+		this.contextKeyService = this._register(contextKeys.createScoped(this.domNode));
+		const hasSelection = this.contextKeyService.createKey<boolean>('listHasSelectionOrFocus', false);
+		const update = () => hasSelection.set(this.getFocus().length > 0 || this.getSelection().length > 0);
+		this._register(this.onDidChangeFocus(update));
+		this._register(this.onDidChangeSelection(update));
+		const pointer = this._register(new Emitter<ResourceInput<T, MouseEvent>>());
+		const doubleClick = this._register(new Emitter<ResourceInput<T, MouseEvent>>());
+		const accept = this._register(new Emitter<ResourceInput<T, KeyboardEvent>>());
+		for (const type of ['click', 'dblclick', 'contextmenu', 'keydown'] as const) {
+			this._register(addDisposableListener(this.domNode, type, event => {
+				const target = event.target as HTMLElement;
+				if (target.closest('button,a,input,select,textarea')) return;
+				const row = target.closest<HTMLElement>('.ash-table-row');
+				if (!row || !this.domNode.contains(row)) return;
+				const index = Number(row.dataset.index);
+				if (!Number.isInteger(index) || index < 0 || index >= this.length) return;
+				const element = this.row(index);
+				if ('key' in event) {
+					if (!event.isComposing && (event.key === 'Enter' || event.key === ' ')) accept.fire({ element, browserEvent: event });
+				} else if (event.type === 'contextmenu') {
+					this.setFocus([index], event);
+					this.contextMenu.fire({ element, browserEvent: event });
+				} else {
+					(event.type === 'click' ? pointer : doubleClick).fire({ element, browserEvent: event });
+				}
+			}));
+		}
+		this.onDidOpen = this._register(new ResourceNavigator<T>({
+			onPointer: pointer.event, onDidDoubleClick: doubleClick.event, onDidAccept: accept.event,
+			onDidChangeSelection: options.selectionNavigation ? Event.map(this.onDidChangeSelection, e => ({ elements: e.elements, browserEvent: e.browserEvent })) : Event.None,
+		}, options.configurationService, options.openOnSingleClick)).onDidOpen;
 	}
 }
 

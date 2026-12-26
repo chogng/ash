@@ -1,3 +1,5 @@
+import { SESSIONS_DRAFTS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
+import { BlockedSessionsIndicatorModel } from './blockedSessionsIndicatorModel.js';
 import { SessionStatus } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
@@ -7,13 +9,13 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { AutomationsCustomViewContribution } from './views/automationsView.js';
 import { SessionsTitleBarWidget } from './sessionsTitleBarWidget.js';
-import { BlockedSessions, IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
+import { IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import '../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import './sessionDetailsAction.js';
 import { MOUSE_BACK_FORWARD_NAVIGATION_SETTING, SessionsMouseNavigationContribution } from './sessionsMouseNavigation.js';
 import { SESSION_SWIPE_SETTING } from '../../../../workbench/contrib/sessions/browser/parts/sessionSwipeNavigation.js';
 import { AutomationSessionsListingContribution } from './automationSessionsListing.js';
-import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
+import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { combinedDisposable, Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -130,7 +132,23 @@ registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.After
 	return Disposable.None;
 });
 
-registerSingleton(IBlockedSessionsIndicatorService, BlockedSessions, InstantiationType.Delayed);
+registerSingleton(IBlockedSessionsIndicatorService, BlockedSessionsIndicatorModel, InstantiationType.Delayed);
+
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: SESSIONS_DRAFTS_ENABLED_SETTING,
+	scope: ConfigurationScope.APPLICATION,
+	tags: ['experimental'],
+	defaultValue: false,
+	parse: value => {
+		if (typeof value !== 'boolean') throw new TypeError(localize({ bundle: 'ash.sessions', key: 'sessions.drafts.invalid' }, 'Draft visibility must be enabled or disabled.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		title: localize({ bundle: 'ash.sessions', key: 'sessions.drafts.title' }, 'Show drafts in the sidebar'),
+		description: localize({ bundle: 'ash.sessions', key: 'sessions.drafts.enabled' }, 'Show unsent new conversations in Drafts after switching away. Hiding the section keeps saved input available in search and history.'),
+	},
+});
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: SESSION_SWIPE_SETTING,

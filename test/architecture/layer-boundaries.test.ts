@@ -187,8 +187,11 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 	const sessionGroups = join(sessionContribution, 'browser/sessionGroupsService.ts');
 	const sessionsListModel = join(sessionContribution, 'browser/sessionsListModelService.ts');
 	const registration = join(sessionsServicesRoot, 'sessions/browser/sessionsServices.registration.ts');
+	const sessionDrafts = join(sessionContribution, 'browser/sessionDraftsService.ts');
 	const registrationModules = new Set([
-		sessionGroups, sessionsListModel,
+		sessionGroups, sessionsListModel, sessionDrafts,
+		join(sessionContribution, 'common/sessionConfig.ts'),
+		join(sessionContribution, 'browser/sessionPorts/sessionPortsService.ts'),
 		join(sessionContribution, 'browser/sessionHostService.ts'),
 		join(sessionContribution, 'browser/sessionsCoreServices.registration.ts'),
 		join(sessionContribution, 'browser/chatView/chatHistoryModel.ts'),
@@ -202,6 +205,8 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 			&& !(file === appToolsContract && typeOnly && (target === taskModels || target === sessionGroups || target === sessionsListModel)))
 		.map(({ target }) => `${sourceName(file)} -> ${sourceName(target)}`));
 	const editorRegistration = join(sessionContribution, 'browser/editorWindow/editorWindowSessions.contribution.ts');
+	assert.ok(localImports(editorRegistration).includes(sessionDrafts));
+	assert.ok(localImports(registration).includes(sessionDrafts));
 	assert.ok(localImports(join(sourceRoot, 'workbench/workbench.common.main.ts')).includes(editorRegistration));
 	assert.ok(localImports(sessionsViewService).includes(sessionNavigation));
 	assert.ok(localImports(sessionsViewService).includes(closedItemHistory));

@@ -2,6 +2,12 @@ use crate::*;
 /// Dispatches domain operations after the host has bound an exact credential grant.
 pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<GitHubResponse> {
     match request {
+        GitHubRequest::Sandbox {
+            environment,
+            action,
+        } => crate::mission_control::execute(client, &environment, action)
+            .await
+            .map(GitHubResponse::Sandbox),
         GitHubRequest::SearchRepositories { query, page } => client
             .search_repositories(&query, page)
             .await

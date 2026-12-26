@@ -1213,3 +1213,45 @@ pub struct GitHubRepositoryBlobResult {
     pub sha: String,
     pub content_base64: String,
 }
+
+/// Operations are scoped to a GitHub grant. The renderer never supplies an upstream URL or credential.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitHubSandboxParams {
+    pub operation_id: String,
+    pub account_id: String,
+    pub environment_id: String,
+    pub action: GitHubSandboxAction,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum GitHubSandboxAction {
+    Environment,
+    List,
+    Forward { port: u16 },
+    Stop { port: u16 },
+    Open { port: u16, machine: String },
+    Close { id: String },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitHubSandboxPort {
+    pub port: u16,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum GitHubSandboxResult {
+    Environment { features: Vec<String> },
+    Ports { ports: Vec<GitHubSandboxPort> },
+    Forwarded { item: GitHubSandboxPort },
+    Opened { id: String, url: String },
+    NotForwarded,
+    NotListening,
+    Unauthorized,
+    Unsupported,
+    Done,
+}

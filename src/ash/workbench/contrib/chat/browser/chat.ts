@@ -267,6 +267,8 @@ export interface IChatFindController {
 
 export interface IChatWidgetService {
 	readonly onDidChangeWidgets: Event<void>;
+	/** Fires when focus moves between chats or the focused chat changes sessions. */
+	readonly onDidChangeFocusedSession: Event<void>;
 	/** Most recently focused, still registered and visible Chat in this window. */
 	readonly lastFocusedWidget: IChatWidget | undefined;
 	getAllWidgets(): readonly IChatWidget[];

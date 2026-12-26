@@ -1,3 +1,7 @@
+import { mock } from 'node:test';
+import { SessionsListNotification } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotification.js';
+import { SessionsListNotice } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotice.js';
+import { SessionsListStateStorage } from '../../../workbench/contrib/sessions/browser/views/sessionsListStateStorage.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from './testSessionPanes.js';
 import { copyChat, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
@@ -58,7 +62,7 @@ import { InMemoryConfigurationService } from '../../../platform/configuration/co
 import { menuDeleteKey, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsList } from '../../../workbench/contrib/sessions/browser/views/sessionsList.js';
-import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
+import { BlockedSessionsIndicatorModel } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
 import type { SessionsCatalogAccessibility, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import type { IGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { AccessibilityVerbositySettingId } from '../../../platform/accessibility/browser/accessibleView.js';
@@ -595,7 +599,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 		headCommit: 'first', state: 'open', status: { hasFailingChecks: true }, icon: computePullRequestIcon('open', { hasFailingChecks: true }),
 	};
 	const github = { onDidChange: checksChanged.event, getSessionPullRequests: (id: string) => failing && id === ci.sessionId ? [request] : [] } as unknown as IGitHubService;
-	const indicator = new BlockedSessions(management, view, github, storage);
+	const indicator = new BlockedSessionsIndicatorModel(management, view, github, storage);
 	const model = new SessionsListModelService(storage);
 	model.pinSession(pinned);
 	const groups = { onDidChange: Event.None, getGroups: () => [{ sectionId: 'work', name: 'Work', sessionIds: ['waiting'] }] } as unknown as ISessionGroupsService;
@@ -674,9 +678,11 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 
 	button.focus();
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
-	assert.equal(list.domNode.querySelector('.ash-sessions-list-search'), null);
+	const find = list.domNode.querySelector<HTMLInputElement>('.ash-tree-find-widget input')!;
+	assert.equal(dom.window.document.activeElement, find);
+	find.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
-	assert.equal(dom.window.document.activeElement, button);
+	assert.equal(find.closest<HTMLElement>('.ash-tree-find-widget')?.hidden, true);
 
 	const ignored = indicator.ignore(indicator.blockedSessions.get().filter(alert => alert.session.sessionId === 'waiting'));
 	assert.ok(ignored);
@@ -960,6 +966,16 @@ test('Conversation branches expand independently and keep their state through re
 	const title = item(list, first.id)!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
+	title.focus();
+	title.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+	const find = list.domNode.querySelector<HTMLInputElement>('.ash-tree-find-widget input')!;
+	find.value = 'nested branch';
+	find.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+	assert.equal(item(list, shortcut(first, nested))?.dataset.threadDepth, '2');
+	assert.equal(item(list, second.id), undefined);
+	press(find, 'Escape');
+	assert.equal(item(list, shortcut(first, firstChild)), undefined);
+	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(title.getAttribute('aria-label'), 'First root. 需要回应');
 	assert.ok(item(list, first.id)?.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	press(title, 'ArrowRight');
@@ -1237,7 +1253,18 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(dom.window.document.activeElement, button);
 	assert.equal(list.getViewState().top, 37);
 	assert.deepEqual(opened, []);
-	const more = list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-actions button')!;
+	const toggle = list.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.list.threads"] button')!;
+	assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+	toggle.click();
+	assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+	assert.equal(list.domNode.querySelector('[data-item^="chat:"]'), null);
+	assert.equal(new SessionsListStateStorage('chat', storage).getSavedCollapseState('session:background'), true);
+	button.focus();
+	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+	assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+	assert.ok(list.domNode.querySelector('[data-item^="chat:"]'));
+	assert.deepEqual(opened, []);
+	const more = list.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.list.more"] button')!;
 	assert.equal(more.getAttribute('aria-haspopup'), 'menu');
 	more.click();
 	assert.deepEqual(opened, [], 'opening More must not select the chat');
@@ -1281,7 +1308,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	menu!.onHide?.(false);
 
 	// The next Pin moves the open Thread into a section the user last left collapsed.
-	storage.store('sessions.list.chat.collapsed.pinned', true, StorageScope.PROFILE, StorageTarget.MACHINE);
+	new SessionsListStateStorage('chat', storage).saveSectionCollapseState('pinned', true);
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	await menu!.getActions().find(action => action.id === 'sessions.list.togglePin')!.run();
 	const nested = list.domNode.querySelector('[data-item^="chat:"] .ash-sessions-list-item');
@@ -1690,6 +1717,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const local = 'local-agent-host';
 	const remote = 'remote-agent-host';
 	const remoteId = sessionIdentity(remote, 'run', local);
+	using aria = setARIAContainer(dom.window.document.body);
 	const makeSession = (sessionId: string): ISession => createSession({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'local', root: '/workspace' } }],
@@ -1811,6 +1839,21 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	listModel.setAutomationSessionOverride(automated, undefined);
 	assert.deepEqual(rows(chat), ['manual', 'run', remoteId]);
 
+	await submenuAction(code, 'sessions.list.environment', 'sessions.list.environment.item.local').run();
+	assert.deepEqual(rows(code), ['manual']);
+	code.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-more button[aria-haspopup="menu"]')!.click();
+	await menu!.getActions().find(action => action.id === 'sessionsViewPane.resetFilters')!.run();
+	menu!.onHide?.(true);
+	assert.deepEqual(rows(code), ['manual', 'run']);
+	const undo = code.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-notification button')!;
+	undo.focus();
+	undo.click();
+	await Promise.resolve();
+	assert.equal(code.domNode.querySelector('.ash-sessions-list-notification'), null);
+	assert.deepEqual(rows(code), ['manual']);
+	await submenuAction(code, 'sessions.list.environment', 'sessions.list.environment.all').run();
+	assert.deepEqual(rows(code), ['manual', 'run', remoteId]);
+
 	await submenuAction(code, 'sessions.list.sortBy', 'sessions.list.sortBy.name').run();
 	await submenuAction(code, 'sessions.list.sortBy', 'sessions.list.sortDirection.descending').run();
 	assert.deepEqual(rows(code), [...catalog].sort((left, right) => right.title.get().localeCompare(left.title.get())).map(session => session.sessionId));
@@ -1868,19 +1911,83 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	assert.equal(parent(), 'recent');
 });
 
-test('The previous shared sidebar preferences seed both modes once', async () => {
+test('list Undo counts only visible time outside hover and keyboard focus', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+	using lifetime = toDisposable(() => dom.window.close());
+	mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+	using timers = toDisposable(() => mock.timers.reset());
+	const { body } = dom.window.document;
+	using aria = setARIAContainer(body);
+	using notice = new SessionsListNotification(body, 'Filters reset', () => {}, listNotifications, () => {});
+	const region = body.querySelector<HTMLElement>('.ash-sessions-list-notification')!;
+	mock.timers.tick(4000);
+	region.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
+	mock.timers.tick(12000);
+	const button = region.querySelector('button')!;
+	button.focus();
+	region.dispatchEvent(new dom.window.MouseEvent('mouseleave'));
+	mock.timers.tick(12000);
+	assert.ok(region.isConnected);
+	button.blur();
+	mock.timers.tick(5999);
+	assert.ok(region.isConnected);
+	mock.timers.tick(1);
+	assert.ok(!region.isConnected);
+});
+
+test('A notice keeps keyboard focus across other modes and returns it to the list on Escape', () => {
+	const dom = new JSDOM('<!doctype html><body><button>Sessions</button></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	const { body } = dom.window.document;
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
+	const model = new SessionsListModelService(storage);
+	const row = body.querySelector('button')!;
+	using view = new SessionsListNotice(body, 'chat', model.notices, listNotifications, () => row.focus());
+	using chat = model.showNotice({ message: 'Retry', mode: 'chat', actions: [{ label: 'Retry', run() {} }], dismiss: () => chat.dispose() });
+	const retry = body.querySelector<HTMLButtonElement>('section button')!;
+	retry.focus();
+	using code = model.showNotice({ message: 'Code', mode: 'code', actions: [], dismiss() {} });
+	assert.equal(dom.window.document.activeElement, retry);
+	retry.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(body.querySelector('section'), null);
+	assert.equal(dom.window.document.activeElement, row);
+});
+
+test('Project folding uses one profile update, merges other windows and keeps modes independent', () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
+	const chat = new SessionsListStateStorage('chat', storage);
+	const other = new SessionsListStateStorage('chat', storage);
+	const code = new SessionsListStateStorage('code', storage);
+	let changes = 0;
+	using listener = storage.onDidChangeValue(({ scope, key }) => { if (chat.affects(scope, key)) changes++; });
+	assert.equal(other.getSavedCollapseState('drafts', true), true);
+	chat.saveBulkCollapseState(['first', 'second'], true);
+	chat.saveBulkCollapseState(['first', 'second'], true);
+	assert.equal(changes, 1);
+	other.saveSectionCollapseState('drafts', false);
+	assert.equal(chat.getSavedCollapseState('drafts', true), false);
+	assert.equal(other.getSavedCollapseState('second'), true);
+	assert.equal(code.getSavedCollapseState('second'), false);
+	assert.equal(changes, 2);
+});
+
+test('Obsolete shared preferences are removed without changing per-mode settings', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
+	storage.store('sessions.list.chat.collapsed.pinned', true, StorageScope.PROFILE, StorageTarget.MACHINE);
+	storage.store('sessions.list.grouping.code', 'status', StorageScope.PROFILE, StorageTarget.USER);
 	storage.store('sessions.list.sortMode', 'created', StorageScope.PROFILE, StorageTarget.USER);
 	storage.store('sessions.list.sortDirection', 'ascending', StorageScope.PROFILE, StorageTarget.USER);
 	storage.store('sessions.list.grouping', 'repository', StorageScope.PROFILE, StorageTarget.USER);
 	const model = new SessionsListModelService(storage);
-	assert.deepEqual(model.getSort('chat'), { field: 'created', direction: 'ascending' });
-	assert.deepEqual(model.getSort('code'), { field: 'created', direction: 'ascending' });
-	assert.equal(model.getGrouping('chat'), 'repository');
-	assert.equal(model.getGrouping('code'), 'repository');
-	await storage.flush();
+	assert.deepEqual(model.getSort('chat'), { field: 'updated', direction: 'descending' });
+	assert.deepEqual(model.getSort('code'), { field: 'updated', direction: 'descending' });
+	assert.equal(model.getGrouping('chat'), 'projects');
+	assert.equal(model.getGrouping('code'), 'status');
+	assert.equal(storage.get('sessions.list.chat.collapsed.pinned', StorageScope.PROFILE), undefined);
 	assert.equal(storage.get('sessions.list.grouping', StorageScope.PROFILE), undefined);
 	assert.equal(storage.get('sessions.list.sortMode', StorageScope.PROFILE), undefined);
 	assert.equal(storage.get('sessions.list.sortDirection', StorageScope.PROFILE), undefined);
@@ -1890,7 +1997,7 @@ test('The previous shared sidebar preferences seed both modes once', async () =>
 	model.setGrouping('chat', 'none');
 	const reopened = new SessionsListModelService(storage);
 	assert.equal(reopened.getGrouping('chat'), 'none');
-	assert.equal(reopened.getGrouping('code'), 'repository');
+	assert.equal(reopened.getGrouping('code'), 'status');
 	assert.deepEqual(reopened.getSort('chat'), { field: 'name', direction: 'ascending' });
-	assert.deepEqual(reopened.getSort('code'), { field: 'created', direction: 'descending' });
+	assert.deepEqual(reopened.getSort('code'), { field: 'updated', direction: 'descending' });
 });

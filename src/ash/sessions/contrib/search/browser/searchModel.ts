@@ -1,3 +1,4 @@
+import { SessionsListSearchQuery } from '../../../../workbench/contrib/sessions/browser/views/sessionsListSearch.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -6,7 +7,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { localize } from '../../../../nls.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
-import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionDraftsService } from '../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { getMainChat, isInlineFollowUp, type IChat, type ISession, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
@@ -59,7 +60,7 @@ export class SessionsSearchModel extends Disposable {
 		@IAutomationService private readonly automations: IAutomationService,
 		@IGitHubService github: IGitHubService,
 		@IChatListCatalog chats: IChatListCatalog,
-		@ISessionsService view: Pick<ISessionsService, 'savedDrafts'>,
+		@ISessionDraftsService draftService: Pick<ISessionDraftsService, 'drafts'>,
 	) {
 		super();
 		const sessionsChanged = observableSignalFromEvent(this, sessions.onDidChange);
@@ -146,14 +147,14 @@ export class SessionsSearchModel extends Disposable {
 			const number = pullRequestNumber.read(reader);
 			if (number !== undefined) pullRequestsChanged.read(reader);
 			const remote = history.read(reader);
-			const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+			const pattern = new SessionsListSearchQuery(query);
 			const results: SearchResult[] = [];
 			const archived: SearchResult[] = [];
 			const addResult = (result: SearchResult, destination = results, pullRequests?: string): void => {
 				if (category !== 'all' && result.category !== category) return;
 				if (pullRequests) {
 					destination.push({ ...result, description: [result.description, pullRequests].filter(Boolean).join(' · ') });
-				} else if (words.every(word => `${result.title} ${result.description ?? ''}`.toLocaleLowerCase().includes(word))) {
+				} else if (pattern.matches(result.title, result.description)) {
 					destination.push(result);
 				}
 			};
@@ -175,11 +176,11 @@ export class SessionsSearchModel extends Disposable {
 			for (const result of contributed) {
 				if (result.category !== 'bots') addResult(result);
 			}
-			for (const draft of view.savedDrafts.read(reader)) {
+			for (const { draft, title } of draftService.drafts.read(reader)) {
 				const chat = draft.mode === 'chat';
 				addResult({
 					id: `draft:${draft.untitledSessionId}`, category: chat ? 'chats' : 'sessions',
-					title: draft.title.trim() || (chat ? localize('chat.title.new', 'New Chat') : localize('chat.sessions.new', 'New Session')),
+					title,
 					description: [draft.projectId && names.byId.get(draft.projectId), localize('sessions.history.draft', 'Draft')].filter(Boolean).join(' · '),
 					icon: chat ? Lxicon.chat : Lxicon.code, target: { kind: 'draft', id: draft.untitledSessionId },
 				});
@@ -219,7 +220,7 @@ export class SessionsSearchModel extends Disposable {
 				if (category !== 'all' && category !== 'sessions' && category !== 'chats') continue;
 				const isArchived = session.isArchived.get() === true;
 				const active = session.chats.get().filter(thread => thread.isArchived.get() === false && !isInlineFollowUp(thread.origin.get()));
-				const thread = isArchived ? session.mainChat.get() : active.find(thread => thread.title.get() && words.every(word => thread.title.get()!.toLocaleLowerCase().includes(word)))
+				const thread = isArchived ? session.mainChat.get() : active.find(thread => thread.title.get() && pattern.matches(thread.title.get()!))
 					?? getMainChat(session, active) ?? active[0];
 				if (!thread && !isArchived) continue;
 				matched.add(id);

@@ -1,22 +1,21 @@
 import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
-import { validateOpenAgentsWindow, type IOpenAgentsWindowOptions } from '../../../../platform/native/common/nativeHost.js';
+import { validateOpenAgentsWindow } from '../../../../platform/native/common/nativeHost.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isChatCreationKind, type ChatCreationKind, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
 import type { IChatComposerDraft } from '../../../services/chat/common/chatContextService.js';
 import { isTaskSlashCommandName, type TaskSlashCommandName } from '../../../services/chat/common/chatService.js';
+import { hasSessionDraftContent, type SessionDraftInput } from './savedSessionDrafts.js';
 
-type ChatDraft = NonNullable<IOpenAgentsWindowOptions['draft']>;
-
-type InputAttachments = ChatDraft['contexts'];
+type InputAttachments = SessionDraftInput['contexts'];
 
 /** Attachment snapshots have their own storage lifetime, independent of edits to text. */
-export function serializeUntitledInputState(value: ChatDraft | undefined): string {
+export function serializeUntitledInputState(value: SessionDraftInput | undefined): string {
 	return JSON.stringify(value ? { text: value.text, contexts: [] } : null);
 }
 
 /** The owning draft store validates the complete state after joining its attachment payload. */
-export function deserializeUntitledInputState(value: string): ChatDraft | undefined {
+export function deserializeUntitledInputState(value: string): SessionDraftInput | undefined {
 	return JSON.parse(value) ?? undefined;
 }
 
@@ -71,15 +70,28 @@ export function hasNewChatDraftState(storage: IStorageService, draftId: string):
 	return storage.get(chatDraftStorageKey(draftId), StorageScope.WORKSPACE) !== undefined;
 }
 
+/** Read only the small input record. Damaged drafts remain available for recovery. */
+export function readNewChatDraftPreview(storage: IStorageService, draftId: string): string | undefined {
+	const raw = storage.get(chatDraftStorageKey(draftId), StorageScope.WORKSPACE);
+	if (raw === undefined) return undefined;
+	try {
+		const record = storedInput(JSON.parse(raw));
+		const text = record && deserializeUntitledInputState(record.state)?.text;
+		return typeof text === 'string' ? text.trim().split(/\r?\n/, 1)[0] : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /** A draft belongs to a Thread or an `untitled:` session identity, regardless of layout. */
-export function readNewChatDraftState(storage: IStorageService, draftId: string): ChatDraft | undefined {
+export function readNewChatDraftState(storage: IStorageService, draftId: string): SessionDraftInput | undefined {
 	const raw = storage.get(chatDraftStorageKey(draftId), StorageScope.WORKSPACE);
 	if (raw === undefined) return undefined;
 	const stored = storedInput(JSON.parse(raw));
 	if (!stored) throw new TypeError('Invalid stored Chat draft');
 	const state = deserializeUntitledInputState(stored.state);
 	if (!isRecord(state) || !Array.isArray(state.contexts) || state.contexts.length !== 0) throw new TypeError('Invalid stored Chat input state');
-	let contexts: ChatDraft['contexts'] = [];
+	let contexts: SessionDraftInput['contexts'] = [];
 	if (stored.attachments) {
 		const payload = storage.get(attachmentsKey(draftId, stored.attachments), StorageScope.WORKSPACE);
 		if (payload === undefined) throw new TypeError('Missing stored Chat draft attachments');
@@ -90,12 +102,12 @@ export function readNewChatDraftState(storage: IStorageService, draftId: string)
 	return draft;
 }
 
-export function writeNewChatDraftState(storage: IStorageService, draft: ChatDraft | undefined, draftId: string): void {
+export function writeNewChatDraftState(storage: IStorageService, draft: SessionDraftInput | undefined, draftId: string): void {
 	const key = chatDraftStorageKey(draftId);
 	let previous: StoredInput | undefined;
 	try { previous = storedInput(JSON.parse(storage.get(key, StorageScope.WORKSPACE) ?? 'null')); }
 	catch { /* A user edit may replace an unreadable draft; never guess its attachment identity. */ }
-	if (!draft || (!draft.text.trim() && draft.contexts.length === 0)) {
+	if (!draft || !hasSessionDraftContent(draft)) {
 		pendingInputs.get(storage)?.delete(draftId);
 		storage.remove(key, StorageScope.WORKSPACE);
 		if (previous?.attachments) storage.remove(attachmentsKey(draftId, previous.attachments), StorageScope.WORKSPACE);

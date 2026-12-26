@@ -41,6 +41,7 @@ function fixture(readContextUsage: IChatService['readContextUsage'] = async () =
 	} as unknown as IChatService);
 	services.registerInstance(IChatWidgetService, {
 		onDidChangeWidgets: changed.event,
+		onDidChangeFocusedSession: changed.event,
 		get lastFocusedWidget() { return selected; },
 		getAllWidgets: () => selected ? [selected] : [],
 		register: () => { throw new Error('Not used by this fixture'); },

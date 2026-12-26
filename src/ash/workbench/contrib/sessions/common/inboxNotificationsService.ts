@@ -64,6 +64,7 @@ export interface IInboxNotificationItem {
 	readonly priority: InboxNotificationPriority;
 	readonly title: string;
 	readonly description: string;
+	readonly decisionReason?: string;
 	readonly timestamp: number;
 	readonly sessionResource?: URI;
 	readonly chatResource?: URI;
@@ -71,12 +72,18 @@ export interface IInboxNotificationItem {
 }
 
 export interface IInboxSessionRow extends IInboxNotificationItem {
+	readonly sessionId: string;
+	readonly active: boolean;
+	readonly inboxState: import('./sessionInbox.js').SessionInboxState | undefined;
 	readonly tab: InboxTab;
 	readonly sessionTitle: string;
 	readonly workTitle?: string;
 	readonly notifications: readonly IInboxNotificationItem[];
 	readonly hasImages: boolean;
 	readonly occurrence: string;
+	readonly activity: string;
+	readonly notificationIds: readonly string[];
+	readonly merge?: () => Promise<void>;
 }
 
 /** Live attention classification, independent of Inbox workflow choices. */
@@ -84,6 +91,7 @@ export interface IInboxSessionAttention {
 	readonly tab: InboxTab.ReadyForYou | InboxTab.Working | InboxTab.ReadyToMerge;
 	readonly priority: InboxNotificationPriority;
 	readonly notificationIds: readonly string[];
+	readonly pendingInput?: { readonly notificationId: string; readonly provisionalId: string };
 	/** Completed before the first sidebar attention subscription, with no actionable notification. */
 	readonly isHistoricalCompletion: boolean;
 }
@@ -101,6 +109,7 @@ export interface IInboxNotificationsService {
 	readonly sortMode: IObservable<InboxNotificationsSortMode>;
 	readonly isLoading: IObservable<boolean>;
 	setSessionOnHold(row: IInboxSessionRow, onHold: boolean): void;
+	snoozeSession(row: IInboxSessionRow, until: number | 'untilActivity'): void;
 	markSessionDone(row: IInboxSessionRow): void;
 	dismissNotification(id: string, snapshot?: IInboxNotificationItem): void;
 	setSortMode(sortMode: InboxNotificationsSortMode): void;

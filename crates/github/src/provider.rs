@@ -25,6 +25,10 @@ pub trait GitHubProvider: Send + Sync {
     deny_unknown_fields
 )]
 pub enum GitHubRequest {
+    Sandbox {
+        environment: String,
+        action: SandboxAction,
+    },
     SearchRepositories {
         query: String,
         page: u32,
@@ -350,7 +354,11 @@ impl GitHubRequest {
     /// A lost invocation result after a possible mutation must never invite automatic retry.
     pub fn is_write(&self) -> bool {
         match self {
-            Self::CreateRepository { .. }
+            Self::Sandbox {
+                action: SandboxAction::Forward(_) | SandboxAction::Stop(_),
+                ..
+            }
+            | Self::CreateRepository { .. }
             | Self::CreateIssue { .. }
             | Self::UpdateIssue { .. }
             | Self::CreateComment { .. }
@@ -380,7 +388,11 @@ impl GitHubRequest {
             | Self::MarkNotificationRead { .. }
             | Self::MarkNotificationsRead
             | Self::ReporterSubmit { .. } => true,
-            Self::SearchRepositories { .. }
+            Self::Sandbox {
+                action: SandboxAction::Environment | SandboxAction::List,
+                ..
+            }
+            | Self::SearchRepositories { .. }
             | Self::RepositoryBranches { .. }
             | Self::BranchProtection { .. }
             | Self::ShareLink(_)
@@ -429,6 +441,7 @@ impl GitHubRequest {
     deny_unknown_fields
 )]
 pub enum GitHubResponse {
+    Sandbox(SandboxResult),
     SearchRepositories(Page<RemoteRepository>),
     CreateRepository(RemoteRepository),
     RepositoryBranches(Page<RepositoryBranch>),
@@ -503,4 +516,26 @@ pub enum GitHubResponse {
 pub struct GitHubInvocation {
     pub authorization: Option<GitHubAuthorization>,
     pub request: GitHubRequest,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum SandboxAction {
+    Environment,
+    List,
+    Forward(u16),
+    Stop(u16),
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct SandboxPort {
+    pub port: u16,
+    pub url: String,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub enum SandboxResult {
+    Environment(Vec<String>),
+    Ports(Vec<SandboxPort>),
+    Forwarded(SandboxPort),
+    Stopped,
 }

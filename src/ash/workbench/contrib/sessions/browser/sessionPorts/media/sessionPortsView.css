@@ -1,0 +1,21 @@
+.session-ports-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	overflow-x: auto;
+}
+
+.session-ports-actions > .ash-button {
+	flex: none;
+	width: auto;
+}
+
+.session-ports-message {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	color: var(--ash-description-foreground);
+}
+
+.session-ports-actions ~ .ash-table[hidden] {
+	display: none;
+}

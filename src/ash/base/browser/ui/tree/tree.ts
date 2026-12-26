@@ -88,6 +88,8 @@ export const TreeFindMatchType = Object.freeze({ Fuzzy: 'fuzzy', Contiguous: 'co
 export type TreeFindMatchType = typeof TreeFindMatchType[keyof typeof TreeFindMatchType];
 
 export interface TreeKeyboardNavigationLabelProvider<T> {
+	/** Optional find-only matching across fields. Type navigation still uses the row label. */
+	createFindMatcher?(pattern: string): (element: T) => boolean;
 	getKeyboardNavigationLabel(element: T): string | readonly string[] | undefined;
 }
 

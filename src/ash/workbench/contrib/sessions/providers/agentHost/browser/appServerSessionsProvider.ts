@@ -27,12 +27,13 @@ import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace, buildAgentHo
 import { getSessionApplication } from '../../../../../services/sessions/common/sessionApplication.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import type { URI } from '../../../../../../base/common/uri.js';
-import type { ISessionCreateOptions, ISessionsPage, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../common/sessionsProvider.js';
+import type { ISessionCreateOptions, ISessionsPage, ISessionsProvider, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../common/sessionsProvider.js';
 import { IDevContainerAgentHostService } from '../../../common/devContainerAgentHostService.js';
 import { devContainerSourcePath } from '../../remoteAgentHost/browser/devContainerSource.js';
 import { extUri } from '../../../../../../base/common/resources.js';
 
 export interface AppServerSessionsProviderHost {
+	readonly cloudSandbox?: ISessionsProvider['cloudSandbox'];
 	readonly id?: string;
 	readonly label?: string;
 	readonly workspace: () => SessionWorkspaceSelection;
@@ -43,6 +44,7 @@ export interface AppServerSessionsProviderHost {
 
 /** Adapts shared Agent execution records into Sessions product models. */
 export class AppServerSessionsProvider extends SessionsProvider implements IAgentHostSessionsProvider {
+	public get cloudSandbox(): ISessionsProvider['cloudSandbox'] { return this.host.cloudSandbox; }
 	public readonly id: string;
 	public readonly label: string;
 	public readonly order = 0;

@@ -1,3 +1,4 @@
+import { getSessionGroupIdOfSection } from '../sessionGroupsService.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { DragAndDropDataKind } from '../../../../../base/browser/ui/dnd/dnd.js';
 import type { TreeDragAndDrop, TreeDragData } from '../../../../../base/browser/ui/tree/tree.js';
@@ -97,9 +98,10 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 			if (project?.current && source.dataset.parentProjectId) return () => project.move(undefined);
 			if (item.moveToGroup) return () => item.moveToGroup!(null);
 		}
-		if (section?.startsWith('group:') && target.dataset.groupDropTarget === 'true' && item.moveToGroup) {
+		const groupId = section && getSessionGroupIdOfSection(section);
+		if (groupId && target.dataset.groupDropTarget === 'true' && item.moveToGroup) {
 			return async () => {
-				await item.moveToGroup!(section.slice('group:'.length));
+				await item.moveToGroup!(groupId);
 				if (item.pinned) await item.setPinned?.(false);
 			};
 		}

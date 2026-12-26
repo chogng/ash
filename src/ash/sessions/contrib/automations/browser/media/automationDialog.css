@@ -112,7 +112,7 @@
 
 .ash-automation-date-time[data-schedule-picker="datetime-local"].ash-input-box
 	> input {
-	width: calc(18ch + var(--ash-spacing-size160));
+	width: calc(19ch + var(--ash-spacing-size160));
 }
 
 .ash-automation-form .ash-input-box-with-actions {

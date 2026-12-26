@@ -9,6 +9,16 @@ import { isRecord } from '../../../../base/common/types.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 
+const groupSectionPrefix = 'group:';
+
+export function getSessionGroupSectionId(groupId: string): string {
+	return groupSectionPrefix + groupId;
+}
+
+export function getSessionGroupIdOfSection(sectionId: string): string | undefined {
+	return sectionId.startsWith(groupSectionPrefix) ? sectionId.slice(groupSectionPrefix.length) : undefined;
+}
+
 export interface ISessionGroupAppearance {
 	readonly icon?: string;
 	readonly color?: string;

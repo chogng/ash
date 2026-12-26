@@ -1,3 +1,4 @@
+import { getSessionGroupSectionId } from '../sessionGroupsService.js';
 import { attentionSection, recentRowKey, type SessionGroupingContext, type SessionListEntry, type SessionListPlacement } from './sessionsListCommon.js';
 
 interface ISessionsListModelInput {
@@ -18,7 +19,7 @@ export function buildSessionsListModel(input: ISessionsListModelInput): Readonly
 		}
 	}
 	for (const [group, ids] of input.groups) {
-		for (const id of ids) if (!sections.has(id)) sections.set(id, `group:${group}`);
+		for (const id of ids) if (!sections.has(id)) sections.set(id, getSessionGroupSectionId(group));
 	}
 	const placements = new Map<string, SessionListPlacement>();
 	for (const entry of input.entries) {

@@ -1,3 +1,4 @@
+import './contrib/sessions/providers/remoteAgentHost/browser/cloudSandboxPorts.contribution.js';
 import './contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import { IWebWorkerService } from '../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerService } from '../platform/webWorker/browser/webWorkerServiceImpl.js';

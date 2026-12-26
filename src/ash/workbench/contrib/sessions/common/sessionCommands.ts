@@ -5,3 +5,5 @@ export const TOGGLE_SIDE_PANEL_COMMAND_ID = 'workbench.action.agentToggleSidePan
 export const SEND_IN_BACKGROUND_COMMAND_ID = 'sessions.sendInBackground';
 export const FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_COMMAND_ID = 'sessions.focusNewSessionEnvironmentPicker';
 export const FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID = 'sessions.focusNewSessionWorkspacePicker';
+
+export const OPEN_SESSION_DESKTOP_COMMAND_ID = 'workbench.action.agentSessions.openDesktop';

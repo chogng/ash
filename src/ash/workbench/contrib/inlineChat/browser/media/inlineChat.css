@@ -2,13 +2,13 @@
 	padding: 4px 8px;
 	border: 1px solid var(--ash-widget-border, var(--ash-focusBorder));
 	border-radius: 4px;
-	color: var(--ash-button-secondaryForeground);
+	color: var(--ash-foreground);
 	background: var(--ash-button-secondaryBackground);
 	cursor: pointer;
 }
 
 .ash-inline-chat-affordance:hover {
-	background: var(--ash-button-secondaryHoverBackground);
+	background: var(--ash-toolbar-hoverBackground);
 }
 
 .ash-inline-chat .inline-chat-body {
@@ -20,12 +20,9 @@
 	margin: auto;
 	padding: 8px;
 	gap: 6px;
-	background: var(
-		--ash-editorWidget-background,
-		var(--ash-editor-background)
-	);
+	background: var(--ash-editor-background);
 	color: var(--ash-foreground);
-	border: 1px solid var(--ash-editorWidget-border, var(--ash-focusBorder));
+	border: 1px solid var(--ash-widget-border, var(--ash-focusBorder));
 	border-radius: 6px;
 	overflow: auto;
 }
@@ -54,14 +51,12 @@
 
 .ash-inline-chat del {
 	background: var(--ash-diffEditor-removedTextBackground);
-	border-inline-start: 2px solid
-		var(--ash-gitDecoration-deletedResourceForeground);
+	border-inline-start: 2px solid var(--ash-diffEditor-removedLineMarker);
 }
 
 .ash-inline-chat ins {
 	background: var(--ash-diffEditor-insertedTextBackground);
-	border-inline-start: 2px solid
-		var(--ash-gitDecoration-addedResourceForeground);
+	border-inline-start: 2px solid var(--ash-diffEditor-insertedLineMarker);
 }
 
 .ash-inline-chat textarea {

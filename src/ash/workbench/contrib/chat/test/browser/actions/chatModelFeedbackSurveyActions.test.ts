@@ -41,6 +41,7 @@ class Fixture extends Disposable {
 			get lastFocusedWidget() { return fixture.widget; },
 			getAllWidgets: () => [...(fixture.widget ? [fixture.widget] : []), ...fixture.additionalWidgets],
 			onDidChangeWidgets: Event.None,
+			onDidChangeFocusedSession: Event.None,
 			register: () => { throw new Error('Unexpected widget registration'); },
 		});
 		this.services.registerInstance(INotificationService, { info: (text: string) => this.notices.push(text) } as unknown as INotificationService);

@@ -854,7 +854,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const navigationId = entry.editorInput
 					? JSON.stringify([entry.id, mode, extUri.getComparisonKey(entry.editorInput.resource)]) : entry.id;
 				if (!this.customViews.activeCustomView.get()) this.sessions.recordEntryNavigation(navigationId, async () => {
-					if (destination.content !== 'editor' && !destination.chatSource && selection) this.sessions.activateSelection(selection);
+					if (destination.content !== 'editor' && !destination.chatSource && selection) this.sessions.activateSelection(selection, { source: 'history' });
 					await this.openEntry(destination, initialize, destination.content === 'documents' ? { focus: 'conversation' } : undefined);
 				}, entry.content !== 'editor' && !(documents && entry.chatSource));
 				if (options?.preserveFocus || keepingSidebarFile || this.customViews.activeCustomView.get()) { return; }

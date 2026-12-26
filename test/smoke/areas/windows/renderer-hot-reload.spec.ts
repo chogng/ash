@@ -119,7 +119,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const { ISessionGroupsService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionGroupsService.ts'));
 				const { ISessionsListModelService, SessionsListModelService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionsListModelService.ts'));
 				const { ISessionSectionOrderService, SessionSectionOrderService } = await import(moduleUrl('sessions/services/sessions/browser/sessionSectionOrderService.ts'));
-				const { IBlockedSessionsIndicatorService } = await import(moduleUrl('sessions/contrib/sessions/browser/blockedSessionsIndicatorModel.ts'));
+				const { IBlockedSessionsIndicatorService } = await import(moduleUrl('workbench/contrib/sessions/browser/blockedSessions.ts'));
 				const { IProjectService } = await import(moduleUrl('platform/projects/common/projectService.ts'));
 				const { IProjectDialogService } = await import(moduleUrl('sessions/contrib/projects/browser/projectDialogService.ts'));
 				const { IProjectsViewService, ProjectsViewService } = await import(moduleUrl('sessions/contrib/projects/browser/projectsViewService.ts'));

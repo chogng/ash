@@ -1,3 +1,4 @@
+import type { IPendingSessionItem } from '../../../../../workbench/contrib/sessions/browser/views/pendingSessions.js';
 import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { copyChat, createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
@@ -42,9 +43,8 @@ function fixture() {
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => Disposable.None } as unknown as IGitHubService;
 	const snapshot = observableValue<ChatListSnapshot>('chats', { entries: [] });
 	const chats: IChatListCatalog = { sources: [{ snapshot }], attach: () => Disposable.None };
-	const savedDrafts = observableValue<ISessionsManagementService['untitledSessions']>('drafts', []);
-	const view = { savedDrafts };
-	return { sessions, projects, projectState, automations, results, github, chats, snapshot, view, savedDrafts };
+	const draftService = { drafts: observableValue<readonly IPendingSessionItem[]>('drafts', []) };
+	return { sessions, projects, projectState, automations, results, github, chats, snapshot, draftService };
 }
 
 suite('Sessions search model', () => {
@@ -60,7 +60,7 @@ suite('Sessions search model', () => {
 			}
 			return [old, old];
 		};
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setQuery('original');
 		const signal = await started.p;
 		model.setQuery('message');
@@ -75,8 +75,8 @@ suite('Sessions search model', () => {
 
 	test('queries and categories belong to each search', () => {
 		const source = fixture();
-		using first = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
-		using second = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using first = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
+		using second = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		first.setQuery('beta');
 		first.setCategory('projects');
 		assert.deepEqual(first.state.get().results.map(result => result.target), [{ kind: 'project', id: 'beta' }]);
@@ -86,10 +86,23 @@ suite('Sessions search model', () => {
 
 	test('filters active threads by title and host while retaining the exact navigation target', () => {
 		const source = fixture();
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setCategory('sessions');
 		model.setQuery('alpha host a');
 		assert.deepEqual(model.state.get().results.map(result => result.target), [{ kind: 'session', sessionId: 'alpha', threadId: 'root' }]);
+	});
+
+	test('search folds composed and decomposed accents and final sigma across title and host', () => {
+		const source = fixture();
+		const sessions = { ...source.sessions, sessions: [copySession(source.sessions.sessions[0], { title: 'Café κόσμος' })] };
+		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
+		model.setCategory('sessions');
+		for (const query of ['HOST cafe ΚΟΣΜΟΣ', 'κοσμοσ cafe\u0301 cafe']) {
+			model.setQuery(query);
+			assert.deepEqual(model.state.get().results.map(result => result.target), [{ kind: 'session', sessionId: 'alpha', threadId: 'root' }]);
+		}
+		model.setQuery('cafe absent');
+		assert.deepEqual(model.state.get().results, []);
 	});
 
 	test('matches exact linked PR numbers and follows updates for the life of the numeric query', () => {
@@ -122,7 +135,7 @@ suite('Sessions search model', () => {
 				return toDisposable(() => { releases++; });
 			},
 		};
-		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, github, source.chats, source.draftService);
 		assert.deepEqual(watches, []);
 		const results = () => model.state.get().results;
 		for (const query of ['#42', ' 42 ']) {
@@ -150,7 +163,7 @@ suite('Sessions search model', () => {
 
 	test('groups archived Code sessions after active results and finds them by name', () => {
 		const source = fixture();
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setCategory('sessions');
 		assert.deepEqual(model.state.get().results.map(result => result.target), [
 			{ kind: 'session', sessionId: 'alpha', threadId: 'root' },
@@ -172,7 +185,7 @@ suite('Sessions search model', () => {
 				defaultIcon: Lxicon.openai, open: async () => { opened = true; },
 			}],
 		});
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setQuery('website design');
 		assert.deepEqual(model.state.get().results.map(result => result.id), ['plugin:one']);
 		model.setCategory('sessions');
@@ -205,11 +218,13 @@ suite('Sessions search model', () => {
 			sessions: [copySession(alpha, { chats: [copyChat(alpha.chats.get()[0]!, { createdAt: new Date(20), updatedAt: new Date(30) })] })],
 			untitledSessions: [{ ...draft, mode: 'chat', untitledSessionId: 'one' }, { ...draft, untitledSessionId: 'two' }],
 		} satisfies ISessionsManagementService;
-		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setQuery('beta');
 		const ids = () => model.state.get().results.map(result => result.id);
 		assert.deepEqual(ids(), ['ash:native', 'session:alpha:root', 'project:beta']);
-		source.savedDrafts.set(sessions.untitledSessions);
+		source.draftService.drafts.set(sessions.untitledSessions.map(draft => ({
+			pendingSession: true, kind: 'draft', draft, id: draft.untitledSessionId, title: draft.title, open: async () => { },
+		})));
 		assert.deepEqual(ids(), ['ash:native', 'draft:one', 'draft:two', 'session:alpha:root', 'project:beta']);
 		model.setCategory('chats');
 		assert.deepEqual(ids(), ['ash:native', 'draft:one']);
@@ -230,7 +245,7 @@ suite('Sessions search model', () => {
 			searches++;
 			return [session, { ...session, sessionId: 'native' }];
 		};
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setQuery('message');
 		model.setCategory('chats');
 		await expect.poll(() => model.state.get().loading).toBe(false);
@@ -244,7 +259,7 @@ suite('Sessions search model', () => {
 
 	test('projects source changes without copying the catalogue into search state', () => {
 		const source = fixture();
-		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setCategory('projects');
 		assert.deepEqual(model.state.get().results.map(result => result.title), ['Beta project']);
 		source.projectState.set({ ...source.projectState.get(), projects: [] });
@@ -263,6 +278,9 @@ suite('Conversation search results', () => {
 		const search = page.locator('[data-action-id="sessions.search"] button');
 		const dialog = page.locator('.ash-sessions-search-dialog:visible');
 		const drafts = dialog.locator('[role="option"][data-list-id^="draft:"]');
+		const list = page.locator('.ash-sessions-list:visible');
+		const draftSection = list.locator('[data-section="drafts"]:visible');
+		const parked = list.locator('[data-parent-section="drafts"]:visible');
 		const composer = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
 		for (const name of ['New Chat', 'New Session']) {
 			if (name === 'New Session') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
@@ -282,6 +300,20 @@ suite('Conversation search results', () => {
 			await page.keyboard.press('Escape');
 			await create.click();
 			await expect(composer).not.toContainText('Unsent notes');
+			await expect(draftSection).toHaveCount(0);
+			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.drafts.enabled', true));
+			await expect(draftSection).toHaveCount(1);
+			await expect(parked).toHaveCount(0);
+			await draftSection.locator('h3 button').first().click();
+			await expect(parked).toHaveCount(1);
+			await expect(parked).toContainText('Unsent notes');
+			await parked.locator('.ash-sessions-list-item').click();
+			await expect(composer).toContainText('Unsent notes');
+			await expect(draftSection).toHaveCount(0);
+			await create.click();
+			await expect(parked).toHaveCount(1);
+			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.drafts.enabled', false));
+			await expect(draftSection).toHaveCount(0);
 			await search.click();
 			await expect(drafts).toHaveCount(1);
 			await drafts.click();
@@ -386,8 +418,10 @@ suite('Sessions pull request search', () => {
 		const current = sidebar.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' });
 		await expect(current).toBeVisible();
 		await current.press('ControlOrMeta+f');
-		await expect(input).toBeFocused();
-		await input.press('Escape');
+		const find = sidebar.locator('.ash-tree-find-widget input:visible');
+		await expect(find).toBeFocused();
+		await expect(dialog).toHaveCount(0);
+		await find.press('Escape');
 		await expect(current).toBeFocused();
 	});
 });

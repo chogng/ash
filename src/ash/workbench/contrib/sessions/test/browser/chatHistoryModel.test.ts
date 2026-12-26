@@ -1,9 +1,14 @@
-import { copyChat, createSession, copySession } from '../../common/sessionModel.js';
+import { SessionsWindowChats, SessionsWindowChatsContribution } from '../../browser/views/sessionsWindowChats.js';
+import type { ISessionReplacement } from '../../common/sessionsProvider.js';
+import type { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { SessionsWindowScopeController } from '../../browser/views/sessionsWindowScopeController.js';
+import { ISessionDraftsService, SessionDraftsService } from '../../browser/sessionDraftsService.js';
+import { copyChat, createDraftSession, createSession, copySession } from '../../common/sessionModel.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../browser/sessionsListModelService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { observableValue } from '../../../../../base/common/observable.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -16,7 +21,7 @@ import type { ISession, ISessionComposerState } from '../../../../services/sessi
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../browser/sessionGroupsService.js';
 
-function fixture(drafts: readonly ISessionComposerState[] = [], view?: Pick<ISessionsService, 'savedDrafts' | 'openUntitledSession'>) {
+function fixture(drafts: readonly ISessionComposerState[] = [], view?: Pick<ISessionsService, 'editingDraftId' | 'openUntitledSession'>) {
 	const resources = new DisposableStore();
 	const changed = resources.add(new Emitter<void>());
 	const storageChanged = resources.add(new Emitter<IStorageValueChangeEvent>());
@@ -44,11 +49,12 @@ function fixture(drafts: readonly ISessionComposerState[] = [], view?: Pick<ISes
 		selectThread: (sessionId: string, threadId: string) => { opened.push([sessionId, threadId]); selected = threadId; changed.fire(); },
 		refresh: async () => { refreshes++; changed.fire(); },
 	} as unknown as ISessionsManagementService);
-	services.registerInstance(IStorageService, { get: () => undefined, getBoolean: () => pinned, onDidChangeValue: storageChanged.event } as unknown as IStorageService);
+	services.registerInstance(IStorageService, { get: (key: string) => key === 'sessions.inputDraft:ash-chat:untitled:chat' ? 'stored' : undefined, getBoolean: () => pinned, keys: () => [], remove: () => {}, onDidChangeValue: storageChanged.event } as unknown as IStorageService);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerInstance(ISessionGroupsService, { getGroups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
 	services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });
-	const catalog = resources.add(services.createInstance(ChatHistoryModel, view));
+	services.registerSingleton(ISessionDraftsService, () => services.createInstance(SessionDraftsService, view, constObservable(false)));
+	const catalog = resources.add(services.createInstance(ChatHistoryModel));
 	return Object.assign(resources, {
 		catalog, opened, management: services.get(ISessionsManagementService),
 		setSessions(value: ISession[]) { sessions = value; changed.fire(); },
@@ -61,21 +67,90 @@ function fixture(drafts: readonly ISessionComposerState[] = [], view?: Pick<ISes
 }
 
 suite('Shared Agent Sessions catalog', () => {
+	test('a folder window keeps only its own workspace-less chats across list recreation', () => {
+		using promoted = new Emitter<ISessionReplacement>();
+		using deleted = new Emitter<string>();
+		using changed = new Emitter<IStorageValueChangeEvent>();
+		let raw = 'malformed';
+		const storage = {
+			onDidChangeValue: changed.event, get: () => raw,
+			store: (key: string, value: string, scope: StorageScope) => {
+				assert.equal(scope, StorageScope.WORKSPACE);
+				raw = value;
+				changed.fire({ key, scope, target: undefined, external: false });
+			},
+		} as unknown as IStorageService;
+		const workspace = { getWorkspace: () => ({ folders: [{ uri: URI.file('/repo') }] }), onDidChangeWorkspace: Event.None, onDidChangeWorkspaceFolders: Event.None } as unknown as IWorkspaceContextService;
+		const sessions = { onDidReplaceSession: promoted.event, onDidDeleteSession: deleted.event } as unknown as ISessionsManagementService;
+		using contribution = new SessionsWindowChatsContribution(storage, workspace, sessions);
+		const from = createDraftSession({ untitledSessionId: 'draft', title: '', workspace: { type: 'current' }, agent: undefined, model: undefined });
+		const to = createSession({ sessionId: 'own', status: 'active', title: 'Own', nextApprovalMode: 'manual', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] });
+		const chat = to.getChat('root')!;
+		const list = () => new SessionsWindowScopeController(workspace, new SessionsWindowChats(storage));
+		const editor = list();
+		let events = 0;
+		using watch = editor.onDidChange(() => events++);
+		assert.equal(editor.includes(to), false);
+		promoted.fire({ from, to, chat, sideThread: true });
+		assert.equal(editor.includes(to), false);
+		promoted.fire({ from, to, chat });
+		assert.ok(editor.includes(to) && list().includes(to));
+		assert.equal(editor.includes(copySession(to, { workspace: { authorityId: 'local', root: '/other' } })), false);
+		deleted.fire(to.sessionId);
+		assert.equal(editor.includes(to), false);
+		assert.equal(events, 2);
+	});
+
+	test('window scope follows multi-root folders and keeps a standalone window independent', () => {
+		const local = createSession({ sessionId: 'local', status: 'active', title: 'Local', nextApprovalMode: 'manual', workspace: { authorityId: 'local', root: '/repo' }, chats: [] });
+		const remote = copySession(local, { workspace: { authorityId: 'other', root: '/repo' } });
+		let paths = ['/elsewhere', '/repo/'];
+		const editor = new SessionsWindowScopeController({
+			onDidChangeWorkspace: Event.None, onDidChangeWorkspaceFolders: Event.None,
+			getWorkspace: () => ({ id: 'editor', folders: paths.map((path, index) => ({ id: path, index, uri: URI.file(path), name: path })) }),
+		});
+		const agents = new SessionsWindowScopeController();
+		editor.select(undefined);
+		assert.ok(editor.fixed && editor.includes(local));
+		assert.equal(editor.includes(remote), false);
+		assert.ok(agents.includes(remote));
+		agents.select(URI.file('/repo'));
+		const bare = copySession(local, { workspace: null });
+		const environments = agents.environments([local, remote, bare]);
+		agents.selectEnvironment(environments.find(entry => entry.id === 'other'), [local, remote]);
+		assert.equal(agents.selected, undefined);
+		assert.equal(agents.includes(local), false);
+		assert.ok(agents.includes(remote));
+		const undo = agents.reset()!;
+		agents.select('none');
+		undo();
+		assert.ok(agents.includes(bare));
+		assert.equal(agents.includes(local), false);
+		agents.select(URI.file('/repo'));
+		assert.equal(agents.includes(remote), false);
+		paths = [];
+		assert.ok(!editor.fixed && editor.includes(remote));
+		assert.equal(agents.includes(remote), false);
+	});
+
 	test('Agent Window history lists and reopens saved drafts while IDE history keeps its own composers', async () => {
 		const draft: ISessionComposerState = { untitledSessionId: 'chat', mode: 'chat', title: '', workspace: { type: 'current' }, model: undefined, agent: undefined };
-		const savedDrafts = observableValue<readonly ISessionComposerState[]>('saved drafts', []);
+		const editingDraftId = observableValue<string | undefined>('editing draft', 'chat');
 		const opened: string[] = [];
-		using agent = fixture([draft], { savedDrafts, openUntitledSession: async id => { opened.push(id); } });
+		using agent = fixture([draft], { editingDraftId, openUntitledSession: async id => { opened.push(id); } });
 		using ide = fixture([draft]);
 		const resource = ide.catalog.sessions[0]!.resource;
 		assert.equal(ide.catalog.getSession(resource)?.kind, 'draft');
 		assert.equal(agent.catalog.getSession(resource), undefined);
 		let changes = 0;
 		using listener = agent.catalog.onDidChangeSessions(() => { changes++; });
-		savedDrafts.set([draft]);
+		editingDraftId.set(undefined);
 		assert.equal(changes, 1);
 		assert.equal(agent.catalog.getSession(resource)?.label, 'New Chat');
-		await agent.catalog.getSession(resource)!.open();
+		const parked = agent.catalog.getSession(resource)!;
+		await parked.open();
+		editingDraftId.set('chat');
+		await parked.open();
 		assert.deepEqual(opened, ['chat']);
 	});
 

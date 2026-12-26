@@ -555,6 +555,38 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		await host.store.refresh();
 		assert.deepEqual([...widget.element.querySelectorAll('[data-run-id]')].map(element => JSON.parse(element.getAttribute('data-run-id')!)[1]), ['newer-run', 'older-run']);
 		assert.equal(widget.element.querySelectorAll('[data-run-id]')[1], oldRow);
+		const history = widget.element.querySelector<HTMLElement>('.ash-automation-detail-history')!;
+		const previous = history.querySelector<HTMLElement>('[role="listbox"]')!;
+		previous.focus();
+		const now = new Date();
+		const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).getTime();
+		const shared = { sessionId: 'session', threadId: 'thread' };
+		host.setHistory([
+			{ ...row('today', now.getTime()), ...shared, status: 'pending', startedAt: null },
+			{ ...row('yesterday', 3), ...shared, startedAt: yesterday },
+			row('older-run', 1), row('newer-run', 2),
+		]);
+		await host.store.refresh();
+		assert.deepEqual([...history.querySelectorAll('h4')].slice(0, 2).map(item => item.textContent), ['Today', 'Yesterday']);
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 4);
+		assert.equal(browserEnvironment.window.document.activeElement, previous);
+		const press = (element: HTMLElement, key: string) => element.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+		press(previous, 'Home');
+		press(previous, 'ArrowUp');
+		const yesterdayList = history.querySelector<HTMLElement>('[aria-label="Yesterday"]')!;
+		assert.equal(browserEnvironment.window.document.activeElement, yesterdayList);
+		press(yesterdayList, 'ArrowUp');
+		assert.equal(browserEnvironment.window.document.activeElement, history.querySelector('[aria-label="Today"]'));
+		host.setHistory(Array.from({ length: 32 }, (_, index) => row('history-' + index, 32 - index)));
+		await host.store.refresh();
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 10);
+		const more = widget.element.querySelector<HTMLButtonElement>('[aria-label="Show more run history, 22 remaining"]')!;
+		more.click();
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 30);
+		assert.equal(history.querySelector('.focused [data-run-id]'), history.querySelectorAll('[data-run-id]')[10]);
+		more.click();
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 32);
+		assert.ok(more.hidden);
 		value.services.registerInstance(ILayoutService, { activeContainer: widget.element } as ILayoutService);
 		using accessible = registerAutomationsAccessibility();
 		const view = AccessibleViewRegistry.getImplementations().find(item => item.name === `sessionsAutomations${AccessibleViewType.View}`)!;
@@ -939,7 +971,9 @@ suite('automations browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/automations.html?locale=zh-CN');
 		await page.getByRole('button', { name: 'Scheduled review', exact: true }).click();
-		await page.locator('.ash-automation-run').click();
+		const history = page.locator('.ash-automation-detail-history');
+		await expect(history.locator('.ash-automation-run-title')).toHaveText('Background session');
+		await history.getByRole('listbox').press('Enter');
 		const show = page.getByRole('button', { name: '在会话列表中显示', exact: true });
 		await show.click();
 		const hide = page.getByRole('button', { name: '从会话列表隐藏', exact: true });

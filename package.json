@@ -256,6 +256,7 @@
   "description": "Electron client for the Ash app-server protocol",
   "main": ".build/desktop/main/src/main.js",
   "dependencies": {
+    "@novnc/novnc": "1.7.0",
     "koffi": "3.3.3",
     "native-keymap": "3.3.9",
     "playwright-core": "1.61.1",

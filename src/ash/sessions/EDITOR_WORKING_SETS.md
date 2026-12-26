@@ -5,7 +5,7 @@
 | Owner                                                                                           | Responsibility                                                                        |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [SessionsService](../workbench/contrib/sessions/browser/sessionsService.ts)                                 | Active Session, Thread and draft, including disposal of unused close-generated drafts |
-| [WorkspaceFolderManagementContribution](contrib/workspace/browser/workspaceFolderManagement.ts) | Explorer workspace for the selected Thread directory or draft folder                  |
+| [WorkspaceFolderManagementContribution](../workbench/contrib/sessions/browser/workspaceFolderManagement.ts) | Explorer workspace for the selected Thread directory or draft folder                  |
 | [ConfigurationService](services/configuration/browser/configurationService.ts)                  | Completion of the current workspace projection                                        |
 | [BaseLayoutController](contrib/layout/browser/baseSessionLayoutController.ts)                   | Chat and Code snapshots, shared restore queue and retained-editor leases              |
 | [EditorParts](browser/parts/editorParts.ts)                                                     | Eligible groups in the current working set and tool geometry                          |

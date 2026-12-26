@@ -13,7 +13,7 @@ import { localize } from '../../../../../nls.js';
 import { GitHubError, GitHubErrorCode } from '../../../../../platform/github/common/githubService.js';
 import { PullRequestFollowUpWidget } from './pullRequestFollowUpWidget.js';
 import { ChecksViewModel, checkDetailsText } from './checksViewModel.js';
-import { getCheckStateLabel } from '../fixCIChecks.js';
+import { CICheckGroup, getCheckGroup, getCheckStateLabel } from '../fixCIChecks.js';
 import { ISessionsService } from '../sessionsService.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
@@ -155,7 +155,7 @@ export class ChecksWidget extends Disposable {
 						}
 						output.focus();
 					});
-					if (check.status === 'completed' && ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(check.conclusion ?? '')) {
+					if (getCheckGroup(check) === CICheckGroup.Failed) {
 						action(localize('sessions.changes.checkFix', 'Ask agent to fix CI'), () => model.fix(entry), 'fix');
 					}
 				}

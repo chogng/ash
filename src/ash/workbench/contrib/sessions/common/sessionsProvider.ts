@@ -56,6 +56,11 @@ export interface ISessionChangeEvent {
 
 /** Adapts one backend into frontend Session and Chat objects. */
 export interface ISessionsProvider extends IDisposable {
+	/** Optional authenticated sandbox backend. A provider resolves only its own sessions. */
+	readonly cloudSandbox?: {
+		readonly accountId: string;
+		getEnvironmentId(session: ISession, reader: import('../../../../base/common/observable.js').IReader | undefined): string | undefined;
+	};
 	getSessions(): ISession[];
 	getSession(resource: URI | SessionId): ISession | undefined;
 	readonly catalog: import('./providerSessionCatalog.js').ProviderSessionCatalog;

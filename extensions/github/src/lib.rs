@@ -8,6 +8,7 @@ mod issue_sync;
 mod issues;
 mod links;
 mod managed_settings;
+mod mission_control;
 mod notifications;
 mod provider;
 mod pull_request_checks;

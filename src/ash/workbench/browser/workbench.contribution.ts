@@ -1,3 +1,4 @@
+import { registerSessionPortsView } from '../contrib/sessions/browser/sessionPorts/sessionPorts.contribution.js';
 import {
 	ViewContainerLocation,
 	WorkbenchViewContainerId,
@@ -98,6 +99,7 @@ registerProblemsView();
 registerRemoteViews();
 registerTerminalView();
 registerOutputView();
+registerSessionPortsView();
 registerBulkEditView();
 registerAction2(OpenFolderAction);
 registerAction2(OpenFolderViaWorkspaceAction);

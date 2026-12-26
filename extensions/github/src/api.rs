@@ -197,7 +197,9 @@ impl GitHub {
         } else {
             format!("https://{host}/api")
         };
-        let url = if endpoint == "graphql" || host.eq_ignore_ascii_case("github.com") {
+        let url = if host == "github.com" && endpoint.starts_with("agents/environments/") {
+            format!("https://api.githubcopilot.com/{endpoint}")
+        } else if endpoint == "graphql" || host.eq_ignore_ascii_case("github.com") {
             format!("{base}/{endpoint}")
         } else {
             format!("{base}/v3/{endpoint}")
@@ -208,6 +210,11 @@ impl GitHub {
             .map_err(|_| Error::InvalidInput("Invalid GitHub request body".into()))?
             .unwrap_or_default();
         let mut headers = api_headers(etag);
+        if endpoint.starts_with("cmc_internal/api/agents/")
+            || endpoint.starts_with("agents/environments/")
+        {
+            headers.push(HttpHeader::new("Copilot-Integration-Id", "code-oss"));
+        }
         headers.push(HttpHeader::new("Authorization", format!("Bearer {token}")));
         let request = HttpRequest::new(method, url, headers, body)
             .map_err(|_| Error::InvalidInput("Invalid GitHub request".into()))?

@@ -56,9 +56,7 @@ async fn gateway_deletes_local_session_after_its_workspace_disappears() {
     directory_server.close_connection(connection).await;
     drop(directory_server);
     #[cfg(windows)]
-    drop(super::super::registry::RetireDisconnectedDirectories(
-        Arc::clone(&registry),
-    ));
+    registry.retire_disconnected().await;
     workspace.close().unwrap();
 
     let server = registry.server_for(options).await.unwrap();

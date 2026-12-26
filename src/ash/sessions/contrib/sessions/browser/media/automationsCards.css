@@ -33,10 +33,6 @@
 	margin: 0;
 	overflow-wrap: anywhere;
 }
-.ash-sessions-window .ash-automation-empty-history {
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-label1);
-}
 .ash-sessions-window .ash-automation-notice {
 	display: flex;
 	align-items: center;
@@ -242,73 +238,6 @@
 	margin-block: calc(-1 * var(--ash-spacing-size40));
 	margin-inline-end: calc(-1 * var(--ash-spacing-size40));
 }
-.ash-sessions-window .ash-automation-run {
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size80);
-	min-height: var(--ash-spacing-size400);
-	margin-inline: calc(-1 * var(--ash-spacing-size80));
-	padding: 0 var(--ash-spacing-size80);
-	border: none;
-	border-radius: var(--ash-cornerRadius-medium);
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	text-align: start;
-	cursor: default;
-}
-.ash-sessions-window .ash-automation-run:is(:hover, :focus-visible) {
-	background: var(--ash-list-hoverBackground);
-}
-.ash-sessions-window .ash-automation-run time {
-	margin-inline-end: auto;
-	font-variant-numeric: tabular-nums;
-}
-.ash-sessions-window .ash-automation-run-status {
-	flex: none;
-	width: var(--ash-spacing-size80);
-	height: var(--ash-spacing-size80);
-	border-radius: var(--ash-cornerRadius-circle);
-	background: var(--ash-description-foreground);
-}
-.ash-sessions-window
-	.ash-automation-run[data-status="stopped"]
-	.ash-automation-run-status {
-	display: none;
-}
-.ash-sessions-window
-	.ash-automation-run[data-status="completed"]
-	.ash-automation-run-status {
-	background: var(--ash-charts-blue);
-}
-.ash-sessions-window
-	.ash-automation-run[data-status="failed"]
-	.ash-automation-run-status {
-	background: var(--ash-charts-red);
-}
-.ash-sessions-window
-	.ash-automation-run[data-status="needsInput"]
-	.ash-automation-run-status {
-	background: var(--ash-charts-orange);
-}
-@media (prefers-reduced-motion: no-preference) {
-	.ash-sessions-window
-		.ash-automation-run[data-status="running"]
-		.ash-automation-run-status:not(.ash-reduce-motion *) {
-		animation: ash-automation-breathe 1.8s ease-in-out infinite;
-	}
-}
-@keyframes ash-automation-breathe {
-	0%,
-	100% {
-		background-color: #606060;
-	}
-	50% {
-		background-color: #b8b8b8;
-	}
-}
-
-.ash-sessions-window .ash-automation-run,
 .ash-sessions-window .ash-automation-empty {
 	outline: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
@@ -418,10 +347,6 @@
 	padding-block: var(--ash-spacing-size80);
 	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
 	overflow-wrap: anywhere;
-}
-.ash-sessions-window .ash-automation-detail-history {
-	display: flex;
-	flex-direction: column;
 }
 .ash-sessions-window .ash-automation-attention {
 	display: flex;

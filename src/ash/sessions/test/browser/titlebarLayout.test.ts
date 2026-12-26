@@ -1326,6 +1326,25 @@ suite('Sessions native titlebar layout', () => {
 		await expect(attention).toHaveCount(0);
 	});
 
+	test('the attention list shows host details and approves only the offered request without opening the session', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&blockedTitlebar&inlineApproval');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.showAttentionDraft());
+		await page.getByRole('button', { name: '1 session requires attention' }).press('Enter');
+		const popup = page.locator('.ash-blocked-sessions');
+		await popup.locator('.ash-blocked-row > span').hover();
+		await expect(page.locator('.ash-session-summary-hover')).toContainText('Task from Host B');
+		const approval = popup.locator('.ash-flat-session-approval');
+		await expect(approval.locator('pre')).toContainText('cat ["release notes.md"]');
+		await expect(approval.getByRole('button')).toHaveCount(2);
+		await approval.getByRole('button', { name: 'Approve once' }).click();
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls
+			.filter(call => call.method === 'approveOnce').map(call => call.host))).toEqual(['Host B']);
+		await expect(approval).toHaveCount(0);
+		await expect(popup).toBeVisible();
+	});
+
 	test('the attention list opens the blocked session on its host and clears the visible item', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&blockedTitlebar');
@@ -1334,11 +1353,25 @@ suite('Sessions native titlebar layout', () => {
 		const widget = page.locator('.ash-sessions-titlebar-widget');
 		const attention = widget.getByRole('button', { name: '1 session requires attention' });
 		await expect(attention).toBeVisible();
-		const picker = page.locator('.ash-quick-input-host:visible');
+		const picker = page.getByRole('dialog', { name: 'Sessions requiring attention' });
 		await expectTitlebarDismissal(() => attention.press('Enter'), picker);
 		await attention.press('Enter');
+		const search = picker.getByRole('searchbox');
+		await expect(search).toBeFocused();
+		await search.fill('no such task');
+		await expect(picker.getByText('No matching sessions')).toBeVisible();
+		await search.press('Escape');
+		await expect(picker.getByRole('option')).toHaveCount(1);
+		await search.press('Escape');
+		await expect(attention).toBeFocused();
+		await attention.press('Enter');
 		await expect(picker.getByText('Task from Host B', { exact: true })).toBeVisible();
-		await expect(picker.getByText('Needs input', { exact: true })).toBeVisible();
+		await expect(picker.getByText('Needs input', { exact: false })).toBeVisible();
+		expect(await picker.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+		await page.keyboard.press('ArrowDown');
+		await expect(picker.getByRole('listbox')).toBeFocused();
+		await page.keyboard.press('ArrowUp');
+		await expect(search).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' })).toBeVisible();

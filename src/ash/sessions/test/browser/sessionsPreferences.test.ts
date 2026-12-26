@@ -111,7 +111,7 @@ import { Severity, type INotification, type INotificationService } from '../../.
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { SessionsConfiguration } from '../../../workbench/services/sessions/common/configuration.js';
 import { SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { registerWorktreeStorageSuggestion } from '../../contrib/sessions/browser/worktreeStorageSuggestion.js';
+import { registerWorktreeStorageSuggestion } from '../../../workbench/contrib/sessions/browser/views/sessionStorageCleanupNotice.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';
 import { ILocaleService, LocalizationConfiguration } from '../../../workbench/services/localization/common/locale.js';

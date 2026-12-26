@@ -21,13 +21,12 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
-import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -83,7 +82,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		@IHoverService hovers: IHoverService,
 		@ILayoutService layout: ILayoutService,
 		@IInstantiationService instantiation: IInstantiationService,
-		@IQuickInputService quickInput: IQuickInputService,
+		@IContextViewService contextViews: IContextViewService,
 		@IChatSessionNavigationService navigation: IChatSessionNavigationService,
 		@INotificationService notifications: INotificationService,
 		@IAgentSessionActionsService sessionActions: IAgentSessionActionsService,
@@ -99,7 +98,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 	) {
 		super(action, options);
 		const fixes = instantiation.createInstance(BlockedSessionsCIFixModel);
-		const picker = this._register(new MutableDisposable());
+		const blockedList = this._register(new MutableDisposable());
 		const element = this.element = h(layout.mainContainer.ownerDocument, 'div', { className: 'ash-sessions-titlebar-widget' });
 		const titleContainer = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-title' });
 		element.append(titleContainer);
@@ -120,6 +119,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			return desktopChat.get() || target === undefined ? undefined : JSON.stringify([mode.get(), target]);
 		};
 		const canAct = (entry: ChatListEntry) => !entry.disabled && !entry.actionsDisabled;
+		const showAllSessions = () => { void commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID).catch(onUnexpectedError); };
 		const button = this.titleButton = this._register(new Button(titleContainer, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
@@ -127,13 +127,18 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			label: '',
 			onClick: () => {
 				if (indicator.blockedSessions.get().length) {
-					picker.value = showBlockedSessionsList(quickInput, navigation, indicator, mode.get() === 'code' ? fixes : undefined, notifications, button.element);
+					if (button.element.getAttribute('aria-expanded') === 'true') {
+						blockedList.clear();
+						return;
+					}
+					blockedList.value = showBlockedSessionsList(contextViews, navigation, indicator, mode.get() === 'code' ? fixes : undefined, notifications, button.element, showAllSessions, instantiation);
 					return;
 				}
-				void commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID).catch(onUnexpectedError);
+				showAllSessions();
 			},
 		}));
 		button.element.classList.add('ash-titlebar-interactive-region');
+		button.element.setAttribute('aria-haspopup', 'dialog');
 		const conversationTitle = h(element.ownerDocument, 'span', {
 			className: 'ash-sessions-titlebar-conversation-title ash-titlebar-interactive-region',
 		});
@@ -327,7 +332,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const surface = mode.read(reader);
 			titleToolbar.setAriaLabel(surface === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'));
 			moreButton.setTitle(more(surface));
-			picker.clear();
+			blockedList.clear();
 		}));
 		this._register(autorun(reader => {
 			language.read(reader);
@@ -361,7 +366,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				finishEdit(!element.hidden && edit.saving && getActiveElement(input.ownerDocument) === input);
 			}
 			if (element.hidden) {
-				picker.clear();
+				blockedList.clear();
 				buttonHover.hide();
 				return;
 			}

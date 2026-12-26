@@ -100,6 +100,7 @@ class RepositoryFixture extends Disposable {
 		const fixture = this;
 		this.services.registerInstance(IChatWidgetService, {
 			onDidChangeWidgets: Event.None,
+			onDidChangeFocusedSession: Event.None,
 			get lastFocusedWidget() { return fixture.currentWidget; },
 			getAllWidgets: () => this.currentWidget ? [this.currentWidget] : [],
 			register: () => { throw new Error('Unexpected widget registration'); },

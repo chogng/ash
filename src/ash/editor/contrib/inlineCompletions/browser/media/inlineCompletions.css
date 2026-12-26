@@ -37,8 +37,7 @@
 }
 
 .inline-edit-gutter {
-	border-inline-start: 3px solid
-		var(--ash-editor-focusBorder, var(--ash-focusBorder));
+	border-inline-start: 3px solid var(--ash-focusBorder);
 }
 
 .inline-edit-hint,
@@ -77,13 +76,10 @@
 	align-items: center;
 	gap: 4px;
 	z-index: 7;
-	border: 1px solid var(--ash-editorWidget-border, var(--ash-focusBorder));
+	border: 1px solid var(--ash-widget-border, var(--ash-focusBorder));
 	border-radius: 5px;
 	padding: 2px;
-	background: var(
-		--ash-editorWidget-background,
-		var(--ash-editor-background)
-	);
+	background: var(--ash-editor-background);
 	color: var(--ash-editor-foreground);
 	font:
 		12px/20px system-ui,

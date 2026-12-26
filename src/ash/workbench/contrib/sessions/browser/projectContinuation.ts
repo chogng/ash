@@ -11,12 +11,11 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IProjectService, projectFolders, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from './sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvider.js';
-import { writeNewChatDraftState } from '../common/newChatDraftState.js';
+import { ISessionDraftsService } from './sessionDraftsService.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { IChatService } from '../../../services/chat/common/chatService.js';
 import { chatExecutionWorkspace, sessionWorkspaceUri, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
@@ -101,7 +100,7 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 		const projects = accessor.get(IProjectService);
 		const chat = accessor.get(IChatService);
 		const sessions = accessor.get(ISessionsService);
-		const storage = accessor.get(IStorageService);
+		const drafts = accessor.get(ISessionDraftsService);
 		const notifications = accessor.get(INotificationService);
 		const revision = sessions.navigationRevision;
 		const { session, threadId } = selection.active;
@@ -117,15 +116,10 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 
 		const recap = current.session.getChat(threadId)?.recap.get();
 		const text = continuationPrompt(snapshot, recap);
-		const draft = management.createNewSession(undefined, { type: 'local', root: folder.fsPath },
-			LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'code', projectId: project.id }).composer!;
-		try {
-			writeNewChatDraftState(storage, { text, contexts: [] }, `untitled:${draft.untitledSessionId}`);
-		} catch (error) {
-			management.discardUntitledSession(draft.untitledSessionId, { onlyIfParked: true });
-			throw error;
-		}
-		await sessions.openUntitledSession(draft.untitledSessionId, { reveal: 'code' });
+		const draft = drafts.save({ text, contexts: [] }, {
+			workspace: { type: 'local', root: folder.fsPath }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, mode: 'code', projectId: project.id,
+		});
+		await drafts.open(draft.untitledSessionId);
 		status(localize({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.draftOpened' }, 'Opened a continuation draft in the new primary folder.'));
 	}
 }

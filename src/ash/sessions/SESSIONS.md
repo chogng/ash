@@ -308,6 +308,8 @@ apply to full reloads, paged reads and detail refreshes.
 
 ### Drafts
 
+[SessionDraftsService](../workbench/contrib/sessions/browser/sessionDraftsService.ts) supplies draft sections and restores their targets for search and history. The Agent Window includes parked inputs from Chat and Code, excluding the active composer. The IDE exposes its untitled editors. The service reads the existing workspace input keys without loading attachment payloads.
+
 New conversations start as untitled drafts. Chat and Code use the same first-request path. App Server can prepare the root Thread and its workspace before sending. A prepared root stays out of the shared catalog until the first Turn is accepted and recorded. The composer retains its draft on rejection or cancellation before acceptance. Pin, rename, archive, add to project and move to group can explicitly publish the conversation without sending a request. The management service owns the presented draft and the provider owns its backend resources.
 
 An editor-window draft handoff fills the existing New Session composer only when its input and attachments are empty. The handoff preserves occupied live or restored drafts, including their workspace, and yields to newer input or navigation while awaiting setup or workspace creation. It never sends a request or clears the source editor's draft.

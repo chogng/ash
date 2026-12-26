@@ -1,3 +1,4 @@
+import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { copyChat, copySession, createSession as buildSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import assert from 'node:assert/strict';
@@ -13,7 +14,9 @@ import { InboxNotificationKind, InboxNotificationPriority, InboxNotificationsSor
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { IAgentWorkbenchLayoutService, type SessionsPartVisibilityChangeEvent } from '../../../../browser/workbench.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import { type ISession, type ISessionChangeset, SessionChangesetOperationScope, SessionChangesetOperationStatus } from '../../../../../workbench/services/sessions/common/session.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
+import { getInboxPullRequestMergeOperation, getSessionInboxActivity, getSessionInboxSection, isSameSessionInboxActivity, isSessionInboxStateCurrent, SessionInboxSection } from '../../../../../workbench/contrib/sessions/common/sessionInbox.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatListCatalog } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
@@ -23,6 +26,102 @@ import { InboxNotificationsService } from '../../browser/inboxNotificationsServi
 const attentionStartTimeKey = 'sessions.inboxNotifications.attentionStartTime';
 
 suite('Inbox session attention', () => {
+	test('keeps a decision when the sole Thread provides its input identity', () => {
+		using fixture = new AttentionFixture();
+		const hydrated = copySession(createSession('code', 'needsInput', 9), {
+			management: { status: 'needsInput', statusChangedAtUnixMs: 10 },
+		});
+		fixture.setSessions([copySession(hydrated, { chats: [copyChat(hydrated.mainChat.get()!, { management: undefined })] })]);
+		fixture.setSidebarVisible(true);
+		const service = fixture.createService();
+		const row = () => service.sessionRows.get()[0]!;
+		const provisional = row();
+		service.markSessionDone(provisional);
+		fixture.setSessions([hydrated]);
+		assert.notDeepEqual(row().notificationIds, provisional.notificationIds);
+		assert.equal(row().tab, InboxTab.Done);
+	});
+
+	test('restores snoozes and wakes on new activity without changing live attention', () => {
+		using fixture = new AttentionFixture();
+		fixture.setSessions([createSession('code', 'needsInput', 10)]);
+		fixture.setSidebarVisible(true);
+		const first = fixture.createService();
+		const original = first.sessionRows.get()[0]!;
+		first.snoozeSession(original, 'untilActivity');
+		assert.equal(first.attentionCount.get(), 0);
+		first.dispose();
+		const service = fixture.createService();
+		const row = () => service.sessionRows.get()[0]!;
+		assert.equal(row().tab, InboxTab.OnHold);
+		assert.equal(service.sessionAttention.get().get('code')?.priority, InboxNotificationPriority.Now);
+		fixture.setSessions([createSession('code', 'needsInput', 11)]);
+		service.markSessionDone(original);
+		assert.equal(row().tab, InboxTab.ReadyForYou);
+		assert.equal(service.attentionCount.get(), 1);
+		service.markSessionDone(row());
+		assert.equal(row().tab, InboxTab.Done);
+		fixture.setPullRequests([createPullRequest(7, { status: { hasFailingChecks: true } })]);
+		assert.equal(row().tab, InboxTab.ReadyForYou);
+		fixture.setPullRequests([]);
+		assert.equal(row().tab, InboxTab.ReadyForYou);
+		service.setSessionOnHold(row(), true);
+		fixture.setSessions([createSession('code', 'working', 12)]);
+		assert.equal(row().tab, InboxTab.OnHold);
+		service.setSessionOnHold(row(), false);
+		assert.equal(row().tab, InboxTab.Working);
+	});
+
+	test('timed snooze survives activity and expires without a catalog event', async () => {
+		using fixture = new AttentionFixture();
+		fixture.setSessions([createSession('code', 'needsInput', 10)]);
+		fixture.setSidebarVisible(true);
+		const service = fixture.createService();
+		const row = () => service.sessionRows.get()[0]!;
+		service.snoozeSession(row(), Date.now() + 100);
+		fixture.setSessions([createSession('code', 'needsInput', 11)]);
+		assert.equal(row().tab, InboxTab.OnHold);
+		await new Promise(resolve => setTimeout(resolve, 150));
+		assert.equal(row().tab, InboxTab.ReadyForYou);
+	});
+
+	test('distinguishes hydration from new activity and explicit completion from history', () => {
+		assert.ok(isSameSessionInboxActivity('2:100:0', '2:100:99'));
+		assert.ok(!isSameSessionInboxActivity('2:100:0', '2:100:101'));
+		const session = createSession('code', 'needsInput', 10);
+		const state = { kind: 'done', activity: getSessionInboxActivity(session), notificationIds: ['pending'] } as const;
+		const attention = {
+			tab: InboxTab.ReadyForYou, priority: InboxNotificationPriority.Now, isHistoricalCompletion: false,
+			notificationIds: ['request'], pendingInput: { provisionalId: 'pending', notificationId: 'request' },
+		} as const;
+		assert.ok(isSessionInboxStateCurrent(state, session, 10, undefined, attention));
+		assert.ok(!isSessionInboxStateCurrent(state, session, 10, undefined, { ...attention, notificationIds: ['other'] }));
+		assert.equal(getSessionInboxSection(session, state), SessionInboxSection.Acknowledged);
+		assert.equal(getSessionInboxSection(session, { ...state, isHistoricalCompletion: true }), SessionInboxSection.Done);
+	});
+
+	test('only offers a single unambiguous provider PR merge and blocks concurrent operations', () => {
+		const session = createSession('code', 'completed', 1);
+		const operation = { id: 'pr-merge', label: 'Merge', scopes: [SessionChangesetOperationScope.Changeset], status: SessionChangesetOperationStatus.Idle };
+		const operations = observableValue('operations', [operation]);
+		const changeset: ISessionChangeset = {
+			id: 'pr', label: 'PR', operations, isEnabled: constObservable(true), isDefault: constObservable(true),
+			isLoadingChanges: constObservable(false), changes: constObservable([]),
+			originalCheckpointRef: constObservable(undefined), modifiedCheckpointRef: constObservable(undefined),
+			async invokeOperation() { assert.fail('Looking up an operation must not invoke it'); },
+		};
+		const chat = { ...session.mainChat.get()!, changesets: constObservable([changeset]) };
+		const target = { ...session, mainChat: constObservable(chat), getChat: session.getChat.bind(session) };
+		const first = 'https://github.com/owner/repo/pull/1';
+		assert.equal(getInboxPullRequestMergeOperation(target), undefined);
+		assert.equal(getInboxPullRequestMergeOperation(target, undefined, [first, first + '/'])?.operation, operation);
+		assert.equal(getInboxPullRequestMergeOperation(target, undefined, [first, first + '2']), undefined);
+		operations.set([operation, { ...operation, status: SessionChangesetOperationStatus.Running }], undefined);
+		assert.equal(getInboxPullRequestMergeOperation(target, undefined, [first]), undefined);
+		operations.set([{ ...operation, id: 'merge' }], undefined);
+		assert.equal(getInboxPullRequestMergeOperation(target, undefined, [first]), undefined);
+	});
+
 	test('first subscriber starts tracking and last release disconnects the catalog', () => {
 		using fixture = new AttentionFixture();
 		fixture.setSessions([createSession('input', 'needsInput', 1), createSession('running', 'working', 2)]);
@@ -49,6 +148,10 @@ suite('Inbox session attention', () => {
 		fixture.setSidebarVisible(true);
 		assert.equal(service.notifications.get()[0]?.id, inputId);
 		assert.equal(service.attentionCount.get(), 1);
+		fixture.scope.select(URI.file('/different-workspace'));
+		assert.deepEqual(service.sessionRows.get(), []);
+		assert.equal(service.notifications.get()[0]?.id, inputId);
+		fixture.scope.select(undefined);
 		const row = service.sessionRows.get().find(row => row.sessionTitle === 'input')!;
 		const previousAttention = service.sessionAttention.get().get('input');
 		service.setSessionOnHold(row, true);
@@ -278,6 +381,7 @@ function createPullRequest(number: number, overrides: Partial<IResolvedSessionPu
 }
 
 class AttentionFixture extends Disposable {
+	get scope() { return this.services.get(ISessionsListModelService).windowScope; }
 	private readonly services = this._register(new InstantiationService());
 	private readonly visibility = this._register(new Emitter<SessionsPartVisibilityChangeEvent>());
 	readonly changed = this._register(new Emitter<void>());
@@ -294,6 +398,7 @@ class AttentionFixture extends Disposable {
 		this._register(toDisposable(() => dom.window.close()));
 		this.storage = this._register(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'inbox-attention' }));
 		this.services.registerInstance(IStorageService, this.storage);
+		this.services.registerInstance(ISessionsListModelService, new SessionsListModelService(this.storage));
 		this.services.registerInstance(IAgentWorkbenchLayoutService, {
 			mainContainer: dom.window.document.body,
 			isPartVisible: (part: string) => part === 'sidebar' && this.sidebarVisible,

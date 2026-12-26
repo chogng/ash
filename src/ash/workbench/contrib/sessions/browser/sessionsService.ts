@@ -1,3 +1,4 @@
+import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { type ISessionHost, SessionGridHost } from '../../../services/sessions/browser/sessionHost.js';
 import { type ISessionGridPane, SessionGridPane, SessionGridPaneKind } from '../../../services/sessions/browser/sessionGridPane.js';
@@ -9,8 +10,8 @@ import { localize } from '../../../../nls.js';
 import { autorun, derived, observableSignalFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { SessionsNavigation } from './sessionNavigation.js';
-import { chatDraftStorageKey, hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../common/newChatDraftState.js';
+import { SessionsNavigation, type SessionNavigationIntent } from './sessionNavigation.js';
+import { hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../common/newChatDraftState.js';
 import { type ISessionComposerState, type ModelRef, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
@@ -46,8 +47,8 @@ export interface ISessionsService {
 	readonly canNavigateBack: boolean;
 	readonly canNavigateForward: boolean;
 	readonly recentSessions: readonly SessionRecencyEntry[];
-	/** Unsent input available to the window's search and history pickers. */
-	readonly savedDrafts: IObservable<readonly ISessionComposerState[]>;
+	/** The draft currently visible in the active composer, if any. */
+	readonly editingDraftId: IObservable<string | undefined>;
 	readonly chatSelection: IObservable<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>;
 	restoreChatSelection(selection?: StoredChatSelection): Promise<void>;
 	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void;
@@ -64,7 +65,7 @@ export interface ISessionsService {
 	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;
 	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: ISessionComposerState['forkSource']; }): ISessionComposerState;
 	setChatSource(sourceId: string | undefined): void;
-	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
+	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore' | 'history'; }): void;
 	closeVisibleSelection(selection: SessionsViewSelection): void;
 	/** Release a displaced empty composer once no other surface needs it. */
 	discardUnusedDraft(draftId: string): void;
@@ -89,12 +90,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private readonly conversationVisible = observableValue(this, true);
 	private readonly recency: SessionsRecencyHistory;
 	private readonly closedItems = new ClosedItemHistory();
-	readonly savedDrafts: ISessionsService['savedDrafts'];
+	readonly editingDraftId: ISessionsService['editingDraftId'];
 	private isDraftRetained?: (id: string) => boolean;
 	private readonly navigation = new SessionsNavigation<NavigationEntry>(
 		navigationKey,
 		entry => entry.kind === 'customView' || entry.kind === 'entry' || this.resolve(entry) !== undefined,
-		(entry, previous) => this.openHistoryEntry(entry, previous),
+		(entry, previous, token) => this.openHistoryEntry(entry, previous, token),
 		() => this._onDidChange.fire(),
 	);
 	private _navigationRevision = 0;
@@ -128,11 +129,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 		// Validate persisted input before allocating subscriptions that a failed constructor cannot release.
 		const storedState = loadSessionGridState(storage);
 		super();
+		this._register(toDisposable(() => this.navigation.cancelNavigation()));
 		this.sessionService = sessionService;
 		this.compactSelection.set(loadChatSelection(storage), undefined);
 		this.chatCatalog = observableSignalFromEvent(this, sessionService.onDidChange);
 		this._register(autorun(reader => this.compactPane.show(this.resolveCompactSelection(reader))));
-		const editing = derived(reader => {
+		this.editingDraftId = derived(reader => {
 			if (!this.conversationVisible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
 			const pane = this.activePane.read(reader);
 			if (pane === this.compactPane) {
@@ -141,19 +143,6 @@ export class SessionsService extends Disposable implements ISessionsService {
 			}
 			const active = pane?.selection.read(reader);
 			return active?.kind === 'untitled' ? active.session.untitledSessionId : undefined;
-		});
-		const prefixes = [chatDraftStorageKey('untitled:'), chatDraftStorageKey('ash-chat:untitled:')];
-		const inputChanged = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
-			if (event.scope !== StorageScope.WORKSPACE) return;
-			// Typing in the current composer cannot change the list.
-			const prefix = prefixes.find(key => event.key.startsWith(key));
-			if (prefix && event.key.slice(prefix.length) !== editing.get()) listener(event);
-		}));
-		this.savedDrafts = derived(reader => {
-			this.chatCatalog.read(reader);
-			inputChanged.read(reader);
-			const current = editing.read(reader);
-			return sessionService.untitledSessions.filter(draft => draft.untitledSessionId !== current && hasNewChatDraftState(storage, sessionDraftInputId(draft)));
 		});
 		this.recency = new SessionsRecencyHistory(storage, storageMode);
 		this.storedState = storedState;
@@ -173,7 +162,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 				reveal: covered ? undefined : this.entryNavigation?.open,
 			} as const;
 			if (opening.source === 'explicit' && !covered) this.recency.markOpened(entry);
-			if (opening.source !== 'history' && (opening.source !== 'restore' || this.initialized)) this.navigation.recordOpened(entry);
+			if (opening.source !== 'history' && (opening.source !== 'restore' || this.initialized)) this.navigation.recordOpened(entry, opening.source === 'explicit' ? 'explicit' : 'automatic');
 			this._onDidChange.fire();
 		}));
 	}
@@ -421,6 +410,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	async openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void> {
+		this.navigation.cancelNavigation();
 		const revision = ++this._navigationRevision;
 		const started = performance.now();
 		const sideBySide = options?.sideBySide === true;
@@ -462,7 +452,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this.select({ kind: 'untitled', session }, options?.sideBySide ? 'add' : 'open', options?.source === 'restore' ? 'automatic' : 'explicit');
 		return session;
 	}
-	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void { this.activate(referenceForSelection(selection), 'focus', options?.source === 'restore' ? 'automatic' : 'explicit'); }
+	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore' | 'history'; }): void {
+		this.activate(referenceForSelection(selection), 'focus', options?.source === 'restore' ? 'automatic' : options?.source ?? 'explicit');
+	}
 	closeVisibleSelection(selection: SessionsViewSelection): void {
 		const removed = this.slots.remove(selection, this.activeSelection);
 		if (!removed) {
@@ -656,7 +648,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		return active ? { kind: 'session', sessionId: active.sessionId, threadId: active.threadId, ...(active.sideThread ? { sideThread: true } : {}) } : reference;
 	}
 
-	private select(selection: SessionsViewSelection, mode: SessionPlacement = 'open', intent: 'explicit' | 'automatic' | 'history' = 'explicit'): void {
+	private select(selection: SessionsViewSelection, mode: SessionPlacement = 'open', intent: SessionNavigationIntent = 'explicit'): void {
 		this._navigationRevision++;
 		const reference = referenceForSelection(selection);
 		const previous = this.activeSelection;
@@ -679,7 +671,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			this.discardUnusedDraft(previous.session.untitledSessionId);
 		}
 		if (intent === 'explicit' || !(covered && intent === 'automatic') && (covered || selectionKey(previous) !== selectionKey(selection))) {
-			this.navigation.recordOpened({ ...reference, reveal: this.conversationNavigation });
+			this.navigation.recordOpened({ ...reference, reveal: this.conversationNavigation }, intent);
 		}
 		if (intent === 'explicit' && reference.kind === 'session') {
 			this.recency.markOpened({ sessionId: reference.sessionId, threadId: reference.threadId });
@@ -692,7 +684,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		return this.sessionService.state === 'loading' || this.sessionService.state === 'error';
 	}
 
-	private async openHistoryEntry(entry: NavigationEntry, previous: NavigationEntry): Promise<boolean> {
+	private async openHistoryEntry(entry: NavigationEntry, previous: NavigationEntry, token: CancellationToken): Promise<boolean> {
 		if (previous.kind === 'customView' && previous.coveredVisit === navigationKey(entry)
 			&& entry.kind !== 'customView' && this.customViews.activeCustomView.get()?.id === previous.id) {
 			this.customViews.hideCustomView();
@@ -703,6 +695,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			return true;
 		}
 		await entry.reveal?.();
+		if (token.isCancellationRequested || this.isDisposed) return false;
 		if (entry.kind !== 'customView') {
 			return this.activate(entry, 'open', 'history');
 		}
@@ -718,7 +711,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 	}
 
-	private activate(reference: SessionsViewReference, mode: SessionPlacement = 'open', intent: 'explicit' | 'automatic' | 'history' = 'explicit'): boolean {
+	private activate(reference: SessionsViewReference, mode: SessionPlacement = 'open', intent: SessionNavigationIntent = 'explicit'): boolean {
 		// Ordinary navigation to an already visible side Thread keeps that slot.
 		const visible = this.slots.find(candidate => referenceKey(candidate) === referenceKey(reference)) ?? reference;
 		if (!this.resolve(visible)) return false;

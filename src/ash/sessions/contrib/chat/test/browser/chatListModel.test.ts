@@ -20,6 +20,7 @@ function forkRecoveryRow(id: string, title: string, loadForkEvidence: NonNullabl
 function forkRecoveryStorage() {
 	const values = new Map<string, string>();
 	const storage = {
+		keys: () => [...values.keys()], remove: (key: string) => values.delete(key),
 		onDidChangeValue: Event.None,
 		get: (key: string) => values.get(key),
 		store: (key: string, value: string) => values.set(key, value),
@@ -76,6 +77,7 @@ suite('Ash chat list model', () => {
 		}
 		const values = new Map([['sessions.chat.icon:opaque-original', 'folder']]);
 		const storage = {
+			keys: () => [...values.keys()], remove: (key: string) => values.delete(key),
 			get: (key: string) => values.get(key),
 			store: (key: string, value: string | undefined) => value === undefined ? values.delete(key) : values.set(key, value),
 			onDidChangeValue: Event.None,

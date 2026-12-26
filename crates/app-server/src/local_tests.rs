@@ -1959,7 +1959,7 @@ async fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShell
     let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let completed = loop {
-        let snapshot = server.threads().read_thread(&thread_id).unwrap();
+        let snapshot = server.threads().read_thread(&thread_id).await.unwrap();
         let turn = snapshot.turns.last().unwrap();
         assert!(turn.pending_interaction.is_none(), "{snapshot:#?}");
         if turn.status == ash_protocol::TurnStatus::Completed {

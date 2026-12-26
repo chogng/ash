@@ -1,17 +1,16 @@
+import { ISessionDraftsService } from '../../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
 import '../media/sessionsViewPane.css';
-import { getWindow, h, isHTMLElement } from '../../../../../base/browser/dom.js';
-import { autorun } from '../../../../../base/common/observable.js';
-import { observeResize } from '../../../../../base/browser/observer.js';
-import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
+import { getWindow, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
+import type { IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { localize } from '../../../../../nls.js';
 import { ViewContainerLocation } from '../../../../../workbench/common/views.js';
-import { SessionsList, type SessionsListPresentation } from '../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
+import { SessionsView as BaseSessionsView } from '../../../../../workbench/contrib/sessions/browser/views/sessionsView.js';
+import type { SessionsListPresentation } from '../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { getSessionsListNavigationHelp } from '../../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import type { SessionsCatalogAccessibility } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { IChatWorkspaceListModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
@@ -51,23 +50,19 @@ export function registerSessionsNavigation(): IDisposable {
 	return registrations;
 }
 
-export class SessionsView extends ViewPane {
-	private list?: SessionsList;
-	private hiddenListState: ReturnType<SessionsList['getViewState']> | undefined;
-	private readonly embedded: boolean;
-	private readonly restoreListState?: AnimationFrameScheduler;
+export class SessionsView extends BaseSessionsView {
 	constructor(presentation: SessionsListPresentation | { readonly chatAccessibility: SessionsCatalogAccessibility; }, parent: HTMLElement, options: IViewPaneOptions,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@ICommandService commands: ICommandService,
 		@IChatWorkspaceListModel chatCatalog: IChatWorkspaceListModel,
+		@ISessionDraftsService drafts: ISessionDraftsService,
 	) {
 		const embedded = typeof presentation !== 'string' && 'openCommand' in presentation;
-		super(parent, embedded ? { ...options, headerSize: 32, minimumBodySize: 0 } : options);
-		this.embedded = embedded;
+		super(parent, options, embedded);
 		this.contentElement.classList.add('ash-sessions-navigation-view');
 		this.contentElement.classList.toggle('embedded', embedded);
-		this._register(toDisposable(() => this.projectDialogs.close(this.element)));
+		this._register(toDisposable(() => this.onHideList()));
 		const openProjectChat = (projectId: string) => instantiation.invokeFunction(openChatDraftWith, { projectId });
 		const createChatProject = async () => {
 			if (!this.isBodyVisible()) return;
@@ -112,78 +107,11 @@ export class SessionsView extends ViewPane {
 				manageProjectBots: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectBotsDialog(this.element, { id, restoreFocus }),
 			};
 		}
-		const title = localize({ bundle: 'ash.sessions', key: 'sessions.list.header' }, 'Sessions');
-		const lists = SessionsList.instantiateObservable(instantiation, this._store, h(this.contentElement.ownerDocument, 'div'), title, presentation);
-		this.list = lists.get();
-		this.contentElement.append(this.list.element);
-		const loading = this._register(new MutableDisposable());
-		const loadingListener = this._register(new MutableDisposable());
-		const watchLoading = (list: SessionsList): void => {
-			loadingListener.value = autorun(reader => {
-				if (list.loading.read(reader)) {
-					if (!loading.value) {
-						const progress = this.getProgressIndicator().show(true, 150);
-						loading.value = toDisposable(() => progress.done());
-					}
-				} else {
-					loading.clear();
-				}
-			});
-		};
-		watchLoading(this.list);
-		this._register(lists.onDidChange(watchLoading));
-		this.restoreListState = this._register(new AnimationFrameScheduler(getWindow(this.element), () => {
-			const state = this.hiddenListState;
-			if (!state || !this.isVisible()) return;
-			this.hiddenListState = undefined;
-			this.list?.restoreViewState(state);
-		}));
-		const sizeObserver = this._register(new MutableDisposable());
-		if (embedded) {
-			const measure = this._register(new AnimationFrameScheduler(getWindow(this.element), () => {
-				if (this.list?.element.isConnected) this.minimumBodySize = this.list.element.offsetHeight;
-			}));
-			const observeList = (list: SessionsList): void => {
-				sizeObserver.value = observeResize(list.element, () => measure.schedule());
-				measure.schedule();
-			};
-			observeList(this.list);
-			this._register(lists.onDidChange(observeList));
-			this._register(this.onDidChangeBodyVisibility(visible => { if (visible) measure.schedule(); }));
-		}
-		this._register(lists.onDidChange(list => {
-			const previous = this.list!;
-			const state = this.hiddenListState ?? previous.getViewState();
-			previous.closePopups();
-			previous.element.replaceWith(list.element);
-			this.list = list;
-			this.hiddenListState = state;
-			if (this.isVisible()) { this.restoreListState?.schedule(); }
-		}));
+		if (!embedded) presentation = { ...presentation, pendingSections: drafts.sections };
+		this.mountList(instantiation, presentation);
 	}
-	public override get maximumSize(): number { return this.embedded ? this.minimumSize : super.maximumSize; }
-	public override setVisible(visible: boolean): void {
-		if (!this.list) {
-			super.setVisible(visible);
-			return;
-		}
-		if (!visible && this.isVisible()) {
-			this.restoreListState?.cancel();
-			this.hiddenListState ??= this.list.getViewState();
-		}
-		super.setVisible(visible);
-		// Retain the view model while only the current mode contributes sidebar rows and tab stops.
-		if (visible) this.contentElement.append(this.list.element);
-		else {
-			this.projectDialogs.close(this.element);
-			this.list.closePopups();
-			this.list.element.remove();
-		}
-		if (visible && this.hiddenListState) {
-			this.hiddenListState = { ...this.hiddenListState, focus: undefined };
-			// The sidebar host completes its mode switch and layout after mounting the pane.
-			this.restoreListState?.schedule();
-		}
+
+	protected override onHideList(): void {
+		this.projectDialogs.close(this.element);
 	}
-	public focus(): void { this.list?.focus(); }
 }

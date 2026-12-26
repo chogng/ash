@@ -391,7 +391,8 @@ impl GitHubRequestProcessor {
     pub(super) fn handles(method: ClientMethod) -> bool {
         matches!(
             method,
-            ClientMethod::GitHubRepositorySearch
+            ClientMethod::GitHubSandbox
+                | ClientMethod::GitHubRepositorySearch
                 | ClientMethod::GitHubRepositoryCreate
                 | ClientMethod::GitHubRepositoryBranches
                 | ClientMethod::GitHubBranchProtection

@@ -1,4 +1,6 @@
+import type { CancellationToken } from '../../../base/common/cancellation.js';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
+import type { IAgentDecisionsRequest, IAgentDecisionsResult } from './agentDecisions.js';
 import type { IConfigurationService } from '../../configuration/common/configuration.js';
 import type { IPlaywrightService } from '../../browserView/common/playwrightService.js';
 import type { IBrowserViewOwner, IBrowserViewNetwork } from '../../browserView/common/browserView.js';
@@ -59,6 +61,8 @@ import type { ITestExecutionService } from '../../testing/common/testExecutionSe
 
 /** Domain capabilities borrowed from one backend connection. The runtime owns their lifetime and recovery. */
 export interface IAgentConnection {
+	/** Optional host capability for one-off classification outside a conversation. */
+	askDecisions?(request: IAgentDecisionsRequest, token: CancellationToken): Promise<IAgentDecisionsResult>;
 	readonly browserHost?: IAgentBrowserHostConnection;
 	readonly tcp?: import('../../network/common/tcp.js').ITcpService;
 	readonly workspaceConfigurationFiles?: IWorkspaceConfigurationFileApi;

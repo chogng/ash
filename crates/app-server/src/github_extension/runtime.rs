@@ -216,6 +216,7 @@ fn public_get(repository: &github::Repository, suffix: &str) -> github::Result<A
 
 enum Access<'a> {
     Account(&'a GitHubAuthorization),
+    Environment(&'a GitHubAuthorization, String),
     PublicGet(String),
     Offline,
 }
@@ -240,7 +241,18 @@ impl GitHubProvider for Provider {
         // Bind an anonymous invocation to its exact resource, including during pagination.
         let access = if let Some(grant) = &authorization {
             self.validate_grant(grant).await?;
-            Access::Account(grant)
+            if let GitHubRequest::Sandbox {
+                environment,
+                action: github::SandboxAction::Environment,
+            } = &request
+            {
+                Access::Environment(
+                    grant,
+                    format!("https://api.githubcopilot.com/agents/environments/{environment}"),
+                )
+            } else {
+                Access::Account(grant)
+            }
         } else {
             match &request {
                 GitHubRequest::ReporterSearch { .. } => Access::PublicGet("/search/issues".into()),
@@ -381,7 +393,7 @@ impl Provider {
             return Err(denied());
         }
         let grant = match access {
-            Access::Account(grant) => Some(*grant),
+            Access::Account(grant) | Access::Environment(grant, _) => Some(*grant),
             Access::PublicGet(_) => None,
             Access::Offline => return Err(denied()),
         };
@@ -420,7 +432,17 @@ impl Provider {
             } => {
                 let parsed = url::Url::parse(&url).map_err(|_| denied())?;
                 let host = grant.map_or("github.com", |grant| grant.host.as_str());
-                let api_host = if host == "github.com" {
+                let api_host = if let Access::Environment(_, expected) = access {
+                    if host != "github.com"
+                        || method != CoreHttpMethod::Get
+                        || !body.is_empty()
+                        || &url != expected
+                        || parsed.as_str() != expected
+                    {
+                        return Err(denied());
+                    }
+                    "api.githubcopilot.com"
+                } else if host == "github.com" {
                     "api.github.com"
                 } else {
                     host

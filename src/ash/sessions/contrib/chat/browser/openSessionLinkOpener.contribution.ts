@@ -55,7 +55,7 @@ export class OpenSessionLinkOpenerContribution extends Disposable implements IWo
 			onDidChange: Event.any(sessions.onDidChange, github.onDidChange),
 			provideSessionSummaryHoverData: resource => {
 				const target = parseSessionLinkTarget(resource);
-				const resolved = target && resolveSessionLink(sessions, target);
+				const resolved = target ? resolveSessionLink(sessions, target) : sessions.getSessionForChatResource(resource);
 				if (!resolved) {
 					return undefined;
 				}

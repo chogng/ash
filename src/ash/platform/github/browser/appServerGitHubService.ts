@@ -1,3 +1,4 @@
+import { CloudSandboxAuthenticationRequiredError, CloudSandboxRequestError, type ICloudSandboxBackend } from '../../agentHost/common/cloudSandboxAgentHost.js';
 import { decodeBase64 } from '../../../base/common/buffer.js';
 import { GitHubRepositoryEntryKind, type GitHubRepositoryTree, type GitHubRepositoryBlob } from '../common/githubService.js';
 import type { GitHubCheckDetails, GitHubCheckTarget, GitHubPullRequestChecks } from '../common/githubService.js';
@@ -277,6 +278,65 @@ export class AppServerGitHubService implements IGitHubService {
 	public async listAssignees(repository: GitHubRepository, token?: CancellationToken): Promise<readonly string[]> {
 		const result = await this.request('github/assignees/list', { repository }, RequestKind.Read, token);
 		return [...result.assignees];
+	}
+
+	public createCloudSandbox(accountId: string): ICloudSandboxBackend {
+		const execute = async (environmentId: string, action: MethodParams<'github/sandbox'>['action'], token?: CancellationToken) => {
+			const kind = action.kind === 'environment' || action.kind === 'list' ? RequestKind.Read : RequestKind.Write;
+			try {
+				return await this.request('github/sandbox', { accountId, environmentId, action }, kind, token);
+			} catch (error) {
+				if (!(error instanceof GitHubError)) throw error;
+				switch (error.code) {
+					case GitHubErrorCode.AuthenticationRequired: throw new CloudSandboxAuthenticationRequiredError();
+					case GitHubErrorCode.NotFound: throw new CloudSandboxRequestError(404, 'Sandbox not found');
+					case GitHubErrorCode.PermissionDenied: throw new CloudSandboxRequestError(403, 'Sandbox access denied');
+					case GitHubErrorCode.SubmissionUncertain: throw new CloudSandboxRequestError(undefined, 'Operation not confirmed', undefined, undefined, 'indeterminate');
+					default: throw error;
+				}
+			}
+		};
+		const unexpected = () => new CloudSandboxRequestError(undefined, 'Unexpected sandbox response');
+		return {
+			api: {
+				_serviceBrand: undefined,
+				async getEnvironment(id, token) {
+					const result = await execute(id, { kind: 'environment' }, token);
+					if (result.kind !== 'environment') throw unexpected();
+					return { id, capabilities: { features: result.features } };
+				},
+				async listPorts(id, token) {
+					const result = await execute(id, { kind: 'list' }, token);
+					if (result.kind !== 'ports') throw unexpected();
+					return result.ports;
+				},
+				async forwardPort(id, port, token) {
+					const result = await execute(id, { kind: 'forward', port }, token);
+					if (result.kind !== 'forwarded' || result.item.port !== port) throw unexpected();
+					return result.item;
+				},
+				async stopForwardingPort(id, port, token) {
+					const result = await execute(id, { kind: 'stop', port }, token);
+					if (result.kind !== 'done') throw unexpected();
+				},
+			},
+			relay: {
+				_serviceBrand: undefined,
+				async open({ environmentId, port, machine }, token) {
+					const result = await execute(environmentId, { kind: 'open', port, machine }, token);
+					switch (result.kind) {
+						case 'opened': return result;
+						case 'notForwarded': return { kind: 'failed', reason: 'notFound' };
+						case 'notListening': case 'unauthorized': case 'unsupported': return { kind: 'failed', reason: result.kind };
+						default: throw unexpected();
+					}
+				},
+				async close(environmentId, id) {
+					const result = await execute(environmentId, { kind: 'close', id });
+					if (result.kind !== 'done') throw unexpected();
+				},
+			},
+		};
 	}
 
 	private async request<M extends GitHubMethod>(method: M, params: Omit<MethodParams<M>, 'operationId'>, kind: RequestKind, token: CancellationToken = CancellationToken.None): Promise<MethodResult<M>> {

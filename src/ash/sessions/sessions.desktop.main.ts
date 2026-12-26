@@ -6,7 +6,7 @@ import './contrib/sessions/electron-browser/sessions.contribution.js';
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
-import { ISessionsWorkspaceContextService } from './services/workspace/browser/workspaceContextService.js';
+import { ISessionsWorkspaceContextService } from '../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import './contrib/terminal/electron-browser/projectTasks.contribution.js';
 import './contrib/artifactProjects/electron-browser/artifactProjects.contribution.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';

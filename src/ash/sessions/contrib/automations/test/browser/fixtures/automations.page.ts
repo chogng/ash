@@ -1,3 +1,4 @@
+import { IChatService } from '../../../../../../workbench/services/chat/common/chatService.js';
 import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createDraftSession, createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
@@ -384,10 +385,11 @@ const drafts: ISessionComposerState[] = [{
 	untitledSessionId: 'draft', title: 'Draft', model: undefined, agent: undefined,
 	get workspace() { return { type: 'local' as const, root: directory }; }
 }];
+const draftSessions = new Map(drafts.map(draft => [draft.untitledSessionId, createDraftSession(draft)]));
 const backgroundSession: ISession = createSession({ providerId: 'host', source: 'automation', sessionId: 'background-session', title: 'Background session', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'background-thread', origin: { type: 'root' }, status: 'active' }] });
 const management = {
 	...testSessionLookup,
-	sessions: [backgroundSession], untitledSessions: drafts, state: 'ready', getSessionReplacement: () => undefined, getReplacedDraft: () => undefined,
+	sessions: [backgroundSession], untitledSessions: drafts, getDraftSession: (id: string) => draftSessions.get(id), state: 'ready', getSessionReplacement: () => undefined, getReplacedDraft: () => undefined,
 	onDidChange: sessionChanged.event,
 	onDidDeleteSession: Event.None,
 	get active() { return active; },
@@ -406,13 +408,19 @@ const management = {
 	createNewSession(title: string) {
 		const draft: ISessionComposerState = { untitledSessionId: `draft-${drafts.length}`, title, model: undefined, agent: undefined, workspace: { type: 'local', root: directory } };
 		drafts.push(draft);
+		const model = createDraftSession(draft);
+		draftSessions.set(draft.untitledSessionId, model);
 		active = undefined;
 		activeDraft = draft.untitledSessionId;
 		sessionChanged.fire();
-		return createDraftSession(draft);
+		return model;
 	},
 } as unknown as ISessionsManagementService;
 services.registerInstance(ISessionsManagementService, management);
+services.registerInstance(IChatService, {
+	onDidChangeInteractionOffer: Event.None, getInteractionOffer: () => undefined,
+	subscribeThread: async () => {}, unsubscribeThread: async () => {},
+} as unknown as IChatService);
 const sessions = resources.add(services.createInstance(SessionsService, undefined));
 services.registerInstance(ISessionsListModelService, services.createInstance(SessionsListModelService));
 services.registerInstance(ISessionsService, sessions);

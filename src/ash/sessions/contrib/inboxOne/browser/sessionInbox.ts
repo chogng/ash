@@ -1,3 +1,8 @@
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
+import { SESSIONS_LIST_INBOX_PRIORITIES_HINT_SETTING, SESSIONS_LIST_INBOX_PRIORITIES_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
+import { EDIT_INBOX_PRIORITIES_COMMAND_ID, getInboxDecisionReason, ISessionInboxDecisionsService } from '../../../../workbench/contrib/sessions/common/sessionInboxDecisions.js';
 import { sidebarFooterActions } from '../../../browser/parts/sidebarFooter.js';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
@@ -5,7 +10,7 @@ import { observeResize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextViewFocusRestore, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
-import { Separator, type IAction } from '../../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -18,7 +23,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { IAgentSessionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
+import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationPriority, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
@@ -53,10 +58,14 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 	private readonly opening = this._register(new MutableDisposable());
 	private panel: HTMLElement | undefined;
 	private readonly view = observableValue<InboxView>(this, 'attention');
+	private readonly hintEnabled: IObservable<boolean>;
 	private renderedItems: readonly IInboxNotificationItem[] = [];
 
 	constructor(
 		@IAgentWorkbenchLayoutService private readonly layout: IAgentWorkbenchLayoutService,
+		@ISessionInboxDecisionsService private readonly decisions: ISessionInboxDecisionsService,
+		@ICommandService private readonly commands: ICommandService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IInboxNotificationsService private readonly inbox: IInboxNotificationsService,
 		@IAgentSessionsService private readonly agentSessions: IAgentSessionsService,
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
@@ -67,6 +76,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		@IStorageService private readonly storage: IStorageService,
 	) {
 		super();
+		this.hintEnabled = observableConfigValue<boolean>(SESSIONS_LIST_INBOX_PRIORITIES_HINT_SETTING, false, configuration);
 		const sidebarVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sidebar'));
 		const modeKey = new Set([AgentWindowModeContext.key]);
 		const mode = this.mode = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
@@ -84,10 +94,11 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		this._register(autorun(reader => {
 			const view = this.view.read(reader);
 			const items = this.getItems(view, reader);
+			const hint = this.showHint(view, reader);
 			const busy = view === 'attention' && this.inbox.isLoading.read(reader);
 			if (this.panel) {
-				if (this.panel.getAttribute('aria-busy') !== String(busy) || !equals(this.renderedItems, items, (left, right) =>
-					left.id === right.id && left.title === right.title && left.description === right.description)) {
+				if (this.panel.hasAttribute('data-priorities-hint') !== hint || this.panel.getAttribute('aria-busy') !== String(busy) || !equals(this.renderedItems, items, (left, right) =>
+					left.id === right.id && left.title === right.title && left.description === right.description && left.decisionReason === right.decisionReason)) {
 					this.render(this.panel, items, busy);
 				}
 			}
@@ -130,7 +141,10 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			if (isContextMenuKey(event)) this.showOptions(event, element);
 		}));
 		store.add(autorun(reader => {
-			const count = this.inbox.attentionCount.read(reader);
+			const decisions = this.decisions.decisions.read(reader);
+			const extra = decisions.size ? this.inbox.sessionRows.read(reader).filter(row =>
+				!row.inboxState && !row.notifications.length && decisions.get(row.sessionId)?.needsYou).length : 0;
+			const count = this.inbox.attentionCount.read(reader) + extra;
 			dot.hidden = count === 0;
 			element.setAttribute('aria-label', count
 				? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.count' }, 'Inbox, sessions needing attention: {0}', count)
@@ -220,6 +234,10 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		const rows = items.map(item => {
 			const row = h(document, 'button', { className: 'ash-sessions-inbox-row', properties: { type: 'button' } });
 			row.dataset.inboxEntry = view === 'attention' && !isPullRequestNotificationKind(item.kind) ? item.chatResource?.toString() ?? item.id : item.id;
+			if (item.decisionReason) {
+				row.title = item.decisionReason;
+				row.setAttribute('aria-description', item.decisionReason);
+			}
 			row.append(h(document, 'span', item.title), h(document, 'span', { className: 'ash-sessions-inbox-status' }, item.description));
 			row.onclick = () => {
 				if (item.actions.some(action => action.primary && action.kind === InboxNotificationActionKind.OpenSession)) {
@@ -235,20 +253,55 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			: loading ? localize('sessions.empty.loading', 'Loading sessions')
 				: view === 'attention' ? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.empty' }, 'No sessions need your attention.')
 					: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.noSessions' }, 'No sessions in this view.');
-		panel.replaceChildren(heading, ...(rows.length ? rows : [h(document, 'p', empty)]));
+		const hint = this.showHint(view);
+		panel.toggleAttribute('data-priorities-hint', hint);
+		const controls: HTMLButtonElement[] = [];
+		if (hint) {
+			const edit = h(document, 'button', { className: 'ash-sessions-inbox-row', properties: { type: 'button' } });
+			edit.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.inbox.edit' }, 'Edit Inbox Priorities…');
+			edit.onclick = () => { this.contextViews.hide(); void this.commands.executeCommand(EDIT_INBOX_PRIORITIES_COMMAND_ID).catch(onUnexpectedError); };
+			const hide = h(document, 'button', { className: 'ash-sessions-inbox-row', properties: { type: 'button' } });
+			hide.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.inbox.hideHint' }, 'Hide Inbox Priorities Hint');
+			hide.onclick = () => { this.decisions.dismissPrioritiesHint(); (panel.querySelector<HTMLButtonElement>('button') ?? panel).focus(); };
+			controls.push(edit, hide);
+		}
+		panel.replaceChildren(heading, ...controls, ...(rows.length ? rows : [h(document, 'p', empty)]));
 		if (focused) (rows.find(row => row.dataset.inboxEntry === focused) ?? rows[0] ?? panel).focus();
 		return rows;
+	}
+
+	private showHint(view: InboxView, reader?: IReader): boolean {
+		return view === 'attention' && this.hintEnabled.read(reader) && this.decisions.hasPriorities.read(reader) === false
+			&& !this.decisions.prioritiesHintDismissed.read(reader);
 	}
 
 	private getItems(view: InboxView, reader?: IReader): readonly IInboxNotificationItem[] {
 		if (view === 'dismissed') return this.inbox.dismissedNotifications.read(reader);
 		const rows = this.inbox.sessionRows.read(reader);
-		if (view !== 'attention') return rows.filter(row => row.tab === view);
-		const attention = this.inbox.sessionAttention.read(reader);
-		const notificationIds = new Set([...attention.values()].flatMap(entry => entry.notificationIds));
-		const suppressed = new Set(rows.filter(row => row.tab === InboxTab.OnHold || row.tab === InboxTab.Done).map(row => row.id));
-		return this.inbox.notifications.read(reader).filter(item =>
-			notificationIds.has(item.id) && item.sessionResource && !suppressed.has(item.sessionResource.toString()));
+		const decisions = this.decisions.decisions.read(reader);
+		const byResource = new Map(rows.map(row => [row.id, row]));
+		const items: IInboxNotificationItem[] = [];
+		if (view === 'attention') {
+			for (const item of this.inbox.notifications.read(reader)) {
+				const row = item.sessionResource && byResource.get(item.sessionResource.toString());
+				if (row && row.tab !== InboxTab.OnHold && row.tab !== InboxTab.Done) items.push(item);
+			}
+			// An already read response can still end with a question.
+			for (const row of rows) {
+				if (!row.inboxState && !row.notifications.length && decisions.get(row.sessionId)?.needsYou) items.push(row);
+			}
+		} else {
+			items.push(...rows.filter(row => row.tab === view && !(view === InboxTab.Done && !row.inboxState && decisions.get(row.sessionId)?.needsYou)));
+		}
+		if (![...decisions.values()].some(decision => decision.needsYou || decision.focusArea)) return items;
+		return items.map(item => {
+			const row = item.sessionResource && byResource.get(item.sessionResource.toString());
+			const decision = row && decisions.get(row.sessionId);
+			const decisionReason = getInboxDecisionReason(decision);
+			const rank = decision?.focusArea ? 0 : item.priority < InboxNotificationPriority.Later ? 1 : decision?.needsYou ? 2 : 3;
+			return { item: decisionReason ? { ...item, decisionReason, description: decision?.needsYou
+				? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.replyLikely' }, 'May need a reply') : item.description } : item, rank };
+		}).sort((a, b) => a.rank - b.rank).map(entry => entry.item);
 	}
 
 	private async open(item: IInboxNotificationItem, view: InboxView): Promise<void> {
@@ -283,6 +336,10 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 				id: mode, label, tooltip: '', enabled: true, checked: mode === sort,
 				run: () => { this.inbox.setSortMode(mode); this.show(); },
 			})),
+			...(this.configuration.getValue<boolean>(SESSIONS_LIST_INBOX_PRIORITIES_SETTING) ? [{
+				id: EDIT_INBOX_PRIORITIES_COMMAND_ID, label: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.edit' }, 'Edit Inbox Priorities…'),
+				tooltip: '', enabled: true, run: () => this.commands.executeCommand(EDIT_INBOX_PRIORITIES_COMMAND_ID),
+			}] : []),
 			...historyViews.map(view => ({
 				id: view, label: viewTitles[view], tooltip: '', enabled: this.getItems(view).length > 0,
 				run: () => this.show(view),
@@ -295,7 +352,13 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		const view = this.view.get();
 		const session = this.inbox.sessionRows.get().find(row => row.id === item.sessionResource?.toString());
 		const actions = item.actions.filter(action => view !== 'dismissed' || action.kind === InboxNotificationActionKind.OpenSession);
-		const markDone = view === 'attention' && session?.actions.find(action => action.kind === InboxNotificationActionKind.MarkDone);
+		const markDone = view === 'attention' && session && (session.actions.find(action => action.kind === InboxNotificationActionKind.MarkDone)
+			?? (this.decisions.decisions.get().get(session.sessionId)?.needsYou ? {
+				id: 'markDone', kind: InboxNotificationActionKind.MarkDone,
+				label: this.mode.get() === 'chat'
+					? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.markChatDone' }, 'Mark Chat Done')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.markDone' }, 'Mark Session Done'),
+			} : undefined));
 		const runTriage = (update: () => void): void => {
 			const before = this.getItems(view);
 			const index = before.findIndex(entry => entry.id === item.id);
@@ -331,6 +394,30 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		}
 		if (session && (view === 'attention' || view === InboxTab.OnHold)) {
 			const held = session.tab === InboxTab.OnHold;
+			if (!held) {
+				if (session.merge) {
+					state.push({
+						id: 'mergePullRequest', label: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.merge' }, 'Merge Pull Request'),
+						tooltip: '', enabled: true, run: session.merge,
+					});
+				}
+				const snooze = (id: string, label: string, until: () => number | 'untilActivity'): IAction => ({
+					id, label, tooltip: '', enabled: true,
+					run: () => runTriage(() => this.inbox.snoozeSession(session, until())),
+				});
+				const morning = (days: number) => {
+					const date = new Date();
+					date.setDate(date.getDate() + days);
+					return date.setHours(9, 0, 0, 0);
+				};
+				state.push(new SubmenuAction('snoozeSession', localize({ bundle: 'ash.sessions', key: 'sessions.inbox.snooze' }, 'Snooze'), [
+					...[10, 30, 60].map(minutes => snooze('snooze' + minutes,
+						localize({ bundle: 'ash.sessions', key: 'sessions.inbox.minutes' }, 'In {0} minutes', minutes), () => Date.now() + minutes * 60000)),
+					snooze('tomorrow', localize({ bundle: 'ash.sessions', key: 'sessions.inbox.tomorrow' }, 'Tomorrow morning'), () => morning(1)),
+					snooze('week', localize({ bundle: 'ash.sessions', key: 'sessions.inbox.week' }, 'In one week'), () => morning(7)),
+					snooze('untilActivity', localize({ bundle: 'ash.sessions', key: 'sessions.inbox.untilActivity' }, 'Until new activity'), () => 'untilActivity'),
+				]));
+			}
 			state.push({
 				id: 'holdSession',
 				label: held ? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.resume' }, 'Resume Session')

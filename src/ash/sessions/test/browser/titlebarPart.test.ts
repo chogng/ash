@@ -48,16 +48,16 @@ import type { ISessionsManagementService } from '../../../workbench/contrib/sess
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
 import type { IGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
-import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
+import { BlockedSessionsIndicatorModel } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
 import { showBlockedSessionsList } from '../../contrib/sessions/browser/blockedSessionsList.js';
 import { BlockedSessionsCIFixModel } from '../../contrib/sessions/browser/blockedSessionsCIFixModel.js';
-import type { IBlockedSession } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
+import { BlockedSessionReason, type IBlockedSession } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import { ChecksOperationService } from '../../../workbench/contrib/sessions/common/github/checksOperationService.js';
-import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
+import { ISessionSummaryHoverService, SessionSummaryHoverService } from '../../../workbench/contrib/chat/browser/agentSessions/sessionSummaryHoverService.js';
+import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import type { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { URI } from '../../../base/common/uri.js';
 import { autorun } from '../../../base/common/observable.js';
-import { QuickInputHideReason, type IQuickInputButton, type IQuickInputHideEvent, type IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickPickItemButton } from '../../../platform/quickinput/common/quickInput.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 
@@ -88,7 +88,7 @@ test('Batch CI repair submits once per current conversation using its own connec
 	} as unknown as IChatSessionNavigationService, operations);
 	const item = (sessionId: string): IBlockedSession => ({
 		session: buildSession({ sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [] }),
-		threadId: 'root', occurrence: 'ci-head', reason: 'ci',
+		threadId: 'root', occurrenceId: 'ci-head', reason: BlockedSessionReason.FailingCI,
 		checks: [{ uri: URI.parse('https://github.com/owner/repo/pull/1'), headCommit: 'abcd' } as IResolvedSessionPullRequest],
 	});
 	await model.fixAll([item('host-a'), item('host-a'), item('host-b'), item('stale')], value => value.session.sessionId !== 'stale');
@@ -112,7 +112,7 @@ test('Sessions titlebar tracks CI status only for open PRs on the active host', 
 	const activeSelection = { kind: 'session', active: { session: active, threadId: 'active' } } as const;
 	let checkState: IResolvedSessionPullRequest['state'] = 'closed';
 	let headCommit = 'first';
-	const model = new BlockedSessions(
+	const model = new BlockedSessionsIndicatorModel(
 		{ ...testSessionLookup, sessions: [active, background, remote], onDidChange: Event.None } as unknown as ISessionsManagementService,
 		{ ...testSessionPanes({ grid: () => ({ activeSelection, visibleSelections: [activeSelection] }) }) } as unknown as ISessionsService,
 		{
@@ -137,7 +137,7 @@ test('Sessions titlebar tracks CI status only for open PRs on the active host', 
 	checksChanged.fire();
 	checkState = 'merged';
 	checksChanged.fire();
-	assert.deepEqual(snapshots, [[], ['background:ci'], [], ['background:ci'], []]);
+	assert.deepEqual(snapshots, [[], ['background:failingCI'], [], ['background:failingCI'], []]);
 
 	checkState = 'open';
 	checksChanged.fire();
@@ -155,21 +155,16 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'blocked-undo', flushInterval: 0 });
 	using notifications = new TestNotificationService();
 	using catalogChanged = new Emitter<void>();
-	using itemButton = new Emitter<{ item: IQuickPickItem & IBlockedSession; button: IQuickPickItemButton; }>();
-	using headerButton = new Emitter<IQuickInputButton>();
-	using hidden = new Emitter<IQuickInputHideEvent>();
-	const picker: Pick<IQuickPick<IQuickPickItem & IBlockedSession>, 'items' | 'buttons' | 'onDidTriggerItemButton' | 'onDidTriggerButton' | 'onDidHide' | 'onDidAccept' | 'hide' | 'show' | 'dispose' | typeof Symbol.dispose> = {
-		items: [], buttons: [],
-		onDidTriggerItemButton: itemButton.event,
-		onDidTriggerButton: headerButton.event,
-		onDidHide: hidden.event,
-		onDidAccept: Event.None,
-		hide: (reason = QuickInputHideReason.Other) => hidden.fire({ reason }),
-		show: () => { },
-		dispose: () => { },
-		[Symbol.dispose]: () => { },
-	};
-	const quickInput = { createQuickPick: () => picker } as unknown as IQuickInputService;
+	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'KeyboardEvent']);
+	const document = browser.window.document;
+	using contextViews = new BrowserContextViewService(document.body);
+	const anchor = document.querySelector('button')!;
+	const press = (element: Element, key: string, altKey = false) => element.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key, altKey, bubbles: true, cancelable: true }));
+	const opened: string[] = [];
+	const navigation = {
+		openConversation: async (id: string) => { opened.push(id); },
+		openSideConversation: async (id: string) => { opened.push('side-' + id); },
+	} as unknown as IChatSessionNavigationService;
 	const createSession = (sessionId: string, waitingSince?: number): ISession => (buildSession({
 		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{
@@ -182,7 +177,7 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	let headCommit = 'first-head';
 	const legacyIgnore = JSON.stringify(['ci', [JSON.stringify([pullRequest.toString(), headCommit])]]);
 	storage.store('sessions.blockedIndicator.ignoredOccurrences', JSON.stringify([['first', legacyIgnore]]), StorageScope.PROFILE, StorageTarget.MACHINE);
-	const createIndicator = (): BlockedSessions => new BlockedSessions(
+	const createIndicator = (): BlockedSessionsIndicatorModel => new BlockedSessionsIndicatorModel(
 		{ ...testSessionLookup, get sessions() { return sessions; }, onDidChange: catalogChanged.event } as unknown as ISessionsManagementService,
 		{ ...testSessionPanes({ grid: () => ({ visibleSelections: [] }) }) } as unknown as ISessionsService,
 		{
@@ -194,15 +189,22 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 		storage,
 	);
 	const indicator = createIndicator();
-	const openList = (fixes?: BlockedSessionsCIFixModel) => showBlockedSessionsList(quickInput, {} as IChatSessionNavigationService, indicator,
-		fixes, notifications, browser.window.document.querySelector('button')!);
+	using services = new InstantiationService();
+	services.registerInstance(IHoverService, { setupHover: () => toDisposable(() => {}) } as unknown as IHoverService);
+	services.registerInstance(ISessionSummaryHoverService, services.createInstance(SessionSummaryHoverService));
+	services.registerInstance(IChatService, {
+		onDidChangeInteractionOffer: Event.None, getInteractionOffer: () => undefined,
+		subscribeThread: async () => {}, unsubscribeThread: async () => {},
+	} as unknown as IChatService);
+	const openList = (fixes?: BlockedSessionsCIFixModel) => showBlockedSessionsList(contextViews, navigation, indicator,
+		fixes, notifications, anchor, () => opened.push('all'), services);
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
 		using single = openList();
-		const item = picker.items[0];
-		assert.ok('occurrence' in item && item.buttons?.[0]);
-		itemButton.fire({ item, button: item.buttons[0] });
+		document.querySelector<HTMLButtonElement>('.ash-blocked-row button')!.click();
+		assert.deepEqual(opened, []);
+		assert.equal(document.querySelector('.ash-blocked-sessions'), null);
 		const singleNotice = notifications.model.getNotifications().at(-1);
 		assert.equal(singleNotice?.message, '已忽略 1 条会话提醒。');
 		assert.deepEqual(indicator.blockedSessions.get(), []);
@@ -216,28 +218,68 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 		const undoSingle = singleNotice?.actions?.primary?.[0];
 		assert.equal(undoSingle?.label, '撤销');
 		await undoSingle?.run();
-		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), ['input']);
+		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), [BlockedSessionReason.NeedsInput]);
 
 		sessions = [createSession('first'), createSession('second', 2)];
 		headCommit = 'second-head';
 		catalogChanged.fire();
 		{
 			using chatList = openList();
-			assert.equal(picker.buttons.length, 1, 'Chat offers to ignore alerts');
+			assert.equal(document.querySelectorAll('.ash-blocked-header button').length, 2);
+			const search = document.querySelector<HTMLInputElement>('.ash-blocked-sessions input')!;
+			assert.equal(document.activeElement, search);
+			const list = document.querySelector<HTMLElement>('.ash-blocked-sessions [role="listbox"]')!;
+			press(search, 'ArrowDown');
+			press(list, 'ArrowDown');
+			const focused = list.querySelector('.focused');
+			catalogChanged.fire();
+			assert.equal(list.querySelector('.focused'), focused);
+			assert.equal(focused?.getAttribute('data-list-id'), 'second');
+			press(list, 'Enter', true);
+			assert.deepEqual(opened, ['side-second']);
 		}
-		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), ['ci', 'input']);
-		using codeList = openList({} as BlockedSessionsCIFixModel);
-		assert.equal(picker.buttons.length, 2, 'Code also offers to fix failing checks');
-		headerButton.fire(picker.buttons[0]);
+		{
+			anchor.focus();
+			using filtered = openList();
+			const search = document.querySelector<HTMLInputElement>('.ash-blocked-sessions input')!;
+			search.value = 'second';
+			search.dispatchEvent(new browser.window.Event('input'));
+			assert.equal(document.querySelectorAll('.ash-blocked-row').length, 1);
+			press(search, 'Escape');
+			assert.equal(document.querySelectorAll('.ash-blocked-row').length, 2);
+			press(search, 'Escape');
+			assert.equal(document.querySelector('.ash-blocked-sessions'), null);
+		}
+		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), [BlockedSessionReason.FailingCI, BlockedSessionReason.NeedsInput]);
+		const repaired: string[] = [];
+		const fixes = {
+			fixAll: async (items: readonly IBlockedSession[]) => { repaired.push(...items.map(item => item.session.sessionId)); },
+		} as unknown as BlockedSessionsCIFixModel;
+		{
+			using repair = openList(fixes);
+			const actions = document.querySelectorAll<HTMLButtonElement>('.ash-blocked-fix:not([hidden])');
+			assert.equal(actions.length, 1);
+			actions[0]!.click();
+			assert.deepEqual(repaired, ['first']);
+			assert.deepEqual(opened, ['side-second']);
+		}
+		{
+			using showAll = openList();
+			document.querySelector<HTMLButtonElement>('.ash-blocked-header button')!.click();
+			assert.deepEqual(opened, ['side-second', 'all']);
+		}
+		using codeList = openList(fixes);
+		assert.equal(document.querySelectorAll('.ash-blocked-header button').length, 3);
+		document.querySelector<HTMLButtonElement>('.ash-blocked-header button:last-child')!.click();
 		assert.deepEqual(indicator.blockedSessions.get(), []);
 		const batchNotice = notifications.model.getNotifications().at(-1);
 		assert.equal(batchNotice?.message, '已忽略 2 条会话提醒。');
 		await batchNotice?.actions?.primary?.[0]?.run();
-		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), ['ci', 'input']);
+		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), [BlockedSessionReason.FailingCI, BlockedSessionReason.NeedsInput]);
 
 		headCommit = 'first-head';
 		catalogChanged.fire();
-		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), ['input']);
+		assert.deepEqual(indicator.blockedSessions.get().map(alert => alert.reason), [BlockedSessionReason.NeedsInput]);
 	} finally {
 		resetNlsResolver();
 	}
@@ -279,7 +321,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 
 
 		canNavigateBack: false,
-		canNavigateForward: false, recentSessions: [], savedDrafts: constObservable([]),
+		canNavigateForward: false, recentSessions: [], editingDraftId: constObservable(undefined),
 		async initialize() { },
 		async openSession() { },
 		async openUntitledSession() { },

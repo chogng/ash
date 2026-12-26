@@ -123,6 +123,41 @@
 	--ash-list-row-scrollbar-overlap: 0px;
 }
 
+/* Section headings and top-level conversations share an axis. Keep guides in
+ * the inset reserved for a project icon or a conversation branch. */
+.ash-sessions-list-tree .ash-tree-indent {
+	left: auto;
+	inset-inline-start: var(--ash-sessions-sidebar-item-inset);
+	inset-block-start: calc(-1 * var(--ash-spacing-size20));
+}
+
+.ash-sessions-list-tree .ash-tree-indent-guide {
+	display: none;
+	width: var(--ash-spacing-size120);
+	flex-basis: var(--ash-spacing-size120);
+}
+
+.ash-sessions-list-tree
+	.ash-tree-row:has([data-parent-project-id])
+	.ash-tree-indent-guide:last-child,
+.ash-sessions-list-tree
+	.ash-tree-row:has([data-thread-depth])
+	.ash-tree-indent-guide:not([data-tree-parent-id^="section:"]):nth-last-child(-n + 4) {
+	display: block;
+}
+
+.ash-sessions-list-tree
+	.ash-tree-row:has([data-parent-project-id])
+	.ash-tree-indent {
+	inset-inline-start: var(--ash-spacing-size20);
+}
+
+.ash-sessions-list-tree
+	.ash-tree-row:has([data-parent-project-id]:not(.has-leading-icon))
+	.ash-tree-indent {
+	inset-inline-start: calc(var(--ash-toolbar-actionSize) / 2);
+}
+
 .ash-sessions-list-tree .ash-tree-contents {
 	display: block;
 }

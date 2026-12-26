@@ -1,8 +1,8 @@
+import { SessionsWindowScopeController } from './views/sessionsWindowScopeController.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { getLxiconDefinition } from '../../../../base/common/lxiconsUtil.js';
-import { onUnexpectedError } from '../../../../base/common/errors.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -18,8 +18,7 @@ export type SessionSortDirection = 'ascending' | 'descending';
 const sessionGroupings = ['none', 'projects', 'repository', 'status', 'environment'] as const;
 export type SessionGrouping = typeof sessionGroupings[number];
 export type AutomationSessionsListMode = 'always' | 'afterReply' | 'never';
-const listModes = ['chat', 'code'] as const;
-export type SessionsListMode = typeof listModes[number];
+export type SessionsListMode = 'chat' | 'code';
 export type SessionListTarget = 'previous' | 'next' | 'last' | number;
 interface ISessionsListTree {
 	read(): readonly ISessionsListTreeNode[];
@@ -65,6 +64,7 @@ export interface ISessionsListRecentItem {
 type SessionsListRecentSource = IObservable<readonly ISessionsListRecentItem[]>;
 
 export interface ISessionsListModelService {
+	readonly windowScope: SessionsWindowScopeController;
 	readonly recentItems: SessionsListRecentSource;
 	registerRecentItems(items: SessionsListRecentSource): IDisposable;
 	readonly notices: IObservable<readonly ISessionsListNotice[]>;
@@ -121,6 +121,7 @@ const catalogRowIconPrefix = 'sessions.chat.icon:';
 
 /** Owns profile-local list filters, pins, and manual row order. */
 export class SessionsListModelService implements ISessionsListModelService {
+	readonly windowScope = new SessionsWindowScopeController();
 	private readonly recentSources = observableValue<readonly SessionsListRecentSource[]>(this, []);
 	readonly recentItems = derived(reader => this.recentSources.read(reader).flatMap(items => items.read(reader)));
 
@@ -158,7 +159,12 @@ export class SessionsListModelService implements ISessionsListModelService {
 	}
 
 	constructor(@IStorageService private readonly storage: IStorageService) {
-		this.migrateViewPreferences();
+		for (const key of [sortModeKey, sortDirectionKey, groupingKey]) storage.remove(key, StorageScope.PROFILE);
+		for (const key of storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE)) {
+			if (key.startsWith('sessions.list.chat.collapsed.') || key.startsWith('sessions.list.code.collapsed.')) {
+				storage.remove(key, StorageScope.PROFILE);
+			}
+		}
 		this.onDidChange = (listener, thisArgs, disposables) => storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.PROFILE && (event.key === automationVisibilityKey || event.key.startsWith(`${sortModeKey}.`)
 				|| event.key.startsWith(`${sortDirectionKey}.`) || event.key.startsWith(`${groupingKey}.`) || event.key === comparisonGroupsKey
@@ -188,37 +194,6 @@ export class SessionsListModelService implements ISessionsListModelService {
 		this.storage.store(`${sortDirectionKey}.${mode}`, direction, StorageScope.PROFILE, StorageTarget.USER);
 	}
 
-	private migrateViewPreferences(): void {
-		const preferences = [
-			[sortModeKey, ['name', 'created', 'updated']],
-			[sortDirectionKey, ['ascending', 'descending']],
-			[groupingKey, sessionGroupings],
-		] as const;
-		const migrated = new Map<string, string>();
-		for (const [key, valid] of preferences) {
-			const legacy = this.storage.get(key, StorageScope.PROFILE);
-			if (legacy === undefined || !valid.some(value => value === legacy)) continue;
-			const targets = listModes.map(mode => {
-				const keyForMode = `${key}.${mode}`;
-				return { key: keyForMode, value: this.storage.get(keyForMode, StorageScope.PROFILE) };
-			});
-			if (targets.some(target => target.value !== undefined && target.value !== legacy)) {
-				console.warn(`Cannot migrate ${key}: a mode already has a different preference.`);
-				continue;
-			}
-			for (const target of targets) {
-				if (target.value === undefined) this.storage.store(target.key, legacy, StorageScope.PROFILE, StorageTarget.USER);
-			}
-			migrated.set(key, legacy);
-		}
-		if (!migrated.size) return;
-		// Keep the legacy values until both copies have reached durable storage.
-		void this.storage.flush().then(() => {
-			for (const [key, value] of migrated) {
-				if (this.storage.get(key, StorageScope.PROFILE) === value) this.storage.remove(key, StorageScope.PROFILE);
-			}
-		}).catch(onUnexpectedError);
-	}
 
 	getGrouping(mode: SessionsListMode): SessionGrouping {
 		const value = this.storage.get(`${groupingKey}.${mode}`, StorageScope.PROFILE);
