@@ -8,9 +8,11 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 
 test.use({ openWorkspace: false });
 
-test('browser reload resolves saved Chinese translations according to the development mode', { tag: ['@browser-ui'] }, async ({ workbench, reloadWorkbench }) => {
-	const catalog = JSON.parse(await readFile(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn/localization/package.json'), 'utf8'));
-	catalog.bundles['ash.settings']['categories.editor-fonts.label'] = '旧字体标题';
+test('browser reload ignores a legacy cached Chinese catalog', { tag: ['@browser-ui'] }, async ({ workbench, reloadWorkbench }) => {
+	const catalog = {
+		schemaVersion: 1, catalogVersion: 'ash-1', locale: 'zh-CN', languageName: 'Chinese', localizedLanguageName: '简体中文',
+		bundles: { 'ash.settings': { 'categories.editor-fonts.label': '旧字体标题' } },
+	};
 	const current = await readUserSettings(workbench.page);
 	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(current.content), 'workbench.locale': 'zh-CN' }), current.revision);
 	await workbench.page.evaluate(async catalog => {
@@ -33,7 +35,7 @@ test('browser reload resolves saved Chinese translations according to the develo
 	({ workbench } = await reloadWorkbench());
 	await workbench.settingsEditor.openUserSettingsUI();
 	await workbench.settingsEditor.selectEditorCategory('editor-fonts');
-	const expected = process.env.ASH_PLAYWRIGHT_SERVER === 'development' ? '字体' : '旧字体标题';
+	const expected = '字体';
 	await expect(workbench.settingsEditor.element.locator('.ash-settings-page h3')).toHaveText(expected);
 	await expect(workbench.settingsEditor.element.locator('[data-settings-category-id="editor-fonts"]')).toHaveText(expected);
 });
@@ -49,20 +51,17 @@ test.describe('signed language pack installation', () => {
 		},
 	});
 
-	test('Chinese language pack downloads over HTTPS, really installs, independently updates and restores the preinstalled version on uninstall', { tag: ['@electron-app-server'] }, async ({ target, backendFixture, application, workbench, restartWorkbench, reloadWorkbench }) => {
+	test('third-party French language pack installs over HTTPS, updates and falls back to English after uninstall', { tag: ['@electron-app-server'] }, async ({ target, backendFixture, application, workbench, restartWorkbench, reloadWorkbench }) => {
 		test.setTimeout(90_000);
 		const registry = backendFixture as SignedExtensionRegistry;
 		if ('windows' in application) { expect(await application.evaluate(() => process.env.ASH_PRODUCT_SERVICES_PATH)).toBe(registry.productServicesPath); }
 		const [installedRelease, updatedRelease] = registry.releases;
-		const bundled = JSON.parse(await readFile(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn/localization/package.json'), 'utf8'));
-		const packagedManifest = await readFile(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn/manifest.json'), 'utf8');
-		expect(JSON.parse(packagedManifest).version).not.toBe(installedRelease.version);
-		expect(JSON.parse(packagedManifest).version).not.toBe(updatedRelease.version);
+		type InstalledCatalog = { bundles: Record<string, Record<string, string>> };
 		await expect.poll(() => registry.installations()).toEqual([]);
 		await expect(registry.installedCatalog(installedRelease.version)).rejects.toThrow(/ENOENT/u);
 		await workbench.quickaccess.runCommand('ash.extensions.open');
 		const search = workbench.page.locator('.ash-extensions-view-container').getByRole('searchbox');
-		await search.fill('language-pack-zh-cn');
+		await search.fill('language-pack-fr');
 		await search.press('Enter');
 		const row = workbench.page.locator(`[data-view-id="ash.extensions.view"] [data-package-id="${registry.packageId}"]`);
 		await expect(row).toContainText(installedRelease.version);
@@ -73,68 +72,67 @@ test.describe('signed language pack installation', () => {
 		expect(registry.requests.filter(request => request.path.endsWith('.zip'))).toEqual([]);
 		const installReview = await workbench.dialogs.confirm(application, 'Install', 'Install', () => row.getByRole('button', { name: 'Install', exact: true }).click());
 		expect(installReview.message).toContain(installedRelease.version);
-		expect(installReview.detail).toContain('localization: zh-CN');
+		expect(installReview.detail).toContain('localization: fr');
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: installedRelease.version, digest: installedRelease.digest }, state: 'installed' }]);
-		expect(registry.requests).toContainEqual({ path: `/targets/packages/ash/language-pack-zh-cn/${installedRelease.version}.zip`, release: 1, status: 200, bytes: installedRelease.archive.length });
+		expect(registry.requests).toContainEqual({ path: `/targets/packages/ash/language-pack-fr/${installedRelease.version}.zip`, release: 1, status: 200, bytes: installedRelease.archive.length });
 		const firstInstallation = (await registry.installations())[0].installationId;
 		expect((await registry.installations())[0].capabilities.map(capability => capability.descriptor.kind)).toEqual(['localization']);
-		const firstCatalog = await registry.installedCatalog(installedRelease.version) as typeof bundled;
-		expect(firstCatalog.bundles['ash.regions'].searchCommands).toBe('安装版搜索命令');
+		const firstCatalog = await registry.installedCatalog(installedRelease.version) as InstalledCatalog;
+		expect(firstCatalog.bundles['ash.regions'].searchCommands).toBe('Rechercher des commandes');
 		await expect.poll(() => startupProvider(workbench)).toMatchObject({ extensionId: registry.packageId, version: installedRelease.version, digest: installedRelease.digest });
 		await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 		const language = workbench.page.getByRole('dialog', { name: 'Select Display Language', exact: true }).getByRole('combobox');
-		await language.fill('简体中文');
+		await language.fill('Français');
 		await language.press('Enter');
 		({ application, workbench } = await restartWorkbench());
-		await expect(workbench.page.getByRole('button', { name: '安装版搜索命令', exact: true })).toBeVisible();
+		await expect(workbench.page.getByRole('button', { name: 'Rechercher des commandes', exact: true })).toBeVisible();
 		await expect(workbench.page.getByRole('region', { name: 'Primary sidebar', exact: true })).toBeAttached();
-		await expectBranchTitle(workbench, '安装版创建分支…');
+		await expectBranchTitle(workbench, 'Créer une branche…');
 
 		await registry.publishUpdate();
 		// Reload keeps the installed translation until the user applies the update.
 		({ application, workbench } = await reloadWorkbench());
-		await expect(workbench.page.getByRole('button', { name: '安装版搜索命令', exact: true })).toBeVisible();
+		await expect(workbench.page.getByRole('button', { name: 'Rechercher des commandes', exact: true })).toBeVisible();
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
 		const installed = () => workbench.page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
 		await expect(installed()).toHaveAttribute('aria-busy', 'false');
 		await installed().locator(`[data-installation-id="${firstInstallation}"]`).click();
 		const editor = () => workbench.page.locator('.ash-extension-editor:visible').filter({ hasText: registry.packageId.split('@')[0] });
 		await expect(editor().locator('.extension-metadata')).toContainText(installedRelease.version);
-		await editor().getByRole('button', { name: '更新', exact: true }).click();
+		await editor().getByRole('button', { name: 'Update', exact: true }).click();
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: updatedRelease.version, digest: updatedRelease.digest }, state: 'installed' }]);
-		expect(registry.requests).toContainEqual({ path: `/targets/packages/ash/language-pack-zh-cn/${updatedRelease.version}.zip`, release: 2, status: 200, bytes: updatedRelease.archive.length });
+		expect(registry.requests).toContainEqual({ path: `/targets/packages/ash/language-pack-fr/${updatedRelease.version}.zip`, release: 2, status: 200, bytes: updatedRelease.archive.length });
 		expect(registry.requests).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/metadata/timestamp.json', release: 2, status: 200 })]));
 		const secondInstallation = (await registry.installations())[0].installationId;
 		expect(secondInstallation).not.toBe(firstInstallation);
-		const updatedCatalog = await registry.installedCatalog(updatedRelease.version) as typeof bundled;
-		expect(updatedCatalog.bundles['ash.regions'].searchCommands).toBe('更新版搜索命令');
+		const updatedCatalog = await registry.installedCatalog(updatedRelease.version) as InstalledCatalog;
+		expect(updatedCatalog.bundles['ash.regions'].searchCommands).toBe('Chercher des commandes');
 		await expect.poll(() => startupProvider(workbench)).toMatchObject({ extensionId: registry.packageId, version: updatedRelease.version, digest: updatedRelease.digest });
-		await expect(workbench.page.getByRole('button', { name: '安装版搜索命令', exact: true })).toBeVisible();
+		await expect(workbench.page.getByRole('button', { name: 'Rechercher des commandes', exact: true })).toBeVisible();
 		({ application, workbench } = await reloadWorkbench());
-		await expect(workbench.page.getByRole('button', { name: '更新版搜索命令', exact: true })).toBeVisible();
-		await expectBranchTitle(workbench, '更新版创建分支…');
+		await expect(workbench.page.getByRole('button', { name: 'Chercher des commandes', exact: true })).toBeVisible();
+		await expectBranchTitle(workbench, 'Nouvelle branche…');
 
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
 		await expect(installed()).toHaveAttribute('aria-busy', 'false');
 		await expect(installed().locator(`[data-installation-id="${firstInstallation}"]`)).toHaveCount(0);
 		await installed().locator(`[data-installation-id="${secondInstallation}"]`).click();
 		await expect(editor().locator('.extension-metadata')).toContainText(updatedRelease.version);
-		const uninstallReview = await workbench.dialogs.confirm(application, '卸载扩展', '卸载', () => editor().getByRole('button', { name: '卸载', exact: true }).click());
+		const uninstallReview = await workbench.dialogs.confirm(application, 'Uninstall extension', 'Uninstall', () => editor().getByRole('button', { name: 'Uninstall', exact: true }).click());
 		expect(uninstallReview.message).toContain(updatedRelease.version);
 		await expect.poll(() => registry.installations()).toEqual([]);
 		await expect.poll(() => startupProvider(workbench)).toBeUndefined();
-		await expect(workbench.page.getByRole('button', { name: '更新版搜索命令', exact: true })).toBeVisible();
+		await expect(workbench.page.getByRole('button', { name: 'Chercher des commandes', exact: true })).toBeVisible();
 		({ workbench } = await reloadWorkbench());
-		await expect(workbench.page.getByRole('button', { name: bundled.bundles['ash.regions'].searchCommands, exact: true })).toBeVisible();
-		await expectBranchTitle(workbench, bundled.extensionTranslations['ash.git'].package['git.menu.createBranch']);
-		await expect(workbench.page.getByRole('region', { name: '主侧栏', exact: true })).toBeAttached();
+		await expect(workbench.page.getByRole('button', { name: 'Search commands', exact: true })).toBeVisible();
+		await expectBranchTitle(workbench, 'Create Branch…');
+		await expect(workbench.page.getByRole('region', { name: 'Primary sidebar', exact: true })).toBeAttached();
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
 		await expect(installed()).toHaveAttribute('aria-busy', 'false');
 		await expect(installed().locator(`[data-package-id="${registry.packageId}"]`)).toHaveCount(0);
-		expect(await readFile(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn/manifest.json'), 'utf8')).toBe(packagedManifest);
 		expect([...new Set(registry.requests.filter(request => request.path.endsWith('.zip') && request.status === 200).map(request => request.path))].sort()).toEqual([
-			`/targets/packages/ash/language-pack-zh-cn/${installedRelease.version}.zip`,
-			`/targets/packages/ash/language-pack-zh-cn/${updatedRelease.version}.zip`,
+			`/targets/packages/ash/language-pack-fr/${installedRelease.version}.zip`,
+			`/targets/packages/ash/language-pack-fr/${updatedRelease.version}.zip`,
 		]);
 		expect(registry.requests.filter(request => request.status === 500)).toEqual([]);
 		await expect.poll(() => registry.installations()).toEqual([]);
@@ -150,7 +148,7 @@ async function startupProvider(workbench: import('../../../automation/workbench.
 		});
 		try {
 			return await new Promise((resolve, reject) => {
-				const request = database.transaction('catalogs').objectStore('catalogs').get('zh-CN');
+				const request = database.transaction('catalogs').objectStore('catalogs').get('fr');
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = () => reject(request.error);
 			});
@@ -316,10 +314,12 @@ test('display language updates settings immediately and persists Chinese command
 	await expect(workbench.page.getByRole('dialog', { name: 'Ash Settings' })).toBeVisible();
 });
 
-test('cached updated language pack translates startup and retired providers restore bundled Chinese', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench, restartWorkbench, reloadWorkbench }) => {
-	const catalog = JSON.parse(await readFile(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn/localization/package.json'), 'utf8'));
-	catalog.bundles['ash.regions'].searchCommands = '新版搜索命令';
-	catalog.extensionTranslations['ash.git'].package['git.menu.createBranch'] = '新版创建分支…';
+test('a legacy installed catalog cannot override Chinese UI or Git translations', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench, restartWorkbench, reloadWorkbench }) => {
+	const catalog = {
+		schemaVersion: 1, catalogVersion: 'ash-1', locale: 'zh-CN', languageName: 'Chinese', localizedLanguageName: '简体中文',
+		bundles: { 'ash.regions': { searchCommands: '旧版搜索命令' } },
+		extensionTranslations: { 'ash.git': { package: { 'git.menu.createBranch': '旧版创建分支…' }, bundle: {} } },
+	};
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const picker = workbench.page.getByRole('dialog', { name: 'Select Display Language' });
 	await picker.getByRole('combobox').fill('简体中文');
@@ -342,11 +342,8 @@ test('cached updated language pack translates startup and retired providers rest
 		} finally { database.close(); }
 	}, catalog);
 	({ workbench } = await restartWorkbench());
-	await expect(workbench.page.getByRole('button', { name: '新版搜索命令', exact: true })).toBeVisible();
-	await workbench.page.keyboard.press('F1');
-	await workbench.quickaccess.search('>新版创建分支');
-	await expect(workbench.page.locator('.ash-quick-pick').getByRole('option').filter({ hasText: 'git.branch' }).locator('.ash-quick-pick-row-label')).toHaveText('Git: 新版创建分支…');
-	await workbench.page.keyboard.press('Escape');
+	await expect(workbench.page.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
+	await expectBranchTitle(workbench, '创建分支…');
 	// No installation owns this cached update. Reconciliation must retire it for the next startup.
 	await expect.poll(() => workbench.page.evaluate(async () => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {

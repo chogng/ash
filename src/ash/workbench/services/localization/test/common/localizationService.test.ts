@@ -1,5 +1,6 @@
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import {
+	createEmptyTestLanguagePacks,
 	createTestLanguagePackStore,
 	createTestLanguagePacks,
 	createTestLocaleService,
@@ -193,6 +194,12 @@ suite('Workbench localization', () => {
 		assert.equal(locale.locale, 'en');
 	});
 
+	const french = {
+		...productLanguagePackCatalogs[0], locale: 'fr', languageName: 'French', localizedLanguageName: 'Français',
+		bundles: { ash: { greeting: 'Bonjour' } },
+	};
+	const frenchPacks = { ...createEmptyTestLanguagePacks(), getCatalog: async (id: string) => id === 'fr' ? french : undefined };
+
 	test('profile changes apply without writing back and ignore a superseded catalog read', async () => {
 		using configuration = new InMemoryConfigurationService();
 		using packs = createTestLanguagePacks(createExtensions());
@@ -201,10 +208,10 @@ suite('Workbench localization', () => {
 		const changes: string[] = [];
 		const synced = new DeferredPromise<void>();
 		using service = createTestLocaleService(configuration, packs, {
-			read: async () => { await reading.complete(); await pending.p; return undefined; },
+			read: async () => { await reading.complete(); await pending.p; return french; },
 			write: async () => assert.fail('external changes must not rewrite the catalog'),
 		}, async catalog => { changes.push(catalog.locale); await synced.complete(); });
-		await configuration.updateValue(LocalizationConfiguration.locale, 'zh-CN');
+		await configuration.updateValue(LocalizationConfiguration.locale, 'fr');
 		await reading.p;
 		await configuration.updateValue(LocalizationConfiguration.locale, 'en');
 		await pending.complete();
@@ -218,28 +225,27 @@ suite('Workbench localization', () => {
 
 	test('rapid selection and reset persist and activate each catalog in order', async () => {
 		using configuration = new InMemoryConfigurationService();
-		using languagePacks = createTestLanguagePacks(createExtensions());
 		const writing = new DeferredPromise<void>();
 		const saved = new DeferredPromise<void>();
 		const events: string[] = [];
 		using listener = configuration.onDidChangeConfiguration(() => events.push('preference'));
 		using changed = onDidChangeLanguage(language => events.push(language));
-		using locale = createTestLocaleService(configuration, languagePacks, {
+		using locale = createTestLocaleService(configuration, frenchPacks, {
 			write: async catalog => {
 				await writing.complete();
 				await saved.p;
-				assert.equal(catalog.locale, 'zh-CN');
+				assert.equal(catalog.locale, 'fr');
 				events.push('resource');
 			},
 		}, async catalog => { events.push('native ' + catalog.locale); });
-		const changing = locale.setLocale({ id: 'zh-CN', label: 'Chinese' });
+		const changing = locale.setLocale({ id: 'fr', label: 'French' });
 		const clearing = locale.clearLocalePreference();
 		await writing.p;
 		assert.equal(locale.locale, 'en');
 		assert.deepEqual(events, []);
 		await saved.complete();
 		await Promise.all([changing, clearing]);
-		assert.deepEqual(events, ['resource', 'preference', 'zh-CN', 'native zh-CN', 'preference', 'en', 'native en']);
+		assert.deepEqual(events, ['resource', 'preference', 'fr', 'native fr', 'preference', 'en', 'native en']);
 		assert.equal(locale.locale, 'en');
 		assert.equal(configuration.inspect(LocalizationConfiguration.locale).memoryValue, undefined);
 	});
@@ -1023,13 +1029,29 @@ suite('Workbench localization', () => {
 		};
 	}
 
-	test('a failed language-resource write leaves the preference and running language unchanged', async () => {
+	test('built-in selection does not wait for Extensions or write a language resource', async () => {
 		using configuration = new InMemoryConfigurationService();
-		using packs = createTestLanguagePacks(createExtensions());
+		const pending = new DeferredPromise<void>();
+		const packs = { ...createEmptyTestLanguagePacks(), whenReady: pending.p };
+		using locale = createTestLocaleService(configuration, packs, {
+			write: async () => assert.fail('built-in languages are already packaged'),
+		});
+		try {
+			await locale.setLocale({ id: 'zh-CN', label: 'Chinese' });
+			assert.equal(locale.locale, 'zh-CN');
+			assert.equal(configuration.getValue(LocalizationConfiguration.locale), 'zh-CN');
+			await locale.clearLocalePreference();
+			assert.equal(locale.locale, 'en');
+		} finally { await pending.complete(); }
+	});
+
+	test('a failed third-party language-resource write leaves the preference and running language unchanged', async () => {
+		using configuration = new InMemoryConfigurationService();
+		const packs = frenchPacks;
 		using locale = createTestLocaleService(configuration, packs, {
 			write: async () => { throw new Error('disk full'); },
 		});
-		await assert.rejects(locale.setLocale({ id: 'zh-CN', label: 'Chinese' }), /disk full/);
+		await assert.rejects(locale.setLocale({ id: 'fr', label: 'French' }), /disk full/);
 		assert.equal(configuration.inspect(LocalizationConfiguration.locale).memoryValue, undefined);
 		assert.equal(locale.locale, 'en');
 	});
@@ -1079,12 +1101,14 @@ suite('Workbench localization', () => {
 		['ZH_cn', '搜索命令'],
 	] as const) {
 		test(`browser bootstrap initializes ${preference ?? 'the default language'} without reading installed resources`, async () => {
+			const reads: string[] = [];
 			await initializeBrowserLocalization(startupConfiguration(preference), {
-				read: async () => undefined,
+				read: async locale => { reads.push(locale); return undefined; },
 				write: async () => {
 					assert.fail('Bootstrap must only read resources');
 				},
 			});
+			assert.deepEqual(reads, []);
 			assert.equal(
 				commandActionLabel(localize2({ bundle: 'ash.regions', key: 'searchCommands' }, 'Hello Ash')),
 				title,

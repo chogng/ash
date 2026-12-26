@@ -400,7 +400,7 @@ suite('multi diff resource headers', () => {
 			const headers = host.locator('.stanza-multi-diff-editor-header');
 			const titles = headers.locator('.stanza-multi-diff-editor-title');
 			await expect(titles.first().locator('.ash-icon-label-text')).toHaveText(['chat.json']);
-			await expect(titles.first().locator('.ash-icon-label-description')).toHaveText(['extensions/language-pack-zh-cn/translations'.split('/').join(sep)]);
+			await expect(titles.first().locator('.ash-icon-label-description')).toHaveText(['localization/zh-CN'.split('/').join(sep)]);
 			await expect(titles.first().locator('.ash-multi-diff-resource.original')).toHaveCount(0);
 			await expect(titles.nth(1).locator('.ash-icon-label-text')).toHaveText(['second.ts', 'second.ts']);
 			await expect(titles.nth(1).locator('.ash-icon-label-description')).toHaveText(['src/renamed folder/包含空格的目录', 'src/previous folder/包含空格的目录'].map(path => path.split('/').join(sep)));
@@ -422,7 +422,7 @@ suite('multi diff resource headers', () => {
 					}))).toBe(true);
 				}
 			}
-			await expect(titles.first().locator('.ash-icon-label')).toHaveAttribute('title', 'extensions/language-pack-zh-cn/translations/chat.json'.split('/').join(sep));
+			await expect(titles.first().locator('.ash-icon-label')).toHaveAttribute('title', 'localization/zh-CN/chat.json'.split('/').join(sep));
 			const toggle = headers.first().getByRole('button').first();
 			await toggle.focus();
 			await page.keyboard.press('Enter');

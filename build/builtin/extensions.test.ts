@@ -31,10 +31,6 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		await copyFile(resolve(import.meta.dirname, 'extensions.ts'), join(directory, 'build/builtin/extensions.ts'));
 		await copyFile(resolve(import.meta.dirname, 'extensionManifest.ts'), join(directory, 'build/builtin/extensionManifest.ts'));
 		await copyFile(resolve(import.meta.dirname, 'extensionWebviews.ts'), join(directory, 'build/builtin/extensionWebviews.ts'));
-		await mkdir(join(directory, 'build/resources'), { recursive: true });
-		await copyFile(resolve(import.meta.dirname, '../resources/languagePacks.ts'), join(directory, 'build/resources/languagePacks.ts'));
-		await mkdir(join(directory, 'localization'), { recursive: true });
-		await writeFile(join(directory, 'localization/preinstalled.json'), JSON.stringify(['test/language-pack']));
 		await mkdir(join(directory, 'build/lib'), { recursive: true });
 		await copyFile(resolve(import.meta.dirname, '../lib/preparedInputs.ts'), join(directory, 'build/lib/preparedInputs.ts'));
 		await symlink(resolve(import.meta.dirname, '../../node_modules'), join(directory, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -92,9 +88,9 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		assert.ifError(packaged.error);
 		assert.equal(packaged.status, 0, packaged.stderr);
 		const bundle = JSON.parse(await readFile(join(directory, '.build/builtin/fixture.json'), 'utf8'));
-		assert.deepEqual(bundle.catalog.extensions.map((extension: { id: string; }) => extension.id), ['test.git', 'test.language', 'test.language-pack', 'test.node-language', 'test.theme-defaults']);
+		assert.deepEqual(bundle.catalog.extensions.map((extension: { id: string; }) => extension.id), ['test.git', 'test.language', 'test.node-language', 'test.theme-defaults']);
 		const declarations = JSON.parse(await readFile(join(directory, '.build/builtin/extensionDeclarations.json'), 'utf8'));
-		assert.deepEqual(Object.keys(declarations), ['test.git', 'test.language', 'test.language-pack', 'test.node-language', 'test.theme-defaults']);
+		assert.deepEqual(Object.keys(declarations), ['test.git', 'test.language', 'test.node-language', 'test.theme-defaults']);
 		assert.match(declarations['test.git'].packageSha256, /^sha256:[a-f0-9]{64}$/u);
 		assert.deepEqual(declarations['test.git'].manifest.ashRuntime, { kind: 'rust', entrypoint: 'test-capability' });
 		assert.deepEqual(JSON.parse(declarations['test.git'].messages['package.nls.zh-CN.json']), { displayName: 'Git 支持' });
@@ -108,8 +104,7 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		assert.equal(server.stdout.trim(), 'bundled language server');
 		assert.deepEqual(Object.keys(bundle.resources['test.git']).sort(), ['package.json', 'package.nls.zh-CN.json']);
 		assert.deepEqual(Object.keys(bundle.resources['test.language']).sort(), ['package.json', 'queries/LICENSE.txt', 'queries/highlights.scm', 'tree-sitter/grammars.json', 'tree-sitter/nested/parser.wasm', 'tree-sitter/parser.wasm']);
-		assert.equal(bundle.catalog.extensions.find((extension: { id: string; }) => extension.id === 'test.language-pack').sourceKind, 'builtIn');
-		assert.deepEqual(JSON.parse(Buffer.from(bundle.resources['test.language-pack']['localization/package.json'], 'base64').toString('utf8')), catalog);
+		assert.equal(bundle.resources['test.language-pack'], undefined, 'stale language pack artifacts must not enter the built-in snapshot');
 		const editor = join(directory, 'extensions/test-preview');
 		const registry = join(directory, '.build/builtin/agentEditors.ts');
 		await mkdir(join(editor, 'browser'), { recursive: true });
@@ -165,10 +160,6 @@ test('browser Git packages publish their bundled frontend without a Rust runtime
 		await copyFile(resolve(import.meta.dirname, 'extensions.ts'), join(directory, 'build/builtin/extensions.ts'));
 		await copyFile(resolve(import.meta.dirname, 'extensionManifest.ts'), join(directory, 'build/builtin/extensionManifest.ts'));
 		await copyFile(resolve(import.meta.dirname, 'extensionWebviews.ts'), join(directory, 'build/builtin/extensionWebviews.ts'));
-		await mkdir(join(directory, 'build/resources'), { recursive: true });
-		await copyFile(resolve(import.meta.dirname, '../resources/languagePacks.ts'), join(directory, 'build/resources/languagePacks.ts'));
-		await mkdir(join(directory, 'localization'), { recursive: true });
-		await writeFile(join(directory, 'localization/preinstalled.json'), JSON.stringify(['test/language-pack']));
 		await mkdir(join(directory, 'build/lib'), { recursive: true });
 		await copyFile(resolve(import.meta.dirname, '../lib/preparedInputs.ts'), join(directory, 'build/lib/preparedInputs.ts'));
 		await symlink(resolve(import.meta.dirname, '../node_modules'), join(directory, 'build/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -329,10 +320,6 @@ for (const resource of ['manifest', 'file'] as const) {
 			await copyFile(resolve(import.meta.dirname, 'extensions.ts'), join(directory, 'build/builtin/extensions.ts'));
 			await copyFile(resolve(import.meta.dirname, 'extensionManifest.ts'), join(directory, 'build/builtin/extensionManifest.ts'));
 			await copyFile(resolve(import.meta.dirname, 'extensionWebviews.ts'), join(directory, 'build/builtin/extensionWebviews.ts'));
-			await mkdir(join(directory, 'build/resources'), { recursive: true });
-			await copyFile(resolve(import.meta.dirname, '../resources/languagePacks.ts'), join(directory, 'build/resources/languagePacks.ts'));
-			await mkdir(join(directory, 'localization'), { recursive: true });
-			await writeFile(join(directory, 'localization/preinstalled.json'), JSON.stringify(['test/language-pack']));
 			await mkdir(join(directory, 'build/lib'), { recursive: true });
 			await copyFile(resolve(import.meta.dirname, '../lib/preparedInputs.ts'), join(directory, 'build/lib/preparedInputs.ts'));
 			await symlink(resolve(import.meta.dirname, '../../node_modules'), join(directory, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');

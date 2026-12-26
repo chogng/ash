@@ -1,4 +1,4 @@
-import zhCN from '../../extensions/language-pack-zh-cn/translations/sessions-share.json';
+import zhCN from '../../localization/zh-CN/sessions-share.json';
 import { Marked } from '../../src/ash/base/common/marked/marked.js';
 import {
 	chatShareCreationWindowMs, chatShareDurationHeader, chatShareDurationMs, chatShareId, chatShareModeHeader,

@@ -8,7 +8,6 @@ import { build } from 'vite';
 import { build as bundleNode } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { fingerprintPaths, PreparedInputs, readJsonCache, writeJsonCache } from '../lib/preparedInputs.ts';
-import { readPreinstalledLanguagePackIds } from '../resources/languagePacks.ts';
 import { compileExtensionWebviews } from './extensionWebviews.ts';
 import { readExtensionUiTargets } from './extensionManifest.ts';
 
@@ -24,7 +23,7 @@ const manifestMessagesPath = /^package\.nls(?:\.[a-z0-9-]+)?\.json$/iu;
 const buildEnvironment = process.env.NODE_ENV ?? 'production';
 const toolchainFiles = [
 	'build/builtin/extensions.ts', 'build/builtin/extensionWebviews.ts', 'build/builtin/extensionManifest.ts', 'build/lib/preparedInputs.ts', 'pnpm-lock.yaml', 'package.json', 'build/package.json',
-	'build/resources/languagePacks.ts', 'localization/preinstalled.json', 'sdk/typescript/index.js',
+	'sdk/typescript/index.js',
 	'tsconfig.json', 'tsconfig.base.json', 'extensions/tsconfig.json', 'extensions/tsconfig.base.json',
 	'.env', '.env.local', '.env.production', '.env.production.local',
 ].map(path => resolve(root, path));
@@ -64,7 +63,7 @@ async function extensionOutputFingerprint(): Promise<string> {
 
 async function extensionFingerprint(): Promise<string> {
 	return await fingerprintPaths([
-		...browserExtensionRoots, resolve(root, '.build/desktop/localization/extensions'),
+		...browserExtensionRoots,
 		...toolchainFiles,
 		...await browserExtensionWatchFiles(),
 	], (path, directory) => !directory || !['node_modules', 'test', 'target', '.git'].includes(path.split(/[\\/]/).at(-1)!))
@@ -76,7 +75,6 @@ export function prepareBuiltinExtensions(): Promise<boolean> {
 }
 
 async function preparePackages(): Promise<boolean> {
-	const preinstalledLanguagePacks = await readPreinstalledLanguagePackIds();
 	const toolchain = await fingerprintPaths(toolchainFiles);
 	const packages: string[] = [];
 	for (const entry of (await readdir(browserExtensionRoots[0], { withFileTypes: true })).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -138,8 +136,8 @@ async function preparePackages(): Promise<boolean> {
 			}
 			agentEditors.push(name);
 		}
-		if (index < builtInCount && manifest.engines?.ash && manifest.contributes?.localizations
-			&& !preinstalledLanguagePacks.has(`${manifest.publisher}/${manifest.name}`)) { continue; }
+		// Language pack extensions are distributed independently of the product.
+		if (index < builtInCount && manifest.engines?.ash && manifest.contributes?.localizations) { continue; }
 		packageNames[id] = basename(packageRoot);
 		if (Object.hasOwn(bundledResources, id)) { throw new Error(`Duplicate browser extension: ${id}`); }
 		const packageResources: Record<string, string> = Object.create(null);
@@ -193,9 +191,6 @@ async function preparePackages(): Promise<boolean> {
 				snapshotBytes += difference;
 				packageResources[path] = bytes.toString('base64');
 			}
-		}
-		if (index < builtInCount && manifest.engines?.ash && manifest.contributes?.localizations) {
-			packageResources['localization/package.json'] = (await readPackageFile(resolve(root, '.build/desktop/localization/extensions', id, 'localization/package.json'))).toString('base64');
 		}
 		if (typeof manifest.browser === 'string') {
 			// Each Worker imports one immutable module. Package dependencies stay inside that module.

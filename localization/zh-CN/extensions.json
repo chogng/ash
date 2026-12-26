@@ -185,7 +185,6 @@
     "disabledState": "已禁用",
     "localExtension": "本地扩展",
     "extensionMissing": "此扩展已不再安装。请刷新扩展列表。",
-    "languagePackEnablement": "语言包通过显示语言设置管理，不能禁用。",
     "uninstalled": "已卸载",
     "backendUnavailable": "此提供程序在已连接的后端不可用。",
     "providerEnablementReadOnly": "此连接无权启用或禁用后端提供程序。请通过已获授权的桌面或远程宿主管理此提供程序。",

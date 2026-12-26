@@ -16,7 +16,7 @@ import { IDebugService } from '../../../../../contrib/debug/common/debug.js';
 import { DialogHandlerContribution } from '../../../../../browser/parts/dialogs/dialog.web.contribution.js';
 import { ILocalizationService } from '../../../../../services/localization/common/localizationService.js';
 import { IWorkspaceTrustApi, READ_DIR_PERMISSIONS, RESTRICTED_DIR_PERMISSIONS, DEVELOPMENT_DIR_PERMISSIONS, type WorkspaceTrustPermission } from '../../../../../../platform/workspace/common/workspaceTrust.js';
-import settingsChinese from '../../../../../../../../extensions/language-pack-zh-cn/translations/settings.json' with { type: 'json' };
+import settingsChinese from '../../../../../../../../localization/zh-CN/settings.json' with { type: 'json' };
 import '../../../../../../base/browser/ui/styles.css';
 import '../../../../../browser/media/style.css';
 import '../../../../../contrib/remote/browser/remote.contribution.js';

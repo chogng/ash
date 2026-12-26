@@ -5,7 +5,7 @@ import { autorun } from '../../../../../base/common/observable.js';
 import { GitHubErrorCode } from '../../../../../platform/github/common/githubService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
-import messages from '../../../../../../../extensions/language-pack-zh-cn/translations/github.json' with { type: 'json' };
+import messages from '../../../../../../../localization/zh-CN/github.json' with { type: 'json' };
 import { ManagedSettingsUpdateService } from '../../browser/managedSettingsUpdateService.js';
 import { IAccountPolicyService, type AccountPolicyRefreshState } from '../../common/accountPolicyService.js';
 

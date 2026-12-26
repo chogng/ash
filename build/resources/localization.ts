@@ -4,11 +4,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { LanguagePackCatalog } from '../../src/ash/platform/languagePacks/common/languagePackContract.ts';
+import type { LanguagePackCatalog, LanguagePackMetadata } from '../../src/ash/platform/languagePacks/common/languagePackContract.ts';
 import { ASH_LOCALIZATION_CATALOG_VERSION, validateLanguagePackCatalog } from '../../src/ash/platform/languagePacks/common/languagePackContract.ts';
 import { watchRebuild } from '../lib/watchRebuild.ts';
 import { fingerprintPaths, PreparedInputs, readJsonCache, writeJsonCache } from '../lib/preparedInputs.ts';
-import { readPreinstalledLanguagePackIds } from './languagePacks.ts';
+import { readBuiltinLanguages } from './languagePacks.ts';
 import { readExtensionUiTargets } from '../builtin/extensionManifest.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
@@ -341,9 +341,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		addMessage(english, 'ash', `slash.${id}.description`, PRODUCT_SLASH_COMMANDS[id].description, 'ProductSlashCommands');
 		recordLocation(`ash/slash.${id}.description`, 'crates/slash-commands/src/definition.rs');
 	}
-	const languages: LanguageMetadata[] = JSON.parse(await readFile(resolve(resourceRoot, 'languages.json'), 'utf8'));
-	if (languages.length !== 1 || languages[0]?.locale !== 'en') throw new Error('Core localization must contain only English');
-	const preinstalledIds = await readPreinstalledLanguagePackIds();
+	const languages = await readBuiltinLanguages();
 	const languagePacks: LanguagePackSource[] = [];
 	for (const entry of (await readdir(resolve(repository, 'extensions'), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 		if (!entry.isDirectory()) continue;
@@ -361,21 +359,20 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		}
 		languagePacks.push({ id: `${manifest.publisher}.${manifest.name}`, packageRoot, manifest, language });
 	}
-	const preinstalled = languagePacks.filter(extension => preinstalledIds.has(`${extension.manifest.publisher}/${extension.manifest.name}`));
-	if (preinstalled.length !== preinstalledIds.size) { throw new Error('A preinstalled language pack is missing'); }
 	const catalogs: LanguagePackCatalog[] = [];
 	const sync = check ? undefined : new TranslationSync(await readJsonCache(baselinePath));
 	for (const language of [...languages, ...languagePacks.map(extension => extension.language)]) {
 		const extension = languagePacks.find(value => value.language.locale === language.locale);
 		const domains: TranslationDomains = { files: new Map(), prefixes: new Map() };
-		const bundles = extension ? await readDomains(resolve(extension.packageRoot, 'translations'), domains) : english;
+		const translations = extension ? resolve(extension.packageRoot, 'translations') : resolve(resourceRoot, language.locale);
+		const bundles = language.locale === 'en' ? english : await readDomains(translations, domains);
 		if (language.locale === 'zh-CN') {
 			for (const definition of APPROVAL_MODE_DEFINITIONS) {
 				addMessage(bundles, 'ash', definition.label.key, definition.label.chinese, 'ApprovalModes');
 				addMessage(bundles, 'ash', definition.description.key, definition.description.chinese, 'ApprovalModes');
 			}
 		}
-		if (extension) {
+		if (language.locale !== 'en') {
 			sync?.track(language.locale, english, bundles, domains);
 			for (const directory of editorLocales) {
 				await readDomains(resolve(directory, language.locale), undefined, bundles).catch(error => {
@@ -389,7 +386,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 					const declarations = locations.get(id) ?? [];
 					const sources = declarations.map(({ path, line, column }) => line === undefined ? path : `${path}:${line}:${column}`);
 					const file = suggestTranslationFile(language.locale, id, declarations, domains);
-					const owner = resolve(extension.packageRoot, 'translations', file);
+					const owner = resolve(translations, file);
 					const target = relative(repository, owner).split(sep).join('/');
 					const separator = id.indexOf('/');
 					const original = english[id.slice(0, separator)]![id.slice(separator + 1)]!;
@@ -399,14 +396,15 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 			}
 		}
 		const extensionTranslations: Record<string, { package: Record<string, string>; bundle: Record<string, string>; }> = {};
-		for (const target of extension?.manifest.contributes.localizations[0].translations ?? []) {
+		const targets = extension ? extension.manifest.contributes.localizations[0].translations : await builtinExtensionTranslations(translations);
+		for (const target of targets) {
 			if (target.id === 'ash') continue;
-			const translation = JSON.parse(await readFile(resolve(extension!.packageRoot, target.path), 'utf8'));
+			const translation = JSON.parse(await readFile(resolve(extension?.packageRoot ?? translations, target.path), 'utf8'));
 			const contents = translation.contents;
 			if (!isRecord(contents) || ![contents.package, contents.bundle].every(messages => isRecord(messages) && Object.values(messages).every(message => typeof message === 'string'))) { throw new Error(`Invalid extension translation: ${target.path}`); }
 			extensionTranslations[target.id] = { package: contents.package as Record<string, string>, bundle: contents.bundle as Record<string, string> };
 		}
-		const catalog = { schemaVersion: 1, ...language, catalogVersion: ASH_LOCALIZATION_CATALOG_VERSION, bundles: sortBundles(bundles), ...(extension && Object.keys(extensionTranslations).length ? { extensionTranslations } : {}) };
+		const catalog = { schemaVersion: 1, ...language, catalogVersion: ASH_LOCALIZATION_CATALOG_VERSION, bundles: sortBundles(bundles), ...(Object.keys(extensionTranslations).length ? { extensionTranslations } : {}) };
 		try {
 			catalogs.push(validateLanguagePackCatalog(catalog));
 		} catch (error) {
@@ -416,9 +414,9 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	if (!sync) { return false; }
 	await sync.commit();
 	const contract = '../../../src/ash/platform/languagePacks/common/languagePackContract.js';
-	const header = `// Generated by build/resources/localization.ts. Edit feature NLS declarations or language pack extensions instead.\nimport type { LanguagePackCatalog } from '${contract}';\n`;
+	const header = `// Generated by build/resources/localization.ts. Edit feature NLS declarations or localization sources instead.\nimport type { LanguagePackCatalog } from '${contract}';\n`;
 	// Optional catalogs are standalone packages only; hosts import the explicit product defaults.
-	const startupCatalogs = catalogs.filter(catalog => catalog.locale === 'en' || preinstalled.some(extension => extension.language.locale === catalog.locale));
+	const startupCatalogs = catalogs.filter(catalog => languages.some(language => language.locale === catalog.locale));
 	const outputs: { file: string; text: string; }[] = [];
 	for (const catalog of startupCatalogs) {
 		const serialized = JSON.stringify(catalog, null, '\t');
@@ -460,18 +458,13 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	const { bundles: _sourceBundles, ...sourceMetadata } = englishCatalog;
 	const catalogSource = ({ locale, languageName, localizedLanguageName }: LanguagePackCatalog) =>
 		`{ ...${JSON.stringify({ locale, languageName, localizedLanguageName })}, load: async () => (await import('./localizationCatalog.${locale}.js')).languagePackCatalog }`;
-	const extensionDescriptors = preinstalled.map(extension => {
-		const { version, displayName, description } = extension.manifest;
-		const catalog = startupCatalogs.find(catalog => catalog.locale === extension.language.locale)!;
-		return `{ ...${JSON.stringify({ id: `${extension.manifest.publisher}/${extension.manifest.name}`, version, displayName, description })}, catalog: ${catalogSource(catalog)} }`;
-	});
 	outputs.push({
 		file: 'localizationLanguages.ts',
 		text: `// Generated language metadata; configuration does not need message catalogs.\nexport const productLanguages = ${JSON.stringify(startupCatalogs.map(({ locale, localizedLanguageName }) => ({ locale, localizedLanguageName })))};\n`,
 	});
 	outputs.push({
 		file: 'localizationCatalogLoader.ts',
-		text: `${header}import type { LanguagePackCatalogSource, PreinstalledLanguagePack } from '${contract}';\n\nconst english: LanguagePackCatalogSource = ${catalogSource(englishCatalog)};\nexport const fallbackLanguagePackCatalog: LanguagePackCatalog = { ...${JSON.stringify(sourceMetadata)}, bundles: {} };\nexport const builtinLanguagePackSources: readonly LanguagePackCatalogSource[] = [english];\nexport const preinstalledLanguagePacks: readonly PreinstalledLanguagePack[] = [${extensionDescriptors.join(', ')}];\nexport const productLanguagePackSources: readonly LanguagePackCatalogSource[] = [...builtinLanguagePackSources, ...preinstalledLanguagePacks.map(pack => pack.catalog)];\n\nexport async function loadProductLanguagePackCatalog(locale: unknown): Promise<LanguagePackCatalog> {\n\treturn (productLanguagePackSources.find(source => source.locale === locale) ?? english).load();\n}\n`,
+		text: `${header}import type { LanguagePackCatalogSource } from '${contract}';\n\nexport const fallbackLanguagePackCatalog: LanguagePackCatalog = { ...${JSON.stringify(sourceMetadata)}, bundles: {} };\nexport const builtinLanguagePackSources: readonly LanguagePackCatalogSource[] = [\n${startupCatalogs.map(catalog => `\t${catalogSource(catalog)},`).join('\n')}\n];\n\nexport async function loadProductLanguagePackCatalog(locale: unknown): Promise<LanguagePackCatalog> {\n\treturn (builtinLanguagePackSources.find(source => source.locale === locale) ?? builtinLanguagePackSources[0]).load();\n}\n`,
 	});
 	for (const extension of languagePacks) {
 		const { manifest, language } = extension;
@@ -494,6 +487,20 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		}
 	}
 	let changed = false;
+	// A language moved into the product must also disappear from previously generated packages.
+	const packageDirectory = resolve(localizationDirectory, 'extensions');
+	for (const entry of await readdir(packageDirectory, { withFileTypes: true }).catch(error => {
+		if (error.code === 'ENOENT') return [];
+		throw error;
+	})) {
+		if (!entry.isDirectory() || languagePacks.some(pack => pack.id === entry.name)) continue;
+		const directory = resolve(packageDirectory, entry.name);
+		if (!directory.startsWith(packageDirectory + sep)) continue;
+		const manifest = await readJsonCache(resolve(directory, 'manifest.json'));
+		if (manifest?.packageType !== 'localization' || manifest.id !== entry.name.replace('.', '/')) continue;
+		await rm(directory, { recursive: true, force: true });
+		changed = true;
+	}
 	for (const file of await readdir(localizationDirectory).catch(error => {
 		if (error.code === 'ENOENT') return [];
 		throw error;
@@ -516,7 +523,18 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	return changed;
 }
 
-interface LanguageMetadata { readonly locale: string; readonly languageName: string; readonly localizedLanguageName: string; }
+async function builtinExtensionTranslations(directory: string): Promise<{ id: string; path: string; }[]> {
+	const files = await readdir(resolve(directory, 'extension-translations')).catch(error => {
+		if (error.code === 'ENOENT') return [];
+		throw error;
+	});
+	return files.filter(file => file.endsWith('.json')).sort().map(file => {
+		const id = file.slice(0, -5);
+		if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/u.test(id)) throw new Error(`Invalid extension translation file: ${file}`);
+		return { id, path: `extension-translations/${file}` };
+	});
+}
+
 interface LanguagePackManifest {
 	readonly name: string; readonly publisher: string; readonly version: string;
 	readonly ashUiTargets?: readonly ('ide' | 'agents')[];
@@ -524,10 +542,10 @@ interface LanguagePackManifest {
 	readonly contributes: { readonly localizations: readonly { readonly translations: readonly { readonly id: string; readonly path: string; }[]; }[]; };
 }
 interface LanguagePackSource {
-	readonly id: string; readonly packageRoot: string; readonly manifest: LanguagePackManifest; readonly language: LanguageMetadata;
+	readonly id: string; readonly packageRoot: string; readonly manifest: LanguagePackManifest; readonly language: LanguagePackMetadata;
 }
 
-function validateLanguagePackManifest(manifest: unknown, directory: string): LanguageMetadata {
+function validateLanguagePackManifest(manifest: unknown, directory: string): LanguagePackMetadata {
 	const invalid = (): never => { throw new Error(`Invalid Ash language pack: ${directory}`); };
 	if (!isRecord(manifest) || !isRecord(manifest.contributes) || !Array.isArray(manifest.contributes.localizations)
 		|| manifest.contributes.localizations.length !== 1) return invalid();

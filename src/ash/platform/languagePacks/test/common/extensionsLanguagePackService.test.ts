@@ -16,26 +16,27 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { WebLanguagePacksService } from '../../browser/languagePacks.js';
 import { parseLanguagePackCatalog, parseLanguagePackIndexEntry, resolveLanguagePackCatalog } from '../../common/languagePackCatalog.js';
-import type { LanguagePackCatalog, PreinstalledLanguagePack } from '../../common/languagePackContract.js';
+import type { LanguagePackCatalog, LanguagePackCatalogSource } from '../../common/languagePackContract.js';
+import { languagePackActivation, validateLanguagePackActivation } from '../../common/languagePackActivation.js';
 import { validateLanguagePackCatalog } from '../../common/languagePackContract.js';
-import { builtinLanguagePackSources, preinstalledLanguagePacks, productLanguagePackSources } from '../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
+import { builtinLanguagePackSources } from '../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
 import { productLanguagePackCatalogs } from '../../../../workbench/services/localization/common/localizationCatalogs.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
-test('English and preinstalled language packs remain available without Extensions', async () => {
+test('built-in languages have no extension identity and load on demand when Extensions is offline', async () => {
 	const extensionManagement = createExtensions([]);
 	extensionManagement.listInstalled = async () => { throw new Error('Extensions is offline'); };
 	let loads = 0;
-	const preinstalled = preinstalledLanguagePacks.map(pack => ({
-		...pack,
-		catalog: { ...pack.catalog, load: () => { loads++; return pack.catalog.load(); } },
+	const sources = builtinLanguagePackSources.map(source => ({
+		...source,
+		load: () => { loads++; return source.load(); },
 	}));
-	using service = createService(extensionManagement, {}, undefined, preinstalled);
+	using service = createService(extensionManagement, {}, undefined, sources);
 
 	assert.deepEqual(await service.getInstalledLanguages(), [
 		{ id: 'en', label: 'English', description: 'English' },
-		{ id: 'zh-CN', label: '简体中文', description: 'Chinese (Simplified)', extensionId: 'ash/language-pack-zh-cn' },
+		{ id: 'zh-CN', label: '简体中文', description: 'Chinese (Simplified)' },
 	]);
 	assert.equal(loads, 0);
 	assert.equal((await service.getCatalog('ZH_cn'))?.locale, 'zh-CN');
@@ -57,13 +58,29 @@ test('language pack catalogs are validated before projection', () => {
 });
 
 test('shipped catalogs pass persistence and native activation validation', async () => {
-	for (const source of productLanguagePackSources) {
+	for (const source of builtinLanguagePackSources) {
 		const catalog = await source.load();
 		const parsed = parseLanguagePackCatalog(structuredClone(catalog));
 
 		assert.ok(parsed, source.locale);
 		assert.deepEqual(structuredClone(parsed), catalog, source.locale);
 	}
+});
+
+test('native activation sends only a locale ID for built-ins and validates third-party catalogs', async () => {
+	for (const source of builtinLanguagePackSources) {
+		const catalog = await source.load();
+		const payload = languagePackActivation(catalog);
+		assert.equal(payload, source.locale);
+		assert.equal(validateLanguagePackActivation(payload), source);
+		assert.equal(validateLanguagePackActivation(catalog.locale.toLowerCase()), source);
+		assert.throws(() => validateLanguagePackActivation(catalog), /require a locale ID/);
+	}
+	const french = JSON.parse(await readFile(resolve('localization/examples/fr/localization/package.json'), 'utf8'));
+	assert.equal(languagePackActivation(french), french);
+	assert.deepEqual(validateLanguagePackActivation(french), french);
+	assert.throws(() => validateLanguagePackActivation('fr'), /Unknown built-in/);
+	assert.throws(() => validateLanguagePackActivation({ ...french, bundles: {} }), /bundles/);
 });
 
 test('product bundles can exceed 10,000 messages but remain bounded', () => {
@@ -168,12 +185,12 @@ function createExtensions(catalogs: readonly LanguagePackCatalog[]): IExtensionM
 	};
 }
 
-function createService(extensionManagement: IExtensionManagementService, store: Partial<ILanguagePackStore> = {}, meteredConnection: IMeteredConnectionService = { _serviceBrand: undefined, isConnectionMetered: false, onDidChangeIsConnectionMetered: Event.None }, preinstalled: readonly PreinstalledLanguagePack[] = preinstalledLanguagePacks): WebLanguagePacksService {
+function createService(extensionManagement: IExtensionManagementService, store: Partial<ILanguagePackStore> = {}, meteredConnection: IMeteredConnectionService = { _serviceBrand: undefined, isConnectionMetered: false, onDidChangeIsConnectionMetered: Event.None }, sources: readonly LanguagePackCatalogSource[] = builtinLanguagePackSources): WebLanguagePacksService {
 	using services = new InstantiationService();
 	services.registerInstance(IMeteredConnectionService, meteredConnection);
 	services.registerInstance(IExtensionManagementService, extensionManagement);
 	services.registerInstance(ILanguagePackStore, createTestLanguagePackStore(store));
-	return services.createInstance(WebLanguagePacksService, builtinLanguagePackSources, preinstalled);
+	return services.createInstance(WebLanguagePacksService, sources);
 }
 
 test('metered startup retains cached language resources and resumes one catalog synchronization', async () => {
@@ -311,9 +328,9 @@ test('conflicting locale providers cannot overwrite resources or hide other lang
 	}
 });
 
-test('preinstalled catalogs cannot be replaced by an installed provider', async () => {
+test('built-in catalogs cannot be replaced by an installed provider', async () => {
 	const catalog = { ...productLanguagePackCatalogs.find(value => value.locale === 'zh-CN')!, bundles: { ash: { hello: 'replacement' } } };
-	using service = createService(createExtensions([catalog]), { read: async () => undefined, write: async () => { assert.fail('Foreign providers must not replace a preinstalled language'); } });
+	using service = createService(createExtensions([catalog]), { read: async () => undefined, write: async () => { assert.fail('Foreign providers must not replace a built-in language'); } });
 	await service.whenReady;
 	assert.deepEqual(await service.getCatalog('zh-CN'), productLanguagePackCatalogs.find(value => value.locale === 'zh-CN'));
 });
@@ -334,34 +351,32 @@ test('an unreadable provider releases its lease and does not hide another locale
 	assert.deepEqual(released, ['capability.localization.0', 'capability.localization.1']);
 });
 
-test('the preinstalled Chinese extension can update independently and uninstall restores the bundled version', async () => {
+test('the retired official extension and its cached catalog cannot replace built-in Chinese', async () => {
 	const original = productLanguagePackCatalogs.find(value => value.locale === 'zh-CN')!;
-	const updated = { ...original, bundles: { ...original.bundles, ash: { ...original.bundles.ash, greeting: '更新后的语言包' } } };
+	const updated = { ...original, bundles: { ash: { greeting: '旧语言包' } } };
 	const extensions = createExtensions([updated]);
-	const installed = await extensions.listInstalled();
-	let current = [{ ...installed[0], package: { ...installed[0].package, id: 'ash.language-pack-zh-cn@official', version: '1.1.0' } }];
-	extensions.listInstalled = async () => current;
+	const [installed] = await extensions.listInstalled();
+	const provider = { ...installed.package, id: 'ash.language-pack-zh-cn@official' };
+	extensions.listInstalled = async () => [{ ...installed, package: provider }];
 	const store = createTestLanguagePackStore();
+	await store.replace([{ extensionId: provider.id, digest: provider.digest, version: provider.version, locale: 'zh-CN', catalog: updated }]);
+	assert.deepEqual(await resolveLanguagePackCatalog('ZH_cn', builtinLanguagePackSources, store), original);
 	using service = createService(extensions, store);
 	await service.whenReady;
-	assert.equal((await service.getInstalledLanguages()).find(pack => pack.id === 'zh-CN')?.extensionId, 'ash.language-pack-zh-cn@official');
-	assert.equal((await resolveLanguagePackCatalog('zh-CN', productLanguagePackSources, store)).bundles.ash.greeting, '更新后的语言包');
-	assert.deepEqual((await store.readIndex()).map(({ extensionId, version, locale }) => ({ extensionId, version, locale })), [{ extensionId: 'ash.language-pack-zh-cn@official', version: '1.1.0', locale: 'zh-CN' }]);
-	current = [];
-	await service.refresh();
+	assert.deepEqual(await service.getCatalog('zh-CN'), original);
+	assert.equal((await service.getInstalledLanguages()).find(pack => pack.id === 'zh-CN')?.extensionId, undefined);
 	assert.deepEqual(await store.readIndex(), []);
-	assert.deepEqual(await resolveLanguagePackCatalog('zh-CN', productLanguagePackSources, store), original);
 });
 
-test('development reloads prefer current source translations while installed locales remain available', async () => {
-	const chinese = productLanguagePackCatalogs.find(value => value.locale === 'zh-CN')!;
-	const savedChinese = { ...chinese, bundles: { ...chinese.bundles, 'ash.settings': { ...chinese.bundles['ash.settings'], 'categories.editor-fonts.label': '字体与排版' } } };
+test('built-in languages bypass extension storage while optional locales use it', async () => {
 	const french: LanguagePackCatalog = { schemaVersion: 1, locale: 'fr', languageName: 'French', localizedLanguageName: 'Français', catalogVersion: 'ash-1', bundles: { ash: { hello: 'Bonjour' } } };
-	const catalogs = new Map([['zh-CN', savedChinese], ['fr', french]]);
-	const store = { read: async (locale: string) => catalogs.get(locale) };
-	assert.equal((await resolveLanguagePackCatalog('zh-CN', productLanguagePackSources, store)).bundles['ash.settings']['categories.editor-fonts.label'], '字体与排版');
-	assert.equal((await resolveLanguagePackCatalog('ZH_cn', productLanguagePackSources, store, { preferStartupCatalogs: true })).bundles['ash.settings']['categories.editor-fonts.label'], '字体');
-	assert.equal(await resolveLanguagePackCatalog('fr-CA', productLanguagePackSources, store, { preferStartupCatalogs: true }), french);
+	const reads: string[] = [];
+	const store = { read: async (locale: string) => { reads.push(locale); return locale === 'fr' ? french : undefined; } };
+	assert.equal((await resolveLanguagePackCatalog('ZH_cn', builtinLanguagePackSources, store)).locale, 'zh-CN');
+	assert.equal((await resolveLanguagePackCatalog('en', builtinLanguagePackSources, store)).locale, 'en');
+	assert.deepEqual(reads, []);
+	assert.equal(await resolveLanguagePackCatalog('fr-CA', builtinLanguagePackSources, store), french);
+	assert.deepEqual(reads, ['fr-CA', 'fr']);
 });
 
 test('uninstall removes a language provider from startup resources and falls back to English', async () => {
@@ -372,10 +387,10 @@ test('uninstall removes a language provider from startup resources and falls bac
 	const store = createTestLanguagePackStore();
 	using service = createService(extensions, store);
 	await service.whenReady;
-	assert.equal((await resolveLanguagePackCatalog('fr-CA', productLanguagePackSources, store)).locale, 'fr');
+	assert.equal((await resolveLanguagePackCatalog('fr-CA', builtinLanguagePackSources, store)).locale, 'fr');
 	installed = [];
 	await service.refresh();
-	assert.equal((await resolveLanguagePackCatalog('fr-CA', productLanguagePackSources, store)).locale, 'en');
+	assert.equal((await resolveLanguagePackCatalog('fr-CA', builtinLanguagePackSources, store)).locale, 'en');
 	assert.equal((await service.getInstalledLanguages()).some(pack => pack.id === 'fr'), false);
 });
 
@@ -386,23 +401,24 @@ test('English remains the fallback even when an installed provider declares Engl
 	using service = createService(createExtensions([catalog]), store);
 	await service.whenReady;
 	assert.deepEqual(await store.readIndex(), []);
-	assert.deepEqual(await resolveLanguagePackCatalog('en', productLanguagePackSources, store), english);
+	assert.deepEqual(await resolveLanguagePackCatalog('en', builtinLanguagePackSources, store), english);
 });
 
-test('extension translation resources stay pinned to the startup version until restart', async () => {
-	const original = productLanguagePackCatalogs.find(value => value.locale === 'zh-CN')!;
+test('third-party extension translations stay pinned to the startup version', async () => {
 	const store = createTestLanguagePackStore();
-	const updated = { ...original, extensionTranslations: { 'ash.git': { package: { 'git.menu.branch': '新版分支' }, bundle: { 'Hello {0}': '你好 {0}' } } } };
-	await store.replace([{ locale: 'zh-CN', extensionId: 'ash/language-pack-zh-cn', version: '2.0.0', digest: `sha256:${'a'.repeat(64)}`, catalog: updated }]);
-	const extensions = createExtensions([]);
-	extensions.listInstalled = async () => { throw new Error('offline'); };
-	using service = createService(extensions, store);
+	const catalog: LanguagePackCatalog = {
+		schemaVersion: 1, locale: 'fr', languageName: 'French', localizedLanguageName: 'Français', catalogVersion: 'ash-1',
+		bundles: { ash: { hello: 'Bonjour' } },
+		extensionTranslations: { 'ash.git': { package: { 'git.menu.branch': 'Branche' }, bundle: { 'Hello {0}': 'Bonjour {0}' } } },
+	};
+	await store.replace([{ locale: 'fr', extensionId: 'example/french', version: '2.0.0', digest: `sha256:${'a'.repeat(64)}`, catalog }]);
+	using service = createService(createExtensions([]), store);
 	await service.whenReady;
-	const uri = await service.getBuiltInExtensionTranslationsUri('ASH.GIT', 'zh-CN');
+	const uri = await service.getBuiltInExtensionTranslationsUri('ASH.GIT', 'fr');
 	assert.ok(uri);
-	assert.deepEqual(JSON.parse(uri.path.slice('application/json,'.length)).contents, updated.extensionTranslations['ash.git']);
+	assert.deepEqual(JSON.parse(uri.path.slice('application/json,'.length)).contents, catalog.extensionTranslations!['ash.git']);
 	assert.equal(await service.getBuiltInExtensionTranslationsUri('ash.git', 'en'), undefined);
-	assert.equal(await service.getBuiltInExtensionTranslationsUri('unknown.extension', 'zh-CN'), undefined);
+	assert.equal(await service.getBuiltInExtensionTranslationsUri('unknown.extension', 'fr'), undefined);
 });
 
 test('startup index accepts source-qualified package identities and rejects damaged provenance', () => {

@@ -124,13 +124,13 @@ suite('extensions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/extensions.html?classification&rustBuiltIn&locale=zh-CN');
 		await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.manageBuiltIn'));
-		const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.language-pack-zh-cn"]');
-		await expect(row).toContainText('中文语言包（Rust 目录）');
+		const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.snapshot-fixture"]');
+		await expect(row).toContainText('静态资源（Rust 目录）');
 		await expect(row.locator('.extension-metadata')).toHaveCount(0);
 		await expect(row).not.toHaveAccessibleName(/ash/iu);
 		await row.click();
 		const editor = page.locator('.ash-extension-editor');
-		await expect(editor.getByRole('status')).toContainText('不能禁用');
+		await expect(editor.getByRole('switch')).toBeEnabled();
 		await expect(editor.locator('.extension-detail-attribution')).toBeHidden();
 		await expect(editor.locator('.extension-detail-attribution')).toBeEmpty();
 		await expect(editor.locator('.extension-info-section dl')).toContainText('编辑器和 Agent');
@@ -1545,7 +1545,7 @@ suite('extensions browser component', () => {
 			await page.evaluate(() => window.ashExtensionsIntegration.open({ mode: 'installed' }));
 			const installedView = page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
 			await expect(installedView).toHaveAttribute('aria-busy', 'false');
-			await expect(installedView.locator('[data-package-id="ash.language-pack-zh-cn"]')).toBeVisible();
+			await expect(installedView.locator('[data-package-id="vscode.javascript"]')).toBeVisible();
 			const status = await view.locator('.extensions-status').textContent();
 			await page.evaluate(() => window.ashExtensionsIntegration.failHeldSearch());
 			await expect(view.locator('.extensions-status')).toHaveText(status!);
@@ -1617,7 +1617,7 @@ suite('extensions browser component', () => {
 		await editor.getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await page.getByRole('dialog', { name: 'Uninstall extension', exact: true }).getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await expect(versions).toHaveCount(1);
-		await expect(installedView.locator('[data-package-id="ash.language-pack-zh-cn"]')).toBeVisible();
+		await expect(installedView.locator('[data-package-id="vscode.javascript"]')).toBeVisible();
 		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'uninstall'))).toEqual([['uninstall', { installationId: 'version-two', mode: 'whenUnused' }]]);
 	});
 
@@ -1643,40 +1643,20 @@ suite('extensions browser component', () => {
 		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'setSourceEnabled').map((entry: any) => entry[1]))).toEqual([{ sourceId: 'community', enabled: false, expectedRevision: 1 }, { sourceId: 'community', enabled: true, expectedRevision: 2 }]);
 	});
 
-	for (const [locale, disabled, languagePackReason] of [
-		['en', 'Disabled', 'cannot be disabled'],
-		['zh-CN', '已禁用', '不能禁用'],
+	for (const [locale, disabled] of [
+		['en', 'Disabled'],
+		['zh-CN', '已禁用'],
 	]) {
-		test(`Built-in language pack list and details use backend metadata in ${locale}`, async function () {
+		test(`Official languages are absent from installed extensions in ${locale}`, async function () {
 			const { page } = browserTests;
-
-			await page.goto(`/extensions.html?rustBuiltIn&locale=${locale}`);
-			await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.manageBuiltIn'));
-			const languagePack = page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions').locator('[data-package-id="ash.language-pack-zh-cn"]');
-			await expect(languagePack).toContainText('中文语言包（Rust 目录）');
-			await languagePack.click();
-			const editor = page.locator('.ash-extension-editor');
-			await expect(editor.getByRole('heading', { name: '中文语言包（Rust 目录）', exact: true })).toBeVisible();
-			await expect(editor.getByRole('status')).toContainText(languagePackReason);
-			await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'extensionResource' && entry[1].extensionId === 'ash.language-pack-zh-cn').length)).toBeGreaterThan(0);
-		});
-
-		test(`Installed extensions include the built-in Chinese language pack in ${locale}`, async function () {
-			const { page } = browserTests;
-
 			await page.goto(`/extensions.html?locale=${locale}`);
 			await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.open'));
 			const view = page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
-			const languagePack = view.locator('[data-package-id="ash.language-pack-zh-cn"]');
-			await expect(languagePack.locator('.extension-metadata')).toHaveText('Ash');
-			await expect(languagePack.locator('.extension-description')).not.toBeEmpty();
-			await expect(languagePack.getByRole('button')).toHaveCount(0);
-			await languagePack.click();
-			await expect(page.locator('.ash-extension-editor').getByRole('status')).toContainText(languagePackReason);
-			await expect(page.locator('.ash-extension-editor .extension-info-section dl')).toContainText(locale === 'en' ? 'Editor and Agent' : '编辑器和 Agent');
+			await expect(view.locator('[data-package-id="vscode.javascript"]')).toBeVisible();
+			await expect(view.locator('[data-package-id="ash.language-pack-zh-cn"]')).toHaveCount(0);
 		});
 
-		test(`All built-in extensions share enablement management and preserve language-pack behavior in ${locale}`, async function () {
+		test(`Built-in extensions share enablement management in ${locale}`, async function () {
 			const { page } = browserTests;
 
 			await page.goto(`/extensions.html?locale=${locale}`);
@@ -1697,11 +1677,6 @@ suite('extensions browser component', () => {
 			await expect(editor.getByRole('switch')).not.toBeChecked();
 			await editor.getByRole('switch').press('Space');
 			await expect(editor.getByRole('switch')).toBeChecked();
-			const languagePack = view.locator('[data-package-id="ash.language-pack-zh-cn"]');
-			await expect(languagePack.getByRole('button')).toHaveCount(0);
-			await languagePack.click();
-			await expect(editor.getByRole('status')).toContainText(languagePackReason);
-			await expect(editor.getByRole('button')).toHaveCount(0);
 		});
 	}
 

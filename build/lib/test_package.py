@@ -429,7 +429,6 @@ class PackageTests(unittest.TestCase):
         "json-language-features",
         "julia",
         "keymap-sublime",
-        "language-pack-zh-cn",
         "log",
         "lua",
         "make",
@@ -1158,7 +1157,7 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "not a regular unlinked file"):
                 copy_builtin_extensions(root, root / "rejected-extensions")
 
-    def test_builtin_language_pack_includes_its_prepared_catalog(self) -> None:
+    def test_builtin_extensions_exclude_language_packs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             package = root / "extensions/language-pack-zh-cn"
@@ -1174,21 +1173,16 @@ class PackageTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            prepared = (
-                root
-                / ".build/desktop/localization/extensions/ash.language-pack-zh-cn/localization"
+            editor = root / "extensions/example"
+            editor.mkdir()
+            (editor / "package.json").write_text(
+                '{"publisher":"ash","name":"example","version":"1.0.0"}',
+                encoding="utf-8",
             )
-            prepared.mkdir(parents=True)
-            catalog = '{"locale":"zh-CN","bundles":{"ash":{"example":"示例"}}}'
-            (prepared / "package.json").write_text(catalog, encoding="utf-8")
             prepare_builtin_fixture(root)
             copy_builtin_extensions(root, root / "output")
-            self.assertEqual(
-                (
-                    root / "output/language-pack-zh-cn/localization/package.json"
-                ).read_text(encoding="utf-8"),
-                catalog,
-            )
+            self.assertTrue((root / "output/example/package.json").is_file())
+            self.assertFalse((root / "output/language-pack-zh-cn").exists())
 
     def test_builtin_rust_package_keeps_resources_and_excludes_browser_sources(self):
         with tempfile.TemporaryDirectory() as temporary:

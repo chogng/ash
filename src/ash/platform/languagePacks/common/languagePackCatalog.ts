@@ -6,24 +6,22 @@ import type { ILanguagePackStore } from './languagePackStore.js';
 
 export { normalizeLocale, parseLanguagePackCatalog, parseTranslationMessages } from './languagePackContract.js';
 
+export function findBuiltinLanguage(sources: readonly LanguagePackCatalogSource[], locale: string): LanguagePackCatalogSource | undefined {
+	const requested = normalizeLocale(locale).toLowerCase();
+	return sources.find(source => source.locale.toLowerCase() === requested);
+}
+
 /** Startup must remain usable when an optional language resource is missing or damaged. */
 export async function resolveLanguagePackCatalog(
 	locale: string,
 	startupCatalogs: readonly LanguagePackCatalogSource[],
 	store: Pick<ILanguagePackStore, 'read'>,
-	options: { readonly preferStartupCatalogs?: boolean; } = {},
 ): Promise<LanguagePackCatalog> {
 	let candidate = normalizeLocale(locale);
 	while (candidate) {
-		if (candidate === 'en') {
-			break;
-		}
-
-		const packaged = startupCatalogs.find(catalog => catalog.locale.toLowerCase() === candidate.toLowerCase());
-		// Development reloads must show source edits even when an older installed pack is cached.
-		if (options.preferStartupCatalogs && packaged) {
-			return packaged.load();
-		}
+		// A former extension installation may still have this locale in the profile.
+		const builtin = findBuiltinLanguage(startupCatalogs, candidate);
+		if (builtin) return builtin.load();
 
 		try {
 			const catalog = await store.read(candidate);
@@ -32,10 +30,6 @@ export async function resolveLanguagePackCatalog(
 			}
 		} catch {
 			// Keep the preference so reinstalling the pack can restore it on a later startup.
-		}
-
-		if (packaged) {
-			return packaged.load();
 		}
 
 		const separator = candidate.lastIndexOf('-');

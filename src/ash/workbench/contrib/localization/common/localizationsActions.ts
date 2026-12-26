@@ -13,7 +13,6 @@ import {
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { ILocaleService } from '../../../services/localization/common/locale.js';
-import { preinstalledLanguagePacks } from '../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
 
 interface InstalledLanguageItem extends IQuickPickItem {
 	readonly kind: 'locale';
@@ -45,9 +44,13 @@ export class ConfigureDisplayLanguageAction extends Action2 {
 	public override async run(accessor: ServicesAccessor): Promise<void> {
 		const languagePacks = accessor.get(ILanguagePackService);
 		const extensionManagement = accessor.get(IExtensionManagementService);
+		const commands = accessor.get(ICommandService);
 		const localeService = accessor.get(ILocaleService);
 		const notifications = accessor.get(INotificationService);
-		const installedLanguages = await languagePacks.getInstalledLanguages();
+		// Offer product languages immediately, even while installed extensions are being discovered.
+		let installedLanguages: ILanguagePackItem[] = languagePacks.catalogs.map(catalog => ({
+			id: catalog.locale, label: catalog.localizedLanguageName, description: catalog.languageName,
+		}));
 		const picker = accessor.get(IQuickInputService).createQuickPick<LanguageItem>();
 		const disposables = new DisposableStore();
 		disposables.add(picker);
@@ -70,7 +73,8 @@ export class ConfigureDisplayLanguageAction extends Action2 {
 		};
 		const search = async (query: string): Promise<void> => {
 			const revision = ++searchRevision;
-			if (!query.trim()) {
+			const term = query.trim().toLowerCase();
+			if (!term || installedLanguages.some(item => item.id.toLowerCase() === term || item.label.toLowerCase() === term)) {
 				picker.items = [...installedItems(), browseItem];
 				return;
 			}
@@ -82,10 +86,8 @@ export class ConfigureDisplayLanguageAction extends Action2 {
 				if (closed || revision !== searchRevision) {
 					return;
 				}
-				const installed = new Set([
-					...preinstalledLanguagePacks,
-					...installations.filter(installation => installation.state === 'installed').map(installation => installation.package),
-				].map(pack => `${pack.id}\0${pack.version}`));
+				const installed = new Set(installations.filter(item => item.state === 'installed')
+					.map(({ package: pack }) => `${pack.id}\0${pack.version}`));
 				picker.items = [
 					...installedItems(),
 					...packages.filter(pack => !installed.has(`${pack.id}\0${pack.version}`)).map((languagePack): AvailablePackageItem => ({
@@ -116,7 +118,7 @@ export class ConfigureDisplayLanguageAction extends Action2 {
 			picker.hide();
 			void (async () => {
 				if (item.kind === 'browse') {
-					await accessor.get(ICommandService).executeCommand(OPEN_EXTENSIONS_COMMAND_ID, { capabilityKind: 'localization' });
+					await commands.executeCommand(OPEN_EXTENSIONS_COMMAND_ID, { capabilityKind: 'localization' });
 					return;
 				}
 				if (item.kind === 'locale') {
@@ -148,6 +150,13 @@ export class ConfigureDisplayLanguageAction extends Action2 {
 			disposables.dispose();
 		}));
 		picker.show();
+		void languagePacks.getInstalledLanguages().then(languages => {
+			if (closed) return;
+			const changed = languages.length !== installedLanguages.length || languages.some((item, i) =>
+				item.id !== installedLanguages[i].id || item.label !== installedLanguages[i].label);
+			installedLanguages = languages;
+			if (changed) picker.items = [...installedItems(), ...picker.items.filter(item => 'kind' in item && item.kind !== 'locale')];
+		}, () => { /* Local choices remain usable while Extensions is unavailable. */ });
 	}
 }
 

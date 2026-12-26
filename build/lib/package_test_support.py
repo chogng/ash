@@ -41,7 +41,9 @@ def prepare_builtin_fixture(root: Path) -> dict[str, Path]:
         if not manifest_path.is_file():
             continue
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("ashRuntime", {}).get("client"):
+        if manifest.get("ashRuntime", {}).get("client") or manifest.get(
+            "contributes", {}
+        ).get("localizations"):
             continue
         snapshot = hashlib.sha256(package.name.encode()).hexdigest()
         destination = prepared / "packages" / snapshot
@@ -66,14 +68,6 @@ def prepare_builtin_fixture(root: Path) -> dict[str, Path]:
             entry = destination / browser.removeprefix("./")
             entry.parent.mkdir(parents=True, exist_ok=True)
             entry.write_text("export function activate() {}", encoding="utf-8")
-        if manifest.get("contributes", {}).get("localizations"):
-            catalog = (
-                root
-                / ".build/desktop/localization/extensions"
-                / f"{manifest['publisher']}.{manifest['name']}"
-                / "localization"
-            )
-            shutil.copytree(catalog, destination / "localization")
         publication["builtIn"].append(snapshot)
         publication["packageNames"][snapshot] = package.name
         packages[manifest["name"]] = destination
@@ -143,30 +137,6 @@ def create_package_sources(root: Path) -> Path:
         destination = root / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPOSITORY_ROOT / name, destination)
-    for package in (root / "extensions").iterdir():
-        manifest_path = package / "package.json"
-        if not manifest_path.is_file():
-            continue
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        for language in manifest.get("contributes", {}).get("localizations", []):
-            identity = f"{manifest['publisher']}.{manifest['name']}"
-            prepared = (
-                root
-                / ".build/desktop/localization/extensions"
-                / identity
-                / "localization"
-            )
-            prepared.mkdir(parents=True, exist_ok=True)
-            (prepared / "package.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "locale": language["languageId"],
-                        "bundles": {},
-                    }
-                ),
-                encoding="utf-8",
-            )
     prepare_builtin_fixture(root)
     for item in LAYOUT["licenses"]:
         name = item["source"]

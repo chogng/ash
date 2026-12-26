@@ -39,24 +39,22 @@ export class SignedExtensionRegistry implements BackendFixture {
 	}
 
 	public static async createLanguagePack(root: string): Promise<SignedExtensionRegistry> {
-		const files = await readTree(resolve('.build/desktop/localization/extensions/ash.language-pack-zh-cn'));
+		const files = await readTree(resolve('localization/examples/fr'));
 		const releases = ['2.0.0', '3.0.0'].map((version, index) => {
 			const contents = new Map(files);
 			const manifest = JSON.parse(contents.get('manifest.json')!.toString());
+			manifest.id = 'ash/language-pack-fr';
 			manifest.version = version;
 			contents.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
-			const extension = JSON.parse(contents.get('package.json')!.toString());
-			extension.version = version;
-			contents.set('package.json', Buffer.from(JSON.stringify(extension)));
 			const catalog = JSON.parse(contents.get('localization/package.json')!.toString());
-			catalog.bundles['ash.regions'].searchCommands = index === 0 ? '安装版搜索命令' : '更新版搜索命令';
-			catalog.extensionTranslations['ash.git'].package['git.menu.createBranch'] = index === 0 ? '安装版创建分支…' : '更新版创建分支…';
-			// A partial installed catalog must retain the caller's English fallback.
-			delete catalog.bundles['ash.regions'].primarySidebar;
+			catalog.bundles['ash.regions'].searchCommands = index === 0 ? 'Rechercher des commandes' : 'Chercher des commandes';
+			catalog.extensionTranslations = {
+				'ash.git': { package: { 'git.menu.createBranch': index === 0 ? 'Créer une branche…' : 'Nouvelle branche…' }, bundle: {} },
+			};
 			contents.set('localization/package.json', Buffer.from(JSON.stringify(catalog)));
 			return createRelease(version, manifest, contents);
 		});
-		return this.createDistribution(root, 'language-pack-zh-cn', releases);
+		return this.createDistribution(root, 'language-pack-fr', releases);
 	}
 
 	public static async createPlugin(

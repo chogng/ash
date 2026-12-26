@@ -1,14 +1,10 @@
 # Ash UI localization
 
-Ash treats UI localization as a data catalog capability, separate from programming-language
-packages. The product owns the catalog contract it consumes; the remote Extensions only validates,
-signs, and distributes product-independent static locale payloads.
+Ash ships the interface languages listed in `localization/languages.json` with the application.
+English and Simplified Chinese work offline in the IDE and Agent Window. Neither has an extension
+identity. Users can install additional languages through the Rust Extensions Manager.
 
-The explicit product selection in `localization/preinstalled.json` currently keeps Simplified Chinese offline.
-All other language packs are installed on demand through the Rust Extensions Manager. Adding a
-translation source under `extensions/` does not add it to host imports or browser package snapshots.
-
-Build and test preparation generate English and preinstalled extension catalogs in
+Build and test preparation generate the official catalogs in
 `.build/desktop/localization/`. The generated loader lists languages using metadata and loads
 message modules for the selected language. Vite shares these modules across renderer entry points.
 Tests that need synchronous access to multiple catalogs use the `localizationCatalogs.ts` fixture
@@ -20,17 +16,16 @@ requiring or writing generated catalogs.
 | Surface                                                              | Owner                                                                           | Contract                                                         |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Core English fallback                                                | Feature NLS declarations + shared protocol metadata                             | Always available                                                 |
-| Preinstalled Simplified Chinese extension                            | `extensions/language-pack-zh-cn`                                                | Static Ash extension, available offline                          |
+| Built-in Simplified Chinese                                          | `localization/zh-CN/`                                                           | Product catalog, available offline                               |
 | Language-pack discovery, acquisition, leases, and catalog projection | `platform/languagePacks`                                                        | `ILanguagePackService`; Extensions `packageType: "localization"` |
 | Locale selection and persistence                                     | `workbench/services/localization/common/locale.ts` + `browser/localeService.ts` | `ILocaleService`, local-profile `workbench.locale`               |
 | Message lookup and NLS resolution                                    | `workbench/services/localization` + `src/ash/nls.ts`                            | Selected catalog → caller's English source message               |
 | Remote package discovery and distribution                            | Extensions distribution                                                         | `packageType: "localization"` and `localization/package.json`    |
 | Installed package lease and resource reads                           | Ash Extensions Manager                                                          | A localization capability exposes one static JSON catalog        |
 
-The Extensions does not know Ash bundle IDs, does not execute localization packages, and does not
-install them into the renderer. The App Server/Extensions Manager acquires and leases the validated
-capability resource. Each client window's `platform/languagePacks` adapter reads that path-free
-resource, validates the Ash catalog contract, and projects the result to its own Workbench services.
+The Extensions Manager treats language packs as static data and leases the validated resource
+to each client window. The window's `platform/languagePacks` adapter reads the resource,
+validates the Ash catalog contract, and passes the result to its Workbench services.
 
 The shared service contract is `platform/languagePacks/common/languagePacks.ts`; its
 Desktop and Web implementation is `browser/languagePacks.ts`. Ash retains
@@ -45,12 +40,11 @@ Extensions package summary does not expose a locale. Package names are not treat
 The browser adapter serves both hosts; no Node language-pack service or test-driver-only
 `localizedStrings.ts` is needed by the current production call chain.
 
-## Preinstalled language packs
+## Built-in languages
 
-Simplified Chinese is owned by [`extensions/language-pack-zh-cn`](../extensions/language-pack-zh-cn/package.json),
-not the core localization directory. Its `package.json` uses `engines.ash` and
-`contributes.localizations`, declaring the Ash catalog at `localization/package.json`.
-It has no executable entrypoint. Domain translations live under the extension's `translations/`.
+Add official languages to [languages.json](../localization/languages.json) and keep English first.
+Put domain translation files under `localization/<locale>/`. The same metadata controls which
+Chromium language resources ship with the desktop app. Official translations update with Ash.
 English source messages belong to their feature declarations. The generator extracts static
 `localize`/`localize2` calls (including lazy data-table getters), typed localization-service calls,
 same-class forwarding chains, and paired view/region localization metadata. Enum dictionaries and
@@ -59,38 +53,20 @@ their consumers continue to translate through the appropriate window service. Ap
 product Slash Command descriptions come from generated protocol metadata. English JSON dictionaries
 no longer supply catalog entries; nonempty declarations in `localization/en` fail validation.
 
-`pnpm localization:generate` validates the manifest and translations and produces the standalone
-package under `.build/desktop/localization/extensions/ash.language-pack-zh-cn/`. It contains
-`package.json`, the generated catalog, and the generic Extensions distribution `manifest.json`.
-Optional packs generate the same standalone directory, but no TypeScript catalog module; publish
-those directories through the [Extensions repository](https://github.com/chogng/extensions).
-Normal extension preparation also includes that catalog in the application's bundled extension
-resources. Main and browser startup consume a generated snapshot of the same extension catalog;
-loading the preinstalled pack does not require an Extension Host or an App Server connection.
-
-To create a distributable archive after generation:
-
-```sh
-cd .build/desktop/localization/extensions/ash.language-pack-zh-cn
-zip -r ../../ash-language-pack-zh-cn.zip package.json manifest.json localization extension-translations
-```
-
-The bundled extension ID is `ash.language-pack-zh-cn`; distribution uses
-`ash/language-pack-zh-cn`. Remote installation follows the existing signed Extensions flow.
-The generated archive is a local package, not a published registry release.
+`pnpm localization:generate` validates the translation sources and builds a lazy loader per language.
+A third-party pack under `extensions/` with `contributes.localizations` generates a standalone
+distribution in `.build/desktop/localization/extensions/<publisher>.<name>/`. It stays out of the
+host imports and built-in extension snapshots. Publish these packages through Extensions.
 
 ## Extension translations
 
-`contributes.localizations[].translations` declares an `ash` catalog target and optional
-publisher-qualified extension targets. The preinstalled Chinese pack contains targets for Git,
-Remote SSH, Media Preview and Markdown. Each extension target uses
-`{ "contents": { "package": { "key": "translation" }, "bundle": { "message": "translation" } } }`.
-The generated Ash catalog embeds these targets in `extensionTranslations`; the distributable
-package also includes the declared JSON resources.
-
-Extension translation lookup waits only for the validated local startup index. English can load
-immediately. Background synchronization runs at startup and after installation or connection-policy
-changes. It prepares future startup resources while the window continues to use the selected catalog.
+For built-in languages, `localization/<locale>/extension-translations/<publisher>.<name>.json`
+provides translations for a specific extension. Simplified Chinese includes Git, Remote SSH,
+Media Preview and Markdown. Third-party packs declare their targets in
+`contributes.localizations[].translations`. Both sources use `contents.package` for manifest
+labels and `contents.bundle` for SDK messages. The generated catalog embeds these under
+`extensionTranslations`. Built-in languages resolve these labels directly. Optional languages
+wait for the profile's local catalog index.
 
 `MainThreadLocalization` resolves these resources from the active catalog. Manifest
 `%key%` labels use the pack's `package` dictionary after the extension's own English and locale
@@ -125,29 +101,32 @@ catalog contract can reject a catalog without changing the generic Extensions sc
 
 ## Runtime behavior
 
-`WebLanguagePacksService` starts with core English and the preinstalled language-pack extensions,
-and loads additional installed Extensions catalogs through the normal capability lease. English always takes precedence. An installed update with the same package ID as a preinstalled
-pack replaces its bundled catalog; a different provider cannot replace that locale. The browser
+`WebLanguagePacksService` exposes the built-in languages immediately and discovers additional
+locales through extension capability leases. Built-in languages take precedence over installed
+packages and legacy cached copies, including updates from the former Chinese extension. The browser
 startup index records locale, package ID, version and digest alongside the validated catalog. When multiple
 installed providers supply the same normalized locale, that locale is excluded from discovery and
 does not overwrite saved resources; other locales remain available. Removing the duplicate provider
 allows the remaining catalog to load. Unreadable resources release their leases and do not prevent
 other providers from loading.
 
-`WorkbenchLocaleService` owns the local-profile selection and saves resources before the preference.
-Electron and Web resolve their startup catalog in the browser before importing Workbench
-contributions. IndexedDB `ash-language-packs` stores a derived startup index; Rust extension
-management owns installed packages. Electron publishes the resolved catalog to Main for system
-menus. Language-pack caching and loading add no Node service or Extension Host dependency. Resolution normalizes the requested locale, tries an exact
+`WorkbenchLocaleService` saves the profile preference. Electron and Web resolve their startup
+catalog before importing Workbench contributions. For built-in languages, Electron sends the
+locale ID to Main, which loads its own catalog for native menus. Each process reuses a language's
+module after the first load. Only downloaded languages need a local copy in IndexedDB
+(`ash-language-packs`) and a full catalog sent to Main. Rust extension management owns installed packages.
+
+Resolution normalizes the requested locale, tries an exact
 match, then successively less specific locales, and finally built-in English. Missing, damaged or
 incompatible language resources do not block startup. The preference remains saved so reinstalling a
 valid pack can restore it on a later startup. `WorkbenchLocalizationService` and direct `nls.ts` calls
 share the active catalog. Missing messages use the caller's English source message.
 
 The Command Palette provides **Configure Display Language** and **Clear Display Language Preference**.
-The picker obtains installed locales through `ILanguagePackService.getInstalledLanguages()` and searches localization packages directly through `IExtensionManagementService` as the user types.
-Selecting a package installs it through Extension Management, refreshes the language catalogs, and selects its new locale; the Extensions entry opens the package
-browser when the user wants to browse.
+The picker displays local language metadata immediately and refreshes installed locales through
+`ILanguagePackService.getInstalledLanguages()` in the background. It searches for additional
+language packs through `IExtensionManagementService`. Selecting a package installs it, refreshes
+the language catalogs, and selects its new locale. The Extensions entry opens the package browser.
 
 Settings and the Command Palette apply selections in order. All windows sharing a profile follow
 changes to `workbench.locale` through the existing user settings watcher. Each window resolves the
@@ -169,8 +148,7 @@ keep rendered strings subscribe to `onDidChangeLanguage` and refresh their label
 focus, scroll position and unsent drafts survive the switch.
 
 A successful installed-package refresh replaces the startup index atomically and removes uninstalled,
-conflicting or damaged providers. Uninstalling an update restores the bundled version for a
-preinstalled locale. Otherwise the next startup falls back to English. An unavailable backend
+conflicting or damaged providers. Removing an optional language restores the fallback on the next startup. An unavailable backend
 preserves the last validated startup index. Refreshing the index alone leaves the active catalog unchanged.
 
 The [French example package](../localization/examples/fr/manifest.json) uses the Ash `ash-1` catalog
@@ -180,8 +158,8 @@ not published; installation uses the existing signed Extensions distribution flo
 VS Code language-pack payloads.
 
 The [Desktop language-pack smoke test](../test/smoke/areas/windows/display-language.spec.ts) installs a
-real Simplified Chinese ZIP through Extensions, updates the exact installation to a second release,
-and uninstalls it before checking that a restart restores the preinstalled UI and Git command labels.
+French example package through Extensions, updates it to a second release and uninstalls it.
+The next startup restores English UI and Git command labels.
 Its isolated signed HTTPS source serves TUF metadata and both releases. The scenario asserts successful
 HTTPS archive downloads with their actual lengths; the production Rust manager
 verifies and extracts the packages, persists installations and serves localization capability resources.
@@ -198,8 +176,7 @@ profile names, diagnostics, and arbitrary server/user data remain English or sou
 their owners add stable bundle/key metadata. This is an explicit migration boundary, not a fallback
 from Extensions.
 
-Ash follows the [VS Code language pack model](https://code.visualstudio.com/docs/configure/locales).
-English is always available and additional languages are installed as extensions. Desktop and
+Desktop and
 browser profiles store their own display-language preference. The App Server remains locale-neutral
 because it serves multiple clients. Extension hosts receive the initial language in the per-window
 initialization snapshot. Terminal processes inherit the POSIX `locale` environment independently
@@ -207,7 +184,7 @@ of `workbench.locale`.
 
 ## Chromium display-language resources
 
-Desktop packaging retains English and the locales selected by `localization/preinstalled.json`.
+Desktop packaging retains the locales in `localization/languages.json`, mapping `en` to `en-US`.
 The filter runs on the extracted official Electron distribution before code signing. ICU data
 remains available for international text and formatting. Other Ash display-language packs are
 static product catalogs installed by Rust; they do not modify Chromium resources inside the

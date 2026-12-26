@@ -158,7 +158,7 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 		['test:editor:browser', ['protocol', 'localization', 'common', 'extensions', 'icons', 'editor-browser'], ''],
 		['test:editor:browser:build', ['protocol', 'localization', 'common', 'extensions', 'icons', 'browser-build'], ''],
 		['test:smoke:ui', ['electron-runtime', 'electron-dependencies', 'protocol', 'localization', 'common', 'extensions', 'icons', 'desktop-build', 'automation', 'electron-ui-tests'], ''],
-		['prepare:extensions', ['protocol', 'localization', 'extensions'], ''],
+		['prepare:extensions', ['extensions'], ''],
 		['typecheck:protocol', ['protocol', 'protocol-check'], ''],
 		['localization:check', ['protocol', 'localization-check'], ''],
 		['typecheck:common', ['protocol', 'localization', 'common'], ''],

@@ -1,11 +1,11 @@
-import { productLanguagePackSources } from '../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
+import { builtinLanguagePackSources } from '../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
 import { getWindows } from '../../../../base/browser/window.js';
 import { TaskQueue } from '../../../../base/common/async.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { getNLSLanguage, setNlsMessages } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { resolveLanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackCatalog.js';
+import { findBuiltinLanguage, resolveLanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackCatalog.js';
 import type { LanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackContract.js';
 import { ILanguagePackStore } from '../../../../platform/languagePacks/common/languagePackStore.js';
 import { ILanguagePackService, type ILanguagePackItem } from '../../../../platform/languagePacks/common/languagePacks.js';
@@ -48,20 +48,21 @@ export class WorkbenchLocaleService extends Disposable implements ILocaleService
 		if (this.isDisposed) return;
 		const preference = this.configuration.getValue<string>(LocalizationConfiguration.locale) ?? 'en';
 		if (preference === this.locale) return;
-		const catalog = await resolveLanguagePackCatalog(preference, productLanguagePackSources, this.store);
+		const catalog = await resolveLanguagePackCatalog(preference, builtinLanguagePackSources, this.store);
 		if (!this.isDisposed && preference === (this.configuration.getValue<string>(LocalizationConfiguration.locale) ?? 'en')) {
 			await this.activate(catalog);
 		}
 	}
 
 	private async applyLocale(preference: string | undefined): Promise<void> {
-		await this.whenReady;
 		const id = preference ?? 'en';
-		const catalog = await this.languagePacks.getCatalog(id);
+		const builtin = findBuiltinLanguage(builtinLanguagePackSources, id);
+		if (!builtin) await this.whenReady;
+		const catalog = builtin ? await builtin.load() : await this.languagePacks.getCatalog(id);
 		if (!catalog) { throw new RangeError(`Locale '${id}' is not installed`); }
 		this.assertNotDisposed();
-		// Startup must be able to recover the saved selection before it becomes visible.
-		if (preference !== undefined) await this.store.write(catalog);
+		// Only downloaded catalogs need a durable copy before saving the preference.
+		if (!builtin) await this.store.write(catalog);
 		await this.configuration.updateValue(LocalizationConfiguration.locale, preference === undefined ? undefined : catalog.locale);
 		await this.activate(catalog);
 	}

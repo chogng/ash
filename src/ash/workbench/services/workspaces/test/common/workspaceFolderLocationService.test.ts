@@ -67,7 +67,7 @@ class TestFolderLocationPicker extends Disposable {
 }
 
 test('Desktop folder location command switches from the primary location and back through the host', async () => {
-	setNlsMessages('zh-CN', JSON.parse(readFileSync('extensions/language-pack-zh-cn/translations/workbench-files.json', 'utf8')));
+	setNlsMessages('zh-CN', JSON.parse(readFileSync('localization/zh-CN/workbench-files.json', 'utf8')));
 	using localization = toDisposable(resetNlsResolver);
 	const primary = URI.file('/project');
 	const checkout = URI.file('/review');

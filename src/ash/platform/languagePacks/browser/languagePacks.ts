@@ -1,5 +1,5 @@
 import { URI } from '../../../base/common/uri.js';
-import type { LanguagePackCatalog, LanguagePackCatalogSource, LanguagePackIndexEntry, LanguagePackMetadata, PreinstalledLanguagePack } from '../common/languagePackContract.js';
+import type { LanguagePackCatalog, LanguagePackCatalogSource, LanguagePackIndexEntry, LanguagePackMetadata } from '../common/languagePackContract.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { IExtensionManagementService, type ExtensionsInstalledPackage } from '../../extensionManagement/common/extensionManagementService.js';
@@ -26,14 +26,13 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 
 	constructor(
 		builtinCatalogs: readonly LanguagePackCatalogSource[],
-		private readonly preinstalled: readonly PreinstalledLanguagePack[],
 		@IExtensionManagementService private readonly extensionManagement: IExtensionManagementService,
 		@ILanguagePackStore private readonly store: ILanguagePackStore,
 		@IMeteredConnectionService private readonly meteredConnection: IMeteredConnectionService,
 	) {
 		super();
 		this.builtinLocales = new Set(builtinCatalogs.map(catalog => normalizeLocale(catalog.locale)));
-		for (const catalog of [...builtinCatalogs, ...preinstalled.map(extension => extension.catalog)]) {
+		for (const catalog of builtinCatalogs) {
 			const locale = normalizeLocale(catalog.locale);
 			if (!locale) continue;
 			this.catalogsByLocale.set(locale, catalog);
@@ -63,8 +62,7 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 		// sync must not prevent the user from choosing a newly installed pack.
 		if (this.automaticRefreshNeeded) await this.refresh().catch(() => undefined);
 		return this.catalogs.map(catalog => {
-			const extensionId = this.installedProviders.get(catalog.locale)
-				?? this.preinstalled.find(pack => pack.catalog.locale === catalog.locale)?.id;
+			const extensionId = this.installedProviders.get(catalog.locale);
 			return {
 				id: catalog.locale,
 				label: catalog.localizedLanguageName,
@@ -82,7 +80,7 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 		let locale = normalizeLocale(language);
 		if (!locale || locale === 'en') return undefined;
 		// Automatic package updates leave the selected snapshot intact until the next explicit switch.
-		await this.initializeCache();
+		if (!this.builtinLocales.has(locale)) await this.initializeCache();
 		while (locale && locale !== 'en') {
 			const catalog = this.activeCatalog?.locale === locale ? this.activeCatalog : await readCatalog(this.startupCatalogs.get(locale));
 			const translations = catalog?.extensionTranslations?.[id.toLowerCase()];
@@ -123,8 +121,6 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 			if (this.isDisposed) return;
 			for (const entry of cached) {
 				if (this.builtinLocales.has(entry.locale)) { continue; }
-				const preinstalled = this.preinstalled.find(pack => pack.catalog.locale === entry.locale);
-				if (preinstalled && providerId(preinstalled.id) !== providerId(entry.extensionId)) { continue; }
 				this.catalogsByLocale.set(entry.locale, entry.catalog);
 				this.startupCatalogs.set(entry.locale, entry.catalog);
 				this.installedProviders.set(entry.locale, entry.extensionId);
@@ -140,8 +136,6 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 		const candidates = new Map<string, LanguagePackIndexEntry | undefined>();
 		for (const entry of await loadInstalledCatalogs(this.extensionManagement, installed)) {
 			if (this.builtinLocales.has(entry.locale)) { continue; }
-			const preinstalled = this.preinstalled.find(pack => pack.catalog.locale === entry.locale);
-			if (preinstalled && providerId(preinstalled.id) !== providerId(entry.extensionId)) { continue; }
 			candidates.set(entry.locale, candidates.has(entry.locale) ? undefined : entry);
 		}
 		const loaded = [...candidates.values()].filter((entry): entry is LanguagePackIndexEntry => entry !== undefined);
@@ -153,7 +147,6 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 		for (const catalog of [...this.startupCatalogs.values()]) {
 			if (this.builtinLocales.has(catalog.locale)) { this.catalogsByLocale.set(catalog.locale, catalog); }
 		}
-		for (const pack of this.preinstalled) { this.catalogsByLocale.set(pack.catalog.locale, pack.catalog); }
 		this.installedProviders.clear();
 		for (const entry of loaded) {
 			this.catalogsByLocale.set(entry.locale, entry.catalog);
@@ -201,8 +194,4 @@ async function loadInstalledCatalogs(
 		}
 	}
 	return catalogs;
-}
-
-function providerId(id: string): string {
-	return id.split('@', 1)[0].replace('/', '.');
 }

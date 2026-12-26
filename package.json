@@ -32,7 +32,6 @@
     "icons:check": "bun build/resources/icons/generate.ts --check",
     "protocol:generate": "node build/protocol/generate.ts",
     "prepare:generated": "node build/prepare.ts",
-    "preprepare:extensions": "pnpm run localization:generate",
     "prepare:extensions": "node build/builtin/extensions.ts",
     "prepare:desktop-addons": "node build/desktop/addons.ts",
     "prepare:electron": "node build/desktop/prepareElectron.ts",

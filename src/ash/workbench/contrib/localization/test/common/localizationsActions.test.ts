@@ -52,6 +52,23 @@ test('display language commands select an installed catalog and clear the prefer
 	}
 });
 
+test('the language picker can switch to Chinese while extension discovery is pending', async () => {
+	using environment = new LanguageActionEnvironment();
+	environment.languagePacks.getInstalledLanguages = () => new Promise(() => {});
+	try {
+		await environment.commands.executeCommand(ConfigureDisplayLanguageAction.ID);
+		const picker = environment.quickInput.picker!;
+		picker.setQuery('简体中文');
+		const changed = new Promise<string>(resolve => Event.once(onDidChangeLanguage)(resolve));
+		picker.chooseItem(picker.items.find(item => item.label === '简体中文')!);
+		assert.equal(await changed, 'zh-CN');
+		assert.deepEqual(environment.searches, []);
+		assert.deepEqual(environment.errors, []);
+	} finally {
+		resetNlsResolver();
+	}
+});
+
 test('browsing more display languages opens the marketplace filtered to localization capabilities', async () => {
 	using environment = new LanguageActionEnvironment();
 	const requests: unknown[] = [];
@@ -62,7 +79,7 @@ test('browsing more display languages opens the marketplace filtered to localiza
 	assert.deepEqual(requests, [{ capabilityKind: 'localization' }]);
 });
 
-test('display language command installs a Extensions catalog before selecting it', async () => {
+test('display language command installs an Extensions catalog before selecting it', async () => {
 	using environment = new LanguageActionEnvironment();
 	try {
 		await environment.localization.whenReady;

@@ -192,7 +192,7 @@ const extensionCapabilities = [{ kind: 'editorExtension' as const, id: 'publishe
 const extensionDetails = { ...packageDetails, package: extensionReference, ...extensionSummary, capabilities: extensionCapabilities };
 const uninstalled = new URLSearchParams(location.search).has('uninstalled');
 const rustBuiltIn = new URLSearchParams(location.search).has('rustBuiltIn');
-const rustLanguagePackManifest = { publisher: 'ash', name: 'language-pack-zh-cn', version: '1.0.0', displayName: '中文语言包（Rust 目录）', description: 'Rust package snapshot', ashUiTargets: ['ide', 'agents'], contributes: { localizations: [{ languageId: 'zh-CN' }] } };
+const rustSnapshotManifest = { publisher: 'ash', name: 'snapshot-fixture', version: '1.0.0', displayName: '静态资源（Rust 目录）', description: 'Rust package snapshot', ashUiTargets: ['ide', 'agents'], contributes: {} };
 const extensionManifest = { publisher: 'Fixture publisher', author: { name: 'Fixture author' }, name: 'sample', icon: 'icon.svg', categories: ['Programming Languages'], homepage: 'https://example.invalid/tools' };
 let heldReadme: ((text: string) => void) | undefined;
 let pendingUpdate: Promise<void> | undefined;
@@ -204,9 +204,9 @@ const readmeContent = fixtureReadme + (new URLSearchParams(location.search).has(
 	: '');
 const readPackageResource = async (request: ExtensionResourceRequest): Promise<Uint8Array> => {
 	requests.push(['extensionResource', request]);
-	if (rustBuiltIn && request.extensionId === 'ash.language-pack-zh-cn') {
-		if (request.path === 'package.json') { return new TextEncoder().encode(JSON.stringify(rustLanguagePackManifest)); }
-		throw new Error('Language pack has no README or executable resources');
+	if (rustBuiltIn && request.extensionId === 'ash.snapshot-fixture') {
+		if (request.path === 'package.json') { return new TextEncoder().encode(JSON.stringify(rustSnapshotManifest)); }
+		throw new Error('Static fixture has no README or executable resources');
 	}
 	if (request.path === 'package.json') { return new TextEncoder().encode(JSON.stringify(extensionManifest)); }
 	if (request.path === 'README.md') { if (holdReadme) { holdReadme = false; return new TextEncoder().encode(await new Promise<string>(resolve => { heldReadme = resolve; })); } return new TextEncoder().encode(readmeContent); }
@@ -225,16 +225,16 @@ async function waitForIcon(id: string): Promise<IconResult> {
 services.registerInstance(IExtensionApi, {
 	list: async () => ({
 		generation: 1, diagnostics: [], extensions: [
-			...(await builtinPackages.list('cached')).extensions.filter(value => !rustBuiltIn || value.id !== 'ash.language-pack-zh-cn'),
+			...(await builtinPackages.list('cached')).extensions,
 			...uninstalled ? [] : [{ id: extensionId, name: 'sample', publisher: 'Fixture publisher', version: '1.0.0', displayName: extensionSummary.displayName, sourceKind: 'registry' as const, manifestSha256: reference.digest, packageSha256: reference.digest, manifestJson: JSON.stringify(extensionManifest) }],
-			...rustBuiltIn ? [{ id: 'ash.language-pack-zh-cn', ...rustLanguagePackManifest, sourceKind: 'builtIn' as const, manifestSha256: reference.digest, packageSha256: reference.digest, manifestJson: JSON.stringify(rustLanguagePackManifest) }] : [],
+			...rustBuiltIn ? [{ id: 'ash.snapshot-fixture', ...rustSnapshotManifest, sourceKind: 'builtIn' as const, manifestSha256: reference.digest, packageSha256: reference.digest, manifestJson: JSON.stringify(rustSnapshotManifest) }] : [],
 		]
 	}),
 	resources: new ExtensionResourceLoaderService(async request => {
 		if (pendingIcons && /\.(svg|png)$/iu.test(request.path) && await waitForIcon(request.extensionId) === 'invalid') {
 			return new TextEncoder().encode('invalid image');
 		}
-		return request.extensionId === extensionId || rustBuiltIn && request.extensionId === 'ash.language-pack-zh-cn' ? readPackageResource(request) : builtinPackages.resources.readExtensionResourceBytes(request);
+		return request.extensionId === extensionId || rustBuiltIn && request.extensionId === 'ash.snapshot-fixture' ? readPackageResource(request) : builtinPackages.resources.readExtensionResourceBytes(request);
 	}),
 });
 services.registerInstance(IOpenerService, { open: async (href, options) => { requests.push(['openLink', String(href), options]); return true; } } as IOpenerService);

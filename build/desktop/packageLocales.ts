@@ -1,19 +1,10 @@
-import { lstat, readFile, readdir, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { readPreinstalledLanguagePackIds } from '../resources/languagePacks.ts';
+import { lstat, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readBuiltinLanguages } from '../resources/languagePacks.ts';
 
 /** Runs on the extracted distribution before signing; the installed Electron and ICU data stay intact. */
 export async function pruneElectronLocales({ buildPath, platform }: { readonly buildPath: string; readonly platform: string; }): Promise<void> {
-	const locales = new Set(['en-US']);
-	for (const id of await readPreinstalledLanguagePackIds()) {
-		const [publisher, name] = id.split('/');
-		const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../../extensions', name, 'package.json'), 'utf8'));
-		const locale: unknown = manifest.contributes?.localizations?.[0]?.languageId;
-		if (manifest.publisher !== publisher || manifest.name !== name || typeof locale !== 'string' || !/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u.test(locale)) {
-			throw new Error(`Invalid preinstalled locale: ${id}`);
-		}
-		locales.add(locale);
-	}
+	const locales = new Set((await readBuiltinLanguages()).map(({ locale }) => locale === 'en' ? 'en-US' : locale));
 	if (platform !== 'darwin' && platform !== 'win32') { throw new Error(`Unsupported locale packaging platform: ${platform}`); }
 	const mac = platform === 'darwin';
 	const directory = mac

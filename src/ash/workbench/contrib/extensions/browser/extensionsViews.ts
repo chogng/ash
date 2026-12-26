@@ -293,13 +293,13 @@ class ExtensionsContent extends Disposable {
 				if (stale()) { return; }
 				const providersById = new Map(providers?.providers.map(provider => [provider.id, provider]));
 				const disabled = new Set(this.enablement.getDisabledExtensions().map(value => value.id));
-				builtInItems.push(...await Promise.all(catalog.extensions.filter(extension => extension.sourceKind === 'builtIn' && (!this.options.capabilityKind || this.options.capabilityKind === 'editorExtension' || this.options.capabilityKind === 'localization' && JSON.parse(extension.manifestJson).contributes?.localizations?.length)).map(async extension => {
+				builtInItems.push(...await Promise.all(catalog.extensions.filter(extension => extension.sourceKind === 'builtIn' && (!this.options.capabilityKind || this.options.capabilityKind === 'editorExtension')).map(async extension => {
 					const manifest = JSON.parse(await this.localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
 					const provider = providersById.get(extension.id);
 					const isProvider = (manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers;
 					return {
 						attribution: getExtensionAttribution(manifest),
-						source: ExtensionsInputSource.BuiltIn, enabled: isProvider ? provider?.enabled : !disabled.has(extension.id.toLowerCase()), canChangeEnablement: isProvider ? !!provider && providers?.canChangeEnablement === true : !manifest.contributes?.localizations?.length,
+						source: ExtensionsInputSource.BuiltIn, enabled: isProvider ? provider?.enabled : !disabled.has(extension.id.toLowerCase()), canChangeEnablement: isProvider ? !!provider && providers?.canChangeEnablement === true : true,
 						searchTerms: manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id),
 						summary: { id: extension.id, version: extension.version, packageType: 'editorExtension', displayName: manifest.displayName?.startsWith('%') ? extension.name : manifest.displayName ?? extension.displayName, uiTargets: manifest.ashUiTargets, description: typeof manifest.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : '' }
 					};

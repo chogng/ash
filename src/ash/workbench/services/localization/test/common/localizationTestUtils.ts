@@ -9,7 +9,7 @@ import { IHostService } from '../../../host/browser/host.js';
 import { WorkbenchLocaleService } from '../../browser/localeService.js';
 import type { LanguagePackCatalog } from '../../../../../platform/languagePacks/common/languagePackContract.js';
 import { setNlsMessages } from '../../../../../nls.js';
-import { builtinLanguagePackSources, preinstalledLanguagePacks } from '../../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
+import { builtinLanguagePackSources } from '../../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
 import { productLanguagePackCatalogs } from '../../common/localizationCatalogs.js';
 import type { LanguagePackIndexEntry } from '../../../../../platform/languagePacks/common/languagePackContract.js';
 import { IMeteredConnectionService } from '../../../../../platform/meteredConnection/common/meteredConnection.js';
@@ -63,5 +63,5 @@ export function createTestLanguagePacks(extensionManagement: IExtensionManagemen
 	services.registerInstance(IMeteredConnectionService, { _serviceBrand: undefined, isConnectionMetered: false, onDidChangeIsConnectionMetered: Event.None });
 	services.registerInstance(IExtensionManagementService, extensionManagement);
 	services.registerInstance(ILanguagePackStore, createTestLanguagePackStore());
-	return services.createInstance(WebLanguagePacksService, builtinLanguagePackSources, preinstalledLanguagePacks);
+	return services.createInstance(WebLanguagePacksService, builtinLanguagePackSources);
 }

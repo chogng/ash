@@ -189,7 +189,7 @@ async fn extension_catalog_exposes_its_authorized_package_location_and_execution
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn extension_catalog_serves_built_in_language_pack_resources_from_the_rust_snapshot() {
+async fn extension_catalog_serves_static_resources_from_the_rust_snapshot() {
     use crate::local::ProviderModelService;
     use crate::server::AppServer;
     use ash_core::InMemoryThreadStore;
@@ -200,11 +200,11 @@ async fn extension_catalog_serves_built_in_language_pack_resources_from_the_rust
     use std::sync::Arc;
 
     let root = tempfile::tempdir().unwrap();
-    let package = root.path().join("language-pack-zh-cn");
+    let package = root.path().join("snapshot-fixture");
     std::fs::create_dir_all(package.join("localization")).unwrap();
     std::fs::write(
         package.join("package.json"),
-        include_str!("../../../../extensions/language-pack-zh-cn/package.json"),
+        r#"{"publisher":"ash","name":"snapshot-fixture","version":"1.0.0","engines":{"ash":"*"}}"#,
     )
     .unwrap();
     let chinese = r#"{"locale":"zh-CN","bundles":{"ash":{"example":"示例"}}}"#;
@@ -223,12 +223,12 @@ async fn extension_catalog_serves_built_in_language_pack_resources_from_the_rust
         .extension_processor()
         .extension_list(&serde_json::json!({"reload":"refresh"}))
         .unwrap();
-    assert_eq!(catalog["extensions"][0]["id"], "ash.language-pack-zh-cn");
+    assert_eq!(catalog["extensions"][0]["id"], "ash.snapshot-fixture");
     assert_eq!(catalog["extensions"][0]["sourceKind"], "builtIn");
     assert_eq!(catalog["diagnostics"], serde_json::json!([]));
     let connection = server.connection();
     let opened = server.extension_processor().extension_resource_open(&connection, &serde_json::json!({
-        "generation": catalog["generation"], "extensionId": "ash.language-pack-zh-cn", "path": "localization/package.json",
+        "generation": catalog["generation"], "extensionId": "ash.snapshot-fixture", "path": "localization/package.json",
     })).unwrap();
     // Published bytes remain frozen even if a development build updates the file in place.
     std::fs::write(package.join("localization/package.json"), "{}").unwrap();

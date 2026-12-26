@@ -169,11 +169,7 @@ class PackageDetailsProviders {
 		}
 		const enabled = !this.enablement.getDisabledExtensions().some(value => value.id === extension.id.toLowerCase());
 		const features = Object.keys(manifest.contributes ?? {});
-		const languagePack = !!manifest.contributes?.localizations?.length;
-		context.update({
-			enablement: this.switchEnablement(enabled, !languagePack),
-			status: languagePack ? localize({ bundle: 'ash.extensions', key: 'languagePackEnablement' }, 'Language packs are managed through the display language setting and cannot be disabled.') : '',
-		});
+		context.update({ enablement: this.switchEnablement(enabled), status: '' });
 		await extensionFeaturesRegistry.resolve({
 			source: ExtensionsInputSource.BuiltIn, plugin, enabled, capabilities: features,
 		}, this.input, context, this.instantiation);

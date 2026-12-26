@@ -612,7 +612,7 @@ const harness = {
 			return;
 		}
 		if (kind === 'paths') {
-			const path = 'extensions/language-pack-zh-cn/translations/chat.json';
+			const path = 'localization/zh-CN/chat.json';
 			await titleEditor.openEditor(createMultiDiffEditorInput(URI.parse('ash-multi-diff:/paths'), [
 				{
 					label: path, binary: true,

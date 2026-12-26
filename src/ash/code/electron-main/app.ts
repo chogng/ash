@@ -208,7 +208,7 @@ import { AuxiliaryWindowsMainService } from '../../platform/auxiliaryWindow/elec
 import { nodeWorkspacePathService } from '../../platform/workspaces/node/workspaces.js';
 import { LocalizationConfiguration } from '../../workbench/services/localization/common/locale.js';
 import { fallbackLanguagePackCatalog, loadProductLanguagePackCatalog } from '../../../../.build/desktop/localization/localizationCatalogLoader.js';
-import { validateLanguagePackCatalog } from '../../platform/languagePacks/common/languagePackContract.js';
+import { validateLanguagePackActivation } from '../../platform/languagePacks/common/languagePackActivation.js';
 import type { LanguagePackCatalog } from '../../platform/languagePacks/common/languagePackContract.js';
 import { NLS_CONFIGURATION_CHANNEL, NLS_ACTIVATE_CHANNEL } from '../../platform/languagePacks/common/languagePackStore.js';
 import { HOST_RESTART_CHANNEL, OPEN_IDE_SESSION_CHANNEL, validateOpenIdeSessionRequest, WINDOW_OPEN_EXTERNAL_URI_CHANNEL, WINDOW_TERMINAL_TRANSFER_STARTUP_CHANNEL } from '../../platform/window/common/window.js';
@@ -309,6 +309,7 @@ export class AshApplication extends Disposable {
 	private readonly profileRoot: string;
 	private profileFileSystem!: DiskFileSystemProvider;
 	private readonly localizationChanged = this._register(new Emitter<void>());
+	private languageActivationSequence = 0;
 	private activeLanguagePack: LanguagePackCatalog = fallbackLanguagePackCatalog;
 	private restartRequested = false;
 	private readonly developmentAppServerReloader = this._register(new MutableDisposable<DevelopmentAppServerReloader>());
@@ -1520,10 +1521,14 @@ export class AshApplication extends Disposable {
 			},
 			{
 				channel: NLS_ACTIVATE_CHANNEL,
-				validate: validateLanguagePackCatalog,
-				invoke: catalog => {
-					this.activeLanguagePack = catalog as LanguagePackCatalog;
-					setNlsMessages(this.activeLanguagePack.locale, this.activeLanguagePack.bundles);
+				validate: validateLanguagePackActivation,
+				invoke: async value => {
+					const request = ++this.languageActivationSequence;
+					const source = value as ReturnType<typeof validateLanguagePackActivation>;
+					const catalog = 'load' in source ? await source.load() : source;
+					if (request !== this.languageActivationSequence || this.activeLanguagePack === catalog) return;
+					this.activeLanguagePack = catalog;
+					setNlsMessages(catalog.locale, catalog.bundles);
 					this.localizationChanged.fire();
 					if (process.platform === 'win32') { this.configureWindowsTaskbar(); }
 				},

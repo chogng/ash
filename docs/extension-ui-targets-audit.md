@@ -34,7 +34,6 @@
 | [json](../extensions/json/package.json)                                             | IDE          | 提供 json, jsonc, jsonl, snippets 的语法、语言配置或编辑片段；主要入口是源码编辑器。                   |
 | [julia](../extensions/julia/package.json)                                           | IDE          | 提供 julia 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                          |
 | [keymap-sublime](../extensions/keymap-sublime/package.json)                         | IDE          | 源码编辑器的多光标和行编辑键位。                                                                       |
-| [language-pack-zh-cn](../extensions/language-pack-zh-cn/package.json)               | 通用         | 本地化目录同时包含 IDE 和 Sessions/Agent Window 的界面消息。                                           |
 | [log](../extensions/log/package.json)                                               | IDE          | 提供 log 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [lua](../extensions/lua/package.json)                                               | IDE          | 提供 lua 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [make](../extensions/make/package.json)                                             | IDE          | 提供 makefile 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                       |

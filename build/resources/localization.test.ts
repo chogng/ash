@@ -188,13 +188,15 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		'src/ash/platform/languagePacks/common/languagePackContract.ts': await readFile(join(repository, 'src/ash/platform/languagePacks/common/languagePackContract.ts'), 'utf8'),
 		'.build/protocol/typescript/ApprovalModes.ts': `export const APPROVAL_MODE_DEFINITIONS = [];`,
 		'.build/protocol/typescript/ProductSlashCommands.ts': `export const PRODUCT_SLASH_COMMANDS = { permission: { description: 'Choose permissions' }, guardian: { description: 'Prepare project background' }, side: { description: 'Ask a side question' } };`,
-		'localization/languages.json': JSON.stringify(['en'].map(locale => ({ locale, languageName: locale, localizedLanguageName: locale }))),
+		'localization/languages.json': JSON.stringify([
+			{ locale: 'en', languageName: 'English', localizedLanguageName: 'en' },
+			{ locale: 'zh-CN', languageName: 'Chinese', localizedLanguageName: '简体中文' },
+		]),
 		'localization/en/messages.json': '{}',
-		'localization/preinstalled.json': JSON.stringify(['ash/language-pack-zh-cn']),
-		'extensions/language-pack-zh-cn/package.json': JSON.stringify({ name: 'language-pack-zh-cn', publisher: 'ash', version: '1.0.0', displayName: '简体中文', description: 'Chinese', license: 'MIT', ashUiTargets: ['ide', 'agents'], engines: { ash: '*' }, contributes: { localizations: [{ languageId: 'zh-CN', languageName: 'Chinese', localizedLanguageName: '简体中文', translations: [{ id: 'ash', path: 'localization/package.json' }] }] } }),
-		'extensions/language-pack-zh-cn/translations/messages.json': JSON.stringify({ ash: { hello: '你好', packageClient: '包内文档' } }),
-		'extensions/language-pack-zh-cn/translations/chat-input.json': JSON.stringify({ ash: { 'chat.input.send': '发送' } }),
-		'extensions/language-pack-zh-cn/translations/chat-transcript.json': JSON.stringify({ ash: { 'chat.markdown.preview': '预览' } }),
+		'localization/zh-CN/extension-translations/test.git.json': JSON.stringify({ contents: { package: { title: '版本控制' }, bundle: {} } }),
+		'localization/zh-CN/messages.json': JSON.stringify({ ash: { hello: '你好', packageClient: '包内文档' } }),
+		'localization/zh-CN/chat-input.json': JSON.stringify({ ash: { 'chat.input.send': '发送' } }),
+		'localization/zh-CN/chat-transcript.json': JSON.stringify({ ash: { 'chat.markdown.preview': '预览' } }),
 		'extensions/document-client/package.json': JSON.stringify({ name: 'document-client', publisher: 'ash', version: '1.0.0' }),
 		'extensions/document-client/browser/editor.ts': 'export {};',
 		'extensions/document-client/common/paragraph.ts': "import { localize } from '../../../src/ash/nls.js';\nlocalize('packageClient', 'Package client');",
@@ -220,13 +222,15 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	// A new language source remains a distributable package without joining host imports.
 	const frenchRoot = join(root, 'extensions/language-pack-fr');
 	await mkdir(join(frenchRoot, 'translations'), { recursive: true });
-	const frenchManifest = JSON.parse(files['extensions/language-pack-zh-cn/package.json']);
-	frenchManifest.name = 'language-pack-fr';
-	frenchManifest.contributes.localizations[0] = { languageId: 'fr', languageName: 'French', localizedLanguageName: 'Français', translations: [{ id: 'ash', path: 'localization/package.json' }] };
+	const frenchManifest = {
+		name: 'language-pack-fr', publisher: 'test', version: '1.0.0', displayName: 'Français', description: 'French',
+		license: 'MIT', ashUiTargets: ['ide', 'agents'], engines: { ash: '*' },
+		contributes: { localizations: [{ languageId: 'fr', languageName: 'French', localizedLanguageName: 'Français', translations: [{ id: 'ash', path: 'localization/package.json' }] }] },
+	};
 	await writeFile(join(frenchRoot, 'package.json'), JSON.stringify(frenchManifest));
 	await writeFile(join(frenchRoot, 'translations/messages.json'), JSON.stringify({ ash: { hello: 'Bonjour' } }));
 	const report = run(['build/resources/localization.ts', '--check', '--report-missing']);
-	const chineseTranslations = 'extensions/language-pack-zh-cn/translations';
+	const chineseTranslations = 'localization/zh-CN';
 	for (const [id, source, file] of [
 		['ash/chat.markdown.missing', 'src/ash/workbench/contrib/chat/browser/feature.ts:3:1', 'chat-transcript.json'],
 		['ash/chat.newAction', 'src/ash/workbench/contrib/chat/browser/feature.ts:5:1', 'chat.json'],
@@ -239,21 +243,27 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	}
 	assert.ok(report.includes('ash/packageClient\textensions/document-client/common/paragraph.ts:2:1\t-> extensions/language-pack-fr/translations/messages.json\n'), report);
 	await assert.rejects(stat(join(root, '.build/desktop/localization')), { code: 'ENOENT' });
-	run(['build/resources/localization.ts']);
 	const generated = join(root, '.build/desktop/localization');
+	const retiredPackage = join(generated, 'extensions/test.language-pack-zh-cn');
+	await mkdir(retiredPackage, { recursive: true });
+	await writeFile(join(retiredPackage, 'manifest.json'), JSON.stringify({ packageType: 'localization', id: 'test/language-pack-zh-cn' }));
+	run(['build/resources/localization.ts']);
 	const outputs = (await readdir(generated)).sort();
 	assert.deepEqual(outputs, ['extensions', 'localizationCatalog.en.ts', 'localizationCatalog.zh-CN.ts', 'localizationCatalogLoader.ts', 'localizationCatalogs.ts', 'localizationLanguages.ts']);
 	assert.deepEqual(JSON.parse((await readFile(join(generated, 'localizationLanguages.ts'), 'utf8')).match(/productLanguages = (.+);/)![1]!), [{ locale: 'en', localizedLanguageName: 'en' }, { locale: 'zh-CN', localizedLanguageName: '简体中文' }]);
-	const extensionRoot = join(generated, 'extensions/ash.language-pack-zh-cn');
+	assert.deepEqual(await readdir(join(generated, 'extensions')), ['test.language-pack-fr']);
+	const extensionRoot = join(generated, 'extensions/test.language-pack-fr');
 	assert.deepEqual(JSON.parse(await readFile(join(extensionRoot, 'manifest.json'), 'utf8')).uiTargets, ['ide', 'agents']);
-	const packedCatalog = JSON.parse(await readFile(join(extensionRoot, 'localization/package.json'), 'utf8'));
+	const readChinese = async () => (await import(pathToFileURL(join(generated, 'localizationCatalog.zh-CN.ts')).href + '?v=' + Date.now())).languagePackCatalog;
+	const packedCatalog = await readChinese();
+	assert.equal(packedCatalog.extensionTranslations['test.git'].package.title, '版本控制');
 	assert.equal(packedCatalog.locale, 'zh-CN');
 	assert.equal(packedCatalog.bundles.ash.packageClient, '包内文档');
 	assert.match(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /Package client/u);
 	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /extensionOwned|Extension-owned view/u);
 	assert.equal(packedCatalog.bundles.ash.extensionOwned, undefined);
 	assert.equal(packedCatalog.bundles.ash.hello, '你好');
-	const frenchCatalog = JSON.parse(await readFile(join(generated, 'extensions/ash.language-pack-fr/localization/package.json'), 'utf8'));
+	const frenchCatalog = JSON.parse(await readFile(join(extensionRoot, 'localization/package.json'), 'utf8'));
 	assert.equal(frenchCatalog.bundles.ash.hello, 'Bonjour');
 	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalogs.ts'), 'utf8'), /Bonjour|language-pack-fr|localizationCatalog.fr/);
 	// Remove obsolete compiled catalogs left by the former automatic-preinstall behavior.
@@ -297,11 +307,10 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		const catalogs = JSON.parse(run(['--input-type=module', '--eval', `import { productLanguagePackCatalogs } from './${output}/${entry.replace(/\.ts$/u, '.js')}'; console.log(JSON.stringify(productLanguagePackCatalogs.map(catalog => [catalog.locale, catalog.bundles.ash.hello])));`]));
 		assert.deepEqual(catalogs, [['en', 'Hello'], ['zh-CN', '你好']]);
 		const provenance = JSON.parse(run(['--input-type=module', '--eval', `
-			import { builtinLanguagePackSources, preinstalledLanguagePacks } from './${output}/.build/desktop/localization/localizationCatalogLoader.js';
-			const extensions = await Promise.all(preinstalledLanguagePacks.map(async pack => ({ id: pack.id, catalog: await pack.catalog.load() })));
-			console.log(JSON.stringify({ core: builtinLanguagePackSources.map(source => source.locale), extensions }));
+			import { builtinLanguagePackSources } from './${output}/.build/desktop/localization/localizationCatalogLoader.js';
+			console.log(JSON.stringify(builtinLanguagePackSources.map(source => source.locale)));
 		`]));
-		assert.deepEqual(provenance, { core: ['en'], extensions: [{ id: 'ash/language-pack-zh-cn', catalog: packedCatalog }] });
+		assert.deepEqual(provenance, ['en', 'zh-CN']);
 	}
 	await writeFile(join(root, 'src/ash/feature.ts'), `import { localize } from './nls.js'; localize('hello', 'Hello again');`);
 	await writeFile(join(root, 'src/ash/nested/feature.ts'), `import { localize } from '../nls.js'; localize('hello', 'Hello again');`);
@@ -358,7 +367,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		assert.doesNotMatch(catalog, /After edit/, 'deleting a watched source removes its declarations');
 
 		const httpServer = server.httpServer!;
-		const translations = join(root, 'extensions/language-pack-zh-cn/translations/messages.json');
+		const translations = join(root, 'localization/zh-CN/messages.json');
 		const failed = once(events, 'failure', { signal: AbortSignal.timeout(5_000) });
 		await writeFile(translations, '{"ash":{"hello":"你好","hello":"重复翻译"}}');
 		assert.match(String((await failed)[0]), /Duplicate translation property:/);
@@ -372,7 +381,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		const repairedBy = Date.now() + 5_000;
 		let repaired;
 		do {
-			repaired = JSON.parse(await readFile(join(extensionRoot, 'localization/package.json'), 'utf8'));
+			repaired = await readChinese();
 			if (repaired.bundles.ash.hello === '你好，已恢复') break;
 			await delay(20);
 		} while (Date.now() < repairedBy);
@@ -382,7 +391,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	// Large CJK catalogs remain byte-bounded modules while preserving the same runtime contract.
 	const largeMessages = Object.fromEntries(Array.from({ length: 120 }, (_, index) => [`large.${index}`, '翻译'.repeat(1000)]));
 	await writeFile(join(root, 'src/ash/large.ts'), `import { localize } from './nls.js';\n` + Object.keys(largeMessages).map(key => `localize(${JSON.stringify(key)}, ${JSON.stringify('English '.repeat(400))});`).join('\n'));
-	await writeFile(join(root, 'extensions/language-pack-zh-cn/translations/large.json'), JSON.stringify({ ash: largeMessages }));
+	await writeFile(join(root, 'localization/zh-CN/large.json'), JSON.stringify({ ash: largeMessages }));
 	run(['build/resources/localization.ts']);
 	const parts = (await readdir(generated)).filter(file => file.startsWith('localizationMessages.zh-CN.'));
 	assert.ok(parts.length >= 5);
@@ -404,7 +413,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	const restored = JSON.parse(run(['--input-type=module', '--eval', `import { productLanguagePackCatalogs } from './.build/desktop/large/${entry.replace(/\.ts$/u, '.js')}'; console.log(JSON.stringify(productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN').bundles.ash));`]));
 	for (const [key, value] of Object.entries(largeMessages)) { assert.equal(restored[key], value); }
 	await writeFile(join(root, 'src/ash/large.ts'), '');
-	await writeFile(join(root, 'extensions/language-pack-zh-cn/translations/large.json'), '{}');
+	await writeFile(join(root, 'localization/zh-CN/large.json'), '{}');
 	await rm(splitDomain);
 	run(['build/resources/localization.ts']);
 	assert.equal((await readdir(generated)).filter(file => file.startsWith('localizationMessages.')).length, 0);
@@ -486,7 +495,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	assert.equal(await chineseEntry('packageClient'), undefined);
 	const backups = join(root, '.build/localization-backups');
 	assert.ok((await Promise.all((await readdir(backups)).map(name => readFile(join(backups, name), 'utf8')))).includes(stale));
-	await writeFile(join(root, 'extensions/language-pack-zh-cn/translations/messages.json'), JSON.stringify({ ash: { unknown: '未知' } }));
+	await writeFile(join(root, 'localization/zh-CN/messages.json'), JSON.stringify({ ash: { unknown: '未知' } }));
 	const invalid = spawnSync(process.execPath, ['build/resources/localization.ts', '--check'], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
 	assert.equal(invalid.error, undefined);
 	assert.notEqual(invalid.status, 0);

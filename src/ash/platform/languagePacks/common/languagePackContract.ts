@@ -18,14 +18,6 @@ export interface LanguagePackCatalogSource extends LanguagePackMetadata {
 	load(): Promise<LanguagePackCatalog>;
 }
 
-export interface PreinstalledLanguagePack {
-	readonly id: string;
-	readonly version: string;
-	readonly displayName: string;
-	readonly description: string;
-	readonly catalog: LanguagePackCatalogSource;
-}
-
 /** A derived startup resource tied to the installed package that supplied it. */
 export interface LanguagePackIndexEntry {
 	readonly locale: string;

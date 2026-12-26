@@ -176,7 +176,7 @@ test.describe('Signed discovery catalog', () => {
 		await workbench.quickaccess.runCommand('ash.extensions.open');
 		const view = workbench.page.locator('.ash-extensions-view-container');
 		const search = view.getByRole('searchbox');
-		await search.fill('language-pack-zh-cn');
+		await search.fill('language-pack-fr');
 		await search.press('Enter');
 		const row = view.locator(`[data-package-id="${registry.packageId}"]`);
 		await expect(row).toContainText(first.version);

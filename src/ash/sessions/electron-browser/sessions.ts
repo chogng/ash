@@ -3,10 +3,11 @@ import { WINDOW_SPLASH_READ_CHANNEL, validatePartsSplash } from '../../platform/
 import { createSessionsProfile, type SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import { invoke } from '../../platform/ipc/electron-browser/rendererIpc.js';
 import { NLS_CONFIGURATION_CHANNEL, NLS_ACTIVATE_CHANNEL } from '../../platform/languagePacks/common/languagePackStore.js';
+import { languagePackActivation } from '../../platform/languagePacks/common/languagePackActivation.js';
 import { resolveLanguagePackCatalog } from '../../platform/languagePacks/common/languagePackCatalog.js';
 import { setNlsMessages } from '../../nls.js';
 import { BrowserLanguagePackStore } from '../../platform/languagePacks/browser/languagePackStore.js';
-import { productLanguagePackSources } from '../../../../.build/desktop/localization/localizationCatalogLoader.js';
+import { builtinLanguagePackSources } from '../../../../.build/desktop/localization/localizationCatalogLoader.js';
 
 let canShowSplash = true;
 try {
@@ -16,10 +17,10 @@ try {
 		if (canShowSplash) showSessionsSplash(document, validatePartsSplash(splash));
 	}).catch(error => console.warn('Could not read Ash Sessions startup appearance', error));
 	const preference = await preferenceRequest;
-	const catalog = await resolveLanguagePackCatalog(typeof preference === 'string' ? preference : 'en', productLanguagePackSources, new BrowserLanguagePackStore());
+	const catalog = await resolveLanguagePackCatalog(typeof preference === 'string' ? preference : 'en', builtinLanguagePackSources, new BrowserLanguagePackStore());
 	setNlsMessages(catalog.locale, catalog.bundles);
 	document.documentElement.lang = catalog.locale;
-	await invoke<void>(NLS_ACTIVATE_CHANNEL, catalog);
+	await invoke<void>(NLS_ACTIVATE_CHANNEL, languagePackActivation(catalog));
 	canShowSplash = false;
 	const [contributions, { main }] = await Promise.all([
 		import('../sessions.desktop.main.js'),
