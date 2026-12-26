@@ -57,16 +57,14 @@ const sessionNavigationWhen = ContextKeyExpr.and(
 	ContextKeyExpr.not(inQuickInputContext.key),
 );
 
-function registerSessionNavigation(command: string, keybinding: number, target: SessionListTarget): void {
+function registerSessionNavigation(command: string, target: SessionListTarget, keybinding?: number): void {
 	CommandsRegistry.register(command, accessor => {
 		const mode = accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key);
 		if (mode === 'chat' || mode === 'code') accessor.get(ISessionsListModelService).navigateSession(mode, target);
 	});
-	KeybindingsRegistry.registerKeybindingRule({ command, keybinding, when: sessionNavigationWhen, priority: KeybindingWeight.SessionsContrib });
-}
-for (let digit = 1; digit <= 9; digit++) {
-	registerSessionNavigation('sessionsViewPane.openSessionAtIndex' + digit,
-		(isMacintosh ? KeyMod.WinCtrl : KeyMod.Alt) | (KeyCode.Digit0 + digit), digit === 9 ? 'last' : digit - 1);
+	if (keybinding !== undefined) {
+		KeybindingsRegistry.registerKeybindingRule({ command, keybinding, when: sessionNavigationWhen, priority: KeybindingWeight.SessionsContrib });
+	}
 }
 
 function sessionActionTarget(accessor: ServicesAccessor, argument: unknown, useActive = false) {
@@ -152,9 +150,14 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 const canOpenCodeConversationInNewWindow = ContextKeyExpr.and(canCloseSession, CodeConversationPageContext.isEqualTo(true));
 
 export function registerSessionsViewActions(): void {
-	registerSessionNavigation(PREVIOUS_SESSION_COMMAND, KeyMod.Alt | KeyCode.UpArrow, 'previous');
-
-	registerSessionNavigation(NEXT_SESSION_COMMAND, KeyMod.Alt | KeyCode.DownArrow, 'next');
+	// Swipe navigation uses the relative commands. Editors retain Alt+Up/Down.
+	registerSessionNavigation(PREVIOUS_SESSION_COMMAND, 'previous');
+	registerSessionNavigation(NEXT_SESSION_COMMAND, 'next');
+	const modifier = isMacintosh ? KeyMod.WinCtrl : KeyMod.Alt;
+	for (let digit = 1; digit <= 9; digit++) {
+		registerSessionNavigation('sessionsViewPane.openSessionAtIndex' + digit, digit === 9 ? 'last' : digit - 1,
+			modifier | (KeyCode.Digit0 + digit));
+	}
 
 	registerAction2(class CloseSessionAction extends Action2 {
 		constructor() {

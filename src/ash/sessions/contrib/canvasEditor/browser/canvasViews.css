@@ -13,7 +13,7 @@
 	flex-direction: column;
 }
 
-.ash-design-layers-tree > .ash-tree {
+.ash-design-layers-tree > .ash-list-scrollable {
 	flex: 1;
 }
 

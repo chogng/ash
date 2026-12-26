@@ -18,6 +18,9 @@ import { type IProjectsViewService, validateProjectName } from '../../../workben
 import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, renameProject } from '../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
+import { KeyCode, KeyMod } from '../../../base/common/keyCodes.js';
+import { decodeKeybinding } from '../../../base/common/keybindings.js';
+import { isMacintosh, operatingSystem } from '../../../base/common/platform.js';
 import { KeybindingsRegistry, KeybindingRuleKind } from '../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
@@ -554,10 +557,16 @@ test('session shortcuts are scoped to the Agent Window and leave terminal naviga
 	const window = context.createKey<boolean>('isSessionsWindow', false);
 	const terminal = context.createKey<boolean>('terminalFocus', false);
 	const rules = KeybindingsRegistry.getKeybindings();
-	for (const command of ['sessions.showSessionsPicker', 'sessionsViewPane.navigatePreviousSession', 'sessionsViewPane.navigateNextSession',
-		...Array.from({ length: 9 }, (_, index) => 'sessionsViewPane.openSessionAtIndex' + (index + 1))]) {
+	for (const command of ['sessionsViewPane.navigatePreviousSession', 'sessionsViewPane.navigateNextSession']) {
+		assert.ok(CommandsRegistry.getCommand(command));
+		assert.ok(!rules.some(rule => rule.kind === KeybindingRuleKind.Command && rule.command === command));
+	}
+	const modifier = isMacintosh ? KeyMod.WinCtrl : KeyMod.Alt;
+	for (let digit = 0; digit <= 9; digit++) {
+		const command = digit === 0 ? 'sessions.showSessionsPicker' : 'sessionsViewPane.openSessionAtIndex' + digit;
 		const rule = rules.find(candidate => candidate.kind === KeybindingRuleKind.Command && candidate.command === command);
 		assert.ok(rule?.when, command);
+		if (digit) assert.deepEqual(rule.keybinding, decodeKeybinding(modifier | (KeyCode.Digit0 + digit), operatingSystem));
 		assert.equal(context.contextMatchesRules(rule.when), false, command);
 		window.set(true);
 		assert.equal(context.contextMatchesRules(rule.when), true, command);

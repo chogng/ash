@@ -10,6 +10,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -70,6 +71,8 @@ export async function editDropdownOptions(accessor: ServicesAccessor, owner: HTM
 		options: [{ value: '-1', label: custom }, ...dropdownPresets.map(({ label }, index) => ({ value: String(index), label }))],
 	}, defaultSelectBoxStyles));
 	const options = h(doc, 'div', { className: 'ash-sheet-dropdown-options' });
+	// The dialog is mounted outside the editor. Keep Alt+Up/Down local to the option list.
+	store.add(accessor.get(IContextKeyService).getContextKeyService(owner).createScoped(options));
 	const rows = store.add(new DisposableStore());
 	const error = h(doc, 'div', { attributes: { role: 'alert' } });
 	const footer = h(doc, 'div', { className: 'ash-sheet-dropdown-add' });
