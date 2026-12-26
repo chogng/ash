@@ -30,8 +30,13 @@
 }
 
 .ash-blocked-results {
-	overflow-y: auto;
-	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	max-height: calc(8 * var(--ash-spacing-size400));
+}
+
+.ash-blocked-results .ash-list-row > div {
+	display: flow-root;
 }
 
 .ash-blocked-row {

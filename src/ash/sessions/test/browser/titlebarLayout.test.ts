@@ -1330,6 +1330,74 @@ suite('Sessions native titlebar layout', () => {
 		await expect(attention).toHaveCount(0);
 	});
 
+	async function openLongAttentionList() {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&projectNeedsInput&longSessionList');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.showAttentionDraft());
+		const attention = page.getByRole('button', { name: '81 sessions require attention' });
+		await expect(attention).toBeVisible();
+		const start = await page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.length);
+		await attention.press('Enter');
+		const popup = page.getByRole('dialog', { name: 'Sessions requiring attention' });
+		const search = popup.getByRole('searchbox');
+		const list = popup.getByRole('listbox');
+		const rows = list.getByRole('option');
+		const viewport = popup.locator('.ash-list-scrollable > .ash-scrollbar-viewport');
+		await expect(rows.first()).toHaveAttribute('aria-setsize', '81');
+		const height = await rows.first().evaluate(row => row.getBoundingClientRect().height);
+		return { popup, search, list, rows, viewport, height, start };
+	}
+
+	test('the attention list virtualizes rows and their subscriptions as the user scrolls', async () => {
+		const { page } = browser;
+		const { popup, search, rows, viewport, height, start } = await openLongAttentionList();
+		const subscriptions = (method: string) => page.evaluate(({ start, method }) => window.ashSessionsIntegration.multiHost!.calls.slice(start)
+			.filter(call => call.method === method && call.sessionId.startsWith('history-')).length, { start, method });
+		expect(await rows.count()).toBeLessThan(81);
+		await expect.poll(() => subscriptions('subscribe')).toBeGreaterThan(0);
+		expect(await subscriptions('subscribe')).toBeLessThan(80);
+		expect(await viewport.evaluate(element => element.clientHeight)).toBe(8 * height);
+
+		await page.setViewportSize({ width: 640, height: 400 });
+		await expect.poll(() => viewport.evaluate(element => element.clientHeight)).toBeLessThan(8 * height);
+		await expect(viewport).toBeInViewport({ ratio: 1 });
+		const searchTop = await search.evaluate(element => element.getBoundingClientRect().top);
+		await expect(rows.first()).toHaveAttribute('aria-posinset', '1');
+		await viewport.hover();
+		await page.mouse.wheel(0, 15 * height);
+		await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+		await expect.poll(() => subscriptions('unsubscribe')).toBeGreaterThan(0);
+		expect(Number(await rows.first().getAttribute('aria-posinset'))).toBeGreaterThan(1);
+		expect(await search.evaluate(element => element.getBoundingClientRect().top)).toBe(searchTop);
+		await search.press('Escape');
+		await expect(popup).toHaveCount(0);
+		await expect.poll(() => subscriptions('unsubscribe')).toBe(await subscriptions('subscribe'));
+	});
+
+	test('the attention list reveals keyboard focus after ignoring the last alert and shrinks to the filtered results', async () => {
+		const { search, list, rows, viewport, height } = await openLongAttentionList();
+		await search.press('ArrowDown');
+		await list.press('End');
+		await expect(rows.last()).toHaveAttribute('aria-posinset', '81');
+		await expect(rows.last()).toBeInViewport({ ratio: 1 });
+		await expect(list).toHaveAttribute('aria-activedescendant', (await rows.last().getAttribute('id'))!);
+		await list.press('Delete');
+		await expect(rows.last()).toHaveAttribute('aria-setsize', '80');
+		await expect(rows.last()).toHaveAttribute('aria-posinset', '80');
+		await expect(list).toHaveAttribute('aria-activedescendant', (await rows.last().getAttribute('id'))!);
+		await expect(rows.last()).toBeInViewport({ ratio: 1 });
+
+		await search.fill('Thread 42');
+		await expect(rows).toHaveCount(1);
+		await expect(rows.first()).toHaveAccessibleName(/Thread 42/);
+		await expect(rows.first()).toBeInViewport({ ratio: 1 });
+		expect(await viewport.evaluate(element => element.clientHeight)).toBe(height);
+		await search.press('Escape');
+		await expect(rows.first()).toHaveAttribute('aria-setsize', '80');
+		await expect(search).toBeFocused();
+	});
+
 	test('the attention row yields to its action tooltip and resumes previewing on the label', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&blockedTitlebar');
@@ -1363,10 +1431,16 @@ suite('Sessions native titlebar layout', () => {
 		const approval = popup.locator('.ash-flat-session-approval');
 		await expect(approval.locator('pre')).toContainText('cat ["release notes.md"]');
 		await expect(approval.getByRole('button')).toHaveCount(2);
+		const viewport = popup.locator('.ash-list-scrollable > .ash-scrollbar-viewport');
+		const row = popup.getByRole('option');
+		const collapsed = await row.locator('.ash-blocked-row').evaluate(element => element.getBoundingClientRect().height);
+		await expect.poll(() => viewport.evaluate(element => element.clientHeight)).toBeGreaterThan(collapsed);
+		await expect(approval).toBeInViewport({ ratio: 1 });
 		await approval.getByRole('button', { name: 'Approve once' }).click();
 		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls
 			.filter(call => call.method === 'approveOnce').map(call => call.host))).toEqual(['Host B']);
 		await expect(approval).toHaveCount(0);
+		await expect.poll(() => viewport.evaluate(element => element.clientHeight)).toBe(collapsed);
 		await expect(popup).toBeVisible();
 	});
 

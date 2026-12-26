@@ -31,11 +31,9 @@ export function showBlockedSessionsList(
 	const label = localize('sessions.blocked.list', 'Sessions requiring attention');
 	const panel = h(document, 'div', { className: 'ash-blocked-sessions', attributes: { role: 'dialog', 'aria-label': label } });
 	const header = h(document, 'div', { className: 'ash-blocked-header' }, h(document, 'strong', {}, label));
-	const results = h(document, 'div', { className: 'ash-blocked-results' });
 	const empty = h(document, 'div', { className: 'ash-blocked-empty', attributes: { role: 'status' } }, localize('sessions.list.noResults', 'No matching sessions'));
 	panel.append(header);
 	const search = lifetime.add(new SessionsSearchBox(panel, localize('sessions.list.search', 'Search sessions'), { variant: 'embedded' }));
-	panel.append(results, empty);
 	const query = observableValue('blockedSessionsQuery', '');
 	lifetime.add(search.onDidChange(() => query.set(search.value.trim().toLocaleLowerCase(), undefined)));
 	const ignoreWithUndo = (items: readonly IBlockedSession[]): void => {
@@ -77,8 +75,9 @@ export function showBlockedSessionsList(
 
 	type Row = IBlockedSession & { title: string; description: string; };
 	const ignore = localize('sessions.blocked.ignore', 'Ignore this alert');
-	const list = lifetime.add(new SessionsFlatList<Row>(results, {
+	const list = lifetime.add(new SessionsFlatList<Row>(panel, {
 		ariaLabel: label,
+		managedRowHeight: 40,
 		details: {
 			instantiation, showSessionHover: true,
 			target: item => ({ session: item.session, threadId: item.threadId, needsInput: item.reason === BlockedSessionReason.NeedsInput }),
@@ -123,6 +122,8 @@ export function showBlockedSessionsList(
 			void opening.catch(onUnexpectedError);
 		},
 	}));
+	list.domNode.classList.add('ash-blocked-results');
+	panel.append(empty);
 	search.inputElement.setAttribute('aria-controls', list.element.id);
 	list.element.setAttribute('aria-keyshortcuts', 'Delete');
 	lifetime.add(addDisposableListener(list.element, 'keydown', (event: KeyboardEvent) => {
@@ -139,7 +140,7 @@ export function showBlockedSessionsList(
 		}
 	}, true));
 	lifetime.add(addDisposableListener(search.inputElement, 'keydown', (event: KeyboardEvent) => {
-		if (event.isComposing || event.defaultPrevented || list.element.hidden) return;
+		if (event.isComposing || event.defaultPrevented || list.domNode.hidden) return;
 		if (event.key === 'ArrowDown' || event.key === 'Enter') {
 			event.preventDefault();
 			event.stopPropagation();
@@ -167,8 +168,8 @@ export function showBlockedSessionsList(
 			return { ...item, title, description };
 		}).filter(item => !filter || (item.title + ' ' + item.description).toLocaleLowerCase().includes(filter));
 		if (!rows.length && document.activeElement === list.element) search.focus();
+		list.domNode.hidden = !rows.length;
 		list.setSessions(rows);
-		list.element.hidden = !rows.length;
 		empty.hidden = !!rows.length;
 		if (visible) contextViews.layout();
 	}));

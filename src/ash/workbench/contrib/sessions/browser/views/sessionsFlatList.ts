@@ -1,4 +1,6 @@
-import { addDisposableListener } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow } from '../../../../../base/browser/dom.js';
+import { observeElementSize } from '../../../../../base/browser/observer.js';
+import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import { List } from '../../../../../base/browser/ui/list/listWidget.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { ISession } from '../../../../services/sessions/common/session.js';
@@ -16,22 +18,29 @@ import { ChatTerminalToolConfirmationSubPart } from '../../../chat/browser/widge
 import type { AgentResponse } from '../../../../services/chat/common/chatService.js';
 import '../media/sessionsFlatList.css';
 
+interface FlatItem<T> {
+	readonly id: string;
+	value: T;
+	height?: number;
+}
+
 interface FlatRow<T> {
+	readonly item: FlatItem<T>;
+	readonly element: HTMLElement;
 	readonly container: HTMLElement;
+	readonly store: DisposableStore;
 	readonly approval: MutableDisposable<DisposableStore>;
 	approvalKey?: string;
-	readonly id: string;
-	readonly element: HTMLElement;
-	readonly store: DisposableStore;
-	value: T;
 }
 
 interface FlatListOptions<T> {
 	readonly ariaLabel: string;
+	/** Use a virtualized viewport with this initial row height. Omit for groups in a scrolling parent. */
+	readonly managedRowHeight?: number;
 	readonly details?: {
 		readonly instantiation: IInstantiationService;
 		readonly showSessionHover?: boolean;
-		target(item: T): { session: ISession; threadId: string; turnId?: string; needsInput: boolean } | undefined;
+		target(item: T): { session: ISession; threadId: string; turnId?: string; needsInput: boolean; } | undefined;
 	};
 	getId(item: T): string;
 	createRow(document: Document, store: DisposableStore, current: () => T): HTMLElement;
@@ -39,30 +48,54 @@ interface FlatListOptions<T> {
 	onOpen(item: T, sideBySide: boolean): void;
 }
 
-/** A single-level list embedded in a scrolling parent. A run can have its own identity even when it shares a session. */
+/** A run can have its own identity even when it shares a session. */
 export class SessionsFlatList<T = ISession> extends Disposable {
-	private readonly list: List<FlatRow<T>>;
+	private readonly list: List<FlatItem<T>>;
+	readonly domNode: HTMLElement;
 	readonly element: HTMLElement;
 
 	constructor(container: HTMLElement, private readonly options: FlatListOptions<T>) {
 		super();
-		const list = this.list = this._register(new List<FlatRow<T>>(container, {
+		const rows = new Map<HTMLDivElement, FlatRow<T>>();
+		const rowHeight = options.managedRowHeight;
+		const virtual = rowHeight !== undefined && !!container.ownerDocument.defaultView?.ResizeObserver;
+		const remeasure = virtual ? this._register(new AnimationFrameScheduler(getWindow(container), () => this.list.updateElementHeights())) : undefined;
+		const list = this.list = this._register(new List<FlatItem<T>>(container, {
 			ariaLabel: options.ariaLabel,
-			scrolling: 'external',
+			scrolling: rowHeight === undefined ? 'external' : 'managed',
+			sizing: 'fit-content',
+			getHeight: virtual ? item => item.height ?? rowHeight : undefined,
 			domFocusable: true,
 			keyboardNavigation: true,
 			loopNavigation: false,
 			multipleSelectionSupport: false,
-			getId: row => row.id,
-			accessibilityProvider: { getAriaLabel: row => row.element.ariaLabel ?? row.element.textContent ?? '' },
+			getId: item => item.id,
 			reuseRows: true,
-			renderItem: row => row.container,
+			renderItem: (item, _index, node) => {
+				const row = this.createRow(item);
+				rows.set(node, row);
+				this.updateRow(node, row);
+				if (remeasure) {
+					// The list positions the outer row. Measure the natural content, including live approvals.
+					row.store.add(observeElementSize(row.container, ({ height }) => {
+						if (height <= 0 || height === (item.height ?? rowHeight)) return;
+						item.height = height;
+						remeasure.schedule();
+					}));
+				}
+				return row.container;
+			},
+			updateItem: (_item, _index, node) => this.updateRow(node, rows.get(node)!),
+			onDidRemoveRow: node => {
+				rows.get(node)?.store.dispose();
+				rows.delete(node);
+			},
 		}));
+		this.domNode = list.domNode;
 		this.element = list.element;
+		// Keep attached controls across catalog updates, but release offscreen approval subscriptions.
+		this._register(list.onDidRenderRows(() => list.clearRetainedRows()));
 		this._register(list.onDidAccept(({ item, browserEvent }) => options.onOpen(item.value, !!browserEvent?.altKey)));
-		this._register(list.onDidChangeActive(({ browserEvent, index }) => {
-			if (browserEvent?.type === 'keydown') list.row(index)?.scrollIntoView?.({ block: 'nearest' });
-		}));
 		this._register(addDisposableListener(list.element, 'keydown', (event: KeyboardEvent) => {
 			if (event.target !== list.element || event.isComposing || event.defaultPrevented) return;
 			if (event.key === 'Enter' || event.key === ' ') {
@@ -74,45 +107,56 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 	}
 
 	setSessions(items: readonly T[]): void {
-		const previous = new Map(this.list.items.map(row => [row.id, row]));
-		const rows = items.map(value => {
+		const previous = new Map(this.list.items.map(item => [item.id, item]));
+		const active = this.list.activeItem;
+		const index = this.list.activeIndex;
+		const entries = items.map(value => {
 			const id = this.options.getId(value);
-			let row = previous.get(id);
-			if (row) {
-				previous.delete(id);
-			} else {
-				const store = new DisposableStore();
-				const element = this.options.createRow(this.element.ownerDocument, store, () => row!.value);
-				const container = this.options.details ? this.element.ownerDocument.createElement('div') : element;
-				if (container !== element) container.append(element);
-				row = { id, value, element, container, store, approval: store.add(new MutableDisposable<DisposableStore>()) };
-				const details = this.options.details;
-				if (details?.showSessionHover) {
-					const summaries = details.instantiation.get(ISessionSummaryHoverService);
-					store.add(details.instantiation.get(IHoverService).setupHover({
-						target: element, anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
-						content: token => {
-							const target = details.target(row!.value);
-							const chat = target?.session.getChat(target.threadId);
-							return chat && summaries.createHoverElement(chat.resource, token, element.ownerDocument) || element.ariaLabel || undefined;
-						},
-					}));
-				}
-			}
-			row.value = value;
-			this.options.updateRow(row.element, value);
-			this.updateApproval(row);
-			return row;
+			const item = previous.get(id);
+			if (!item) return { id, value };
+			item.value = value;
+			return item;
 		});
-		this.list.splice(0, this.list.items.length, rows);
-		this.list.clearRetainedRows();
-		for (const row of previous.values()) row.store.dispose();
+		this.list.splice(0, this.list.items.length, entries);
+		if (this.options.managedRowHeight === undefined || !active || !entries.length || this.element.ownerDocument.activeElement !== this.element) return;
+		if (active !== this.list.activeItem || index !== this.list.activeIndex) {
+			// Ignoring an alert should leave keyboard focus on its nearest surviving neighbor.
+			if (active !== this.list.activeItem) this.list.setActiveIndex(Math.min(index, entries.length - 1), undefined, { reveal: false });
+			this.list.reveal(this.list.activeIndex);
+		}
+	}
+
+	private createRow(item: FlatItem<T>): FlatRow<T> {
+		const store = new DisposableStore();
+		const document = this.element.ownerDocument;
+		const element = this.options.createRow(document, store, () => item.value);
+		const details = this.options.details;
+		const container = details ? document.createElement('div') : element;
+		if (container !== element) container.append(element);
+		if (details?.showSessionHover) {
+			const summaries = details.instantiation.get(ISessionSummaryHoverService);
+			store.add(details.instantiation.get(IHoverService).setupHover({
+				target: element, anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
+				content: token => {
+					const target = details.target(item.value);
+					const chat = target?.session.getChat(target.threadId);
+					return chat && summaries.createHoverElement(chat.resource, token, document) || element.ariaLabel || undefined;
+				},
+			}));
+		}
+		return { item, element, container, store, approval: store.add(new MutableDisposable<DisposableStore>()) };
+	}
+
+	private updateRow(node: HTMLElement, row: FlatRow<T>): void {
+		this.options.updateRow(row.element, row.item.value);
+		node.ariaLabel = row.element.ariaLabel ?? row.element.textContent;
+		this.updateApproval(row);
 	}
 
 	private updateApproval(row: FlatRow<T>): void {
 		const details = this.options.details;
 		if (!details) return;
-		const target = details.target(row.value);
+		const target = details.target(row.item.value);
 		const key = target?.needsInput ? JSON.stringify([target.session.sessionId, target.threadId, target.turnId]) : undefined;
 		if (row.approvalKey === key) return;
 		row.approvalKey = key;
@@ -134,7 +178,7 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 			const document = row.element.ownerDocument;
 			const resolve = async (response: AgentResponse) => {
 				if (panel.inert) return;
-				this.focusSession(row.value);
+				this.focusSession(row.item.value);
 				panel.inert = true;
 				try { await model.respond(offer, response); }
 				catch (error) { instantiation.get(INotificationService).error(getErrorMessage(error)); }
@@ -153,14 +197,14 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 		}));
 	}
 
-	override dispose(): void {
-		for (const row of this.list.items) row.store.dispose();
-		super.dispose();
-	}
-
 	isFirstFocused(): boolean { return this.list.activeIndex === 0; }
 	getFocusedSession(): T | undefined { return this.list.activeItem?.value; }
-	focus(): void { this.list.domFocus(); }
+	focus(): void {
+		if (this.options.managedRowHeight !== undefined) {
+			this.element.focus({ preventScroll: true });
+			this.list.reveal(this.list.activeIndex);
+		} else this.list.domFocus();
+	}
 	accept(event: KeyboardEvent): void { this.list.acceptActive(event); }
 
 	focusSession(item: T, revealInParent = false): void {

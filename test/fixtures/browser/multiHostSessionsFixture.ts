@@ -134,7 +134,8 @@ export function installMultiHostSessionsFixture(): {
 				const record = (method: string, sessionId: string, threadId: string): void => {
 					const created = discussionSessions.get(sessionId)?.chats.get()[0]?.threadId === threadId || (sessionId === createdChat?.sessionId && threadId === createdChat.chats.get()[0]?.threadId);
 					const original = sessionId === 'same' && (threadId === 'same' || (sideThreads || nestedDraft) && threadId === 'side');
-					if (!created && !original) throw new Error('A qualified identity reached a host');
+					const historical = threadId === 'same' && history.some(item => item.sessionId === sessionId);
+					if (!created && !original && !historical) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
 				};
 				const changedPaths = params.has('changesMenu') ? ['src/main.ts', 'test/app.test.ts', 'build/task.ts', 'dist/app.js'] : [];
