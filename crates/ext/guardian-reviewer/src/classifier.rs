@@ -1,4 +1,6 @@
-use crate::model_contract::{self, CURRENT_REVIEW_PROTOCOL};
+use crate::model_contract::{
+    self, CONCISE_REVIEW_PROTOCOL, CURRENT_REVIEW_PROTOCOL, ReviewProtocol,
+};
 use crate::review_model::{ReviewModel, ReviewModelError, ReviewModelRequest};
 use action_policy::ActionClassifier;
 use action_policy::ActionReviewRequest;
@@ -83,11 +85,12 @@ impl<M: ReviewModel> LlmActionClassifier<M> {
     }
 
     fn model_request(
-        &self,
+        protocol: &ReviewProtocol,
         request: &ActionReviewRequest,
     ) -> Result<ReviewModelRequest, AutoReviewError> {
-        let fixed_bytes = CURRENT_REVIEW_PROTOCOL.system_prompt().len()
-            + CURRENT_REVIEW_PROTOCOL.response_schema_json().len();
+        let fixed_bytes = protocol.system_prompt().len()
+            + protocol.response_schema_json().len()
+            + protocol.response_guidance.len();
         let context = guardian_context::fit(
             request.context(),
             guardian_context::RequestBudget {
@@ -110,9 +113,8 @@ impl<M: ReviewModel> LlmActionClassifier<M> {
         let input_json = model_contract::input_with_context(request, &context)
             .map_err(|error| AutoReviewError::InvalidRequest(error.to_string()))?;
         Ok(ReviewModelRequest::new(
-            CURRENT_REVIEW_PROTOCOL.system_prompt(),
+            protocol,
             input_json,
-            CURRENT_REVIEW_PROTOCOL.response_schema_json(),
             MAX_MODEL_RESPONSE_BYTES,
         ))
     }
@@ -143,7 +145,12 @@ impl<M: ReviewModel + 'static> ActionClassifier for LlmActionClassifier<M> {
         if cancellation.is_cancelled() {
             return Err(AutoReviewError::Cancelled);
         }
-        let model_request = self.model_request(request)?;
+        let protocol = if self.model.prefers_concise_reasons() {
+            &CONCISE_REVIEW_PROTOCOL
+        } else {
+            &CURRENT_REVIEW_PROTOCOL
+        };
+        let model_request = Self::model_request(protocol, request)?;
         let maximum = model_request.maximum_response_bytes();
         let result = {
             let _attempt = self
@@ -187,12 +194,12 @@ impl<M: ReviewModel + 'static> ActionClassifier for LlmActionClassifier<M> {
             AssessmentId::from_response(
                 request.action().digest(),
                 request.action_policy_revision(),
-                CURRENT_REVIEW_PROTOCOL.revision(),
+                protocol.revision(),
                 response_json_bytes,
             ),
             request.action().digest().clone(),
             request.action_policy_revision().clone(),
-            CURRENT_REVIEW_PROTOCOL.revision(),
+            protocol.revision(),
             recommendation,
         ))
     }

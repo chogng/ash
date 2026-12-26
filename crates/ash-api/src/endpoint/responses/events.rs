@@ -10,10 +10,13 @@ use std::collections::BTreeMap;
 /// intentionally does not own connection state, SSE framing, retry, or stream
 /// resumption; those remain client/runtime concerns.
 pub struct ResponsesEventDecoder {
+    preview_calls: bool,
     terminal: bool,
     response: Option<Value>,
     output: BTreeMap<u64, Value>,
     message_ids: BTreeMap<u64, String>,
+    pending_functions: BTreeMap<u64, Value>,
+    previewed: std::collections::BTreeSet<u64>,
 }
 
 impl Default for ResponsesEventDecoder {
@@ -23,12 +26,23 @@ impl Default for ResponsesEventDecoder {
 }
 
 impl ResponsesEventDecoder {
+    /// Keep ordinary Responses endpoints on their existing event contract.
+    pub fn for_endpoint(endpoint: crate::ApiEndpoint) -> Self {
+        Self {
+            preview_calls: endpoint == crate::ApiEndpoint::ChatGptResponses,
+            ..Self::new()
+        }
+    }
+
     pub fn new() -> Self {
         Self {
+            preview_calls: false,
             terminal: false,
             response: None,
             output: BTreeMap::new(),
             message_ids: BTreeMap::new(),
+            pending_functions: BTreeMap::new(),
+            previewed: Default::default(),
         }
     }
 
@@ -137,6 +151,14 @@ impl ResponsesEventDecoder {
     ) -> Result<Vec<ModelStreamEvent>, ApiError> {
         match event_type {
             "response.output_item.added" => {
+                if self.preview_calls
+                    && payload["item"]["type"] == "function_call"
+                    && let Some(index) = payload["output_index"].as_u64()
+                {
+                    self.pending_functions
+                        .insert(index, payload["item"].clone());
+                    return Ok(Vec::new());
+                }
                 let Some(item) = payload
                     .get("item")
                     .filter(|item| item.get("type").and_then(Value::as_str) == Some("message"))
@@ -160,6 +182,20 @@ impl ResponsesEventDecoder {
                     id: message.id,
                     phase: message.phase,
                 }])
+            }
+            "response.function_call_arguments.done" if self.preview_calls => {
+                // Deltas (even valid JSON) do not establish completion. The done
+                // event must identify the same function item as the added event.
+                if let Some(index) = payload["output_index"].as_u64()
+                    && let Some(mut item) = self.pending_functions.remove(&index)
+                    && item["id"].is_string()
+                    && item["id"] == payload["item_id"]
+                    && payload.get("name").is_none_or(|name| name == &item["name"])
+                {
+                    item["arguments"] = payload["arguments"].clone();
+                    return Ok(self.completed_call(index, &item));
+                }
+                Ok(Vec::new())
             }
             "response.output_item.done" => {
                 let index = payload
@@ -188,6 +224,9 @@ impl ResponsesEventDecoder {
                     self.validate_message_identity(index, &message.id)?;
                     self.message_ids.insert(index, message.id.clone());
                     Ok(vec![ModelStreamEvent::MessageCompleted(message)])
+                } else if self.preview_calls && item["type"] == "function_call" {
+                    self.pending_functions.remove(&index);
+                    Ok(self.completed_call(index, item))
                 } else {
                     Ok(Vec::new())
                 }
@@ -237,6 +276,18 @@ impl ResponsesEventDecoder {
             }
             _ => Ok(Vec::new()),
         }
+    }
+
+    fn completed_call(&mut self, index: u64, item: &Value) -> Vec<ModelStreamEvent> {
+        if !self.previewed.contains(&index)
+            && item.get("arguments").is_some()
+            && let Ok(call) = super::parse_tool_call(item)
+            && call.arguments.is_object()
+        {
+            self.previewed.insert(index);
+            return vec![ModelStreamEvent::ToolCallCompleted(call)];
+        }
+        Vec::new()
     }
 
     fn validate_message_identity(&self, index: u64, id: &str) -> Result<(), ApiError> {

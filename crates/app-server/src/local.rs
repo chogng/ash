@@ -1999,6 +1999,7 @@ async fn open_directory_server(
             )
         }
     };
+    let use_host_transport = options.model_operation_client.is_none();
     let model_client = match options.model_operation_client.take() {
         Some(client) => client,
         None => Arc::new(ash_client::AshClient::new(
@@ -2093,6 +2094,11 @@ async fn open_directory_server(
     .with_kimi_oauth(Arc::clone(&kimi_oauth))
     .with_glm_accounts(glm_accounts.clone())
     .with_supergrok_oauth(Arc::clone(&supergrok_oauth));
+    if use_host_transport {
+        model_provider = model_provider.with_review_connector(
+            ash_websocket_client::WebSocketConnector::new(network.clone()),
+        );
+    }
     let kimi_desktop = options
         .host_kimi_credentials
         .then(|| KimiDesktop::production(Arc::clone(&profile_secrets)))
@@ -4661,10 +4667,10 @@ impl FrozenModelSource {
             config.select_model(model.clone());
         }
         self.contexts.route_selected_subscription(&mut config);
-        Ok(self.bind(config).await)
+        Ok(self.bind(config, false).await)
     }
 
-    async fn bind(self: &Arc<Self>, config: ResolvedConfig) -> Arc<dyn ModelService> {
+    async fn bind(self: &Arc<Self>, config: ResolvedConfig, review: bool) -> Arc<dyn ModelService> {
         // Freeze configuration failures too: execution persists their actionable cause on the
         // Turn instead of rejecting snapshot creation with a generic dispatch error.
         let budget = self.contexts.budget(&config);
@@ -4674,6 +4680,11 @@ impl FrozenModelSource {
             Err(error) => {
                 Arc::new(UnavailableModel::new(error.to_string())) as Arc<dyn ModelInvoker>
             }
+        };
+        let provider = if review {
+            provider.review_session().unwrap_or(provider)
+        } else {
+            provider
         };
         let ultra_default_effort =
             config
@@ -4756,7 +4767,7 @@ impl ModelService for FrozenModelService {
     async fn approval_review_model(
         &self,
     ) -> Result<Option<(ash_protocol::ModelRef, Arc<dyn ModelService>)>, CoreError> {
-        let Ok(config) = self
+        let Ok(mut config) = self
             .source
             .config
             .resolve_approval_review_config(self.source.contexts.registry())
@@ -4764,22 +4775,23 @@ impl ModelService for FrozenModelService {
             return Ok(None);
         };
         let model = config.model.clone().expect("resolved review model");
-        let source = Arc::new(FrozenModelSource {
-            config,
-            contexts: self.source.contexts.clone(),
-            resolver: self.source.resolver.clone(),
-        });
-        let runtime = if matches!(
-            source.config.approval_review_model,
+        if !matches!(
+            config.approval_review_model,
             ash_config::ApprovalReviewModelSelection::Explicit {
                 connection: Some(_),
                 ..
             }
         ) {
-            source.bind(source.config.clone()).await
-        } else {
-            source.resolve(ModelSelection::ConfiguredDefault).await?
-        };
+            self.source
+                .contexts
+                .route_selected_subscription(&mut config);
+        }
+        let source = Arc::new(FrozenModelSource {
+            config: config.clone(),
+            contexts: self.source.contexts.clone(),
+            resolver: self.source.resolver.clone(),
+        });
+        let runtime = source.bind(config, true).await;
         Ok(Some((model, runtime)))
     }
 

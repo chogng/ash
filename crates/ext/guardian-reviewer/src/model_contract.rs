@@ -125,6 +125,7 @@ pub(crate) struct ReviewProtocol {
     revision: &'static str,
     system_prompt: &'static str,
     response_schema_json: &'static str,
+    pub(crate) response_guidance: &'static str,
 }
 
 impl ReviewProtocol {
@@ -145,6 +146,14 @@ pub(crate) const CURRENT_REVIEW_PROTOCOL: ReviewProtocol = ReviewProtocol {
     revision: "review-protocol-6",
     system_prompt: SYSTEM_PROMPT,
     response_schema_json: RESPONSE_SCHEMA_JSON,
+    response_guidance: "",
+};
+
+/// Same evidence, schema and parser. Only the length of the explanation changes.
+pub(crate) const CONCISE_REVIEW_PROTOCOL: ReviewProtocol = ReviewProtocol {
+    revision: "review-protocol-6-concise",
+    response_guidance: "\n\nKeep the reason concise. Use one short clause when sufficient. Preserve all required fields and exact capability scopes.",
+    ..CURRENT_REVIEW_PROTOCOL
 };
 
 pub(crate) fn input_with_context(

@@ -129,6 +129,90 @@ fn responses_decoder_classifies_terminal_provider_failures() {
 }
 
 #[test]
+fn completed_arguments_preview_once_but_only_terminal_output_can_commit() {
+    let mut decoder = ResponsesEventDecoder::for_endpoint(crate::ApiEndpoint::ChatGptResponses);
+    let mut item =
+        json!({"type":"function_call","id":"fc","call_id":"call","name":"weather","arguments":""});
+    for event in [
+        json!({"type":"response.output_item.added","output_index":0,"item":item}),
+        json!({"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc","delta":"{}"}),
+    ] {
+        assert!(decoder.decode_json(&event).unwrap().is_empty());
+    }
+    let events = decoder
+        .decode_json(&json!({"type":"response.function_call_arguments.done",
+        "item_id":"fc","output_index":0,"arguments":"{}"}))
+        .unwrap();
+    assert!(
+        matches!(&events[..], [ModelStreamEvent::ToolCallCompleted(call)]
+        if call.id.as_str() == "call" && call.name.as_str() == "weather" && call.arguments == json!({}))
+    );
+    item["arguments"] = json!("{}");
+    assert!(
+        decoder
+            .decode_json(&json!({"type":"response.output_item.done","output_index":0,"item":item}))
+            .unwrap()
+            .is_empty()
+    );
+    item["arguments"] = json!("{\"city\":\"Paris\"}");
+    decoder
+        .decode_json(&json!({"type":"response.completed","response":{"output":[item]}}))
+        .unwrap();
+    assert!(matches!(
+        decoder.finish_response(),
+        Err(ApiError::InvalidResponse(_))
+    ));
+}
+
+#[test]
+fn incomplete_or_mismatched_arguments_do_not_preview_and_item_done_is_a_fallback() {
+    for (id, arguments) in [("other", "{}"), ("fc", "{"), ("fc", "[]"), ("fc", "null")] {
+        let mut decoder = ResponsesEventDecoder::for_endpoint(crate::ApiEndpoint::ChatGptResponses);
+        let item = json!({"type":"function_call","id":"fc","call_id":"call","name":"weather","arguments":"{}"});
+        decoder
+            .decode_json(&json!({"type":"response.output_item.added","output_index":0,"item":item}))
+            .unwrap();
+        assert!(
+            decoder
+                .decode_json(
+                    &json!({"type":"response.function_call_arguments.done","output_index":0,
+            "item_id":id,"arguments":arguments})
+                )
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            &decoder
+                .decode_json(
+                    &json!({"type":"response.output_item.done","output_index":0,"item":item})
+                )
+                .unwrap()[..],
+            [ModelStreamEvent::ToolCallCompleted(_)]
+        ));
+    }
+}
+
+#[test]
+fn other_endpoints_keep_completed_calls_out_of_the_stream() {
+    for mut decoder in [
+        ResponsesEventDecoder::new(),
+        ResponsesEventDecoder::for_endpoint(crate::ApiEndpoint::OpenAiResponses),
+        ResponsesEventDecoder::for_endpoint(crate::ApiEndpoint::ChatGptPlanResponses),
+    ] {
+        let item = json!({"type":"function_call","id":"fc","call_id":"call","name":"weather","arguments":"{}"});
+        for event in [
+            json!({"type":"response.output_item.added","output_index":0,"item":item}),
+            json!({"type":"response.function_call_arguments.done","item_id":"fc","output_index":0,"arguments":"{}"}),
+            json!({"type":"response.output_item.done","output_index":0,"item":item}),
+            json!({"type":"response.completed","response":{"output":[]}}),
+        ] {
+            assert!(decoder.decode_json(&event).unwrap().is_empty());
+        }
+        assert_eq!(decoder.finish_response().unwrap()["output"][0], item);
+    }
+}
+
+#[test]
 fn responses_decoder_orders_completed_items_and_deduplicates_terminal_snapshots() {
     let items = json!([
         {"type": "message", "content": [{"type": "output_text", "text": "Hello"}]},

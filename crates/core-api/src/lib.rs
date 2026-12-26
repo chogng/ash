@@ -85,6 +85,7 @@ pub use model::ModelStreamSink;
 pub use policy::ActionPolicyContext;
 pub use policy::ActionPolicyService;
 pub use policy::ApprovalRecordEffect;
+pub use policy::DeferredApproval;
 pub use policy::PolicyFuture;
 pub use policy::ReviewEnvironmentService;
 pub use runtime::AgentRuntime;

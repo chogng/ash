@@ -126,7 +126,7 @@ pub(crate) async fn stream(
     )?;
     let mut body_sink = OpenAiResponseBodySink {
         framing: SseDecoder::new(MAX_STREAM_EVENT_BYTES)?,
-        events: crate::ResponsesEventDecoder::new(),
+        events: crate::ResponsesEventDecoder::for_endpoint(endpoint),
         sink,
         failure: None,
     };
@@ -355,7 +355,10 @@ pub(super) fn build_request(
             body.insert("max_output_tokens".into(), json!(max_output_tokens));
         }
     }
-    if let Some(temperature) = request.temperature {
+    // The Codex subscription endpoint rejects even a zero temperature.
+    if let Some(temperature) = request.temperature
+        && endpoint != ApiEndpoint::ChatGptResponses
+    {
         if endpoint == ApiEndpoint::ChatGptPlanResponses {
             return Err(ApiError::InvalidRequest(
                 "ChatGPT plan usage does not accept temperature".into(),
@@ -534,6 +537,16 @@ fn convert_responses_tool_choice(choice: &ToolChoice) -> Value {
     }
 }
 
+fn parse_tool_call(item: &Value) -> Result<ToolCall, ApiError> {
+    Ok(ToolCall {
+        id: ToolCallId::new(required_string(item, "call_id")?)
+            .map_err(|error| ApiError::InvalidResponse(error.to_string()))?,
+        name: ToolName::new(required_string(item, "name")?)
+            .map_err(|error| ApiError::InvalidResponse(error.to_string()))?,
+        arguments: parse_arguments(item.get("arguments"))?,
+    })
+}
+
 pub(crate) fn parse_response(response: Value) -> Result<ModelResponse, ApiError> {
     let mut output = Vec::new();
     let mut message_ids = std::collections::BTreeSet::new();
@@ -569,13 +582,7 @@ pub(crate) fn parse_response(response: Value) -> Result<ModelResponse, ApiError>
                     }
                 }
             }
-            Some("function_call") => output.push(OutputItem::ToolCall(ToolCall {
-                id: ToolCallId::new(required_string(item, "call_id")?)
-                    .map_err(|error| ApiError::InvalidResponse(error.to_string()))?,
-                name: ToolName::new(required_string(item, "name")?)
-                    .map_err(|error| ApiError::InvalidResponse(error.to_string()))?,
-                arguments: parse_arguments(item.get("arguments"))?,
-            })),
+            Some("function_call") => output.push(OutputItem::ToolCall(parse_tool_call(item)?)),
             Some("reasoning") => {
                 if item
                     .get("encrypted_content")

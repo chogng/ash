@@ -7,6 +7,38 @@ use ash_secrets::SecretValue;
 use serde_json::json;
 use std::collections::BTreeMap;
 
+#[test]
+fn advisory_calls_do_not_disable_retries() {
+    #[derive(Default)]
+    struct Count(usize);
+    impl ModelEventSink for Count {
+        fn emit(&mut self, _: ModelStreamEvent) -> Result<(), ModelProviderError> {
+            self.0 += 1;
+            Ok(())
+        }
+    }
+    let mut sink = Count::default();
+    let mut attempt = AttemptEvents {
+        sink: &mut sink,
+        emitted: false,
+    };
+    attempt
+        .emit(ModelStreamEvent::ToolCallCompleted(
+            ash_protocol::ToolCall {
+                id: ash_protocol::ToolCallId::new("call").unwrap(),
+                name: ash_protocol::ToolName::new("weather").unwrap(),
+                arguments: json!({}),
+            },
+        ))
+        .unwrap();
+    assert!(!attempt.emitted);
+    attempt
+        .emit(ModelStreamEvent::TextDelta("ok".into()))
+        .unwrap();
+    assert!(attempt.emitted);
+    assert_eq!(sink.0, 2);
+}
+
 #[tokio::test]
 async fn unavailable_keyring_does_not_block_credential_free_connections() {
     let root = tempfile::tempdir().unwrap();

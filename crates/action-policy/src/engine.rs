@@ -126,11 +126,14 @@ impl<C: ActionClassifier> ActionPolicyEngine<C> {
         self.finish_review(request, assessment)
     }
 
-    fn finish_review(
+    /// Apply a completed classifier result only after an authoritative AskUser
+    /// decision for the same immutable request, including its review context.
+    pub fn finish_review(
         &self,
         request: &ActionReviewRequest,
         outcome: Result<ClassifierAssessment, C::Error>,
     ) -> Result<ExecutionDecision, PolicyError> {
+        self.ensure_revision(request)?;
         let assessment = match outcome {
             Ok(assessment) => assessment,
             Err(error) => return Ok(self.review_failure_decision(request, error.to_string())),

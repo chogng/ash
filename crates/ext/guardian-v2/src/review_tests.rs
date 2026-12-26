@@ -38,6 +38,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 struct RecordingProvider {
+    sessions: Arc<Mutex<usize>>,
     selected: Arc<Mutex<Vec<ModelRef>>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
@@ -50,16 +51,24 @@ impl ModelProvider for RecordingProvider {
     ) -> Result<Arc<dyn ModelInvoker>, ModelProviderError> {
         self.selected.lock().unwrap().push(request.model);
         Ok(Arc::new(RecordingInvoker {
+            sessions: self.sessions.clone(),
             requests: self.requests.clone(),
         }))
     }
 }
 
 struct RecordingInvoker {
+    sessions: Arc<Mutex<usize>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
 impl ModelInvoker for RecordingInvoker {
+    fn review_session(&self) -> Option<Arc<dyn ModelInvoker>> {
+        *self.sessions.lock().unwrap() += 1;
+        // This provider does not implement a dedicated transport.
+        None
+    }
+
     fn output_transport(&self) -> protocol::ModelOutputTransport {
         protocol::ModelOutputTransport::Unary
     }
@@ -211,12 +220,98 @@ fn review_request() -> ActionReviewRequest {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_auto_prepares_a_session_and_an_unsupported_provider_keeps_its_invoker() {
+    let sessions = Arc::new(Mutex::new(0));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let resolver = ReviewModelResolver::new(
+        registry(),
+        Arc::new(RecordingProvider {
+            sessions: sessions.clone(),
+            selected: Default::default(),
+            requests: requests.clone(),
+        }),
+    );
+    let mut config = ResolvedConfig {
+        model: Some(model_ref("test", "agent-model")),
+        providers: BTreeMap::from([(
+            provider_id("test"),
+            ModelProviderConfig::new(provider_id("test")),
+        )]),
+        ..ResolvedConfig::default()
+    };
+    for mode in [ApprovalMode::Manual, ApprovalMode::BypassPermissions] {
+        config.execution.approval_mode = mode;
+        resolver.resolve(&config).await.unwrap();
+    }
+    assert_eq!(*sessions.lock().unwrap(), 0);
+    config.execution.approval_mode = ApprovalMode::Auto;
+    let reviewer = resolver.resolve(&config).await.unwrap();
+    assert_eq!(reviewer.model(), &model_ref("test", "review-model"));
+    assert_eq!(*sessions.lock().unwrap(), 1);
+    assert!(requests.lock().unwrap().is_empty());
+    let classifier = LlmActionClassifier::new(reviewer);
+    for _ in 0..2 {
+        classifier
+            .classify_async(&review_request(), &CancellationSource::new().token())
+            .await
+            .unwrap();
+    }
+    assert_eq!(*sessions.lock().unwrap(), 1);
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscription_auto_resolves_only_one_full_reviewer_and_defers_its_decision() {
+    let selected = Arc::new(Mutex::new(Vec::new()));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let resolver = ReviewModelResolver::new(
+        ProviderConfigRegistry::builtin(),
+        Arc::new(RecordingProvider {
+            sessions: Default::default(),
+            selected: selected.clone(),
+            requests: requests.clone(),
+        }),
+    );
+    let mut config = ResolvedConfig {
+        model: Some(model_ref("openai", "gpt-6-astra")),
+        providers: BTreeMap::from([(
+            provider_id("openai"),
+            ModelProviderConfig::for_connection(
+                protocol::ModelConnectionId::new("chatgpt-subscription").unwrap(),
+            ),
+        )]),
+        ..Default::default()
+    };
+    config.execution.approval_mode = ApprovalMode::Auto;
+    let model = resolver.resolve(&config).await.unwrap();
+    let policy = ash_core::TurnActionPolicy::new(Arc::new(AskPolicy), crate::reviewer(model));
+    let request = review_request();
+    let token = CancellationSource::new().token();
+    let apply = policy
+        .prefetch_approval(&request, &token)
+        .unwrap()
+        .await
+        .unwrap();
+    assert_eq!(
+        *selected.lock().unwrap(),
+        [model_ref("openai", "codex-auto-review")]
+    );
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(matches!(
+        apply(&request).unwrap(),
+        ExecutionDecision::Block(_)
+    ));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automatic_review_resolves_provider_default_and_uses_a_review_only_request() {
     let selected = Arc::new(Mutex::new(Vec::new()));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let resolver = ReviewModelResolver::new(
         registry(),
         Arc::new(RecordingProvider {
+            sessions: Default::default(),
             selected: selected.clone(),
             requests: requests.clone(),
         }),
@@ -305,6 +400,7 @@ async fn explicit_review_rejects_a_model_outside_a_listed_catalog() {
     let resolver = ReviewModelResolver::new(
         registry(),
         Arc::new(RecordingProvider {
+            sessions: Default::default(),
             selected: Arc::new(Mutex::new(Vec::new())),
             requests: Arc::new(Mutex::new(Vec::new())),
         }),
@@ -326,6 +422,75 @@ async fn explicit_review_rejects_a_model_outside_a_listed_catalog() {
         resolver.resolve(&config).await.err().unwrap().to_string(),
         "model 'missing' is not registered for provider 'test'"
     );
+}
+
+#[tokio::test]
+async fn concise_guidance_is_limited_to_openai_auto_review_and_keeps_the_schema() {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let invoker = Arc::new(RecordingInvoker {
+        sessions: Default::default(),
+        requests: requests.clone(),
+    });
+    for (provider, model, expected) in [
+        ("openai", "gpt-6-luna", "review-protocol-6"),
+        ("test", "codex-auto-review", "review-protocol-6"),
+        ("openai", "codex-auto-review", "review-protocol-6-concise"),
+    ] {
+        let classifier = LlmActionClassifier::new(ProviderReviewModel::new(
+            model_ref(provider, model),
+            invoker.clone(),
+        ));
+        let result = classifier
+            .classify_async(&review_request(), &CancellationSource::new().token())
+            .await
+            .unwrap();
+        assert_eq!(result.review_protocol_revision(), expected);
+    }
+    let recorded = requests.lock().unwrap();
+    assert_eq!(recorded.len(), 3);
+    assert_eq!(recorded[0].instructions, recorded[1].instructions);
+    let original = recorded[0].instructions.as_deref().unwrap();
+    assert!(!original.contains("Keep the reason concise"));
+    let suffix = recorded[2]
+        .instructions
+        .as_deref()
+        .unwrap()
+        .strip_prefix(original)
+        .unwrap();
+    assert!(suffix.contains("Keep the reason concise"));
+    assert_eq!(recorded[0].input, recorded[2].input);
+}
+
+#[tokio::test]
+async fn low_risk_alone_or_a_changed_scope_cannot_authorize_an_action() {
+    for response in [
+        "low",
+        r#"{"outcome":"allow"}"#,
+        r#"{"recommendation":"approve","risk":"low","capabilities":[{"kind":"network","scope":"api.example.com"}],"reason":"safe"}"#,
+        r#"{"recommendation":"approve","risk":"low","user_authorization":"explicit","capabilities":[{"kind":"network","scope":"other.example.com"}],"reason":"safe"}"#,
+    ] {
+        let model = ProviderReviewModel::new(
+            model_ref("openai", "codex-auto-review"),
+            Arc::new(StaticResponseInvoker(response.to_owned())),
+        );
+        let policy = ash_core::TurnActionPolicy::new(
+            Arc::new(AskPolicy),
+            reviewer_with_executor(model, tokio::runtime::Handle::current()),
+        );
+        let decision = ash_core::decide_turn_action(
+            &policy,
+            &policy.revision(),
+            ApprovalMode::Auto,
+            &review_request(),
+            &CancellationSource::new().token(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(decision, ExecutionDecision::AskUser(_)),
+            "{response}"
+        );
+    }
 }
 
 struct AskPolicy;
@@ -367,6 +532,11 @@ async fn approval_mode_policy_runs_the_reviewer_only_for_auto_review() {
         ash_core::TurnActionPolicy::new(Arc::new(AskPolicy), crate::reviewer(review_model));
     let revision = policy.revision();
     let request = review_request();
+    assert!(
+        policy
+            .prefetch_approval(&request, &CancellationSource::new().token())
+            .is_none()
+    );
 
     assert!(matches!(
         ash_core::decide_turn_action(

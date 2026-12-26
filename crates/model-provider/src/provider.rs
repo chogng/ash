@@ -1,3 +1,5 @@
+#[path = "review_session.rs"]
+mod review_session;
 #[path = "websocket_session.rs"]
 mod websocket_session;
 pub use websocket_session::ResponsesModelSession;
@@ -351,7 +353,8 @@ impl OperationClient for AttemptClient<'_> {
 
 impl ModelEventSink for AttemptEvents<'_> {
     fn emit(&mut self, event: ModelStreamEvent) -> Result<(), ModelProviderError> {
-        self.emitted = true;
+        // Speculative review is not user-visible output and must not disable retries.
+        self.emitted |= !matches!(event, ModelStreamEvent::ToolCallCompleted(_));
         self.sink.emit(event)
     }
 }
@@ -365,6 +368,8 @@ enum RemoteMeasurement {
 
 #[derive(Clone)]
 pub struct Provider {
+    review_connector: Option<ash_websocket_client::WebSocketConnector>,
+    review_session: Option<Arc<review_session::ReviewSession>>,
     definition: ProviderDefinition,
     config: NormalizedModelProviderConfig,
     models: ModelsManager,
@@ -461,6 +466,8 @@ impl Provider {
             remote_measurement,
             client,
             diagnostics: None,
+            review_connector: None,
+            review_session: None,
         })
     }
 
@@ -829,6 +836,11 @@ impl Provider {
         });
         request.prompt_cache_prefix_end = retained_prefix.checked_sub(1);
         let target = target.api_target();
+        if let Some(session) = &self.review_session
+            && let Some(response) = session.invoke(target, &request, cancellation, sink).await
+        {
+            return response;
+        }
         let options = ApiRequestOptions {
             system_prelude: if self.is_start_plan() {
                 providers::start_plan::SYSTEM_PRELUDE
@@ -993,6 +1005,7 @@ pub struct ProviderConnectionResolution {
 /// Process-local runtime that instantiates declarative provider configuration.
 #[derive(Clone)]
 pub struct ModelProviderRuntime {
+    review_connector: Option<ash_websocket_client::WebSocketConnector>,
     configs: ProviderConfigRegistry,
     models: ModelsManager,
     client: Arc<dyn OperationClient>,
@@ -1260,6 +1273,7 @@ impl ModelProviderRuntime {
             supergrok_oauth: None,
             glm_accounts: BTreeMap::new(),
             diagnostics: None,
+            review_connector: None,
         }
     }
 
@@ -1291,6 +1305,7 @@ impl ModelProviderRuntime {
             supergrok_oauth: None,
             glm_accounts: BTreeMap::new(),
             diagnostics: None,
+            review_connector: None,
         }
     }
 
@@ -1557,6 +1572,16 @@ impl ModelProviderRuntime {
 
     pub fn builtin() -> Self {
         Self::new(ProviderConfigRegistry::builtin())
+    }
+
+    /// Allows isolated review sockets on the host's network policy. Injected HTTP clients
+    /// remain the only transport unless the host explicitly supplies a connector.
+    pub fn with_review_connector(
+        mut self,
+        connector: ash_websocket_client::WebSocketConnector,
+    ) -> Self {
+        self.review_connector = Some(connector);
+        self
     }
 
     pub fn builtin_with_client(client: Arc<dyn OperationClient>) -> Self {
@@ -1837,6 +1862,7 @@ impl ModelProviderRuntime {
         )
         .await?;
         provider.diagnostics = self.diagnostics.clone();
+        provider.review_connector = self.review_connector.clone();
         Ok(provider)
     }
 
@@ -2085,6 +2111,12 @@ pub type ModelFuture<'a> =
 /// state or mutable product configuration; a newly resolved invoker is used when configuration
 /// changes should affect a later invocation.
 pub trait ModelInvoker: Send + Sync {
+    /// Starts a dedicated, best-effort transport for one frozen automatic reviewer.
+    /// Providers without a review transport keep their existing invoker.
+    fn review_session(&self) -> Option<Arc<dyn ModelInvoker>> {
+        None
+    }
+
     /// Runs one cancellation-bound invocation and forwards deltas when a sink is present.
     fn execute_async<'a>(
         &'a self,
@@ -2170,6 +2202,16 @@ struct RegisteredModelInvoker {
 }
 
 impl ModelInvoker for RegisteredModelInvoker {
+    fn review_session(&self) -> Option<Arc<dyn ModelInvoker>> {
+        let mut provider = self.provider.clone();
+        let session = review_session::ReviewSession::start(&provider, &self.model)?;
+        provider.review_session = Some(Arc::new(session));
+        Some(Arc::new(Self {
+            provider,
+            model: self.model.clone(),
+        }))
+    }
+
     fn execute_async<'a>(
         &'a self,
         request: &'a ModelRequest,

@@ -64,6 +64,8 @@ pub enum ApprovalReviewer {
     Unavailable,
     Configured {
         identity: String,
+        /// The reviewer can accept an advisory request before the model response commits.
+        supports_prefetch: bool,
         registry: std::sync::Arc<ExtensionRegistry>,
     },
 }

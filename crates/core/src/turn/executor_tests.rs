@@ -110,6 +110,8 @@ mod context_compaction_tests;
 mod context_inspection_tests;
 #[path = "diagnostic_trace_tests.rs"]
 mod diagnostic_trace_tests;
+#[path = "executor_prefetch_tests.rs"]
+mod executor_prefetch_tests;
 #[path = "loop_decision_tests.rs"]
 mod loop_decision_tests;
 #[path = "tool_batch_tests.rs"]
@@ -3328,6 +3330,40 @@ async fn running_tool_user_input_is_durable_and_resumes_the_same_execution() {
     )));
 }
 
+#[tokio::test]
+async fn only_auto_turns_initialize_a_frozen_review_session() {
+    let starts = Arc::new(AtomicUsize::new(0));
+    let observed = starts.clone();
+    let policy = crate::TurnActionPolicy::with_reviewer_factory(
+        Arc::new(SandboxActionPolicyService),
+        Arc::new(move |_| {
+            observed.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(ash_extension_api::ApprovalReviewer::Unavailable) })
+        }),
+    );
+    for mode in [
+        ash_protocol::ApprovalMode::Manual,
+        ash_protocol::ApprovalMode::BypassPermissions,
+    ] {
+        let frozen = policy
+            .snapshot_for_mode(Arc::new(ScriptedModel::new([])), mode)
+            .await
+            .unwrap();
+        assert!(frozen.is_none());
+    }
+    assert_eq!(starts.load(Ordering::SeqCst), 0);
+    let frozen = policy
+        .snapshot_for_mode(
+            Arc::new(ScriptedModel::new([])),
+            ash_protocol::ApprovalMode::Auto,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(frozen.revision(), policy.revision());
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+}
+
 struct ScriptedModel {
     responses: Mutex<VecDeque<Result<ModelResponse, CoreError>>>,
     requests: Mutex<Vec<ModelRequest>>,
@@ -4591,6 +4627,22 @@ impl ToolService for BlockingTool {
 }
 
 impl ToolService for WeatherTool {
+    fn preview_review<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a crate::ToolExecutionFacts,
+    ) -> crate::ToolServiceFuture<'a, Option<crate::ToolReviewPreview>> {
+        Box::pin(async move {
+            Ok(Some(crate::ToolReviewPreview {
+                binding: self
+                    .bind_call(call, ash_protocol::ToolCallCaller::Direct)?
+                    .unwrap(),
+                request: self.prepare_with_facts(call, facts).await?,
+                evidence: self.review_evidence(call)?,
+            }))
+        })
+    }
+
     fn definitions(&self) -> Vec<ToolDefinition> {
         vec![ToolDefinition {
             name: ToolName::new("weather").unwrap(),

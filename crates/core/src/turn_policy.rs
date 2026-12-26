@@ -64,6 +64,17 @@ impl TurnActionPolicy {
 
 #[async_trait::async_trait]
 impl ActionPolicyService for TurnActionPolicy {
+    async fn snapshot_for_mode(
+        &self,
+        model: Arc<dyn crate::ModelService>,
+        mode: ApprovalMode,
+    ) -> Result<Option<Arc<dyn ActionPolicyService>>, CoreError> {
+        if mode != ApprovalMode::Auto {
+            return Ok(None);
+        }
+        self.snapshot(model).await
+    }
+
     async fn snapshot(
         &self,
         model: Arc<dyn crate::ModelService>,
@@ -201,6 +212,37 @@ impl ActionPolicyService for TurnActionPolicy {
         })
     }
 
+    fn prefetch_approval<'a>(
+        &'a self,
+        request: &'a ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> Option<core_api::PolicyFuture<'a, core_api::DeferredApproval>> {
+        let ash_extension_api::ApprovalReviewer::Configured {
+            registry,
+            supports_prefetch: true,
+            ..
+        } = &self.reviewer
+        else {
+            return None;
+        };
+        Some(Box::pin(async move {
+            let outcome = registry.review_async(request, cancellation, None).await;
+            let engine = ActionPolicyEngine::with_no_exec_rules(
+                request.action_policy_revision().clone(),
+                RegistryReviewer(registry.clone(), None),
+                ReviewFailurePolicy::AskUser,
+            );
+            // Do not create an execution grant until the scheduler has validated
+            // the committed call and repeated the live deterministic decision.
+            let finish: core_api::DeferredApproval = Box::new(move |current| {
+                engine
+                    .finish_review(current, outcome)
+                    .map_err(|error| CoreError::Policy(error.to_string()))
+            });
+            Ok(finish)
+        }))
+    }
+
     fn review_approval_async<'a>(
         &'a self,
         request: &'a ActionReviewRequest,
@@ -248,6 +290,7 @@ pub async fn decide_turn_action(
         cancellation,
         None,
         None,
+        None,
     )
     .await
 }
@@ -264,14 +307,13 @@ pub(crate) async fn wait_for_policy<T>(
         .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?
 }
 
-pub(crate) async fn decide_turn_action_in_context(
+pub(crate) async fn authoritative_decision(
     policy: &dyn ActionPolicyService,
     frozen_revision: &str,
     approval_mode: ApprovalMode,
     request: &ActionReviewRequest,
     cancellation: &CancellationToken,
     context: Option<&core_api::ActionPolicyContext<'_>>,
-    path: Option<&CriticalPath>,
 ) -> Result<ExecutionDecision, CoreError> {
     let current_revision = policy.revision();
     if current_revision != frozen_revision {
@@ -280,9 +322,31 @@ pub(crate) async fn decide_turn_action_in_context(
         )));
     }
     policy.check_approval_mode(approval_mode)?;
-    let decision = wait_for_policy(
+    wait_for_policy(
         policy.decide_async(context, request, cancellation),
         cancellation,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn decide_turn_action_in_context(
+    policy: &dyn ActionPolicyService,
+    frozen_revision: &str,
+    approval_mode: ApprovalMode,
+    request: &ActionReviewRequest,
+    cancellation: &CancellationToken,
+    context: Option<&core_api::ActionPolicyContext<'_>>,
+    path: Option<&CriticalPath>,
+    prefetched: Option<core_api::PolicyFuture<'_, Option<core_api::DeferredApproval>>>,
+) -> Result<ExecutionDecision, CoreError> {
+    let decision = authoritative_decision(
+        policy,
+        frozen_revision,
+        approval_mode,
+        request,
+        cancellation,
+        context,
     )
     .await?;
     if !matches!(&decision, ExecutionDecision::AskUser(approval) if !approval.requires_explicit_confirmation())
@@ -301,6 +365,14 @@ pub(crate) async fn decide_turn_action_in_context(
         ApprovalMode::Auto if request.requires_manual_confirmation() => Ok(decision),
         ApprovalMode::Auto => {
             let review = path.map(CriticalPath::start_review);
+            if let Some(pending) = prefetched
+                && let Some(finish) = wait_for_policy(pending, cancellation).await?
+            {
+                cancellation
+                    .check()
+                    .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+                return finish(request);
+            }
             Ok(wait_for_policy(
                 policy.review_approval_async(
                     request,

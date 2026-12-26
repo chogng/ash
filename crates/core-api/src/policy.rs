@@ -37,6 +37,15 @@ pub type PolicyFuture<'a, T> =
 /// and applies its approval mode. `AskUser` is a request for interaction, never authorization.
 #[async_trait::async_trait]
 pub trait ActionPolicyService: Send + Sync {
+    /// Lets policies skip automatic-review resources for manual and bypass turns.
+    async fn snapshot_for_mode(
+        &self,
+        model: std::sync::Arc<dyn crate::ModelService>,
+        _: ash_protocol::ApprovalMode,
+    ) -> Result<Option<std::sync::Arc<dyn ActionPolicyService>>, CoreError> {
+        self.snapshot(model).await
+    }
+
     /// Freezes model-backed review dependencies at Turn start; permission checks remain live.
     async fn snapshot(
         &self,
@@ -127,6 +136,16 @@ pub trait ActionPolicyService: Send + Sync {
         cancellation: &'a CancellationToken,
     ) -> PolicyFuture<'a, ExecutionDecision>;
 
+    /// Start advisory work only. The returned operation may be consumed once, after
+    /// the committed request has independently passed the authoritative policy.
+    fn prefetch_approval<'a>(
+        &'a self,
+        _: &'a ActionReviewRequest,
+        _: &'a CancellationToken,
+    ) -> Option<PolicyFuture<'a, DeferredApproval>> {
+        None
+    }
+
     /// Reviews a bound approval when automatic review is enabled, or returns None without a reviewer.
     fn review_approval_async<'a>(
         &'a self,
@@ -137,3 +156,7 @@ pub trait ActionPolicyService: Send + Sync {
         Box::pin(async move { Ok(None) })
     }
 }
+
+/// Applies a completed assessment to the exact request after the host checks it again.
+pub type DeferredApproval =
+    Box<dyn FnOnce(&ActionReviewRequest) -> Result<ExecutionDecision, CoreError> + Send>;

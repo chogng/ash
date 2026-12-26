@@ -417,9 +417,9 @@ impl ResponsesModelSession {
         .with_headers(self.provider.adapter.fixed_headers())?)
     }
 }
-struct Events<'a> {
-    inner: &'a mut dyn ModelEventSink,
-    failure: Option<ModelProviderError>,
+pub(super) struct Events<'a> {
+    pub(super) inner: &'a mut dyn ModelEventSink,
+    pub(super) failure: Option<ModelProviderError>,
 }
 impl ApiStreamSink for Events<'_> {
     fn emit(&mut self, event: ModelStreamEvent) -> Result<(), ApiError> {

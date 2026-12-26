@@ -1,5 +1,6 @@
 use super::code_mode::CodeModeBroker;
 use super::recover_dispatch;
+use super::tool_scheduler::EarlyReviews;
 use super::tool_scheduler::ToolScheduler;
 use super::tool_scheduler::ToolSchedulingProgress;
 use crate::ActionPolicyService;
@@ -579,7 +580,7 @@ impl TurnExecutor {
             .unwrap_or_else(|| Arc::clone(&self.model_source));
         let policy = self
             .policy_source
-            .snapshot(Arc::clone(&model))
+            .snapshot_for_mode(Arc::clone(&model), turn.approval_mode)
             .await?
             .unwrap_or_else(|| Arc::clone(&self.policy_source));
         let advisor = if let Some(advisor_model) = advisor_model {
@@ -907,12 +908,28 @@ impl TurnExecutor {
         thread_id: &ThreadId,
         turn_id: &TurnId,
         cancellation: &CancellationToken,
+        publish_after: Option<(u64, EarlyReviews)>,
     ) -> Result<Option<TurnExecutionOutcome>, ExecutionFailure> {
-        let progress = self
-            .tool_scheduler()
-            .run_pending(thread_id, turn_id, cancellation)
-            .await
-            .map_err(ExecutionFailure::service)?;
+        let scheduler = self.tool_scheduler();
+        let progress = match publish_after {
+            Some((sequence, early)) => {
+                scheduler
+                    .with_early_reviews(early)
+                    .run_while_publishing(
+                        thread_id,
+                        turn_id,
+                        cancellation,
+                        self.publish_committed_after(thread_id, sequence),
+                    )
+                    .await
+            }
+            None => {
+                scheduler
+                    .run_pending(thread_id, turn_id, cancellation)
+                    .await
+            }
+        }
+        .map_err(ExecutionFailure::service)?;
         Ok(match progress {
             ToolSchedulingProgress::Complete => None,
             ToolSchedulingProgress::WaitingForApproval => {
@@ -944,7 +961,7 @@ impl TurnExecutor {
                 .await;
         }
         if let Some(waiting) = self
-            .run_pending_tools(thread_id, turn_id, cancellation)
+            .run_pending_tools(thread_id, turn_id, cancellation, None)
             .await?
         {
             return Ok(waiting);
@@ -1218,6 +1235,14 @@ impl TurnExecutor {
                     stream_sequence,
                     cancellation.clone(),
                 );
+                if turn.approval_mode == ash_protocol::ApprovalMode::Auto
+                    && turn.tool_mode.exposes_direct_tools()
+                {
+                    stream.preview = Some((
+                        self.tool_scheduler(),
+                        request.tools.iter().map(|tool| tool.name.clone()).collect(),
+                    ));
+                }
                 let mut attempt = crate::diagnostic_model::start_attempt(
                     self.threads.diagnostics.as_deref(),
                     core_api::InferenceContext {
@@ -1309,6 +1334,9 @@ impl TurnExecutor {
             let source_thread_sequence = invocation.context().source_thread_sequence();
             measurement_policy.finish_invocation();
             let tool_calls = response.tool_calls().cloned().collect::<Vec<_>>();
+            if tool_calls.len() != 1 {
+                stream.early = EarlyReviews::default();
+            }
             let mut decision = decide_model_response(&response, turn.nonterminal_continuations);
             let validation = validate_model_tool_calls(&tool_calls, &request.tools);
             if validation.is_err() {
@@ -1382,11 +1410,16 @@ impl TurnExecutor {
                     )));
                 }
             }
-            // Make parent calls observable before a long-running control tool can request
-            // nested approval. Its own publisher must not advance past an unseen parent.
-            self.publish_committed_after(thread_id, step.sequence).await;
+            // Only the committed attempt may hand off its advisory work. The
+            // scheduler keeps execution and interaction behind publication.
+            let publish_after = if turn.approval_mode == ash_protocol::ApprovalMode::Auto {
+                Some((step.sequence, stream.early))
+            } else {
+                self.publish_committed_after(thread_id, step.sequence).await;
+                None
+            };
             if let Some(waiting) = self
-                .run_pending_tools(thread_id, turn_id, cancellation)
+                .run_pending_tools(thread_id, turn_id, cancellation, publish_after)
                 .await?
             {
                 return Ok(waiting);
@@ -1451,7 +1484,7 @@ impl TurnExecutor {
                 .await;
         }
         if let Some(waiting) = self
-            .run_pending_tools(thread_id, turn_id, cancellation)
+            .run_pending_tools(thread_id, turn_id, cancellation, None)
             .await?
         {
             return Ok(waiting);
@@ -1964,6 +1997,9 @@ fn validate_model_tool_calls(
 }
 
 struct InvocationStream {
+    preview: Option<(ToolScheduler, BTreeSet<ash_protocol::ToolName>)>,
+    early: EarlyReviews,
+    completed_messages: Vec<ThreadItem>,
     milestones: Option<Arc<TurnMilestones>>,
     tool_items: BTreeMap<String, ItemId>,
     threads: Arc<ThreadController>,
@@ -1999,6 +2035,9 @@ impl InvocationStream {
     ) -> Self {
         let stream_instance_id = executor.threads.next_stream_instance_id();
         Self {
+            preview: None,
+            early: EarlyReviews::default(),
+            completed_messages: Vec::new(),
             milestones: executor.milestones.clone(),
             threads: executor.threads.clone(),
             updates: executor.updates.clone(),
@@ -2223,6 +2262,34 @@ impl ModelStreamSink for InvocationStream {
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         match event {
+            ModelStreamEvent::ToolCallCompleted(call) => {
+                // Sibling calls are themselves review evidence. Speculate at most
+                // once per response and never reuse a partial batch's context.
+                if let Some((scheduler, allowed)) = self.preview.take()
+                    && allowed.contains(&call.name)
+                    && call.arguments.is_object()
+                    && self.messages.len() == self.completed_messages.len()
+                    && self.tool_items.keys().all(|id| id == call.id.as_str())
+                {
+                    let item_id = self
+                        .tool_items
+                        .entry(call.id.to_string())
+                        .or_insert_with(|| self.threads.next_stream_item_id())
+                        .clone();
+                    self.early = scheduler.prefetch(
+                        ash_action_policy::ToolCallScope {
+                            thread_id: self.thread_id.clone(),
+                            turn_id: self.turn_id.clone(),
+                            call_id: call.id.clone(),
+                        },
+                        call,
+                        item_id,
+                        self.durable_sequence,
+                        std::mem::take(&mut self.completed_messages),
+                        &self.cancellation,
+                    );
+                }
+            }
             ModelStreamEvent::ToolCallDelta {
                 id,
                 name,
@@ -2284,6 +2351,15 @@ impl ModelStreamSink for InvocationStream {
             }
             ModelStreamEvent::MessageCompleted(message) => {
                 let item_id = self.start_message(&message.id, message.phase.clone());
+                if self.preview.is_some() && !message.text.trim().is_empty() {
+                    self.completed_messages.push(ThreadItem::AgentMessage {
+                        item_id: item_id.clone(),
+                        turn_id: self.turn_id.clone(),
+                        text: strip_citations(&message.text).0,
+                        phase: message.phase.clone(),
+                        citations: message.citations.clone(),
+                    });
+                }
                 let state = self.messages.get_mut(&message.id).unwrap();
                 let parsed = state.parser.finish();
                 if !parsed.visible_text.is_empty() {

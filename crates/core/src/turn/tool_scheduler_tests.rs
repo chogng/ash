@@ -552,6 +552,149 @@ async fn scheduler_preserves_deterministic_decisions_without_automatic_review() 
 }
 
 #[tokio::test]
+async fn steering_cancels_a_pending_assessment_without_waiting_for_a_model_reply() {
+    struct SlowReviewer {
+        started: Mutex<Option<tokio::sync::oneshot::Sender<CancellationToken>>>,
+        intents: Mutex<Vec<String>>,
+    }
+    impl ActionPolicyService for SlowReviewer {
+        fn revision(&self) -> String {
+            AskPolicy.revision()
+        }
+
+        fn decide_async<'a>(
+            &'a self,
+            context: Option<&'a core_api::ActionPolicyContext<'_>>,
+            request: &'a ActionReviewRequest,
+            cancellation: &'a CancellationToken,
+        ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
+            AskPolicy.decide_async(context, request, cancellation)
+        }
+
+        fn review_approval_async<'a>(
+            &'a self,
+            request: &'a ActionReviewRequest,
+            cancellation: &'a CancellationToken,
+            _: Option<ash_utils_critical_path::ReviewExecution>,
+        ) -> core_api::PolicyFuture<'a, Option<ExecutionDecision>> {
+            Box::pin(async move {
+                self.intents
+                    .lock()
+                    .unwrap()
+                    .push(request.context().user_intent().to_owned());
+                let first = self.started.lock().unwrap().take();
+                if let Some(started) = first {
+                    started.send(cancellation.clone()).unwrap();
+                    std::future::pending::<()>().await;
+                }
+                Ok(None)
+            })
+        }
+    }
+    let (started, pending) = tokio::sync::oneshot::channel();
+    let policy = Arc::new(SlowReviewer {
+        started: Mutex::new(Some(started)),
+        intents: Mutex::new(Vec::new()),
+    });
+    let fixture = fixture_with_approval_mode(
+        Arc::new(ReviewTool::default()),
+        policy.clone(),
+        ash_protocol::ApprovalMode::Auto,
+    )
+    .await;
+    let turn = CancellationSource::new().token();
+    let (progress, old_attempt) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(
+            fixture
+                .scheduler
+                .run_pending(&fixture.thread_id, &fixture.turn_id, &turn),
+            async {
+                let old = pending.await.unwrap();
+                assert!(!old.is_cancelled());
+                steer_during_review(&fixture.threads, &fixture.thread_id, &fixture.turn_id).await;
+                old
+            }
+        )
+    })
+    .await
+    .expect("an obsolete assessment must not hold up the new review");
+    assert!(old_attempt.is_cancelled());
+    assert!(!turn.is_cancelled());
+    assert_eq!(
+        policy.intents.lock().unwrap().as_slice(),
+        ["run", "Do not publish"]
+    );
+    assert_eq!(progress, Ok(ToolSchedulingProgress::WaitingForApproval));
+    assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn scores_while_publishing_but_rechecks_withdrawn_authorization_before_execution() {
+    let fixture = fixture_with_approval_mode(
+        Arc::new(ReviewTool::default()),
+        Arc::new(AskPolicy),
+        ash_protocol::ApprovalMode::Auto,
+    )
+    .await;
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let policy = Arc::new(ContextAwarePolicy {
+        engine: ActionPolicyEngine::with_no_exec_rules(
+            ActionPolicyRevision::new("policy-v1"),
+            ContextAwareClassifier {
+                threads: fixture.threads.clone(),
+                thread_id: fixture.thread_id.clone(),
+                turn_id: fixture.turn_id.clone(),
+                observed: observed.clone(),
+                edit_during_review: ReviewEdit::None,
+            },
+            ReviewFailurePolicy::Block,
+        ),
+    });
+    let scheduler = ToolScheduler::new(
+        tokio::runtime::Handle::current(),
+        fixture.threads.clone(),
+        fixture.tools.clone(),
+        policy,
+    );
+    let publish = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while observed.lock().unwrap().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("review must not wait for publication");
+        assert_eq!(observed.lock().unwrap().as_slice(), ["run"]);
+        assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
+        steer_during_review(&fixture.threads, &fixture.thread_id, &fixture.turn_id).await;
+    };
+    let result = scheduler
+        .run_while_publishing(
+            &fixture.thread_id,
+            &fixture.turn_id,
+            &CancellationSource::new().token(),
+            publish,
+        )
+        .await;
+    assert_eq!(result, Ok(ToolSchedulingProgress::Complete));
+    assert_eq!(
+        observed.lock().unwrap().as_slice(),
+        ["run", "Do not publish"]
+    );
+    assert!(fixture.tools.authorizations.lock().unwrap().is_empty());
+    let snapshot = fixture
+        .threads
+        .read_thread(&fixture.thread_id)
+        .await
+        .unwrap();
+    assert!(
+        !snapshot
+            .tool_execution_starts
+            .contains_key(&fixture.call_id)
+    );
+}
+
+#[tokio::test]
 async fn auto_review_rechecks_user_input_added_during_review() {
     let mut fixture = fixture_with_approval_mode(
         Arc::new(ReviewTool::default()),

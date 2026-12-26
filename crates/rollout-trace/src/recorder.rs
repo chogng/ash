@@ -1189,6 +1189,7 @@ impl ModelAttemptTrace {
         };
         let addition = match event {
             // Tool arguments belong to the final response's calls, not partial assistant text.
+            ModelStreamEvent::ToolCallCompleted(_) => return,
             ModelStreamEvent::ToolCallDelta { .. } => 0,
             ModelStreamEvent::TextDelta(text)
             | ModelStreamEvent::ReasoningDelta(text)
@@ -1225,6 +1226,7 @@ impl ModelAttemptTrace {
             }
             ModelStreamEvent::TextDelta(_)
             | ModelStreamEvent::ReasoningDelta(_)
+            | ModelStreamEvent::ToolCallCompleted(_)
             | ModelStreamEvent::ToolCallDelta { .. } => None,
         };
         if let Some((id, phase, delta)) = message {
@@ -1264,6 +1266,7 @@ impl ModelAttemptTrace {
             ModelStreamEvent::ReasoningDelta(text) => active.reasoning.push_str(text),
             ModelStreamEvent::MessageStarted { .. }
             | ModelStreamEvent::MessageCompleted(_)
+            | ModelStreamEvent::ToolCallCompleted(_)
             | ModelStreamEvent::ToolCallDelta { .. } => {}
         }
     }

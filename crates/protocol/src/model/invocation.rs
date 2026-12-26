@@ -166,6 +166,9 @@ pub struct AssistantMessage {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "type", content = "text", rename_all = "camelCase")]
 pub enum ModelStreamEvent {
+    /// Complete arguments for speculative read-only review. Only the final response
+    /// can admit a Tool Call to the durable execution queue.
+    ToolCallCompleted(ToolCall),
     /// Incremental arguments are display evidence only; the final response admits execution.
     ToolCallDelta {
         id: String,

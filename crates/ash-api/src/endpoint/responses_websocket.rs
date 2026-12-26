@@ -116,6 +116,10 @@ impl ResponsesWebSocketSession {
     pub fn is_open(&self) -> bool {
         self.socket.is_some()
     }
+    /// Keeps the transport but prevents the next request from continuing an earlier response.
+    pub fn forget_response(&mut self) {
+        self.baseline = None;
+    }
     pub fn abort(&mut self) {
         self.socket = None;
         self.baseline = None;
@@ -223,7 +227,7 @@ impl ResponsesWebSocketSession {
         self.stats.requests_sent += 1;
         self.stats.incremental_requests += u64::from(incremental);
         self.stats.input_items_sent += sent_items;
-        let mut events = ResponsesEventDecoder::new();
+        let mut events = ResponsesEventDecoder::for_endpoint(self.endpoint);
         let mut response_id: Option<String> = None;
         for _ in 0..100_000 {
             let event = socket.receive(cancellation).await?;

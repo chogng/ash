@@ -1,4 +1,6 @@
 mod batch;
+mod prefetch;
+pub(super) use prefetch::EarlyReviews;
 
 use super::code_mode::CodeModeBroker;
 use super::policy_feedback::denied_feedback;
@@ -95,6 +97,8 @@ impl SchedulerTiming {
 
 #[derive(Clone)]
 pub(super) struct ToolScheduler {
+    early: EarlyReviews,
+    publication: Option<tokio::sync::watch::Receiver<bool>>,
     executor: Handle,
     slot: Option<Arc<BatchSlot>>,
     threads: Arc<ThreadController>,
@@ -118,6 +122,8 @@ impl ToolScheduler {
         policy: Arc<dyn ActionPolicyService>,
     ) -> Self {
         Self {
+            early: EarlyReviews::default(),
+            publication: None,
             executor,
             slot: None,
             threads,
@@ -132,6 +138,11 @@ impl ToolScheduler {
             gate: Arc::default(),
             timing: SchedulerTiming::Disabled,
         }
+    }
+
+    pub(super) fn with_early_reviews(mut self, early: EarlyReviews) -> Self {
+        self.early = early;
+        self
     }
 
     pub(super) fn with_harness_context(
@@ -190,6 +201,37 @@ impl ToolScheduler {
     ) -> Self {
         self.timing = path.map_or(SchedulerTiming::Disabled, SchedulerTiming::Nested);
         self
+    }
+
+    /// Start read-only preparation and risk scoring while the committed calls are
+    /// being published. Each worker owns its assessment, never a reusable grant.
+    pub(super) async fn run_while_publishing(
+        mut self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        cancellation: &CancellationToken,
+        publish: impl Future<Output = ()>,
+    ) -> Result<ToolSchedulingProgress, CoreError> {
+        let (ready, published) = tokio::sync::watch::channel(false);
+        self.publication = Some(published);
+        let ((), outcome) = tokio::join!(
+            async move {
+                publish.await;
+                ready.send_replace(true);
+            },
+            self.run_pending(thread_id, turn_id, cancellation),
+        );
+        outcome
+    }
+
+    async fn wait_for_publication(&self) -> Result<(), CoreError> {
+        if let Some(mut published) = self.publication.clone() {
+            published
+                .wait_for(|ready| *ready)
+                .await
+                .map_err(|_| CoreError::Cancelled("tool call publication interrupted".into()))?;
+        }
+        Ok(())
     }
 
     pub(super) async fn run_pending(
@@ -277,6 +319,7 @@ impl ToolScheduler {
             drop(selection);
             let Some((snapshot, pending)) = work else {
                 if resolved_any && target_tool_call_id.is_none() {
+                    self.wait_for_publication().await?;
                     let _ = self
                         .hooks
                         .event(
@@ -359,7 +402,7 @@ impl ToolScheduler {
                 continue;
             }
             if !snapshot.started_tool_calls.contains(&pending.call.id)
-                && let Some(provider) = &self.harness_context
+                && self.harness_context.is_some()
             {
                 let boundary = match pending.binding.as_ref().map(|binding| &binding.caller) {
                     Some(ash_protocol::ToolCallCaller::CodeMode {
@@ -368,16 +411,7 @@ impl ToolScheduler {
                     }) => parent_tool_call_id,
                     _ => &pending.call.id,
                 };
-                let paths = read_paths_before_call(&snapshot, turn_id, boundary);
-                let request = crate::HarnessContextRequest {
-                    scope: crate::HarnessContextScope::Turn {
-                        session_id: &snapshot.session_id,
-                        thread_id: thread_id,
-                        turn_id: turn_id,
-                    },
-                    read_paths: &paths,
-                };
-                match provider.validate_tool_context(&request, &pending.call) {
+                match self.validate_tool_context(&snapshot, turn_id, boundary, &pending.call) {
                     Ok(()) => {}
                     Err(CoreError::InvalidInput(message)) => {
                         self.record_failure(thread_id, turn_id, pending.call.id, message)
@@ -389,6 +423,13 @@ impl ToolScheduler {
             }
             let frozen_policy_revision = turn.policy_revision.as_str();
             let approval_mode = turn.approval_mode;
+            if approval_mode != ash_protocol::ApprovalMode::Auto
+                || snapshot.started_tool_calls.contains(&pending.call.id)
+                || resolved_approval(&snapshot.resolved_interactions, turn_id, &pending.item_id)
+                    .is_some()
+            {
+                self.wait_for_publication().await?;
+            }
             // Binding validation can pin a different tool generation. Retry
             // withdrawn parallel support through the outer dispatch loop.
             if self.slot.is_some() && !self.tools.supports_parallel(&pending.call) {
@@ -649,33 +690,47 @@ impl ToolScheduler {
                 thread: thread_id,
                 turn: turn_id,
             };
+            let automatic = approval_mode == ash_protocol::ApprovalMode::Auto;
+            let assessment = cancellation.child_source();
+            let assessment_token = assessment.token();
             let decision = crate::turn_policy::decide_turn_action_in_context(
                 self.policy.as_ref(),
                 frozen_policy_revision,
                 approval_mode,
                 &reviewed,
-                cancellation,
+                &assessment_token,
                 Some(&policy_context),
                 timing.path(),
-            )
-            .await?;
-            if approval_mode == ash_protocol::ApprovalMode::Auto
-                && !{
-                    let current = self.threads.read_thread(thread_id).await?;
-                    if let Some(slot) = &self.slot {
-                        self.threads
-                            .review_context_unchanged(
-                                &current,
-                                snapshot.sequence,
-                                turn_id,
-                                Some(&slot.calls),
-                            )
-                            .await
-                    } else {
-                        Ok(current.sequence == snapshot.sequence)
+                self.early
+                    .take(&pending.call, pending.binding.as_ref(), &reviewed),
+            );
+            // A steer or a sibling result can supersede a slow model call. Drop the
+            // old review immediately instead of waiting for its result or timeout.
+            let decision = if automatic {
+                tokio::select! {
+                    biased;
+                    result = decision => Some(result?),
+                    changed = self.review_invalidated(&snapshot, turn_id) => {
+                        changed?;
+                        assessment.cancel();
+                        None
                     }
-                }?
-            {
+                }
+            } else {
+                Some(decision.await?)
+            };
+            self.wait_for_publication().await?;
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            if automatic && self.policy.revision() != frozen_policy_revision {
+                return Err(CoreError::Policy(
+                    "Turn policy revision changed during automatic review".into(),
+                ));
+            }
+            // The result may have raced an update, including while publication was blocked.
+            let current = !automatic || self.review_still_current(&snapshot, turn_id).await?;
+            let Some(decision) = decision.filter(|_| current) else {
                 refreshes += 1;
                 if refreshes == 3 {
                     self.record_failure(
@@ -687,7 +742,7 @@ impl ToolScheduler {
                     .await?;
                 }
                 continue;
-            }
+            };
             match decision {
                 ExecutionDecision::RunSandboxed(sandbox) => {
                     let progress = self
@@ -905,6 +960,65 @@ impl ToolScheduler {
         }
     }
 
+    async fn review_invalidated(
+        &self,
+        snapshot: &ThreadSnapshot,
+        turn_id: &TurnId,
+    ) -> Result<(), CoreError> {
+        loop {
+            // Subscribe first so an update between the snapshot read and the wait is not lost.
+            let changed = self.threads.thread_changed(&snapshot.thread_id)?;
+            if !self.review_still_current(snapshot, turn_id).await? {
+                return Ok(());
+            }
+            changed.await;
+        }
+    }
+
+    async fn review_still_current(
+        &self,
+        snapshot: &ThreadSnapshot,
+        turn_id: &TurnId,
+    ) -> Result<bool, CoreError> {
+        let changed = self
+            .threads
+            .with_thread_snapshot(&snapshot.thread_id, |current| {
+                Ok((current.sequence != snapshot.sequence).then(|| current.into_owned()))
+            })
+            .await?;
+        let Some(current) = changed else {
+            return Ok(true);
+        };
+        let Some(slot) = &self.slot else {
+            return Ok(false);
+        };
+        self.threads
+            .review_context_unchanged(&current, snapshot.sequence, turn_id, Some(&slot.calls))
+            .await
+    }
+
+    fn validate_tool_context(
+        &self,
+        snapshot: &ThreadSnapshot,
+        turn_id: &TurnId,
+        boundary: &ToolCallId,
+        call: &ToolCall,
+    ) -> Result<(), CoreError> {
+        let Some(provider) = &self.harness_context else {
+            return Ok(());
+        };
+        let paths = read_paths_before_call(snapshot, turn_id, boundary);
+        let request = crate::HarnessContextRequest {
+            scope: crate::HarnessContextScope::Turn {
+                session_id: &snapshot.session_id,
+                thread_id: &snapshot.thread_id,
+                turn_id,
+            },
+            read_paths: &paths,
+        };
+        provider.validate_tool_context(&request, call)
+    }
+
     async fn prepare_review(
         &self,
         snapshot: &ThreadSnapshot,
@@ -916,6 +1030,24 @@ impl ToolScheduler {
             .code_mode
             .as_ref()
             .filter(|broker| broker.owns_control_binding(call, call_binding(snapshot, item_id)));
+        let facts = self.review_facts(snapshot, turn_id, call)?;
+        let (request, evidence) = match control_broker {
+            Some(broker) => (broker.prepare_control(call)?, Vec::new()),
+            None => (
+                self.tools.prepare_with_facts(call, &facts).await?,
+                self.tools.review_evidence(call)?,
+            ),
+        };
+        self.complete_review_input(snapshot, turn_id, item_id, request, evidence)
+            .await
+    }
+
+    fn review_facts(
+        &self,
+        snapshot: &ThreadSnapshot,
+        turn_id: &TurnId,
+        call: &ToolCall,
+    ) -> Result<ToolExecutionFacts, CoreError> {
         let facts = ToolExecutionFacts::for_turn(
             snapshot,
             turn_id,
@@ -930,13 +1062,17 @@ impl ToolScheduler {
                 call.name
             )));
         }
-        let (request, mut evidence) = match control_broker {
-            Some(broker) => (broker.prepare_control(call)?, Vec::new()),
-            None => (
-                self.tools.prepare_with_facts(call, &facts).await?,
-                self.tools.review_evidence(call)?,
-            ),
-        };
+        Ok(facts)
+    }
+
+    async fn complete_review_input(
+        &self,
+        snapshot: &ThreadSnapshot,
+        turn_id: &TurnId,
+        item_id: &ItemId,
+        request: ash_action_policy::ActionReviewRequest,
+        mut evidence: Vec<ash_protocol::ReviewEvidence>,
+    ) -> Result<ash_action_policy::ActionReviewRequest, CoreError> {
         let mode = snapshot
             .turns
             .iter()
@@ -1194,6 +1330,7 @@ impl ToolScheduler {
         tool_call_id: ToolCallId,
         message: impl Into<String>,
     ) -> Result<(), CoreError> {
+        self.wait_for_publication().await?;
         if let Some(slot) = &self.slot {
             slot.wait().await?;
         }

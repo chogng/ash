@@ -59,6 +59,11 @@ impl ReviewModelResolver {
             .runtime(ModelRuntimeRequest::new(model.clone(), provider.clone()))
             .await
             .map_err(|error| ReviewModelResolutionError(error.to_string()))?;
+        let invoker = if config.execution.approval_mode == protocol::ApprovalMode::Auto {
+            invoker.review_session().unwrap_or(invoker)
+        } else {
+            invoker
+        };
         Ok(ProviderReviewModel::new(model, invoker).with_reasoning(
             config
                 .model_reasoning_effort
@@ -125,12 +130,17 @@ impl ProviderReviewModel {
         &self.model
     }
 
+    fn is_openai_auto_review(&self) -> bool {
+        self.model.provider.as_str() == "openai" && self.model.model.as_str() == "codex-auto-review"
+    }
+
     fn request(&self, request: &ReviewModelRequest) -> ModelRequest {
         let mut model_request = ModelRequest::text(request.input_json());
         model_request.instructions = Some(format!(
-            "{}\n\nReturn JSON matching this response schema:\n{}",
+            "{}\n\nReturn JSON matching this response schema:\n{}{}",
             request.system_prompt(),
-            request.response_schema_json()
+            request.response_schema_json(),
+            request.response_guidance()
         ));
         model_request.tools.clear();
         model_request.tool_choice = ToolChoice::None;
@@ -142,6 +152,10 @@ impl ProviderReviewModel {
 }
 
 impl ReviewModel for ProviderReviewModel {
+    fn prefers_concise_reasons(&self) -> bool {
+        self.is_openai_auto_review()
+    }
+
     fn complete_async<'a>(
         &'a self,
         request: &'a ReviewModelRequest,
@@ -267,6 +281,7 @@ impl std::error::Error for ReviewModelResolutionError {}
 mod tests;
 
 /// Installs a pooled asynchronous reviewer behind the extension review contract.
+struct PooledReviewer(ReviewerPool<ProviderReviewModel>);
 pub fn install(builder: &mut extension_api::ExtensionRegistryBuilder, model: ProviderReviewModel) {
     builder.approval_reviewer(Arc::new(PooledReviewer(pool(model))));
 }
@@ -276,7 +291,6 @@ fn pool(model: ProviderReviewModel) -> ReviewerPool<ProviderReviewModel> {
     let tags = model.metric_tags();
     ReviewerPool::new(model).with_metrics(metrics, tags)
 }
-struct PooledReviewer(ReviewerPool<ProviderReviewModel>);
 impl extension_api::ApprovalReviewContributor for PooledReviewer {
     fn review_async<'a>(
         &'a self,
@@ -326,10 +340,12 @@ fn configured_reviewer(
         model.model().model,
         model.reasoning
     );
+    let supports_prefetch = model.is_openai_auto_review();
     let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.approval_reviewer(Arc::new(PooledReviewer(make_pool(model))));
     extension_api::ApprovalReviewer::Configured {
         identity,
+        supports_prefetch,
         registry: Arc::new(builder.build()),
     }
 }
@@ -349,6 +365,7 @@ impl model_provider::ModelEventSink for FirstToken {
             | protocol::ModelStreamEvent::ReasoningDelta(text)
             | protocol::ModelStreamEvent::MessageDelta { text, .. } => !text.is_empty(),
             protocol::ModelStreamEvent::MessageCompleted(_)
+            | protocol::ModelStreamEvent::ToolCallCompleted(_)
             | protocol::ModelStreamEvent::ToolCallDelta { .. }
             | protocol::ModelStreamEvent::MessageStarted { .. } => false,
         };

@@ -37,6 +37,33 @@ fn compatible_apis_encode_the_same_levels_in_protocol_specific_fields() {
 }
 
 #[test]
+fn chatgpt_subscription_omits_temperature_for_review_and_chat() {
+    let mut request = ModelRequest::text("review");
+    for (model, temperature) in [("codex-auto-review", 0.0), ("gpt-6-astra", 0.5)] {
+        request.temperature = Some(temperature);
+        let body = build_request(ApiEndpoint::ChatGptResponses, model, &request).unwrap();
+        assert!(body.get("temperature").is_none());
+    }
+}
+
+#[test]
+fn other_responses_endpoints_keep_their_temperature_contracts() {
+    let mut request = ModelRequest::text("hello");
+    request.temperature = Some(0.5);
+    for endpoint in [
+        ApiEndpoint::OpenAiResponses,
+        ApiEndpoint::XaiSubscriptionResponses,
+    ] {
+        let body = build_request(endpoint, "test", &request).unwrap();
+        assert_eq!(body["temperature"], 0.5);
+    }
+    assert!(matches!(
+        build_request(ApiEndpoint::ChatGptPlanResponses, "test", &request),
+        Err(ApiError::InvalidRequest(message)) if message.contains("temperature")
+    ));
+}
+
+#[test]
 fn persistent_uses_the_connection_contract_and_never_sends_a_literal_preset() {
     let mut request = ModelRequest::text("hello");
     request.reasoning = Some(crate::ReasoningConfig {

@@ -273,8 +273,8 @@ async fn production_review_metrics_distinguish_deadlines_from_dropped_tasks() {
     }
 }
 
-#[test]
-fn completed_async_review_is_measured_before_the_consumer_waits() {
+#[tokio::test]
+async fn completed_async_review_is_measured_before_the_consumer_waits() {
     let metrics = diagnostics::Metrics::default();
     let pool = ReviewerPool::new(TransientModel(Arc::new(AtomicUsize::new(0))))
         .with_metrics(metrics.clone(), vec![]);
@@ -291,7 +291,7 @@ fn completed_async_review_is_measured_before_the_consumer_waits() {
             Instant::now() < deadline,
             "review was not measured on completion"
         );
-        std::thread::sleep(Duration::from_millis(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     drop(task);
     let snapshot = metrics.snapshot();
@@ -325,8 +325,8 @@ impl ReviewModel for PendingModel {
     }
 }
 
-#[test]
-fn deadline_drops_a_suspended_native_review_and_returns_its_permit() {
+#[tokio::test]
+async fn deadline_drops_a_suspended_native_review_and_returns_its_permit() {
     let started = Arc::new(AtomicUsize::new(0));
     let pool = ReviewerPool::with_limits(
         PendingModel(started.clone()),
@@ -338,11 +338,12 @@ fn deadline_drops_a_suspended_native_review_and_returns_its_permit() {
     .unwrap();
     let source = CancellationSource::new();
     let task = pool.submit(request(), &source.token()).unwrap();
-    let outcome = async_utils::block_on(async_utils::wait_until(
+    let outcome = async_utils::wait_until(
         task.wait_async(),
         Instant::now() + Duration::from_secs(3),
         &source.token(),
-    ));
+    )
+    .await;
     assert!(matches!(
         outcome,
         Ok(WaitOutcome::Ready(Err(AutoReviewError::TimedOut)))

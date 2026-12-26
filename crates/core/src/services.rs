@@ -225,6 +225,13 @@ impl OneTimeToolGrant {
 pub type ToolServiceFuture<'a, T = ToolExecutionOutput> =
     std::pin::Pin<Box<dyn Future<Output = Result<T, CoreError>> + Send + 'a>>;
 
+/// Read-only preparation of one streamed call, without reserving execution state.
+pub struct ToolReviewPreview {
+    pub binding: ToolCallBinding,
+    pub request: ActionReviewRequest,
+    pub evidence: Vec<ReviewEvidence>,
+}
+
 /// Executes tools selected and durably recorded by Core.
 ///
 /// Implementations expose immutable definitions and execute only the exact materialized call
@@ -232,6 +239,16 @@ pub type ToolServiceFuture<'a, T = ToolExecutionOutput> =
 /// never mutate Thread state directly.
 #[async_trait::async_trait]
 pub trait ToolService: Send + Sync {
+    /// Opt in only when preparation can be discarded without pinning the call,
+    /// registering an execution, or interacting with the user.
+    fn preview_review<'a>(
+        &'a self,
+        _: &'a ToolCall,
+        _: &'a ToolExecutionFacts,
+    ) -> ToolServiceFuture<'a, Option<ToolReviewPreview>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Opt in only when this resolved handler can run alongside other readers.
     fn supports_parallel(&self, _call: &ToolCall) -> bool {
         false

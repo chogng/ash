@@ -41,6 +41,11 @@ impl std::error::Error for ReviewModelError {}
 /// enforce the response budget while collecting provider output; the classifier checks it again
 /// before parsing.
 pub trait ReviewModel: Send + Sync {
+    /// Requests a shorter explanation without changing the recommendation contract.
+    fn prefers_concise_reasons(&self) -> bool {
+        false
+    }
+
     /// The classifier drops this future on cancellation.
     fn complete_async<'a>(
         &'a self,
@@ -58,20 +63,21 @@ pub struct ReviewModelRequest {
     system_prompt: &'static str,
     input_json: String,
     response_schema_json: &'static str,
+    response_guidance: &'static str,
     maximum_response_bytes: usize,
 }
 
 impl ReviewModelRequest {
     pub(crate) fn new(
-        system_prompt: &'static str,
+        protocol: &crate::model_contract::ReviewProtocol,
         input_json: String,
-        response_schema_json: &'static str,
         maximum_response_bytes: usize,
     ) -> Self {
         Self {
-            system_prompt,
+            system_prompt: protocol.system_prompt(),
             input_json,
-            response_schema_json,
+            response_schema_json: protocol.response_schema_json(),
+            response_guidance: protocol.response_guidance,
             maximum_response_bytes,
         }
     }
@@ -86,6 +92,10 @@ impl ReviewModelRequest {
 
     pub fn response_schema_json(&self) -> &str {
         self.response_schema_json
+    }
+
+    pub fn response_guidance(&self) -> &str {
+        self.response_guidance
     }
 
     pub fn maximum_response_bytes(&self) -> usize {

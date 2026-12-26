@@ -53,7 +53,8 @@ async fn resolve_review(fixture: &Fixture, decision: ToolResultReviewDecision) {
         .unwrap();
 }
 
-#[tokio::test]
+// The synchronous interaction owner waits for a scheduler task on the Tokio runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn result_review_withholds_until_exact_reply_without_reexecuting_or_undoing() {
     for (decision, is_error) in [
         (ToolResultReviewDecision::Share, false),
@@ -310,7 +311,7 @@ async fn result_review_rejects_unexecuted_and_completed_calls_and_oversized_evid
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelled_result_review_does_not_disclose_or_reexecute() {
     let tool = Arc::new(ReviewTool {
         outputs: Mutex::new(VecDeque::from([

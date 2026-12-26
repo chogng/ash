@@ -129,6 +129,14 @@ impl ToolExecutorRuntime {
         self.executor.as_ref()
     }
 
+    pub(super) async fn preview_review(
+        &self,
+        call: &ToolCall,
+        facts: &ToolExecutionFacts,
+    ) -> Result<ActionReviewRequest, CoreError> {
+        Ok(self.reviewer.prepare_with_facts(call, facts).await?.review)
+    }
+
     pub(crate) async fn prepare_with_facts(
         &self,
         call: &ToolCall,

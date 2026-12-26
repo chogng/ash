@@ -111,7 +111,7 @@ impl OperationClient for CapturingTransport {
     }
 }
 
-struct FailingTransport;
+pub(crate) struct FailingTransport;
 
 impl OperationClient for FailingTransport {
     fn execute_async<'a>(
@@ -330,7 +330,7 @@ fn provider_config(provider: &str) -> ModelProviderConfig {
     ModelProviderConfig::for_connection(ash_protocol::ModelConnectionId::new(provider).unwrap())
 }
 
-fn provider_config_with_endpoint(
+pub(crate) fn provider_config_with_endpoint(
     provider: &str,
     base_url: impl Into<String>,
 ) -> ModelProviderConfig {

@@ -525,6 +525,34 @@ impl ToolService for ReloadableToolService {
             .resolve_execution_interaction(call, request, response)
     }
 
+    fn preview_review<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        facts: &'a ToolExecutionFacts,
+    ) -> ash_core::ToolServiceFuture<'a, Option<ash_core::ToolReviewPreview>> {
+        Box::pin(async move {
+            // Hold the generation locally. Only the committed binding may pin it
+            // or install a prepared execution in the executor's call table.
+            let generation = self.runtime.current_generation();
+            let tools = &generation.tools;
+            let Some(binding) = with_registry_incarnation(
+                tools.bind_call(call, ToolCallCaller::Direct)?,
+                &self.runtime.incarnation,
+            ) else {
+                return Ok(None);
+            };
+            let request = match tools.runtime(call)?.1 {
+                ToolRoute::Service(service) => service.prepare_with_facts(call, facts).await?,
+                ToolRoute::Executor(executor) => executor.preview_review(call, facts).await?,
+            };
+            Ok(Some(ash_core::ToolReviewPreview {
+                binding,
+                request,
+                evidence: tools.review_evidence(call)?,
+            }))
+        })
+    }
+
     fn prepare_with_facts<'a>(
         &'a self,
         call: &'a ToolCall,

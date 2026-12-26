@@ -764,6 +764,7 @@ impl ToolExecutionOrchestrator {
             context.cancellation,
             Some(&policy_context),
             context.timing.path(),
+            None,
         )
         .await
         {
@@ -1129,6 +1130,7 @@ impl ToolInteractionService for CoreToolInteractions {
                 cancellation,
                 Some(&context),
                 self.path.as_ref(),
+                None,
             )
             .await?;
             match decision {

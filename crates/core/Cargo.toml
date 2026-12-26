@@ -16,7 +16,7 @@ path = "src/lib.rs"
 
 [dependencies]
 async-trait.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 ash-direct-tool-timing.workspace = true
 ash-utils-critical-path.workspace = true
 ash-utils-string = { workspace = true }
@@ -51,7 +51,6 @@ ash-utils-image = { workspace = true }
 ash-utils-stream-parser = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
 allocation-counter = { workspace = true }
 ash-rollout-trace = { workspace = true }
 attachment-store = { workspace = true }

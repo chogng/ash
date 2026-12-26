@@ -90,6 +90,7 @@ pub use services::ToolAuthorization;
 pub use services::ToolInteractionFuture;
 pub use services::ToolInteractionService;
 pub use services::ToolOutputSink;
+pub use services::ToolReviewPreview;
 pub use services::ToolService;
 pub use services::ToolServiceFuture;
 pub use services::ToolUserInputOutcome;
