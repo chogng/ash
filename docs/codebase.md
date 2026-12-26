@@ -38,7 +38,7 @@ flowchart TD
 Config 只保存模型引用和行为意图。Secret Store 保存凭据。可重建索引由 Codebase Store 保存；
 Cloud grant、同步 generation、撤销和待删除状态由 Cloud Codebase state 保存。
 
-设置界面提供 Codebase 的模型选择。App Server 配置中的 `[codebase]` `automaticContext` 默认
+设置界面提供 Codebase 的模型选择。未指定专用模型时继承[共享语义模型](preferences-and-settings.md#ai-设置搜索)。配置共享模型后，在 Codebase 设置中清空 Embedding 模型会单独停用代码语义检索，保留设置搜索。App Server 配置中的 `[codebase]` `automaticContext` 默认
 为 `"off"`，已显式设为 `"firstInvocation"` 的配置会在修改模型时保留。Agent 也可按需调用
 `search_code`。Provider 连接、地址、模型通用参数与凭据由配置和模型领域管理。Rust Config Store
 持有持久化配置，前端写入时使用配置 revision 检查冲突。

@@ -895,6 +895,8 @@ pub struct ConfigReadResult {
     pub language_servers: BTreeMap<String, LanguageServerConfigDto>,
     pub tool_search: ToolSearchConfigDto,
     pub codebase: CodebaseConfigDto,
+    #[serde(default)]
+    pub settings_search_enabled: bool,
     pub exec_policy_rules: Vec<ExecPolicyRuleDto>,
     pub tui: FrontendConfigDto,
 }
@@ -936,7 +938,27 @@ pub struct ToolSearchConfigureParams {
     pub embedding_model: Option<ModelRefDto>,
 }
 
-/// Replaces the device-local semantic model selection.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SettingsSearchDocument {
+    pub id: String,
+    pub text: String,
+}
+
+/// Only public setting metadata is indexed. No current or default values.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SettingsSearchParams {
+    pub query: String,
+    pub documents: Vec<SettingsSearchDocument>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsSearchResult {
+    pub ids: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CodebaseConfigureParams {

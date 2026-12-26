@@ -764,6 +764,12 @@ read result 的 `error` 返回。客户端的任务释放规则见[分页与取�
 
 `file/search/fuzzy` 可省略 `includePatterns` 和 `excludePatterns`。`file/search/glob` 必须传入这两个数组，允许空数组，还可指定 `requiredPattern`。过滤顺序与候选来源见[文件路径搜索](search.md#文件路径搜索)。客户端通过原连接和 `operationId` 调用对应的 `file/search/fuzzy/cancel` 或 `file/search/glob/cancel`。
 
+### 设置项语义搜索
+
+`config/read` 的 `settingsSearchEnabled` 表示已选择模型。客户端仅在该值为真时调用 `settings/search`，传入 `query` 和 `documents` 数组。每项包含唯一的 `id` 和从注册设置元数据构造的 `text`。请求不依赖当前目录。查询上限为 2 KiB，文档最多 4096 项，单项正文最多 4 KiB，正文总量最多 2 MiB。
+
+App Server 按设备内模型身份和元数据文本缓存文档向量。向量召回最多 25 项，可选的重排序模型对候选评分，结果 `ids` 按相关性排序，最多五项。向量不可用时返回空数组，客户端保留本地匹配。详见[模型选择和过滤规则](preferences-and-settings.md#ai-设置搜索)。
+
 ### Directory 代码索引
 
 `initialize.capabilities.codebase` 表示 local composition 可以在当前 directory authority 内建立

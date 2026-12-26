@@ -10,6 +10,7 @@ import { IChatWidgetService } from '../../../chat/browser/chat.js';
 import { ChatWidgetService } from '../../../chat/browser/widget/chatWidgetService.js';
 import '../../../advisor/browser/advisor.contribution.js';
 import '../../../codebase/browser/codebase.contribution.js';
+import { IAiSettingsSearchService } from '../../../../services/aiSettingsSearch/common/aiSettingsSearch.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../../../platform/codebase/common/codebaseService.js';
 import '../../../chat/browser/chat.shared.contribution.js';
 import { IBrowserPasswordService, UnavailableBrowserPasswordService } from '../../../../../platform/browserView/common/browserPasswordService.js';
@@ -3345,6 +3346,18 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			models: { embeddingModel: { provider: 'local', model: 'embed' }, rerankModel: { provider: 'local', model: 'rank' } },
 		},
 	};
+	const semanticQuery = '编辑器里的字太小了';
+	const requestedSettings = new DeferredPromise<string[]>();
+	const suggestedSettings = new DeferredPromise<string[]>();
+	services.registerInstance(IAiSettingsSearchService, {
+		onDidChange: Event.None,
+		isEnabled: async () => true,
+		search(query, documents) {
+			if (query !== semanticQuery) return Promise.resolve([]);
+			void requestedSettings.complete(documents.map(doc => doc.id));
+			return suggestedSettings.p;
+		},
+	});
 	services.registerInstance(ICodebaseService, {
 		onDidChangeConfig: codebaseChanged.event,
 		readConfig: async () => codebaseConfig,
@@ -4355,6 +4368,13 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	search.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
 	assert.equal(search.value, '');
 	assert.ok(root.querySelectorAll('.ash-settings-content-tree [data-settings-item-id]').length > 1);
+
+	await preferences.openSettings({ query: semanticQuery });
+	assert.equal(root.querySelector('[data-settings-item-id="editor.fontSize"]'), null);
+	assert.ok((await requestedSettings.p).includes('editor.fontSize'));
+	await suggestedSettings.complete(['editor.fontSize']);
+	assert.ok(root.querySelector('[data-settings-item-id="editor.fontSize"]'));
+	assert.equal(ownerDocument.activeElement, search);
 
 	await preferences.openSettings({ query: `@id:${WorkbenchConfiguration.modernUIEditorTabStyle}` });
 	const styleBeforeNavigation = configuration.getValue(WorkbenchConfiguration.modernUI);

@@ -150,7 +150,7 @@ impl RerankRequest {
 /// Model scores corresponding one-for-one with the request documents.
 ///
 /// The response preserves input order. The model adapter does not sort, filter, or truncate the
-/// candidates; that policy belongs to the calling Codebase service.
+/// candidates; that policy belongs to the caller.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RerankResponse {
     scores: Vec<f32>,
@@ -174,7 +174,7 @@ impl RerankResponse {
 /// Invokes one immutable provider/model selection through its rerank API.
 ///
 /// Implementations return one score per input document in the same order. Candidate construction,
-/// score interpretation, sorting, filtering, and truncation remain with the Codebase service.
+/// score interpretation, sorting, filtering, and truncation remain with the caller.
 #[async_trait::async_trait]
 pub trait RerankInvoker: Send + Sync {
     async fn rerank(
@@ -182,6 +182,31 @@ pub trait RerankInvoker: Send + Sync {
         request: &RerankRequest,
         cancellation: &CancellationToken,
     ) -> Result<RerankResponse, SemanticModelError>;
+}
+
+/// Scores a document against a query from the same embedding runtime.
+pub fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32, SemanticModelError> {
+    if left.len() != right.len() {
+        return Err(SemanticModelError::InvalidResponse(format!(
+            "embedding dimensions differ: query={}, document={}",
+            left.len(),
+            right.len()
+        )));
+    }
+    let dot = left
+        .iter()
+        .zip(right)
+        .map(|(left, right)| left * right)
+        .sum::<f32>();
+    let left_norm = left.iter().map(|value| value * value).sum::<f32>().sqrt();
+    let right_norm = right.iter().map(|value| value * value).sum::<f32>().sqrt();
+    let denominator = left_norm * right_norm;
+    if !denominator.is_finite() || denominator == 0.0 {
+        return Err(SemanticModelError::InvalidResponse(
+            "embedding vectors must have finite, non-zero magnitude".into(),
+        ));
+    }
+    Ok(dot / denominator)
 }
 
 #[cfg(test)]

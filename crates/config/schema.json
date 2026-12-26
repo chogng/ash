@@ -364,6 +364,10 @@
           "$ref": "#/$defs/CodebaseAutomaticContext",
           "default": "off"
         },
+        "disableSharedModels": {
+          "description": "Preserve an explicit opt-out when the profile also supplies shared models.",
+          "type": "boolean"
+        },
         "models": {
           "anyOf": [
             {
@@ -379,7 +383,7 @@
     },
     "CodebaseModelSelection": {
       "additionalProperties": false,
-      "description": "User-selected device-local models for semantic codebase indexing and query.",
+      "description": "Device-local semantic models. A domain may override the shared selection.",
       "properties": {
         "embeddingModel": {
           "$ref": "#/$defs/ModelRef"
@@ -2060,6 +2064,17 @@
     "schemaVersion": {
       "const": 15,
       "type": "integer"
+    },
+    "semantic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CodebaseModelSelection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Default device-local models for semantic search across settings and code."
     },
     "skills": {
       "$ref": "#/$defs/SkillsConfig",

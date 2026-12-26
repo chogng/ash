@@ -913,6 +913,12 @@ use crate::protocol::config::ProviderConfigureParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::ProviderRemoveParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::config::SettingsSearchDocument;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::SettingsSearchParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::SettingsSearchResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::config::SkillSourceAddParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::SkillSourceConfigDto;
@@ -5265,6 +5271,11 @@ client_methods! {
         response: ConfigCommandResult,
         serialization: GlobalExclusive,
     },
+    SettingsSearch => "settings/search" {
+        params: SettingsSearchParams,
+        response: SettingsSearchResult,
+        serialization: None,
+    },
     ToolSearchConfigure => "toolSearch/configure" {
         params: ToolSearchConfigureParams,
         response: ConfigCommandResult,
@@ -7762,6 +7773,9 @@ typescript_bindings! {
     ToolSearchModeDto,
     ToolSearchEmbeddingStatusDto,
     ToolSearchConfigDto,
+    SettingsSearchDocument,
+    SettingsSearchParams,
+    SettingsSearchResult,
     ToolSearchConfigureParams,
     CodebaseConfigureParams,
     CommitMessageAuthorizeParams,

@@ -586,6 +586,82 @@ async fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activatio
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn settings_search_reuses_legacy_models_without_a_directory_or_available_reranker() {
+    let profile = tempfile::tempdir().unwrap();
+    std::fs::write(
+        profile.path().join("config.toml"),
+        r#"
+[connections.ollama]
+provider = "ollama"
+connection = "ollama"
+
+[codebase.models]
+embeddingModel = { provider = "ollama", model = "embed" }
+rerankModel = { provider = "ollama", model = "unavailable" }
+"#,
+    )
+    .unwrap();
+    let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
+    let server = server()
+        .await
+        .with_config_store(config)
+        .with_semantic_model_provider(Arc::new(SemanticTestProvider {
+            embedding_runtime_count: AtomicUsize::new(0),
+        }));
+    let mut connection = server.connection();
+    call(
+        &server,
+        &mut connection,
+        1,
+        "initialize",
+        serde_json::json!({
+            "clientInfo": {"name": "test", "version": "1"}, "capabilities": {}
+        }),
+    )
+    .await;
+    assert!(server.codebase_service().is_err());
+    let snapshot = call(
+        &server,
+        &mut connection,
+        2,
+        "config/read",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(snapshot["result"]["settingsSearchEnabled"], true);
+    let response = call(
+        &server,
+        &mut connection,
+        3,
+        "settings/search",
+        serde_json::json!({
+            "query": "conceptual execution flow",
+            "documents": [
+                {"id": "editor.font", "text": "editor.font Font family"},
+                {"id": "debug.steps", "text": "debug.steps hidden_semantic_target"}
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(
+        response["result"]["ids"],
+        serde_json::json!(["debug.steps", "editor.font"]),
+        "{response}"
+    );
+    let invalid = call(
+        &server,
+        &mut connection,
+        4,
+        "settings/search",
+        serde_json::json!({
+            "query": "format", "documents": [{"id":"font","text":"Font","value":"private"}]
+        }),
+    )
+    .await;
+    assert_eq!(invalid["error"]["code"], -32602);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codebase_model_config_rebinds_after_provider_changes() {
     let dir = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();

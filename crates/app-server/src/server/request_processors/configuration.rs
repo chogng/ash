@@ -1076,6 +1076,7 @@ fn config_read_result(
             .map(|(id, config)| (id.to_string(), language_server_config_dto(config)))
             .collect(),
         tool_search,
+        settings_search_enabled: snapshot.values.semantic.is_some(),
         codebase,
         exec_policy_rules: snapshot
             .values

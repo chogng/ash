@@ -36,6 +36,7 @@ import type { IOpenSettingsOptions, ISetting } from '../../../services/preferenc
 import { isSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
 import type { SettingWidgetOptions } from './settingsWidgets.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { IAiSettingsSearchService } from '../../../services/aiSettingsSearch/common/aiSettingsSearch.js';
 import { SettingsSearchQuery, SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from './settingsTreeModels.js';
 import { SearchWidget } from './preferencesWidgets.js';
 import { createSettingsLayout, settingsRootNodes, SettingsCategories, SettingsNavigation, type SettingsLayoutCategory, type SettingsNavigationDescriptor, type SettingsCategoryDescriptor, type SettingsCategoryGroupDescriptor } from './settingsLayout.js';
@@ -124,7 +125,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			// Service-owned rows have no configuration key; explicit defaults still count as configured.
 			if (!configuration) return false;
 			return !configurationSettingBinding(this.configurationService, configuration, this.widgetOptions.configurationOverrides, this.target).isDefault!();
-		}));
+		}, this.instantiationService.getOptional(IAiSettingsSearchService)));
 		this.treeModel.setChildren(settingsRootNodes(this.settingsLayout));
 		const settingsRenderer = this._register(this.instantiationService.createInstance(SettingsRenderer, container, this.widgetOptions));
 		this.settingsRenderer = settingsRenderer;

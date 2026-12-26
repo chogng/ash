@@ -1,3 +1,5 @@
+import { RunOnceScheduler } from '../../../../base/common/async.js';
+import type { IAiSettingsSearchService, SettingsSearchDocument } from '../../../services/aiSettingsSearch/common/aiSettingsSearch.js';
 import type { ISetting } from '../../../services/preferences/common/preferences.js';
 import { ObjectTreeModel, type ObjectTreeElement, type ObjectTreeNode } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import { TreeVisibility } from '../../../../base/browser/ui/tree/tree.js';
@@ -64,6 +66,8 @@ export function getSettingsSections(host: SettingsHost): readonly SettingsSectio
 
 export interface SettingsTreeItem<T> extends SettingsSearchTarget {
 	readonly kind: 'item';
+	/** Only registered schemas have public metadata suitable for semantic indexing. */
+	readonly registeredSetting?: boolean;
 	/** A complete section supplies its own layout and sits beside the row cards. */
 	readonly layout?: 'section';
 	readonly id: string;
@@ -177,6 +181,14 @@ export class SettingsSearchQuery {
 		return this.terms.length === 0 && !this.idFilter && !this.hasModifiedFilter && !this.tagFilters.length && !this.extensionFilters.length && !this.stableOnly && !this.languageFilter;
 	}
 
+	/** Structured filters and pasted setting IDs keep their exact local semantics. */
+	public get semanticText(): string | undefined {
+		if (this.idFilter || this.hasModifiedFilter || this.tagFilters.length || this.extensionFilters.length
+			|| this.stableOnly || this.languageFilter || this.text.includes('@') || this.text.length < 2
+			|| this.text.length > 512 || /^\S+\.\S+$/u.test(this.text)) return undefined;
+		return this.text;
+	}
+
 	public matches(target: SettingsSearchTarget): boolean {
 		if (this.extensionFilters.length > 0 && (!target.extensionId || !this.extensionFilters.includes(ExtensionIdentifier.toKey(target.extensionId)))) {
 			return false;
@@ -205,9 +217,28 @@ export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>
 	private navigationTargetId: string | undefined;
 	private searchQuery = new SettingsSearchQuery('');
 
-	constructor(private readonly isConfigured: (id: string) => boolean = () => false) {
+	private readonly semanticScheduler?: RunOnceScheduler;
+	private semanticRequest?: AbortController;
+	private semanticEnabled?: boolean;
+	private semanticDocuments: SettingsSearchDocument[] = [];
+	private semanticMatches = new Set<string>();
+
+	constructor(
+		private readonly isConfigured: (id: string) => boolean = () => false,
+		private readonly aiSearch?: IAiSettingsSearchService,
+	) {
 		super({ identityProvider: { getId: (node) => node.id } });
 		this.setFilter({ filter: (node) => this.filterNode(node) });
+		if (aiSearch) {
+			this.semanticScheduler = this._register(new RunOnceScheduler(() => void this.searchSettings(), 250));
+			this._register(aiSearch.onDidChange(() => {
+				this.semanticEnabled = undefined;
+				if (!this.searchQuery.semanticText) return;
+				this.resetSearch();
+				this.scheduleSearch();
+			}));
+			this._register(toDisposable(() => this.semanticRequest?.abort()));
+		}
 	}
 
 	get query(): string {
@@ -232,19 +263,83 @@ export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>
 		validateSettingsNodes(children);
 		super.setChildren(asNonCollapsibleSettingsTree(children));
 		this.refreshNavigationScope();
+		this.scheduleSearch();
 	}
 
 	setNodeChildren(parentId: string, children: readonly SettingsTreeNode<T>[]): void {
 		validateSettingsNodes(children);
 		super.setNodeChildren(parentId, asNonCollapsibleSettingsTree(children));
 		this.refreshNavigationScope();
+		this.scheduleSearch();
 	}
 
 	setQuery(query: string | SettingsSearchQuery): void {
 		const next = typeof query === 'string' ? new SettingsSearchQuery(query) : query;
 		if (next.key === this.searchQuery.key) return;
 		this.searchQuery = next;
+		this.resetSearch();
+		this.scheduleSearch();
+	}
+
+	private resetSearch(): void {
+		this.semanticScheduler?.cancel();
+		this.semanticRequest?.abort();
+		this.semanticDocuments = [];
+		this.semanticMatches.clear();
 		this.refilter();
+	}
+
+	private scheduleSearch(): void {
+		if (!this.semanticScheduler || this.semanticEnabled === false || !this.searchQuery.semanticText) return;
+		// The tree is rebuilt as settings pages load. Only reissue a live query for a new catalog.
+		if (this.semanticDocuments.length) {
+			const documents = this.searchDocuments();
+			if (documents.length === this.semanticDocuments.length && documents.every((doc, i) => doc.text === this.semanticDocuments[i].text)) return;
+			this.resetSearch();
+		}
+		if (!this.semanticScheduler.isScheduled()) this.semanticScheduler.schedule();
+	}
+
+	private searchDocuments(): SettingsSearchDocument[] {
+		const documents: SettingsSearchDocument[] = [];
+		const visit = (nodes: readonly ObjectTreeNode<SettingsTreeElement<T>>[]): void => {
+			for (const { element, children } of nodes) {
+				if (element.kind === 'group') {
+					visit(children);
+				} else if (element.registeredSetting) {
+					const metadata = [element.id, element.title, element.description, ...(element.keywords ?? []), ...(element.tags ?? [])];
+					const text = [...new Set(metadata)].join('\n');
+					documents.push({ id: element.id, text: text.slice(0, 1024) });
+				}
+			}
+		};
+		visit(this.rootNodes);
+		return documents;
+	}
+
+	private async searchSettings(): Promise<void> {
+		const query = this.searchQuery.semanticText;
+		if (!query || !this.aiSearch) return;
+		const controller = new AbortController();
+		this.semanticRequest = controller;
+		const { signal } = controller;
+		try {
+			if (this.semanticEnabled === undefined) {
+				const enabled = await this.aiSearch.isEnabled();
+				if (signal.aborted) return;
+				this.semanticEnabled = enabled;
+			}
+			if (!this.semanticEnabled) return;
+			this.semanticDocuments = this.searchDocuments();
+			if (!this.semanticDocuments.length) return;
+			const ids = await this.aiSearch.search(query, this.semanticDocuments, signal);
+			if (signal.aborted || !ids.length) return;
+			this.semanticMatches = new Set(ids);
+			this.refilter();
+		} catch {
+			// The keyword results are already visible, including on older or disconnected hosts.
+			if (!signal.aborted) this.semanticEnabled = undefined;
+		}
 	}
 
 	setNavigationTarget(targetId: string | undefined): void {
@@ -285,7 +380,7 @@ export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>
 		if (this.searchQuery.isEmpty) return TreeVisibility.Visible;
 		if (node.kind === 'group') return TreeVisibility.Recurse;
 		if (this.searchQuery.hasModifiedFilter && !this.isConfigured(node.id)) return false;
-		return this.searchQuery.matches(node);
+		return this.searchQuery.matches(node) || (node.registeredSetting === true && this.semanticMatches.has(node.id));
 	}
 }
 

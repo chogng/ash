@@ -103,6 +103,7 @@ import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegi
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import type { ManagementFormField, ManagementFormModel, ManagementFormListRow } from '../../../../workbench/services/management/common/managementForms.js';
 import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
+import { IAiSettingsSearchService } from '../../../../workbench/services/aiSettingsSearch/common/aiSettingsSearch.js';
 import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
@@ -690,7 +691,7 @@ export class SessionsPreferences extends Disposable {
 				return this.configurationService.inspect<Record<string, unknown>>(id).userLocalValue?.foreground !== undefined;
 			}
 			return this.configurationService.inspect(id).userLocalValue !== undefined;
-		}));
+		}, this.instantiationService.getOptional(IAiSettingsSearchService)));
 		const tree = resources.add(renderer.createTree(list, {
 			model: treeModel,
 			rootClassName: 'ash-sessions-settings-content-tree',
@@ -744,6 +745,20 @@ export class SessionsPreferences extends Disposable {
 				...category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
 			]);
 		};
+		const updateResults = (): string => {
+			const hasItems = treeModel.visibleItems.length > 0;
+			const searching = treeModel.isSearching;
+			const title = searching ? localize('sessions.settings.results', 'Search results') : categories[activeCategory].title;
+			heading.hidden = !hasItems || (!searching && categories[activeCategory].hidePageTitle === true);
+			empty.hidden = hasItems || !searching;
+			scrolledTitleText.textContent = hasItems ? title : '';
+			return title;
+		};
+		resources.add(treeModel.onDidChange(event => {
+			if (event.kind !== 'filter' || !treeModel.isSearching) return;
+			updateResults();
+			updateScrolledHeader();
+		}));
 		const render = (changedIndex?: number): void => {
 			const query = new SettingsSearchQuery(searchInput.value);
 			const target = query.isEmpty ? `sessions.category.${categories[activeCategory].id}` : undefined;
@@ -765,10 +780,7 @@ export class SessionsPreferences extends Disposable {
 			for (const page of contributed) {
 				page.setEditorToolbarHost(query.isEmpty && activePages.includes(page) ? editorToolbar : undefined);
 			}
-			const hasItems = treeModel.visibleItems.length > 0;
-			heading.hidden = !hasItems || (query.isEmpty && categories[activeCategory].hidePageTitle === true);
-			const pageTitle = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
-			scrolledTitleText.textContent = hasItems ? pageTitle : '';
+			const pageTitle = updateResults();
 			// The scrollable observes content size changes. Local input needs neither
 			// a navigation update nor a synchronous layout read.
 			if (local) {
@@ -776,7 +788,6 @@ export class SessionsPreferences extends Disposable {
 				return;
 			}
 			heading.textContent = pageTitle;
-			empty.hidden = hasItems || query.isEmpty;
 			const category = categories[activeCategory];
 			const parentId = query.isEmpty ? category.parentId : undefined;
 			if (parentId) {

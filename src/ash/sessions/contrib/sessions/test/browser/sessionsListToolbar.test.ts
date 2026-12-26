@@ -6,6 +6,48 @@ import { Editor } from '../../../../../../../test/automation/editor.js';
 suite('Sessions list toolbar', () => {
 	const browser = useBrowserTests();
 
+	test('empty Chat and Code lists keep only Recents and its list actions', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		for (const mode of ['chat', 'code']) {
+			if (mode === 'code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
+			await expect(list.getByRole('tree')).toHaveAttribute('aria-busy', 'false');
+			await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Recents']);
+			const recents = list.locator('[data-section="recent"]');
+			await expect(recents.getByRole('toolbar').getByRole('button')).toHaveCount(1);
+			const more = recents.getByRole('button', { name: mode === 'chat' ? 'More Chat Actions' : 'More Sessions Actions' });
+			await recents.hover();
+			await more.click();
+			await expect(page.getByRole('menuitem', { name: 'Group By Projects', exact: true })).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
+		}
+	});
+
+	test('pinning the only project replaces Projects with Pinned and keeps empty Recents', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&codeProjectEdit&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		const headings = list.locator('.ash-sessions-list-section > h3');
+		const project = list.getByRole('button', { name: 'Code project', exact: true });
+		const create = list.getByRole('button', { name: 'Create project', exact: true });
+		await expect(headings).toHaveText(['Projects', 'Recents']);
+		await expect(create).toBeVisible();
+		await project.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+		await expect(headings).toHaveText(['Pinned', 'Recents']);
+		await expect(create).toHaveCount(0);
+		await expect(list.locator('[data-section="recent"]').getByRole('button', { name: 'More Sessions Actions' })).toBeVisible();
+		await project.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
+		await expect(headings).toHaveText(['Projects', 'Recents']);
+		await expect(create).toBeVisible();
+	});
+
 	test('Code scopes results by workspace and resets without altering project membership', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&locale=en');
@@ -264,7 +306,7 @@ suite('Sessions list toolbar', () => {
 			const flatToolbar = list.locator('[data-section="recent"]').getByRole('toolbar');
 			const flatMore = flatToolbar.getByRole('button', { name: moreName, exact: true });
 			await expect(flatMore).toBeFocused();
-			await expect(flatToolbar.getByRole('button')).toHaveCount(2);
+			await expect(flatToolbar.getByRole('button')).toHaveCount(1);
 		});
 
 		for (const mode of ['chat', 'code']) {
@@ -514,6 +556,7 @@ suite('Sessions list toolbar', () => {
 					const flatMore = recents.getByRole('button', { name: moreName, exact: true });
 					await expect(flatMore).toBeInViewport();
 					await expect(flatMore).toBeFocused();
+					await expect(recents.getByRole('toolbar').getByRole('button')).toHaveCount(1);
 					await expect(recents.getByRole('toolbar')).toHaveCSS('opacity', '1');
 				});
 			});

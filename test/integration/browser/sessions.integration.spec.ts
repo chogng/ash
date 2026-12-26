@@ -911,7 +911,7 @@ test('multiple Agent hosts keep equal backend IDs, model scopes and retained Cod
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	const sidebar = page.locator('.ash-sessions-list');
 	await expect(sidebar.locator('.ash-sessions-list-subgroup')).toHaveCount(0);
-	await expect(sidebar.locator('[data-section=recent] > h3 button')).toHaveAccessibleName('Chats');
+	await expect(sidebar.locator('[data-section=recent] > h3 button')).toHaveAccessibleName('Recents');
 	await sidebar.getByRole('button', { name: 'Task from Host A', exact: true }).click();
 	await sidebar.getByRole('button', { name: 'Task from Host B', exact: true }).click();
 	await expect
@@ -1451,7 +1451,7 @@ for (const locale of ['en', 'zh-CN'])
 		const projects = list.locator('[data-section=projects]');
 		const chatProject = list.locator('[data-parent-section=projects]').getByRole('button', { name: 'Search project fixture', exact: true });
 		await expect(list.locator('input')).toHaveCount(0);
-		await expect(groups).toHaveText(chinese ? ['项目', '聊天'] : ['Projects', 'Chats']);
+		await expect(groups).toHaveText(chinese ? ['项目', '最近'] : ['Projects', 'Recents']);
 		await expect(pinned).toHaveCount(0);
 		await expect(list.locator('.ash-sessions-list-subgroup')).toHaveCount(1);
 		await expect(chatProject).toBeVisible();
@@ -1462,7 +1462,7 @@ for (const locale of ['en', 'zh-CN'])
 		await page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true }).click();
 		await expect(pinnedB).toBeVisible();
 		await expect(list.getByRole('button', { name: 'Task from Host B', exact: true })).toHaveCount(1);
-		await expect(groups).toHaveText(chinese ? ['置顶', '项目', '聊天'] : ['Pinned', 'Projects', 'Chats']);
+		await expect(groups).toHaveText(chinese ? ['置顶', '项目', '最近'] : ['Pinned', 'Projects', 'Recents']);
 		for (const heading of await groups.all()) {
 			expect(
 				await heading.evaluate(element => {

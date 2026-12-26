@@ -1094,10 +1094,9 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	untitledSessions = [];
 	changes.fire();
 	list.focus();
-	const projects = list.domNode.querySelector('[data-section="projects"]');
-	assert.equal(projects?.querySelector('h3')?.textContent, 'Projects');
-	assert.equal(projects?.querySelector('h3 button'), null);
-	assert.equal(dom.window.document.activeElement, projects?.querySelector('.ash-sessions-list-more button'));
+	const recents = list.domNode.querySelector('[data-section="recent"] > h3 button');
+	assert.equal(recents?.textContent, 'Recents');
+	assert.equal(dom.window.document.activeElement, recents);
 
 	list.dispose();
 	changes.dispose();

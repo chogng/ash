@@ -38,6 +38,23 @@ Preferences 从配置注册表的 schema 解析类型、文案、作用域和选
 
 Agent Window 的设置用同一棵树呈现注册配置与语言模型、账号、Hooks、存储、工作树、归档聊天等表单。管理命令可直达对应分类，业务状态由各自的服务持有。桌面端可在“存储”中查看和更改 [Artifact 存储位置](artifacts.md#存储设置)。IDE 使用自己的设置编辑器。接入约束见 [Preferences README](../src/ash/workbench/contrib/preferences/README.md)。
 
+### AI 设置搜索
+
+IDE 和 Agent Window 先显示关键词命中。配置了设备内 Embedding 模型后，可以输入“保存时帮我整理代码”这样的自然语言。停止输入 250 毫秒后，设置页请求语义匹配，最多补充五项，保留原有分类且不重复显示。带 `@id:`、`@modified`、`@lang:` 等过滤器的查询和单个带点的设置 ID 只走本地匹配。
+
+搜索沿用现有的 `[codebase.models]` 选择，也可以在 App Server 的配置文件中指定共享默认模型。以下示例要求已配置对应的本机连接并安装模型。
+
+```toml
+[semantic]
+embeddingModel = { provider = "ollama", model = "nomic-embed-text" }
+# 可选，需配置支持重排序的本机连接
+# rerankModel = { provider = "openai-compatible", model = "reranker" }
+```
+
+设置搜索优先使用 `[semantic]`，缺省时沿用 `[codebase.models]`。Codebase 优先使用自己的模型选择。Tool Search 仅在显式开启 `hybridEmbedding` 且未单独选择模型时继承共享 Embedding 模型。
+
+查询和当前设置目录中的公开元数据会发送给连接的 App Server。模型运行在 App Server 所在设备上。索引只使用注册设置的 ID、本地化标题、说明、关键词和标签，不包含设置值、凭据、项目源码或服务动态记录。没有打开项目也能搜索。重排序不可用时使用向量结果，向量模型不可用时保留关键词结果。
+
 ### 搜索与设置操作
 
 | 行为            | 当前契约                                                                                                                                                                                                                                                               |

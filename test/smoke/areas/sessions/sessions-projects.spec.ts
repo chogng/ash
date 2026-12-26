@@ -340,7 +340,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(secondProject).toHaveAttribute('aria-expanded', 'false');
 		await grouping('Projects', 'Flat List');
 		await expect(projects).toHaveCount(0);
-		await expect(createProjectAction).toBeVisible();
+		await expect(createProjectAction).toHaveCount(0);
 		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
 		await expect(row).toHaveCount(1);
 

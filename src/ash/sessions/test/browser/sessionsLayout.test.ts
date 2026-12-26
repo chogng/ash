@@ -5652,7 +5652,7 @@ suite('sessions browser component', () => {
 	for (const locale of ['en', 'zh-CN']) test(`Code creates a project from local source folders (${locale})`, async function () {
 		const { page, info: testInfo } = browserTests;
 		const chinese = locale === 'zh-CN';
-		await page.goto(`/sessions.html?projectCreation&codeProjectCreation&locale=${locale}`);
+		await page.goto(`/sessions.html?projectCreation&codeProjectCreation&codeProjectPrimary&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();

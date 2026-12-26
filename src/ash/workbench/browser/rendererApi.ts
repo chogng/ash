@@ -65,6 +65,7 @@ export function mergeWorkbenchHostCapabilities(capabilities: readonly WorkbenchH
 
 /** Startup composition only. Runtime consumers inject the individual domain services. */
 export interface IWorkbenchHost extends IAgentConnection, WorkbenchHostCapabilities {
+	readonly aiSettingsSearch?: import('../services/aiSettingsSearch/common/aiSettingsSearch.js').IAiSettingsSearchService;
 	readonly dictation?: IVoiceCodeTranscriptionBackendService;
 	/** Native local connection remains distinct when the window's primary host is remote. */
 	readonly localTcp?: import('../../platform/network/common/tcp.js').ITcpService;

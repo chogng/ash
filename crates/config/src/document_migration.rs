@@ -132,6 +132,7 @@ pub(crate) fn decode(source: &str) -> Result<DecodedDocument, ConfigError> {
             "tui",
             "desktop",
             "codebase",
+            "semantic",
             "toolSearch",
             "commitMessages",
         ] {
@@ -505,7 +506,12 @@ fn migrate_subscription_models(document: &mut UserConfigDocument) {
     {
         migrate(model);
     }
-    if let Some(models) = &mut document.codebase.models {
+    for models in document
+        .codebase
+        .models
+        .iter_mut()
+        .chain(&mut document.semantic)
+    {
         migrate(&mut models.embedding_model);
         if let Some(model) = &mut models.rerank_model {
             migrate(model);
@@ -633,6 +639,7 @@ fn migrate_semantic_code_index(
     let codebase = CodebaseConfig {
         models,
         automatic_context,
+        ..Default::default()
     };
     let codebase =
         toml::Value::try_from(codebase).map_err(|error| ConfigError(error.to_string()))?;

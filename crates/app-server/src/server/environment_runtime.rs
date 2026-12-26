@@ -40,7 +40,6 @@ use ash_codebase::CodebaseSemanticService;
 use ash_codebase::CodebaseVectorStore;
 use ash_codebase::EmbeddingIndexKey;
 use ash_codebase_store::CodebaseStore;
-use ash_config::CodebaseModelSelection;
 use ash_config::ConfigStore;
 use ash_config::DirConfigScope;
 use ash_config::DirConfigStore;
@@ -60,18 +59,11 @@ use ash_file_system::FileSystem;
 use ash_file_system::FileSystemError;
 use ash_file_system::LocalFileSystem;
 use ash_hooks::DeclarativeHookRuntime;
-use ash_model_provider::EmbeddingRuntimeIdentity;
-use ash_model_provider::EmbeddingRuntimeRequest;
-use ash_model_provider::ModelProviderError;
-use ash_model_provider::RerankRuntimeRequest;
 use ash_model_provider::SemanticModelProvider;
-use ash_model_provider::SemanticRuntimeLocation;
 use ash_protocol::CommandId;
 use ash_protocol::ProviderId;
 use ash_protocol::SessionId;
 use ash_protocol::TurnStatus;
-use ash_semantic_model::EmbeddingInvoker;
-use ash_semantic_model::RerankInvoker;
 use ash_tools::ToolRegistryGeneration;
 use core_api::HookService;
 use core_api::InterruptTurnRequest;
@@ -4674,14 +4666,17 @@ fn resolve_configured_codebase_models(
 ) -> Option<CodebaseModels> {
     let snapshot = config.committed_snapshot();
     let models = snapshot.values.codebase.models.clone()?;
-    let invokers =
-        match resolve_semantic_model_invokers(provider, &models, &snapshot.values.providers) {
-            Ok(invokers) => invokers,
-            Err(error) => {
-                log::warn!("configured semantic codebase models are unavailable: {error}");
-                return None;
-            }
-        };
+    let invokers = match super::semantic_models::resolve_semantic_model_invokers(
+        provider,
+        &models,
+        &snapshot.values.providers,
+    ) {
+        Ok(invokers) => invokers,
+        Err(error) => {
+            log::warn!("configured semantic codebase models are unavailable: {error}");
+            return None;
+        }
+    };
     let model_id = EmbeddingIndexKey::for_device_model(
         models.embedding_model.provider.as_str(),
         models.embedding_model.model.as_str(),
@@ -4689,65 +4684,16 @@ fn resolve_configured_codebase_models(
     )
     .ok()?;
     let mut resolved = CodebaseModels::new(model_id, invokers.embedding);
-    if let Some(rerank) = invokers.rerank {
+    let rerank = invokers
+        .rerank
+        .map_err(|error| {
+            log::warn!("configured semantic codebase reranker is unavailable: {error}");
+        })
+        .ok()?;
+    if let Some(rerank) = rerank {
         resolved = resolved.with_rerank(rerank);
     }
     Some(resolved)
-}
-
-struct ResolvedSemanticModelInvokers {
-    embedding_identity: EmbeddingRuntimeIdentity,
-    embedding: Arc<dyn EmbeddingInvoker>,
-    rerank: Option<Arc<dyn RerankInvoker>>,
-}
-
-fn resolve_semantic_model_invokers(
-    provider: &Arc<dyn SemanticModelProvider>,
-    models: &CodebaseModelSelection,
-    providers: &BTreeMap<ProviderId, ModelProviderConfig>,
-) -> Result<ResolvedSemanticModelInvokers, ModelProviderError> {
-    let embedding_config = providers
-        .get(&models.embedding_model.provider)
-        .cloned()
-        .ok_or_else(|| {
-            ModelProviderError::Unavailable(format!(
-                "semantic embedding provider '{}' is not configured",
-                models.embedding_model.provider
-            ))
-        })?;
-    let embedding_request =
-        EmbeddingRuntimeRequest::new(models.embedding_model.clone(), embedding_config.clone());
-    if provider.embedding_runtime_location(&embedding_request)? != SemanticRuntimeLocation::Device {
-        return Err(ModelProviderError::Unavailable(
-            "Codebase embedding model must run on this device".into(),
-        ));
-    }
-    let embedding_identity = provider.embedding_runtime_identity(&embedding_request)?;
-    let embedding = provider.embedding_runtime(embedding_request)?;
-    let rerank = models
-        .rerank_model
-        .as_ref()
-        .map(|model| {
-            let config = providers.get(&model.provider).cloned().ok_or_else(|| {
-                ModelProviderError::Unavailable(format!(
-                    "semantic rerank provider '{}' is not configured",
-                    model.provider
-                ))
-            })?;
-            let request = RerankRuntimeRequest::new(model.clone(), config);
-            if provider.rerank_runtime_location(&request)? != SemanticRuntimeLocation::Device {
-                return Err(ModelProviderError::Unavailable(
-                    "Codebase rerank model must run on this device".into(),
-                ));
-            }
-            provider.rerank_runtime(request)
-        })
-        .transpose()?;
-    Ok(ResolvedSemanticModelInvokers {
-        embedding_identity,
-        embedding,
-        rerank,
-    })
 }
 
 fn retire_environment_runtime(

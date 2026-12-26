@@ -518,11 +518,8 @@ export class SessionsList extends DomWidget {
 		const selectedGrouping = model.getGrouping(this.mode);
 		const group = (value: SessionGrouping, label: string): IAction =>
 			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => {
-				// Blur before reparenting the toolbar. Focus listeners can synchronously render the list.
-				const focused = this.domNode.ownerDocument.activeElement;
-				if (isHTMLElement(focused) && this.listToolbar.element.contains(focused)) focused.blur();
 				model.setGrouping(this.mode, value);
-				// The fold action may have been added or removed alongside the trigger.
+				// Project actions may have been added or removed alongside the trigger.
 				this.listToolbar.focus(this.listToolbar.getItemAction(0) === this.filterAction ? 0 : 1);
 			});
 		const groups = [
@@ -601,10 +598,10 @@ export class SessionsList extends DomWidget {
 		fold.tooltip = fold.label;
 		fold.icon = expanded ? Lxicon.fold : Lxicon.unfold;
 		fold.checked = expanded;
-		const create = this.createProjectAction;
-		const showFold = projects.length > 0;
-		if (!this.listToolbar.getItemsLength() || showFold !== (this.listToolbar.getItemAction(0) === fold)) {
-			this.listToolbar.setActions([...(showFold ? [fold] : []), this.filterAction, ...(create ? [create] : [])]);
+		const create = this.tree.model.has('section:projects') ? this.createProjectAction : undefined;
+		const actions = [...(projects.length ? [fold] : []), this.filterAction, ...(create ? [create] : [])];
+		if (actions.length !== this.listToolbar.getItemsLength() || actions.some((action, index) => this.listToolbar.getItemAction(index) !== action)) {
+			this.listToolbar.setActions(actions);
 		}
 	}
 
@@ -1673,21 +1670,14 @@ export class SessionsList extends DomWidget {
 		const emptyStatus = loading ? localize('sessions.list.loading', 'Loading sessions…') : this.sessionService.error;
 		if (showEmpty && emptyStatus && this.empty.textContent !== emptyStatus) this.empty.textContent = emptyStatus;
 		const ordered: HTMLElement[] = [];
-		let toolbarSection: HTMLElement | undefined;
 		if (pinned.length) ordered.push(sectionFor('pinned', localize('sessions.list.pinned', 'Pinned'), pinned));
 		if (attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
 		if (drafts && draftRows.length) ordered.push(sectionFor(drafts.id, drafts.label, draftRows));
-		if (!flat) {
-			toolbarSection = sectionFor('projects', localize('projects.title', 'Projects'), projects);
-			ordered.push(toolbarSection);
-		}
+		const projectsSection = projects.length ? sectionFor('projects', localize('projects.title', 'Projects'), projects) : undefined;
+		if (projectsSection) ordered.push(projectsSection);
 		ordered.push(...reorderChildren(chatGroups, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId'));
-		if (flat || orderedRecent.length || pinned.length || hasProjectConversations) {
-			const label = !flat && this.mode === 'chat' && !this.catalog ? localize('sessions.list.chats', 'Chats') : localize('sessions.list.recents', 'Recents');
-			const recents = sectionFor('recent', label, orderedRecent);
-			ordered.push(recents);
-			if (flat) toolbarSection = recents;
-		}
+		const recents = sectionFor('recent', localize('sessions.list.recents', 'Recents'), orderedRecent);
+		ordered.push(recents);
 		if (showEmpty && emptyStatus) ordered.push(this.empty);
 		// A filtered or collapsed first page may not fill a viewport. Keep the cursor keyboard-accessible.
 		if (!this.catalog && !loading && this.sessionService.hasMoreSessions?.(false)) {
@@ -1701,6 +1691,9 @@ export class SessionsList extends DomWidget {
 			ordered.push(more.domNode);
 		}
 		const toolbar = this.listToolbar.element;
+		const toolbarSection = projectsSection ?? recents;
+		// Blur before moving the toolbar. Focus listeners can synchronously render the list.
+		if (toolbar.parentElement !== toolbarSection && focused && toolbar.contains(focused)) focused.blur();
 		const movedTo = toolbar.parentElement !== toolbarSection ? toolbarSection : undefined;
 		if (movedTo) {
 			// Keep the trigger when switching groups so the menu can return focus to it.
@@ -1711,11 +1704,10 @@ export class SessionsList extends DomWidget {
 		const project = (element: HTMLElement, parent?: HTMLElement): ObjectTreeElement<HTMLElement> => {
 			const key = element.dataset.section;
 			const rowChildren = childrenByRow.get(element) ?? [];
-			const projectSection = key === 'projects' || (flat && key === 'recent') || element.dataset.projectId !== undefined;
 			const fork = this.catalogForks.get(element);
-			const codeProject = this.mode === 'code' && element.dataset.projectId !== undefined;
 			const sessionId = element.dataset.sessionCollapseId;
-			const collapsible = !!fork || sessionId !== undefined || key !== undefined && (!projectSection || codeProject || rowChildren.length > 0 || this.catalogProjects.has(key));
+			const collapsible = !!fork || sessionId !== undefined || key !== undefined
+				&& (element.dataset.projectId === undefined || this.mode === 'code' || rowChildren.length > 0 || this.catalogProjects.has(key));
 			let collapsed: ObjectTreeElementCollapseState | undefined;
 			if (fork) {
 				const id = SessionsListTree.id(element);

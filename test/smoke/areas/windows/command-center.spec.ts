@@ -1532,7 +1532,7 @@ test('Sessions entry sits beside Quick Access and animates its Ash mark on inten
 		await page.getByRole('dialog', { name: 'Accessibility Help' }).getByRole('button', { name: 'Close' }).click();
 		await expect(sessionsNavigation).toBeFocused();
 		await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toHaveCount(0);
-		await expect(page.locator('.ash-sessions-list:visible [data-section=recent] > h3 button')).toHaveAccessibleName('Chats');
+		await expect(page.locator('.ash-sessions-list:visible [data-section=recent] > h3 button')).toHaveAccessibleName('Recents');
 		await expect(page.locator('#app')).toHaveAttribute('data-color-theme', /ash-(?:light|dark)/u);
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Return to Workbench' }).click();

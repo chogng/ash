@@ -174,8 +174,8 @@ suite('appTools browser component', () => {
 		});
 		expect(tree).toMatchObject({
 			mode: 'code', automationSessions: 'never',
-			sections: [{ id: 'projects', kind: 'section', children: [] }, {
-				id: 'recent', children: [
+			sections: [{
+				id: 'recent', kind: 'section', children: [
 					{ id: `group:${group.sectionId}`, label: 'Ship', children: [{ sessionId: 'session-2', threadId: 'thread-2' }] },
 					{ sessionId: 'session-1', threadId: 'thread-1' },
 					{ sessionId: 'session-2', threadId: 'thread-2' },
@@ -237,8 +237,8 @@ suite('appTools browser component', () => {
 		const result = await page.evaluate(() => window.ashAppToolsIntegration.call({ type: 'listSections' }));
 		expect(result).toMatchObject({
 			tree: {
-				sections: [{ id: 'projects', kind: 'section', children: [] }, {
-					id: 'recent', collapsed: true, children: [
+				sections: [{
+					id: 'recent', kind: 'section', collapsed: true, children: [
 						{ sessionId: 'session-1' },
 						{ sessionId: 'session-2', children: [{ sessionId: 'session-2', threadId: 'follow-up', kind: 'chat' }] },
 					],

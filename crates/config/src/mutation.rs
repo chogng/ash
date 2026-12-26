@@ -157,6 +157,8 @@ pub(crate) fn apply_command(
             models,
             automatic_context,
         } => {
+            document.codebase.disable_shared_models =
+                models.is_none() && document.semantic.is_some();
             document.codebase.replace_models(models.clone());
             document
                 .codebase

@@ -6,6 +6,7 @@ use ash_async_utils::CancellationToken;
 use ash_semantic_model::EmbeddingInvoker;
 use ash_semantic_model::EmbeddingRequest;
 use ash_semantic_model::SemanticModelError;
+use ash_semantic_model::cosine_similarity;
 use ash_tools::ToolName;
 use ash_tools::ToolRegistrySnapshot;
 use ash_tools::ToolSearchQuery;
@@ -134,28 +135,4 @@ fn check_cancellation(cancellation: &CancellationToken) -> Result<(), SemanticMo
     cancellation
         .check()
         .map_err(|signal| SemanticModelError::Cancelled(signal.reason().to_string()))
-}
-
-fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32, SemanticModelError> {
-    if left.len() != right.len() {
-        return Err(SemanticModelError::InvalidResponse(format!(
-            "embedding dimensions differ: query={}, document={}",
-            left.len(),
-            right.len()
-        )));
-    }
-    let dot = left
-        .iter()
-        .zip(right)
-        .map(|(left, right)| left * right)
-        .sum::<f32>();
-    let left_norm = left.iter().map(|value| value * value).sum::<f32>().sqrt();
-    let right_norm = right.iter().map(|value| value * value).sum::<f32>().sqrt();
-    let denominator = left_norm * right_norm;
-    if !denominator.is_finite() || denominator == 0.0 {
-        return Err(SemanticModelError::InvalidResponse(
-            "embedding vectors must have finite, non-zero magnitude".into(),
-        ));
-    }
-    Ok(dot / denominator)
 }

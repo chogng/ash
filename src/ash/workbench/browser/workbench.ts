@@ -265,6 +265,7 @@ import { LanguageService } from '../../editor/common/services/languageService.js
 import { ILanguageConfigurationService } from '../../editor/common/languages/languageConfigurationRegistry.js';
 import { ChatService } from '../services/chat/browser/chatService.js';
 import { IChatService } from '../services/chat/common/chatService.js';
+import { IAiSettingsSearchService } from '../services/aiSettingsSearch/common/aiSettingsSearch.js';
 import { ICodebaseService } from '../../platform/codebase/common/codebaseService.js';
 import { AppServerCodebaseService } from '../services/codebase/browser/appServerCodebaseService.js';
 import { IToolSearchService } from '../../platform/toolSearch/common/toolSearchService.js';
@@ -937,6 +938,7 @@ export class Workbench extends Disposable {
 		);
 		services.registerInstance(ISearchService, this._register(services.createInstance(SearchService)));
 		services.registerInstance(ITerminalProcessService, api.terminal);
+		if (api.aiSettingsSearch) services.registerInstance(IAiSettingsSearchService, api.aiSettingsSearch);
 		services.registerInstance(ICodebaseService, new AppServerCodebaseService(api.codebase));
 		services.registerInstance(IConnectorService, this._register(new AppServerConnectorService(api.connectors, api.events)));
 		services.registerInstance(IAccountService, this._register(new AppServerAccountService(api.accounts, api.events)));

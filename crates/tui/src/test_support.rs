@@ -174,6 +174,7 @@ pub(crate) fn empty_config_snapshot() -> ConfigReadResult {
             embedding_model: None,
             embedding_status: ToolSearchEmbeddingStatusDto::Disabled,
         },
+        settings_search_enabled: false,
         codebase: CodebaseConfigDto {
             models: None,
             automatic_context: CodebaseAutomaticContextDto::Off,

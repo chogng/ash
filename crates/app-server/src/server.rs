@@ -176,6 +176,9 @@ mod git_turn_changes_observer;
 #[path = "server/request_processors/git_turn_changes.rs"]
 mod git_turn_changes_operations;
 mod git_turn_changes_runtime;
+mod semantic_models;
+#[path = "server/request_processors/settings_search.rs"]
+mod settings_search;
 mod tool_catalog_export;
 pub(crate) use git_turn_changes_runtime::ProfileTurnChanges;
 #[cfg(test)]
@@ -440,6 +443,7 @@ pub struct AppServer {
     debug_workspaces: Option<Arc<ash_debug_manager::DebugWorkspaceStore>>,
     debug_sessions: Arc<ash_debug_manager::DebugSessions>,
     codebase_models: Option<CodebaseModels>,
+    settings_search: settings_search::SettingsSearch,
     provider_runtime: Option<Arc<ash_model_provider::ModelProviderRuntime>>,
     network_diagnostics: Option<network_operations::NetworkDiagnostics>,
     semantic_model_provider: Option<Arc<dyn ash_model_provider::SemanticModelProvider>>,
@@ -1701,6 +1705,7 @@ impl AppServer {
             debug_workspaces: None,
             debug_sessions: Arc::default(),
             codebase_models: None,
+            settings_search: settings_search::SettingsSearch::default(),
             provider_runtime: None,
             network_diagnostics: None,
             semantic_model_provider: None,
@@ -5275,6 +5280,16 @@ impl AppServer {
             Some(ClientMethod::ExecPolicyRuleRemove) => {
                 self.config_processor()
                     .exec_policy_rule_remove(&request.params)
+                    .await
+            }
+            Some(ClientMethod::SettingsSearch) => {
+                self.settings_search
+                    .search(
+                        &request.params,
+                        self.config.as_deref(),
+                        self.semantic_model_provider.as_ref(),
+                        cancellation,
+                    )
                     .await
             }
             Some(ClientMethod::ToolSearchConfigure) => {

@@ -1354,6 +1354,55 @@ fn tui_section_values_are_not_interpreted_by_the_backend() {
 }
 
 #[test]
+fn shared_semantic_models_respect_domain_overrides_and_codebase_opt_out() {
+    let mut document: UserConfigDocument = toml::from_str(
+        r#"
+[connections.ollama]
+provider = "ollama"
+connection = "ollama"
+
+[semantic]
+embeddingModel = { provider = "ollama", model = "shared" }
+
+[toolSearch]
+mode = "hybridEmbedding"
+"#,
+    )
+    .unwrap();
+    document.validate().unwrap();
+    let shared = document.semantic.clone().unwrap();
+    let resolved = ResolvedConfig::from(&document);
+    assert_eq!(resolved.codebase.models.as_ref(), Some(&shared));
+    assert_eq!(
+        resolved.tool_search.embedding_model.as_ref(),
+        Some(&shared.embedding_model)
+    );
+
+    let specific = model_ref("ollama", "specific");
+    document.codebase.models = Some(CodebaseModelSelection {
+        embedding_model: specific.clone(),
+        rerank_model: None,
+    });
+    document.tool_search.embedding_model = Some(specific.clone());
+    let resolved = ResolvedConfig::from(&document);
+    assert_eq!(resolved.codebase.models.unwrap().embedding_model, specific);
+    assert_eq!(resolved.tool_search.embedding_model, Some(specific));
+    assert_eq!(resolved.semantic.as_ref(), Some(&shared));
+
+    crate::mutation::apply_command(
+        &mut document,
+        &UserConfigCommand::ConfigureCodebase {
+            models: None,
+            automatic_context: CodebaseAutomaticContext::Off,
+        },
+    )
+    .unwrap();
+    let resolved = ResolvedConfig::from(&document);
+    assert!(resolved.codebase.models.is_none());
+    assert_eq!(resolved.semantic, Some(shared));
+}
+
+#[test]
 fn codebase_config_persists_model_selection_without_runtime_state() {
     let models = CodebaseModelSelection {
         embedding_model: model_ref("openai-compatible", "embed-v1"),

@@ -2,7 +2,7 @@ use ash_protocol::ModelRef;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// User-selected device-local models for semantic codebase indexing and query.
+/// Device-local semantic models. A domain may override the shared selection.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -31,6 +31,9 @@ pub struct CodebaseConfig {
     pub models: Option<CodebaseModelSelection>,
     #[serde(default)]
     pub automatic_context: CodebaseAutomaticContext,
+    /// Preserve an explicit opt-out when the profile also supplies shared models.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disable_shared_models: bool,
 }
 
 impl CodebaseConfig {

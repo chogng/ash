@@ -1,4 +1,5 @@
 import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
 import '../../../../../browser/media/style.css';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
@@ -152,8 +153,8 @@ const profileSelections: TerminalProcessProfileSelection[] = [];
 const terminalViews: Array<{ id: string; focus: boolean | undefined; }> = [];
 const fixtureOptions = new URLSearchParams(location.search);
 if (fixtureOptions.has('leadingIcons')) document.body.classList.add('ash-workbench');
-const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(id => ({
-	sessionId: `session-${id}`, kind: 'code' as const, title: id === 2 ? fixtureOptions.get('rootTitle') ?? 'Task 2' : `Task ${id}`, status: 'active',
+const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(id => createSession({
+	sessionId: `session-${id}`, title: id === 2 ? fixtureOptions.get('rootTitle') ?? 'Task 2' : `Task ${id}`, status: 'active', nextApprovalMode: 'manual',
 	management: fixtureOptions.has('working') && id === 1 ? { status: 'working', statusChangedAtUnixMs: 0 } : undefined,
 	source: id === 3 ? 'automation' : undefined,
 	chats: [
@@ -161,7 +162,7 @@ const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(i
 		...(id === 2 && fixtureOptions.has('nested') ? [{
 			threadId: 'follow-up', title: fixtureOptions.get('nestedTitle') ?? 'Follow-up', status: 'active',
 			origin: { type: 'fork', parentThreadId: 'thread-2', parentSequence: 1 },
-		}] : []),
+		}] as const : []),
 	],
 }));
 const management = { ...testSessionLookup, sessions, untitledSessions: [], state: 'ready', onDidChange: changes.event, pendingArchives: constObservable(new Set<string>()) } as unknown as ISessionsManagementService;

@@ -398,6 +398,9 @@ pub struct UserConfigDocument {
     pub language_servers: LanguageServersConfig,
     #[serde(default)]
     pub tool_search: ToolSearchConfig,
+    /// Default device-local models for semantic search across settings and code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic: Option<crate::CodebaseModelSelection>,
     #[serde(default)]
     pub codebase: CodebaseConfig,
     #[serde(default)]
@@ -575,7 +578,7 @@ impl UserConfigDocument {
                 model.provider
             )));
         }
-        if let Some(models) = self.codebase.models.as_ref() {
+        for models in self.codebase.models.iter().chain(&self.semantic) {
             for (role, model) in [
                 ("embedding", &models.embedding_model),
                 (
@@ -599,6 +602,7 @@ impl UserConfigDocument {
         }
         if self.tool_search.mode == crate::ToolSearchModeConfig::HybridEmbedding
             && self.tool_search.embedding_model.is_none()
+            && self.semantic.is_none()
         {
             return Err(ConfigError(
                 "hybrid embedding Tool Search requires an embedding model".into(),
@@ -664,6 +668,7 @@ pub struct ResolvedConfig {
     pub hooks: HooksConfig,
     pub language_servers: LanguageServersConfig,
     pub tool_search: ToolSearchConfig,
+    pub semantic: Option<crate::CodebaseModelSelection>,
     pub codebase: CodebaseConfig,
     pub commit_messages: CommitMessageConfig,
     pub exec_policy: UserExecPolicyConfig,
@@ -898,6 +903,19 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             .iter()
             .map(|(provider, config)| (provider.clone(), config.connection.clone()))
             .collect();
+        let mut codebase = document.codebase.clone();
+        if !codebase.disable_shared_models && codebase.models.is_none() {
+            codebase.models = document.semantic.clone();
+        }
+        let mut tool_search = document.tool_search.clone();
+        if tool_search.mode == crate::ToolSearchModeConfig::HybridEmbedding
+            && tool_search.embedding_model.is_none()
+        {
+            tool_search.embedding_model = document
+                .semantic
+                .as_ref()
+                .map(|models| models.embedding_model.clone());
+        }
         Self {
             time_context: document.agent.time_context.clone(),
             execution: document.agent.execution,
@@ -934,8 +952,13 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             plugins: document.plugins.clone(),
             hooks: document.hooks.clone(),
             language_servers: document.language_servers.clone(),
-            tool_search: document.tool_search.clone(),
-            codebase: document.codebase.clone(),
+            tool_search,
+            // Existing profiles already selected their device models under codebase.models.
+            semantic: document
+                .semantic
+                .clone()
+                .or_else(|| document.codebase.models.clone()),
+            codebase,
             commit_messages: document.commit_messages.clone(),
             exec_policy: document.exec_policy.clone(),
             directory_grants: document.directory_grants.clone(),

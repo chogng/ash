@@ -119,14 +119,16 @@ emptyWorkspaceTest(
 	async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const list = page.locator('.ash-sessions-list:visible');
-		const recent = list.locator('[data-section=recent] > h3 button');
+		const recents = list.locator('[data-section="recent"]');
+		const recent = recents.getByRole('button', { name: 'Recents', exact: true });
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox').focus();
 		await page.keyboard.type('Sidebar fixture draft');
 		const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 		await expect(title).toBeHidden();
-		const projects = list.locator('[data-section="projects"]');
-		await projects.hover();
-		await expect(projects.getByRole('toolbar', { name: 'Sessions List Actions', exact: true })).toHaveCSS('opacity', '1');
+		await expect(list.locator('[data-section="projects"], [data-section="pinned"]')).toHaveCount(0);
+		await recents.hover();
+		await expect(recents.getByRole('toolbar', { name: 'Sessions List Actions', exact: true })).toHaveCSS('opacity', '1');
+		await expect(recents.getByRole('toolbar').getByRole('button')).toHaveCount(1);
 		await expect(recent).toHaveText('Recents');
 		await expect(recent).toHaveAttribute('aria-expanded', 'true');
 		await recent.focus();
@@ -142,7 +144,7 @@ emptyWorkspaceTest(
 
 emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard toggle', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	const more = page.locator('.ash-sessions-list:visible [data-section="projects"]').getByRole('button', { name: 'More Sessions Actions', exact: true });
+	const more = page.locator('.ash-sessions-list:visible [data-section="recent"]').getByRole('button', { name: 'More Sessions Actions', exact: true });
 	const openShowMenu = async () => {
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: 'Show', exact: true }).press('ArrowRight');
