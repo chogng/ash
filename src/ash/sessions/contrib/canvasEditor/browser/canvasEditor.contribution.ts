@@ -2,6 +2,7 @@ import './canvasDrafts.js';
 import './canvasEditorCommands.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import './canvasCatalog.js';
+import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { CanvasWorkspace } from './canvasWorkspace.js';
 import { localize2, localize } from '../../../../nls.js';
 import { Keybinding, logicalKey, physicalKey } from '../../../../base/common/keybindings.js';
@@ -26,29 +27,12 @@ import { CanvasLayersViewPane } from './canvasLayersView.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { CanvasPropertiesViewContext, CanvasPropertiesViewPane } from './canvasPropertiesView.js';
 import { canvasLayoutHelp, canvasSelectionHelp } from './properties/canvasPropertiesHelp.js';
-import { canvasDocumentActions, canvasModeHelp, canvasToolActions } from './canvasEditorActions.js';
+import { canvasModeHelp } from './canvasEditorActions.js';
 import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { ArtifactWorkspaceHost } from '../../artifact/browser/artifactWorkspaceHost.js';
 
 registerSingleton(ICanvasWorkingCopyService, CanvasWorkingCopyService, InstantiationType.Delayed);
 registerSingleton(ICanvasEditorService, CanvasEditorService, InstantiationType.Delayed);
-
-for (const [tool, title, icon] of canvasToolActions) {
-	registerAction2(class SelectCanvasTool extends Action2 {
-		constructor() { super({ id: `sessions.design.tool.${tool}`, title, icon }); }
-		public override run(_accessor: ServicesAccessor, editor: CanvasEditorWidget): void { editor.setTool(tool); }
-	});
-}
-
-for (const [id, title] of canvasDocumentActions) {
-	registerAction2(class EditCanvasMedia extends Action2 {
-		constructor() { super({ id: `sessions.design.${id}`, title }); }
-		public override async run(_accessor: ServicesAccessor, editor: CanvasEditorWidget): Promise<void> {
-			if (id === 'addFrame') { editor.addFrame(); }
-			else { await editor.importImage(); }
-		}
-	});
-}
 
 const layers = { title: 'Layers', localizationKey: { bundle: 'ash', key: 'sessions.design.layers' } };
 SessionsViewRegistry.registerStaticViewContainer({ id: ARTIFACT_CANVAS_LAYERS_CONTAINER_ID, ...layers, location: ViewContainerLocation.Sidebar, order: 2 });
@@ -88,7 +72,16 @@ AccessibleViewRegistry.register({
 		return new AccessibleContentProvider(
 			AccessibleViewProviderId.DesignCanvas,
 			{ type: AccessibleViewType.Help },
-			() => [canvasSelectionHelp(), ...(editor?.sectionHelp ?? []), canvasLayoutHelp()].filter(Boolean).join('\n\n') + '\n\n' + (ArtifactWorkspaceHost.getFocused(focused)?.getAccessibleContent() ?? '') + '\n\n' + localize('sessions.design.mediaHelp', 'Press F or choose Add frame to create a fixed-size artboard. Resizing a free-layout frame applies child constraints; the default keeps child geometry. Import image (I) places a PNG, JPEG or WebP image in the selected frame or at the viewport center. Drawn objects inside a frame use frame-local coordinates. Select frame contents in Layers, or click them on the canvas. Change Crop left, top, width and height percentages in Shape properties; the original image stays intact. Clip contents controls the frame boundary. Duplicate creates independent objects and reuses saved image versions. Design automatically saves a package with manifest.json and original images, including untitled drafts. Ctrl or Command+S saves pending changes immediately. Save a copy, Export and Publish library remain manual. Open design accepts a package or a version 1 JSON file. Export embeds images so SVG and HTML work outside Ash.') + '\n\n' + localize('sessions.design.toolsHelp', 'The floating toolbar at the bottom of the canvas selects tools and modes. Use arrow keys within each toolbar. Selection tools groups Select and Move canvas; Shape tools groups Rectangle and Ellipse. Each group remembers its last tool. Use the dropdown arrow or Up/Down to open its menu; Escape returns focus to the trigger. Select chooses objects; Move canvas pans without moving objects. The mode icons switch the current design tab. Hold Ctrl and scroll, or use Plus and Minus, to zoom. Select Rectangle or Ellipse and drag to draw. Select Text and click to place text. In Design mode, Pen places anchors; drag an anchor to create curve handles and press Enter to finish. In Draw mode, Pen draws a freehand stroke. Escape finishes a pen path or cancels another drawing.') + canvasModeHelp() + '\n\n' + localize('sessions.design.contextMenuHelp', 'Right-click the canvas, or press Shift+F10 or the Menu key while the canvas is focused, to open editing, path node, export and open actions. Escape closes the menu and returns focus to the canvas.') + '\n\n' + localize('sessions.design.help', 'Design canvas\nOne design unit equals one pixel; grid lines are 12 units apart. Press R to add a rectangle or E to add an ellipse at the viewport center. Click a shape to select it, then drag or use arrow keys to move it; hold Shift for 10-pixel keyboard steps. Use Tab and Shift+Tab on the canvas to select shapes in paint order. Edit position, size, rotation and fill in Shape properties. Press Delete to remove the selection and Escape to cancel a drag or clear selection. <keybinding:sessions.design.undo> undoes an edit; <keybinding:sessions.design.redo> redoes it. Drag empty space or use the middle mouse button to pan. Arrow keys pan when no shape is selected. Hold Ctrl and scroll, or press Plus or Minus, to zoom. Press 0 to reset the view. <keybinding:sessions.design.save> writes an editable Ash design file; Open design loads one. Settings > Design lets you choose a pointer or hand cursor. Press T to choose the text tool; click or drag on the canvas to create text. Press P to draw a Bézier path; drag its anchors and handles, or edit anchors and incoming/outgoing handles in path-local pixels, choose a node, add or remove nodes, and toggle Closed path. Shift-click toggles objects in the selection; N adds the next unselected object, and Select all selects every object. Press G to group the selection and U to ungroup. Groups move and rotate together and resize proportionally. Design automatically saves changes, including untitled drafts, and restores the last document when reopened. Ctrl or Command+S saves pending changes immediately. Save a copy creates a design file; Export SVG and Publish library remain manual. Export SVG saves artwork without the grid or selection.'),
+			() => [
+				canvasSelectionHelp(), ...(editor?.sectionHelp ?? []), canvasLayoutHelp(),
+				ArtifactWorkspaceHost.getFocused(focused)?.getAccessibleContent(),
+				(editor && getCanvasDocumentOptions(editor.workingCopy.kind)?.toolsHelp?.()) ?? [
+					localize('sessions.design.mediaHelp', 'Press F or choose Add frame to create a fixed-size artboard. Resizing a free-layout frame applies child constraints; the default keeps child geometry. Import image (I) places a PNG, JPEG or WebP image in the selected frame or at the viewport center. Drawn objects inside a frame use frame-local coordinates. Select frame contents in Layers, or click them on the canvas. Change Crop left, top, width and height percentages in Shape properties; the original image stays intact. Clip contents controls the frame boundary. Duplicate creates independent objects and reuses saved image versions. Design automatically saves a package with manifest.json and original images, including untitled drafts. Ctrl or Command+S saves pending changes immediately. Save a copy, Export and Publish library remain manual. Open design accepts a package or a version 1 JSON file. Export embeds images so SVG and HTML work outside Ash.'),
+					localize('sessions.design.toolsHelp', 'The floating toolbar at the bottom of the canvas selects tools and modes. Use arrow keys within each toolbar. Selection tools groups Select and Move canvas; Shape tools groups Rectangle and Ellipse. Each group remembers its last tool. Use the dropdown arrow or Up/Down to open its menu; Escape returns focus to the trigger. Select chooses objects; Move canvas pans without moving objects. The mode icons switch the current design tab. Hold Ctrl and scroll, or use Plus and Minus, to zoom. Select Rectangle or Ellipse and drag to draw. Select Text and click to place text. In Design mode, Pen places anchors; drag an anchor to create curve handles and press Enter to finish. In Draw mode, Pen draws a freehand stroke. Escape finishes a pen path or cancels another drawing.') + canvasModeHelp(),
+					localize('sessions.design.contextMenuHelp', 'Right-click the canvas, or press Shift+F10 or the Menu key while the canvas is focused, to open editing, path node, export and open actions. Escape closes the menu and returns focus to the canvas.'),
+					localize('sessions.design.help', 'Design canvas\nOne design unit equals one pixel; grid lines are 12 units apart. Press R to add a rectangle or E to add an ellipse at the viewport center. Click a shape to select it, then drag or use arrow keys to move it; hold Shift for 10-pixel keyboard steps. Use Tab and Shift+Tab on the canvas to select shapes in paint order. Edit position, size, rotation and fill in Shape properties. Press Delete to remove the selection and Escape to cancel a drag or clear selection. <keybinding:sessions.design.undo> undoes an edit; <keybinding:sessions.design.redo> redoes it. Drag empty space or use the middle mouse button to pan. Arrow keys pan when no shape is selected. Hold Ctrl and scroll, or press Plus or Minus, to zoom. Press 0 to reset the view. <keybinding:sessions.design.save> writes an editable Ash design file; Open design loads one. Settings > Design lets you choose a pointer or hand cursor. Press T to choose the text tool; click or drag on the canvas to create text. Press P to draw a Bézier path; drag its anchors and handles, or edit anchors and incoming/outgoing handles in path-local pixels, choose a node, add or remove nodes, and toggle Closed path. Shift-click toggles objects in the selection; N adds the next unselected object, and Select all selects every object. Press G to group the selection and U to ungroup. Groups move and rotate together and resize proportionally. Design automatically saves changes, including untitled drafts, and restores the last document when reopened. Ctrl or Command+S saves pending changes immediately. Save a copy creates a design file; Export SVG and Publish library remain manual. Export SVG saves artwork without the grid or selection.'),
+				].join('\n\n'),
+			].filter(Boolean).join('\n\n'),
 			() => focused.focus(),
 			AccessibilityVerbositySettingId.DesignCanvas,
 		);

@@ -1,0 +1,25 @@
+.ash-canvas-play {
+	cursor: pointer;
+	pointer-events: all;
+	fill: white;
+
+	circle {
+		fill: rgb(0 0 0 / 65%);
+		stroke: white;
+	}
+
+	&:hover circle,
+	&:focus-visible circle {
+		fill: var(--ash-focusBorder);
+	}
+}
+
+.ash-canvas-video.ash-dialog {
+	width: min(86vw, 960px);
+
+	video {
+		display: block;
+		width: 100%;
+		max-height: 72vh;
+	}
+}

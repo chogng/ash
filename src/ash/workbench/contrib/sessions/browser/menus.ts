@@ -37,7 +37,10 @@ export const Menus = {
 	AccountHelp: new MenuId('SessionsAccountHelp'),
 	SessionsViewFilter: new MenuId('SessionsViewPaneFilterSubMenu'),
 	NewSessionChatInputToolbar: new MenuId('NewSessionChatInputToolbar'),
-	ArtifactToolbar: new MenuId('ArtifactToolbar'),
+	/** Fixed editor actions below the artifact tabs. */
+	ArtifactEditorToolbar: new MenuId('ArtifactEditorToolbar'),
+	/** Editing tools floating over the artifact content. */
+	ArtifactFloatingToolbar: new MenuId('ArtifactFloatingToolbar'),
 	ArtifactContext: new MenuId('ArtifactContext'),
 	ArtifactCatalogToolbar: new MenuId('ArtifactCatalogToolbar'),
 	ArtifactCatalogLayout: new MenuId('ArtifactCatalogLayout'),
@@ -46,7 +49,6 @@ export const Menus = {
 	ArtifactCardMoveTo: new MenuId('ArtifactCardMoveTo'),
 	AddArtifactToChat: new MenuId('SessionsAddArtifactToChat'),
 	NewArtifact: new MenuId('SessionsNewArtifact'),
-	ArtifactTitleBar: new MenuId('ArtifactTitleBar'),
 	MenubarMainMenu: new MenuId('SessionsMenubarMainMenu'),
 	MenubarFileMenu: new MenuId('SessionsMenubarFileMenu'),
 	TitleBarLeftLayout: new MenuId('SessionsTitleBarLeftLayout'),

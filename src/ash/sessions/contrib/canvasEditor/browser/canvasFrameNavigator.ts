@@ -1,3 +1,5 @@
+import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './canvasFrameNavigator.css';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
@@ -13,7 +15,7 @@ import type { CanvasShape } from '../common/model/canvasDocument.js';
 export class CanvasFrameNavigator extends Disposable {
 	public readonly domNode: HTMLElement;
 	public readonly previewDomNode: HTMLElement;
-	private readonly selectDomNode: HTMLSelectElement;
+	public readonly selectDomNode: HTMLSelectElement;
 	private readonly sceneDomNode: SVGSVGElement;
 	private readonly previous: Button;
 	private readonly next: Button;
@@ -21,18 +23,21 @@ export class CanvasFrameNavigator extends Disposable {
 	private readonly editorDomNode: HTMLElement;
 	private readonly selectionChange = this._register(new Emitter<void>());
 	public readonly onDidChangeSelection = this.selectionChange.event;
+	private readonly previewRender = this._register(new Emitter<{ frame: CanvasShape; scene: SVGSVGElement; }>());
+	public readonly onDidRenderPreview = this.previewRender.event;
+	private readonly presentationChange = this._register(new Emitter<boolean>());
+	public readonly onDidChangePresentation = this.presentationChange.event;
 	private frameId: string | undefined;
 	private presenting = false;
 	private renderedFrames: readonly CanvasShape[] = [];
 
-	constructor(container: HTMLElement, content: HTMLElement, private readonly document: CanvasWorkingCopy, private readonly reveal: (id: string) => void) {
+	constructor(content: HTMLElement, private readonly document: CanvasWorkingCopy, private readonly reveal?: (id: string) => void) {
 		super();
-		const ownerDocument = container.ownerDocument;
+		const ownerDocument = content.ownerDocument;
 		this.editorDomNode = content.firstElementChild as HTMLElement;
 		this.domNode = h(ownerDocument, 'label', { className: 'ash-artifacts-frame-selector' }, localize('sessions.artifacts.page', 'Page'));
 		this.selectDomNode = h(ownerDocument, 'select', { attributes: { 'aria-label': localize('sessions.artifacts.pages', 'Pages') } });
 		this.domNode.append(this.selectDomNode);
-		container.append(this.domNode);
 		this.previewDomNode = h(ownerDocument, 'section', { className: 'ash-artifacts-frame-preview', attributes: { role: 'region', 'aria-label': localize('sessions.artifacts.preview', 'Presentation preview'), tabindex: '0' } });
 		this.previewDomNode.hidden = true;
 		const controls = h(ownerDocument, 'div', { className: 'ash-artifacts-preview-controls' });
@@ -68,16 +73,22 @@ export class CanvasFrameNavigator extends Disposable {
 		this.update();
 	}
 	public get frames(): readonly CanvasShape[] { return this.document.model.value.shapes.filter(shape => shape.kind === 'frame'); }
+	public get selectedFrame() {
+		const frame = this.document.model.value.shapes.find(shape => shape.id === this.frameId);
+		return frame?.kind === 'frame' ? frame : undefined;
+	}
 	public get selectedId(): string | undefined { return this.frameId; }
 	public get isPresenting(): boolean { return this.presenting; }
 	public focus(): void { this.previewDomNode.focus(); }
-	public select(id: string): void { this.setSelectedId(id); this.update(); this.reveal(id); }
+	public select(id: string): void { this.setSelectedId(id); this.update(); this.reveal?.(id); }
 	public showPreview(visible: boolean): void {
 		this.presenting = visible;
 		this.editorDomNode.inert = visible;
 		this.previewDomNode.hidden = !visible;
+		this.presentationChange.fire(visible);
 		if (visible) { this.renderPreview(); this.previewDomNode.focus(); }
-		else { this.selectDomNode.focus(); }
+		else if (this.selectDomNode.offsetWidth) { this.selectDomNode.focus(); }
+		else { this.editorDomNode.focus(); }
 	}
 	public setVisible(visible: boolean): void { this.previewDomNode.hidden = !visible || !this.presenting; }
 	private setSelectedId(id: string | undefined): void {
@@ -113,5 +124,13 @@ export class CanvasFrameNavigator extends Disposable {
 		if (!this.presenting) { return; }
 		this.sceneDomNode.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
 		this.sceneDomNode.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, this.document.getEmbeddedImageSources()));
+		this.previewRender.fire({ frame, scene: this.sceneDomNode });
 	}
+}
+
+export class CanvasPageActionViewItem extends ActionViewItem {
+	constructor(action: IAction, private readonly pages: CanvasFrameNavigator) { super(action); }
+	override render(container: HTMLElement): void { container.append(this.pages.domNode); }
+	override focus(): void { this.pages.selectDomNode.focus(); }
+	override setTabbable(tabbable: boolean): void { this.pages.selectDomNode.tabIndex = tabbable ? 0 : -1; }
 }

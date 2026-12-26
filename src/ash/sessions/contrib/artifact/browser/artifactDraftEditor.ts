@@ -15,7 +15,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { ArtifactTitleBarWidget } from './artifactTitleBarWidget.js';
+import { ArtifactEditorToolbar, type ArtifactEditorToolbarProvider } from './artifactEditorToolbar.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPinService } from './artifactPinService.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -27,6 +27,7 @@ const panes = new WeakMap<Element, ArtifactDraftEditor>();
 export interface ArtifactDraftWidget extends IDisposable {
 	readonly domNode: HTMLElement;
 	readonly source: ArtifactDraft;
+	readonly editorToolbar?: ArtifactEditorToolbarProvider;
 	layout?(width: number): void;
 	hideMenus(): void;
 	setTitle(title: string): void;
@@ -37,17 +38,18 @@ export interface ArtifactDraftWidget extends IDisposable {
 
 /** Opens a registered draft through the normal editor lifecycle. */
 export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = ArtifactDraftWidget> extends EditorPane {
+	protected readonly responsiveToolbar: boolean = false;
 	protected abstract readonly kind: ArtifactDraft['kind'];
 	protected abstract readonly exportFormat: { readonly name: string; readonly label: string; readonly extension: string; };
 	protected abstract createWidget(document: Document, title: string, source: ArtifactDraft): W;
 	protected abstract versions(source: ArtifactDraft): ArtifactVersionTarget;
 	private body!: HTMLElement;
-	private titlebar!: ArtifactTitleBarWidget;
+	private artifactEditorToolbar!: ArtifactEditorToolbar;
 	private readonly widget = this._register(new MutableDisposable<W>());
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: ArtifactDraft | undefined;
 	public get editorWidget(): W | undefined { return this.widget.value; }
-	public override getTitleControl(): HTMLElement | undefined { return this.titlebar?.domNode; }
+	public override getTitleControl(): HTMLElement | undefined { return this.artifactEditorToolbar?.domNode; }
 
 	constructor(
 		public readonly id: string,
@@ -66,18 +68,20 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		this.body = h(parent.ownerDocument, 'div', { className: 'ash-artifact-draft-pane ash-artifact-surface' });
 		parent.append(this.body);
 		super.create(this.body);
-		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument, localize('sessions.artifacts.workspaceActions', 'Workspace actions')));
-		this.createEditorToolbar(this.titlebar.domNode, parent, this.body);
+		this.artifactEditorToolbar = this._register(this.instantiation.createInstance(ArtifactEditorToolbar, parent.ownerDocument, {
+			kind: this.kind, responsive: this.responsiveToolbar, ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
+		}));
+		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.body);
 		panes.set(this.body, this);
-		panes.set(this.titlebar.domNode, this);
+		panes.set(this.artifactEditorToolbar.domNode, this);
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
 		const exportDraft = this._register(new Action(this.id + '.export',
 			this.exportFormat.label, '', true, () => this.exportDraft()));
 		this._register(titleActions.onDidChangeHandoffAvailability(() => {
-			this.titlebar.closeTitleMenu();
-			this.titlebar.refreshTitleActions();
+			this.artifactEditorToolbar.closeTitleMenu();
+			this.artifactEditorToolbar.refreshTitleActions();
 		}));
-		this.titlebar.setTitleActions(() => {
+		this.artifactEditorToolbar.setTitleActions(() => {
 			const source = this.source;
 			if (!source) return [];
 			return titleActions.getActions({
@@ -85,7 +89,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 				exportActions: [exportDraft],
 				showVersions: () => this.instantiation.createInstance(ArtifactVersionController).show(this.getDocumentTitle(source), this.versions(source)),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${this.exportFormat.extension}`, content: source.exportText() }),
-				rename: () => this.titlebar.beginRename(),
+				rename: () => this.artifactEditorToolbar.beginRename(),
 				popOut: async () => {
 					const editor = this.group?.editors.find(editor => extUri.isEqual(editor.input.resource, this.store.resource(source)));
 					if (editor) await this.editorParts.openEditorsInNewWindow([editor], 'move');
@@ -115,25 +119,27 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		const title = this.getDocumentTitle(source);
 		const widget = this.widget.value = this.createWidget(document, title, source);
 		this.body.append(widget.domNode);
+		this.artifactEditorToolbar.setProvider(widget.editorToolbar);
 		widget.layout?.(this.body.clientWidth - 48);
 		this.titleObserver.value = autorun(reader => {
 			source.title.read(reader);
 			const title = this.getDocumentTitle(source);
 			widget.setTitle(title);
-			this.titlebar.setTitle(title, source.kind);
-			this.titlebar.refreshTitleActions();
+			this.artifactEditorToolbar.setTitle(title, source.kind);
+			this.artifactEditorToolbar.refreshTitleActions();
 		});
 	}
 
 	override clearInput(): void {
-		this.titlebar?.closeTitleMenu();
+		this.artifactEditorToolbar?.resetTitleInteraction();
+		this.artifactEditorToolbar?.setProvider(undefined);
 		this.titleObserver.clear();
 		this.widget.clear();
 		this.source = undefined;
 	}
 	override setVisible(visible: boolean): void {
 		if (!visible) {
-			this.titlebar.closeTitleMenu();
+			this.artifactEditorToolbar.resetTitleInteraction();
 			this.widget.value?.hideMenus();
 		}
 		super.setVisible(visible);

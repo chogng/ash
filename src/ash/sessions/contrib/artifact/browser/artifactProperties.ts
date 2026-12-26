@@ -44,12 +44,12 @@ export function registerArtifactProperties(pane: PropertiesViewPaneConstructor, 
 
 	const show = toggleLabels?.show ?? localize2('sessions.artifacts.showProperties', 'Show Properties');
 	const hide = toggleLabels?.hide ?? localize2('sessions.artifacts.hideProperties', 'Hide Properties');
-	MenusRegistry.appendMenuItem(Menus.ArtifactTitleBar, {
+	MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 		command: {
 			id: toggleArtifactDetails, title: show, tooltip: show, icon: Lxicon.settings,
 			toggled: { condition: AuxiliaryBarVisibleContext.isEqualTo(true), title: hide, tooltip: hide },
 		},
-		when: ContextKeyExpr.and(artifactDetailsWhen, SessionsEntryDetailsContext.isEqualTo(id)), group: 'navigation',
+		when: ContextKeyExpr.and(artifactDetailsWhen, SessionsEntryDetailsContext.isEqualTo(id)), group: 'navigation', order: 100,
 	});
 
 	const { getHelp } = pane;

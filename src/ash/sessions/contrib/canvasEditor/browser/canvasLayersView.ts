@@ -73,7 +73,7 @@ export class CanvasLayersViewPane extends ViewPane {
 			const editor = editors.activeEditor.read(reader);
 			let renderedShapes: readonly CanvasShape[] | undefined = [];
 			const refresh = (): void => {
-				const shapes = editor?.workingCopy.model.value.shapes;
+				const shapes = editor?.editableShapes;
 				if (shapes !== renderedShapes) {
 					renderedShapes = shapes;
 					// Frontmost objects appear first, without changing the document's paint order.

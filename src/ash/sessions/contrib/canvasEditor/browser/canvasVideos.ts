@@ -1,16 +1,17 @@
+import './canvasVideos.css';
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { attachCanvasVideo } from '../../canvasEditor/browser/rendering/canvasRaster.js';
-import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
-import type { CanvasShape, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
-import { getCanvasShapeEntries } from '../../canvasEditor/common/model/hitTest.js';
+import type { CanvasEditorContributionContext } from './canvasEditorBrowser.js';
+import { attachCanvasVideo } from './rendering/canvasRaster.js';
+import { CanvasTool } from '../common/config/canvasEditorConfiguration.js';
+import type { CanvasShape, CanvasVideoSource } from '../common/model/canvasDocument.js';
+import { getCanvasShapeEntries } from '../common/model/hitTest.js';
 
 /** Keep controls out of the document, and allocate a video decoder only during playback. */
-export class WhiteboardVideos extends Disposable {
+export class CanvasVideos extends Disposable {
 	private readonly player = this._register(new MutableDisposable<DisposableStore>());
 	private readonly buttons: SVGGElement;
 	private readonly sources = new Map<string, { name: string; video: CanvasVideoSource; }>();
@@ -37,7 +38,7 @@ export class WhiteboardVideos extends Disposable {
 
 	public close(): void { this.player.clear(); }
 
-	private play(id: string | undefined): void {
+	public play(id: string | undefined, preview?: HTMLElement): void {
 		const source = id && this.sources.get(id);
 		if (!source || this.player.value) { return; }
 		const { ownerDocument, editorDomNode, workingCopy } = this.context;
@@ -46,12 +47,12 @@ export class WhiteboardVideos extends Disposable {
 		video.controls = true;
 		video.setAttribute('aria-label', source.name);
 		store.add(attachCanvasVideo(video, workingCopy.readMedia(source.video), source.video.mediaType));
-		const dialog = store.add(new Dialog(editorDomNode, source.name, [], createWorkbenchDialogOptions({
-			extraClasses: ['ash-whiteboard-video'], layout: 'form', disableDefaultAction: true, closeOnBackdropClick: true,
+		const dialog = store.add(new Dialog(preview ?? editorDomNode, source.name, [], createWorkbenchDialogOptions({
+			extraClasses: ['ash-canvas-video'], layout: 'form', disableDefaultAction: true, closeOnBackdropClick: true,
 			renderBody: body => body.append(video),
 		}, undefined)));
 		void dialog.show().finally(() => {
-			if (this.player.value === store) { this.close(); this.context.focusCanvas(); }
+			if (this.player.value === store) { this.close(); if (preview) preview.focus(); else this.context.focusCanvas(); }
 		});
 		// Native controls remain available when automatic playback is blocked.
 		void video.play().catch(() => undefined);
@@ -61,13 +62,12 @@ export class WhiteboardVideos extends Disposable {
 		const { ownerDocument, workingCopy } = this.context;
 		this.buttons.replaceChildren();
 		this.sources.clear();
-		if (this.context.getTool() !== CanvasTool.Select || workingCopy.isBusy) { return; }
 		for (const asset of workingCopy.model.value.assets) {
 			for (const version of asset.versions) {
 				if (version.video) { this.sources.set(version.id, { name: asset.name, video: version.video }); }
 			}
 		}
-		if (!this.sources.size) { return; }
+		if (!this.sources.size || this.context.getTool() !== CanvasTool.Select || workingCopy.isBusy) { return; }
 		const hidden = new Set<string>();
 		for (const { world, ancestors } of getCanvasShapeEntries(shapes)) {
 			if (world.visible === false || world.opacity === 0) { hidden.add(world.id); }
@@ -77,7 +77,7 @@ export class WhiteboardVideos extends Disposable {
 			const size = Math.min(1 / scale, Math.min(world.width, world.height) / 44);
 			const transform = `translate(${world.x + world.width / 2} ${world.y + world.height / 2}) scale(${size})`;
 			const button = svg(ownerDocument, 'g', {
-				className: 'ash-whiteboard-play', attributes: {
+				className: 'ash-canvas-play', attributes: {
 					transform, role: 'button', tabindex: '0', 'data-video': world.assetVersionId,
 					'aria-label': localize('sessions.artifacts.whiteboard.play', 'Play {0}', source.name),
 				}

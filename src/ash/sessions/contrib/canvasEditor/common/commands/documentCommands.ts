@@ -17,7 +17,12 @@ export class DocumentCommands {
 	public readonly text: TextCommands;
 	public readonly vector: VectorCommands;
 	public readonly resources: ResourceCommands;
-	constructor(private readonly model: CanvasModel) { this.vector = new VectorCommands(model); this.text = new TextCommands(model); this.components = new ComponentCommands(model); this.resources = new ResourceCommands(model); }
+	constructor(private readonly model: CanvasModel, private readonly getTargetFrame?: () => string | undefined) {
+		this.vector = new VectorCommands(model);
+		this.text = new TextCommands(model);
+		this.components = new ComponentCommands(model);
+		this.resources = new ResourceCommands(model);
+	}
 
 	public setBackground(background: string): void { this.model.setBackground(background); }
 
@@ -41,8 +46,10 @@ export class DocumentCommands {
 	public updateShape(shape: CanvasShape): void { this.updateShapes([shape]); }
 
 	public insertShape(shape: CanvasShape, assets: readonly CanvasAsset[] = this.model.value.assets): void {
+		const target = this.getTargetFrame?.();
 		const center = { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
 		const frame = shape.kind === 'frame' ? undefined : getCanvasShapeEntries(this.model.value.shapes).filter(entry => entry.shape.kind === 'frame' && !entry.shape.instance && entry.shape.component?.kind !== 'set' && !this.components.isInstanceChild(entry.shape.id)).reverse().find(entry => {
+			if (target) { return entry.shape.id === target; }
 			const point = toCanvasLocal(entry.world, center);
 			return point.x >= 0 && point.y >= 0 && point.x <= entry.world.width && point.y <= entry.world.height;
 		});

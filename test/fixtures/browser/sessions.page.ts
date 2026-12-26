@@ -90,7 +90,7 @@ if (new URL(location.href).searchParams.has('sheetActions')) {
 		const { top, left, bottom, right } = editor.range;
 		editor.domNode.dataset.fixtureSelection = [top, left, bottom, right].join(',');
 	}));
-	registrations.add(MenusRegistry.appendMenuItems([Menus.ArtifactToolbar, Menus.ArtifactContext].map(id => ({
+	registrations.add(MenusRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.ArtifactContext].map(id => ({
 		id, item: { command, group: 'navigation', when: ArtifactKindContext.isEqualTo('sheet') },
 	}))));
 	window.addEventListener('pagehide', () => registrations.dispose(), { once: true });

@@ -8,7 +8,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { localize } from '../../../../nls.js';
 import { parseArtifactKey } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { getArtifactWorkspace, type IArtifactWorkspace, type IArtifactWorkspaceDocument } from './artifactWorkspaceRegistry.js';
-import { ArtifactTitleBarWidget } from './artifactTitleBarWidget.js';
+import { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IAuxiliaryWindowService, type IAuxiliaryWindow } from '../../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
@@ -19,8 +19,8 @@ const pages = new WeakMap<Element, ArtifactWorkspaceHost>();
 /** One workspace per pane. The editor group retains its selection, viewport and title actions. */
 export class ArtifactWorkspaceHost extends Disposable {
 	public readonly domNode: HTMLElement;
-	private readonly titlebar: ArtifactTitleBarWidget;
-	public get titlebarContent(): HTMLElement { return this.titlebar.domNode; }
+	private readonly artifactEditorToolbar: ArtifactEditorToolbar;
+	public get editorToolbarElement(): HTMLElement { return this.artifactEditorToolbar.domNode; }
 	private readonly titleActions: ArtifactTitleActions;
 	private readonly workspace: IArtifactWorkspace;
 	private readonly popup = this._register(new MutableDisposable<DisposableStore>());
@@ -41,22 +41,24 @@ export class ArtifactWorkspaceHost extends Disposable {
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', 'aria-label': document.name } });
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
-		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument, localize('sessions.artifacts.workspaceActions', 'Workspace actions')));
+		const workspace = this.workspace = this._register(getArtifactWorkspace(document.mode)!.mount(instantiation, this.domNode, document));
+		this.artifactEditorToolbar = this._register(instantiation.createInstance(ArtifactEditorToolbar, ownerDocument, {
+			ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'), workspace,
+		}));
 		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
-		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.titlebar.closeTitleMenu()));
-		const header = this.titlebar.domNode;
+		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.artifactEditorToolbar.closeTitleMenu()));
+		const header = this.artifactEditorToolbar.domNode;
 		pages.set(header, this);
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 		this._register(toDisposable(() => { pages.delete(header); }));
-		const workspace = this.workspace = this._register(getArtifactWorkspace(document.mode)!.mount(instantiation, this.domNode, document));
 		const identity = document.workspaceKey ? parseArtifactKey(document.workspaceKey) : undefined;
-		this.titlebar.setTitleActions(() => {
+		this.artifactEditorToolbar.setTitleActions(() => {
 			const remove = workspace.delete;
 			return this.titleActions.getActions({
 				title: workspace.title, identity, exportActions: workspace.exportActions, showVersions: workspace.showVersions,
 				getCodeAttachment: workspace.getCodeAttachment?.bind(workspace),
 				popOut: () => this.popOut(workspace),
-				rename: workspace.rename && (() => this.titlebar.beginRename()),
+				rename: workspace.rename && (() => this.artifactEditorToolbar.beginRename()),
 				delete: remove && (async () => {
 					workspace.domNode.inert = true;
 					try { await remove(); }
@@ -70,7 +72,7 @@ export class ArtifactWorkspaceHost extends Disposable {
 			});
 		}, () => workspace.rename);
 		const updateTitle = () => {
-			this.titlebar.setTitle(workspace.title, workspace.artifactKind);
+			this.artifactEditorToolbar.setTitle(workspace.title, workspace.artifactKind);
 			this.domNode.setAttribute('aria-label', workspace.title);
 		};
 		if (workspace.onDidChangeTitle) this._register(workspace.onDidChangeTitle(updateTitle));
@@ -85,7 +87,7 @@ export class ArtifactWorkspaceHost extends Disposable {
 	public setVisible(visible: boolean): void {
 		if (visible && !this.visible) status(localize('sessions.artifacts.entered', '{0} workspace', this.workspace.title));
 		this.visible = visible;
-		if (!visible) this.titlebar.resetTitleInteraction();
+		if (!visible) this.artifactEditorToolbar.resetTitleInteraction();
 		this.workspace.setVisible(visible || !!this.popup.value);
 		if (visible && !this.popup.value) this.workspace.revealInitialContent?.();
 	}
@@ -125,6 +127,7 @@ export class ArtifactWorkspaceHost extends Disposable {
 			const header = h(document, 'header', { className: 'ash-artifact-popout-header' });
 			const title = h(document, 'h1');
 			header.append(title);
+			if (workspace.editorToolbarOptions) resources.add(this.artifactEditorToolbar.moveActionsTo(header));
 			const updateTitle = () => { title.textContent = title.title = document.title = workspace.title; };
 			updateTitle();
 			if (workspace.onDidChangeTitle) resources.add(workspace.onDidChangeTitle(updateTitle));

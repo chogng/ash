@@ -1,5 +1,9 @@
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { CanvasInteraction } from './canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
@@ -7,9 +11,13 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2, type ILocalizedString } from '../../../../nls.js';
 import { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
-import type { IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
+import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
+import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
+import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 
-export const canvasToolActions = [
+const canvasToolActions = [
 	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2],
 	[CanvasTool.Hand, localize2('sessions.design.handTool', 'Move canvas (H)'), Lxicon.hand],
 	[CanvasTool.Rectangle, localize2('sessions.design.rectangle', 'Rectangle'), Lxicon.square],
@@ -25,6 +33,25 @@ export interface CanvasModeAction {
 	readonly interaction?: CanvasInteraction;
 }
 
+const currentMode = new RawContextKey<CanvasEditorMode | undefined>('sessions.design.toolbar.mode', undefined);
+export const currentTool = new RawContextKey<CanvasTool | undefined>('sessions.design.toolbar.tool', undefined);
+export const canSelectTool = new RawContextKey<boolean>('sessions.design.toolbar.canSelectTool', false);
+export const canEditCanvas = new RawContextKey<boolean>('sessions.design.toolbar.canEdit', false);
+const active = ContextKeyExpr.has(currentMode.key);
+const standard = ContextKeyExpr.and(active, ContextKeyExpr.notEquals(ArtifactKindContext.key, 'whiteboard'));
+export const whiteboard = ContextKeyExpr.and(active, ArtifactKindContext.isEqualTo('whiteboard'));
+const toolbar = Menus.ArtifactFloatingToolbar;
+const pointers = new MenuId('sessions.design.tool.pointer');
+const shapes = new MenuId('sessions.design.tool.shape');
+export const canvasModeMenu = new MenuId('sessions.design.mode');
+
+export type CanvasTarget = CanvasEditorWidget | { readonly canvasEditor: CanvasEditorWidget; };
+
+export function canvasEditor(target?: CanvasTarget): CanvasEditorWidget | undefined {
+	const editor = target && typeof target === 'object' && ('canvasEditor' in target ? target.canvasEditor : target);
+	return editor && !editor.isDisposed ? editor : undefined;
+}
+
 const modes = new Map<CanvasEditorMode, CanvasModeAction>();
 
 export function registerCanvasModeAction(mode: CanvasEditorMode, action: CanvasModeAction): void {
@@ -32,8 +59,14 @@ export function registerCanvasModeAction(mode: CanvasEditorMode, action: CanvasM
 	modes.set(mode, action);
 	const { title, icon } = action;
 	registerAction2(class SwitchCanvasMode extends Action2 {
-		constructor() { super({ id: `sessions.design.mode.${mode}`, title, icon }); }
-		public override run(_accessor: ServicesAccessor, editor: CanvasEditorWidget): void { editor.setMode(mode); }
+		constructor() {
+			const order = Object.values(CanvasEditorMode).indexOf(mode) + 1;
+			super({
+				id: `sessions.design.mode.${mode}`, title, icon, toggled: currentMode.isEqualTo(mode),
+				menu: [{ id: toolbar, group: 'navigation_2', order, when: standard }, { id: canvasModeMenu, group: 'navigation', order }],
+			});
+		}
+		override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.setMode(mode); }
 	});
 }
 
@@ -48,71 +81,100 @@ export function canvasModeHelp(): string {
 registerCanvasModeAction(CanvasEditorMode.Draw, { title: localize2('sessions.design.drawMode', 'Draw'), icon: Lxicon.pen });
 registerCanvasModeAction(CanvasEditorMode.Design, { title: localize2('sessions.design.designMode', 'Design'), icon: Lxicon.design });
 
-export const canvasDocumentActions = [
-	['addFrame', localize2('sessions.design.addFrame', 'Add frame (F)'), Lxicon.square],
-	['importImage', localize2('sessions.design.importImage', 'Import image'), Lxicon.add],
-] as const;
+MenusRegistry.appendMenuItems([
+	{ id: toolbar, item: { submenu: pointers, title: localize2('sessions.design.pointerTools', 'Selection tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 0 } },
+	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
+]);
 
-type CanvasDocumentAction = typeof canvasDocumentActions[number][0];
+for (const [tool, title, icon] of canvasToolActions) {
+	const whiteboardOrder = [CanvasTool.Select, CanvasTool.Hand, CanvasTool.Text, CanvasTool.Pen].indexOf(tool);
+	const group = tool === CanvasTool.Select || tool === CanvasTool.Hand ? pointers
+		: tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse ? shapes : undefined;
+	registerAction2(class SelectCanvasTool extends Action2 {
+		constructor() {
+			super({
+				id: `sessions.design.tool.${tool}`, title, icon, toggled: currentTool.isEqualTo(tool), precondition: canSelectTool.isEqualTo(true),
+				menu: [
+					group ? { id: group, group: 'navigation', order: tool === CanvasTool.Select || tool === CanvasTool.Rectangle ? 0 : 1 }
+						: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
+					...(whiteboardOrder < 0 ? [] : [{ id: toolbar, group: 'navigation_1', order: whiteboardOrder, when: whiteboard }]),
+				],
+			});
+		}
+		override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.setTool(tool); }
+	});
+}
 
-export type CanvasToolLayout = (tools: ReadonlyMap<CanvasTool, IAction>, documents: ReadonlyMap<CanvasDocumentAction, IAction>, modes: readonly IAction[]) => readonly IToolBarAction[];
+registerAction2(class AddCanvasFrame extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.design.addFrame', title: localize2('sessions.design.addFrame', 'Add frame (F)'), icon: Lxicon.square,
+			precondition: canEditCanvas.isEqualTo(true),
+			menu: [{ id: toolbar, group: 'navigation_1', order: 4, when: standard }, { id: canvasModeMenu, group: 'navigation', order: 0 }],
+		});
+	}
+	override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.addFrame(); }
+});
 
-/** Projects editor state into actions and remembers the primary choice in each tool group. */
+registerAction2(class ImportCanvasImage extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.design.importImage', title: localize2('sessions.design.importImage', 'Import image'), icon: Lxicon.add,
+			precondition: canEditCanvas.isEqualTo(true), menu: { id: toolbar, group: 'navigation_1', order: 5, when: standard },
+		});
+	}
+	override run(_accessor: ServicesAccessor, target?: CanvasTarget) { return canvasEditor(target)?.importImage(); }
+});
+
+/** The split buttons remember a preference independent of the active tool. */
 export class CanvasEditorActions {
 	private pointerTool = CanvasTool.Select;
 	private shapeTool = CanvasTool.Rectangle;
-	private renderedState: { readonly tool: CanvasTool; readonly mode: CanvasEditorMode; readonly isBusy: boolean; } | undefined;
+	private readonly tool;
+	private readonly mode;
+	private readonly selectable;
+	private readonly editable;
 
-	constructor(
-		private readonly selectTool: (tool: CanvasTool) => unknown,
-		private readonly selectMode: (mode: CanvasEditorMode) => unknown,
-		private readonly runDocumentAction: (action: CanvasDocumentAction) => unknown,
-	) { }
+	constructor(private readonly context: IContextKeyService) {
+		this.tool = currentTool.bindTo(context);
+		this.mode = currentMode.bindTo(context);
+		this.selectable = canSelectTool.bindTo(context);
+		this.editable = canEditCanvas.bindTo(context);
+	}
 
-	invalidateLabels(): void { this.renderedState = undefined; }
-
-	update(tool: CanvasTool, mode: CanvasEditorMode, isBusy: boolean, layout?: CanvasToolLayout): { readonly tools: readonly IToolBarAction[]; readonly modes: readonly IAction[]; } | undefined {
-		if (this.renderedState?.tool === tool && this.renderedState.mode === mode && this.renderedState.isBusy === isBusy) return undefined;
-		this.renderedState = { tool, mode, isBusy };
+	update(tool: CanvasTool, mode: CanvasEditorMode, busy: boolean): void {
 		if (tool === CanvasTool.Select || tool === CanvasTool.Hand) this.pointerTool = tool;
 		if (tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse) this.shapeTool = tool;
+		this.context.bufferChangeEvents(() => {
+			this.tool.set(tool);
+			this.mode.set(mode);
+			this.selectable.set(!busy && canvasInteraction(mode) !== 'none');
+			this.editable.set(!busy && canvasInteraction(mode) === 'edit');
+		});
+	}
 
-		const interaction = canvasInteraction(mode);
-		const canEdit = !isBusy && interaction !== 'none';
-		const tools = new Map<CanvasTool, IAction>(canvasToolActions.map(([id, title, icon]) => {
-			const label = title.value;
-			return [id, { id: `sessions.design.tool.${id}`, label, tooltip: label, icon, checked: id === tool, enabled: canEdit, run: () => this.selectTool(id) }];
-		}));
-		const documentActions = canvasDocumentActions.map(([id, title, icon]) => {
-			const label = title.value;
-			return { id: `sessions.design.${id}`, label, tooltip: label, icon, enabled: canEdit && interaction === 'edit', run: () => this.runDocumentAction(id) };
-		});
-		const modeActions = Object.values(CanvasEditorMode).filter(id => modes.has(id)).map(id => {
-			const { title, icon } = modes.get(id)!;
-			const label = title.value;
-			return { id: `sessions.design.mode.${id}`, label, tooltip: label, icon, checked: id === mode, enabled: true, run: () => this.selectMode(id) };
-		});
-		if (layout) {
-			const documents = new Map(canvasDocumentActions.map(([id], index) => [id, documentActions[index]]));
-			return { tools: layout(tools, documents, modeActions), modes: [] };
-		}
+	toolbarOptions(menus: IContextMenuProvider): Partial<IFloatingToolbarOptions> {
 		return {
-			tools: [
-				{
-					...tools.get(this.pointerTool)!,
-					id: 'sessions.design.tool.pointer',
-					dropdown: { label: localize2('sessions.design.pointerTools', 'Selection tools').value, actions: [tools.get(CanvasTool.Select)!, tools.get(CanvasTool.Hand)!] },
-				},
-				{
-					...tools.get(this.shapeTool)!,
-					id: 'sessions.design.tool.shape',
-					dropdown: { label: localize2('sessions.design.shapeTools', 'Shape tools').value, actions: [tools.get(CanvasTool.Rectangle)!, tools.get(CanvasTool.Ellipse)!] },
-				},
-				tools.get(CanvasTool.Pen)!,
-				tools.get(CanvasTool.Text)!,
-				...documentActions,
-			],
-			modes: modeActions,
+			contextKeyService: this.context,
+			toolbarOptions: artifactFloatingToolbarOptions,
+			responsiveBehavior: {
+				overflowsLast: action => action.id.startsWith('sessions.design.') || this.isGroup(action),
+				getOverflowAction: action => this.isGroup(action) ? this.dropdown(action) : action,
+			},
+			actionViewItemProvider: (action, options) => {
+				if (!this.isGroup(action)) return undefined;
+				const choice = action.item.submenu === pointers ? this.pointerTool : this.shapeTool;
+				const primary = action.actions.find(item => item.id === 'sessions.design.tool.' + choice) ?? action.actions[0];
+				return new DropdownWithPrimaryActionViewItem(primary, this.dropdown(action), action.actions, menus, { ...options, iconOnly: true });
+			},
 		};
+	}
+
+	private isGroup(action: IAction): action is SubmenuItemAction {
+		return action instanceof SubmenuItemAction && (action.item.submenu === pointers || action.item.submenu === shapes);
+	}
+
+	private dropdown(action: SubmenuItemAction): ToolBarMenu {
+		return new ToolBarMenu(action.id, action.label, action.actions, undefined, { enabled: action.actions.some(tool => tool.enabled) });
 	}
 }

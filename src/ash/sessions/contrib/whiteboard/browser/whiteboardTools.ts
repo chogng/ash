@@ -1,13 +1,15 @@
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import type { CanvasToolLayout } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { canEditCanvas, canSelectTool, canvasEditor, canvasModeMenu, currentTool, whiteboard, type CanvasTarget } from '../../canvasEditor/browser/canvasEditorActions.js';
 import type { CanvasEditorContributionContext, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
@@ -16,15 +18,48 @@ import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js'
 import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
-import { WhiteboardVideos } from './whiteboardVideos.js';
+import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import './whiteboard.css';
 
 const pickerId = 'sessions.artifacts.whiteboard.shapes';
+const media = new MenuId('sessions.artifacts.whiteboard.media');
+const toolbar = Menus.ArtifactFloatingToolbar;
+registerAction2(class PickWhiteboardShape extends Action2 {
+	constructor() {
+		super({
+			id: pickerId, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.shape,
+			menu: { id: toolbar, group: 'navigation_1', order: 4, when: whiteboard },
+			precondition: canSelectTool.isEqualTo(true), toggled: currentTool.isEqualTo(CanvasTool.Rectangle),
+		});
+	}
+	override run(_accessor: ServicesAccessor, target?: CanvasTarget) {
+		canvasEditor(target)?.getContribution<WhiteboardTools>('whiteboard')?.showPicker();
+	}
+});
+
+MenusRegistry.appendMenuItems([
+	{ id: toolbar, item: { submenu: media, title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image, group: 'navigation_1', order: 5, when: whiteboard } },
+	{ id: toolbar, item: { submenu: canvasModeMenu, title: localize2('sessions.artifacts.canvasEditorModes', 'Editor modes'), icon: Lxicon.layers, group: 'navigation_1', order: 6, when: whiteboard } },
+	{ id: media, item: { command: { id: 'sessions.design.importImage', title: localize2('sessions.artifacts.whiteboard.image', 'Image'), icon: Lxicon.image, precondition: canEditCanvas.isEqualTo(true) }, order: 0 } },
+]);
+
+registerAction2(class ImportWhiteboardVideo extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.artifacts.whiteboard.video', title: localize2('sessions.artifacts.whiteboard.video', 'Video'), icon: Lxicon.play,
+			menu: { id: media, order: 1 }, precondition: canEditCanvas.isEqualTo(true),
+		});
+	}
+	override run(_accessor: ServicesAccessor, target?: CanvasTarget) {
+		return canvasEditor(target)?.getContribution<WhiteboardTools>('whiteboard')?.importVideo();
+	}
+});
+
 const columns = 5;
 
 export class WhiteboardTools extends Disposable implements ICanvasEditorContribution {
 	private readonly connections: WhiteboardConnections;
-	private readonly videos: WhiteboardVideos;
+	private readonly videos: CanvasVideos;
 	public readonly exportFormats = new Map([
 		['png', () => this.context.runFileOperation(() => this.context.workingCopy.exportDocument('png'))],
 	]);
@@ -33,7 +68,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 
 	constructor(private readonly context: CanvasEditorContributionContext, @IContextViewService private readonly views: IContextViewService) {
 		super();
-		this.videos = this._register(new WhiteboardVideos(context));
+		this.videos = this._register(new CanvasVideos(context));
 		this.connections = this._register(new WhiteboardConnections(context));
 		this._register(toDisposable(() => this.hidePicker()));
 		this._register(addDisposableListener(context.canvasDomNode, 'dblclick', event => {
@@ -72,21 +107,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		];
 	}
 
-	public readonly toolLayout: CanvasToolLayout = (tools, documents, modes) => {
-		const shapes = localize('sessions.design.shapeTools', 'Shape tools');
-		const image = documents.get('importImage')!;
-		const video = localize('sessions.artifacts.whiteboard.video', 'Video');
-		const options = localize('sessions.artifacts.canvasEditorModes', 'Editor modes');
-		return [
-			tools.get(CanvasTool.Select)!, tools.get(CanvasTool.Hand)!, tools.get(CanvasTool.Text)!, tools.get(CanvasTool.Pen)!,
-			{ ...tools.get(CanvasTool.Rectangle)!, id: pickerId, label: shapes, tooltip: shapes, icon: Lxicon.shape, run: () => this.showPicker() },
-			new ToolBarMenu('sessions.artifacts.whiteboard.media', localize('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), [
-				{ ...image, label: localize('sessions.artifacts.whiteboard.image', 'Image'), icon: Lxicon.image },
-				{ id: 'sessions.artifacts.whiteboard.video', label: video, tooltip: video, icon: Lxicon.play, enabled: image.enabled, run: () => this.context.importVideo() },
-			], Lxicon.image),
-			new ToolBarMenu('sessions.artifacts.whiteboard.options', options, [documents.get('addFrame')!, ...modes], Lxicon.layers, { indicator: 'automatic' }),
-		];
-	};
+	public importVideo() { return this.context.importVideo(); }
 
 	public createShape(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape {
 		if (!kind && this.shape === 'elbow' && drag) {
@@ -115,7 +136,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		if (this.pickerOpen) { this.views.hide(); }
 	}
 
-	private showPicker(): void {
+	public showPicker(): void {
 		const { editorDomNode, ownerDocument } = this.context;
 		const anchor = editorDomNode.querySelector<HTMLButtonElement>(`[data-action-id="${pickerId}"] button`)
 			?? editorDomNode.querySelector<HTMLButtonElement>('.ash-floating-toolbar .ash-toolbar-more-actions button');

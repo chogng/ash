@@ -77,12 +77,14 @@ export function filterLabel(profile: DataProfile): string {
 	}).join(' / ');
 }
 
-function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInputService, patch: (change: Partial<DataQuery>) => void): IAction[] {
+function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInputService, patch: (change: Partial<DataQuery>) => void) {
 	const { columns } = profile;
 	const items: IAction[] = [];
+	let limit: IAction | undefined;
+	const time = query.group !== null && columns[query.group - 1].type === 'date';
+	const timeSeries = query.group !== null && (time || !!query.grain);
 	if (query.group !== null) {
-		const time = columns[query.group - 1].type === 'date';
-		if (time || query.grain) items.push(new SubmenuAction('data.grain', labels.grain, grains.map(grain =>
+		if (timeSeries) items.push(new SubmenuAction('data.grain', labels.grain, grains.map(grain =>
 			action(grain, labels[grain], undefined, () => patch({ grain }), grain === query.grain)), Lxicon.calendar));
 		items.push(new SubmenuAction('data.series', labels.series, [
 			action('single', labels.off, undefined, () => patch({ series: null }), query.series === null),
@@ -97,13 +99,15 @@ function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInput
 			action('default', labels.sortDefault, undefined, () => patch({ sort: null, limit: null }), !query.sort && !query.limit),
 			...sorts.map(sort => action(sort, labels[sort], undefined, () => patch({ sort }), query.sort === sort)),
 		], Lxicon.sort));
-		items.push(action('limit', labels.top, Lxicon.listOrdered, async () => {
+		limit = action('limit', labels.top, Lxicon.listOrdered, async () => {
 			const valid = (text: string) => !text.trim() || Number.isSafeInteger(Number(text)) && Number(text) > 0;
 			const value = await quick.input({ title: labels.topHint, value: String(query.limit ?? ''), validateInput: async text => valid(text) ? null : labels.positive });
 			if (value !== undefined && valid(value)) patch({ limit: Number(value) || null, sort: Number(value) ? 'descending' : query.sort });
-		}));
+		});
+		items.push(limit);
 	}
-	if (query.aggregate !== 'count' && query.aggregate !== 'distinct' && (profile.measures.length || query.calculation)) {
+	const canCalculate = query.aggregate !== 'count' && query.aggregate !== 'distinct' && (profile.measures.length > 0 || !!query.calculation);
+	if (canCalculate) {
 		items.push(new SubmenuAction('data.calculated', labels.calculation, [
 			action('identity', labels.off, undefined, () => patch({ calculation: null }), query.calculation === null),
 			...operators.map(operator => new SubmenuAction('data.op.' + operator, labels[operator === 'add' ? 'plus' : operator], profile.measures.map(c =>
@@ -112,7 +116,7 @@ function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInput
 		], Lxicon.numberFormat));
 	}
 	items.push(new SubmenuAction('data.localFilter', labels.localFilter, filterMenu(profile, query.filters, quick, filters => patch({ filters })), Lxicon.listFilter));
-	return items;
+	return { items, limit, timeSeries, canCalculate };
 }
 
 export function visualActions(model: DataModel, selected: number, quick: IQuickInputService, save: (widgets: DataWidget[], queries: DataQuery[], index: number, sourceId: string) => void) {
@@ -129,8 +133,10 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 			save([...widgets, { id: generateUuid(), type, title: title ?? null, queryId: next?.id ?? null }],
 				next ? [...queries, next] : queries, widgets.length, model.current.id);
 		})), Lxicon.add);
-	const edit: IAction[] = [];
-	const more: IAction[] = [];
+	const edit: ToolBarMenu[] = [];
+	const options: IAction[] = [];
+	let queryMenu: ReturnType<typeof queryOptions> | undefined;
+	let rename: IAction | undefined, up: IAction | undefined, down: IAction | undefined, remove: IAction | undefined;
 	if (widget) {
 		const changeWidget = (next: DataWidget, updated = queries) => save(widgets.map(w => w === widget ? next : w), updated, selected, sourceId);
 		const shared = widgets.some(other => other !== widget && other.queryId === widget.queryId);
@@ -167,30 +173,33 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 					const field = !counting && columns[query.field - 1].type !== 'number' ? profile.field.column : query.field;
 					patch({ aggregate, field, calculation: counting ? null : query.calculation });
 				}, query.aggregate === aggregate)), Lxicon.listOrdered));
-			if (model.datasets.length > 1) more.push(new SubmenuAction('data.sourceForItem', labels.sourceForItem, model.datasets.map(dataset =>
+			if (model.datasets.length > 1) options.push(new SubmenuAction('data.sourceForItem', labels.sourceForItem, model.datasets.map(dataset =>
 				action('bind.' + dataset.id, dataset.source?.name ?? labels.manual, undefined, () => {
 					if (sourceId !== dataset.id) patch(baseQuery(dataset.id, model.profileFor(dataset.id), widget.type === 'metric'));
 				}, sourceId === dataset.id)), Lxicon.database));
-			more.push(...queryOptions(profile, query, quick, patch), new Separator());
+			queryMenu = queryOptions(profile, query, quick, patch);
+			options.push(...queryMenu.items);
 		}
-		more.push(action('rename', widget.type === 'text' ? labels.editText : labels.rename, Lxicon.edit, async () => {
+		rename = action('rename', widget.type === 'text' ? labels.editText : labels.rename, Lxicon.edit, async () => {
 			const title = await quick.input({ title: widget.type === 'text' ? labels.editText : labels.rename, value: widget.title ?? visualTitle(model, widget) });
 			if (title !== undefined && (widget.type !== 'text' || title.trim())) changeWidget({ ...widget, title: title.trim() || null });
-		}));
+		});
 		const move = (index: number) => {
 			const items = [...widgets];
 			items.splice(selected, 1);
 			items.splice(index, 0, widget);
 			save(items, queries, index, sourceId);
 		};
-		if (selected > 0) more.push(action('up', labels.up, Lxicon.arrowUp, () => move(selected - 1)));
-		if (selected < widgets.length - 1) more.push(action('down', labels.down, Lxicon.arrowDown, () => move(selected + 1)));
-		more.push({
+		if (selected > 0) up = action('up', labels.up, Lxicon.arrowUp, () => move(selected - 1));
+		if (selected < widgets.length - 1) down = action('down', labels.down, Lxicon.arrowDown, () => move(selected + 1));
+		remove = {
 			...action('remove', labels.remove, Lxicon.trash, () => save(widgets.filter(w => w !== widget),
 				shared ? queries : queries.filter(q => q !== query), Math.max(0, selected - 1), sourceId)), destructive: true
-		});
+		};
 	}
-	if (!model.datasets.find(item => item.id === sourceId)?.automatic) more.push(action('reset', labels.reset, Lxicon.refresh, () => model.resetLayout(sourceId)));
-	const menu = Separator.join(edit, more);
-	return { menu, primary: Separator.join([add], edit), secondary: more };
+	const reset = model.datasets.find(item => item.id === sourceId)?.automatic ? undefined
+		: action('reset', labels.reset, Lxicon.refresh, () => model.resetLayout(sourceId));
+	const submenus = [add, ...edit, ...options.filter(item => item instanceof SubmenuAction)];
+	const menu = Separator.join(edit, options, [rename, up, down, remove, reset].filter((item): item is IAction => !!item));
+	return { menu, submenus, query, queryMenu, rename, up, down, remove, reset };
 }

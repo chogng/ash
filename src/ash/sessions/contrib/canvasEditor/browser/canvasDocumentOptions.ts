@@ -16,6 +16,7 @@ interface CanvasDocumentOptions {
 		readonly filename: string;
 		message(name: string): string;
 	};
+	toolsHelp?(): string;
 	suggestTitle?(document: CanvasDocument): string | undefined;
 }
 

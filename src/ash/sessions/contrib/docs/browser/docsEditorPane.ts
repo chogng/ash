@@ -36,7 +36,7 @@ import { IFileTextModelService } from '../../../../workbench/services/textmodelR
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import type { DocumentTextFormat } from '../../../../workbench/services/documentEditor/common/documentCodec.js';
 import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
-import { ArtifactTitleBarWidget } from '../../artifact/browser/artifactTitleBarWidget.js';
+import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleActions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
@@ -51,7 +51,7 @@ import { exportDocsDocument, exportDocsFile, getDocsExportFormats } from './docs
 export class DocsEditorPane extends EditorPane {
 	readonly id = DOCS_EDITOR_ID;
 	private readonly editor: ArkdownEditorPane;
-	private titlebar!: ArtifactTitleBarWidget;
+	private artifactEditorToolbar!: ArtifactEditorToolbar;
 	private root!: HTMLElement;
 	private body!: HTMLElement;
 	private main!: HTMLElement;
@@ -62,7 +62,7 @@ export class DocsEditorPane extends EditorPane {
 	private readonly autoSaveScope = this._register(new MutableDisposable());
 	private exportActions: readonly Action[] = [];
 	private toolbar!: FloatingToolbar;
-	private docsToolbar!: DocsToolbar;
+	docsToolbar!: DocsToolbar;
 	private contextMenu!: ArtifactContextMenu;
 	private selectionToolbar!: DocsSelectionToolbar;
 	private comments!: DocsCommentsWidget;
@@ -90,10 +90,10 @@ export class DocsEditorPane extends EditorPane {
 	override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
 		this.root = h(document, 'section', { className: 'ash-docs-workspace', attributes: { 'data-artifact-mode': 'docs' } });
-		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions')));
+		this.artifactEditorToolbar = this._register(this.instantiation.createInstance(ArtifactEditorToolbar, document, { kind: 'docs', ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions') }));
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
-		this._register(titleActions.onDidChangeHandoffAvailability(() => { this.titlebar.closeTitleMenu(); this.titlebar.refreshTitleActions(); }));
-		this.titlebar.setTitleActions(() => {
+		this._register(titleActions.onDidChangeHandoffAvailability(() => { this.artifactEditorToolbar.closeTitleMenu(); this.artifactEditorToolbar.refreshTitleActions(); }));
+		this.artifactEditorToolbar.setTitleActions(() => {
 			if (!this.documentInput) return [];
 			const title = this.documentInput.label ?? basename(this.documentInput.resource);
 			return [
@@ -114,13 +114,14 @@ export class DocsEditorPane extends EditorPane {
 			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu',
 			getMenuActionViewItem: getDocsMenuActionViewItem,
 		};
+		this.docsToolbar = this._register(scopedInstantiation.createInstance(DocsToolbar, this.editor, () => this.documentInput?.label ?? (this.documentInput ? basename(this.documentInput.resource) : ''), () => this.comments.show()));
 		this.toolbar = this._register(scopedInstantiation.createInstance(FloatingToolbar, this.root, {
-			menuId: Menus.ArtifactToolbar,
+			menuId: Menus.ArtifactFloatingToolbar,
+			...this.docsToolbar.toolbarOptions(artifactDropdownProvider(scopedInstantiation.get(IContextMenuService), menuOptions)),
 			horizontalInset: 16,
 			actionContext: this,
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
 			moreActionsPlacement: { beforeActionId: 'sessions.docs.comments' },
-			contextMenuProvider: artifactDropdownProvider(scopedInstantiation.get(IContextMenuService), menuOptions),
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
 		this.comments = this._register(scopedInstantiation.createInstance(DocsCommentsWidget, main));
@@ -128,7 +129,6 @@ export class DocsEditorPane extends EditorPane {
 			this.editor.layout({ width: this.body.clientWidth, height: this.body.clientHeight });
 			this.selectionToolbar?.update();
 		}));
-		this.docsToolbar = this._register(scopedInstantiation.createInstance(DocsToolbar, this.editor, this.toolbar, () => this.documentInput?.label ?? (this.documentInput ? basename(this.documentInput.resource) : ''), () => this.comments.show()));
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
 			...menuOptions,
 			getActionsContext: () => this,
@@ -169,7 +169,7 @@ export class DocsEditorPane extends EditorPane {
 			});
 		}));
 		super.create(this.root);
-		this.createEditorToolbar(this.titlebar.domNode, parent, this.root);
+		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.root);
 		this.exportActions = getDocsExportFormats().map(format => {
 			const action = this._register(new Action(`sessions.docs.export.${format.id}`, format.label, '', true, () => this.exportFile(format.id)));
 			action.icon = format.icon;
@@ -179,7 +179,7 @@ export class DocsEditorPane extends EditorPane {
 	}
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
-		this.titlebar.closeTitleMenu();
+		this.artifactEditorToolbar.closeTitleMenu();
 		this.hideMenus();
 		if (this.workingCopy && extUri.isEqual(this.workingCopy.resource, input.resource)) return;
 		this.hidePreview();
@@ -208,14 +208,14 @@ export class DocsEditorPane extends EditorPane {
 		this.documentInput = input;
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
-		const updateTitle = () => this.titlebar.setTitle(input.label ?? basename(input.resource), 'docs');
+		const updateTitle = () => this.artifactEditorToolbar.setTitle(input.label ?? basename(input.resource), 'docs');
 		if (input.onDidChangeLabel) (this.copyListeners.value ??= new DisposableStore()).add(input.onDidChangeLabel(updateTitle));
 		updateTitle();
-		this.titlebar.refreshTitleActions();
+		this.artifactEditorToolbar.refreshTitleActions();
 		this.refreshActions();
 	}
 
-	override clearInput(): void { this.copyListeners.clear(); this.hidePreview(); this.titlebar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
+	override clearInput(): void { this.copyListeners.clear(); this.hidePreview(); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
 	override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
 		this.root.style.height = `${dimension.height}px`;
@@ -223,7 +223,7 @@ export class DocsEditorPane extends EditorPane {
 		this.selectionToolbar.update();
 	}
 	override focus(): void { if (this.preview.hidden) this.editor.focus(); else this.preview.focus(); }
-	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); if (!visible) { this.titlebar?.closeTitleMenu(); this.hideMenus(); } }
+	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); if (!visible) { this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); } }
 	override getControl(): ArkdownEditor | undefined { return this.editor.getControl(); }
 	get isDirty(): boolean { return this.editor.isDirty; }
 	get hasExternalChange(): boolean { return this.editor.hasExternalChange; }

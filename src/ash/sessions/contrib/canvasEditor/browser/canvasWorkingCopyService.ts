@@ -23,6 +23,7 @@ import type { CanvasShape } from '../common/model/canvasDocument.js';
  * Standalone workspaces retain one document per mode, saved artifacts have their own URI.
  */
 export interface ICanvasWorkingCopyService {
+	readonly managedDocuments: readonly CanvasWorkingCopy[];
 	readonly artifactDocuments: IObservable<ReadonlyMap<string, CanvasWorkingCopy>>;
 	resolve(resource: URI): Promise<CanvasWorkingCopy | undefined>;
 	resolveArtifactDocument(id: string): Promise<CanvasWorkingCopy | undefined>;
@@ -41,7 +42,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 	public readonly artifactDocuments: IObservable<ReadonlyMap<string, CanvasWorkingCopy>> = this.artifacts;
 	private readonly draftHome: URI;
 	private artifactLoading: Promise<void> | undefined;
-	private get managedDocuments(): readonly CanvasWorkingCopy[] {
+	public get managedDocuments(): readonly CanvasWorkingCopy[] {
 		return [...this.documents.values(), ...this.artifacts.get().values()];
 	}
 

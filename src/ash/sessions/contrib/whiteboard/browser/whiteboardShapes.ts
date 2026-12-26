@@ -3,6 +3,7 @@ import { localize2 } from '../../../../nls.js';
 import { connectorGeometry } from '../../canvasEditor/common/model/canvasConnectors.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import { createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasPathNode, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasPathContour } from '../../canvasEditor/common/model/canvasVector.js';
 
@@ -26,26 +27,13 @@ export const shapeNames = {
 
 export type WhiteboardShape = keyof typeof shapeNames;
 
-function node(x: number, y: number, inX = x, inY = y, outX = x, outY = y): CanvasPathNode {
-	return { x, y, incoming: { x: inX, y: inY }, outgoing: { x: outX, y: outY } };
-}
-
 /** The picker, preview and saved drawing use the same normalized contours. */
 export function shapeContours(kind: WhiteboardShape, width: number, height: number): CanvasPathContour[] {
 	const cap = .14 / 3;
 	const closed = (nodes: CanvasPathNode[]) => [{ nodes, closed: true }];
 	switch (kind) {
 		case 'rectangle':
-		case 'terminal': {
-			const radius = Math.min(width / 2, height / 2, kind === 'rectangle' ? Math.min(12, height * .14) : Infinity);
-			const x = radius / width, y = radius / height, k = .448;
-			return closed([
-				node(x, 0, k * x, 0), node(1 - x, 0, 1 - x, 0, 1 - k * x, 0),
-				node(1, y, 1, k * y), node(1, 1 - y, 1, 1 - y, 1, 1 - k * y),
-				node(1 - x, 1, 1 - k * x, 1), node(x, 1, x, 1, k * x, 1),
-				node(0, 1 - y, 0, 1 - k * y), node(0, y, 0, y, 0, k * y),
-			]);
-		}
+		case 'terminal': return [roundedRectangle(width, height, kind === 'terminal' ? Infinity : undefined)];
 		case 'ellipse': return closed([node(.5, 0, .224, 0, .776, 0), node(1, .5, 1, .224, 1, .776), node(.5, 1, .776, 1, .224, 1), node(0, .5, 0, .776, 0, .224)]);
 		case 'diamond': return closed([node(.5, 0), node(1, .5), node(.5, 1), node(0, .5)]);
 		case 'hexagon': return closed([node(.16, 0), node(.84, 0), node(1, .5), node(.84, 1), node(.16, 1), node(0, .5)]);
@@ -67,14 +55,8 @@ export function shapeContours(kind: WhiteboardShape, width: number, height: numb
 			{ closed: false, nodes: [node(0, 1), node(.45, 1), node(.45, .25), node(1, .25)] },
 			{ closed: false, nodes: [node(.75, 0), node(1, .25), node(.75, .5)] },
 		];
-		case 'section':
-		case 'table': return [
-			...(kind === 'table' ? shapeContours('rectangle', width, height) : []),
-			...[1 / 3, 2 / 3].flatMap(t => [
-				{ closed: false, nodes: [node(t, 0), node(t, 1)] },
-				{ closed: false, nodes: [node(0, t), node(1, t)] },
-			]),
-		];
+		case 'section': return tableLines();
+		case 'table': return [roundedRectangle(width, height), ...tableLines()];
 		case 'document': return closed([node(0, 0), node(1, 0), node(1, .88, 1, .88, .63, .48), node(0, .88, .37, 1.28)]);
 		case 'cloud': return closed([
 			node(.2, .96, -.04, .96, .2, .96), node(.83, .96, .83, .96, 1.06, .96),
@@ -103,6 +85,7 @@ export function createWhiteboardShape(kind: WhiteboardShape, bounds: CanvasBound
 	const width = click ? w : Math.max(kind === 'table' ? 120 : 48, bounds.width);
 	const height = click ? h : Math.max(kind === 'table' ? 78 : 36, bounds.height);
 	const x = click ? bounds.x - width / 2 : bounds.x, y = click ? bounds.y - height / 2 : bounds.y;
+	if (kind === 'table') { return createCanvasTable({ x, y, width, height }); }
 	const label = (x: number, y: number, width: number, height: number, text = ''): CanvasShape => ({
 		id: generateUuid(), kind: 'text', x, y, width, height, rotation: 0, fill: '#202936', text,
 		textAlign: 'center', textVerticalAlign: 'center', textAutoResize: 'none', fontSize: 16,
@@ -122,14 +105,12 @@ export function createWhiteboardShape(kind: WhiteboardShape, bounds: CanvasBound
 	const inset = kind === 'diamond' ? .21 : kind === 'rectangle' ? .06 : .14;
 	const top = kind === 'database' ? .25 : kind === 'rectangle' ? .08 : .18;
 	const bottom = kind === 'document' ? .27 : kind === 'database' ? .1 : top;
-	const labels = kind === 'table'
-		? Array.from({ length: 9 }, (_, i) => label((i % 3) * width / 3, Math.floor(i / 3) * height / 3, width / 3, height / 3))
-		: kind === 'person' ? [label(0, bodyHeight, width, height - bodyHeight)]
-			: [label(width * inset, height * top, width * (1 - 2 * inset), height * (1 - top - bottom))];
+	const labels = kind === 'person' ? [label(0, bodyHeight, width, height - bodyHeight)]
+		: [label(width * inset, height * top, width * (1 - 2 * inset), height * (1 - top - bottom))];
 	return {
 		id: generateUuid(), kind: 'group', x, y, width, height, contentWidth: width, contentHeight: height, rotation: 0, fill,
 		children: [
-			{ id: generateUuid(), kind: 'path', x: 0, y: 0, width, height: bodyHeight, rotation: 0, fill: kind === 'table' ? '#ffffff' : fill, stroke: '#8794a4', strokeWidth: 1.5, strokeJoin: 'round', ...outline, ...(subpaths.length ? { subpaths } : {}) },
+			{ id: generateUuid(), kind: 'path', x: 0, y: 0, width, height: bodyHeight, rotation: 0, fill, stroke: '#8794a4', strokeWidth: 1.5, strokeJoin: 'round', ...outline, ...(subpaths.length ? { subpaths } : {}) },
 			...labels,
 		],
 	};

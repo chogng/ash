@@ -25,7 +25,7 @@ export function registerCanvasEditorContribution(id: string, descriptor: CanvasE
 /** Product assembly selects concrete features; the browser editor consumes only their contracts. */
 export function createCanvasEditorContributionFactory(instantiationService: IInstantiationService): CanvasEditorContributionFactory {
 	return {
-		toolbarMenuId: Menus.ArtifactToolbar,
+		floatingToolbarMenuId: Menus.ArtifactFloatingToolbar,
 		createCanvasView: ownerDocument => instantiationService.createInstance(CanvasEditorView, ownerDocument),
 		createFeatures: context => createCanvasEditorContributions(context, instantiationService),
 	};
@@ -55,7 +55,7 @@ function createCanvasEditorContributions(context: CanvasEditorContributionContex
 				exportFormats.set(format, run);
 			}
 		}
-		const tools = [...byId.values()].find(feature => feature.toolLayout);
+		const tools = [...byId.values()].find(feature => feature.createShape || feature.toolMenu);
 		const drawing = resources.add(new CanvasDrawingController({ ...context, createShape: tools?.createShape?.bind(tools) }, commands));
 		const properties = resources.add(instantiationService.createInstance(CanvasPropertiesWidget, ownerDocument, workingCopy, commands, selection, () => context.renderCanvas(), exportFormats, text, () => context.focusCanvas()));
 		return Object.assign(resources, { drawing, text, properties, byId, byMode, tools });

@@ -41,6 +41,8 @@ interface InputHost {
 	readonly domNode: HTMLElement;
 	getTool(): CanvasTool;
 	getInteraction(): CanvasInteraction;
+	getFixedPage(): CanvasShape | undefined;
+	readonly canNavigate: CanvasInputParticipant['canNavigate'];
 	getShapesForHitTesting(): readonly CanvasShape[];
 	render(): void;
 	applyTransform(): void;
@@ -91,11 +93,12 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 	}
 
 	public get isGesturing(): boolean { return this.input.isGesturing; }
+	public get shiftWheelPansHorizontally(): boolean { return !!this.host.getFixedPage(); }
 	public get preview(): readonly CanvasShape[] { return this.gesture?.preview ?? []; }
 	private get selectedShapes(): readonly CanvasShape[] { return getCanvasShapeEntries(this.workingCopy.model.value.shapes).filter(entry => this.selection.ids.has(entry.shape.id) && !entry.ancestors.some(id => this.selection.ids.has(id))).map(entry => entry.shape); }
 	private get selectedShape(): CanvasShape | undefined { return this.selection.ids.size === 1 ? this.selectedShapes[0] : undefined; }
 	private select(ids: readonly string[]): void { this.selection.set(ids); this.host.selectionChanged(); }
-	public canNavigate(): boolean { return !this.drawing.preview; }
+	public canNavigate(action: 'zoom' | 'pan'): boolean { return !this.drawing.preview && this.host.canNavigate(action); }
 	private async commitConnection(before: Extract<CanvasShape, { kind: 'path'; }>, after: Extract<CanvasShape, { kind: 'path'; }>, selected: number): Promise<void> {
 		const version = this.workingCopy.model.version; this.connecting = true;
 		try {
@@ -135,6 +138,11 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 		if (this.host.getInteraction() === 'none' || this.workingCopy.isBusy || this.connecting) { return CanvasPointerAction.None; }
 		const { event, point, world } = input;
 		this.host.finishText();
+		const page = this.host.getFixedPage();
+		if (page && (event.button === 1 || world.x < page.x || world.y < page.y || world.x > page.x + page.width || world.y > page.y + page.height)) {
+			if (event.button === 0) { this.select([]); this.host.render(); }
+			return CanvasPointerAction.Handled;
+		}
 		if (event.button === 0 && this.selection.editingBlur && this.selectedShape && !this.commands.components.isInstanceChild(this.selectedShape.id)) {
 			const shape = this.selectedShape;
 			const effect = canvasEffects(shape).find(effect => effect.id === this.selection.effectId);
@@ -254,7 +262,8 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			this.host.render();
 			return CanvasPointerAction.Move;
 		}
-		const shape = event.button === 1 || this.host.getTool() === CanvasTool.Hand ? undefined : hitTestCanvasShapes(this.host.getShapesForHitTesting(), world, event.ctrlKey || event.metaKey, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
+		const hit = event.button === 1 || this.host.getTool() === CanvasTool.Hand ? undefined : hitTestCanvasShapes(this.host.getShapesForHitTesting(), world, event.ctrlKey || event.metaKey, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
+		const shape = hit === page ? undefined : hit;
 		if (this.host.getInteraction() === 'select' && shape) {
 			this.select([shape.id]);
 			this.host.render();
@@ -279,7 +288,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			this.gesture = { start: point, shapes, preview: shapes };
 		}
 		this.host.render();
-		return shape ? CanvasPointerAction.Move : CanvasPointerAction.Pan;
+		return shape ? CanvasPointerAction.Move : page ? CanvasPointerAction.Handled : CanvasPointerAction.Pan;
 	}
 
 	public update(input: CanvasPointerInput): void {

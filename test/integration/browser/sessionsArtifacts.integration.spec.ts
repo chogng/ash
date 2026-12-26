@@ -55,9 +55,9 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	await expect(docs.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
 	const header = editor.locator('.ash-artifact-editor-header:visible');
 	const actions = header.getByRole('toolbar', { name: 'Docs actions' });
-	await expect(actions.getByRole('button')).toHaveCount(1);
+	await expect(actions.getByRole('button')).toHaveCount(2);
 	await expect(actions.getByRole('button', { name: 'Show Properties' })).toBeVisible();
-	await header.getByRole('button', { name: 'Artifact menu' }).click();
+	await actions.getByRole('button', { name: 'Artifact menu' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Collaborate', exact: true })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Reload from disk' })).toHaveCount(0);
 	await page.getByRole('menuitem', { name: 'Preview Word layout', exact: true }).click();
@@ -118,7 +118,7 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	const open = async (kind: string) => {
 		await home.click();
 		await page.locator(`.ash-artifacts-card.${kind}`).click();
-		await expect(title.locator(`[data-artifact-kind="${kind}"]`)).toBeVisible();
+		await expect(title.locator(`[data-toolbar-kind="${kind}"]`)).toBeVisible();
 	};
 	await open('slides');
 	await expect(tabs).toHaveCount(1);
@@ -131,8 +131,8 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await expect(page.getByRole('menu').getByRole('menuitem')).toHaveCount(7);
 	await page.keyboard.press('Escape');
 	const slides = tool.locator('[data-artifact-mode="slides"]');
-	await slides.getByRole('button', { name: 'Add slide', exact: true }).click();
-	const pages = slides.getByRole('combobox', { name: 'Pages' }).getByRole('option');
+	await title.getByRole('button', { name: 'Add slide', exact: true }).click();
+	const pages = slides.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	await expect(pages).toHaveCount(3);
 	await open('sheet');
 	await expect(tabs).toHaveCount(2);
@@ -157,16 +157,16 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await expect(conversation).toBeVisible();
 	await expect(tabs).toHaveCount(2);
 	await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-	await expect(title.locator('[data-artifact-kind="sheet"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="sheet"]')).toBeVisible();
 	await tabs.first().click();
-	await expect(title.locator('[data-artifact-kind="slides"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="slides"]')).toBeVisible();
 	await expect(pages).toHaveCount(3);
 	await open('sheet');
 	await expect(tabs).toHaveCount(2);
 	await page.screenshot({ path: testInfo.outputPath('artifact-tabs.png') });
 	await tabs.nth(1).hover();
 	await strip.locator('.ash-tab.checked .ash-tab-close-action').click();
-	await expect(title.locator('[data-artifact-kind="slides"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="slides"]')).toBeVisible();
 	await expect(tabs).toHaveCount(1);
 	await expect(pages).toHaveCount(3);
 	await tabs.first().hover();
@@ -188,9 +188,10 @@ test('Artifact tabs reuse the dock and restore their own property controls and s
 		await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
 		await expect(pane(kind)).toBeVisible();
 		if (kind === 'slides') {
-			const tools = page.locator('.ash-floating-toolbar:visible');
-			await tools.getByRole('button', { name: 'More Actions', exact: true }).click();
-			await page.getByRole('menuitem', { name: 'Add slide', exact: true }).click();
+			await header.getByRole('button', { name: 'Add slide', exact: true }).click();
+			const canvas = page.getByRole('region', { name: 'Design canvas' });
+			await canvas.press('r');
+			await canvas.locator('.ash-canvas-viewport').click();
 			const width = pane(kind).getByRole('spinbutton', { name: 'Width', exact: true });
 			await width.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/^Slide properties\n/u);
@@ -226,7 +227,7 @@ test('Artifact tabs restore their order and active document across a reload', { 
 	for (const kind of ['slides', 'docs', 'sheet']) {
 		await home.click();
 		await page.locator(`.ash-artifacts-card.${kind}`).click();
-		await expect(title.locator(`[data-artifact-kind="${kind}"]`)).toBeVisible();
+		await expect(title.locator(`[data-toolbar-kind="${kind}"]`)).toBeVisible();
 	}
 	await expect(tabs).toHaveCount(3);
 	const [slides, docs, sheet] = await tabs.allTextContents();
@@ -234,21 +235,21 @@ test('Artifact tabs restore their order and active document across a reload', { 
 	const labels = [slides, sheet, docs];
 	await expect(tabs).toHaveText(labels);
 	await tabs.first().click();
-	await expect(title.locator('[data-artifact-kind="slides"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="slides"]')).toBeVisible();
 	const details = page.locator('[data-part="auxiliarybar"] [data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	await title.getByRole('button', { name: 'Show Canvas Properties' }).click();
 	await expect(details).toBeVisible();
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await expect(tabs).toHaveText(labels);
-	await expect(title.locator('[data-artifact-kind="slides"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="slides"]')).toBeVisible();
 	await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
 	await expect(details).toBeVisible();
 	await tabs.nth(1).click();
 	await expect(details).toBeHidden();
-	await expect(title.locator('[data-artifact-kind="sheet"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="sheet"]')).toBeVisible();
 	await tabs.last().click();
-	await expect(title.locator('[data-artifact-kind="docs"]')).toBeVisible();
+	await expect(title.locator('[data-toolbar-kind="docs"]')).toBeVisible();
 });
 
 test('Fixture artifacts share one catalog and opening or reloading preserves their identities', { tag: '@artifact-examples' }, async ({ page }) => {
@@ -288,7 +289,7 @@ for (const kind of ['sheet', 'data'] as const) {
 			await expect(card).toHaveAttribute('data-artifact-workspace', new RegExp('^' + kind + ':[a-f0-9-]+$', 'u'));
 			await card.click();
 			const editor = page.locator('.ash-artifact-draft-pane:visible');
-			const source = editor.getByRole('button', { name: chinese ? '源数据' : 'Source data', exact: true });
+			const source = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: chinese ? '源数据' : 'Source data', exact: true });
 			if (kind === 'data') await source.click();
 			const cell = kind === 'data' ? editor.locator('.ash-data-source-preview') : editor.getByRole('textbox', { name: chinese ? '单元格 A1' : 'Cell A1', exact: true });
 			await expect(editor).toBeVisible();
@@ -1445,7 +1446,7 @@ for (const chinese of [false, true]) {
 		await cell('A2').click();
 		await cell('A2').press('Shift+ArrowRight');
 		await primary.hover();
-		await expect(page.getByRole('tooltip')).toHaveText(underline);
+		await expect(page.getByRole('tooltip')).toHaveAccessibleName(new RegExp('^' + underline + ' (Command|Control|Ctrl)\\+U$', 'iu'));
 		const main = (await primary.boundingBox())!;
 		const dropdown = (await arrow.boundingBox())!;
 		expect([main.width, main.height, dropdown.width, dropdown.height, dropdown.x - main.x - main.width]).toEqual([28, 28, 16, 28, 2]);
@@ -2206,7 +2207,8 @@ test('Data dashboard filters all visuals, edits fields and persists the layout w
 	};
 	await open();
 	const editor = page.locator('.ash-data-editor-pane:visible');
-	const button = (name: string) => editor.getByRole('button', { name, exact: true });
+	const controls = editor.or(page.locator('.ash-artifact-editor-header:visible'));
+	const button = (name: string) => controls.getByRole('button', { name, exact: true });
 	const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const choose = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
 	const metrics = editor.locator('.ash-data-value');
@@ -2267,10 +2269,10 @@ test('Data pastes a replacement table, toggles headers and restores automatic la
 	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
 	await expect(metrics).toHaveText(['3', '26']);
 	await expect(editor.locator('.ash-data-bar')).toHaveText(['Travel8', 'Books18']);
-	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source options' }).click();
 	await page.getByRole('menuitemcheckbox', { name: 'First row as headers' }).click();
 	await expect(metrics.first()).toHaveText('4');
-	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source options' }).click();
 	await page.getByRole('menuitemcheckbox', { name: 'First row as headers' }).click();
 	await editor.locator('[data-visual="table"]').press('Enter');
 	await page.getByRole('menuitem', { name: 'Remove from dashboard' }).click();
@@ -2368,7 +2370,7 @@ test('Data imports quoted CSV and confirms before replacing the existing dashboa
 	await page.locator('.ash-artifacts-card.data').click();
 	const editor = page.locator('.ash-data-editor-pane:visible');
 	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Team,Cost\n"West, north",41\nEast,32\nEast,18'));
-	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source options' }).click();
 	await page.getByRole('menuitem', { name: 'Import CSV or TSV' }).click();
 	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
 	await expect(editor.locator('.ash-data-value')).toHaveText(['3', '91']);
@@ -2379,7 +2381,8 @@ test('Data combines sources on one dashboard and refreshes a linked CSV with reo
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
 	const editor = page.locator('.ash-data-editor-pane:visible');
-	const button = (name: string) => editor.getByRole('button', { name, exact: true });
+	const controls = editor.or(page.locator('.ash-artifact-editor-header:visible'));
+	const button = (name: string) => controls.getByRole('button', { name, exact: true });
 	const values = editor.locator('.ash-data-value');
 	const csv = (content: string) => page.evaluate(value => window.ashSessionsIntegration.chooseSheetCsv(value), content);
 	await csv('Team,Cost\nEast,50\nWest,14');
@@ -2393,7 +2396,7 @@ test('Data combines sources on one dashboard and refreshes a linked CSV with reo
 	await csv('Cost,Team\n80,East\n31,West');
 	await button('Refresh data').click();
 	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
-	await editor.screenshot({ path: testInfo.outputPath('data-linked-source.png') });
+	await page.screenshot({ path: testInfo.outputPath('data-linked-source.png') });
 	await button('sample.csv').click();
 	await page.getByRole('menuitemcheckbox', { name: 'Manual entry', exact: true }).click();
 	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
@@ -2420,7 +2423,7 @@ test('Data previews paged source rows without cell editing or paste mutations', 
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
 	const editor = page.locator('.ash-data-editor-pane:visible');
-	await editor.getByRole('button', { name: 'Source data', exact: true }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source data', exact: true }).click();
 	const preview = editor.locator('.ash-data-source-preview');
 	await expect(preview.getByRole('columnheader', { name: 'Visits' })).toBeVisible();
 	await expect(preview.locator('textarea, input, [contenteditable]')).toHaveCount(0);
@@ -2431,7 +2434,7 @@ test('Data previews paged source rows without cell editing or paste mutations', 
 	});
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await expect(preview.getByRole('cell', { name: '142' })).toBeVisible();
-	await editor.getByRole('button', { name: 'Dashboard', exact: true }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Dashboard', exact: true }).click();
 	await expect(editor.locator('.ash-data-value')).toHaveText(['3', '540', '87']);
 });
 
@@ -2440,7 +2443,7 @@ test('Data charts keep a common scale across pages and support keyboard paging',
 	await page.locator('.ash-artifacts-card.data').click();
 	const editor = page.locator('.ash-data-editor-pane:visible');
 	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Category,Total,Team\n' + [50, 100, 10, 4, 3, 2, 1, 5, 2, 3, 50, 0].map((value, i) => 'Group ' + i + ',' + value + ',Team ' + i).join('\n')));
-	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source options' }).click();
 	await page.getByRole('menuitem', { name: 'Import CSV or TSV' }).click();
 	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
 	const chart = editor.locator('[data-visual="bar"]');
@@ -2638,7 +2641,7 @@ test('Artifact details share the conversation and dock their views in the editor
 			await pane.getByRole('button', { name: 'Make page wide' }).click();
 			await expect(pane.getByRole('button', { name: 'Make page narrow' })).toBeVisible();
 		} else if (kind === 'data') {
-			await editor.getByRole('button', { name: 'Source data', exact: true }).click();
+			await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source data', exact: true }).click();
 			await expect(pane.locator('dt')).toHaveText(['Data sources', 'Last loaded', 'Rows', 'Columns', 'Matching records', 'Dashboard items', 'Field types']);
 			await expect(pane.locator('dd')).toHaveText(['Manual entry', '—', '4', '3', '3', '5', 'Day · Date\nVisits · Number\nSign-ups · Number']);
 		} else if (kind === 'sheet') {
@@ -2856,6 +2859,19 @@ async function openArtifactDetails(page: Page): Promise<Locator> {
 	return page.locator('[data-part="auxiliarybar"]');
 }
 
+async function runPrototypeAction(workspace: Locator, name: 'Add screen' | 'Preview flow'): Promise<void> {
+	const toolbar = workspace.locator('.ash-floating-toolbar');
+	const button = toolbar.getByRole('button', { name, exact: true });
+	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+	await expect(button.or(more).first()).toBeVisible();
+	if (await button.isVisible()) {
+		await button.click();
+	} else {
+		await more.click();
+		await workspace.page().getByRole('menuitem', { name, exact: true }).click();
+	}
+}
+
 test('Sessions Prototype expressions, ordered conditional actions and custom springs run without changing variables', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.prototype');
@@ -2863,7 +2879,7 @@ test('Sessions Prototype expressions, ordered conditional actions and custom spr
 	const prototype = properties.locator('.ash-prototype-properties'), resources = properties.locator('.ash-design-resources');
 	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="prototype"]'), layers = await openDesignLayers(page);
 	for (const name of ['Home', 'Cart', 'Empty', 'Confirmation']) {
-		await workspace.getByRole('button', { name: 'Add screen', exact: true }).click();
+		await runPrototypeAction(workspace, 'Add screen');
 		const input = properties.getByRole('textbox', { name: 'Layer name', exact: true }); await input.fill(name); await input.press('Tab');
 	}
 	await layers.getByRole('treeitem', { name: 'Home', exact: true }).click();
@@ -2889,7 +2905,7 @@ test('Sessions Prototype expressions, ordered conditional actions and custom spr
 	await control('actions.add').click(); await choose('actions.2.action', 'overlay'); await control('actions.2.destination').selectOption({ label: 'Confirmation' });
 	const homeId = await canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]').nth(0).getAttribute('data-shape-id');
 	const cartId = await control('actions.1.branch.0.0.destination').inputValue(), emptyId = await control('actions.1.branch.1.0.destination').inputValue(), confirmationId = await control('actions.2.destination').inputValue();
-	await workspace.getByRole('button', { name: 'Preview flow', exact: true }).click();
+	await runPrototypeAction(workspace, 'Preview flow');
 	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true }), scene = preview.locator('.ash-prototype-preview-scene');
 	const activate = async (): Promise<void> => { await preview.getByRole('button', { name: /Home: On click/u }).focus(); await page.keyboard.press('Enter'); await expect(scene).toHaveAttribute('data-screen-id', confirmationId); };
 	await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', cartId);
@@ -2898,7 +2914,7 @@ test('Sessions Prototype expressions, ordered conditional actions and custom spr
 	await preview.getByRole('button', { name: 'Restart flow', exact: true }).click(); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', cartId);
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
 	await control('actions.0.down').click(); await page.emulateMedia({ reducedMotion: 'reduce' });
-	await workspace.getByRole('button', { name: 'Preview flow', exact: true }).click(); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', emptyId);
+	await runPrototypeAction(workspace, 'Preview flow'); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', emptyId);
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click(); await canvas.press('ControlOrMeta+z');
 	await field('actions.1.branch.0.condition', 'count + true'); await expect(control('actions.1.branch.0.condition')).toHaveAttribute('aria-invalid', 'true');
 	await field('actions.1.branch.0.condition', 'count == 1'); await control('actions.1.branch.0.condition').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('prototype-conditional-actions.png') });
@@ -2914,7 +2930,7 @@ test('Sessions Prototype connects screens by dragging and plays transitions, bra
 	const layers = await openDesignLayers(page);
 	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="prototype"]');
 	for (const name of ['Home', 'Detail']) {
-		await workspace.getByRole('button', { name: 'Add screen', exact: true }).click();
+		await runPrototypeAction(workspace, 'Add screen');
 		const input = properties.getByRole('textbox', { name: 'Layer name', exact: true }); await input.fill(name); await input.press('Tab');
 		for (const [field, value] of [['Width', '180'], ['Height', '300']]) { const size = properties.getByRole('spinbutton', { name: field, exact: true }); await size.fill(value); await size.press('Tab'); }
 	}
@@ -2934,7 +2950,7 @@ test('Sessions Prototype connects screens by dragging and plays transitions, bra
 	await prototype.getByRole('combobox', { name: 'Easing', exact: true }).focus(); await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Smart animate matches layer names and hierarchy/u); await page.keyboard.press('Escape');
 	await page.screenshot({ path: testInfo.outputPath('prototype-connections.png') });
-	await workspace.getByRole('button', { name: 'Preview flow', exact: true }).click();
+	await runPrototypeAction(workspace, 'Preview flow');
 	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true }); const scene = preview.locator('.ash-prototype-preview-scene');
 	await expect(scene).toHaveAttribute('data-screen-id', homeId!);
 	await preview.getByRole('button', { name: /Home: On click/u }).focus(); await page.keyboard.press('Enter');
@@ -2944,7 +2960,7 @@ test('Sessions Prototype connects screens by dragging and plays transitions, bra
 	await prototype.getByRole('combobox', { name: 'Action', exact: true }).selectOption('overlay');
 	await prototype.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('dissolve');
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await workspace.getByRole('button', { name: 'Preview flow', exact: true }).click(); await preview.getByRole('button', { name: /Home: On click/u }).click();
+	await runPrototypeAction(workspace, 'Preview flow'); await preview.getByRole('button', { name: /Home: On click/u }).click();
 	await expect(scene).toHaveAttribute('data-screen-id', detailId!); await preview.focus(); await page.keyboard.press('Escape');
 	await expect(scene).toHaveAttribute('data-screen-id', homeId!); await expect(preview).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('prototype-preview.png') });
@@ -3065,18 +3081,43 @@ test('Whiteboard opens the shape picker from More Actions and returns focus on E
 	await expect(more).toBeFocused();
 });
 
+test('Sites selects pages in the editor toolbar and synchronizes local preview controls', async ({ page }) => {
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.sites');
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const pages = header.getByRole('combobox', { name: 'Pages', exact: true });
+	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="sites"]');
+	const tools = workspace.locator('.ash-floating-toolbar');
+	await expect(pages).toBeDisabled();
+	await expect(tools.getByRole('combobox', { name: 'Pages' })).toHaveCount(0);
+	const add = tools.getByRole('button', { name: 'Add web page', exact: true });
+	await add.click();
+	await add.click();
+	const second = await pages.inputValue();
+	await pages.selectOption({ index: 0 });
+	await tools.getByRole('button', { name: 'Preview pages', exact: true }).click();
+	const preview = workspace.getByRole('region', { name: 'Presentation preview' });
+	await expect(preview.getByRole('status')).toHaveText('1 of 2');
+	await preview.getByRole('button', { name: 'Next page' }).click();
+	await expect(pages).toHaveValue(second);
+	await preview.getByRole('button', { name: 'Close preview' }).click();
+	await expect(preview).toBeHidden();
+	await expect(pages).toBeFocused();
+});
+
 test('Sessions Artifacts Slides presents reordered pages and Brand undoes an entire variant batch', async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const creator = page.locator('.ash-artifacts');
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+	const header = page.locator('.ash-artifact-editor-header:visible');
 	const slides = creator.locator('[data-artifact-mode="slides"].ash-artifacts-workspace');
-	await slides.getByRole('button', { name: 'Add slide', exact: true }).click();
-	await slides.getByRole('button', { name: 'Add slide', exact: true }).click();
-	const selected = await slides.getByRole('combobox', { name: 'Pages', exact: true }).inputValue();
-	await slides.getByRole('button', { name: 'Move slide earlier', exact: true }).click();
-	await expect(slides.getByRole('combobox', { name: 'Pages', exact: true }).locator('option').first()).toHaveAttribute('value', selected);
-	await slides.getByRole('button', { name: 'More Actions', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Present', exact: true }).click();
+	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
+	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
+	await header.getByRole('button', { name: 'View', exact: true }).click();
+	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
+	const selected = await header.getByRole('combobox', { name: 'Pages', exact: true }).inputValue();
+	await header.getByRole('button', { name: 'Move slide earlier', exact: true }).click();
+	await expect(header.getByRole('combobox', { name: 'Pages', exact: true }).locator('option').first()).toHaveAttribute('value', selected);
+	await header.getByRole('button', { name: 'Present', exact: true }).click();
 	const preview = slides.getByRole('region', { name: 'Presentation preview' });
 	await expect(preview).toBeFocused();
 	await expect(preview.getByRole('status')).toHaveText('1 of 2');
@@ -3084,7 +3125,7 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	await expect(preview.getByRole('status')).toHaveText('2 of 2');
 	await preview.press('Escape');
 	await expect(preview).toBeHidden();
-	await expect(slides.getByRole('combobox', { name: 'Pages', exact: true })).toBeFocused();
+	await expect(header.getByRole('combobox', { name: 'Pages', exact: true })).toBeFocused();
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.brand');
 	const brand = creator.locator('.ash-artifacts-workspace:visible');
@@ -3104,7 +3145,7 @@ test('Sessions Prototype scrolls with wheel, drag and keyboard, pins layers and 
 	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="prototype"]'), prototype = properties.locator('.ash-prototype-properties');
 	const text = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('textbox', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	const number = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('spinbutton', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
-	await workspace.getByRole('button', { name: 'Add screen', exact: true }).click(); await text('Layer name', 'Scrolling page');
+	await runPrototypeAction(workspace, 'Add screen'); await text('Layer name', 'Scrolling page');
 	for (const [name, x, y, width, height] of [['Jump to footer', '20', '10', '100', '40'], ['Sticky heading', '150', '90', '130', '40'], ['Footer', '20', '900', '260', '60']]) {
 		await canvas.press('r'); await text('Layer name', name); await number('X', x); await number('Y', y); await number('Width', width); await number('Height', height);
 	}
@@ -3116,7 +3157,7 @@ test('Sessions Prototype scrolls with wheel, drag and keyboard, pins layers and 
 	await prototype.getByRole('combobox', { name: 'Action', exact: true }).selectOption('scrollTo'); await prototype.getByRole('combobox', { name: 'Destination', exact: true }).selectOption({ label: 'Footer' });
 	await prototype.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('scroll'); await number('Duration (ms)', '250');
 	const footerId = await prototype.getByRole('combobox', { name: 'Destination', exact: true }).inputValue();
-	await workspace.getByRole('button', { name: 'Preview flow', exact: true }).click();
+	await runPrototypeAction(workspace, 'Preview flow');
 	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true }), scene = preview.locator('.ash-prototype-preview-scene'), frame = scene.locator(':scope > svg');
 	const bounds = await frame.locator(':scope > rect').first().boundingBox(); expect(bounds).not.toBeNull();
 	await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height * 0.8); await page.mouse.wheel(0, 180);

@@ -10,7 +10,7 @@ import { Action } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, type MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey, type ContextKeyExpression, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -55,12 +55,17 @@ export function registerCanvasWorkspace(
 	});
 }
 
-const ActiveArtifactWorkspace = new RawContextKey<ArtifactWorkspaceId | undefined>('sessions.artifacts.activeCanvasWorkspace', undefined);
-const ArtifactWorkspaceCanEdit = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceCanEdit', false);
+export const ActiveArtifactWorkspace = new RawContextKey<ArtifactWorkspaceId | undefined>('sessions.artifacts.activeCanvasWorkspace', undefined);
+export const ArtifactWorkspaceCanEdit = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceCanEdit', false);
 const CanvasWorkspaceOffersOpen = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceOffersOpen', false);
-const ArtifactWorkspaceHasManagedDocument = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceHasManagedDocument', false);
+const openDocument = {
+	id: 'sessions.artifacts.canvas.open',
+	title: localize2('sessions.artifacts.open', 'Open document'),
+	precondition: ArtifactWorkspaceCanEdit.isEqualTo(true),
+};
 
 interface ArtifactWorkspaceAction<T> {
+	readonly menu?: MenuId;
 	readonly id: string;
 	readonly title: ILocalizedString;
 	readonly icon?: Icon;
@@ -73,6 +78,7 @@ interface ArtifactWorkspaceAction<T> {
 export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 	public domNode!: HTMLElement;
 	protected editor!: CanvasEditorWidget;
+	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	protected contentDomNode!: HTMLElement;
 	private toolbarContext: IContextKeyService | undefined;
 	private activeWorkspace: IContextKey<ArtifactWorkspaceId | undefined> | undefined;
@@ -111,27 +117,13 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		this: new (...args: never[]) => T,
 		mode: ArtifactWorkspaceId,
 		actions: readonly ArtifactWorkspaceAction<T>[],
+		menuId: MenuId = Menus.ArtifactFloatingToolbar,
 	): void {
-		CanvasWorkspace.registerActions(this, `sessions.artifacts.${mode}`, 'navigation', ActiveArtifactWorkspace.isEqualTo(mode), actions);
-	}
-
-	public static registerFileActions(): void {
-		const when = ContextKeyExpr.and(
-			ContextKeyExpr.has(ActiveArtifactWorkspace.key),
-			CanvasWorkspaceOffersOpen.isEqualTo(true),
-		);
-		CanvasWorkspace.registerActions(CanvasWorkspace, 'sessions.artifacts.canvas', 'file', when, [
-			{ id: 'open', title: localize2('sessions.artifacts.open', 'Open document'), when: ArtifactWorkspaceHasManagedDocument.isEqualTo(false), run: workspace => workspace.document.openDocument() },
-		]);
-	}
-
-	private static registerActions<T extends CanvasWorkspace>(
-		workspaceType: new (...args: never[]) => T,
-		idPrefix: string,
-		group: string,
-		when: ContextKeyExpression | undefined,
-		actions: readonly ArtifactWorkspaceAction<T>[],
-	): void {
+		const workspaceType = this;
+		const when = ActiveArtifactWorkspace.isEqualTo(mode);
+		MenusRegistry.appendMenuItem(menuId, {
+			command: openDocument, group: 'file', when: ContextKeyExpr.and(when, CanvasWorkspaceOffersOpen.isEqualTo(true)),
+		});
 		actions.forEach((action, order) => {
 			const precondition = ContextKeyExpr.and(ArtifactWorkspaceCanEdit.isEqualTo(true), action.precondition);
 			const visible = ContextKeyExpr.and(when, action.when);
@@ -139,11 +131,11 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 			registerAction2(class extends Action2 {
 				constructor() {
 					super({
-						id: `${idPrefix}.${action.id}`,
+						id: `sessions.artifacts.${mode}.${action.id}`,
 						title: action.title,
 						icon: action.icon,
 						precondition,
-						menu: { id: Menus.ArtifactToolbar, when: visible, group, order },
+						menu: { id: action.menu ?? menuId, when: visible, group: 'navigation', order },
 					});
 				}
 				override run(accessor: ServicesAccessor, workspace: unknown): unknown {
@@ -156,6 +148,18 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		});
 	}
 
+	public static registerFileActions(): void {
+		const canRun = ContextKeyExpr.and(ContextKeyExpr.has(ActiveArtifactWorkspace.key), CanvasWorkspaceOffersOpen.isEqualTo(true), openDocument.precondition);
+		registerAction2(class extends Action2 {
+			constructor() { super(openDocument); }
+			override run(_accessor: ServicesAccessor, workspace: unknown) {
+				if (workspace instanceof CanvasWorkspace && !workspace.isDisposed && workspace.toolbarContext?.contextMatchesRules(canRun)) {
+					return workspace.document.openDocument();
+				}
+			}
+		});
+	}
+
 	public create(container: HTMLElement): void {
 		const { document } = this;
 		this.domNode = h(container.ownerDocument, 'section', { className: 'ash-artifacts-workspace', attributes: { 'data-artifact-mode': document.mode } });
@@ -164,6 +168,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		container.append(this.domNode);
 		const scope = this._register(this.contextKeys.createScoped(this.domNode));
 		this.toolbarContext = scope;
+		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
 		this.activeWorkspace = ActiveArtifactWorkspace.bindTo(scope);
 		const canEdit = ArtifactWorkspaceCanEdit.bindTo(scope);
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
@@ -175,16 +180,14 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		this._register(addDisposableListener(this.editor.domNode, 'focusin', () => {
 			if (this.activeWorkspace?.get()) { this.canvasEditors.setActiveEditor(this.editor); }
 		}));
-		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
 		const exportSvg = this.exportAction('sessions.artifacts.canvas.exportSvg', localize2('sessions.design.export', 'Export SVG'), () => document.exportDocument());
 		const offerCopy = getCanvasDocumentOptions(document.mode)?.standaloneFileAction === 'saveCopy';
-		CanvasWorkspaceOffersOpen.bindTo(scope).set(!offerCopy);
+		CanvasWorkspaceOffersOpen.bindTo(scope).set(!offerCopy && document.artifactKind === undefined);
 		this.exportActions = offerCopy || document.artifactKind !== undefined
 			? [this.exportAction('sessions.artifacts.canvas.exportCopy', document.copyTitle, () => document.saveCopy()), exportSvg]
 			: [exportSvg];
-		ArtifactWorkspaceHasManagedDocument.bindTo(scope).set(document.artifactKind !== undefined);
 		this.editor.toolbar.actions.context = this;
-		this.createModeContent();
+		this.createModeContent(scopedInstantiation);
 		if (document.artifactKind) { this.initialFrame = document.model.value.shapes[0]?.id; }
 		const editorMode = getCanvasDocumentOptions(document.kind)?.initialMode;
 		if (editorMode) { this.editor.setMode(editorMode); }
@@ -208,13 +211,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		return action;
 	}
 
-	protected createPageNavigation(): HTMLElement {
-		const navigation = h(this.ownerDocument, 'div', { className: 'ash-artifacts-workspace-navigation' });
-		this.editor.toolbar.prependControl(navigation);
-		return navigation;
-	}
-
-	protected createModeContent(): void { }
+	protected createModeContent(_instantiation: IInstantiationService): void { }
 	protected bindToolbarContext?(contextKeys: IContextKeyService): () => void;
 	protected addFrame(width: number, height: number): string {
 		this.editor.setMode(CanvasEditorMode.Design);
@@ -225,8 +222,11 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		this.editor.revealShape(frame.id);
 		return frame.id;
 	}
+	protected setToolbarActive(active: boolean): void {
+		this.activeWorkspace?.set(active ? this.document.mode : undefined);
+	}
 	public setVisible(visible: boolean): void {
-		this.activeWorkspace?.set(visible ? this.document.mode : undefined);
+		this.setToolbarActive(visible);
 		this.editor.setVisible(visible);
 		if (visible) { this.canvasEditors.setActiveEditor(this.editor); }
 		else { this.canvasEditors.removeEditor(this.editor); }

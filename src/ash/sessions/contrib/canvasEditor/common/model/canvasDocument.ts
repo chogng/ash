@@ -140,7 +140,7 @@ export type CanvasShape = CanvasShapeGeometry & (
 	| ({ readonly kind: 'text'; readonly text: string; readonly fontSize: number; } & CanvasTextProperties)
 	| { readonly kind: 'path'; readonly connector?: CanvasConnector; readonly network?: CanvasVectorNetwork; readonly nodes: readonly CanvasPathNode[]; readonly closed: boolean; readonly strokeWidth: number; readonly subpaths?: readonly CanvasPathContour[]; readonly fillRule?: 'nonzero' | 'evenodd'; readonly strokeCap?: 'butt' | 'round' | 'square'; readonly strokeAlignment?: 'center' | 'inside' | 'outside'; readonly cornerSmoothing?: number; readonly strokeJoin?: 'miter' | 'round' | 'bevel'; readonly stroke?: string; readonly dashArray?: readonly number[]; readonly widthPoints?: readonly CanvasWidthPoint[]; }
 	| { readonly kind: 'group'; readonly children: readonly CanvasShape[]; readonly contentWidth: number; readonly contentHeight: number; readonly booleanOperation?: CanvasBooleanOperation; }
-	| { readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; }; }
+	| { readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly speakerNotes?: string; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; }; }
 	| { readonly kind: 'image'; readonly assetId: string; readonly assetVersionId: string; readonly crop: CanvasImageCrop; }
 );
 
@@ -415,11 +415,15 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 		case 'frame':
 			if (!Array.isArray(value.children) || typeof value.clip !== 'boolean') { throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame')); }
 			keys.push('children', 'clip');
+			if (value.speakerNotes !== undefined) {
+				if (typeof value.speakerNotes !== 'string') { throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame')); }
+				keys.push('speakerNotes');
+			}
 			if (value.autoLayout !== undefined) { keys.push('autoLayout'); }
 			if (value.component !== undefined) { keys.push('component'); }
 			if (value.instance !== undefined) { keys.push('instance'); }
 			if (value.instance !== undefined && (!isRecord(value.instance) || typeof value.instance.componentId !== 'string' || !isUUID(value.instance.componentId) || Object.keys(value.instance).length !== 1 || value.component !== undefined)) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
-			shape = { ...geometry, kind: 'frame', clip: value.clip, children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
+			shape = { ...geometry, kind: 'frame', clip: value.clip, ...(value.speakerNotes === undefined ? {} : { speakerNotes: value.speakerNotes }), children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
 			break;
 		case 'group':
 			if (!Array.isArray(value.children) || value.children.length < 1 || !isPositiveNumber(value.contentWidth) || !isPositiveNumber(value.contentHeight)

@@ -1,10 +1,14 @@
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { SitesPropertiesViewPane } from './sitesPropertiesView.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
+import { CanvasFrameNavigator, CanvasPageActionViewItem } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import { documentFromShapes } from '../../canvasEditor/common/model/canvasDocument.js';
 import { exportCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
@@ -12,16 +16,22 @@ import { exportCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgR
 const HasSitePages = new RawContextKey<boolean>('sessions.artifacts.sites.hasPages', false);
 
 class SitesWorkspace extends CanvasWorkspace {
+	editorToolbarOptions: IArtifactWorkspace['editorToolbarOptions'];
 	private pages!: CanvasFrameNavigator;
 	public static registerToolbarActions(): void {
 		this.registerWorkspaceActions(ArtifactWorkspaceId.Sites, [
+			{ id: 'pages', menu: Menus.ArtifactEditorToolbar, title: localize2('sessions.artifacts.pages', 'Pages'), precondition: HasSitePages.isEqualTo(true), run: workspace => workspace.pages.selectDomNode.focus() },
 			{ id: 'page', title: localize2('sessions.artifacts.sites.addPage', 'Add web page'), run: workspace => workspace.pages.select(workspace.addFrame(1440, 900)) },
 			{ id: 'preview', title: localize2('sessions.artifacts.sites.preview', 'Preview pages'), precondition: HasSitePages.isEqualTo(true), run: workspace => workspace.pages.showPreview(true) },
 			{ id: 'export', title: localize2('sessions.artifacts.sites.export', 'Export website'), precondition: HasSitePages.isEqualTo(true), run: workspace => workspace.exportWebsite() },
 		]);
 	}
-	protected override createModeContent(): void {
-		this.pages = this._register(new CanvasFrameNavigator(this.createPageNavigation(), this.contentDomNode, this.document, id => this.editor.revealShape(id)));
+	protected override createModeContent(instantiation: IInstantiationService): void {
+		this.pages = this._register(new CanvasFrameNavigator(this.contentDomNode, this.document, id => this.editor.revealShape(id)));
+		this.editorToolbarOptions = {
+			contextKeyService: instantiation.get(IContextKeyService),
+			actionViewItemProvider: action => action.id === 'sessions.artifacts.sites.pages' ? new CanvasPageActionViewItem(action, this.pages) : undefined,
+		};
 	}
 	private async exportWebsite(): Promise<void> {
 		const frames = this.pages.frames;

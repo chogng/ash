@@ -24,7 +24,7 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 ## 作品页的承载关系
 
-作品按资源 URI 打开。Docs、Sheets 和 Data 分别注册 EditorPane，共用作品标题栏和版本对比弹窗。需要平移、缩放和对象定位的编辑器使用 `canvasEditor`。
+作品按资源 URI 打开。Docs、Sheets 和 Data 分别注册 EditorPane，共用作品编辑器工具栏和版本对比弹窗。需要平移、缩放和对象定位的编辑器使用 `canvasEditor`。
 
 作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。已绑定聊天的作品通过标签栏加号在同一线程中新建作品，允许重复选择同一类型。每个线程保留全部作品的资源 URI，单独记录当前作品。同一线程内切换标签只更新编辑目标，跨线程切换时恢复对应聊天。
 
@@ -36,9 +36,9 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 | Sheets                     | [SheetsEditor](../sheets/browser/sheetsEditor.ts)     | [SheetEditorWidget](../sheets/browser/sheetEditorWidget.ts) 渲染工作表、公式栏、选区和标签。                                                                      |
 | Data                       | [DataEditor](../data/browser/dataEditor.ts)           | [DataEditorWidget](../data/browser/dataEditorWidget.ts) 编辑数据可视化看板。[源数据预览](../data/browser/dataSourcePreview.ts) 只读，按页显示未筛选的原始值。     |
 
-窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题和菜单。导出操作位于标题旁的「作品菜单」中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
+窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactEditorToolbar`](browser/artifactEditorToolbar.ts) 交给编辑组，在标签下方显示当前作品的操作。导出操作位于「作品菜单」中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
-每种作品在自己的 `browser/xxxPropertiesView.ts` 中实现 `XxxPropertiesViewPane`，由同目录的 `*.contribution.ts` 注册。静态 `properties` 只声明类型、标题和本地化键。具体视图负责选择和排列属性组件，处理专属交互，并提供对应的键盘帮助。打开或恢复标签时，作品入口用 `detailsContainerId` 指定容器。标题栏的属性按钮控制当前容器。同类型标签共用视图，视图只绑定当前编辑器。
+每种作品在自己的 `browser/xxxPropertiesView.ts` 中实现 `XxxPropertiesViewPane`，由同目录的 `*.contribution.ts` 注册。静态 `properties` 只声明类型、标题和本地化键。具体视图负责选择和排列属性组件，处理专属交互，并提供对应的键盘帮助。打开或恢复标签时，作品入口用 `detailsContainerId` 指定容器。编辑器工具栏的属性按钮控制当前容器。同类型标签共用视图，视图只绑定当前编辑器。
 
 - [Docs](../docs/browser/docsPropertiesView.ts)、[Sheets](../sheets/browser/sheetPropertiesView.ts) 和 [Data](../data/browser/dataPropertiesView.ts) 调用 [`registerArtifactProperties`](browser/artifactProperties.ts) 注册。Docs 复用正文的字体和页面宽度设置。Sheets 显示行列数、当前单元格及其值。Data 显示当前数据源、上次加载时间、行列数、字段类型、匹配记录数和仪表盘项目数。
 - 画布类作品继承 [`CanvasPropertiesViewPane`](../canvasEditor/browser/canvasPropertiesView.ts)，调用 [`registerCanvasProperties`](../canvasEditor/browser/canvasProperties.ts) 注册。各自的 `renderProperties` 直接组合页面、选区、资源和导出等控件。编辑器保留选区、预览、快捷键及控件状态。组件、资源、布局参考线和导出控件在视图首次使用时创建。[Motion](../motion/browser/motionPropertiesView.ts) 和 [Design](../design/browser/designPropertiesView.ts) 共用画布工作区，各自注册属性视图。Motion 借用时间线的关键帧控件，收起属性栏后控件回到时间线。
@@ -70,7 +70,7 @@ Brand、Sites、Prototype 也可以通过命令面板打开。画布工作空间
 | ---------- | ------------------------------------------------------------------------------------ |
 | Design     | 画板、图片和图形编辑；代码查看、HTML 预览与 Agent 对话；自动保存与恢复未命名草稿     |
 | Whiteboard | 便签、自由绘图、流程图、分区、表格、图片、视频和随对象移动的箭头，支持 PNG、SVG 导出 |
-| Slides     | 16:9 页面、排序和演示                                                                |
+| Slides     | 16:9 页面、排序、插入文本、媒体、表格、形状和演示                                    |
 | Brand      | 常用素材尺寸、整批尺寸变体                                                           |
 | Sites      | 网页画板、页面预览和包含导航的 HTML 导出                                             |
 | Prototype  | 手机屏幕、热点连线、分支流程、浮层和过渡动画                                         |
@@ -85,11 +85,22 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 ### 编辑器工具栏和菜单
 
-画布工作区、Docs、Sheets 和 Data 直接使用平台的 `FloatingToolbar`，共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。Slides 和 Sites 的页码导航由各自的页面导航组件挂载到工具栏。
+| 位置                   | 菜单入口                        | 宿主                                                                      |
+| ---------------------- | ------------------------------- | ------------------------------------------------------------------------- |
+| 标签下方的编辑器工具栏 | `Menus.ArtifactEditorToolbar`   | [`ArtifactEditorToolbar`](browser/artifactEditorToolbar.ts)               |
+| 内容底部的浮动工具栏   | `Menus.ArtifactFloatingToolbar` | [`FloatingToolbar`](../../../platform/actions/browser/floatingToolbar.ts) |
 
-同一编辑器的工具栏和右键菜单共用编辑器作用域的 `ArtifactKindContext`，执行命令时传入来源编辑器。跨入口命令可在 `.contribution.ts` 中通过 `Action2.menu` 注册到 `Menus.ArtifactToolbar` 和 `Menus.ArtifactContext`，用上下文键控制显隐和可用状态。
+常驻命令通过 `registerAction2` 注册到这两个菜单，子菜单通过 `MenusRegistry` 注册。编辑器用作用域上下文键控制显示、可用和勾选状态。工具栏通过 `actionContext` 和 `shouldForwardArgs` 把来源编辑器传给命令。依赖当前文稿的下拉选项和组合按钮用 `actionViewItemProvider` 渲染。浮动工具栏的 `navigation` 和 `navigation_*` 组显示在主区域，其他组显示在「更多操作」菜单中。选区、工作表标签、图表和预览等局部控件由各自的编辑器管理。
 
-画布装配层通过 `CanvasEditorContributionFactory.toolbarMenuId` 指定菜单入口。编辑器通过 `FloatingToolbar.setActions()` 提供实例动作。基座按可用宽度统一排列菜单贡献和实例动作，优先保留编辑工具。放不下的动作和次要操作共用一个「更多操作」菜单。组合按钮的选项和 `ToolBarMenu` 在菜单中显示为子菜单。
+画布工作区、Docs、Sheets 和 Data 共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。Slides 和 Sites 的页码、Data 的视图切换与数据源操作都放在顶部编辑器工具栏。
+
+Slides 在编辑器工具栏提供视图、添加幻灯片、选页、排序和放映操作。[SlidesView](../slides/browser/slidesView.ts) 管理单页和网格视图、标尺、缩略图及缩放。演讲者备注随页面保存，视图状态留在当前编辑器中。单页编辑通过 `CanvasEditorWidget.usePageView` 限制显示、选区和插入范围，沿用画布的绘制、坐标换算和撤销历史。缩略图、页码选择器和放映共用 `CanvasFrameNavigator`。
+
+[SlidesTools](../slides/browser/slidesTools.ts) 在浮动工具栏注册文本、媒体、表格、形状和「询问 Ash」。形状主按钮沿用上次选择，展开按钮打开四列网格。工具提示从已注册的快捷键读取按键。媒体菜单可插入图片、视频、视频链接或其他画布作品的静态快照。放映时点击视频链接会在外部打开网址。「询问 Ash」将选中内容或当前页的文字放入对话草稿。
+
+同一编辑器的工具栏和右键菜单共用编辑器作用域的 `ArtifactKindContext`，执行命令时传入来源编辑器。跨入口命令可在 `.contribution.ts` 中通过 `Action2.menu` 注册到 `Menus.ArtifactFloatingToolbar` 和 `Menus.ArtifactContext`，用上下文键控制显隐和可用状态。
+
+画布装配层通过 `CanvasEditorContributionFactory.floatingToolbarMenuId` 指定菜单入口。基座按可用宽度排列已注册的动作，优先保留编辑工具。放不下的动作和次要操作共用一个「更多操作」菜单。组合按钮的选项和 `ToolBarMenu` 在菜单中显示为子菜单。
 
 打开右键菜单前，编辑器先确定操作对象，再调用 `ArtifactContextMenu.show()` 传入锚点、本次操作列表和焦点恢复回调。键盘打开时设置 `autoSelectFirstItem`。隐藏编辑器或切换内容时调用 `hide()`，避免旧菜单把焦点移回原编辑器。
 
@@ -101,7 +112,7 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 ## 目录与命名
 
-[`artifact`](browser/artifact.contribution.ts) 负责作品目录、会话绑定、工作区挂载、标题栏和版本对比弹窗。各编辑器向[工作区注册表](browser/artifactWorkspaceRegistry.ts) 提供卡片、打开行为和资源解析方法，通过[草稿注册接口](browser/newArtifactAction.ts) 创建或复用作品。聊天接受首条消息后，宿主调用编辑器提供的打开方法。
+[`artifact`](browser/artifact.contribution.ts) 负责作品目录、会话绑定、工作区挂载、编辑器工具栏和版本对比弹窗。各编辑器向[工作区注册表](browser/artifactWorkspaceRegistry.ts) 提供卡片、打开行为和资源解析方法，通过[草稿注册接口](browser/newArtifactAction.ts) 创建或复用作品。聊天接受首条消息后，宿主调用编辑器提供的打开方法。
 
 - [Artifact Projects](../artifactProjects/electron-browser/artifactProjects.contribution.ts) 负责桌面端项目链接、独立副本、目录卡片和在 Code 中打开项目或运行任务。
 - [Docs](../docs/browser/docs.contribution.ts) 负责文档编辑、[聊天文本替换](../docs/browser/documentEdits.ts)和 [DOCX、Markdown 版本恢复](../docs/browser/docsVersions.ts)。

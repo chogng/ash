@@ -27,7 +27,7 @@ import { encodeCanvasMedia, hashCanvasMedia, type CanvasImageSource } from './re
 import { IAssetService, type AssetVersion } from '../../../../platform/assets/common/assetService.js';
 import { CanvasModel } from '../common/model/canvasModel.js';
 import { emptyCanvasResources, getCanvasResourceCatalog, getCanvasLibraryShapes, type CanvasLibrary } from '../common/model/canvasResources.js';
-import { renderCanvasPng, videoPoster } from './rendering/canvasRaster.js';
+import { renderCanvasPng, renderCanvasSnapshot, videoPoster } from './rendering/canvasRaster.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -303,17 +303,38 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			if (!this.isDisposed) { this.changeEmitter.fire({}); }
 		}
 	}
-	public async adoptAssetVersion(metadata: AssetVersion, center: CanvasPoint): Promise<string | undefined> {
+	public adoptAssetVersion(metadata: AssetVersion, center: CanvasPoint): Promise<string | undefined> {
+		return this.runImageImport(token => this.placeImage(metadata, center, token));
+	}
+
+	public async insertSnapshot(source: CanvasWorkingCopy, center: CanvasPoint): Promise<string | undefined> {
+		await source.ready;
+		return this.runImageImport(async token => {
+			if (source.isDisposed) { return undefined; }
+			const model = source.model.value;
+			const frame = model.shapes.find(shape => shape.kind === 'frame' && shape.visible !== false);
+			const scene = frame ? { ...model, shapes: [frame] } : model;
+			if (flattenCanvasShapes(scene.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { await loadCanvasVectorGeometry(); }
+			const svg = exportCanvasSvg(scene, source.getEmbeddedImageSources(scene));
+			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, svg, model.background);
+			const sha256 = await hashCanvasMedia(bytes);
+			return this.insertMedia(generateUuid(), source.name, {
+				id: generateUuid(), width, height, mediaType: 'image/png', sha256, path: `assets/${sha256}`,
+			}, bytes, center, token);
+		});
+	}
+
+	private async runImageImport(insert: (token: string) => Promise<string | undefined>): Promise<string | undefined> {
 		await this.ready;
 		await this.autoSavePromise;
-		if (this.isBusy) { return undefined; }
+		if (this.isDisposed || this.isBusy) { return undefined; }
 		this.isFileOperationRunning = true;
 		this.changeEmitter.fire({});
 		try {
-			return await this.placeImage(metadata, center, this.model.version);
+			return await insert(this.model.version);
 		}
 		catch (error) {
-			await this.dialogs.error(localize('sessions.design.importFailed', 'Could not import the image.'), String(error));
+			if (!this.isDisposed) { await this.dialogs.error(localize('sessions.design.importFailed', 'Could not import the image.'), String(error)); }
 			return undefined;
 		}
 		finally {

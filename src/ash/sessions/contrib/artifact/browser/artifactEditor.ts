@@ -15,7 +15,7 @@ export class ArtifactEditor extends EditorPane {
 	private parent!: HTMLElement;
 	private workspace: ArtifactWorkspaceHost | undefined;
 	private document: IArtifactWorkspaceDocument | undefined;
-	public override getTitleControl(): HTMLElement | undefined { return this.workspace?.titlebarContent; }
+	public override getTitleControl(): HTMLElement | undefined { return this.workspace?.editorToolbarElement; }
 
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -41,7 +41,7 @@ export class ArtifactEditor extends EditorPane {
 			this.document = undefined;
 			await this.group?.closeEditor(input, { skipConfirmation: true });
 		});
-		this.createEditorToolbar(this.workspace.titlebarContent, this.parent);
+		this.createEditorToolbar(this.workspace.editorToolbarElement, this.parent);
 		this.parent.append(this.workspace.domNode);
 	}
 

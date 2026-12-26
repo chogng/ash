@@ -21,7 +21,6 @@ import { TestThemeService } from '../../../../platform/theme/test/common/testThe
 import { CommandService } from '../../../../workbench/services/commands/common/commandService.js';
 import { TestNotificationService } from '../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { bindTestColorTheme } from '../../../../../../test/fixtures/browser/themeFixture.js';
-import { Separator } from '../../../../base/common/actions.js';
 import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../contrib/artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -67,24 +66,25 @@ let tool = CanvasTool.Select;
 let mode = CanvasEditorMode.Design;
 let busy = false;
 const update = (): void => {
-	const actions = editorActions.update(tool, mode, busy);
-	if (actions) { widget.setActions(Separator.join(actions.tools, actions.modes)); }
+	editorActions.update(tool, mode, busy);
 	document.querySelector('output')!.textContent = `${tool}/${mode}`;
 };
-const editorActions = new CanvasEditorActions(
-	(selected: CanvasTool) => { tool = selected; update(); },
-	(selected: CanvasEditorMode) => { mode = selected; update(); },
-	() => { },
-);
-const origin = { name: 'originating-artifact' };
+const editorActions = new CanvasEditorActions(services.get(IContextKeyService));
+const origin = {
+	name: 'originating-artifact',
+	setTool(selected: CanvasTool) { tool = selected; update(); },
+	setMode(selected: CanvasEditorMode) { mode = selected; update(); },
+};
+const contextMenuProvider = artifactDropdownProvider(services.get(IContextMenuService), {
+	getCheckedActionsRepresentation: query.has('document') ? undefined : () => 'radio',
+});
 const widget = resources.add(services.createInstance(FloatingToolbar, document.querySelector('main')!, {
-	menuId: Menus.ArtifactToolbar,
+	menuId: Menus.ArtifactFloatingToolbar,
+	...editorActions.toolbarOptions(contextMenuProvider),
 	horizontalInset: 16,
 	actionContext: origin,
 	ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
-	contextMenuProvider: artifactDropdownProvider(services.get(IContextMenuService), {
-		getCheckedActionsRepresentation: query.has('document') ? undefined : () => 'radio',
-	}),
+	contextMenuProvider,
 }));
 const kind = ArtifactKindContext.bindTo(services.get(IContextKeyService));
 kind.set('design');
@@ -97,7 +97,7 @@ if (query.has('contributions')) {
 		if (targets.length !== 1 || targets[0] !== origin) throw new Error('Action received another artifact');
 		document.querySelector('output')!.textContent = origin.name;
 	}));
-	resources.add(MenusRegistry.appendMenuItems([Menus.ArtifactToolbar, Menus.ArtifactContext].map(id => ({
+	resources.add(MenusRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.ArtifactContext].map(id => ({
 		id, item: { command, group: 'navigation', when: ArtifactKindContext.isEqualTo('design') },
 	}))));
 	const surface = document.createElement('div');

@@ -1,4 +1,4 @@
-import type { CanvasToolLayout } from './canvasEditorActions.js';
+import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import type { CanvasTextStyle } from '../common/model/canvasText.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -48,7 +48,9 @@ export interface CanvasShapeDrag {
 
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
-	readonly toolLayout?: CanvasToolLayout;
+	/** A dedicated menu presentation replaces the shared canvas controls. */
+	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'compact' | 'actionViewItemProvider'>;
+	readonly registeredToolKeys?: ReadonlySet<string>;
 	getDocumentActions?(): readonly IAction[];
 	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
 	readonly layer?: HTMLElement;
@@ -160,7 +162,7 @@ export interface ICanvasEditorView extends IDisposable {
 }
 
 export interface CanvasEditorContributionFactory {
-	readonly toolbarMenuId: MenuId;
+	readonly floatingToolbarMenuId: MenuId;
 	createCanvasView(ownerDocument: Document): ICanvasEditorView;
 	createFeatures(context: CanvasEditorContributionContext): ICanvasEditorExtensions;
 }

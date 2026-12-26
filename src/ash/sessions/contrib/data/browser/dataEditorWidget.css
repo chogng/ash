@@ -6,13 +6,12 @@
 
 .ash-data-workspace {
 	display: grid;
-	grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 	height: 100%;
 	background: var(--ash-editor-background);
 	color: var(--ash-foreground);
 }
 
-.ash-data-header,
 .ash-data-summary,
 .ash-data-card-heading,
 .ash-data-buttons,
@@ -23,17 +22,10 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-data-header {
-	container-type: inline-size;
-	flex-wrap: wrap;
-	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
-}
-
 .ash-data-dashboard,
 .ash-data-source-preview,
 .ash-data-workspace > .ash-floating-toolbar {
-	grid-area: 2 / 1;
+	grid-area: 1 / 1;
 }
 
 .ash-data-workspace > .ash-floating-toolbar {
@@ -364,21 +356,24 @@
 	text-align: start;
 }
 
-.ash-data-sources {
-	display: flex;
-	min-width: 0;
-	margin-inline-start: auto;
-	align-items: center;
-	gap: var(--ash-spacing-size40);
+.ash-artifact-editor-header:has([data-toolbar-kind="data"])
+	.ash-artifact-title {
+	max-width: 30%;
 }
 
-.ash-data-sources .ash-data-source-picker {
+.ash-artifact-title-actions[data-toolbar-kind="data"] {
+	flex: 1 1 0;
+	min-width: 0;
+	container-type: inline-size;
+}
+
+.ash-data-source-picker {
 	min-width: 0;
 	max-width: 220px;
 	overflow: hidden;
 }
 
-.ash-data-sources .ash-data-source-picker .ash-icon-label {
+.ash-data-source-picker .ash-button-label {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -386,7 +381,7 @@
 }
 
 @container (width < 400px) {
-	.ash-data-source-picker .ash-icon-label-container {
+	.ash-data-source-picker .ash-button-label {
 		display: none;
 	}
 }

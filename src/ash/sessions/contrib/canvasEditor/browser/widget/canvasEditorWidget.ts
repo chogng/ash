@@ -9,6 +9,7 @@ import type { AssetVersion } from '../../../../../platform/assets/common/assetSe
 import './canvasEditorWidget.css';
 import '../../../artifact/browser/widget/artifactSurface.css';
 import { addDisposableListener, h, isElement, type IDimension } from '../../../../../base/browser/dom.js';
+import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
@@ -24,8 +25,8 @@ import { canvasBounds, type CanvasBounds, type CanvasPoint } from '../../../canv
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasFrameNavigator } from '../canvasFrameNavigator.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { CanvasMediaPreview } from '../rendering/canvasMedia.js';
 import { CanvasViewport } from '../../../canvas/common/canvasViewport.js';
@@ -54,7 +55,7 @@ export class CanvasEditorWidget extends Disposable {
 	private readonly contextMenu: ArtifactContextMenu;
 	private vectorSelectionStatus: string | undefined;
 	readonly toolbar: FloatingToolbar;
-	private readonly editorActions: CanvasEditorActions;
+	private readonly editorActions?: CanvasEditorActions;
 	private readonly text: ICanvasTextContribution;
 	private readonly drawing: ICanvasDrawingContribution;
 	private readonly contributions: ICanvasEditorExtensions;
@@ -63,6 +64,7 @@ export class CanvasEditorWidget extends Disposable {
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
 	private dimension: IDimension = { width: 0, height: 0 };
+	private pageView?: { pages: CanvasFrameNavigator; add: () => void; size?: IDimension; zoom?: number; dx: number; dy: number; };
 
 	constructor(
 		ownerDocument: Document,
@@ -70,12 +72,12 @@ export class CanvasEditorWidget extends Disposable {
 		contributionsFactory: CanvasEditorContributionFactory,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IInstantiationService instantiationService: IInstantiationService,
-		@ICommandService commandService: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.commands = new DocumentCommands(workingCopy.model);
+		this.commands = new DocumentCommands(workingCopy.model, () => this.pageView?.pages.selectedId);
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-sessions-design-view', attributes: { role: 'region', 'aria-label': localize('sessions.design.canvas', 'Design canvas'), tabindex: '0' } });
+		const scopedContext = this._register(contextKeys.createScoped(this.domNode));
 		focusedViews.set(this.domNode, this);
 		this._register(toDisposable(() => {
 			this.cancelGesture();
@@ -84,20 +86,9 @@ export class CanvasEditorWidget extends Disposable {
 		this.canvas = this._register(contributionsFactory.createCanvasView(ownerDocument));
 		this.canvas.setTool(this.tool);
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
-		this.toolbar = this._register(instantiationService.createInstance(FloatingToolbar, stage, {
-			menuId: contributionsFactory.toolbarMenuId,
-			horizontalInset: 16,
-			ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
-			contextMenuProvider: artifactDropdownProvider(instantiationService.get(IContextMenuService), { getCheckedActionsRepresentation: () => 'radio' }),
-		}));
 		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
 			getActionsContext: () => this,
 		}));
-		this.editorActions = new CanvasEditorActions(
-			tool => commandService.executeCommand(`sessions.design.tool.${tool}`, this),
-			mode => commandService.executeCommand(`sessions.design.mode.${mode}`, this),
-			action => commandService.executeCommand(`sessions.design.${action}`, this),
-		);
 		const contributions = this.contributions = this._register(contributionsFactory.createFeatures({
 			ownerDocument,
 			editorDomNode: this.domNode,
@@ -123,6 +114,18 @@ export class CanvasEditorWidget extends Disposable {
 		this.text = contributions.text;
 		this.drawing = contributions.drawing;
 		this.properties = contributions.properties;
+		const contextMenuProvider = artifactDropdownProvider(instantiationService.get(IContextMenuService), { getCheckedActionsRepresentation: () => 'radio' });
+		if (!contributions.tools?.toolMenu) {
+			this.editorActions = new CanvasEditorActions(scopedContext);
+		}
+		this.toolbar = this._register(instantiationService.createInstance(FloatingToolbar, stage, {
+			menuId: contributionsFactory.floatingToolbarMenuId,
+			horizontalInset: 16,
+			...(contributions.tools?.toolMenu ?? this.editorActions?.toolbarOptions(contextMenuProvider)),
+			actionContext: this,
+			ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
+			contextMenuProvider,
+		}));
 		stage.append(this.canvas.domNode);
 		for (const feature of contributions.byId.values()) {
 			if (feature.layer) stage.append(feature.layer);
@@ -136,7 +139,6 @@ export class CanvasEditorWidget extends Disposable {
 		this.contentDomNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-content', attributes: { 'aria-hidden': 'true' } });
 		this.messageDomNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-message', attributes: { role: 'status', 'aria-live': 'polite' } });
 		this.domNode.append(stage, this.messageDomNode, this.contentDomNode);
-		const scopedContext = this._register(contextKeys.createScoped(this.domNode));
 		scopedContext.createKey('sessionsDesignCanvasFocused', true);
 		const active = scopedContext.createKey<boolean>('sessionsDesignCanvasActive', false);
 		const textEditing = scopedContext.createKey<boolean>('sessionsDesignTextEditing', false);
@@ -175,9 +177,16 @@ export class CanvasEditorWidget extends Disposable {
 			domNode: this.domNode,
 			getTool: () => this.tool,
 			getInteraction: () => this.interaction,
-			getShapesForHitTesting: () => this.activeContribution?.getScene?.().shapes ?? this.workingCopy.model.value.shapes,
+			getFixedPage: () => this.pageView?.pages.selectedFrame,
+			canNavigate: action => {
+				const view = this.pageView;
+				if (!view) { return true; }
+				if (!view.size || !view.pages.selectedId) { return false; }
+				return action === 'zoom' || view.zoom !== undefined;
+			},
+			getShapesForHitTesting: () => this.activeContribution?.getScene?.().shapes ?? this.visibleShapes,
 			render: () => this.render(),
-			applyTransform: () => this.applyTransform(),
+			applyTransform: () => this.applyInputTransform(),
 			selectionChanged: () => this.announceSelection(),
 			editText: id => this.text.edit(id),
 			finishText: () => this.text.finish(),
@@ -185,7 +194,6 @@ export class CanvasEditorWidget extends Disposable {
 
 		this._register(onDidChangeLanguage(() => {
 			this.toolbar.actions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
-			this.editorActions.invalidateLabels();
 			this.render();
 		}));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => this.handleKeyDown(event)));
@@ -211,7 +219,80 @@ export class CanvasEditorWidget extends Disposable {
 	public layout(dimension: IDimension): void { this.dimension = dimension; }
 	public focusProperties(): void { this.properties.focus(); }
 	private get activeContribution() { return this.contributions.byMode.get(this.mode); }
-	private get interaction() { return canvasInteraction(this.mode); }
+	private get interaction() { return this.pageView && !this.pageView.pages.selectedFrame ? 'none' : canvasInteraction(this.mode); }
+
+	/** Page workspaces share the editor and history, but own the visible frame and camera. */
+	public usePageView(pages: CanvasFrameNavigator, add: () => void): void {
+		const view = this.pageView = { pages, add, dx: 0, dy: 0 };
+		this.camera.zoomLimits = { min: 0.1, max: 4 };
+		const changePage = () => {
+			view.dx = view.dy = 0;
+			this.text.finish();
+			this.cancelGesture();
+			this.selection.set([]);
+			this.render();
+		};
+		this._register(pages.onDidChangeSelection(changePage));
+		this._register(observeElementSize(this.canvas.domNode, size => {
+			if (!this.pageView || !size.width || !size.height) { return; }
+			this.pageView.size = size;
+			this.renderShapes();
+		}));
+		changePage();
+	}
+
+	public setPageZoom(zoom: number | undefined): void {
+		if (!this.pageView) { return; }
+		this.pageView.zoom = zoom === undefined ? undefined : this.camera.clampZoom(zoom);
+		this.pageView.dx = this.pageView.dy = 0;
+		this.renderShapes();
+	}
+
+	public get pageTransform() {
+		const { scale, panX, panY } = this.camera;
+		const frame = this.pageView?.pages.selectedFrame;
+		return { scale, x: panX + (frame?.x ?? 0) * scale, y: panY + (frame?.y ?? 0) * scale, dx: this.pageView?.dx ?? 0, dy: this.pageView?.dy ?? 0 };
+	}
+
+	private applyInputTransform(): void {
+		const view = this.pageView;
+		const frame = view?.pages.selectedFrame;
+		if (!frame || !view?.size) { this.applyTransform(); return; }
+		// Page layout stores offsets from the centered slide, even for frames away from the world origin.
+		const { scale, panX, panY } = this.camera;
+		view.zoom = scale;
+		view.dx = panX + (frame.x + frame.width / 2) * scale - view.size.width / 2;
+		view.dy = panY + (frame.y + frame.height / 2) * scale - view.size.height / 2;
+		this.renderShapes();
+	}
+
+	private get visibleShapes(): readonly CanvasShape[] {
+		if (!this.pageView) { return this.workingCopy.model.value.shapes; }
+		const frame = this.pageView.pages.selectedFrame;
+		return frame ? [frame] : [];
+	}
+
+	public get editableShapes(): readonly CanvasShape[] {
+		if (!this.pageView) { return this.workingCopy.model.value.shapes; }
+		return this.pageView.pages.selectedFrame?.children ?? [];
+	}
+
+	private fitPage(): void {
+		const view = this.pageView;
+		const frame = view?.pages.selectedFrame;
+		if (!frame || !view?.size) { return; }
+		const { width, height } = view.size;
+		const margin = Math.min(24, width * 0.05, height * 0.08);
+		this.camera.fitBounds(frame, width, height, { x: margin, y: margin }, { min: view.zoom ?? 0, max: view.zoom ?? Infinity });
+		if (view.zoom) {
+			const limitX = Math.max(0, (frame.width * view.zoom - width) / 2 + margin);
+			const limitY = Math.max(0, (frame.height * view.zoom - height) / 2 + margin);
+			view.dx = Math.min(limitX, Math.max(-limitX, view.dx));
+			view.dy = Math.min(limitY, Math.max(-limitY, view.dy));
+			this.camera.panBy(view.dx, view.dy);
+		}
+		this.canvas.applyTransform(this.camera);
+	}
 	public get currentMode(): CanvasEditorMode { return this.mode; }
 	public get currentTool(): CanvasTool { return this.tool; }
 	public get modeProperties() { return this.activeContribution?.modeProperties; }
@@ -233,6 +314,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 	/** Pan just far enough to keep a new object and its controls within reach. */
 	private ensureVisible(bounds: CanvasBounds): void {
+		if (this.pageView) { return; }
 		const { clientWidth, clientHeight } = this.canvas.domNode;
 		if (!clientWidth || !clientHeight) { return; }
 		const { scale, panX, panY } = this.camera;
@@ -244,12 +326,14 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public fitContent(): void {
+		if (this.pageView) { return; }
 		const bounds = canvasBounds(this.workingCopy.model.value.shapes.filter(shape => shape.visible !== false));
 		this.camera.fitBounds(bounds, this.dimension.width, this.canvas.domNode.clientHeight - this.toolbar.element.offsetHeight, { x: 40, y: 48 });
 		this.applyTransform();
 	}
 
 	public revealShape(id: string): void {
+		if (this.pageView) { return; }
 		const entry = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === id);
 		if (!entry) { return; }
 		this.selectShapes([id]);
@@ -271,7 +355,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.activeContribution?.setActive?.(visible);
 	}
 
-	public addOverlay(element: HTMLElement): void {
+	public addOverlay(element: Element): void {
 		this.canvas.domNode.after(element);
 	}
 
@@ -295,7 +379,7 @@ export class CanvasEditorWidget extends Disposable {
 		if (this.selection.editingVector && this.selectedShape?.kind === 'path') { this.selection.nodeIndices.clear(); canvasPathEditingContours(this.selectedShape)[this.selection.contourIndex].nodes.forEach((_, index) => this.selection.nodeIndices.add(index)); this.render(); return; }
 		if (this.workingCopy.isBusy) { return; }
 		this.cancelGesture();
-		this.select(this.workingCopy.model.value.shapes.map(shape => shape.id));
+		this.select(this.editableShapes.map(shape => shape.id));
 		this.render();
 		this.focus();
 	}
@@ -332,6 +416,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public setTool(tool: CanvasTool): void {
+		if (this.pageView && tool === CanvasTool.Hand) { return; }
 		if (this.workingCopy.isBusy || this.interaction === 'none') { return; }
 		this.text.finish();
 		this.cancelGesture();
@@ -358,6 +443,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public addFrame(): void {
+		if (this.pageView && !this.workingCopy.isBusy) { this.pageView.add(); return; }
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
 		this.cancelGesture();
 		this.select([this.commands.addFrame(this.viewportCenter())]);
@@ -365,7 +451,11 @@ export class CanvasEditorWidget extends Disposable {
 		this.focus();
 	}
 
-	public viewportCenter(): CanvasPoint { return this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }); }
+	public viewportCenter(): CanvasPoint {
+		const frame = this.pageView?.pages.selectedFrame;
+		if (frame) { return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }; }
+		return this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 });
+	}
 
 	public importImage(): Promise<void> { return this.importMedia('image'); }
 
@@ -455,14 +545,15 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	private renderShapes(): void {
-		this.canvas.domNode.style.backgroundColor = this.properties.background ?? '#ffffff';
+		this.canvas.domNode.style.backgroundColor = this.pageView ? '' : this.properties.background ?? '#ffffff';
+		this.fitPage();
 		const scene = this.activeContribution?.getScene?.();
 		const preview = (shape: CanvasShape): CanvasShape => {
 			const fillPreview = this.properties.preview;
 			const updated = fillPreview?.id === shape.id ? fillPreview : this.input.preview.find(preview => preview.id === shape.id) ?? shape;
 			if (updated.kind !== 'frame' && updated.kind !== 'group') { return updated; } const children = updated.children.map(preview); return children.every((child, index) => child === updated.children[index]) ? updated : { ...updated, children };
 		};
-		const source = (scene?.shapes ?? this.workingCopy.model.value.shapes).map(preview);
+		const source = (scene?.shapes ?? this.visibleShapes).map(preview);
 		const shapes = this.input.preview.length ? resolveCanvasConnectors(source) : source;
 		const selected = getCanvasShapeEntries(shapes).filter(entry => this.selection.ids.has(entry.shape.id));
 		this.canvas.render({
@@ -496,8 +587,9 @@ export class CanvasEditorWidget extends Disposable {
 		this.cancelGesture();
 		const bounds = this.canvas.domNode.getBoundingClientRect();
 		const point = this.camera.toWorld({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
-		const shapes = this.activeContribution?.getScene?.().shapes ?? this.workingCopy.model.value.shapes;
-		const shape = hitTestCanvasShapes(shapes, point);
+		const shapes = this.activeContribution?.getScene?.().shapes ?? this.visibleShapes;
+		const hit = hitTestCanvasShapes(shapes, point);
+		const shape = hit === this.pageView?.pages.selectedFrame ? undefined : hit;
 		// Keep a multi-selection when opening its menu, including on empty canvas space.
 		if (!this.workingCopy.isBusy && shape && !this.selection.ids.has(shape.id)) {
 			this.select([shape.id]);
@@ -543,12 +635,9 @@ export class CanvasEditorWidget extends Disposable {
 
 	private render(): void {
 		this.renderShapes();
-		const shapes = this.workingCopy.model.value.shapes;
+		const shapes = this.visibleShapes;
 		const selected = this.selectedShape;
-		const editorActions = this.editorActions.update(this.tool, this.mode, this.workingCopy.isBusy, this.contributions.tools?.toolLayout);
-		if (editorActions) {
-			this.toolbar.setActions(Separator.join(editorActions.tools, editorActions.modes));
-		}
+		this.editorActions?.update(this.tool, this.mode, this.workingCopy.isBusy);
 		for (const feature of this.contributions.byId.values()) feature.updateSelection?.(selected, this.workingCopy.isBusy);
 
 		const describe = (shape: CanvasShape, index: number): string => {
@@ -721,8 +810,10 @@ export class CanvasEditorWidget extends Disposable {
 					return { ...shape, x: shape.x + (direction.x * Math.cos(radians) - direction.y * Math.sin(radians)) * step, y: shape.y + (direction.x * Math.sin(radians) + direction.y * Math.cos(radians)) * step };
 				}));
 			}
-			else { this.camera.panBy(-direction.x * KEYBOARD_PAN_DISTANCE, -direction.y * KEYBOARD_PAN_DISTANCE); this.applyTransform(); }
+			else if (!this.pageView) { this.camera.panBy(-direction.x * KEYBOARD_PAN_DISTANCE, -direction.y * KEYBOARD_PAN_DISTANCE); this.applyTransform(); }
 		} else {
+			// Leave registered shortcuts to the workbench resolver, including user overrides.
+			if (this.contributions.tools?.registeredToolKeys?.has(event.key.toLowerCase())) { return; }
 			switch (event.key.toLowerCase()) {
 				case canvasShortcutKeys.addFrame: this.addFrame(); break;
 				case canvasShortcutKeys.importImage: void this.importImage(); break;
@@ -735,14 +826,14 @@ export class CanvasEditorWidget extends Disposable {
 				case canvasShortcutKeys.group: this.groupSelected(); break;
 				case canvasShortcutKeys.ungroup: this.ungroupSelected(); break;
 				case canvasShortcutKeys.addToSelection: {
-					const shapes = getCanvasShapeEntries(this.workingCopy.model.value.shapes).map(entry => entry.shape);
+					const shapes = getCanvasShapeEntries(this.editableShapes).map(entry => entry.shape);
 					const next = shapes.find(shape => !this.selection.ids.has(shape.id));
 					if (next) { this.selection.add(next.id); this.announceSelection(); this.render(); }
 					break;
 				}
 				case 'delete': case 'backspace': this.deleteSelected(); break;
 				case 'tab': {
-					const shapes = getCanvasShapeEntries(this.workingCopy.model.value.shapes).map(entry => entry.shape);
+					const shapes = getCanvasShapeEntries(this.editableShapes).map(entry => entry.shape);
 					const index = shapes.findIndex(item => item.id === this.selectedShapes.at(-1)?.id);
 					const next = index + (event.shiftKey ? -1 : 1);
 					if (next < 0 || next >= shapes.length) { return; }
@@ -752,7 +843,7 @@ export class CanvasEditorWidget extends Disposable {
 				}
 				case canvasShortcutKeys.zoomIn: case canvasShortcutKeys.zoomInAlternate: this.zoomAtCenter(KEYBOARD_ZOOM_FACTOR); break;
 				case canvasShortcutKeys.zoomOut: case canvasShortcutKeys.zoomOutAlternate: this.zoomAtCenter(1 / KEYBOARD_ZOOM_FACTOR); break;
-				case canvasShortcutKeys.resetZoom: this.camera.reset(); this.applyTransform(); break;
+				case canvasShortcutKeys.resetZoom: if (!this.pageView) { this.camera.reset(); this.applyTransform(); } break;
 				default: return;
 			}
 		}
@@ -760,6 +851,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	private zoomAtCenter(factor: number): void {
+		if (this.pageView) { return; }
 		this.camera.zoomAt({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }, factor);
 		this.applyTransform();
 	}

@@ -19,6 +19,10 @@ async function rasterize(owner: Document, source: HTMLImageElement | HTMLVideoEl
 }
 
 export async function renderCanvasPng(owner: Document, svg: string, background = '#ffffff'): Promise<Uint8Array> {
+	return (await renderCanvasSnapshot(owner, svg, background)).bytes;
+}
+
+export async function renderCanvasSnapshot(owner: Document, svg: string, background = '#ffffff') {
 	const image = owner.createElement('img');
 	// A self-contained data URL keeps the SVG's foreignObject text readable by the canvas.
 	image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -26,7 +30,8 @@ export async function renderCanvasPng(owner: Document, svg: string, background =
 	const { naturalWidth: width, naturalHeight: height } = image;
 	// Use two pixels per design unit unless a large board would exceed the bitmap budget.
 	const scale = Math.min(2, 8192 / width, 8192 / height, Math.sqrt(32 * 1024 * 1024 / (width * height)));
-	return rasterize(owner, image, width * scale, height * scale, background);
+	const bytes = await rasterize(owner, image, width * scale, height * scale, background);
+	return { bytes, width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
 export function attachCanvasVideo(video: HTMLVideoElement, bytes: Uint8Array, type: CanvasVideoSource['mediaType']) {

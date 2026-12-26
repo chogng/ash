@@ -5,6 +5,7 @@ export class CanvasViewport {
 	public scale = 1;
 	public panX = 0;
 	public panY = 0;
+	public zoomLimits = { min: 0.2, max: 4 };
 
 	public toWorld(point: CanvasPoint): CanvasPoint {
 		return { x: (point.x - this.panX) / this.scale, y: (point.y - this.panY) / this.scale };
@@ -15,8 +16,12 @@ export class CanvasViewport {
 		this.panY += y;
 	}
 
+	public clampZoom(scale: number): number {
+		return Math.min(this.zoomLimits.max, Math.max(this.zoomLimits.min, scale));
+	}
+
 	public zoomAt(point: CanvasPoint, factor: number): void {
-		const nextScale = Math.min(4, Math.max(0.2, this.scale * factor));
+		const nextScale = this.clampZoom(this.scale * factor);
 		const world = this.toWorld(point);
 		this.panX = point.x - world.x * nextScale;
 		this.panY = point.y - world.y * nextScale;
@@ -30,8 +35,8 @@ export class CanvasViewport {
 	}
 
 	/** Centers content in the usable area; callers own the insets occupied by their editor controls. */
-	public fitBounds(bounds: CanvasBounds, width: number, height: number, padding: CanvasPoint): void {
-		this.scale = Math.max(0.2, Math.min(1, (width - 2 * padding.x) / bounds.width, (height - 2 * padding.y) / bounds.height));
+	public fitBounds(bounds: CanvasBounds, width: number, height: number, padding: CanvasPoint, limits = { min: 0.2, max: 1 }): void {
+		this.scale = Math.max(limits.min, Math.min(limits.max, (width - 2 * padding.x) / bounds.width, (height - 2 * padding.y) / bounds.height));
 		this.panX = width / 2 - (bounds.x + bounds.width / 2) * this.scale;
 		this.panY = height / 2 - (bounds.y + bounds.height / 2) * this.scale;
 	}

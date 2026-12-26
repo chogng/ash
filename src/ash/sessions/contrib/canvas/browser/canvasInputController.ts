@@ -26,11 +26,12 @@ export interface CanvasPointerInput {
  * deliver preview updates followed by either end or cancel, with capture released before completion.
  */
 export interface CanvasInputParticipant {
+	readonly shiftWheelPansHorizontally?: boolean;
 	begin(input: CanvasPointerInput): CanvasPointerAction;
 	update(input: CanvasPointerInput): void;
 	end(input: CanvasPointerInput): void;
 	cancel(): void;
-	canNavigate(): boolean;
+	canNavigate(action: 'zoom' | 'pan'): boolean;
 }
 
 interface CanvasInputHost {
@@ -75,9 +76,11 @@ export class CanvasInputController extends Disposable {
 	}
 
 	private handleWheel(event: WheelEvent): void {
-		if (this.isGesturing || !this.participant.canNavigate()) { event.preventDefault(); return; }
 		const wheel = new StandardWheelEvent(event);
-		if (wheel.ctrlKey || wheel.metaKey) { this.viewport.zoomAt(this.toViewportPoint(event), Math.exp(-wheel.deltaY * WHEEL_ZOOM_SENSITIVITY)); }
+		const zoom = wheel.ctrlKey || wheel.metaKey;
+		if (this.isGesturing || !this.participant.canNavigate(zoom ? 'zoom' : 'pan')) { event.preventDefault(); return; }
+		if (zoom) { this.viewport.zoomAt(this.toViewportPoint(event), Math.exp(-wheel.deltaY * WHEEL_ZOOM_SENSITIVITY)); }
+		else if (wheel.shiftKey && !wheel.deltaX && this.participant.shiftWheelPansHorizontally) { this.viewport.panBy(-wheel.deltaY, 0); }
 		else { this.viewport.panBy(-wheel.deltaX, -wheel.deltaY); }
 		this.host.applyTransform();
 		wheel.stop();

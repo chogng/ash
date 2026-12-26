@@ -961,8 +961,9 @@ test('Design tool contribution draws a shape at document coordinates and hand ge
 	const rectangle = view.domNode.querySelector('[data-shape-id]')!;
 	assert.deepEqual(['x', 'y', 'width', 'height'].map(field => rectangle.getAttribute(field)), ['40', '30', '140', '60']);
 	tools.querySelector<HTMLButtonElement>('button[aria-label="Selection tools"]')!.click();
-	await contextMenu!.getActions().find(action => action.label === 'Move canvas (H)')!.run();
-	contextMenu!.onHide!(false);
+	const menu = contextMenu!;
+	await menu.getActions().find(action => action.label === 'Move canvas (H)')!.run(menu.getActionsContext?.());
+	menu.onHide!(false);
 	pointer('pointerdown', 100, 60);
 	pointer('pointermove', 120, 70);
 	pointer('pointerup', 120, 70);
@@ -1517,16 +1518,16 @@ class ArtifactFixture extends Disposable {
 			browser.window.document.body.append(workspace.domNode);
 		}
 		this.page.setVisible(false);
-		if (this.page instanceof ArtifactWorkspaceHost) this.page.titlebarContent.remove();
+		if (this.page instanceof ArtifactWorkspaceHost) this.page.editorToolbarElement.remove();
 		this.page = workspace;
-		browser.window.document.body.prepend(workspace.titlebarContent);
+		browser.window.document.body.prepend(workspace.editorToolbarElement);
 		workspace.setVisible(true);
 		workspace.layout({ width: 1000, height: 720 });
 	}
 
 	showHome(): void {
 		this.page.setVisible(false);
-		if (this.page instanceof ArtifactWorkspaceHost) this.page.titlebarContent.remove();
+		if (this.page instanceof ArtifactWorkspaceHost) this.page.editorToolbarElement.remove();
 		this.page = this.home;
 		this.page.setVisible(true);
 	}
@@ -1536,7 +1537,7 @@ class ArtifactFixture extends Disposable {
 	}
 
 	click(label: string): void {
-		const roots = this.page instanceof ArtifactWorkspaceHost ? [this.page.domNode, this.page.titlebarContent] : [this.page.domNode];
+		const roots = this.page instanceof ArtifactWorkspaceHost ? [this.page.domNode, this.page.editorToolbarElement] : [this.page.domNode];
 		const buttons = roots.flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
 		const button = buttons.find(element => element.getAttribute('aria-label') === label && !element.closest('[hidden]'));
 		assert.ok(button, label);
@@ -1617,7 +1618,7 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	assert.throws(() => parseCanvasDocument(manifest.replace('video/webm', 'text/html')), /Invalid design asset version/);
 	const files = { [version.sha256]: poster.toString('base64'), [video.sha256]: movie.toString('base64') };
 	copy.restoreBackup(JSON.stringify({ manifest, media: files }));
-	assert.equal(editor.domNode.querySelector('.ash-whiteboard-play')?.getAttribute('aria-label'), 'Play Demo.webm');
+	assert.equal(editor.domNode.querySelector('.ash-canvas-play')?.getAttribute('aria-label'), 'Play Demo.webm');
 	assert.equal(copy.getEmbeddedImageSources().get(version.id)?.url, `data:image/png;base64,${poster.toString('base64')}`);
 	assert.deepEqual(JSON.parse(copy.backup()).media, files);
 	assert.throws(() => copy.restoreBackup(JSON.stringify({ manifest, media: { [version.sha256]: files[version.sha256] } })), /Missing design backup media/);
@@ -1629,7 +1630,7 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	await copy.openDocument();
 	assert.deepEqual(copy.model.value, document);
 	assert.equal(Buffer.compare(copy.readMedia(video), movie), 0);
-	assert.equal(editor.domNode.querySelectorAll('.ash-whiteboard-play').length, 1);
+	assert.equal(editor.domNode.querySelectorAll('.ash-canvas-play').length, 1);
 });
 
 test('Whiteboard table cells, section children and reverse elbow drags keep independent geometry', async () => {
@@ -1766,7 +1767,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
 	const whiteboardToolbar = fixture.editors.activeEditor.get()!.domNode.querySelector('.ash-floating-toolbar')!;
 	assert.ok(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'));
-	assert.equal(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
+	assert.equal(whiteboardToolbar.querySelector('[data-action-id^="sessions.artifacts.slides."]'), null);
 	fixture.click('Add note');
 	const whiteboard = fixture.copies.getDocument(ArtifactWorkspaceId.Whiteboard);
 	assert.equal(whiteboard.model.value.shapes[0].kind, 'group');
@@ -1785,11 +1786,18 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		fixture.openMode(mode);
 		const editor = fixture.editors.activeEditor.get()!;
 		assert.equal(editor.workingCopy.model.value.mode, mode);
-		const toolbar = editor.domNode.querySelector('.ash-floating-toolbar')!;
+		assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
+		const top = fixture.page.editorToolbarElement;
+		const bottom = editor.domNode.querySelector('.ash-floating-toolbar')!;
+		assert.equal(top.querySelector('.ash-floating-toolbar'), null);
+		assert.equal(!!top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), mode === ArtifactWorkspaceId.Slides);
+		assert.equal(editor.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
+		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
+		assert.equal(!!bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), mode === ArtifactWorkspaceId.Slides);
+		const toolbar = mode === ArtifactWorkspaceId.Slides ? top.querySelector('.ash-artifact-title-actions > .ash-toolbar')! : bottom;
 		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
 		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
 		assert.equal(fixture.copies.getDocument(mode).model.value.shapes.length, 0);
-		assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
 	}
 	fixture.openMode(ArtifactWorkspaceId.Design);
 	assert.equal(fixture.editors.activeEditor.get(), design);
@@ -1799,6 +1807,30 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(fixture.editors.activeEditor.get(), undefined);
 	fixture.page.setVisible(true);
 	assert.equal(fixture.editors.activeEditor.get(), design);
+});
+
+test('Sites uses the editor toolbar for page selection and retains preview navigation', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Sites);
+	assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
+	const { domNode, editorToolbarElement } = fixture.page;
+	assert.equal(domNode.querySelector('.ash-floating-toolbar select'), null);
+	const selector = () => editorToolbarElement.querySelector<HTMLSelectElement>('[data-action-id="sessions.artifacts.sites.pages"] select')!;
+	assert.equal(selector().disabled, true);
+	fixture.click('Add web page');
+	fixture.click('Add web page');
+	assert.equal(selector().options.length, 2);
+	assert.equal(selector().selectedIndex, 1);
+	selector().selectedIndex = 0;
+	selector().dispatchEvent(new browser.window.Event('change'));
+	fixture.click('Preview pages');
+	assert.equal(domNode.querySelector('.ash-artifacts-preview-controls [role="status"]')?.textContent, '1 of 2');
+	const preview = domNode.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
+	assert.equal(preview.hidden, false);
+	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
+	assert.equal(selector().selectedIndex, 1);
+	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape' }));
+	assert.equal(preview.hidden, true);
 });
 
 test('Design creates a first frame in the existing canvas and undo restores its size choices', () => {
@@ -1953,10 +1985,58 @@ test('Artifacts reports generated file open failures and retains the published c
 	assert.equal(fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-home')?.hidden, false);
 });
 
+test('Slides inserts editable tables on the current page and preserves all ten shapes across save and undo', async () => {
+	const { createSlideShape, slideShapes } = await import('../../contrib/slides/browser/slideShapes.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.click('Add slide');
+	fixture.click('Add slide');
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const commands = new DocumentCommands(model);
+	fixture.click('Table');
+	const [first, second] = model.value.shapes;
+	assert.ok(first.kind === 'frame' && second.kind === 'frame');
+	assert.equal(first.children.length, 0);
+	const table = second.children[0];
+	assert.ok(table.kind === 'group');
+	assert.equal(table.children.filter(cell => cell.kind === 'text').length, 9);
+	assert.deepEqual([...editor.selection.ids], [table.id]);
+	model.undo();
+	assert.equal(model.value.shapes.flatMap(item => item.kind === 'frame' ? item.children : []).length, 0);
+	const kinds = Object.keys(slideShapes) as (keyof typeof slideShapes)[];
+	assert.equal(kinds.length, 10);
+	for (const [index, kind] of kinds.entries()) {
+		const box = { x: second.x + 50 + (index % 5) * 200, y: 100 + Math.floor(index / 5) * 250, width: 100, height: 80 };
+		commands.insertShape(createSlideShape(kind, box, model.value.shapes));
+	}
+	const items = flattenCanvasShapes(model.value.shapes).filter(item => item.kind !== 'frame');
+	assert.equal(items.length, 10);
+	const start = { x: second.x + 100, y: 140 };
+	const end = { x: start.x + 200, y: start.y };
+	const connector = createSlideShape('connector', { ...start, width: 200, height: 1 }, model.value.shapes, { start, end });
+	assert.ok(connector.kind === 'path');
+	assert.deepEqual(connector.connector, { from: items[0].id, to: items[1].id });
+	commands.insertShape(connector);
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
+	model.undo();
+	assert.equal(flattenCanvasShapes(model.value.shapes).length, 12);
+	const notes = editor.domNode.querySelector<HTMLTextAreaElement>('.ash-slide-notes')!;
+	notes.value = 'Show the connections';
+	notes.dispatchEvent(new browser.window.Event('input'));
+	const restored = parseCanvasDocument(serializeCanvasDocument(model.value)).shapes;
+	assert.ok(restored[0].kind === 'frame' && restored[1].kind === 'frame');
+	assert.equal(restored[0].speakerNotes, undefined);
+	assert.equal(restored[1].speakerNotes, notes.value);
+	model.undo();
+	assert.equal(notes.value, '');
+});
+
 test('Artifacts Slides order and Brand variants use their own complete undo history', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Slides);
-	const toolbar = fixture.page.domNode.querySelector('.ash-floating-toolbar')!;
+	assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
+	const toolbar = fixture.page.editorToolbarElement.querySelector('.ash-artifact-title-actions > .ash-toolbar')!;
 	const earlier = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.earlier"] button')!;
 	const later = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.later"] button')!;
 	assert.equal(earlier().disabled, true);
@@ -2027,7 +2107,9 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	assert.equal(contextMenu, undefined);
 	await commandService.executeCommand(addSlide, source);
 	await commandService.executeCommand(addSlide);
-	assert.equal(first.page.domNode.querySelector(`[data-action-id="${addSlide}"]`), null);
+	assert.ok(first.page instanceof ArtifactWorkspaceHost);
+	assert.equal(first.page.editorToolbarElement.querySelector(`[data-action-id="${addSlide}"]`), null);
+	assert.equal(first.page.domNode.querySelector('[data-action-id^="sessions.artifacts.slides."]'), null);
 	assert.equal(firstSlides.value.shapes.length, 1);
 	assert.equal(secondSlides.value.shapes.length, 0);
 	second.click('Add slide');

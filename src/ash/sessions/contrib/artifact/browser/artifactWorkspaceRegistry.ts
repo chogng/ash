@@ -4,6 +4,7 @@ import type { IAction } from '../../../../base/common/actions.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IObservable } from '../../../../base/common/observable.js';
+import type { IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
@@ -17,6 +18,8 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 
 export interface IArtifactWorkspace extends IDisposable {
 	readonly domNode: HTMLElement;
+	/** Local scope and item renderers for contributions to Menus.ArtifactEditorToolbar. */
+	readonly editorToolbarOptions?: Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'>;
 	readonly artifactKind?: ChatCreationKind;
 	readonly title: string;
 	readonly onDidChangeTitle?: Event<void>;

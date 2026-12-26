@@ -10,7 +10,7 @@
 .ash-artifact-title {
 	display: flex;
 	align-items: center;
-	flex: 1;
+	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	padding-inline-start: var(--ash-spacing-size80);
@@ -23,13 +23,16 @@
 	margin-inline-end: var(--ash-spacing-size40);
 }
 
-.ash-artifact-title .ash-dropdown-menu-indicator,
+.ash-artifact-title-actions
+	[data-action-id="submenu.sessions.artifacts.titleActions"]
+	.ash-dropdown-menu-indicator,
 .ash-artifact-title > [hidden] {
 	display: none;
 }
 
-.ash-artifact-title > .ash-dropdown-menu-action-view-item {
-	flex: none;
+.ash-artifact-title-actions:not([data-toolbar-kind="slides"])
+	[data-action-id="submenu.sessions.artifacts.titleActions"] {
+	margin-inline-end: auto;
 }
 
 .ash-artifact-title-text {
@@ -53,11 +56,24 @@
 	background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-artifact-editor-header .ash-toolbar {
-	flex: none;
+.ash-artifact-title-actions > .ash-toolbar {
+	flex: 1;
+	min-width: 0;
 }
 
 .ash-artifact-title-actions:not([hidden]) {
+	flex: 1 0 auto;
 	display: flex;
 	align-items: center;
+}
+
+.ash-artifact-title:has(input) {
+	flex: 1;
+}
+
+.ash-artifact-title-actions:not(
+		:has([data-action-id="submenu.sessions.artifacts.titleActions"])
+	)
+	> .ash-toolbar {
+	justify-content: flex-end;
 }

@@ -2,24 +2,32 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { Event } from '../../../../../base/common/event.js';
+import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { getActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuItemAction, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import type { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import type { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import type { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IFileService } from '../../../../../platform/files/common/files.js';
+import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import type { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import type { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { ArkdownEditorPane } from '../../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
-import { DocsToolbar } from '../../browser/docsToolbar.js';
 import { defaultDocsTypography, DocsFontFamily, type DocsTypography } from '../../../../../workbench/contrib/markdown/common/arkdownTypography.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
+import { ArtifactKindContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import type { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
+import type { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import { artifactFloatingToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
+import { DocsToolbar } from '../../browser/docsToolbar.js';
 
 function submenu(action: IAction | undefined): readonly IAction[] {
 	assert.ok(action instanceof SubmenuAction);
 	return action.actions;
 }
 
-function fixture(options: { readonly readOnly?: boolean; readonly tableSelection?: boolean; readonly fileDialogs?: IFileDialogService; } = {}): { toolbar: DocsToolbar; actions: () => readonly IAction[]; secondary: () => readonly IAction[]; } {
-	let actions: readonly IAction[] = [];
+function fixture(options: { readonly readOnly?: boolean; readonly tableSelection?: boolean; readonly fileDialogs?: IFileDialogService; } = {}) {
 	let wide = false;
 	let typography = defaultDocsTypography;
 	const edits: IAction[] = [
@@ -35,20 +43,50 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 		insertImages: (read: () => Promise<unknown>) => read(),
 	};
 	const editor = { isReadonly: options.readOnly === true, getEditingActions: () => edits, getControl: () => widget } as unknown as ArkdownEditorPane;
-	let secondary: readonly IAction[] = [];
-	const host = { setActions(value: readonly IAction[], menu: readonly IAction[] = []) { actions = value; secondary = menu; } };
+	const store = new DisposableStore();
+	const context = store.add(new ContextKeyService());
+	ArtifactKindContext.bindTo(context).set('docs');
+	const menus = new MenuService(store.add(new CommandService(store.add(new InstantiationService()))), context);
 	const configuration = { onDidChangeConfiguration: Event.None, getValue: () => false } as unknown as IConfigurationService;
-	const toolbar = new DocsToolbar(editor, host, () => 'Document', () => { }, {} as IDialogService, {} as IChatSessionNavigationService, {} as IAgentWindowService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService);
+	const toolbar = store.add(new DocsToolbar(editor, () => 'Document', () => { }, {} as IDialogService, {} as IChatSessionNavigationService, {} as IAgentWindowService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService, context, menus));
 	toolbar.update();
-	return { toolbar, actions: () => actions, secondary: () => secondary };
+	const read = () => getActionBarActions(menus.getMenuActions(Menus.ArtifactFloatingToolbar,
+		{ arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }), artifactFloatingToolbarOptions.primaryGroup);
+	return {
+		toolbar, dispose: () => store.dispose(),
+		actions: () => read().primary,
+		typography: () => toolbar.getContextActions().find(action => action.id === 'sessions.docs.typography')!,
+		secondary: () => read().secondary,
+	};
 }
+
+test('shared menu contributions retain the originating document and its scoped state', async () => {
+	const first = fixture();
+	const second = fixture({ readOnly: true });
+	try {
+		const [typography, table] = first.actions();
+		assert.ok(typography instanceof SubmenuItemAction);
+		assert.equal(typography.item.submenu.id, 'sessions.docs.typography');
+		assert.ok(table instanceof MenuItemAction);
+		assert.equal(table.enabled, true);
+		assert.equal(second.actions().find(item => item.id === table.id)!.enabled, false);
+		const width = () => first.secondary().find(item => item.id === 'sessions.docs.pageWidth')!;
+		const other = () => second.secondary().find(item => item.id === 'sessions.docs.pageWidth')!;
+		const before = other().label;
+		await width().run();
+		first.toolbar.update();
+		second.toolbar.update();
+		assert.notEqual(width().label, before);
+		assert.equal(other().label, before);
+	} finally { first.dispose(); second.dispose(); }
+});
 
 test('text style dropdown omits the inline actions already visible in the selection toolbar', () => {
 	const value = fixture();
 	try {
 		const font = value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.font')!;
 		assert.deepEqual(submenu(font).map(action => action.id), ['sessions.docs.paragraph', 'sessions.docs.heading1', 'sessions.docs.heading2', 'sessions.docs.heading3']);
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });
 
 test('image insertion opens the shared file chooser and cancellation does not read or insert files', async () => {
@@ -58,7 +96,7 @@ test('image insertion opens the shared file chooser and cancellation does not re
 		await value.actions().find(action => action.id === 'sessions.docs.image')!.run();
 		assert.equal(request?.canSelectFiles, true); assert.equal(request?.canSelectFolders, false); assert.equal(request?.canSelectMany, true);
 		assert.deepEqual(request?.filters?.[0].extensions, ['png', 'jpg', 'jpeg', 'gif', 'webp']);
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });
 
 test('checklist insertion stays unpressed while the selection list menu reports task format', () => {
@@ -67,7 +105,7 @@ test('checklist insertion stays unpressed while the selection list menu reports 
 		assert.equal(value.actions().find(action => action.id === 'sessions.docs.checklist')!.checked, undefined);
 		const list = value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.lists')!;
 		assert.equal(submenu(list).find(action => action.id === 'sessions.docs.checklist')!.checked, true);
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });
 
 test('cell selections expose inline formatting and disable block and link actions', () => {
@@ -77,26 +115,26 @@ test('cell selections expose inline formatting and disable block and link action
 		assert.equal(selection.some(action => action.id === 'sessions.docs.font'), false);
 		assert.equal(selection.find(action => action.id === 'sessions.docs.link')!.enabled, false);
 		assert.equal(selection.find(action => action.id === 'sessions.docs.underline')!.enabled, true);
-		assert.equal(value.actions().find(action => action.id === 'sessions.docs.typography')!.enabled, true);
+		assert.equal(value.typography().enabled, true);
 		for (const id of ['table', 'image', 'checklist', 'dropdown']) {
 			assert.equal(value.actions().find(action => action.id === `sessions.docs.${id}`)!.enabled, false);
 		}
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });
 
 test('document typography changes headings and body independently of selection formatting', async () => {
 	const value = fixture();
 	try {
-		const menu = () => submenu(value.actions().find(action => action.id === 'sessions.docs.typography'));
+		const menu = () => submenu(value.typography());
 		assert.deepEqual(menu().map(action => action instanceof Separator ? '|' : action.id.slice('sessions.docs.typography.'.length)), ['headings', 'headings.serif', 'headings.sans', '|', 'text', 'text.serif', 'text.sans']);
 		await menu().find(action => action.id.endsWith('headings.serif'))!.run(); value.toolbar.update();
 		assert.equal(menu().find(action => action.id.endsWith('headings.serif'))!.checked, true);
 		assert.equal(menu().find(action => action.id.endsWith('text.sans'))!.checked, true);
 		assert.deepEqual(submenu(value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.font')).map(action => action.id), ['sessions.docs.paragraph', 'sessions.docs.heading1', 'sessions.docs.heading2', 'sessions.docs.heading3']);
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 	const readOnly = fixture({ readOnly: true });
-	try { assert.equal(readOnly.actions().find(action => action.id === 'sessions.docs.typography')!.enabled, false); }
-	finally { readOnly.toolbar.dispose(); }
+	try { assert.equal(readOnly.typography().enabled, false); }
+	finally { readOnly.dispose(); }
 });
 
 test('context More uses the standard submenu action consumed by the shared Menu', () => {
@@ -105,7 +143,7 @@ test('context More uses the standard submenu action consumed by the shared Menu'
 		const more = value.toolbar.getContextActions().find(action => action.id === 'sessions.docs.more');
 		assert.ok(more instanceof SubmenuAction);
 		assert.ok(more.actions.some(action => action.id === 'sessions.docs.codeBlock'));
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });
 
 test('More follows the insertion menu layout and document view actions remain reachable', () => {
@@ -116,7 +154,7 @@ test('More follows the insertion menu layout and document view actions remain re
 			['bulletedList', 'numberedList', '|', 'codeBlock', 'divider', '|', 'date', '|', 'pageWidth']);
 		assert.deepEqual(value.toolbar.getDocumentActions().map(action => action.id), ['arkdown.editor.toggleMode', 'sessions.docs.discussion']);
 		assert.ok(value.toolbar.getContextActions().some(action => action.id === 'arkdown.editor.toggleMode'));
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });
 
 test('page width is available for read-only documents and refreshes its menu label', async () => {
@@ -129,5 +167,5 @@ test('page width is available for read-only documents and refreshes its menu lab
 		assert.notEqual(after.label, before.label);
 		await after.run(); value.toolbar.update();
 		assert.equal(value.secondary().find(action => action.id === 'sessions.docs.pageWidth')!.label, before.label);
-	} finally { value.toolbar.dispose(); }
+	} finally { value.dispose(); }
 });

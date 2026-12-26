@@ -7,6 +7,7 @@ import { dataEditorId } from './dataDraft.js';
 
 export class DataEditor extends ArtifactDraftEditor<DataEditorWidget> {
 	public static readonly ID = dataEditorId;
+	protected override readonly responsiveToolbar = true;
 	protected override readonly kind = 'data' as const;
 	protected override readonly exportFormat = csvExport;
 
