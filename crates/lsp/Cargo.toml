@@ -12,8 +12,10 @@ path = "src/lib.rs"
 
 [dependencies]
 lsp-types = { workspace = true }
+memchr = { workspace = true }
+ropey = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = [
     "io-util",

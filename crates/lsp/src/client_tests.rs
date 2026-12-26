@@ -14,8 +14,32 @@ use tokio::sync::{Notify, oneshot};
 
 use super::*;
 use crate::protocol::{
-    DEFAULT_MAX_HEADER_BYTES, DEFAULT_MAX_MESSAGE_BYTES, read_frame, write_frame,
+    DEFAULT_MAX_HEADER_BYTES, DEFAULT_MAX_MESSAGE_BYTES, IncomingMessage, parse_message,
+    read_frame, write_frame,
 };
+
+#[test]
+fn raw_response_preserves_explicit_null_and_rejects_missing_or_conflicting_results() {
+    let message = parse_message(br#"{"jsonrpc":"2.0","id":7,"result":null}"#).expect("null result");
+    let IncomingMessage::Response {
+        id: 7,
+        result: Ok(result),
+    } = message
+    else {
+        panic!("expected a successful response");
+    };
+    assert_eq!(result.get(), "null");
+    for bytes in [
+        br#"{"jsonrpc":"2.0","id":7}"#.as_slice(),
+        br#"{"jsonrpc":"2.0","id":7,"result":null,"error":{"code":-1,"message":"failed"}}"#,
+        br#"{"jsonrpc":"2.0","id":7,"result":[1,]}"#,
+    ] {
+        assert!(matches!(
+            parse_message(bytes),
+            Err(LanguageServerError::InvalidMessage(_))
+        ));
+    }
+}
 
 #[tokio::test]
 async fn initialize_preserves_static_type_hierarchy_without_assuming_support() {

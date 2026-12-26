@@ -1,5 +1,8 @@
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
+// The App Server opens its codebase with CodebaseLimits::default().
+export const maxOverlayBytes = 4 * 1024 * 1024;
+
 export interface CodeIntelligenceDocumentSnapshot {
 	readonly path: string;
 	readonly languageId: string;

@@ -5,6 +5,7 @@ use ash_async_utils::CancellationToken;
 use lsp_types::notification::Notification;
 use lsp_types::request::Request;
 use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::LanguageServerError;
@@ -34,7 +35,7 @@ impl RawClient {
         let params = serde_json::to_value(params)
             .map_err(|error| LanguageServerError::InvalidMessage(error.to_string()))?;
         let result = self.request_value(R::METHOD, params, timeout, None).await?;
-        serde_json::from_value(result).map_err(|source| LanguageServerError::InvalidResult {
+        serde_json::from_str(result.get()).map_err(|source| LanguageServerError::InvalidResult {
             method: R::METHOD.into(),
             source,
         })
@@ -54,7 +55,7 @@ impl RawClient {
         let result = self
             .request_value(R::METHOD, params, timeout, Some(cancellation))
             .await?;
-        serde_json::from_value(result).map_err(|source| LanguageServerError::InvalidResult {
+        serde_json::from_str(result.get()).map_err(|source| LanguageServerError::InvalidResult {
             method: R::METHOD.into(),
             source,
         })
@@ -66,7 +67,7 @@ impl RawClient {
         params: Value,
         timeout: Duration,
         cancellation: Option<&CancellationToken>,
-    ) -> Result<Value, LanguageServerError> {
+    ) -> Result<Box<RawValue>, LanguageServerError> {
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
             return Err(LanguageServerError::Cancelled {
                 operation: method.into(),

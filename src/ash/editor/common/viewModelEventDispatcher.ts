@@ -1,5 +1,5 @@
 import { ViewEventHandler } from './viewEventHandler.js';
-import { ViewEvent } from './viewEvents.js';
+import { ViewDecorationsChangedEvent, type ViewEvent, ViewEventType } from './viewEvents.js';
 import { IContentSizeChangedEvent } from './editorCommon.js';
 import { Emitter } from '../../base/common/event.js';
 import { Selection } from './core/selection.js';
@@ -105,6 +105,10 @@ export class ViewModelEventDispatcher extends Disposable {
 	}
 
 	public emitSingleViewEvent(event: ViewEvent): void {
+		if (this._collector) {
+			this._collector.emitViewEvent(event);
+			return;
+		}
 		try {
 			const eventsCollector = this.beginEmitViewEvents();
 			eventsCollector.emitViewEvent(event);
@@ -159,7 +163,27 @@ export class ViewModelEventsCollector {
 		this.outgoingEvents = [];
 	}
 
+	private decorationIndex = -1;
+
 	public emitViewEvent(event: ViewEvent) {
+		// Content and token changes can both invalidate decorations inside a
+		// cursor transaction. The view reads the final state once per batch.
+		// Keep the original model notifications and structural event order.
+		if (event.type === ViewEventType.ViewDecorationsChanged) {
+			const previous = this.viewEvents[this.decorationIndex];
+			if (previous?.type === ViewEventType.ViewDecorationsChanged) {
+				this.viewEvents[this.decorationIndex] = new ViewDecorationsChangedEvent({
+					affectsMinimap: event.affectsMinimap || previous.affectsMinimap,
+					affectsOverviewRuler: event.affectsOverviewRuler || previous.affectsOverviewRuler,
+					affectsGlyphMargin: event.affectsGlyphMargin || previous.affectsGlyphMargin,
+					affectsLineNumber: event.affectsLineNumber || previous.affectsLineNumber,
+				});
+				return;
+			}
+			this.decorationIndex = this.viewEvents.length;
+		} else if (event.type !== ViewEventType.ViewTokensChanged && event.type !== ViewEventType.ViewLinesChanged) {
+			this.decorationIndex = -1;
+		}
 		this.viewEvents.push(event);
 	}
 

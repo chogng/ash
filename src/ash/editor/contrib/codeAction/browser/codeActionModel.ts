@@ -97,6 +97,7 @@ export class CodeActionModel extends Disposable {
 
 	public reset(): void {
 		this.automatic.cancel();
+		if (this.current === CodeActionsState.Empty && !this.results.value) return;
 		if (this.current.type === CodeActionsState.Type.Triggered) { this.current.cancel(); }
 		this.results.clear();
 		this.current = CodeActionsState.Empty;

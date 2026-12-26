@@ -5867,6 +5867,11 @@ impl AppServer {
                     .language_synchronize(&request.params, cancellation)
                     .await
             }
+            Some(ClientMethod::LanguageSynchronizeEdits) => {
+                self.language_processor(connection.connection_id)
+                    .language_synchronize_edits(&request.params, cancellation)
+                    .await
+            }
             Some(ClientMethod::LanguageSave) => {
                 self.language_processor(connection.connection_id)
                     .language_save(&request.params)

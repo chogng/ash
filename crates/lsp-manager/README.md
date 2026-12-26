@@ -49,7 +49,7 @@ App 迁移兼容层。
 
 ```text
 App Server / another product host
-  → LspManager::synchronize_document(full snapshot)
+  → LspManager::synchronize_document(shared snapshot)
   → SupervisorCommand::Synchronize
   → Supervisor
       ├─ validate monotonic LanguageDocumentRevision
@@ -117,7 +117,7 @@ ownership 漂移。
 - diagnostics 只有在 LSP version 仍绑定到当前 editor revision 时才会发布；非法 range 被丢弃。
 - `shutdown` 是有界的显式关闭路径；直接 drop 只排队 best-effort shutdown，不能用于等待完成。
 
-产品宿主必须保存 authoritative editor document，并在每次文本 mutation 后发送 full snapshot；保存和
+编辑器持有权威文本。宿主可以从全文构造快照，也可以在基准版本匹配时按顺序应用 UTF-16 编辑，向管理器提交共享的新版本。保存和
 关闭通过独立方法通知。宿主还必须提供经过配置、授权和 executable resolution 的 definitions，并把
 事件快速投递到自己的 event loop。诊断是否画下划线、hover/completion 的触发时机和 UI 状态不属于
 本 crate。

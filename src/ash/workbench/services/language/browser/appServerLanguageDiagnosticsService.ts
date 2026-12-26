@@ -6,7 +6,8 @@ import { Disposable, combinedDisposable, toDisposable, type IDisposable } from '
 import { type URI } from '../../../../base/common/uri.js';
 import { Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { LanguageDiagnosticSeverity, type LanguageDiagnostic, type LanguageDiagnosticsPublisher } from '../../../../editor/common/languages.js';
+import { LanguageDiagnosticSeverity, type LanguageDiagnostic, type LanguageDiagnosticsPublisher, type LanguageLocationRequest } from '../../../../editor/common/languages.js';
+import type { TextModelChange } from '../../../../editor/common/core/textChange.js';
 import { type TextModel } from '../../../../editor/common/model/textModel.js';
 import { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
@@ -14,8 +15,8 @@ import { workspaceResourceFromPath } from '../../../../platform/workspace/common
 import { type ILanguageApi } from '../../../../platform/language/common/languageApi.js';
 import { workspaceRelativePath, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
-import { type AppServerErrorName, type LanguageCodeActionDiagnosticDto, type LanguageDiagnosticsNotification } from '../../../../../../.build/protocol/typescript/index.js';
-import { type ICodeIntelligenceDocumentService } from '../../codeIntelligence/common/codeIntelligenceDocumentService.js';
+import { type AppServerErrorName, type LanguageCodeActionDiagnosticDto, type LanguageDiagnosticsNotification, type LanguageDocumentEditDto } from '../../../../../../.build/protocol/typescript/index.js';
+import { maxOverlayBytes, type ICodeIntelligenceDocumentService } from '../../codeIntelligence/common/codeIntelligenceDocumentService.js';
 import { AppServerLanguageSupport } from './appServerLanguageSupport.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { languageWorkspaceDirId, resolveAppServerLanguageDirAccess } from './appServerLanguageWorkspace.js';
@@ -33,6 +34,35 @@ interface ServerDiagnosticSnapshot extends LanguageDiagnosticSnapshot {
 	readonly pullCapabilities?: PullDiagnosticCapabilities;
 }
 
+interface PendingEdits {
+	readonly baseRevision: number;
+	revision: number;
+	readonly edits: LanguageDocumentEditDto[];
+	insertedLength: number;
+}
+
+// Model offsets in a transaction refer to its original text. Apply disjoint
+// replacements from right to left, then advance to the next version.
+function appendEdits(batch: PendingEdits, change: TextModelChange): boolean {
+	if (change.version !== batch.revision + 1 || change.isEolChange || !change.changes.length || change.changes.length + batch.edits.length > 256) return false;
+	const edits = change.changes.length === 1 ? change.changes : [...change.changes].sort((a, b) => b.rangeOffset - a.rangeOffset);
+	let right = Infinity;
+	for (const { rangeOffset, rangeLength, text } of edits) {
+		batch.insertedLength += text.length;
+		if (batch.insertedLength > 256 * 1024 || rangeOffset + rangeLength > right || rangeOffset === right || /[\uD800-\uDFFF]/u.test(text)) return false;
+		right = rangeOffset;
+		const previous = batch.edits.at(-1);
+		if (!rangeLength && previous && previous.startOffset + previous.text.length === rangeOffset) {
+			// One continuous typing burst can be sent as a single LSP change.
+			previous.text += text;
+		} else {
+			batch.edits.push({ startOffset: rangeOffset, endOffset: rangeOffset + rangeLength, text });
+		}
+	}
+	batch.revision = change.version;
+	return true;
+}
+
 interface LanguageDocumentEntry {
 	readonly resource: URI;
 	dirId: string;
@@ -41,6 +71,8 @@ interface LanguageDocumentEntry {
 	languageId: string;
 	languageGeneration: number;
 	readonly model: TextModel;
+	pendingEdits: PendingEdits | undefined;
+	acknowledgedRevision: number | undefined;
 	modelListener: IDisposable;
 	references: number;
 	timer: ReturnType<typeof setTimeout> | undefined;
@@ -149,6 +181,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 				// reply already in flight must be closed under that original identity.
 				entry.queue = entry.queue.catch(() => undefined).then(async () => {
 					await this.closeEntry(entry);
+					entry.acknowledgedRevision = undefined;
+					entry.pendingEdits = undefined;
 					const target = this.workspaceTarget(entry.resource);
 					if (target) {
 						entry.dirId = target.dirId;
@@ -203,6 +237,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			languageId,
 			languageGeneration: 0,
 			model,
+			pendingEdits: undefined,
+			acknowledgedRevision: undefined,
 			modelListener: Disposable.None,
 			references: 1,
 			timer: undefined,
@@ -229,7 +265,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 
 	private listenToModel(entry: LanguageDocumentEntry): IDisposable {
 		return combinedDisposable(
-			entry.model.onDidChangeContent(() => {
+			entry.model.onDidChangeContent(change => {
+				if (entry.pendingEdits && !appendEdits(entry.pendingEdits, change)) entry.pendingEdits = undefined;
 				// A result for the previous text must not hold up the next synchronization.
 				entry.pullRequest?.dispose(true);
 				this.schedule(entry, false);
@@ -238,6 +275,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 				if (entry.languageId === event.newLanguage) return;
 				entry.languageId = event.newLanguage;
 				entry.languageGeneration += 1;
+				entry.pendingEdits = undefined;
+				entry.acknowledgedRevision = undefined;
 				entry.pullRequest?.dispose(true);
 				const key = entry.resource.toString();
 				if (this.serverSnapshots.delete(key)) this.changeEmitter.fire(entry.resource);
@@ -257,6 +296,13 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 
 	getPendingDocumentClose(resource: URI): Promise<void> | undefined {
 		return this.pendingCloses.get(resource.toString());
+	}
+
+	isDocumentSynchronized(request: LanguageLocationRequest): boolean {
+		const entry = this.entries.get(request.resource.toString());
+		return this.languageAllowed && !!entry && entry.references > 0 && entry.model === request.model
+			&& entry.languageId === request.languageId && entry.model.version === request.snapshot.version
+			&& entry.acknowledgedRevision === request.snapshot.version;
 	}
 
 	getAllDiagnostics(): readonly LanguageDiagnosticSnapshot[] {
@@ -291,49 +337,73 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 	}
 
 	private schedule(entry: LanguageDocumentEntry, immediate: boolean): void {
-		const target = this.workspaceTarget(entry.resource);
-		if (!this.languageAllowed || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry || target?.dirId !== entry.dirId || target.path !== entry.path) return;
+		if (!this.languageAllowed || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry) return;
 		if (entry.timer !== undefined) clearTimeout(entry.timer);
 		if (immediate) {
 			entry.timer = undefined;
 			this.enqueueSynchronization(entry);
 			return;
 		}
+		// The large-file delay amortizes full snapshots. A bounded delta
+		// against a confirmed revision costs the same as a small edit.
+		const batch = entry.pendingEdits;
+		const delay = batch?.edits.length && batch.baseRevision === entry.acknowledgedRevision
+			? SYNCHRONIZE_DELAY_MS
+			: Math.max(SYNCHRONIZE_DELAY_MS, languageDocumentDelay(entry.model.getValueLength()));
 		entry.timer = setTimeout(() => {
 			entry.timer = undefined;
 			this.enqueueSynchronization(entry);
-		}, Math.max(SYNCHRONIZE_DELAY_MS, languageDocumentDelay(entry.model.getValueLength())));
+		}, delay);
 	}
 
 	private enqueueSynchronization(entry: LanguageDocumentEntry, savedText?: string): void {
 		if (!this.languageAllowed) return;
+		// Resolve the current root once per batch, including explicit saves.
+		const target = this.workspaceTarget(entry.resource);
+		if (target?.dirId !== entry.dirId || target.path !== entry.path) return;
 		const generation = this.permissionRefreshGeneration;
 		const languageGeneration = entry.languageGeneration;
 		const snapshot = entry.model.createVersionedSnapshot();
-		const text = snapshot.getText();
-		if (exceedsLanguageDocumentBudget(text)) return;
+		const pending = entry.pendingEdits;
+		entry.pendingEdits = { baseRevision: snapshot.version, revision: snapshot.version, edits: [], insertedLength: 0 };
+		const current = () => this.languageAllowed && generation === this.permissionRefreshGeneration && languageGeneration === entry.languageGeneration && entry.references > 0 && this.entries.get(entry.resource.toString()) === entry;
 		entry.queue = entry.queue.catch(() => undefined).then(async () => {
-			if (!this.languageAllowed || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry) return;
-			const document = { ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, languageId: entry.languageId, revision: snapshot.version, text };
+			if (!current()) return;
+			const identity = { ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, languageId: entry.languageId, revision: snapshot.version };
+			const edits = pending && pending.baseRevision === entry.acknowledgedRevision && pending.revision === snapshot.version && pending.edits.length ? pending : undefined;
+			let text: string | undefined;
+			const fullDocument = () => ({ ...identity, text: text ??= snapshot.getText() });
+			const overlay = this.canSynchronizeCodeIntelligence(entry) ? this.codeIntelligenceDocuments : undefined;
+			const oversizedOverlay = snapshot.length > maxOverlayBytes;
+			if ((!edits || (overlay && !oversizedOverlay)) && exceedsLanguageDocumentBudget(fullDocument().text)) return;
+			const synchronize = async () => {
+				if (edits) {
+					const { applied } = await this.api.synchronizeEdits({ ...identity, baseRevision: edits.baseRevision, edits: edits.edits });
+					if (applied) return true;
+					if (!current() || exceedsLanguageDocumentBudget(fullDocument().text)) return false;
+				}
+				await this.api.synchronize({ document: fullDocument() });
+				return true;
+			};
 			const languageSynchronized = this.support.supports(entry.dirId, entry.languageId);
 			const key = `${entry.dirId}:${entry.languageId}`;
 			const capabilitiesBeforeSync = this.pullCapabilities.get(key);
 			let codeIntelligenceSynchronized = false;
-			let languageResult: PromiseSettledResult<void>;
+			let languageResult: PromiseSettledResult<boolean>;
 			entry.languageSynchronizationInFlight = languageSynchronized;
 			try {
 				[languageResult] = await Promise.allSettled([
-					languageSynchronized ? this.api.synchronize({ document }) : undefined,
-					this.canSynchronizeCodeIntelligence(entry)
-						? this.codeIntelligenceDocuments?.synchronize(document).then(() => { codeIntelligenceSynchronized = true; }).catch(reportCodeIntelligenceSynchronizationError)
-						: undefined,
+					languageSynchronized ? synchronize() : false,
+					overlay && (oversizedOverlay ? overlay.close(entry.path) : overlay.synchronize(fullDocument()))
+						.then(() => { codeIntelligenceSynchronized = !oversizedOverlay; }).catch(reportCodeIntelligenceSynchronizationError),
 				]);
 			} finally {
 				entry.languageSynchronizationInFlight = false;
 			}
 			// Losing provider support does not close its backend document. Retain
 			// that ownership until closeEntry drains the old language binding.
-			entry.languageSynchronized ||= languageSynchronized && languageResult.status === 'fulfilled';
+			entry.languageSynchronized ||= languageResult.status === 'fulfilled' && languageResult.value;
+			if (current()) entry.acknowledgedRevision = languageResult.status === 'fulfilled' && languageResult.value ? snapshot.version : undefined;
 			entry.codeIntelligenceSynchronized ||= codeIntelligenceSynchronized;
 			if (languageResult.status === 'rejected') {
 				// A replacement may announce pull diagnostics before an older sync fails.
@@ -344,8 +414,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 				}
 				throw languageResult.reason;
 			}
-			if (!this.languageAllowed || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry) return;
-			if (!languageSynchronized) return;
+			if (!current() || !languageResult.value) return;
 			if (savedText !== undefined) {
 				await this.api.save({ ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, text: savedText });
 			}
@@ -354,7 +423,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			if (capabilities?.supported) {
 				const request = entry.pullRequest = new CancellationTokenSource();
 				try {
-					const report = await withAbortSignal(request.token, signal => this.api.documentDiagnostics({ document }, { signal }));
+					const report = await withAbortSignal(request.token, signal => this.api.documentDiagnostics({ document: fullDocument() }, { signal }));
 					if (!this.alive || request.token.isCancellationRequested || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.pullCapabilities.get(key) !== capabilities) return;
 					if (report.kind === 'full') this.acceptDiagnostics({ ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, revision: report.revision, diagnostics: report.diagnostics }, capabilities);
 				} catch (error) {
@@ -520,6 +589,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			for (const entry of this.entries.values()) {
 				if (entry.timer !== undefined) clearTimeout(entry.timer);
 				entry.timer = undefined;
+				entry.pendingEdits = undefined;
+				entry.acknowledgedRevision = undefined;
 				entry.languageSynchronized = false;
 				entry.codeIntelligenceSynchronized = false;
 			}

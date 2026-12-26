@@ -124,6 +124,43 @@ pub struct LanguageSynchronizeParams {
     pub document: LanguageDocumentDto,
 }
 
+/// Sequential replacement in UTF-16 code units of the preceding text.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LanguageDocumentEditDto {
+    pub start_offset: u32,
+    pub end_offset: u32,
+    #[schemars(length(max = 10_485_760))]
+    pub text: String,
+}
+
+/// Update an existing document on this connection. No edit is applied on a base mismatch.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LanguageSynchronizeEditsParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dir_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session_directory: Option<SessionDirSelector>,
+    pub path: PathBuf,
+    pub language_id: String,
+    #[ts(type = "number")]
+    pub base_revision: u64,
+    #[ts(type = "number")]
+    pub revision: u64,
+    #[schemars(length(min = 1, max = 256))]
+    pub edits: Vec<LanguageDocumentEditDto>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LanguageSynchronizeEditsResult {
+    /// False asks the editor to send its current authoritative snapshot.
+    pub applied: bool,
+}
+
 /// Reports the exact content committed by a successful save. It may differ from a newer dirty
 /// editor snapshot; didSave must not overwrite that open document's current text or revision.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -396,6 +433,11 @@ pub struct LanguageDirectoryDiagnosticsResult {
 #[serde(rename_all = "camelCase")]
 pub struct LanguageLocationsParams {
     pub document: LanguageDocumentDto,
+    /// Read the matching open revision on this connection. Inline text must
+    /// be empty. RevisionConflict allows the caller to retry with a snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub use_synchronized_document: Option<bool>,
     pub position: LanguagePositionDto,
     pub kind: LanguageLocationKindDto,
     #[serde(default)]

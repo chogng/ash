@@ -128,7 +128,7 @@ impl LspManagerEventSink for AppServerLanguageEventSink {
                     .and_then(|documents| {
                         documents
                             .get(diagnostics.path())
-                            .map(|snapshot| snapshot.language_id.clone())
+                            .map(|snapshot| snapshot.document.language_id().to_owned())
                     });
                 language.and_then(|language| {
                     self.routes
@@ -375,9 +375,7 @@ mod folding;
 struct AppServerLanguageDocumentSnapshot {
     folds: folding::FoldingResults,
     relative_path: PathBuf,
-    language_id: String,
-    revision: ash_lsp_manager::LanguageDocumentRevision,
-    text: Arc<str>,
+    document: LspDocumentSnapshot,
 }
 
 /// Captures the open editor baselines owned by one connection and directory session.
@@ -391,7 +389,7 @@ impl LanguageDocumentSnapshots {
     pub(super) fn text(&self, path: &Path) -> Option<String> {
         self.documents
             .get(path)
-            .map(|snapshot| snapshot.text.to_string())
+            .map(|snapshot| snapshot.document.text().to_string())
     }
 }
 
@@ -410,11 +408,11 @@ impl LanguageDiagnosticPublisher {
             .ok()
             .and_then(|documents| documents.get(diagnostics.path()).cloned());
         let Some(snapshot) =
-            snapshot.filter(|snapshot| snapshot.revision == diagnostics.revision())
+            snapshot.filter(|snapshot| snapshot.document.revision() == diagnostics.revision())
         else {
             return;
         };
-        let mut coordinates = ash_lsp_manager::DocumentCoordinates::new(&snapshot.text);
+        let mut coordinates = ash_lsp_manager::DocumentCoordinates::new(snapshot.document.text());
         let diagnostics = diagnostics
             .diagnostics()
             .iter()
@@ -426,7 +424,7 @@ impl LanguageDiagnosticPublisher {
             LanguageDiagnosticsNotification {
                 dir_id: self.dir_id.clone(),
                 path: snapshot.relative_path,
-                revision: snapshot.revision.value(),
+                revision: snapshot.document.revision().value(),
                 diagnostics,
             },
         );
@@ -1441,6 +1439,20 @@ impl AppServerLanguageRuntime {
         }
     }
 
+    pub(super) fn synchronized_document(
+        &self,
+        root: &Path,
+        path: &Path,
+    ) -> Option<LspDocumentSnapshot> {
+        let selected = if self.dir_state.root.as_deref() == Some(root) {
+            self
+        } else {
+            self.dir_runtimes.get(root)?
+        };
+        let documents = selected.dir_state.documents.lock().ok()?;
+        documents.get(path).map(|entry| entry.document.clone())
+    }
+
     pub(super) async fn synchronize_document(
         &mut self,
         dir_root: &Path,
@@ -1476,33 +1488,37 @@ impl AppServerLanguageRuntime {
         relative_path: &Path,
         document: LspDocumentSnapshot,
     ) -> Result<(), String> {
+        let mut documents = self
+            .dir_state
+            .documents
+            .lock()
+            .map_err(|_| String::from("language document snapshots are unavailable"))?;
+        let previous = documents
+            .get(document.path())
+            .filter(|old| old.document.language_id() == document.language_id());
+        if let Some(old) = previous
+            && old.document.revision() >= document.revision()
         {
-            let mut documents = self
-                .dir_state
-                .documents
-                .lock()
-                .map_err(|_| String::from("language document snapshots are unavailable"))?;
-            let folds = documents
-                .get(document.path())
-                .filter(|old| old.language_id == document.language_id())
-                .map(|old| old.folds.clone())
-                .unwrap_or_default();
-            documents.insert(
-                document.path().to_path_buf(),
-                AppServerLanguageDocumentSnapshot {
-                    folds,
-                    relative_path: relative_path.to_path_buf(),
-                    language_id: document.language_id().to_owned(),
-                    revision: document.revision(),
-                    text: Arc::from(document.text()),
-                },
-            );
+            if old.document == document {
+                return Ok(());
+            }
+            return Err(String::from("language document revision did not advance"));
         }
+        let folds = previous.map(|old| old.folds.clone()).unwrap_or_default();
         self.manager
             .as_ref()
             .ok_or_else(|| String::from("language service is unavailable"))?
-            .synchronize_document(document)
-            .map_err(|error| error.to_string())
+            .synchronize_document(document.clone())
+            .map_err(|error| error.to_string())?;
+        documents.insert(
+            document.path().to_path_buf(),
+            AppServerLanguageDocumentSnapshot {
+                folds,
+                relative_path: relative_path.to_path_buf(),
+                document,
+            },
+        );
+        Ok(())
     }
 
     pub(super) fn save_document(

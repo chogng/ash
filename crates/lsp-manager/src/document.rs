@@ -26,7 +26,7 @@ pub struct LspDocumentSnapshot {
     path: PathBuf,
     language_id: LanguageId,
     revision: LanguageDocumentRevision,
-    text: String,
+    text: ash_lsp::DocumentText,
 }
 
 impl LspDocumentSnapshot {
@@ -47,7 +47,7 @@ impl LspDocumentSnapshot {
             path,
             language_id,
             revision,
-            text: text.into(),
+            text: ash_lsp::DocumentText::new(text.into()),
         })
     }
 
@@ -64,6 +64,28 @@ impl LspDocumentSnapshot {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.as_str()
+    }
+
+    pub(crate) fn shared_text(&self) -> ash_lsp::DocumentText {
+        self.text.clone()
+    }
+
+    /// Applies a validated sequence without publishing a partial document.
+    pub fn edited(
+        &self,
+        revision: LanguageDocumentRevision,
+        edits: Vec<ash_lsp::Utf16Edit>,
+        limit: usize,
+    ) -> Option<Self> {
+        if revision <= self.revision {
+            return None;
+        }
+        Some(Self {
+            path: self.path.clone(),
+            language_id: self.language_id.clone(),
+            revision,
+            text: self.text.edited(edits, limit)?,
+        })
     }
 }

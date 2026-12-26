@@ -8,6 +8,7 @@ use lsp_types::{
     RegistrationParams, ShowMessageParams, UnregistrationParams, WorkDoneProgressCreateParams,
 };
 use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::io::{AsyncBufRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot};
 
@@ -25,7 +26,7 @@ pub(crate) enum DriverCommand {
         id: i64,
         method: String,
         params: Value,
-        completion: oneshot::Sender<Result<Value, LanguageServerError>>,
+        completion: oneshot::Sender<Result<Box<RawValue>, LanguageServerError>>,
     },
     Notification {
         method: String,
@@ -406,7 +407,7 @@ fn notification_event(method: String, params: Value) -> LanguageServerEvent {
 
 struct PendingRequest {
     method: String,
-    completion: oneshot::Sender<Result<Value, LanguageServerError>>,
+    completion: oneshot::Sender<Result<Box<RawValue>, LanguageServerError>>,
 }
 
 fn fail_pending(pending: &mut HashMap<i64, PendingRequest>, first_error: LanguageServerError) {

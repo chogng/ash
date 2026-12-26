@@ -2,6 +2,7 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::LanguageServerError;
@@ -21,7 +22,7 @@ pub(crate) struct RpcErrorObject {
 pub(crate) enum IncomingMessage {
     Response {
         id: i64,
-        result: Result<Value, RpcErrorObject>,
+        result: Result<Box<RawValue>, RpcErrorObject>,
     },
     Notification {
         method: String,
@@ -43,10 +44,19 @@ struct IncomingEnvelope {
     method: Option<String>,
     #[serde(default)]
     params: Option<Value>,
-    #[serde(default)]
-    result: Option<Value>,
+    #[serde(default, deserialize_with = "present_result")]
+    result: Option<Box<RawValue>>,
     #[serde(default)]
     error: Option<RpcErrorObject>,
+}
+
+// A missing result and a successful "result": null are distinct in JSON-RPC.
+// Leave large results encoded until a live request claims them. The reader
+// must also drain responses to cancelled requests before the next diagnostic.
+fn present_result<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Box<RawValue>>, D::Error> {
+    Box::<RawValue>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Serialize)]
@@ -155,12 +165,7 @@ fn invalid_serialization(error: serde_json::Error) -> LanguageServerError {
 }
 
 pub(crate) fn parse_message(bytes: &[u8]) -> Result<IncomingMessage, LanguageServerError> {
-    let value: Value = serde_json::from_slice(bytes)
-        .map_err(|error| LanguageServerError::InvalidMessage(error.to_string()))?;
-    let has_result = value
-        .as_object()
-        .is_some_and(|object| object.contains_key("result"));
-    let envelope: IncomingEnvelope = serde_json::from_value(value)
+    let envelope: IncomingEnvelope = serde_json::from_slice(bytes)
         .map_err(|error| LanguageServerError::InvalidMessage(error.to_string()))?;
     if envelope.jsonrpc.as_deref() != Some("2.0") {
         return Err(LanguageServerError::InvalidMessage(
@@ -182,12 +187,12 @@ pub(crate) fn parse_message(bytes: &[u8]) -> Result<IncomingMessage, LanguageSer
     let id = envelope.id.and_then(|id| id.as_i64()).ok_or_else(|| {
         LanguageServerError::InvalidMessage("response ID must be an integer".into())
     })?;
-    match (has_result, envelope.result, envelope.error) {
-        (true, result, None) => Ok(IncomingMessage::Response {
+    match (envelope.result, envelope.error) {
+        (Some(result), None) => Ok(IncomingMessage::Response {
             id,
-            result: Ok(result.unwrap_or(Value::Null)),
+            result: Ok(result),
         }),
-        (false, None, Some(error)) => Ok(IncomingMessage::Response {
+        (None, Some(error)) => Ok(IncomingMessage::Response {
             id,
             result: Err(error),
         }),

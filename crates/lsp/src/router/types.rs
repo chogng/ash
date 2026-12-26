@@ -99,7 +99,7 @@ pub struct LanguageDocumentSnapshot {
     pub(super) uri: Uri,
     pub(super) language_id: String,
     pub(super) editor_revision: EditorDocumentRevision,
-    pub(super) text: String,
+    pub(super) text: crate::DocumentText,
 }
 
 impl LanguageDocumentSnapshot {
@@ -108,6 +108,20 @@ impl LanguageDocumentSnapshot {
         language_id: impl Into<String>,
         editor_revision: EditorDocumentRevision,
         text: impl Into<String>,
+    ) -> Result<Self, LanguageServerRouterError> {
+        Self::from_text(
+            uri,
+            language_id,
+            editor_revision,
+            crate::DocumentText::new(text.into()),
+        )
+    }
+
+    pub fn from_text(
+        uri: Uri,
+        language_id: impl Into<String>,
+        editor_revision: EditorDocumentRevision,
+        text: crate::DocumentText,
     ) -> Result<Self, LanguageServerRouterError> {
         let language_id = language_id.into();
         if !validate_id(&language_id) {
@@ -120,7 +134,7 @@ impl LanguageDocumentSnapshot {
             uri,
             language_id,
             editor_revision,
-            text: text.into(),
+            text,
         })
     }
 
@@ -137,7 +151,7 @@ impl LanguageDocumentSnapshot {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.as_str()
     }
 }
 

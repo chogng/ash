@@ -2080,6 +2080,8 @@ use crate::protocol::language::LanguageDocumentDiagnosticsResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageDocumentDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageDocumentEditDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageDocumentFeaturesParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageDocumentFormattingParams;
@@ -2209,6 +2211,10 @@ use crate::protocol::language::LanguageSignatureHelpResult;
 use crate::protocol::language::LanguageSignatureHelpTriggerKindDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageSignatureInformationDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageSynchronizeEditsParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageSynchronizeEditsResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageSynchronizeParams;
 #[cfg(any(test, feature = "export"))]
@@ -5790,6 +5796,11 @@ client_methods! {
         response: (),
         serialization: None,
     },
+    LanguageSynchronizeEdits => "language/synchronizeEdits" {
+        params: LanguageSynchronizeEditsParams,
+        response: LanguageSynchronizeEditsResult,
+        serialization: None,
+    },
     LanguageSave => "language/save" {
         params: LanguageSaveParams,
         response: (),
@@ -8676,6 +8687,9 @@ typescript_bindings! {
     LanguageServerDescriptorDto,
     LanguageServerControlParams,
     LanguageServerControlActionDto,
+    LanguageDocumentEditDto,
+    LanguageSynchronizeEditsParams,
+    LanguageSynchronizeEditsResult,
     LanguageSynchronizeParams,
     LanguageCloseParams,
     LanguageSaveParams,

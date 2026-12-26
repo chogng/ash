@@ -18,7 +18,7 @@ mod restart;
 mod semantic_tokens;
 mod workspace_diagnostics;
 
-pub use ash_lsp::LanguageServerName;
+pub use ash_lsp::{LanguageServerName, Utf16Edit};
 pub use ash_lsp_server_provider::LanguageServerDefinition;
 pub use capabilities::{LanguageServerCapabilities, LanguageServerFeature};
 pub use configuration::{LspManagerConfiguration, LspManagerEnablement};

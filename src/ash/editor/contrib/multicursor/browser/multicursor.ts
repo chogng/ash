@@ -67,6 +67,13 @@ export class SelectionHighlighter extends Disposable {
 
 	private update(): void {
 		const ranges = this.findRanges();
+		if (ranges.length === 0) {
+			if (this.lastKey) {
+				this.lastKey = '';
+				this.decorations.clear();
+			}
+			return;
+		}
 		const hasSemanticHighlights = this.editor.getOption(EditorOption.occurrencesHighlight) !== 'off' && this.languageFeaturesService.documentHighlightProvider.has(this.model);
 		const key = `${hasSemanticHighlights}:${ranges.map(range => `${this.model.offsetAt(range.getStartPosition())}-${this.model.offsetAt(range.getEndPosition())}`).join(',')}`;
 		if (key === this.lastKey) return;

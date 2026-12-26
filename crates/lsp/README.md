@@ -63,7 +63,7 @@ open/change/save/close
 
 LanguageServerDocumentRouter::open_document / update_document
   → resolve unique language route
-  → send full authoritative snapshot
+  → send full text on open or full sync, otherwise send the changed range on incremental sync
   → bind EditorDocumentRevision + LanguageServerIncarnation + DocumentVersion
 
 LanguageServerDocumentRouter::replace_server
@@ -91,6 +91,11 @@ Transport 使用 LSP stdio 的 `Content-Length` framing。Header 最多 16 KiB�
 `workspace/configuration`、`workspace/workspaceFolders`、`client/registerCapability`、`client/unregisterCapability` 和
 `window/workDoneProgress/create`；其他 request 返回 JSON-RPC `Method not found` 并产生
 `UnsupportedServerRequest` 事件。
+
+路由与管理器共享最近一次成功发送的文档快照。增量同步时，基准快照匹配的编辑按顺序转换为服务端的 UTF-8 或 UTF-16 范围。
+收到独立的全文、上次发送失败或遇到无法直接映射的换行时，路由先去掉新旧快照的公共前缀和后缀，
+用旧文本和协商的列编码计算一个替换范围。范围不会切开 Unicode 字符或 CRLF。跨多个编辑版本的变更合并为一次替换。
+全文同步、首次打开和重放都发送完整文本。
 
 宿主必须：
 
@@ -120,7 +125,7 @@ just rust-warnings ash-lsp
 bazel test //crates/lsp:lsp-unit-tests
 ```
 
-`command_tests.rs` 使用子进程验证 canonical program 与 Unix `argv[0]` 调用名可以独立保留。`client_tests.rs` 使用真实内存双工 transport 覆盖 initialize/initialized、UTF-8 position encoding、`workspace/configuration`、诊断、open/change/save/close、typed hover、timeout cancellation、意外 transport close、shutdown/exit 和 framing validation。`router_tests.rs` 另外覆盖 route validation、stale editor revision、全文更新、replacement replay、incarnation reset、save/close 与多 client shutdown，以及断连 route retirement 后从 authoritative snapshot 重新注册和重放。
+`command_tests.rs` 使用子进程验证 canonical program 与 Unix `argv[0]` 调用名可以独立保留。`client_tests.rs` 使用真实内存双工 transport 覆盖 initialize/initialized、UTF-8 position encoding、`workspace/configuration`、诊断、open/change/save/close、typed hover、timeout cancellation、意外 transport close、shutdown/exit 和 framing validation。`document_tests.rs` 检查 UTF-8 和 UTF-16 列号、Unicode 与换行边界。`router_tests.rs` 另外覆盖 route validation、stale editor revision、全文和增量更新、replacement replay、incarnation reset、save/close 与多 client shutdown，以及断连 route retirement 后从 authoritative snapshot 重新注册和重放。
 
 修改 framing limit 或 envelope classification 时同步更新 transport tests；修改 capability
 advertisement 时同步检查服务端 request handler；修改 document policy 时同步检查版本顺序和

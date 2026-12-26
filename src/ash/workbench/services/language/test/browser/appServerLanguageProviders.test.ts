@@ -24,6 +24,7 @@ import { getWorkspaceSymbols } from '../../../../contrib/search/common/search.js
 import { TestLanguageFeaturesService as LanguageFeaturesService } from '../../../../../editor/test/common/testLanguageFeaturesService.js';
 import { type ILanguageApi } from '../../../../../platform/language/common/languageApi.js';
 import { IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
+import { AppServerRemoteError } from '../../../../../platform/agentHost/common/appServerError.js';
 import { IWorkspaceTrustManagementService, type WorkspaceTrustPermission } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -84,6 +85,90 @@ function notifyFeatures(events: FakeServerEvents, features: readonly LanguageSer
 		}
 	});
 }
+
+test('large navigation uses the acknowledged document and restores only a live revision', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
+	const api = new FakeLanguageApi();
+	using providers = createProviders(languages, api, workspace, { isDocumentSynchronized: () => true });
+	const text = 'value\n'.repeat(180_000);
+	using model = new TextModel(text, { resource: URI.file('/project/main.rs'), languageId: 'rust' });
+	await tick();
+	const provider = languages.definitionProvider.ordered(model)[0]!;
+	const jump = () => provider.provideDefinition(model, new Position(1, 2), CancellationToken.None);
+	await jump();
+	assert.equal(api.locationRequests[0]?.useSynchronizedDocument, true);
+	assert.equal(api.locationRequests[0]?.document.text, '');
+	const locations = api.locations.bind(api);
+	let advance = false;
+	api.locations = async params => {
+		if (!params.useSynchronizedDocument) return locations(params);
+		if (advance) model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+		throw new AppServerRemoteError(-32072, 'missing document', { kind: 'RevisionConflict' });
+	};
+	await jump();
+	assert.equal(api.locationRequests[1]?.document.text, text);
+	advance = true;
+	await jump();
+	assert.equal(api.locationRequests.length, 2);
+});
+
+test('large linked editing drops superseded cursor positions before sending the snapshot', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
+	const api = new FakeLanguageApi();
+	using providers = createProviders(languages, api, workspace);
+	using model = new TextModel('value\n'.repeat(180_000), { resource: URI.file('/project/main.rs'), languageId: 'rust' });
+	await tick();
+	const positions: number[] = [];
+	api.linkedEditingRanges = async ({ document, position }) => {
+		positions.push(position.columnIndex);
+		return { revision: document.revision, ranges: [], wordPattern: null };
+	};
+	const provider = languages.linkedEditingRangeProvider.ordered(model)[0]!;
+	const request = (column: number, token: CancellationToken) => Promise.resolve(provider.provideLinkedEditingRanges(model, new Position(1, column), token));
+	await request(1, CancellationToken.None);
+	using source = new CancellationTokenSource();
+	const cancelled = request(2, source.token);
+	await tick();
+	source.cancel();
+	await assert.rejects(cancelled, isCancellationError);
+	await request(3, CancellationToken.None);
+	assert.deepEqual(positions, [0, 2]);
+});
+
+test('large symbol requests share pending work and cancel independently', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
+	const api = new FakeLanguageApi();
+	const opened = new DeferredPromise<void>();
+	const finish = new DeferredPromise<void>();
+	let calls = 0;
+	api.documentSymbols = async ({ document }) => {
+		calls++;
+		await opened.complete();
+		await finish.p;
+		return { revision: document.revision, symbols: [] };
+	};
+	using providers = createProviders(languages, api, workspace);
+	using model = new TextModel('value\n'.repeat(180_000), { resource: URI.file('/project/main.rs'), languageId: 'rust' });
+	await tick();
+	const provider = languages.documentSymbolProvider.ordered(model)[0]!;
+	using source = new CancellationTokenSource();
+	const a = Promise.resolve(provider.provideDocumentSymbols(model, CancellationToken.None));
+	const b = Promise.resolve(provider.provideDocumentSymbols(model, source.token));
+	await opened.p;
+	// A third request can only arrive after the shared quiet period.
+	const c = Promise.resolve(provider.provideDocumentSymbols(model, CancellationToken.None));
+	source.cancel();
+	await assert.rejects(b, isCancellationError);
+	await finish.complete();
+	await a;
+	await c;
+	assert.equal(calls, 1);
+	await provider.provideDocumentSymbols(model, CancellationToken.None);
+	assert.equal(calls, 2);
+});
 
 test('large background requests discard stale revisions before sending full text', async () => {
 	using languages = new LanguageFeaturesService();
@@ -240,6 +325,7 @@ function createProviders(languages: LanguageFeaturesService, api: FakeLanguageAp
 	workspaceTrust?: IWorkspaceTrustManagementService;
 	events?: FakeServerEvents;
 	getPendingDocumentClose?: ILanguageDiagnosticsService['getPendingDocumentClose'];
+	isDocumentSynchronized?: ILanguageDiagnosticsService['isDocumentSynchronized'];
 } = {}): AppServerLanguageProviders {
 	using services = new InstantiationService();
 	using defaultTrust = new TestWorkspaceTrustManagementService();
@@ -252,6 +338,7 @@ function createProviders(languages: LanguageFeaturesService, api: FakeLanguageAp
 		getDiagnostics: () => undefined,
 		getAllDiagnostics: () => [],
 		getPendingDocumentClose: options.getPendingDocumentClose ?? (() => undefined),
+		isDocumentSynchronized: options.isDocumentSynchronized ?? (() => false),
 		acquire: () => { throw new Error('Unexpected diagnostics acquisition'); },
 		createPublisher: () => { throw new Error('Unexpected diagnostics publisher'); },
 	});
@@ -1015,6 +1102,7 @@ class FakeLanguageApi implements ILanguageApi {
 	readonly colorPresentationRequests: Parameters<ILanguageApi['colorPresentations']>[0][] = [];
 	documentColorsError: Error | undefined;
 
+	async synchronizeEdits(_params: Parameters<ILanguageApi['synchronizeEdits']>[0]) { return { applied: false }; }
 	async synchronize(): Promise<void> { }
 	async close(): Promise<void> { }
 

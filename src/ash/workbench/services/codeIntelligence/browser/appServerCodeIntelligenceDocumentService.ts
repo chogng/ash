@@ -1,9 +1,6 @@
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { type ICodebaseSymbolsApi } from '../../../../platform/codebaseSymbols/common/codebaseSymbolsApi.js';
-import { type CodeIntelligenceDocumentSnapshot, type ICodeIntelligenceDocumentService } from '../common/codeIntelligenceDocumentService.js';
-
-// The App Server opens its codebase with CodebaseLimits::default().
-const maxOverlayBytes = 4 * 1024 * 1024;
+import { maxOverlayBytes, type CodeIntelligenceDocumentSnapshot, type ICodeIntelligenceDocumentService } from '../common/codeIntelligenceDocumentService.js';
 
 /** App Server adapter for ephemeral code-intelligence document overlays. */
 export class AppServerCodeIntelligenceDocumentService implements ICodeIntelligenceDocumentService {

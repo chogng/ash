@@ -128,6 +128,34 @@ test('Edits retain styled text nodes while updating columns and rebuilding chang
 	}
 });
 
+test('Short rows update token boundaries, semantic metadata and split text nodes', () => {
+	const dom = new JSDOM('<main></main>');
+	try {
+		using configuration = createTestConfiguration(dom.window.document.body);
+		const line = new ViewLine(dom.window.document.body, 0, new ViewLineOptions(configuration, ColorScheme.Dark), 4);
+		const render = (text: string, split: number, language: string) => line.renderLine(text, [
+			{ startColumn: 0, endColumn: split, semanticType: 'variable', semanticLanguage: language },
+			{ startColumn: split, endColumn: text.length, presentation: SemanticTokenPresentation.Number },
+		]);
+		render('abc42', 2, 'js');
+		const row = line.getDomNode().firstElementChild!;
+		const first = row.firstElementChild!;
+		assert.equal(render('abc42', 3, 'js'), true);
+		assert.strictEqual(row.firstElementChild, first);
+		assert.equal(first.textContent, 'abc');
+		assert.equal(line.getColumnOfNodeOffset(row.lastElementChild as HTMLElement, 0), 4);
+		render('abc42', 3, 'ts');
+		assert.equal(row.firstElementChild!.getAttribute('data-ash-semantic-language'), 'ts');
+		(row.lastElementChild!.firstChild as Text).splitText(1);
+		render('xy123', 2, 'ts');
+		assert.equal(row.textContent, 'xy123');
+		assert.equal(row.lastElementChild!.childNodes.length, 1);
+		assert.equal(row.lastElementChild!.textContent, '123');
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Indent and font options invalidate geometry even when text spans are unchanged', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

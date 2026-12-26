@@ -118,30 +118,68 @@ export class CharacterMapping {
 	private readonly positions: DomPosition[];
 	private readonly horizontalOffsets: number[];
 
-	constructor(length: number, _partCount: number) {
+	constructor(length: number, _partCount: number, private spans?: readonly number[]) {
 		this.length = Math.max(0, length);
-		this.positions = Array.from({ length: this.length }, () => new DomPosition(0, 0));
-		this.horizontalOffsets = Array.from({ length: this.length }, () => 0);
+		if (spans) {
+			this.positions = [];
+			this.horizontalOffsets = [];
+			return;
+		}
+		// Rendering overwrites these entries one column at a time. The
+		// initial position is immutable and can be shared by unmapped columns.
+		this.positions = new Array<DomPosition>(this.length).fill(new DomPosition(0, 0));
+		this.horizontalOffsets = new Array<number>(this.length).fill(0);
+	}
+
+	// Unexpanded text maps offsets directly to columns. Keep only span
+	// boundaries until a caller asks for a mutable or exhaustive mapping.
+	private materialize(): void {
+		const spans = this.spans;
+		if (!spans) return;
+		this.spans = undefined;
+		for (let part = 0; part < spans.length - 1; part++) {
+			const end = part === spans.length - 2 ? this.length : spans[part + 1]!;
+			for (let offset = spans[part]!; offset < end; offset++) {
+				this.positions.push(new DomPosition(part, offset - spans[part]!));
+				this.horizontalOffsets.push(offset);
+			}
+		}
 	}
 
 	setColumnInfo(column: number, partIndex: number, charIndex: number, horizontalOffset: number): void {
 		if (column < 1 || column > this.length) return;
+		if (this.spans) this.materialize();
 		this.positions[column - 1] = new DomPosition(partIndex, charIndex);
 		this.horizontalOffsets[column - 1] = horizontalOffset;
 	}
 
 	getHorizontalOffset(column: number): number {
 		if (this.length === 0) return 0;
-		return this.horizontalOffsets[clamp(column - 1, 0, this.length - 1)]!;
+		const offset = clamp(column - 1, 0, this.length - 1);
+		return this.spans ? offset : this.horizontalOffsets[offset]!;
 	}
 
 	getDomPosition(column: number): DomPosition {
 		if (this.length === 0) return new DomPosition(0, 0);
-		return this.positions[clamp(column - 1, 0, this.length - 1)]!;
+		const offset = clamp(column - 1, 0, this.length - 1);
+		if (this.spans) {
+			let part = 0;
+			while (part < this.spans.length - 2 && this.spans[part + 1]! <= offset) part++;
+			return new DomPosition(part, offset - this.spans[part]!);
+		}
+		return this.positions[offset]!;
 	}
 
 	getColumn(position: DomPosition, partLength: number): number {
 		if (this.length === 0) return 1;
+		if (this.spans) {
+			const start = this.spans[position.partIndex];
+			const end = this.spans[position.partIndex + 1];
+			if (start !== undefined && end !== undefined && end - start === partLength && position.charIndex >= 0 && position.charIndex <= partLength) {
+				return start + position.charIndex + 1;
+			}
+			this.materialize();
+		}
 		let lastIndexInPart = -1;
 		let lastCharInPart = -1;
 		for (let index = 0; index < this.positions.length; index++) {
@@ -172,6 +210,7 @@ export class CharacterMapping {
 	}
 
 	inflate(): [number, number, number][] {
+		this.materialize();
 		return this.positions.map((position, index) => [position.partIndex, position.charIndex, this.horizontalOffsets[index]!]);
 	}
 }

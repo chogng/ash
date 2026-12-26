@@ -75,6 +75,33 @@ fn projects_nested_utf16_symbols_and_bounded_colors() {
 }
 
 #[test]
+fn flat_symbols_project_out_of_order_utf16_ranges_near_the_end_of_a_large_file() {
+    let text = format!("{}🦀变量\r\n", "// comment\n".repeat(201_039));
+    let uri = "file:///workspace/main.ts".parse().expect("uri");
+    let response = serde_json::from_value(serde_json::json!([
+        {"name": "变量", "kind": 13, "location": {"uri": uri, "range": {
+            "start": {"line": 201039, "character": 2}, "end": {"line": 201039, "character": 4}
+        }}},
+        {"name": "first", "kind": 13, "location": {"uri": uri, "range": {
+            "start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 10}
+        }}}
+    ]))
+    .expect("flat symbols");
+    let result = project_document_symbols(
+        LanguageRequestId::new(1),
+        PathBuf::from("main.ts"),
+        LanguageDocumentRevision::new(7),
+        &text,
+        &uri,
+        &PositionEncodingKind::UTF16,
+        Some(response),
+    );
+    assert_eq!(result.symbols.len(), 2);
+    assert_eq!(&text[result.symbols[0].range.byte_range()], "变量");
+    assert_eq!(&text[result.symbols[1].range.byte_range()], "comment");
+}
+
+#[test]
 fn folding_projection_keeps_only_valid_complete_line_ranges() {
     let ranges = project_folding_ranges(
         LanguageRequestId::new(1),

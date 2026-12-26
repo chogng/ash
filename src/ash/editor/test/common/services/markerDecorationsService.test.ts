@@ -1,6 +1,6 @@
 import { Emitter } from '../../../../base/common/event.js';
 import { type URI } from '../../../../base/common/uri.js';
-import { LanguageDiagnosticSeverity } from '../../../common/languages.js';
+import { type LanguageDiagnostic, LanguageDiagnosticSeverity } from '../../../common/languages.js';
 import { LanguageDiagnosticDecorationBridge } from '../../../contrib/gotoError/common/diagnosticDecorations.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -77,6 +77,33 @@ test('folding decorations do not re-read diagnostics or move existing markers', 
 	assert.deepEqual(service.getLiveMarkers(model.uri).map(([range]) => range), [diagnostic.range]);
 	changed.fire(model.uri);
 	assert.ok(reads > before);
+});
+
+test('large diagnostic batches keep late errors and count only unique markers against the limit', () => {
+	const setup = fixture();
+	using container = setup.container;
+	using markers = setup.markers;
+	using service = setup.service;
+	using model = new TextModel('abcdef');
+	using changed = new Emitter<URI>();
+	const range = new Range(1, 2, 1, 4);
+	const hint = { range, severity: LanguageDiagnosticSeverity.Hint, message: 'unused' };
+	const diagnostics = new Array<LanguageDiagnostic>(201_040).fill(hint);
+	for (let i = 1; i <= 5000; i++) diagnostics[i] = { ...hint, message: String(i) };
+	diagnostics[diagnostics.length - 1] = { range, severity: LanguageDiagnosticSeverity.Error, message: 'type error' };
+	using reference = service.acquire(model, {
+		onDidChangeDiagnostics: changed.event,
+		getDiagnostics: () => ({ resource: model.uri, revision: model.getVersionId(), diagnostics }),
+	});
+	const visible = service.getLiveMarkers(model.uri);
+	assert.equal(visible.length, 5000);
+	assert.equal(visible[0][1].message, 'type error');
+	assert.equal(visible.at(-1)?.[1].message, '4998');
+	assert.equal(service.getMarkerLimits(model.uri)?.isMarkersTruncated, 5000);
+	diagnostics.splice(1, 2);
+	changed.fire(model.uri);
+	assert.equal(service.getLiveMarkers(model.uri).length, 5000);
+	assert.equal(service.getMarkerLimits(model.uri), undefined);
 });
 
 test('markers follow edits and suppression restores the live range', () => {

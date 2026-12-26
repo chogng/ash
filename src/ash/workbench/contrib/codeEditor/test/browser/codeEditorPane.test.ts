@@ -554,6 +554,7 @@ class RecordingLanguageDiagnosticsService implements ILanguageDiagnosticsService
 	getDiagnostics(): LanguageDiagnosticSnapshot | undefined { return undefined; }
 	getAllDiagnostics(): readonly LanguageDiagnosticSnapshot[] { return []; }
 	getPendingDocumentClose(): undefined { return undefined; }
+	isDocumentSynchronized(): boolean { return false; }
 }
 
 test('Stanza editor pane releases a load cancelled before content resolution', async () => {

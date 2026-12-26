@@ -54,8 +54,8 @@ async fn router_binds_revisions_and_replays_documents_on_replacement() {
     let change_event = next_method(&mut original_events, "textDocument/didChange").await;
     assert_eq!(change_event["params"]["textDocument"]["version"], 2);
     assert_eq!(
-        change_event["params"]["contentChanges"][0]["text"],
-        "fn main() { println!(\"ok\"); }"
+        change_event["params"]["contentChanges"],
+        json!([{ "text": "fn main() { println!(\"ok\"); }" }])
     );
 
     let stale = router
@@ -133,6 +133,61 @@ async fn router_binds_revisions_and_replays_documents_on_replacement() {
     );
     assert!(router.shutdown().await.is_empty());
     replacement_task.await.expect("replacement server task");
+}
+
+#[tokio::test]
+async fn incremental_route_sends_local_changes_and_replays_latest_full_text() {
+    let sync = json!({ "openClose": true, "change": 2 });
+    let (client, mut events, task) = fake_language_server(sync.clone()).await;
+    let name = LanguageServerName::new("rust-analyzer").expect("server name");
+    let route = LanguageServerRoute::new(name.clone(), ["rust"]).expect("route");
+    let mut router = LanguageServerDocumentRouter::default();
+    router.register(route, client).expect("register server");
+    let uri = Uri::from_str("file:///workspace/src/main.rs").expect("document URI");
+    let tail = "\n// unchanged".repeat(201_038);
+    let original = format!("fn main() {{}}\r\n// 🦀{tail}");
+    let edited = format!("fn main() {{}}\r\n// 🦀中{tail}");
+    router
+        .open_document(snapshot(&uri, 1, &original))
+        .await
+        .expect("open");
+    next_method(&mut events, "textDocument/didOpen").await;
+    for (revision, server_version, text, end, inserted) in [
+        (55, 2, &edited, 5, "中"),
+        (56, 3, &original, 6, ""),
+        (57, 4, &edited, 5, "中"),
+    ] {
+        let version = router
+            .update_document(snapshot(&uri, revision, text))
+            .await
+            .expect("update");
+        assert_eq!(
+            version.editor_revision(),
+            EditorDocumentRevision::new(revision)
+        );
+        let change = next_method(&mut events, "textDocument/didChange").await;
+        assert_eq!(change["params"]["textDocument"]["version"], server_version);
+        assert_eq!(
+            change["params"]["contentChanges"],
+            json!([{
+                "range": {
+                    "start": { "line": 1, "character": 5 },
+                    "end": { "line": 1, "character": end }
+                },
+                "text": inserted
+            }])
+        );
+    }
+    let (replacement, mut replay, replacement_task) = fake_language_server(sync).await;
+    router
+        .replace_server(&name, replacement)
+        .await
+        .expect("replace");
+    task.await.expect("original server");
+    let open = next_method(&mut replay, "textDocument/didOpen").await;
+    assert_eq!(open["params"]["textDocument"]["text"], edited);
+    assert!(router.shutdown().await.is_empty());
+    replacement_task.await.expect("replacement server");
 }
 
 #[tokio::test]

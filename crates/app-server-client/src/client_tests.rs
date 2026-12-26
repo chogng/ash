@@ -273,6 +273,7 @@ async fn client_drives_language_documents_and_requests_through_typed_methods() {
     let locations = client
         .language_locations(LanguageLocationsParams {
             document: document.clone(),
+            use_synchronized_document: None,
             position,
             kind: LanguageLocationKindDto::Definition,
             include_declaration: false,

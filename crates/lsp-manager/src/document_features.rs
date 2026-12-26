@@ -22,6 +22,7 @@ use crate::LanguageDocumentRevision;
 use crate::LanguageRequestId;
 use crate::LanguageTextEdit;
 use crate::LanguageTextRange;
+use crate::projection::DocumentCoordinates;
 use crate::projection::byte_range_for_lsp_range;
 use crate::requests::protocol_position;
 
@@ -170,15 +171,20 @@ pub(crate) fn project_document_symbols(
     response: Option<DocumentSymbolResponse>,
 ) -> LanguageDocumentSymbols {
     let mut remaining = MAX_DOCUMENT_FEATURE_ITEMS;
+    let mut coordinates = DocumentCoordinates::new(text);
     let symbols = match response {
         Some(DocumentSymbolResponse::Nested(symbols)) => symbols
             .into_iter()
-            .filter_map(|symbol| project_nested_symbol(symbol, text, encoding, 0, &mut remaining))
+            .filter_map(|symbol| {
+                project_nested_symbol(symbol, &mut coordinates, encoding, 0, &mut remaining)
+            })
             .collect(),
         Some(DocumentSymbolResponse::Flat(symbols)) => symbols
             .into_iter()
             .filter(|symbol| &symbol.location.uri == source_uri)
-            .filter_map(|symbol| project_flat_symbol(symbol, text, encoding, &mut remaining))
+            .filter_map(|symbol| {
+                project_flat_symbol(symbol, &mut coordinates, encoding, &mut remaining)
+            })
             .collect(),
         None => Vec::new(),
     };
@@ -354,7 +360,7 @@ pub(crate) fn protocol_range(
 
 fn project_nested_symbol(
     symbol: DocumentSymbol,
-    text: &str,
+    coordinates: &mut DocumentCoordinates<'_>,
     encoding: &PositionEncodingKind,
     depth: usize,
     remaining: &mut usize,
@@ -363,13 +369,15 @@ fn project_nested_symbol(
         return None;
     }
     *remaining -= 1;
-    let range = project_range(text, symbol.range, encoding)?;
-    let selection_range = project_range(text, symbol.selection_range, encoding)?;
+    let range = symbol_range(coordinates, symbol.range, encoding)?;
+    let selection_range = symbol_range(coordinates, symbol.selection_range, encoding)?;
     let children = symbol
         .children
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|child| project_nested_symbol(child, text, encoding, depth + 1, remaining))
+        .filter_map(|child| {
+            project_nested_symbol(child, coordinates, encoding, depth + 1, remaining)
+        })
         .collect();
     Some(LanguageDocumentSymbol {
         name: symbol.name,
@@ -383,7 +391,7 @@ fn project_nested_symbol(
 
 fn project_flat_symbol(
     symbol: SymbolInformation,
-    text: &str,
+    coordinates: &mut DocumentCoordinates<'_>,
     encoding: &PositionEncodingKind,
     remaining: &mut usize,
 ) -> Option<LanguageDocumentSymbol> {
@@ -391,7 +399,7 @@ fn project_flat_symbol(
         return None;
     }
     *remaining -= 1;
-    let range = project_range(text, symbol.location.range, encoding)?;
+    let range = symbol_range(coordinates, symbol.location.range, encoding)?;
     Some(LanguageDocumentSymbol {
         name: symbol.name,
         detail: symbol.container_name,
@@ -400,6 +408,16 @@ fn project_flat_symbol(
         selection_range: range,
         children: Vec::new(),
     })
+}
+
+fn symbol_range(
+    coordinates: &mut DocumentCoordinates<'_>,
+    range: Range,
+    encoding: &PositionEncodingKind,
+) -> Option<LanguageTextRange> {
+    coordinates
+        .byte_range(range.start, range.end, encoding)
+        .map(LanguageTextRange::new)
 }
 
 fn project_code_lens(

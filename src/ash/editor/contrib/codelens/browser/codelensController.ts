@@ -189,6 +189,7 @@ export class CodeLensContribution extends Disposable {
 	}
 
 	private clearWidgets(): void {
+		if (this.widgets.size === 0) return;
 		const scrollState = StableEditorScrollState.capture(this.editor);
 		try {
 			for (const lineNumber of [...this.widgets.keys()]) this.widgets.deleteAndDispose(lineNumber);

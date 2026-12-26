@@ -179,6 +179,7 @@ providerServices.registerInstance(ILanguageDiagnosticsService, {
 	getDiagnostics: () => undefined,
 	getAllDiagnostics: () => [],
 	getPendingDocumentClose: () => undefined,
+	isDocumentSynchronized: () => false,
 	acquire: () => { throw new Error('Unexpected diagnostics acquisition'); },
 	createPublisher: () => { throw new Error('Unexpected diagnostics publisher'); },
 });

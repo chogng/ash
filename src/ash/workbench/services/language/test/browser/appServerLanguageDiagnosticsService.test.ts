@@ -10,7 +10,8 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { LanguageDiagnosticSeverity } from '../../../../../editor/common/languages.js';
+import { createLanguageFeatureRequest, LanguageDiagnosticSeverity } from '../../../../../editor/common/languages.js';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { LanguageService } from '../../../../../editor/common/services/languageService.js';
 import { IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -278,6 +279,7 @@ class FakeLanguageApi implements ILanguageApi {
 	workspaceDiagnosticPulls = 0;
 	directoryDiagnosticsError: Error | undefined;
 	workspaceReport: Awaited<ReturnType<ILanguageApi['directoryDiagnostics']>> = { supported: false, snapshots: [] };
+	async synchronizeEdits(_params: Parameters<ILanguageApi['synchronizeEdits']>[0]) { return { applied: false }; }
 	async synchronize(params: Parameters<ILanguageApi['synchronize']>[0]): Promise<void> { this.synchronized.push(params); }
 	async close(params: Parameters<ILanguageApi['close']>[0]): Promise<void> { this.closed.push(params); }
 	hover(): ReturnType<ILanguageApi['hover']> { throw new Error('unused'); }
@@ -1157,4 +1159,54 @@ test('language startup receives effective Rust settings and resynchronizes open 
 	await tick();
 	assert.deepEqual(api.serverReads.at(-1)?.settings, { 'rust-analyzer': {} });
 	assert.equal(api.synchronized.length, count + 1);
+});
+
+test('diagnostic sync coalesces typed text, preserves UTF-16 edit order and recovers a lost base', async () => {
+	using saves = new Emitter<ITextFileSaveEvent>();
+	const api = new FakeLanguageApi();
+	api.pullSupported = false;
+	const batches: Parameters<ILanguageApi['synchronizeEdits']>[0][] = [];
+	api.synchronizeEdits = async params => {
+		batches.push(params);
+		return { applied: batches.length !== 2 };
+	};
+	using workspace = new TestWorkspaceService({ id: 'save', uri: URI.file('/project') });
+	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, undefined, undefined, saves.event);
+	let fullReads = 0;
+	using model = new class extends TextModel {
+		override createVersionedSnapshot() {
+			const snapshot = super.createVersionedSnapshot();
+			return { ...snapshot, getText() { fullReads++; return snapshot.getText(); } };
+		}
+	}('🦀abc');
+	const resource = URI.file('/project/dirty.ts');
+	using acquisition = service.acquire(resource, 'typescript', model);
+	await tick();
+	const navigation = () => ({ ...createLanguageFeatureRequest(model, 'typescript', CancellationToken.None), resource, position: new Position(1, 1) });
+	const initial = navigation();
+	assert.ok(service.isDocumentSynchronized(initial));
+	assert.equal(service.isDocumentSynchronized({ ...initial, languageId: 'rust' }), false);
+	const sync = async () => {
+		saves.fire({ resource, content: 'disk', revision: 'disk-revision' });
+		await tick();
+	};
+	assert.equal(api.synchronized.length, 1);
+	model.applyEdits([{ range: new Range(1, 3, 1, 3), text: 'x' }]);
+	model.applyEdits([{ range: new Range(1, 4, 1, 4), text: '中' }]);
+	assert.equal(service.isDocumentSynchronized(initial), false);
+	assert.equal(service.isDocumentSynchronized(navigation()), false);
+	await sync();
+	assert.ok(service.isDocumentSynchronized(navigation()));
+	assert.deepEqual(batches[0], { path: 'dirty.ts', languageId: 'typescript', baseRevision: 1, revision: 3, edits: [{ startOffset: 2, endOffset: 2, text: 'x中' }] });
+	assert.equal(fullReads, 1);
+	assert.equal(api.synchronized.length, 1);
+	model.applyEdits([{ range: new Range(1, 3, 1, 5), text: '' }, { range: new Range(1, 6, 1, 7), text: 'B' }]);
+	await sync();
+	assert.deepEqual(batches[1]?.edits, [{ startOffset: 5, endOffset: 6, text: 'B' }, { startOffset: 2, endOffset: 4, text: '' }]);
+	assert.deepEqual(api.synchronized.map(p => p.document.text), ['🦀abc', '🦀aBc']);
+	model.applyEdits([{ range: new Range(1, 4, 1, 5), text: 'b' }]);
+	await sync();
+	assert.equal(batches[2]?.baseRevision, 4);
+	assert.equal(api.synchronized.length, 2);
+	assert.equal(fullReads, 2);
 });

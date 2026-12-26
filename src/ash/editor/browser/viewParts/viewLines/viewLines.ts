@@ -452,16 +452,20 @@ export class ViewLines extends ViewPart implements IViewLines {
 	public override onTokensChanged(event?: ViewTokensChangedEvent): boolean {
 		// Events invalidate retained rows; only the render pass writes text. This
 		// also lets several token/decorations updates share one frame snapshot.
-		let changed = false;
-		for (const [lineIndex, line] of this._visibleLines.renderedLines) {
-			if (event && !event.ranges.some(range => lineIndex + 1 >= range.fromLineNumber && lineIndex + 1 <= range.toLineNumber)) {
-				continue;
-			}
+		const rows = this._visibleLines.renderedLines;
+		const range = event?.ranges.length === 1 ? event.ranges[0] : undefined;
+		if (range && range.fromLineNumber === range.toLineNumber) {
+			const line = rows.get(range.fromLineNumber - 1);
+			if (!line) return false;
 			line.onTokensChanged();
-			changed = true;
-		}
-		if (event && !changed) {
-			return false;
+		} else {
+			let changed = false;
+			for (const [lineIndex, line] of rows) {
+				if (event && !event.ranges.some(range => lineIndex + 1 >= range.fromLineNumber && lineIndex + 1 <= range.toLineNumber)) continue;
+				line.onTokensChanged();
+				changed = true;
+			}
+			if (event && !changed) return false;
 		}
 		this.contentRevision += 1;
 		return true;

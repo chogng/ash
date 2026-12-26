@@ -1,4 +1,4 @@
-// Arguments: burst count, keys per burst, scenario, optional --facts, --cpu, --timeline, --audit, --overlap, --paint, --microtask, --require-local, --oracle.
+// Arguments: burst count, keys per burst, scenario, optional --facts, --cpu, --timeline, --audit, --overlap, --paint, --microtask, --require-local, --oracle, --large-only.
 // Keep the on-demand structure measurement separate from the typing baseline.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -7,8 +7,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-import { burst, fixtures, keys, editedLine, memberEdit, position, rounds, scenario, sizes, visibleLines } from './syntax-workload.mjs';
+import { burst, fixtures, keys, editedLine, memberEdit, position, rounds, scenario, sizes as fixtureSizes, visibleLines } from './syntax-workload.mjs';
 
+// Keep the same workspace and key sequence, but let the large file own the first edit.
+const sizes = process.argv.includes('--large-only') ? fixtureSizes.slice(-1) : fixtureSizes;
 const requireLocal = process.argv.includes('--require-local');
 const oracle = process.argv.includes('--oracle');
 const withFacts = process.argv.includes('--facts');
@@ -242,11 +244,13 @@ async function check(launchElectron, backend) {
 				textOf(element) === model.getLineContent(row) && element.getClientRects().length);
 			if (!container) throw new Error('No DOM text for the active fixture');
 			window.paint = undefined;
+			window.startupPaint = [];
 			window.textObserver = new MutationObserver(() => {
 				const version = model.version;
 				if (version !== window.target || window.paint?.version === version) return;
 				if (textOf(container) !== model.getLineContent(row)) return;
 				const sample = window.paint = { version, domMs: performance.now() - window.start };
+				if (window.startupPaint.length < 2) window.startupPaint.push(sample);
 				const start = window.start;
 				requestAnimationFrame(() => { sample.frameMs = performance.now() - start; });
 			});
@@ -525,8 +529,9 @@ async function check(launchElectron, backend) {
 			const operation = ['local', 'reuse', 'query'].find(name =>
 				performance.getEntriesByName('ash.treeSitter.' + name).some(({ detail }) =>
 					detail.model === model.uri.path && detail.version === version && detail.completed));
-			return { version, recoveryMs, operation };
+			return { version, recoveryMs, operation, startupPaint: window.startupPaint };
 		});
+		if (tracePaint) assert.deepEqual(initialInput.startupPaint.map(sample => sample.version), [initialInput.version, initialInput.version + 1]);
 		console.log(JSON.stringify({ backend, scenario, n, rounds, keys, structureAudit, caret, overlap, initialInput, paths, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
 	}
 }

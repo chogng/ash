@@ -436,6 +436,77 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         result(&())
     }
 
+    pub(super) async fn language_synchronize_edits(
+        &self,
+        params: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        use ash_app_server_protocol::protocol::language::{
+            LanguageSynchronizeEditsParams, LanguageSynchronizeEditsResult,
+        };
+        let params: LanguageSynchronizeEditsParams = decode(params)?;
+        if params.revision <= params.base_revision
+            || !(1..=256).contains(&params.edits.len())
+            || params
+                .edits
+                .iter()
+                .map(|edit| edit.text.len())
+                .sum::<usize>()
+                > MAX_LANGUAGE_TARGET_BYTES
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let dir = self
+            .context
+            .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
+            .await?;
+        let source_path = dir
+            .resolve_existing(&params.path)
+            .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
+        let (mut runtime, snapshot) = self.runtime().await?;
+        if cancellation.is_cancelled() {
+            return Err(language_error(AppServerErrorName::RequestCancelled));
+        }
+        // The connection guard serializes lookup, validation and publication.
+        // Never reconstruct a missing dirty baseline from the file on disk.
+        let base = runtime.synchronized_document(dir.canonical_path(), &source_path);
+        let Some(base) = base.filter(|base| {
+            base.revision().value() == params.base_revision
+                && base.language_id() == ash_language::canonical_language_id(&params.language_id)
+        }) else {
+            return result(&LanguageSynchronizeEditsResult { applied: false });
+        };
+        let edits = params
+            .edits
+            .into_iter()
+            .map(|edit| ash_lsp_manager::Utf16Edit {
+                start: edit.start_offset as usize,
+                end: edit.end_offset as usize,
+                text: edit.text,
+            })
+            .collect();
+        let Some(document) = base.edited(
+            LanguageDocumentRevision::new(params.revision),
+            edits,
+            MAX_LANGUAGE_TARGET_BYTES,
+        ) else {
+            return result(&LanguageSynchronizeEditsResult { applied: false });
+        };
+        runtime
+            .synchronize_document(
+                dir.canonical_path(),
+                params.dir_id.as_deref(),
+                snapshot.generation.get(),
+                &snapshot.values.language_servers,
+                &params.path,
+                document,
+                super::language_runtime::LanguageDocumentPurpose::Synchronization,
+            )
+            .await
+            .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
+        result(&LanguageSynchronizeEditsResult { applied: true })
+    }
+
     pub(super) async fn language_save(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::language::LanguageSaveParams =
             decode(params)?;
@@ -1252,6 +1323,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: LanguageLocationsParams = decode_language_operation(params)?;
+        let shared = params.use_synchronized_document == Some(true);
+        if shared && !params.document.text.is_empty() {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
         let dir = self
             .context
             .language_dir_root_for(
@@ -1262,17 +1337,20 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         let source_path = dir
             .resolve_existing(&params.document.path)
             .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
-        let position = utf8_position(&params.document.text, params.position)
-            .ok_or_else(|| language_error(AppServerErrorName::LanguageRequestFailed))?;
         let revision = LanguageDocumentRevision::new(params.document.revision);
-        let document = LspDocumentSnapshot::new(
-            &source_path,
-            ash_language::canonical_language_id(&params.document.language_id),
-            revision,
-            &params.document.text,
-        )
-        .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?;
+        let language = ash_language::canonical_language_id(&params.document.language_id);
         let (mut runtime, snapshot) = self.runtime().await?;
+        let document = if shared {
+            runtime
+                .synchronized_document(dir.canonical_path(), &source_path)
+                .filter(|doc| doc.revision() == revision && doc.language_id() == language)
+                .ok_or_else(|| language_error(AppServerErrorName::RevisionConflict))?
+        } else {
+            LspDocumentSnapshot::new(&source_path, language, revision, params.document.text)
+                .map_err(|_| language_error(AppServerErrorName::LanguageRequestFailed))?
+        };
+        let position = utf8_position(document.text(), params.position)
+            .ok_or_else(|| language_error(AppServerErrorName::LanguageRequestFailed))?;
         runtime
             .synchronize_document(
                 dir.canonical_path(),
@@ -1280,7 +1358,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 snapshot.generation.get(),
                 &snapshot.values.language_servers,
                 &params.document.path,
-                document,
+                document.clone(),
                 super::language_runtime::LanguageDocumentPurpose::SemanticRequest,
             )
             .await
@@ -1332,7 +1410,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
                 let relative = dir.strip_canonical_prefix(&target.path).ok()?.to_path_buf();
                 let text = dir_text(
                     &source_path,
-                    &params.document.text,
+                    document.text(),
                     &documents,
                     file_system.as_ref(),
                     &target.path,

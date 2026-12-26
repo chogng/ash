@@ -92,15 +92,18 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			const contiguous = this.execution === 'rust' && this.parsedVersion + 1 === change.version
 				&& change.version === this.model.version && !this.controller && !change.isEolChange && this.eol === change.eol;
 			this.eol = change.eol;
-			const identifier = contiguous ? this.reuseIdentifier(change) : undefined;
+			// All three local paths need the same pre-edit viewport. Check it
+			// once before any path can replace rows or invalidate coverage.
+			const localCandidate = contiguous && change.changes.length === 1 && this.coversCurrentViewport();
+			const identifier = localCandidate ? this.reuseIdentifier(change) : undefined;
 			const previous = this.inverse;
 			this.inverse = undefined;
-			const restored = contiguous && identifier === undefined ? this.exchangeViewport(change, previous) : undefined;
+			const restored = localCandidate && identifier === undefined ? this.exchangeViewport(change, previous) : undefined;
 			const reused = identifier !== undefined || restored !== undefined;
 			const row = change.changes[0]?.range.startLineNumber;
 			const requestedAt = !reused && this.measure ? performance.now() : undefined;
-			const local = contiguous && !reused && row !== undefined && change.changes.length === 1
-				&& this.accurate.has(row - 1) && this.coversCurrentViewport() && this.session.parseLocal
+			const local = localCandidate && !reused && row !== undefined
+				&& this.accurate.has(row - 1) && this.session.parseLocal
 				? this.session.parseLocal(change, this.rows.get(row - 1) ?? [], this.previousLine) : undefined;
 			const parsedAt = local && this.measure ? performance.now() : undefined;
 			this.invalidateQueries(reused || !!local);
@@ -149,7 +152,6 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	// Once that exact inverse is observed, its own inverse is known too.
 	// No text hash, model history ID or same-length replacement implies equality.
 	private exchangeViewport(change: TextModelChange, previous: InverseViewport | undefined): InverseViewport | undefined {
-		if (change.changes.length !== 1 || !this.coversCurrentViewport()) return;
 		const { rangeOffset, rangeLength, text, range } = change.changes[0]!;
 		if (range.startLineNumber !== range.endLineNumber || text.length > 8192 || /[\r\n]/.test(text)) return;
 		const restored = previous && previous.version === change.version - 1 && previous.offset === rangeOffset
@@ -184,7 +186,6 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	// has no spelling predicates and accepts reserved words, so its suffix can
 	// change. Bindings must retain both endpoints to preserve the proof.
 	private reuseIdentifier(change: TextModelChange): number | undefined {
-		if (change.changes.length !== 1 || !this.coversCurrentViewport()) return;
 		const { range, text } = change.changes[0]!;
 		const line = range.startLineNumber;
 		if (line !== range.endLineNumber || !this.accurate.has(line - 1) || text.length > 8192 || /[^A-Za-z0-9_$]/.test(text)) return;

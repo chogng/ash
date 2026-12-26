@@ -15,6 +15,7 @@ import { type ILanguageApi } from '../../../../platform/language/common/language
 import { workspaceResourceFromPath } from '../../../../platform/workspace/common/workspace.js';
 import { workspaceRelativePath, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
+import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { ILanguageServerLifecycleService } from '../common/languageServerLifecycleService.js';
@@ -514,6 +515,18 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		};
 	}
 	async provideLinkedEditingRanges(model: ITextModel, position: Position, token: CancellationToken): Promise<languages.LinkedEditingRanges | undefined> {
+		// Moving the cursor does not change the revision. Wait for a stable
+		// position before materializing a large document for this query.
+		if (model.getValueLength() >= largeDocumentLength) {
+			const version = model.getVersionId();
+			const quiet = timeout(75);
+			try {
+				await raceCancellationError(quiet, token);
+			} finally {
+				quiet.cancel();
+			}
+			if (model.isDisposed() || model.getVersionId() !== version) return undefined;
+		}
 		if (!await backgroundRevisionReady(model, token)) return undefined;
 		const document = this.documentForModel(model);
 		if (!document) return undefined;
@@ -568,7 +581,37 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		return { resultId: result.resultId ?? undefined, data: Uint32Array.from(data) };
 	}
 
+	private readonly symbolRequests = new WeakMap<ITextModel, {
+		readonly version: number;
+		readonly source: CancellationTokenSource;
+		readonly result: Promise<readonly languages.DocumentSymbol[]>;
+		readers: number;
+	}>();
+
 	async provideDocumentSymbols(model: ITextModel, token: CancellationToken): Promise<readonly languages.DocumentSymbol[]> {
+		throwIfCancelled(token);
+		if (model.getValueLength() < largeDocumentLength) return this.readDocumentSymbols(model, token);
+		// Outline and breadcrumbs can ask for the same tree concurrently.
+		// Share only live work in this provider, never a previous result.
+		const version = model.getVersionId();
+		let pending = this.symbolRequests.get(model);
+		if (!pending || pending.version !== version) {
+			const source = new CancellationTokenSource();
+			pending = { version, source, readers: 0, result: this.readDocumentSymbols(model, source.token) };
+			this.symbolRequests.set(model, pending);
+		}
+		pending.readers++;
+		try {
+			return await raceCancellationError(pending.result, token);
+		} finally {
+			if (--pending.readers === 0) {
+				if (this.symbolRequests.get(model) === pending) this.symbolRequests.delete(model);
+				pending.source.dispose(true);
+			}
+		}
+	}
+
+	private async readDocumentSymbols(model: ITextModel, token: CancellationToken): Promise<readonly languages.DocumentSymbol[]> {
 		if (!await backgroundRevisionReady(model, token)) return Object.freeze([]);
 		const request = { ...languages.createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
 		const document = this.documentForRequest(request);
@@ -693,14 +736,24 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 
 	private async request(kind: LocationKind, request: languages.LanguageLocationRequest, includeDeclaration: boolean, token: CancellationToken): Promise<readonly languages.LocationLink[]> {
 		const root = workspaceRootForResource(this.workspace, request.resource);
-		const document = languageDocument(root, request);
+		const shared = request.snapshot.length >= largeDocumentLength && this.diagnostics.isDocumentSynchronized(request);
+		const document = languageDocument(root, request, shared);
 		if (!document) return Object.freeze([]);
-		const result = await this.requestFeature(kind, document, token, signal => this.api.locations({
-			document,
-			position: dtoPosition(request.position),
-			kind,
-			includeDeclaration,
-		}, { signal }));
+		const result = await this.requestFeature(kind, document, token, async signal => {
+			const params = { document, position: dtoPosition(request.position), kind, includeDeclaration };
+			if (!shared) return this.api.locations(params, backgroundOptions(signal, request.model, document.revision));
+			try {
+				return await this.api.locations({ ...params, useSynchronizedDocument: true }, { signal });
+			} catch (error) {
+				if (!(error instanceof AppServerRemoteError) || error.errorName !== 'RevisionConflict') throw error;
+				// A restarted service may have lost the acknowledged baseline.
+				// Only the same live revision may restore it.
+				signal.throwIfAborted();
+				if (!languages.isLanguageFeatureRequestCurrent(request)) return undefined;
+				const snapshot = languageDocument(root, request);
+				return snapshot && this.api.locations({ ...params, document: snapshot }, { signal });
+			}
+		});
 		if (!result || result.revision !== request.snapshot.version) return Object.freeze([]);
 		return Object.freeze(result.locations.map(location => {
 			const resource = workspaceResource(root, location.path);
@@ -815,9 +868,9 @@ async function requestWithCapability<T>(capabilities: ReadonlyMap<string, Server
 	}
 }
 
-function languageDocument(root: LanguageWorkspaceRoot, request: languages.LanguageLocationRequest | languages.LanguageHierarchyRequest | languages.LanguageRenameRequest | languages.LanguageCodeActionRequest) {
+function languageDocument(root: LanguageWorkspaceRoot, request: languages.LanguageLocationRequest | languages.LanguageHierarchyRequest | languages.LanguageRenameRequest | languages.LanguageCodeActionRequest, shared = false) {
 	if (request.model.isTooLargeForSyncing()) return undefined;
-	const text = request.snapshot.getText();
+	const text = shared ? '' : request.snapshot.getText();
 	if (exceedsLanguageDocumentBudget(text)) return undefined;
 	return { ...(root.wireId ? { dirId: root.wireId } : {}), path: workspaceRelativePath(root.uri, request.resource), languageId: request.languageId, revision: request.snapshot.version, text };
 }

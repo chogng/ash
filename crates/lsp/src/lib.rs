@@ -8,6 +8,7 @@ mod capability;
 mod client;
 mod command;
 mod document;
+mod document_text;
 mod driver;
 mod error;
 mod event;
@@ -24,6 +25,7 @@ pub use document::{
     DocumentChange, DocumentChangeSync, DocumentSave, DocumentSaveSync, DocumentSyncPolicy,
     DocumentVersion,
 };
+pub use document_text::{DocumentText, Utf16Edit};
 pub use error::LanguageServerError;
 pub use event::{
     LanguageServerEvent, LanguageServerHost, NoopLanguageServerHost, WorkspaceConfiguration,
@@ -44,6 +46,9 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "command_tests.rs"]
 mod command_tests;
+
+#[cfg(test)]
+mod document_tests;
 
 #[cfg(test)]
 #[path = "router_tests.rs"]

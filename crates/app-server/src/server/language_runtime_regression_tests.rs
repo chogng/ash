@@ -244,18 +244,33 @@ async fn cross_file_results_use_the_connections_unsaved_target_text() {
         )
         .await;
     assert!(opened.get("result").is_some(), "{opened}");
-    let changed = fixture
-        .call(
-            &mut connection,
-            "language/synchronize",
-            json!({
-                "document":{"path":"target.demo", "languageId":"demo", "revision":2, "text":dirty}
-            }),
-        )
+    let update = json!({
+        "path":"target.demo", "languageId":"demo", "baseRevision":1, "revision":2,
+        "edits":[{"startOffset":2, "endOffset":3, "text":"🦀"}]
+    });
+    let mut invalid = update.clone();
+    invalid["edits"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"startOffset":3,"endOffset":4,"text":"x"}));
+    let rejected = fixture
+        .call(&mut connection, "language/synchronizeEdits", invalid)
         .await;
-    assert!(changed.get("result").is_some(), "{changed}");
+    assert_eq!(rejected["result"]["applied"], false, "{rejected}");
+    let changed = fixture
+        .call(&mut connection, "language/synchronizeEdits", update.clone())
+        .await;
+    assert_eq!(changed["result"]["applied"], true, "{changed}");
+    let stale = fixture
+        .call(&mut connection, "language/synchronizeEdits", update.clone())
+        .await;
+    assert_eq!(stale["result"]["applied"], false, "{stale}");
     // Another renderer's snapshot of the same path must not replace this connection's text.
     let mut peer = fixture.connection().await;
+    let missing = fixture
+        .call(&mut peer, "language/synchronizeEdits", update)
+        .await;
+    assert_eq!(missing["result"]["applied"], false, "{missing}");
     let peer_opened = fixture
         .call(
             &mut peer,
@@ -281,6 +296,36 @@ async fn cross_file_results_use_the_connections_unsaved_target_text() {
         locations["result"]["locations"][0]["range"], expected,
         "{locations}"
     );
+    let mut shared = definition.clone();
+    shared["operationId"] = json!("ambiguous-definition");
+    shared["request"]["useSynchronizedDocument"] = json!(true);
+    let ambiguous = fixture
+        .call(&mut connection, "language/locations", shared.clone())
+        .await;
+    assert_eq!(
+        ambiguous["error"]["message"], "InvalidParams",
+        "{ambiguous}"
+    );
+    shared["operationId"] = json!("shared-definition");
+    shared["request"]["document"]["text"] = json!("");
+    let missing = fixture
+        .call(&mut peer, "language/locations", shared.clone())
+        .await;
+    assert_eq!(missing["error"]["message"], "RevisionConflict");
+    let mut wrong_version = shared.clone();
+    wrong_version["operationId"] = json!("stale-definition");
+    wrong_version["request"]["document"]["revision"] = json!(2);
+    let conflict = fixture
+        .call(&mut connection, "language/locations", wrong_version)
+        .await;
+    assert_eq!(
+        conflict["error"]["message"], "RevisionConflict",
+        "{conflict}"
+    );
+    let current = fixture
+        .call(&mut connection, "language/locations", shared)
+        .await;
+    assert_eq!(current["result"], locations["result"], "{current}");
     let renamed = fixture.call(&mut connection, "language/rename", json!({
         "operationId":"rename", "request":{"document":document, "position":position, "newName":"renamed"}
     })).await;

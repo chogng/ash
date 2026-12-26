@@ -2080,11 +2080,11 @@ fn validate_server_definitions(
 }
 
 fn router_snapshot(current: &DocumentState) -> Result<LanguageDocumentSnapshot, LspManagerError> {
-    Ok(LanguageDocumentSnapshot::new(
+    Ok(LanguageDocumentSnapshot::from_text(
         current.uri.clone(),
         current.document.language_id(),
         EditorDocumentRevision::new(current.document.revision().value()),
-        current.document.text(),
+        current.document.shared_text(),
     )?)
 }
 

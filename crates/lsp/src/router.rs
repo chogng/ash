@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use lsp_types::Uri;
 
 use crate::{
-    DocumentSave, DocumentSaveSync, DocumentVersion, LanguageServerClient, LanguageServerError,
+    DocumentChange, DocumentChangeSync, DocumentSave, DocumentSaveSync, DocumentVersion,
+    LanguageServerClient, LanguageServerError,
 };
 
 mod error;
@@ -83,7 +84,7 @@ impl LanguageServerDocumentRouter {
             .open_document(
                 snapshot.uri.clone(),
                 snapshot.language_id.clone(),
-                snapshot.text.clone(),
+                snapshot.text.as_str().to_owned(),
             )
             .await?;
         let version = RoutedDocumentVersion {
@@ -132,13 +133,18 @@ impl LanguageServerDocumentRouter {
             .servers
             .get(&server_name)
             .expect("open document always names a registered server");
-        let server_version = server
-            .client
-            .change_document(
-                &snapshot.uri,
-                crate::DocumentChange::Full(snapshot.text.clone()),
-            )
-            .await?;
+        let initialization = server.client.initialization();
+        let change = match initialization.document_sync.change {
+            DocumentChangeSync::Incremental => DocumentChange::Incremental(
+                snapshot
+                    .text
+                    .changes_since(&document.text, &initialization.position_encoding),
+            ),
+            DocumentChangeSync::Full | DocumentChangeSync::None => {
+                DocumentChange::Full(snapshot.text.as_str().to_owned())
+            }
+        };
+        let server_version = server.client.change_document(&snapshot.uri, change).await?;
         let document = self
             .documents
             .get_mut(&snapshot.uri)
@@ -281,7 +287,7 @@ impl LanguageServerDocumentRouter {
                 (
                     uri.clone(),
                     document.language_id.clone(),
-                    document.text.clone(),
+                    document.text.as_str().to_owned(),
                 )
             })
             .collect();
@@ -389,5 +395,5 @@ struct RoutedDocument {
     language_id: String,
     editor_revision: EditorDocumentRevision,
     server_version: DocumentVersion,
-    text: String,
+    text: crate::DocumentText,
 }

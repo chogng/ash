@@ -187,7 +187,7 @@ class RenderedViewLine {
 		}
 		if (changed) {
 			this.characterMapping = characterMapping;
-			this.textElement.style.marginInlineStart = `${wrappedTextIndentWidth}px`;
+			if (wrappedTextIndentWidth !== this.wrappedTextIndentWidth) this.textElement.style.marginInlineStart = `${wrappedTextIndentWidth}px`;
 			this.renderedText = stopRenderingLineAfter < 0 ? text : text.slice(0, stopRenderingLineAfter);
 			this.wrappedTextIndentWidth = wrappedTextIndentWidth;
 		}
@@ -292,6 +292,18 @@ const renderedLineInputs = new WeakMap<HTMLElement, {
 	readonly segments?: { boundaries: number[]; decorated: Set<number> };
 }>();
 
+// A patch must be able to update the entire row. Check for split or missing
+// text nodes before writing any of them.
+function collectSpanText(element: HTMLElement, count: number): Text[] | undefined {
+	const nodes: Text[] = [];
+	for (let span = element.firstChild; span; span = span.nextSibling) {
+		const node = span.firstChild;
+		if (node?.nodeType !== 3 || node.nextSibling) return undefined;
+		nodes.push(node as Text);
+	}
+	return nodes.length === count ? nodes : undefined;
+}
+
 /** Projects one line transactionally while preserving its exact source text. */
 export function projectStanzaSemanticTokenLine(
 	element: HTMLElement,
@@ -306,24 +318,30 @@ export function projectStanzaSemanticTokenLine(
 	if (!Number.isSafeInteger(tabSize) || tabSize < 1) throw new RangeError('Stanza semantic line tab size must be a positive safe integer');
 	const visibleText = stopRenderingLineAfter < 0 ? lineText : lineText.slice(0, stopRenderingLineAfter);
 	const inputs = JSON.stringify([visibleText, visibleText.length < lineText.length, tabSize, lineNumber]);
-	let tokenKey = denseTokenKeys.get(tokens);
-	if (tokenKey === undefined) {
-		tokenKey = JSON.stringify(tokens);
-		if (tokens.length >= 64 && Object.isFrozen(tokens) && tokens.every(Object.isFrozen)) denseTokenKeys.set(tokens, tokenKey);
+	// Short undecorated rows have one span per token and one per gap.
+	// Serialize the styles once. Offsets affect mapping, but only a change
+	// in styles or gaps requires replacing the spans.
+	let spanStyles: string | undefined;
+	let tokenKey: string;
+	if (!inlineDecorations.length && visibleText.length > 0 && visibleText.length === lineText.length && tokens.length <= 32) {
+		const offsets: number[] = [];
+		const styles = tokens.map((token, i) => {
+			offsets.push(token.startColumn, token.endColumn);
+			return [token.startColumn > (tokens[i - 1]?.endColumn ?? 0), token.presentation, token.modifiers,
+				token.syntaxPresentation, token.semanticType, token.semanticModifiers, token.semanticLanguage];
+		});
+		spanStyles = JSON.stringify([styles, (tokens.at(-1)?.endColumn ?? 0) < visibleText.length]);
+		tokenKey = JSON.stringify(offsets);
+	} else {
+		tokenKey = denseTokenKeys.get(tokens) ?? JSON.stringify(tokens);
+		if (tokens.length >= 64 && !denseTokenKeys.has(tokens) && Object.isFrozen(tokens) && tokens.every(Object.isFrozen)) denseTokenKeys.set(tokens, tokenKey);
 	}
-	const decorationKey = JSON.stringify(inlineDecorations);
+	const decorationKey = inlineDecorations.length ? JSON.stringify(inlineDecorations) : '';
 	const previous = renderedLineInputs.get(element);
-	const sameTokens = previous?.key === inputs && previous.tokenKey === tokenKey;
+	const sameTokens = previous?.key === inputs && previous.tokenKey === tokenKey && previous.spanStyles === spanStyles;
 	if (sameTokens && previous.decorationKey === decorationKey) {
 		return previous.mapping;
 	}
-	// Short, undecorated rows have one span per token and one per gap.
-	// Ignore only the offsets, retaining the exact sequence of styles and gaps.
-	const spanStyles = !inlineDecorations.length && visibleText.length > 0 && visibleText.length === lineText.length && tokens.length <= 32
-		? JSON.stringify([tokens.map(({ startColumn, endColumn: _, ...style }, i) => [
-			startColumn > (tokens[i - 1]?.endColumn ?? 0), style,
-		]), (tokens.at(-1)?.endColumn ?? 0) < visibleText.length])
-		: undefined;
 	const ownerDocument = element.ownerDocument;
 	// View ranges can span wrapped rows. Only the first and last row use the range's endpoint columns.
 	const lineDecorations = inlineDecorations
@@ -354,8 +372,19 @@ export function projectStanzaSemanticTokenLine(
 		}
 		boundaries = [...stops].sort((a, b) => a - b);
 	}
-	const patchText = spanStyles !== undefined && previous?.spanStyles === spanStyles && element.childNodes.length === boundaries.length - 1
-		&& Array.from(element.childNodes).every(span => span.childNodes.length === 1 && span.firstChild?.nodeType === 3);
+	const patchText = spanStyles !== undefined && previous?.spanStyles === spanStyles ? collectSpanText(element, boundaries.length - 1) : undefined;
+	if (patchText && !visibleText.includes('\t')) {
+		// No tab expansion, decorations or clipping. Each source offset is
+		// also the horizontal offset and only the modified spans need writes.
+		const mapping = new CharacterMapping(visibleText.length + 1, patchText.length, boundaries);
+		for (let i = 0; i < patchText.length; i++) {
+			const node = patchText[i]!;
+			const text = visibleText.slice(boundaries[i], boundaries[i + 1]);
+			if (node.data !== text) node.data = text;
+		}
+		renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, spanStyles, mapping });
+		return mapping;
+	}
 	const fragment = createFragment(ownerDocument);
 	// Decoration updates on dense lines often touch just two brackets. Keep
 	// unchanged spans when every segment still maps to the same DOM child.
@@ -394,7 +423,7 @@ export function projectStanzaSemanticTokenLine(
 		}
 		if (endColumn === visibleText.length) characterMapping.setColumnInfo(visibleText.length + 1, index, endColumn - startColumn, visibleColumn);
 		if (patchText) {
-			const node = element.childNodes[index]!.firstChild as Text;
+			const node = patchText[index]!;
 			const text = visibleText.slice(startColumn, endColumn);
 			if (node.data !== text) node.data = text;
 			continue;
