@@ -4,7 +4,6 @@ import { expect } from '@playwright/test';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
 import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
-import { sessionsSettingsNavigation } from '../../../../../test/automation/sessionsSettings.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 import { modsExtensionPoint, parseExtensionManifest } from '../../../workbench/services/extensions/common/extensionManifest.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
@@ -351,15 +350,11 @@ suite('Agent Window conversation scenes', () => {
 		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
 	});
 
-	test('Appearance opens the localized Mod gallery and applies a full window scene', async () => {
+	test('The theme command opens the localized Mod gallery and applies a full window scene', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?scenes&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.getByRole('button', { name: '账户', exact: true }).click();
-		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
-		const settings = page.locator('.ash-sessions-settings');
-		await sessionsSettingsNavigation(settings).getByRole('button', { name: '外观', exact: true }).click();
-		await settings.locator('[data-settings-item-id="sessions.conversationScene"]').getByRole('button').click();
+		await new QuickAccess(page).runCommand('sessions.browseConversationScenes');
 		const gallery = page.locator('.ash-scene-gallery');
 		await gallery.getByRole('button', { name: '珊瑚浅海' }).click();
 		await expect(gallery).toHaveCount(0);
