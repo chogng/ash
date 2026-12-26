@@ -17,6 +17,7 @@ export interface ObjectTreeOptions<TNode> {
 	readonly ariaLabel?: string;
 	readonly accessibilityProvider?: Pick<ListAccessibilityProvider<TNode>, 'getAriaLabel' | 'isChecked' | 'isDisabled'>;
 	readonly scrolling?: ListScrolling;
+	readonly sizing?: 'fit-content';
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
 	readonly defaultIndent?: number;
@@ -161,6 +162,7 @@ export class ObjectTree<TNode> extends Disposable {
 			findWidgetStyles: options.findWidgetStyles,
 			ariaLabel: options.ariaLabel,
 			accessibilityProvider: options.accessibilityProvider,
+			sizing: options.sizing,
 			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			indent: options.indent,

@@ -22,11 +22,16 @@
 	min-height: 60px;
 	margin: 0;
 	padding: 8px 12px;
-	overflow: auto;
+	display: flex;
+	flex-direction: column;
 	color: var(--ash-editor-foreground);
 	font-family: var(--ash-font-family-monospace);
 	white-space: pre-wrap;
 	background: var(--ash-editor-background);
+}
+
+.ash-debug-console-output > .ash-list-scrollable {
+	flex: 1;
 }
 
 .ash-debug-console-output .ash-tree-row {

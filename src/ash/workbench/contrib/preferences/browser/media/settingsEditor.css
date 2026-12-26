@@ -45,6 +45,9 @@
 }
 
 .ash-settings-sidebar {
+	position: relative;
+	box-sizing: border-box;
+	padding: 20px 12px;
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
@@ -61,10 +64,12 @@
 .ash-settings-navigation-tree {
 	width: 100%;
 	box-sizing: border-box;
-	padding: 20px 12px;
 }
 
 .ash-settings-navigation-empty {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
 	margin: 0;
 	padding: 20px 24px;
 	color: var(--ash-description-foreground);
@@ -143,9 +148,6 @@
 	.ash-settings-sidebar {
 		border-right: 0;
 		border-bottom: var(--ash-strokeThickness) solid var(--ash-widget-border);
-	}
-
-	.ash-settings-navigation-tree {
 		padding: 10px;
 	}
 

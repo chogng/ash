@@ -1,3 +1,4 @@
+import { observeElementSize } from '../../../../base/browser/observer.js';
 import { ReplAccessibilityProvider, ReplDataSource, ReplOutputElementRenderer } from './replViewer.js';
 import { ReplFilter } from './replFilter.js';
 import { AsyncDataTree } from '../../../../base/browser/ui/tree/asyncDataTree.js';
@@ -132,7 +133,8 @@ export class Repl extends FilterViewPane {
 		this.output.setAttribute('aria-label', this.accessibility.getWidgetAriaLabel());
 		const dataSource = this.instantiation.createInstance(ReplDataSource, () => this.consoleService.activeSession?.elements ?? [], (entry: DebugConsoleEntry) => this.visibleEntryIds.has(entry.id));
 		this.tree = this._register(new AsyncDataTree(this.output, dataSource, {
-			ariaLabel: this.accessibility.getWidgetAriaLabel(), scrolling: 'external', reuseRows: true,
+			ariaLabel: this.accessibility.getWidgetAriaLabel(), scrolling: 'managed', reuseRows: true,
+			getHeight: container.ownerDocument.defaultView?.ResizeObserver ? () => 22 : undefined,
 			identityProvider: { getId: element => element.id },
 			filter: { filter: element => element.entries.some(entry => this.visibleEntryIds.has(entry.id)) },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: element => this.accessibility.getAriaLabel(element) },
@@ -142,6 +144,19 @@ export class Repl extends FilterViewPane {
 				const template = this.renderer.renderTemplate(h(this.output.ownerDocument, 'div'));
 				this.renderer.renderElement(element, 0, template);
 				this.rowTemplates.set(template.element, template);
+				template.disposables.add(observeElementSize(template.element, ({ height }) => {
+					const row = template.element.closest<HTMLElement>('.ash-tree-row');
+					if (!row?.isConnected || height <= 0) return;
+					const measured = Math.ceil(height);
+					const delta = measured - row.offsetHeight;
+					if (!delta) return;
+					const atEnd = this.isAtEnd();
+					const top = this.tree.scrollTop;
+					const above = row.offsetTop + row.offsetHeight <= top;
+					this.tree.updateElementHeight(element, measured);
+					if (atEnd) this.scrollToEnd();
+					else if (above) this.tree.scrollTop = top + delta;
+				}));
 				return template.element;
 			},
 			onDidRemoveRow: row => {
@@ -550,11 +565,18 @@ export class Repl extends FilterViewPane {
 		this.suggestionVisible.set(false);
 	}
 
+	private isAtEnd(): boolean {
+		return this.tree.element.scrollHeight - this.tree.scrollTop - this.tree.domNode.clientHeight < 8;
+	}
+
+	private scrollToEnd(): void {
+		this.tree.scrollTop = this.tree.element.scrollHeight;
+	}
+
 	private render(): void {
 		const focused = this.output.ownerDocument.activeElement;
 		if (focused instanceof this.output.ownerDocument.defaultView!.HTMLElement && this.output.contains(focused)) this.outputFocusToRestore = focused;
 		const active = this.consoleService.activeSession;
-		const atEnd = this.output.scrollHeight - this.output.scrollTop - this.output.clientHeight < 8;
 		this.sessionSelect.replaceChildren(...this.consoleService.sessions.map(session => option(this.element.ownerDocument, session.id, localize('debug.repl.sessionLabel', '{0} — {1}', session.label, session.state))));
 		if (active) this.sessionSelect.value = active.id;
 		this.sessionSelect.hidden = this.consoleService.sessions.length < 2;
@@ -579,7 +601,6 @@ export class Repl extends FilterViewPane {
 			run: () => this.openFind(),
 		};
 		this.titleActions.updateActions([findAction, clearAction]);
-		if (atEnd) this.output.scrollTop = this.output.scrollHeight;
 		this.contentEmitter.fire();
 	}
 
@@ -617,7 +638,8 @@ export class Repl extends FilterViewPane {
 			do {
 				this.treeRenderPending = false;
 				const sessionId = this.consoleService.activeSession?.id;
-				const atEnd = this.output.scrollHeight - this.output.scrollTop - this.output.clientHeight < 8;
+				const previousTop = this.tree.scrollTop;
+				const atEnd = this.isAtEnd();
 				const filtering = Boolean(this.filterWidget.getFilterText());
 				if (sessionId !== this.renderedSession || this.tree.getInput() === undefined) {
 					this.groupOpenBeforeFilter.clear();
@@ -645,7 +667,8 @@ export class Repl extends FilterViewPane {
 				};
 				await refreshGroups(this.consoleService);
 				if (sessionId !== this.consoleService.activeSession?.id) { this.treeRenderPending = true; continue; }
-				if (atEnd) this.output.scrollTop = this.output.scrollHeight;
+				// The user can scroll back while the asynchronous tree refresh is in flight.
+				if (atEnd && this.tree.scrollTop >= previousTop) this.scrollToEnd();
 				this.contentEmitter.fire();
 			} while (this.treeRenderPending && !this.isDisposed);
 		} catch (error) {

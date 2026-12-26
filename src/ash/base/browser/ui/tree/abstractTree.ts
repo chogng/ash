@@ -36,6 +36,7 @@ export interface AbstractTreeOptions<T, TNode extends AbstractTreeNode<T>> {
 	/** Content labels come from the host; Tree owns structural ARIA. */
 	readonly accessibilityProvider?: Pick<ListAccessibilityProvider<T>, 'getAriaLabel' | 'isChecked' | 'isDisabled'>;
 	readonly scrolling?: ListScrolling;
+	readonly sizing?: 'fit-content';
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
 	/** Leading space before the depth-based indent. Defaults to 8px. */
@@ -120,6 +121,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 			styles: options.styles,
 			ariaLabel: options.ariaLabel,
 			role: 'tree',
+			sizing: options.sizing,
 			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			loopNavigation: false,

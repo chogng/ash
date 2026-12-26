@@ -1365,7 +1365,8 @@ test('ObjectTree projects the model as flat list rows with tree ARIA', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const tree = new ObjectTree<TestNode>(dom.window.document.body, {
 		ariaLabel: 'Object tree',
-		scrolling: 'external',
+		scrolling: 'managed',
+		sizing: 'fit-content',
 		modelOptions: { identityProvider: { getId: (node) => node.id } },
 		renderElement: (element) => {
 			const label = h(dom.window.document, 'span');
@@ -1388,7 +1389,8 @@ test('ObjectTree projects the model as flat list rows with tree ARIA', () => {
 	assert.equal(tree.element.tagName, 'DIV');
 	assert.equal(tree.element.getAttribute('role'), 'tree');
 	assert.equal(tree.element.getAttribute('aria-label'), 'Object tree');
-	assert.equal(tree.element.style.overflow, 'visible');
+	assert.ok(tree.domNode.classList.contains('ash-list-fit-content'));
+	assert.equal(tree.domNode.querySelector('.ash-scrollbar-viewport .ash-tree'), tree.element);
 	assert.equal(tree.element.classList.contains('ash-tree-selection-active'), true);
 	assert.equal(tree.element.tabIndex, 0);
 	assert.equal(tree.element.querySelectorAll('.ash-tree-group, .ash-tree-node').length, 0);

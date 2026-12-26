@@ -92,7 +92,7 @@ export class WorkbenchTable<T> extends Table<T> {
 	constructor(user: string, container: HTMLElement, delegate: ITableVirtualDelegate<T>, columns: readonly ITableColumn<T, unknown>[],
 		renderers: readonly ITableRenderer<unknown, unknown>[], options: IWorkbenchTableOptions<T>,
 		@IContextKeyService contextKeys: IContextKeyService) {
-		super(user, container, delegate, columns, renderers, { scrolling: 'managed', ...options });
+		super(user, container, delegate, columns, renderers, options);
 		this.contextKeyService = this._register(contextKeys.createScoped(this.domNode));
 		const hasSelection = this.contextKeyService.createKey<boolean>('listHasSelectionOrFocus', false);
 		const update = () => hasSelection.set(this.getFocus().length > 0 || this.getSelection().length > 0);

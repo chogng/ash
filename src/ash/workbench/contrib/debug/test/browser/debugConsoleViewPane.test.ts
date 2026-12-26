@@ -58,6 +58,56 @@ suite('Debug Console view input and filtering', () => {
 		assert.equal(document.activeElement, fixture.filter);
 	});
 
+	test('virtualizes console output and follows new lines only while scrolled to the end', async () => {
+		const window = browserEnvironment.window;
+		const previous = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
+		const sizes = new Map<Element, (height: number) => void>();
+		class TestResizeObserver implements ResizeObserver {
+			constructor(private readonly callback: ResizeObserverCallback) { }
+			observe(target: Element) {
+				sizes.set(target, height => this.callback([{ target, contentRect: new window.DOMRect(0, 0, 400, height) } as ResizeObserverEntry], this));
+			}
+			unobserve(target: Element) { sizes.delete(target); }
+			disconnect() { }
+		}
+		Object.defineProperty(window, 'ResizeObserver', { configurable: true, value: TestResizeObserver });
+		try {
+			using fixture = new ReplFixture();
+			const tree = fixture.output.querySelector<HTMLElement>('[role=tree]')!;
+			const viewport = fixture.output.querySelector<HTMLElement>('.ash-list-scrollable > .ash-scrollbar-viewport')!;
+			assert.ok(viewport);
+			const scrollHeight = { get: () => parseFloat(tree.style.height) || 0 };
+			Object.defineProperty(tree, 'scrollHeight', scrollHeight);
+			Object.defineProperty(viewport, 'scrollHeight', scrollHeight);
+			for (const element of [viewport, viewport.parentElement!]) {
+				Object.defineProperties(element, { clientHeight: { value: 88 }, clientWidth: { value: 400 } });
+			}
+			for (let i = 0; i < 60; i++) fixture.console.append({ output: 'line ' + i + '\n' });
+			await fixture.until(() => tree.textContent!.includes('line 59\n'));
+			assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+			assert.ok(viewport.scrollTop > 0);
+			assert.ok(tree.querySelectorAll('[role=treeitem]').length < 60);
+			const last = tree.querySelector<HTMLElement>('[role=treeitem]:last-child')!;
+			const previousHeight = viewport.scrollHeight;
+			const measure = sizes.get(last.querySelector('.ash-repl-row-content')!);
+			assert.ok(measure);
+			measure(66);
+			assert.equal(last.style.height, '66px');
+			assert.ok(viewport.scrollHeight > previousHeight);
+			assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+			viewport.scrollTop = 44;
+			viewport.dispatchEvent(new window.Event('scroll'));
+			const before = viewport.scrollHeight;
+			fixture.console.append({ output: 'new line\n' });
+			await fixture.until(() => viewport.scrollHeight > before);
+			assert.equal(viewport.scrollTop, 44);
+			assert.ok(tree.textContent!.includes('line 2\n'));
+		} finally {
+			if (previous) Object.defineProperty(window, 'ResizeObserver', previous);
+			else Reflect.deleteProperty(window, 'ResizeObserver');
+		}
+	});
+
 	test('renders retained output, evaluates expressions, and exposes its clear icon action', async () => {
 		using fixture = new ReplFixture();
 		fixture.console.append({ output: 'ready\n' });

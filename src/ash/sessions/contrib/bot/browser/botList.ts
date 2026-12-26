@@ -47,7 +47,8 @@ export class DiscussionTree extends Disposable {
 			configurationService: configuration,
 			ariaLabel: contactsTitle.value,
 			styles: sidebarListStyles,
-			scrolling: 'external',
+			scrolling: 'managed',
+			sizing: 'fit-content',
 			indent: 24,
 			multipleSelectionSupport: false,
 			expandOnlyOnTwistieClick: false,
@@ -57,7 +58,6 @@ export class DiscussionTree extends Disposable {
 			accessibilityProvider: {
 				getAriaLabel: item => item.label,
 			},
-			getHeight: () => 64,
 			renderElement: item => {
 				const leading = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
 				renderBotAvatar(leading, item.avatar, item.icon);
@@ -67,7 +67,8 @@ export class DiscussionTree extends Disposable {
 				return row;
 			},
 		}));
-		tree.domNode.classList.add('ash-bots-tree');
+		tree.element.classList.add('ash-bots-tree');
+		const focusedRow = () => document.getElementById(tree.element.getAttribute('aria-activedescendant') ?? '');
 
 		const menuContext = this._register(contexts.createScoped(tree.element));
 		this._register(autorunWithStore((reader, store) => {
@@ -79,7 +80,7 @@ export class DiscussionTree extends Disposable {
 				if (!bot) return;
 				browserEvent.preventDefault();
 				browserEvent.stopPropagation();
-				const row = document.getElementById(tree.element.getAttribute('aria-activedescendant') ?? '');
+				const row = focusedRow();
 				const group = row?.querySelector<HTMLElement>('.ash-bots-tree-group');
 				const restoreFocus = () => {
 					if (token.isCancellationRequested) return;
@@ -101,6 +102,11 @@ export class DiscussionTree extends Disposable {
 			const active = this.active;
 			tree.setSelection(tree.isCollapsed(active) === undefined ? [] : [active]);
 		};
+		this._register(tree.onDidChangeFocus(({ browserEvent }) => {
+			if (browserEvent?.type !== 'keydown') return;
+			const row = focusedRow();
+			row?.scrollIntoView?.({ block: 'nearest' });
+		}));
 		this._register(tree.onDidAccept(({ element }) => open(element)));
 		this._register(tree.onPointer(({ element, browserEvent }) => {
 			if (browserEvent.button === 0) open(element);

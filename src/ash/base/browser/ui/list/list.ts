@@ -1,6 +1,6 @@
 import type { DragAndDropData } from '../dnd/dnd.js';
 
-export type ListScrolling = 'internal' | 'external' | 'managed';
+export type ListScrolling = 'internal' | 'managed';
 
 export interface IKeyboardNavigationLabelProvider<T> {
 	getKeyboardNavigationLabel(element: T): { toString(): string | undefined; } | { toString(): string | undefined; }[] | undefined;

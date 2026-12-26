@@ -93,7 +93,7 @@ export class Table<TRow> extends Disposable {
 		}
 		this.view = this._register(new ListView(this.domNode, {
 			role: 'rowgroup',
-			scrolling: options.scrolling ?? 'external',
+			scrolling: options.scrolling ?? 'managed',
 			getId: record => record.id,
 			getHeight: record => virtualDelegate.getHeight(record.element),
 			accessibilityProvider: { getRole: () => 'row', getAriaLabel: record => options.accessibilityProvider?.getAriaLabel(record.element) },

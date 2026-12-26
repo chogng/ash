@@ -4368,6 +4368,8 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector(`[data-configuration-key="${CodeEditorConfiguration.fontFamily}"]`), fontFamily);
 	search.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown' }));
 	assert.equal(root.querySelector('.ash-settings-navigation-tree')?.contains(ownerDocument.activeElement), true);
+	assert.equal(root.querySelectorAll('.ash-settings-sidebar .ash-scrollbar-viewport').length, 1);
+	assert.ok(root.querySelector('.ash-settings-sidebar > .ash-list-scrollable .ash-settings-navigation-tree'));
 	search.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
 	assert.equal(search.value, '');
 	assert.ok(root.querySelectorAll('.ash-settings-content-tree [data-settings-item-id]').length > 1);

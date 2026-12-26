@@ -109,11 +109,11 @@ export class TOCTree extends Disposable {
 			styles: defaultListStyles,
 			findWidgetStyles: defaultFindWidgetStyles,
 			ariaLabel: options.ariaLabel,
-			scrolling: 'external',
+			scrolling: 'managed',
 			expandOnlyOnTwistieClick: false,
 			findMatchType: TreeFindMatchType.Contiguous,
 			findMode: TreeFindMode.Filter,
-			getHeight: () => 26,
+			getHeight: document.defaultView?.ResizeObserver ? () => 26 : undefined,
 			indent: 12,
 			keyboardNavigationLabelProvider: {
 				getKeyboardNavigationLabel: entry => this.keyboardLabel(entry),
@@ -125,6 +125,7 @@ export class TOCTree extends Disposable {
 			selectionPresentation: 'subtle',
 			renderElement: entry => this.renderEntry(document, entry),
 		}));
+		this.tree.domNode.classList.add('ash-settings-sidebar-scrollable');
 		this.element = this.tree.element;
 		this.element.classList.add('ash-settings-navigation-tree', 'ash-settings-toc-tree');
 		this.tree.setChildren(model.children);
@@ -165,6 +166,10 @@ export class TOCTree extends Disposable {
 		// filter would discard valid categories for queries containing only filters.
 		this.tree.findMode = this.model.isSearching ? TreeFindMode.Highlight : TreeFindMode.Filter;
 		this.tree.setFindPattern(pattern);
+	}
+
+	public scrollToTop(): void {
+		this.tree.scrollTop = 0;
 	}
 
 	public domFocus(): void {

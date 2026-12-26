@@ -141,7 +141,7 @@ export class ListView<T> extends Disposable {
 		setRole(this.element, options.role ?? 'listbox');
 		if (options.ariaLabel) setAriaAttribute(this.element, 'label', options.ariaLabel);
 		if (options.domFocusable === true) this.element.tabIndex = 0;
-		this.element.style.overflow = options.scrolling === 'external' || options.scrolling === 'managed' ? 'visible' : 'auto';
+		this.element.style.overflow = options.scrolling === 'managed' ? 'visible' : 'auto';
 		if (options.scrolling === 'managed') {
 			this.element.classList.add('ash-list-managed');
 			if (options.getHeight) this.element.style.position = 'relative';

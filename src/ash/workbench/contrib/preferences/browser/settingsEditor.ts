@@ -61,7 +61,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	private element!: HTMLDivElement;
 	private readonly localizationService: ILocalizationService;
 	private navigationEmpty!: HTMLParagraphElement;
-	private navigationScrollable!: ScrollableElement;
 	private readonly settingsModel: SettingsEditorModel;
 	private settingsLayout: readonly SettingsLayoutCategory[] = [];
 	private sectionPages: readonly SettingsPageRenderer[] = [];
@@ -166,14 +165,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		const navigation = h(ownerDocument, 'nav');
 		navigation.className = 'ash-settings-sidebar';
 		navigation.setAttribute('aria-label', this.localized('chrome.categories', 'Settings categories'));
-		this.navigationScrollable = this._register(new ScrollableElement(navigation, {
-			direction: 'vertical',
-			vertical: 'auto',
-			tabIndex: -1,
-			wheel: { consume: 'when-scrolling' },
-		}));
-		this.navigationScrollable.element.classList.add('ash-settings-sidebar-scrollable');
-		this.tocTree = this._register(new TOCTree(this.navigationScrollable.contentElement, new TOCTreeModel(this.treeModel, () => this.navigation()), {
+		this.tocTree = this._register(new TOCTree(navigation, new TOCTreeModel(this.treeModel, () => this.navigation()), {
 			ariaLabel: this.localized('chrome.categories', 'Settings categories'),
 			categoryLabel: category => this.localizedCategoryLabel(category),
 			categoryDescription: category => this.localizedCategoryDescription(category),
@@ -185,7 +177,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.navigationEmpty.textContent = this.localized('chrome.noResults', 'No settings found.');
 		this.navigationEmpty.setAttribute('role', 'status');
 		this.navigationEmpty.hidden = true;
-		this.navigationScrollable.append(this.navigationEmpty);
+		navigation.append(this.navigationEmpty);
 
 		this.content = h(ownerDocument, 'main');
 		this.content.className = 'ash-settings-page';
@@ -447,7 +439,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	}
 
 	public override layout(_dimension: IDimension): void {
-		this.navigationScrollable.layout();
 		this.contentScrollable.layout();
 		this.revealSection();
 	}
@@ -526,8 +517,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.settingsTree.setNavigationTarget(query.isEmpty && this.treeModel.has(this.activeCategory.id) ? this.activeCategory.id : undefined);
 		this.updateSectionVisibility(query);
 		this.updateSearchPresentation();
-		this.navigationScrollable.scrollTo(0, 0);
-		this.navigationScrollable.layout();
+		this.tocTree.scrollToTop();
 		this.contentScrollable.scrollTo(0, 0);
 		this.contentScrollable.layout();
 	}

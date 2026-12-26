@@ -20,7 +20,7 @@ A [table](tableWidget.ts) aligns comparable information across rows. Choose a [l
 
 ## Usage
 
-Give related columns a consistent order and share their widths across headers and cells. The table owns that alignment. The feature supplies the data, item identities and cell content. Stable row identities let focus and selection follow an item through updates.
+Give related columns a consistent order and share their widths across headers and cells. The table owns that alignment. Its body uses managed scrolling by default. Pass the available height to table layout so the header stays fixed while the body virtualizes rows. The feature supplies the data, item identities and cell content. Stable row identities let focus and selection follow an item through updates.
 
 ## Accessibility
 

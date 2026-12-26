@@ -54,6 +54,10 @@
 	flex: none;
 }
 
+.ash-bots-tree > .ash-tree-row {
+	height: 64px;
+}
+
 .ash-bots-tree > .ash-tree-row:has(.ash-bots-tree-group) {
 	--ash-list-row-radius: var(--ash-cornerRadius-large);
 }

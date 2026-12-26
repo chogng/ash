@@ -169,11 +169,13 @@ test('WorkbenchList recycles templates by kind and separates command focus from 
 			disposeElement(item: string) { disposed.push(item); },
 			disposeTemplate() { disposed.push(templateId); },
 		})), {
-			configurationService: configuration, selectionNavigation: false, getId: item => item, scrolling: 'external',
+			configurationService: configuration, selectionNavigation: false, getId: item => item,
 			accessibilityProvider: { getRole: item => item === 'group' ? 'presentation' : 'option' },
 		});
 		const opens: string[] = [];
 		using listener = list.onDidOpen(event => opens.push(event.element));
+		const viewport = list.domNode.querySelector<HTMLElement>('.ash-scrollbar-viewport')!;
+		Object.defineProperties(viewport, { clientWidth: { value: 200 }, clientHeight: { value: 72 } });
 		list.splice(0, 0, ['group', 'first']);
 		assert.equal(list.row(0)!.hasAttribute('aria-selected'), false);
 		const label = list.row(1)!.firstElementChild!;

@@ -4144,6 +4144,9 @@ suite('sessions browser component', () => {
 		const list = page.locator('.ash-discussion-list');
 		await expect(list.getByRole('treeitem')).toHaveCount(5);
 		await expect(list.getByRole('treeitem', { name: 'Advisor' })).toBeVisible();
+		const groups = list.locator('.ash-list-fit-content > .ash-scrollbar-viewport');
+		await expect(groups).toHaveCount(2);
+		expect(await groups.evaluateAll(items => items.every(item => item.clientHeight === item.scrollHeight))).toBe(true);
 		await expect(list.getByRole('treeitem', { name: 'project-helper' })).toBeVisible();
 		await list.getByRole('treeitem', { name: 'Advisor' }).click();
 		const input = page.locator('.ash-bots-page .ash-chat-input-editor .stanza-editor').getByRole('textbox');
