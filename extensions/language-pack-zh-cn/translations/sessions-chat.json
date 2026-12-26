@@ -163,7 +163,7 @@
     "sessions.chat.permission.label": "权限：{0}",
     "sessions.chat.draftFailed": "无法保存聊天草稿：{0}",
     "sessions.chat.inputPlaceholder": "描述任务或提出问题",
-    "sessions.chat.tipHelp": "在 Code 新会话中，只有一个聊天窗格可见时，提示会显示在输入框上方。使用“关闭提示”按钮关闭当前提示，或在设置中关闭“显示聊天提示”。",
+    "sessions.chat.tipHelp": "在 Code 新会话中，只有一个聊天窗格可见时，提示会显示在输入框上方。使用“关闭提示”按钮关闭当前提示，或在设置中关闭“使用提示”。",
     "sessions.chat.backgroundSend.action": "在后台发送",
     "sessions.chat.backgroundSend.alreadyStarted": "此会话已有请求。请从会话列表打开它以继续。",
     "sessions.chat.backgroundSend.help": "在新会话中，从命令面板选择「在后台发送」，或按 Ctrl+Enter（macOS 上按 Command+Enter）。输入框可继续用于下一条消息。选择通知中的「打开会话」，即可打开刚刚发送的会话。",

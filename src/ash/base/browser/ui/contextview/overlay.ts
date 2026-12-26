@@ -1,13 +1,10 @@
-import { addDisposableListener, getActiveElement, getShadowRoot } from '../../dom.js';
+import { addDisposableListener, closestAcrossShadowRoots, getActiveElement, isComposedAncestor } from '../../dom.js';
+import { onUnexpectedError } from '../../../common/errors.js';
 import { toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 
 /** Follow the composed tree so embedded controls keep their native modal scope. */
 export function containingDialog(target: Element | null): HTMLDialogElement | undefined {
-	for (let node = target; node; node = getShadowRoot(node)?.host ?? null) {
-		const dialog = node.closest<HTMLDialogElement>('dialog[open]');
-		if (dialog) return dialog;
-	}
-	return undefined;
+	return closestAcrossShadowRoots<HTMLDialogElement>(target, 'dialog[open]') ?? undefined;
 }
 
 /** A point menu may have no trigger element, e.g. a right click on an unfocused field. */
@@ -15,33 +12,45 @@ export function pointOwner(document: Document, x: number, y: number): Element | 
 	return document.elementFromPoint?.(x, y) ?? getActiveElement(document);
 }
 
-/** Keep DOM ownership for focus and events, but use viewport coordinates above clipped hosts. */
-export function mountOverlay(element: HTMLElement, anchor: Element | null, dismiss: () => void, menu?: { shield?: HTMLElement; }): IDisposable {
+function openPopover(element: HTMLElement): boolean {
+	element.popover = 'manual';
+	element.showPopover();
+	// A beforetoggle listener can cancel opening without throwing.
+	return element.matches(':popover-open');
+}
+
+function closePopover(element: HTMLElement): void {
+	if (element.popover !== 'manual') return;
+	if (element.matches(':popover-open')) element.hidePopover();
+	element.removeAttribute('popover');
+}
+
+/** Keep DOM ownership in the top layer. A failed or cancelled mount is rolled back and returns undefined. */
+export function mountOverlay(element: HTMLElement, anchor: Element | null, dismiss: () => void, menu?: { shield?: HTMLElement; }): IDisposable | undefined {
 	const parent = element.parentNode;
 	const current = containingDialog(element);
 	const dialog = containingDialog(anchor) ?? current;
-	const move = dialog && dialog !== current && !element.contains(dialog);
+	const move = dialog && dialog !== current && !isComposedAncestor(dialog, element);
 	if (move) dialog.append(element);
 	const close = dialog && addDisposableListener(dialog, 'close', () => {
 		if (!dialog.open) dismiss();
 	});
-	const topLayer = menu || dialog || anchor?.closest(':popover-open');
-	if (topLayer && element.isConnected && typeof element.showPopover === 'function') {
-		// Mount the pointer shield first, after reparenting, so it covers the viewport behind the menu.
-		if (menu?.shield) {
-			menu.shield.popover = 'manual';
-			menu.shield.showPopover();
-		}
-		element.popover = 'manual';
-		element.showPopover();
-	}
-	return toDisposable(() => {
+	const mount = toDisposable(() => {
 		close?.dispose();
-		if (menu?.shield?.matches(':popover-open')) menu.shield.hidePopover();
-		if (element.popover === 'manual') {
-			if (element.matches(':popover-open')) element.hidePopover();
-			element.removeAttribute('popover');
-		}
+		if (menu?.shield) closePopover(menu.shield);
+		closePopover(element);
 		if (move && parent && element.parentNode === dialog) parent.appendChild(element);
 	});
+	if (!element.isConnected || typeof element.showPopover !== 'function') return mount;
+	if (!menu && !dialog && !closestAcrossShadowRoots(anchor, ':popover-open')) return mount;
+	// Only expose the menu if both layers opened, with the shield underneath.
+	try {
+		if ((!menu?.shield || openPopover(menu.shield)) && openPopover(element)) return mount;
+	} catch (error) {
+		mount.dispose();
+		onUnexpectedError(error);
+		return undefined;
+	}
+	mount.dispose();
+	return undefined;
 }

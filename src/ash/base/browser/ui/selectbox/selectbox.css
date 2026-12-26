@@ -61,7 +61,8 @@
 	top: calc(-1 * var(--ash-spacing-size40));
 	left: 0;
 	right: 0;
-	border-top: var(--ash-strokeThickness) solid var(--ash-border);
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-menu-separatorBackground, var(--ash-border));
 	pointer-events: none;
 }
 

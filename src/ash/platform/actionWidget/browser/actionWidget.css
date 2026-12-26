@@ -2,7 +2,7 @@
 .ash-action-widget-surface,
 .ash-context-view-menu:has(> .ash-action-widget-submenu) {
 	--ash-action-widget-divider: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
+		var(--ash-menu-separatorBackground, var(--ash-border));
 	box-sizing: border-box;
 	min-width: 0;
 	max-height: inherit;

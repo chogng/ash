@@ -95,7 +95,7 @@ for (const locale of ['en', 'zh-CN']) {
 		}
 		await workbench.page.context().addInitScript(installGitHubContextFixture);
 		const copy = locale === 'zh-CN'
-			? { code: '代码', enable: '启用', picker: '选择聊天模型', auto: '自动', repository: 'owner/name 或 https://github.com/owner/name', attach: '添加到当前 Agent 上下文', source: '打开 README.md' }
+			? { code: 'Code', enable: '启用', picker: '选择聊天模型', auto: '自动', repository: 'owner/name 或 https://github.com/owner/name', attach: '添加到当前 Agent 上下文', source: '打开 README.md' }
 			: { code: 'Code', enable: 'Enable', picker: 'Choose a chat model', auto: 'Auto', repository: 'owner/name or https://github.com/owner/name', attach: 'Add to current Agent context', source: 'Open README.md' };
 		const provider = 'custom-github-context-fixture';
 		const model = { provider, model: 'github-context-model' };

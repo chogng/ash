@@ -338,13 +338,13 @@ import { IEditorGroupsService, type IEditorGroupsContainer } from '../services/e
 import { startExtensionHost } from '../api/browser/extensionHost.contribution.js';
 import { ISnippetsService } from '../contrib/snippets/browser/snippets.js';
 import { ITerminalProfileService } from '../contrib/terminal/common/terminal.js';
-import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { IMenuService } from '../../platform/actions/common/actions.js';
 import { MenuService } from '../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
 import { IContextKeyService, ContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../platform/contextview/browser/contextViewService.js';
+import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { HoverService, IHoverService } from '../../platform/hover/browser/hoverService.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
 import { IUserKeyboardLayoutService, UnavailableUserKeyboardLayoutService } from '../../platform/keyboardLayout/common/userKeyboardLayout.js';
@@ -1100,9 +1100,12 @@ export class Workbench extends Disposable {
 		services.registerSingleton(IPreferencesService, () => services.createInstance(PreferencesService));
 		const contextMenus = this._register(createContextMenuService(services));
 		services.registerInstance(IContextMenuService, contextMenus);
-		const hoverService = this._register(new HoverService(configuration, contextViews, contextMenus));
-		services.registerInstance(IHoverService, hoverService);
-		this._register(setHoverDelegate(hoverService));
+		services.registerSingleton(IHoverService, () => new HoverService(configuration, contextViews, contextMenus, {
+			onDidOpenWindow: auxiliaryWindows.onDidOpenWindow,
+			manageTitles: true,
+			lookupKeybinding: (commandId, target) => keybindings.lookupKeybinding(commandId, contextKeys.getContextKeyService(target)),
+		}));
+		this._register(setHoverDelegate(services.get(IHoverService)));
 		const systemPolicies = hostServices.has(IPolicyService) ? hostServices.get(IPolicyService) : new NullPolicyService();
 		const accountPolicies = this._register(services.createInstance(AccountPolicyService));
 		services.registerInstance(IAccountPolicyService, accountPolicies);

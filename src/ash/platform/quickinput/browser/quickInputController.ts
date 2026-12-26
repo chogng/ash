@@ -341,7 +341,12 @@ export class QuickInputController extends Disposable {
 		this.host.hidden = false;
 		const anchor = quickPick.anchor;
 		const owner = isHTMLElement(anchor) ? anchor : this.focusToRestore ?? null;
-		this.visibleListeners.add(mountOverlay(this.host, owner, () => quickPick.hide()));
+		const mount = mountOverlay(this.host, owner, () => quickPick.hide());
+		if (!mount) {
+			quickPick.hide();
+			return;
+		}
+		this.visibleListeners.add(mount);
 		this.visibleListeners.add(suspendWindowDrag(this.host.ownerDocument));
 		this.viewState = this.loadViewState();
 		quickPick.element.classList.toggle('anchored', !!anchor);

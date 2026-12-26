@@ -1936,6 +1936,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			const blur = menu.onDidBlur(hide);
 			this.contextView.show({
 				anchor: element, content, presentation: 'menu', focusRestore: ContextViewFocusRestore.Previous,
+				// This is an autocomplete suggestion for the active search input.
+				blockOutsidePointer: false,
 				onHide: () => {
 					popup = undefined;
 					blur.dispose();

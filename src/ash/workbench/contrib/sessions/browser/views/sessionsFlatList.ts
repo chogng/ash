@@ -90,7 +90,7 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 				if (details?.showSessionHover) {
 					const summaries = details.instantiation.get(ISessionSummaryHoverService);
 					store.add(details.instantiation.get(IHoverService).setupHover({
-						target: element, delay: 300, groupId: 'sessions-list-preview', anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
+						target: element, anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 						content: token => {
 							const target = details.target(row!.value);
 							const chat = target?.session.getChat(target.threadId);

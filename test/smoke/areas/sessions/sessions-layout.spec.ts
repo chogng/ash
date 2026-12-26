@@ -107,7 +107,7 @@ test('Sessions shared layout preserves user geometry across views, resize and re
 	await new Workbench(page).waitForUiIdle();
 	await expect.poll(async () => Math.abs((await sidebar.boundingBox())!.width - sidebarWidth)).toBeLessThanOrEqual(1);
 	const resizedSidePaneWidth = (await sidePane.boundingBox())!.width;
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	await expect(sidebar).toBeVisible();
 	await titlebar.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
@@ -183,7 +183,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 	await expect(panes).toHaveCount(1);
 	await typeDraft('Code second draft');
 	codeReferences.push(await draftReference());
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	// Restore an existing split arrangement; Add is ordinary navigation, not a split command.
 	const identity = { scope: StorageScope.WORKSPACE, id: 'sessions' };
@@ -206,7 +206,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 	const shared = await snapshot();
 	expect(shared.map(slot => slot.text)).toEqual(['Chat first draft', 'Chat second draft', 'Chat third draft', 'Code first draft', 'Code second draft']);
 	const identities = shared.map(({ width, ...state }) => state);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(panes).toHaveCount(5);
 	await expect.poll(async () => (await snapshot()).map(({ width, ...state }) => state)).toEqual(identities);
@@ -214,7 +214,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 	for (let index = 0; index < shared.length; index++) {
 		await expect.poll(async () => Math.abs((await panes.nth(index).boundingBox())!.width - shared[index]!.width)).toBeLessThanOrEqual(1);
 	}
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	await page.reload({ waitUntil: 'domcontentloaded' });
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();

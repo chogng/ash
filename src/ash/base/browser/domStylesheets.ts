@@ -23,13 +23,9 @@ export class ManagedStyleSheet extends Disposable {
 		cssText = '',
 	) {
 		super();
-		const element = h(ownerDocument, 'style');
-		this.element = element;
-		element.type = 'text/css';
-		element.media = 'screen';
-		element.textContent = cssText;
-		ownerDocument.head.append(element);
-		this._register(toDisposable(() => element.remove()));
+		const sheet = createStyleSheet(ownerDocument, cssText);
+		this.element = sheet.element;
+		this._register(sheet.registration);
 	}
 
 	setText(cssText: string): void {
@@ -76,17 +72,18 @@ export class GlobalStyleSheet extends Disposable {
 }
 
 export function createStyleSheet(
-	ownerDocument: Document,
+	root: Document | ShadowRoot,
 	cssText = '',
 ): {
 	readonly element: HTMLStyleElement;
 	readonly registration: IDisposable;
 } {
-	const element = h(ownerDocument, 'style');
+	const container = 'head' in root ? root.head : root;
+	const element = h(container.ownerDocument, 'style');
 	element.type = 'text/css';
 	element.media = 'screen';
 	element.textContent = cssText;
-	ownerDocument.head.append(element);
+	container.append(element);
 	return {
 		element,
 		registration: toDisposable(() => element.remove()),

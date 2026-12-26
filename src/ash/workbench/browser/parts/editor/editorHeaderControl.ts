@@ -272,7 +272,7 @@ export class EditorHeaderControl extends Disposable {
 					getActions: () => createEditorTypeActions(choices, current.id, select),
 					getCheckedActionsRepresentation: () => 'radio',
 					autoSelectFirstItem: event.detail === 0,
-					onHide: () => anchor.focus(),
+					focusRestore: anchor,
 				});
 			} : undefined);
 	}

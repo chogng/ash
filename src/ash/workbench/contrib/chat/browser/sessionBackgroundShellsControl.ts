@@ -1,8 +1,7 @@
-import { addDisposableListener, h, isHTMLElement } from '../../../../base/browser/dom.js';
-import { restoreFocus } from '../../../../base/browser/focus.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorPosition, ContextViewFocusRestore, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -77,23 +76,17 @@ export class SessionBackgroundShellsControl extends Disposable {
 			return;
 		}
 		if (!this.commands.length) return;
-		this.trigger.focus();
 		const picker = new BackgroundShellPicker(
 			this.trigger.element, this.contextView, this.instantiation, this.focusInput,
 			() => this.schedule.schedule(0),
 			this.terminals.stopBackgroundShell ? shell => void this.stop(shell) : undefined,
 			() => {
 				if (this.picker.value === picker) this.picker.clear();
-				this.trigger.element.setAttribute('aria-expanded', 'false');
 			},
 		);
 		this.picker.value = picker;
 		picker.render(this.commands, undefined, this.stopping);
-		if (!picker.open()) {
-			this.picker.clear();
-			return;
-		}
-		this.trigger.element.setAttribute('aria-expanded', 'true');
+		if (!picker.open()) this.picker.clear();
 	}
 
 	private async stop(command: IBackgroundShell): Promise<void> {
@@ -200,9 +193,6 @@ class BackgroundShellPicker extends Disposable {
 		this.details.hidden = true;
 		this.root.append(this.list, this.details);
 		this._register(addDisposableListener(this.root, 'keydown', event => this.onKeyDown(event)));
-		this._register(addDisposableListener(this.root, 'focusout', event => {
-			if (isHTMLElement(event.relatedTarget) && !this.root.contains(event.relatedTarget) && event.relatedTarget !== this.anchor) this.close();
-		}));
 	}
 
 	open(): boolean {
@@ -210,17 +200,16 @@ class BackgroundShellPicker extends Disposable {
 			anchor: this.anchor,
 			content: this.root,
 			presentation: 'menu',
+			dropdownTrigger: this.anchor,
 			anchorPosition: AnchorPosition.Above,
-			focusRestore: ContextViewFocusRestore.None,
 			onEscape: () => {
 				if (!this.selection) return false;
 				this.closeDetails(true);
 				return true;
 			},
-			onHide: reason => {
+			onHide: () => {
 				this.showing = false;
 				this.onClose();
-				if (reason === ContextViewHideReason.Escape) restoreFocus(this.anchor);
 			},
 		});
 		if (this.showing) this.focusRow(this.firstFocus);

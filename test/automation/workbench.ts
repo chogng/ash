@@ -119,7 +119,7 @@ export class Workbench {
 
 	async switchAgentWindowMode(mode: AgentWindowMode): Promise<Page> {
 		const source = this.page;
-		const button = source.locator('.ash-window-mode-control').getByRole('button', { name: mode === 'code' ? /^(Code|代码)$/u : /^(Chat|聊天) \/ Agents$/u });
+		const button = source.locator('.ash-window-mode-control').getByRole('button', { name: mode === 'code' ? 'Code' : 'Ash', exact: true });
 		await button.click();
 		await expect(button).toHaveAttribute('aria-pressed', 'true');
 		return source;

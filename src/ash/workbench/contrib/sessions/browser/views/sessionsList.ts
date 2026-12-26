@@ -20,10 +20,9 @@ import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolba
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { getSessionGroupIdOfSection, getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
-import { addDisposableListener, getWindow, h, isHTMLElement, isNode } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute, status } from '../../../../../base/browser/ui/aria/aria.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -100,21 +99,21 @@ const quietSessionIcon = Lxicon.circle;
 export type SessionsListPresentation = 'chat' | 'code' | ({
 	readonly pendingSections?: IObservable<readonly IPendingSessionSection[]>;
 } & (
-	| {
-		readonly createProject: () => Promise<void>;
-		readonly editProject: (id: string, restoreFocus: () => void) => Promise<void>;
-		readonly manageProjectBots: (id: string, restoreFocus: () => void) => Promise<void>;
-	}
-	| { readonly createChatProject: () => Promise<void>; readonly openProjectChat: (id: string) => Promise<void>; }
-	| { readonly openCommand: string; readonly activeContext: string; }
-	| {
-		readonly catalog: SessionsCatalogListInput;
-		readonly openProjectChat?: (id: string) => Promise<void>;
-		readonly createChatProject?: () => Promise<void>;
-		readonly createProjectForConversation?: (creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void;
-		readonly editProject?: (read: (signal: AbortSignal) => Promise<ChatProjectEdit>, restoreFocus: () => void) => Promise<void>;
-		readonly accessibility: SessionsCatalogAccessibility;
-	}));
+		| {
+			readonly createProject: () => Promise<void>;
+			readonly editProject: (id: string, restoreFocus: () => void) => Promise<void>;
+			readonly manageProjectBots: (id: string, restoreFocus: () => void) => Promise<void>;
+		}
+		| { readonly createChatProject: () => Promise<void>; readonly openProjectChat: (id: string) => Promise<void>; }
+		| { readonly openCommand: string; readonly activeContext: string; }
+		| {
+			readonly catalog: SessionsCatalogListInput;
+			readonly openProjectChat?: (id: string) => Promise<void>;
+			readonly createChatProject?: () => Promise<void>;
+			readonly createProjectForConversation?: (creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void;
+			readonly editProject?: (read: (signal: AbortSignal) => Promise<ChatProjectEdit>, restoreFocus: () => void) => Promise<void>;
+			readonly accessibility: SessionsCatalogAccessibility;
+		}));
 
 /** Shared Sessions sidebar. The host supplies project dialogs and draft navigation. */
 export class SessionsList extends DomWidget {
@@ -261,9 +260,9 @@ export class SessionsList extends DomWidget {
 				const session = item && this.nativeRows.get(item)?.session;
 				const parent = this.tree.model.getParent(id)?.element;
 				return [session?.providerLabel.get(), session?.workspace.get()?.root, session?.title.get(),
-					this.catalogRows.get(id)?.groupingContext?.providerLabel?.get(),
-					parent?.dataset.section && this.sections.get(parent.dataset.section)?.title,
-					element.querySelector('.ash-sessions-list-item')?.getAttribute('aria-description')].filter(Boolean).join(' ');
+				this.catalogRows.get(id)?.groupingContext?.providerLabel?.get(),
+				parent?.dataset.section && this.sections.get(parent.dataset.section)?.title,
+				element.querySelector('.ash-sessions-list-item')?.getAttribute('aria-description')].filter(Boolean).join(' ');
 			},
 			sectionTitle: key => this.sections.get(key)!.title,
 			trackSelection: mode === 'code' || !!contributed,
@@ -892,11 +891,6 @@ export class SessionsList extends DomWidget {
 			onHide: (cancelled, reason) => {
 				if (this.rowMenu.value === menu) this.rowMenu.clear();
 				delegate.onHide?.(cancelled, reason);
-				if (reason === ContextViewHideReason.OutsidePointer) item.dismissMenuFromPointer();
-				else if (cancelled) {
-					const trigger = delegate.getAnchor();
-					if (isHTMLElement(trigger) && trigger.isConnected) trigger.focus({ preventScroll: true });
-				}
 			},
 		});
 	}
@@ -1896,6 +1890,7 @@ class SessionListItem extends AbstractDisposable {
 			const present = (actions: IAction[]) => {
 				if (actions.length && this.domNode.isConnected) showMenuForRow(this, {
 					getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: keyboard,
+					focusRestore: keyboard ? this.button : undefined,
 				});
 			};
 			const actions = this.getActions(CancellationToken.None);
@@ -1904,13 +1899,7 @@ class SessionListItem extends AbstractDisposable {
 		};
 		this.contextListeners = [
 			addDisposableListener(this.domNode, 'contextmenu', showMenu),
-			addDisposableListener(this.domNode, 'focusout', event => {
-				if (!isNode(event.relatedTarget) || !this.domNode.contains(event.relatedTarget)) {
-					this.domNode.classList.remove('menu-dismissed-by-pointer');
-				}
-			}),
 			addDisposableListener(this.domNode, 'keydown', event => {
-				this.domNode.classList.remove('menu-dismissed-by-pointer');
 				if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) showMenu(event);
 			}),
 		];
@@ -1933,11 +1922,6 @@ class SessionListItem extends AbstractDisposable {
 		if (!this.moreButton) this.actions.setActions([this.moreAction]);
 		this.actions.element.hidden = false;
 		if (this.catalogRow) this.setDisabled(!!this.catalogRow.disabled, !!this.catalogRow.actionsDisabled);
-	}
-
-	dismissMenuFromPointer(): void {
-		// The shield can return focus to More without a new browser focus modality.
-		this.domNode.classList.toggle('menu-dismissed-by-pointer', this.domNode.matches(':focus-within'));
 	}
 
 	get moreButton(): HTMLButtonElement | null {

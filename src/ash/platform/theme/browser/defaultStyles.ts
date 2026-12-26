@@ -107,7 +107,7 @@ export const defaultMenuStyles: IMenuStyles = Object.freeze({
 	selectionForegroundColor: colorVariable('menu.selectionForeground'),
 	selectionBackgroundColor: colorVariable('menu.selectionBackground'),
 	borderColor: colorVariable('border'),
-	separatorColor: colorVariable('border'),
+	separatorColor: colorVariable('menu.separatorBackground'),
 	shadowColor: colorVariable('widget.shadow'),
 	selectionBorderColor: colorVariable('menu.selectionBorder'),
 	scrollbarShadow: colorVariable('scrollbar.shadow'),

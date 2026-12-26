@@ -1,7 +1,7 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { trapTabFocus } from '../../../../base/browser/focus.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { IconSelectBox } from '../../../../base/browser/ui/icons/iconSelectBox.js';
 import { getRegisteredIcon, getWindowLxicons } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -116,20 +116,14 @@ export class ProjectAppearancePicker extends Disposable {
 		});
 		store.add(addDisposableListener(window, 'resize', layout));
 		layout();
-		anchor.focus();
 		if (this.view.show({
 			anchor,
 			content: panel,
 			presentation: 'menu',
 			gap: 4,
-			blockOutsidePointer: true,
-			focusRestore: ContextViewFocusRestore.Previous,
-			onHide: () => {
-				anchor.setAttribute('aria-expanded', 'false');
-				this.popup.clear();
-			},
+			dropdownTrigger: anchor,
+			onHide: () => this.popup.clear(),
 		})) {
-			anchor.setAttribute('aria-expanded', 'true');
 			grid.focus();
 		}
 	}

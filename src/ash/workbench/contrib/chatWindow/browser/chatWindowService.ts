@@ -18,6 +18,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -619,15 +620,13 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: Lxicon.dropDownButton,
 			label: localize({ bundle: 'ash.workbench', key: 'chatWindow.terminalPosition' }, 'Terminal Position'),
 			onClick: () => {
-				terminal.element.setAttribute('aria-expanded', 'true');
 				contextMenus.showContextMenu({
-					getAnchor: () => terminal.element,
+					...menuButtonTarget(terminal.element),
 					getCheckedActionsRepresentation: () => 'radio',
 					getActions: () => terminalPositions.map(position => {
 						const { id, title } = getTerminalPositionAction(position);
 						return { id, label: title.value, tooltip: '', enabled: true, checked: position === this.terminalPosition, run: () => run(id) };
 					}),
-					onHide: () => terminal.element.setAttribute('aria-expanded', 'false'),
 				});
 			},
 		}));

@@ -56,7 +56,7 @@ test('Desktop Startup Performance uses the Agents window clock and Chinese local
 	await quickaccess.runCommand('perfview.reportIssue');
 	await expect(agents.getByRole('checkbox', { name: '附带启动性能数据' })).toBeVisible();
 
-	const codeMode = agents.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true });
+	const codeMode = agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 	await codeMode.click();
 	await quickaccess.runCommand('perfview.show');
 	await report.waitForEditorContents(text => text.includes('已恢复 Agents 窗口'));

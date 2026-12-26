@@ -359,7 +359,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(code.locator('[data-section="projects"]')).toHaveCount(0);
 		await expect(codeRow).toHaveAttribute('data-parent-section', 'recent');
 		await grouping('Flat List', 'Projects');
-		await mode.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await mode.getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(projects).toHaveCount(0);
 		await grouping('Flat List', 'Projects');
 		await expect(secondProject).toHaveAttribute('aria-expanded', 'false');
@@ -391,7 +391,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await conversation.click({ button: 'right' });
 		await expectConversationMenu('code');
 		await captureMenu('code');
-		const chatMode = mode.getByRole('button', { name: 'Chat / Agents', exact: true });
+		const chatMode = mode.getByRole('button', { name: 'Ash', exact: true });
 		// Switch without an outside pointer event, so dismissal must come from the sidebar.
 		await chatMode.evaluate(button => (button as HTMLButtonElement).click());
 		await expect(chat).toBeVisible();
@@ -621,7 +621,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		const card = page.locator('.ash-projects-view [data-project-id]').filter({ has: page.getByRole('button', { name: project.name, exact: true }) });
 		await card.hover();
 		await card.getByRole('button', { name: 'Pin project', exact: true }).click();
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 		const chatSidebar = page.locator('.ash-chat-navigation-list:visible');
 		const pinnedProject = chatSidebar.locator('.ash-chat-navigation-project[data-parent-section="pinned"]');
 		await expect(pinnedProject).toContainText(project.name);
@@ -724,7 +724,7 @@ test.describe('Code project removal in Simplified Chinese', () => {
 				return [...members, outside].map(({ id }) => sessions.find(session => session.sessionId === id)?.status);
 			};
 			const page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const row = page.getByRole('button', { name, exact: true });
 			await expect(row.locator('[data-ash-icon-id="folder-opened"]')).toBeVisible();
 			for (const { id } of members) {
@@ -899,7 +899,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			const codeProjects = async () => (await client.request(APP_SERVER_METHODS['project/list'], { scope: 'code' })).projects;
 			expect(await codeProjects()).toEqual([]);
 			let page = await workbench.openAgentsWindow(target.kind);
-			const openCode = () => page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			const openCode = () => page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await openCode();
 			for (const id of sessionIds) {
 				await expect(page.locator(`[data-item="session:${id}"]`)).toHaveAttribute('data-parent-project-id', /.+/u);
@@ -1532,10 +1532,10 @@ test('Sessions Projects card navigation and creation are localized in Chinese', 
 	await expect(editor.getByText('资料.txt', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-sidebar-chinese.png') });
 	const modes = page.locator('.ash-window-mode-control');
-	await modes.getByRole('button', { name: '代码', exact: true }).click();
+	await modes.getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(sidebar).toBeHidden();
 	await expect(activity).toBeHidden();
-	await modes.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
+	await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 	await expect(chatSidebar).toBeVisible();
 	await expect(sidebar).toBeHidden();
 	await expect(chatProject).toHaveAttribute('aria-expanded', 'true');

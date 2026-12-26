@@ -146,7 +146,7 @@ test.describe('Localized Bots', () => {
 			await client.request(APP_SERVER_METHODS['agent/roles/createUser'], {
 				name: 'release-helper', description: 'Coordinates the rollout', prompt: 'Check release notes.',
 			});
-			const code = page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true });
+			const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 			await expect(code).toHaveAttribute('aria-pressed', 'false');
 			await page.locator('[data-action-id="sessions.search"] button').press('Enter');
 			const search = page.getByRole('dialog', { name: '搜索', exact: true });
@@ -174,7 +174,7 @@ test.describe('Localized Bots', () => {
 			await client.request(APP_SERVER_METHODS['agent/roles/createUser'], {
 				name: 'draft-helper', description: 'Personal helper', prompt: 'Personal helper fixture instructions.',
 			});
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
 			const tree = page.locator('.ash-contacts-editor').getByRole('tree');
 			const bots = page.locator('.ash-bots-page');
@@ -251,7 +251,7 @@ test.describe('Localized Bots', () => {
 			await expect(bots.getByRole('log')).not.toContainText(message);
 			expect((await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.filter(session => session.title === 'draft-helper')).toHaveLength(2);
 			await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
-			const code = page.locator('.ash-window-mode-control:visible').getByRole('button', { name: '代码', exact: true });
+			const code = page.locator('.ash-window-mode-control:visible').getByRole('button', { name: 'Code', exact: true });
 			if (await code.getAttribute('aria-pressed') !== 'true') await code.click();
 			await page.locator('.ash-sessions-list-item').getByText('draft-helper', { exact: true }).first().click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
@@ -268,7 +268,7 @@ test.describe('Localized Bots', () => {
 			await client.request(APP_SERVER_METHODS['agent/roles/createUser'], {
 				name: 'menu-helper', description: 'Menu target fixture', prompt: 'Check release notes.',
 			});
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
 			const tree = page.locator('.ash-contacts-editor').getByRole('tree');
 			const item = (name: string) => tree.getByRole('treeitem', { name, exact: true });
@@ -348,7 +348,7 @@ test.describe('Localized Bots', () => {
 			const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, page);
 			try {
 				await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'custom-bots-fixture', apiKey: 'isolated-bots-fixture-key' });
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 				const sourceTitle = 'Review composer source';
 				const source = startFromSource ? (await client.request(APP_SERVER_METHODS['session/create'], {
 					commandId: 'review-composer-source', access: 'workspace', title: sourceTitle, agent: { type: 'default' },
@@ -441,7 +441,7 @@ test.describe('Localized Bots', () => {
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, page);
 		try {
 			const { client } = connection;
-			const codeMode = () => page.locator('.ash-window-mode-control:visible').getByRole('button', { name: '代码', exact: true });
+			const codeMode = () => page.locator('.ash-window-mode-control:visible').getByRole('button', { name: 'Code', exact: true });
 			const openBots = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
 			const returnToCode = async () => {
 				await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
@@ -713,7 +713,7 @@ test.describe('Localized Bots', () => {
 				const { defaultTeamId } = await readProject();
 				return defaultTeamId ? (await client.request(APP_SERVER_METHODS['team/read'], { teamId: defaultTeamId })).team : undefined;
 			};
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const project = page.locator(`.ash-sessions-list:visible [data-project-id="${projectId}"]`);
 			const more = project.getByRole('button', { name: '更多项目操作', exact: true });
 			await project.getByRole('button', { name: 'Project Bots fixture', exact: true }).hover();
@@ -812,7 +812,7 @@ test.describe('Localized Bots', () => {
 				},
 			});
 			await expect.poll(async () => (await read()).thread.turns.at(-1)?.status).toBe('completed');
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-list:visible .ash-sessions-list-item').filter({ hasText: 'Bots fixture source' }).first().click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			const codeComposer = new Editor(chat.locator('.ash-chat-input-part'));

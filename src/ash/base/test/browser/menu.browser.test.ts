@@ -11,6 +11,23 @@ suite('Menu browser behavior', () => {
 		await browser.page.evaluate(kind => window.ashMenuTest.mount(kind), kind);
 	};
 
+	test('menu separators accept a theme override and remain visible without theme variables', async () => {
+		await open('grouped');
+		const menu = browser.page.getByRole('menu');
+		const divider = menu.getByRole('separator');
+		await expect(divider).toHaveCSS('border-bottom-style', 'solid');
+		await menu.evaluate(element => element.style.setProperty('--ash-menu-separatorBackground', '#123456'));
+		await expect(divider).toHaveCSS('border-bottom-color', 'rgb(18, 52, 86)');
+		await menu.evaluate(element => {
+			element.style.setProperty('--ash-menu-separatorBackground', 'initial');
+			element.style.setProperty('--ash-strokeThickness', 'initial');
+		});
+		await expect(divider).toHaveCSS('border-bottom-width', '1px');
+		const color = await divider.evaluate(element => getComputedStyle(element).borderBottomColor);
+		expect(color).not.toBe('rgb(18, 52, 86)');
+		expect(color).not.toBe('rgba(0, 0, 0, 0)');
+	});
+
 	test('keeps labels, shortcuts, dividers and submenu arrows on the same content edges', async () => {
 		await open('grouped');
 		const menu = browser.page.getByRole('menu');
@@ -93,6 +110,40 @@ suite('Menu browser behavior', () => {
 			await expect(browser.page.getByRole('button', { name: 'Outside', exact: true })).toBeFocused();
 		});
 	}
+
+	test('snapping a point menu preserves clearance below fractional window controls', async () => {
+		await open('basic');
+		await browser.page.evaluate(() => {
+			window.ashMenuTest.overlay(90, innerWidth - 210, 40.25);
+			window.ashMenuTest.popup(12.3, 0);
+		});
+		const popup = (await browser.page.locator('.ash-context-view-menu:popover-open').boundingBox())!;
+		expect(popup.x).toBe(12);
+		expect(popup.y).toBeGreaterThanOrEqual(40.25);
+		expect(popup.y).toBeLessThanOrEqual(41);
+	});
+
+	test('zoomed point menus keep their scrollable content inside the viewport', async () => {
+		await open('long');
+		const { page } = browser;
+		await page.setViewportSize({ width: 400, height: 300 });
+		await page.evaluate(() => {
+			document.body.style.zoom = '1.5';
+			const menu = document.querySelector<HTMLElement>('.ash-menu')!;
+			menu.style.removeProperty('max-height');
+			menu.style.width = '500px';
+			window.ashMenuTest.popup(390, 290);
+		});
+		const popup = (await page.locator('.ash-context-view-menu:popover-open').boundingBox())!;
+		expect(popup.x).toBeGreaterThanOrEqual(0);
+		expect(popup.y).toBeGreaterThanOrEqual(0);
+		expect(popup.x + popup.width).toBeLessThanOrEqual(400);
+		expect(popup.y + popup.height).toBeLessThanOrEqual(300);
+		const menu = page.getByRole('menu');
+		expect(await menu.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+		await menu.press('End');
+		await expect(menu.getByRole('menuitem', { name: 'First', exact: true })).toBeInViewport();
+	});
 
 	test('keyboard submenus avoid window controls through the shared floating host', async () => {
 		await open('nested');
@@ -300,6 +351,28 @@ suite('Menu browser behavior', () => {
 		await expect(row).toHaveAttribute('aria-expanded', 'false');
 		await browser.page.evaluate(() => window.ashMenuTest.dispose());
 		assert.equal(await browser.page.evaluate(() => window.ashMenuTest.state().shadowStyles), 0);
+	});
+
+	test('nested zoom across a shadow root preserves the submenu gap without currentCSSZoom', async () => {
+		await open('shadow');
+		const { page } = browser;
+		await page.evaluate(() => {
+			document.body.style.zoom = '1.25';
+			const host = document.querySelector<HTMLElement>('#shadow-host')!;
+			host.style.zoom = '1.2';
+			host.style.setProperty('--ash-menu-submenu-gap', '8px');
+			Object.defineProperty(Element.prototype, 'currentCSSZoom', { configurable: true, value: undefined });
+		});
+		const row = page.locator('[data-action-id="first"] > button');
+		await row.press('ArrowRight');
+		const choice = page.getByRole('menuitemradio', { name: 'Choice', exact: true });
+		await expect(choice).toBeFocused();
+		expect(await choice.evaluate(button => button.getRootNode() === document.querySelector('#shadow-host')!.shadowRoot)).toBe(true);
+		expect(await page.evaluate(() => window.ashMenuTest.state().shadowStyles)).toBe(1);
+		const parent = (await row.boundingBox())!;
+		const popup = (await page.locator('.ash-context-view-menu:popover-open').boundingBox())!;
+		expect(popup.x).toBe(Math.round(parent.x + parent.width + 8 * 1.25 * 1.2));
+		expect(Math.abs((await choice.boundingBox())!.y - parent.y)).toBeLessThanOrEqual(0.51);
 	});
 
 	test('opens leftward submenus aligned to the parent row', async () => {

@@ -152,7 +152,7 @@ for (const locale of ['en', 'zh-CN']) {
 
 		const page = await workbench.openAgentsWindow(target.kind);
 		const modes = page.locator('.ash-window-mode-control');
-		const code = modes.getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
 		await code.click();
 		const sidebar = page.locator('.ash-sessions-list:visible');
 		const viewport = sidebar.locator('.ash-sessions-list-items > .ash-scrollbar-viewport');
@@ -176,7 +176,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await page.mouse.wheel(0, 160);
 		await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
 		const top = await viewport.evaluate(element => element.scrollTop);
-		await modes.getByRole('button', { name: locale === 'zh-CN' ? '聊天 / Agents' : 'Chat / Agents', exact: true }).click();
+		await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 		await code.click();
 		await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(top);
 		await scrollbar.press('End');
@@ -194,7 +194,7 @@ for (const locale of ['en', 'zh-CN']) {
 			({ application, workbench } = await restartWorkbench());
 		}
 		const copy = locale === 'zh-CN'
-			? { idle: '空闲', working: '进行中', readyForReview: '待审阅', failed: '失败', stopped: '已停止', thread: '分支', code: '代码', picker: '选择聊天模型' }
+			? { idle: '空闲', working: '进行中', readyForReview: '待审阅', failed: '失败', stopped: '已停止', thread: '分支', code: 'Code', picker: '选择聊天模型' }
 			: { idle: 'Idle', working: 'Working', readyForReview: 'Ready for review', failed: 'Failed', stopped: 'Stopped', thread: 'Thread', code: 'Code', picker: 'Choose a chat model' };
 		const held = new Map<string, ServerResponse>();
 		const modelRequests: unknown[] = [];

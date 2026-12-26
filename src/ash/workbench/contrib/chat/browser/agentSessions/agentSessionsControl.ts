@@ -8,7 +8,7 @@ import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { localize } from '../../../../../nls.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchCompressibleAsyncDataTree, type WorkbenchCompressibleAsyncDataTreeOptions } from '../../../../../platform/list/browser/listService.js';
-import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
+import { menuButtonTarget, type IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { AgentSessionsFilter } from './agentSessionsFilter.js';
 import { isAgentSessionSection, type IAgentSession, type IAgentSessionsModel } from './agentSessionsModel.js';
 import { prepareSessionOpen } from './agentSessionsOpener.js';
@@ -90,7 +90,6 @@ export class AgentSessionsControl extends Disposable {
 		const filter = button(localize('chat.sessions.filter', 'Filter Sessions'), Lxicon.filter, () => {
 			if (this.menuItemId !== undefined) this.contextMenus.hideContextMenu();
 			this.menuItemId = '@filter';
-			filter.element.setAttribute('aria-expanded', 'true');
 			const choices = [
 				['all', localize('chat.sessions.filter.all', 'All Sessions')],
 				['running', localize('chat.sessions.filter.running', 'In Progress')],
@@ -98,7 +97,7 @@ export class AgentSessionsControl extends Disposable {
 				['pinned', localize('sessions.list.pinned', 'Pinned')],
 			] as const;
 			this.contextMenus.showContextMenu({
-				getAnchor: () => filter.element,
+				...menuButtonTarget(filter.element),
 				getActions: () => choices.map(([id, label]) => ({
 					id, label, tooltip: '', enabled: true, checked: this.filter.selection === id,
 					run: () => {
@@ -109,8 +108,6 @@ export class AgentSessionsControl extends Disposable {
 				})),
 				onHide: () => {
 					this.menuItemId = undefined;
-					filter.element.setAttribute('aria-expanded', 'false');
-					if (this.visible && !this.isDisposed) filter.focus();
 					if (this.updatePending) void this.update().catch(onUnexpectedError);
 				},
 			});
@@ -161,7 +158,7 @@ export class AgentSessionsControl extends Disposable {
 			}
 			renderer.updateFocus();
 		}));
-		this._register(renderer.onDidRequestContextMenu(event => this.showContextMenu(event.item, event.anchor, event.onHide)));
+		this._register(renderer.onDidRequestContextMenu(event => this.showContextMenu(event.item, menuButtonTarget(event.anchor, event.target))));
 		this._register(this.sessionsList.onDidChangeCollapseState(event => {
 			if (!event.browserEvent || !isAgentSessionSection(event.element) || this.sectionsBeforeSearch) return;
 			storage.store(`chat.agentSessions.collapsed.${encodeURIComponent(event.element.id)}`, event.collapsed, StorageScope.PROFILE, StorageTarget.USER);
@@ -194,7 +191,7 @@ export class AgentSessionsControl extends Disposable {
 			}
 			event.browserEvent.preventDefault();
 			event.browserEvent.stopPropagation();
-			this.showContextMenu(item, event.anchor, () => { if (this.visible && !this.isDisposed) this.sessionsList.domFocus(); });
+			this.showContextMenu(item, { getAnchor: () => event.anchor, focusRestore: this.sessionsList.element });
 		}));
 		// Managed list contents can be shorter than their viewport; include that empty space.
 		this._register(addDisposableListener(this.sessionsList.domNode, 'dblclick', event => {
@@ -356,7 +353,7 @@ export class AgentSessionsControl extends Disposable {
 		}) ?? false;
 	}
 
-	private showContextMenu(item: IAgentSession, anchor: ContextMenuAnchor, onHide: () => void): void {
+	private showContextMenu(item: IAgentSession, target: Pick<IContextMenuDelegate, 'getAnchor' | 'menuTarget' | 'focusRestore'>): void {
 		if (this.menuItemId !== undefined) this.contextMenus.hideContextMenu();
 		this.menuItemId = item.id;
 		const actions = [...this.options.getActions(item)];
@@ -367,9 +364,9 @@ export class AgentSessionsControl extends Disposable {
 			run: () => this.editors.openEditor(item.getEditorInput!(), { pinned: true }),
 		});
 		this.contextMenus.showContextMenu({
-			getAnchor: () => anchor, getActions: () => actions, onHide: () => {
+			...target, getActions: () => actions,
+			onHide: () => {
 				this.menuItemId = undefined;
-				onHide();
 				if (this.updatePending && !this.isDisposed) {
 					void this.update().catch(onUnexpectedError);
 				}

@@ -2,11 +2,11 @@ import './hover.css';
 import { Emitter } from '../../../common/event.js';
 import { cancelOnDispose, type CancellationToken } from '../../../common/cancellation.js';
 import { Disposable, MutableDisposable, DisposableStore, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
-import { addDisposableListener, getWindow, isHTMLElement, isNode, h, SafeTriangle } from '../../dom.js';
+import { addDisposableListener, getComposedEventTarget, getWindow, isComposedAncestor, isHTMLElement, isNode, h, SafeTriangle } from '../../dom.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { restoreFocus, trapTabFocus } from '../../focus.js';
 import { getAriaAttribute, setAriaAttribute } from '../aria/aria.js';
-import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
+import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybindingLabels.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
@@ -60,6 +60,11 @@ export interface HoverOptions {
 	readonly persistence?: HoverPersistence;
 	readonly enabled?: () => boolean;
 	readonly pointerHoverEnabled?: () => boolean;
+	/** Start the pointer delay on movement and restart it until the pointer settles. */
+	readonly waitForPointerRest?: boolean;
+	readonly focusHoverEnabled?: () => boolean;
+	/** Nested controls own their hints while the pointer or focus is inside them. */
+	readonly isNestedTrigger?: (source: EventTarget | null) => boolean;
 	readonly anchorAlignment?: AnchorAlignment;
 	readonly anchorAxisAlignment?: AnchorAxisAlignment;
 	readonly anchorPosition?: AnchorPosition;
@@ -87,13 +92,15 @@ export class Hover extends Disposable {
 	private readonly tooltipListeners = this._register(new DisposableStore());
 	private readonly contentLifetime = this._register(new DisposableStore());
 	private readonly _onDidShow = this._register(new Emitter<void>());
-	private readonly _onDidHide = this._register(new Emitter<void>());
+	private readonly _onDidHide = this._register(new Emitter<ContextViewHideReason | undefined>());
 	readonly onDidShow = this._onDidShow.event;
 	readonly onDidHide = this._onDidHide.event;
 	private readonly delayMs: HoverDelay;
 	private readonly persistence: HoverPersistence;
 	private readonly enabled: (() => boolean) | undefined;
 	private readonly pointerHoverEnabled: (() => boolean) | undefined;
+	private readonly waitForPointerRest: boolean;
+	private readonly isNestedTrigger: HoverOptions['isNestedTrigger'];
 	private readonly anchorAlignment: AnchorAlignment;
 	private readonly anchorAxisAlignment: AnchorAxisAlignment;
 	private readonly anchorPosition: AnchorPosition;
@@ -124,7 +131,7 @@ export class Hover extends Disposable {
 
 	constructor(options: HoverOptions) {
 		super();
-		const target = options.target;
+		const { target, focusHoverEnabled } = options;
 		this.element = target;
 		this.anchor = options.anchor ?? target;
 		this.content = options.content;
@@ -139,6 +146,8 @@ export class Hover extends Disposable {
 		this.persistence = options.persistence ?? 'transient';
 		this.enabled = options.enabled;
 		this.pointerHoverEnabled = options.pointerHoverEnabled;
+		this.waitForPointerRest = options.waitForPointerRest ?? false;
+		this.isNestedTrigger = options.isNestedTrigger;
 		this.anchorAlignment = options.anchorAlignment ??
 			AnchorAlignment.Center;
 		this.anchorAxisAlignment = options.anchorAxisAlignment ??
@@ -162,12 +171,14 @@ export class Hover extends Disposable {
 		}));
 
 		this._register(addDisposableListener(target, 'pointerenter', event => {
-			if (this.menu && event.pointerType === 'touch') return;
+			if ((this.menu || this.waitForPointerRest) && event.pointerType === 'touch') return;
+			if (this.waitForPointerRest && event.buttons !== 0) return;
 			this.travel = undefined;
 			this.pointerOver = true;
 			this.bindTargetExitListeners();
 			this.hideTimer.clear();
-			this.scheduleShow('pointer');
+			// Reflow and scrolling can put a row under a stationary pointer.
+			if (!this.waitForPointerRest) this.scheduleShow('pointer');
 		}));
 		this._register(addDisposableListener(target, 'pointerdown', () => {
 			this.pointerDown = true;
@@ -180,7 +191,8 @@ export class Hover extends Disposable {
 			// Focus returning from a dismissed hover or removed overlay must not reopen it.
 			const fromHover = isHTMLElement(event.relatedTarget) &&
 				event.relatedTarget.closest('.ash-hover') !== null;
-			if (this.menu || this.dialogLabel || this.pointerDown || !event.relatedTarget || fromHover) {
+			const keyboardFocus = focusHoverEnabled?.() ?? !!event.relatedTarget;
+			if (this.menu || this.dialogLabel || this.pointerDown || !keyboardFocus || fromHover || this.isNestedTrigger?.(getComposedEventTarget(event))) {
 				return;
 			}
 			this.scheduleShow('focus');
@@ -200,6 +212,39 @@ export class Hover extends Disposable {
 		if (this.targetExitListeners.value) return;
 		const listeners = new DisposableStore();
 		this.targetExitListeners.value = listeners;
+		let origin: { x: number; y: number; delay: number; } | undefined;
+		if (this.waitForPointerRest) {
+			let source: EventTarget | null;
+			let nested = false;
+			listeners.add(addDisposableListener(this.element, 'pointermove', event => {
+				if (!this.pointerOver || this.pointerDown || event.buttons !== 0 || event.pointerType === 'touch') return;
+				if (this.pointerLocked || this.hoverFocused || this.pointerHoverEnabled?.() === false) return;
+				const target = getComposedEventTarget(event);
+				if (source !== target) {
+					source = target;
+					nested = this.isNestedTrigger?.(source) ?? false;
+					if (nested) {
+						origin = undefined;
+						this.hide();
+					}
+				}
+				if (nested || this.visible) return;
+				// A cancelled visit stays dismissed until the pointer leaves the trigger.
+				if (origin && !this.showTimer.value) return;
+				// Compare with the start of the pause so slow travel accumulates but jitter does not.
+				if (origin && (event.clientX - origin.x) ** 2 + (event.clientY - origin.y) ** 2 < 2) return;
+				origin = { x: event.clientX, y: event.clientY, delay: origin?.delay ?? this.resolveDelay() };
+				this.showTimer.clear();
+				this.scheduleShow('pointer', origin.delay);
+			}));
+			listeners.add(addDisposableListener(this.element.ownerDocument, 'scroll', event => {
+				const target = getComposedEventTarget(event);
+				if (!this.hoverFocused && !this.pointerLocked && isNode(target) && isComposedAncestor(this.element, target)) {
+					origin = undefined;
+					this.hide();
+				}
+			}, true));
+		}
 		if (this.menu) {
 			// Let the pointer settle before a menu covers adjacent controls.
 			listeners.add(addDisposableListener(this.element, 'pointermove', event => {
@@ -215,6 +260,7 @@ export class Hover extends Disposable {
 			}, true));
 		}
 		listeners.add(addDisposableListener(this.element, 'pointerleave', event => {
+			origin = undefined;
 			this.pointerOver = false;
 			this.pointerDown = false;
 			this.releaseTargetExitListeners();
@@ -280,6 +326,9 @@ export class Hover extends Disposable {
 	show(focus = false): void {
 		this.showTimer.clear();
 		this.hideTimer.clear();
+		// A keyboard invocation can promote an existing preview to a menu with a shield.
+		const activateMenu = !!this.menu && focus;
+		if (activateMenu && this.visible && !this.hoverFocused) this.hide();
 		if (this.visible) {
 			if (focus) { this.focusTooltip(); }
 			return;
@@ -306,7 +355,7 @@ export class Hover extends Disposable {
 		const { anchorAxisAlignment, anchorPosition } = this.resolvePosition(hoverOptions?.position?.hoverPosition);
 		// Explicit show() calls also need exit tracking, even without a preceding enter event.
 		this.bindTargetExitListeners();
-		this.bindTooltipListeners(tooltip);
+		this.bindTooltipListeners(tooltip, activateMenu);
 		this.tooltip = tooltip;
 		if (this.menu || (this.dialogLabel && this.element.getAttribute('aria-haspopup') === 'dialog')) {
 			this.element.setAttribute('aria-expanded', 'true');
@@ -325,7 +374,10 @@ export class Hover extends Disposable {
 			anchorPosition,
 			gap: this.gap,
 			presentation: this.menu ? 'menu' : this.dialogLabel ? 'dialog' : 'hover',
-			focusRestore: this.menu ? ContextViewFocusRestore.Previous : undefined,
+			blockOutsidePointer: activateMenu,
+			focusRestore: this.menu ? this.element : undefined,
+			closeOnTab: !!this.menu,
+			dismissOnFocusOut: !!this.menu,
 			isTargetWithin: this.isTargetWithin,
 			onHide: (reason) => this.didHide(reason),
 		});
@@ -398,7 +450,7 @@ export class Hover extends Disposable {
 		return { anchorAxisAlignment, anchorPosition };
 	}
 
-	private bindTooltipListeners(tooltip: HTMLDivElement): void {
+	private bindTooltipListeners(tooltip: HTMLDivElement, activateMenu: boolean): void {
 		const ownerDocument = this.element.ownerDocument;
 		this.tooltipListeners.clear();
 		if (this.trapFocus) this.tooltipListeners.add(trapTabFocus(tooltip));
@@ -430,6 +482,8 @@ export class Hover extends Disposable {
 		}));
 
 		this.tooltipListeners.add(addDisposableListener(ownerDocument, 'pointermove', event => this.handlePointerMove(event, tooltip)));
+		// ContextView owns the full dismissal gesture for an activated menu.
+		if (activateMenu) return;
 		const dismissOutsideTooltip = (event: Event) => {
 			if (this.isInsideHover(event.target)) {
 				return;
@@ -465,14 +519,12 @@ export class Hover extends Disposable {
 		return !this.dialogLabel && (compact ?? typeof content === 'string');
 	}
 
-	private scheduleShow(trigger: 'pointer' | 'focus'): void {
+	private resolveDelay(): number {
+		return Math.max(0, typeof this.delayMs === 'function' ? this.delayMs() : this.delayMs);
+	}
+
+	private scheduleShow(trigger: 'pointer' | 'focus', delay?: number): void {
 		if (this.visible || this.showTimer.value) return;
-		const delayMs = Math.max(
-			0,
-			typeof this.delayMs === 'function'
-				? this.delayMs()
-				: this.delayMs,
-		);
 		this.showTimer.value = disposableWindowTimeout(
 			getWindow(this.element),
 			() => {
@@ -480,7 +532,7 @@ export class Hover extends Disposable {
 				if (trigger === 'pointer' && this.pointerHoverEnabled?.() === false) return;
 				this.show();
 			},
-			delayMs,
+			delay ?? this.resolveDelay(),
 		);
 	}
 
@@ -570,7 +622,7 @@ export class Hover extends Disposable {
 		this.showTimer.clear();
 		this.hideTimer.clear();
 		const wasVisible = this._visible;
-		const returnFocus = reason === ContextViewHideReason.Escape && this.hoverFocused;
+		const returnFocus = !this.menu && reason === ContextViewHideReason.Escape && this.hoverFocused;
 		this._visible = false;
 		this.travel = undefined;
 		this.hoverFocused = false;
@@ -587,7 +639,7 @@ export class Hover extends Disposable {
 			this.element.removeAttribute('aria-controls');
 		}
 		if (returnFocus) restoreFocus(this.element);
-		if (wasVisible) this._onDidHide.fire();
+		if (wasVisible) this._onDidHide.fire(reason);
 	}
 }
 

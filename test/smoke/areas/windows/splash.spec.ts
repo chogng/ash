@@ -277,7 +277,7 @@ test.describe('Agent Window startup assets', () => {
 			await workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
 			await expect(page.locator('[data-part="editor"] .stanza-editor-input')).toBeVisible();
 			expect(await hasRenameModule()).toBe(true);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 			await expect(chat.locator('.stanza-editor-line-text').first()).toHaveText('Retain this Chat draft');
 		} finally { await cdp.detach(); }
 	});

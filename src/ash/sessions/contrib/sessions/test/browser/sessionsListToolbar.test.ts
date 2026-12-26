@@ -78,6 +78,27 @@ suite('Sessions list toolbar', () => {
 		}
 	});
 
+	test('the project menu keeps a visible divider when the theme has a transparent contrast border', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const project = page.locator('.ash-sessions-list:visible').getByRole('treeitem', { name: 'Search project fixture', exact: true });
+		await page.addStyleTag({ content: '.ash-sessions-window { --ash-contrastBorder: transparent; }' });
+		await project.hover();
+		await project.getByRole('button', { name: 'More project actions', exact: true }).click();
+		const menu = page.getByRole('menu');
+		const divider = menu.getByRole('separator');
+		await expect(divider).toBeVisible();
+		const edit = (await menu.getByRole('menuitem', { name: 'Edit', exact: true }).boundingBox())!;
+		const archive = (await menu.getByRole('menuitem', { name: 'Archive', exact: true }).boundingBox())!;
+		const line = (await divider.boundingBox())!;
+		expect(line.y).toBeGreaterThan(edit.y + edit.height);
+		expect(line.y + line.height).toBeLessThan(archive.y);
+		await expect(divider).toHaveCSS('border-bottom-style', 'solid');
+		expect(await divider.evaluate(element => getComputedStyle(element).borderBottomColor)).not.toBe('rgba(0, 0, 0, 0)');
+	});
+
 	test('collapsed projects show the pending session status across themes', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&projectNeedsInput&locale=en');
@@ -139,7 +160,7 @@ suite('Sessions list toolbar', () => {
 			const session = chinese ? '新建会话' : 'New Session';
 			for (const mode of ['chat', 'code']) {
 				if (mode === 'code') {
-					await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+					await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 				}
 				const navigation = page.locator('.ash-sessions-activity-content');
 				const create = navigation.getByRole('button', { name: mode === 'chat' ? chat : session, exact: true });
@@ -195,7 +216,7 @@ suite('Sessions list toolbar', () => {
 			await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await expect(page.locator('.ash-sessions-list[data-mode="chat"]:visible').getByRole('button', { name: 'Search project fixture', exact: true })).toBeVisible();
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
 			const projects = list.locator('[data-section="projects"]');
 			const toggle = projects.getByRole('button', { name: projectsName, exact: true });
@@ -256,7 +277,7 @@ suite('Sessions list toolbar', () => {
 					await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 					if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 					if (mode === 'code') {
-						await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+						await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 					}
 				});
 
@@ -339,6 +360,36 @@ suite('Sessions list toolbar', () => {
 						await expect(action).toHaveCSS('border-width', '0px');
 						await expect(action).toHaveCSS('border-radius', '6px');
 					}
+				});
+
+				test('the grouping menu shields the Projects heading from hover and dismissal clicks', async () => {
+					const { page } = browser;
+					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
+					const projects = list.locator('[role="treeitem"][data-tree-id="section:projects"]');
+					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
+					const more = projects.getByRole('button', { name: moreName, exact: true });
+					const menu = page.getByRole('menu');
+
+					const background = await projects.evaluate(row => getComputedStyle(row).backgroundColor);
+					await toggle.hover();
+					await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+					await expect(projects).not.toHaveCSS('background-color', background);
+					const { x, y, width, height } = (await toggle.boundingBox())!;
+					await more.click();
+					await expect(menu).toBeFocused();
+					expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
+					await expect(projects).toHaveCSS('background-color', background);
+					await menu.getByRole('menuitem', { name: chinese ? '分组方式 项目' : 'Group By Projects', exact: true }).hover();
+					await expect(page.getByRole('menuitemradio', { name: chinese ? '状态' : 'Status', exact: true })).toBeVisible();
+					await page.mouse.move(x + width / 2, y + height / 2);
+					expect(await projects.evaluate(row => row.matches(':hover'))).toBe(false);
+					await expect(page.locator('[role="menu"]:focus')).toHaveCount(1);
+					await page.mouse.down();
+					await page.mouse.up();
+					await expect(menu).toHaveCount(0);
+					await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+					await toggle.click();
+					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 				});
 
 				test('expands and collapses the addressed section without moving focus', async () => {

@@ -30,14 +30,14 @@ export class CreatePullRequestContextView extends Disposable {
 
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IContextViewService private readonly contextViews: IContextViewService,
+		@IContextViewService contextViews: IContextViewService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@IQuickInputService private readonly input: IQuickInputService,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		// The form outlives action menus, which use the window's shared context view.
+		// The form outlives its child menus.
 		this.formContextView = this._register(new ContextView(contextViews.container));
 		this.owner = this.selectionKey();
 		this._register(sessions.onDidChange(() => { if (this.selectionKey() !== this.owner) { this.dispose(); } }));
@@ -88,7 +88,6 @@ export class CreatePullRequestContextView extends Disposable {
 		this.widget.value = widget;
 		if (this.formContextView.show({
 			anchor, content: widget.domNode, presentation: 'plain', focusRestore: ContextViewFocusRestore.Previous,
-			isTargetWithin: target => [...this.contextViews.container.querySelectorAll('[role="menu"]')].some(menu => menu.contains(target)),
 			onHide: () => this.dispose(),
 		})) { widget.focus(); }
 		else { this.dispose(); }

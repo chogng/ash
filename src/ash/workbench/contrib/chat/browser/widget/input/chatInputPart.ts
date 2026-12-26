@@ -47,7 +47,7 @@ import { CancellationError, isCancellationError } from '../../../../../../base/c
 import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputCompactControls, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
-import { ChatChangesPill } from './chatChangesPill.js';
+import { ChatInputChangesRow } from './chatInputChangesRow.js';
 import { ChatSessionWorkingSet } from './chatSessionWorkingSet.js';
 import { ChatWorkingLogo } from '../chatWorkingLogo.js';
 import type { SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
@@ -385,7 +385,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly queueContextKeys: { hasText: IContextKey<boolean>; startsTaskCommand: IContextKey<boolean>; running: IContextKey<boolean>; blocked: IContextKey<boolean>; progress: IContextKey<boolean>; };
 	private readonly inlineActionsToolbar: WorkbenchToolBar | undefined;
 	protected readonly inputFooter: HTMLElement | undefined;
-	private readonly changesPill: ChatChangesPill;
+	private readonly changesRow: ChatInputChangesRow;
 	private readonly sessionWorkingSet: ChatSessionWorkingSet;
 	private readonly canvasPills: CanvasesPillControl | undefined;
 	private readonly conversation = observableValue<ChatInputState['conversation']>(this, undefined);
@@ -666,10 +666,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.secondaryToolbarContainer = options.renderSecondaryToolbar === false
 			? undefined
 			: this.createSecondaryToolbar(contextMenuService);
-		this.changesPill = this._register(instantiationService.createInstance(ChatChangesPill, this.element, () => {
+		this.changesRow = this._register(instantiationService.createInstance(ChatInputChangesRow, this.element, () => {
 			void this.runSecondaryAction(async () => { await this.delegate.openChanges?.(this.state.changesRevision); });
 		}, () => this.focus(), this.delegate.readWorkspaceChanges));
-		this.sessionWorkingSet = this._register(instantiationService.createInstance(ChatSessionWorkingSet, this.changesPill.actionsDomNode,
+		this.sessionWorkingSet = this._register(instantiationService.createInstance(ChatSessionWorkingSet, this.changesRow.actionsDomNode,
 			async (revision: string, file: ChatChangedFileTarget) => {
 				const lifecycle = this.inputLifecycle.signal;
 				try {
@@ -720,7 +720,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 							() => focused?.isConnected ? focused.focus() : this.focus(), AccessibilityVerbositySettingId.Chat);
 					}
 					const footerFocused = focused && (this.inputFooter?.contains(focused) || this.secondaryToolbarContainer?.contains(focused));
-					const changesFocused = focused && this.changesPill.domNode.contains(focused);
+					const changesFocused = focused && this.changesRow.domNode.contains(focused);
 					const referencePreview = focused?.closest<HTMLElement>('.ash-chat-context-reference-preview');
 					const previewAttachment = referencePreview && this.inlineContext.variables.find(reference => reference.id === referencePreview.dataset.attachmentId);
 					const previewName = previewAttachment?.name ?? this.state.draft?.files.find(file => file.id === referencePreview?.dataset.attachmentId)?.name;
@@ -777,8 +777,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (error) { this.publishDictationError(error); }
 		}));
 		if (!this.secondaryToolbarContainer) this.element.append(this.status);
-		this.element.append(this.dictationPreview, this.interaction, this.followups.domNode, this.changesPill.domNode, this.sessionWorkingSet.domNode, this.inputContainer);
-		if (this.canvasPills) { this.element.insertBefore(this.canvasPills.domNode, this.changesPill.domNode); }
+		this.element.append(this.dictationPreview, this.interaction, this.followups.domNode, this.changesRow.domNode, this.sessionWorkingSet.domNode, this.inputContainer);
+		if (this.canvasPills) { this.element.insertBefore(this.canvasPills.domNode, this.changesRow.domNode); }
 		if (this.inputFooter) this.element.append(this.inputFooter);
 		if (this.secondaryToolbarContainer) this.element.append(this.secondaryToolbarContainer);
 		refreshChatInputStack(this.element);
@@ -1073,9 +1073,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	get isSubmitting(): boolean { return this.submitting; }
 
-	get changesActionsHost(): HTMLElement { return this.changesPill.domNode; }
+	get changesActionsHost(): HTMLElement { return this.changesRow.domNode; }
 	get replyOnly(): boolean { return this.options.replyOnly === true; }
-	get changesSummaryVisible(): IObservable<boolean> { return this.changesPill.summaryVisible; }
+	get changesSummaryVisible(): IObservable<boolean> { return this.changesRow.summaryVisible; }
 	get composerForm(): HTMLElement { return this.inputContainer; }
 	get usesInlineVoiceControls(): boolean { return this.inlineActionsToolbar !== undefined; }
 	get composerFooter(): HTMLElement | undefined { return this.inputFooter; }
@@ -1708,7 +1708,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.visible = visible;
 		this.toolConfirmation?.setVisible(visible && !this.state.aiDisabled && this.state.phase !== 'submitting');
 		this.inputDecorations?.update();
-		this.changesPill.setVisible(visible);
+		this.changesRow.setVisible(visible);
 		this.renderSessionWorkingSet();
 		this.updateNoticeHosts();
 		this.renderStatus();
@@ -1771,7 +1771,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.inputDecorations?.update();
 		this.updateNoticeHosts();
 		this.conversation.set(state.conversation, undefined);
-		this.changesPill.render(state.changes, this.delegate.openChanges !== undefined, state.changesScope, state.changesError);
+		this.changesRow.render(state.changes, this.delegate.openChanges !== undefined, state.changesScope, state.changesError);
 		this.renderSessionWorkingSet();
 		this.renderStatus();
 		this.renderInteraction(state);

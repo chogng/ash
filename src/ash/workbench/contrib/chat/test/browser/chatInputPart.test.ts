@@ -4928,6 +4928,9 @@ suite('chatInput browser component', () => {
 		});
 		const trigger = page.getByRole('button', { name: '审查变更文件', exact: true });
 		const list = page.getByRole('region', { name: '审查变更文件' });
+		await page.evaluate(() => window.ashChatInputIntegration.setChanges(undefined));
+		await expect(page.locator('.ash-chat-changes-pill')).toBeHidden();
+		await expect(trigger).toBeVisible();
 		await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 		await trigger.press('Enter');
 		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -4967,8 +4970,13 @@ suite('chatInput browser component', () => {
 		});
 		expect(transition).toEqual([{ text: '+100', marker: '"*"', animations: 3 }, { text: '−10', marker: '"*"', animations: 3 }]);
 		await expect(changes).toHaveAccessibleName('Open Session Changes: 2 files, 100 lines added, 10 lines removed. Line counts exclude files that cannot be compared as text.');
+		await expect(changes).toHaveAttribute('title', /Line counts exclude files/);
 		await expect(changes).toBeFocused();
 		await expect(changes.locator('.ash-chat-changes-statistics')).toHaveAttribute('aria-hidden', 'true');
+		await page.evaluate(() => window.ashChatInputIntegration.setChanges({ files: 2, additions: 100, deletions: 10 }));
+		await expect(changes).toHaveAccessibleName('Open Session Changes: 2 files, 100 lines added, 10 lines removed');
+		expect(await changes.locator('.ash-animated-counter').evaluateAll(counters =>
+			counters.map(counter => getComputedStyle(counter, '::after').content))).toEqual(['none', 'none']);
 		await page.evaluate(() => window.ashChatInputIntegration.setChangesError('Repository unavailable'));
 		await expect(changes).toBeHidden();
 		await expect(page.getByRole('textbox', { name: 'Chat message', exact: true })).toBeFocused();
@@ -4999,6 +5007,8 @@ suite('chatInput browser component', () => {
 					await page.evaluate(() => window.ashChatInputIntegration.setChanges({ files: 3, additions: 677, deletions: 31 }));
 					await expect(changes).toBeVisible();
 					await expect(changes).toHaveText(locale === 'en' ? '3 files+677 −31' : '3 个文件+677 −31');
+					await expect(changes.locator('.ash-changes-stats')).toHaveCSS('flex-wrap', 'nowrap');
+					await expect(changes).toHaveCSS('font-variant-numeric', 'tabular-nums');
 					await expect(changes).toHaveAccessibleName(locale === 'en' ? 'Open Session Changes: 3 files, 677 lines added, 31 lines removed' : '打开会话变更：3 个文件，新增 677 行，删除 31 行');
 					for (const width of [240, 450]) {
 						await page.locator('main').evaluate((element, width) => { element.style.width = `${width}px`; }, width);
@@ -5276,7 +5286,7 @@ suite('chatInput browser component', () => {
 			await page.evaluate(() => window.ashChatInputIntegration.setChangesScope('workspace'));
 			await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.workspaceChangesReads())).toBe(2);
 			await page.evaluate(() => window.ashChatInputIntegration.releaseWorkspaceChanges({ files: 2, additions: 3, deletions: 1 }));
-			await expect(changes).toHaveAccessibleName('Open Workspace Changes: 2 files, 3 lines added, 1 lines removed');
+			await expect(changes).toHaveAccessibleName('Open Workspace Changes: 2 files, 3 lines added, 1 line removed');
 			await page.evaluate(() => window.ashChatInputIntegration.setVisible(false));
 			await page.clock.runFor(15000);
 			expect(await page.evaluate(() => window.ashChatInputIntegration.workspaceChangesReads())).toBe(2);

@@ -348,12 +348,12 @@ configurationRegistry.registerConfiguration<boolean>({
 	schema: { type: 'boolean' },
 	parse(value: unknown): boolean {
 		if (typeof value === 'boolean') { return value; }
-		throw new TypeError(localize('chat.tips.enabled.invalid', 'The Chat tips setting must be a boolean.'));
+		throw new TypeError(localize('chat.tips.enabled.invalid', 'Choose whether to show tips.'));
 	},
 	setting: {
 		valueType: 'boolean',
-		get title() { return localize('chat.tips.enabled.title', 'Show Chat tips'); },
-		get description() { return localize('chat.tips.enabled.description', 'Show tips in new Code sessions in the Agents window.'); },
+		get title() { return localize('chat.tips.enabled.title', 'Tips'); },
+		get description() { return localize('chat.tips.enabled.description', 'Show helpful tips in new chats and sessions.'); },
 	},
 });
 
@@ -385,8 +385,8 @@ configurationRegistry.registerConfiguration<'queue' | 'steer'>({
 	setting: {
 		valueType: 'select',
 		control: 'segmented',
-		get title() { return localize('chat.queuePicker.defaultTitle', 'Follow-up message action'); },
-		get description() { return localize('chat.queuePicker.defaultDescription', 'Choose what Enter and the send button do while a task is running: Queue waits for completion; Steer adds instructions to it. Hold Alt to use the other action.'); },
+		get title() { return localize('chat.queuePicker.defaultTitle', 'Follow-up behavior'); },
+		get description() { return localize('chat.queuePicker.defaultDescription', 'Queue messages until the current task finishes, or steer it right away.'); },
 		get options() {
 			return [
 				{ value: 'queue' as const, label: localize('chat.queuePicker.optionQueue', 'Queue') },

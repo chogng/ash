@@ -125,7 +125,9 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 			gap: 4,
 			layer: contextViewLayer,
 			focusRestore: ContextViewFocusRestore.None,
-			blockOutsidePointer: true,
+			// Accessible View borrows focus and returns it to the current action.
+			dismissOnFocusOut: false,
+			dropdownTrigger: listOptions.dropdownTrigger,
 			isTargetWithin: target => list.contains(target),
 			onEscape: event => !event.shiftKey && list.clearFocusedFilter(),
 			onHide: reason => {

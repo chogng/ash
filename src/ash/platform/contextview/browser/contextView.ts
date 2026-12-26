@@ -25,8 +25,6 @@ import {
  */
 export interface IContextViewService extends IContextViewProvider {
 	readonly container: HTMLElement;
-	/** Allow dropdown buttons to handle repeat clicks while their menu is open. */
-	readonly allowDropdownToggle?: boolean;
 	/** Default icon placement for menus opened in this host. */
 	readonly menuIconPlacement?: IMenuOptions['iconPlacement'];
 }

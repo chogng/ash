@@ -424,7 +424,7 @@ async function readComposerShadow(
 }
 
 async function openSessionsComposer(page: Page, presentation: 'Chat' | 'Code'): Promise<Locator> {
-	const mode = presentation === 'Chat' ? 'Chat / Agents' : 'Code';
+	const mode = presentation === 'Chat' ? 'Ash' : 'Code';
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: mode, exact: true }).click();
 	await expect(page.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', presentation.toLowerCase());
 	const chat = page.locator('.ash-sessions-chat-slot :is(.ash-chat,.ash-native-chat):visible').first();
@@ -3612,7 +3612,7 @@ emptyWorkspaceTest('Sessions Activity Bar retains the Code draft, attachments an
 	let editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
 	await replaceChatInput(editor, 'Independent Chat draft');
 	const originalInput = await editor.input.elementHandle();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).focus();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).focus();
 	await page.keyboard.press('ArrowRight');
 	await expect(
 		page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
@@ -3682,7 +3682,7 @@ emptyWorkspaceTest('Sessions Activity Bar retains the Code draft, attachments an
 	await back.click();
 	await expectDraft('Edited from Code');
 	const restoredInput = await editor.input.elementHandle();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	await expect(page.locator('[data-part="editor"] .ash-projects')).toBeVisible();
 	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
@@ -3718,8 +3718,8 @@ focusTest.extend({ electronUserSettings: { 'workbench.locale': 'zh-CN' } })(
 		const ide = workbench.page;
 		const agents = await workbench.openAgentsWindow(target.kind);
 		const modes = agents.locator('.ash-window-mode-control');
-		const code = modes.getByRole('button', { name: '代码', exact: true });
-		const chat = modes.getByRole('button', { name: '聊天 / Agents', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
+		const chat = modes.getByRole('button', { name: 'Ash', exact: true });
 		const titlebarAction = agents.locator('.ash-sessions-titlebar-right').getByRole('button', { name: '打开 IDE', exact: true });
 		await code.click();
 		await expect(titlebarAction).toBeVisible();

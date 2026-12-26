@@ -75,7 +75,7 @@ export function showBlockedSessionsList(
 	const fixAll = fixes && action(localize('sessions.blocked.fixAll', 'Ask agents to fix failing checks'), Lxicon.sparkle, () => fix(indicator.blockedSessions.get()));
 	action(localize('sessions.blocked.ignoreAll', 'Ignore all current alerts'), Lxicon.clearAll, () => ignoreWithUndo(indicator.blockedSessions.get()));
 
-	type Row = IBlockedSession & { title: string; description: string };
+	type Row = IBlockedSession & { title: string; description: string; };
 	const ignore = localize('sessions.blocked.ignore', 'Ignore this alert');
 	const list = lifetime.add(new SessionsFlatList<Row>(results, {
 		ariaLabel: label,
@@ -174,6 +174,7 @@ export function showBlockedSessionsList(
 	}));
 	visible = contextViews.show({
 		anchor, content: panel, presentation: 'menu', gap: 4, anchorAlignment: AnchorAlignment.Center,
+		dropdownTrigger: anchor,
 		focusRestore: ContextViewFocusRestore.Previous,
 		onEscape: () => {
 			if (!search.value) return false;
@@ -183,12 +184,10 @@ export function showBlockedSessionsList(
 		},
 		onHide: () => {
 			visible = false;
-			anchor.removeAttribute('aria-expanded');
 			lifetime.dispose();
 		},
 	});
 	if (visible) {
-		anchor.setAttribute('aria-expanded', 'true');
 		search.focus();
 	} else lifetime.dispose();
 	return lifetime;

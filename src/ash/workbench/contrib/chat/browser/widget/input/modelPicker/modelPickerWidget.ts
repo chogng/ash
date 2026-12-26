@@ -77,9 +77,10 @@ export class ModelPickerWidget extends Disposable {
 			else { this.show(name, undefined, source === 'pointer' ? 'panel' : 'model'); }
 		}, () => this.enabled));
 		this._register(bindActionWidgetActivation(options, () => {
+			const expanded = options.getAttribute('aria-expanded') === 'true';
 			this.hide();
 			options.focus();
-			this.show(options, this.delegate.getSelectedModel());
+			if (!expanded) this.show(options, this.delegate.getSelectedModel());
 		}, () => this.enabled));
 		this._register(addDisposableListener(control, 'keydown', event => {
 			if (!this.enabled || event.isComposing) { return; }

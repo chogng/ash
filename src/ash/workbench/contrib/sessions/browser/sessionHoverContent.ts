@@ -98,8 +98,6 @@ export class SessionListPreview extends Disposable {
 			target: this.button,
 			anchor: this.anchor,
 			content,
-			delay: 300,
-			groupId: 'sessions-list-preview',
 			anchorAlignment: AnchorAlignment.Left,
 			anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 			anchorPosition: AnchorPosition.Below,

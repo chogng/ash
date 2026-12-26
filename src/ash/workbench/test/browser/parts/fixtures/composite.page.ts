@@ -36,8 +36,7 @@ import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { AuxiliaryBarPart } from '../../../../browser/parts/auxiliarybar/auxiliaryBarPart.js';
 import { Grid } from '../../../../../base/browser/ui/grid/grid.js';
-import { WorkbenchPartView } from '../../../../browser/workbenchPartView.js';
-import { Part } from '../../../../browser/part.js';
+import { Part, PartView } from '../../../../browser/part.js';
 import { PaneComposite } from '../../../../browser/panecomposite.js';
 import type { PartTitleProjection } from '../../../../browser/parts/views/viewPane.js';
 import { ChatViewTitleControl } from '../../../../contrib/chat/browser/widgetHosts/viewPane/chatViewTitleControl.js';
@@ -405,10 +404,10 @@ if (new URLSearchParams(location.search).has('partWidth')) {
 		override get minimumWidth(): number { return 200; }
 	}
 	const editor = resources.add(new EditorStub());
-	const editorView = new WorkbenchPartView('editor', editor);
-	const auxiliaryView = new WorkbenchPartView('auxiliarybar', part);
+	const editorView = new PartView('editor', editor);
+	const auxiliaryView = new PartView('auxiliarybar', part);
 	auxiliaryView.setFrameInsets({ left: 8, right: 8, top: 0, bottom: 0 });
-	const grid = resources.add(new Grid<WorkbenchPartView>(host, { type: 'branch', orientation: Orientation.HORIZONTAL, size: 1000, children: [{ type: 'leaf', view: editorView, size: 620 }, { type: 'leaf', view: auxiliaryView, size: 380 }] }));
+	const grid = resources.add(new Grid<PartView>(host, { type: 'branch', orientation: Orientation.HORIZONTAL, size: 1000, children: [{ type: 'leaf', view: editorView, size: 620 }, { type: 'leaf', view: auxiliaryView, size: 380 }] }));
 	grid.element.style.cssText = 'width:100%;height:100%';
 	grid.layout(1000, 400);
 	const pane = composite.getView('width-chat.view') as WidthView;
@@ -672,7 +671,7 @@ if (new URLSearchParams(location.search).has('edgeScrollbar')) {
 	const { Terminal } = await import('@xterm/xterm');
 	await import('@xterm/xterm/css/xterm.css');
 	editorHost.style.cssText = 'position:fixed;top:0;right:0;width:800px;height:500px;display:flex;flex-direction:column;z-index:100';
-	const editorView = new WorkbenchPartView('editor', editor);
+	const editorView = new PartView('editor', editor);
 	editorView.setFrameInsets({ left: 0, right: 4, top: 0, bottom: 0 });
 	editorView.element.style.flex = '0 0 260px';
 	editorHost.append(editorView.element);

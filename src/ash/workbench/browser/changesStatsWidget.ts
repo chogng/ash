@@ -30,14 +30,6 @@ export class ChangesStatsWidget extends Disposable {
 		const element = h(container.ownerDocument, 'span', { className: 'ash-changes-stats' });
 		container.append(element);
 		this._register(toDisposable(() => element.remove()));
-		if (showFiles) {
-			const files = h(container.ownerDocument, 'span', { className: 'ash-changes-stats-files' });
-			element.append(files, container.ownerDocument.createTextNode(' '));
-			this._register(autorun(reader => {
-				const value = stats.read(reader);
-				files.textContent = value ? getChangesStatsFilesLabel(value.files) : '';
-			}));
-		}
 		this._register(instantiationService.createInstance(AnimatedCounterWidget, element, {
 			prefix: '+', cssClassName: 'ash-changes-stats-added', direction: 'topToBottom',
 			count: derived(reader => stats.read(reader)?.insertions),
@@ -47,5 +39,14 @@ export class ChangesStatsWidget extends Disposable {
 			prefix: '−', cssClassName: 'ash-changes-stats-removed', direction: 'bottomToTop',
 			count: derived(reader => stats.read(reader)?.deletions),
 		}));
+		if (showFiles) {
+			const files = h(container.ownerDocument, 'span', { className: 'ash-changes-stats-files' });
+			element.prepend(files);
+			const fileCount = stats.map(value => value?.files);
+			this._register(autorun(reader => {
+				const count = fileCount.read(reader);
+				files.textContent = count === undefined ? '' : getChangesStatsFilesLabel(count);
+			}));
+		}
 	}
 }

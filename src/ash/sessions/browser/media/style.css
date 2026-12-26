@@ -692,28 +692,10 @@
 }
 
 .ash-sessions-window .ash-select-box-option-separator-before::before {
-	border-color: var(--ash-menu-divider-color);
 	inset-inline: max(
 		0px,
 		calc(var(--ash-menu-divider-inset) - var(--ash-menu-padding))
 	);
-}
-
-.ash-sessions-window :is(.ash-menu, .ash-select-box-list, .ash-action-widget) {
-	--ash-menu-divider-color: var(
-		--ash-contrastBorder,
-		color-mix(in srgb, var(--ash-menu-foreground) 10%, transparent)
-	);
-}
-
-.ash-sessions-window .ash-action-widget {
-	--ash-action-widget-divider: var(--ash-strokeThickness) solid
-		var(--ash-menu-divider-color);
-
-	.ash-tabbed-action-list-footer.has-divider::before,
-	.ash-chat-model-picker-section::before {
-		border-block-start: var(--ash-action-widget-divider);
-	}
 }
 
 .ash-sessions-window .ash-menu {

@@ -190,11 +190,11 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	);
 	const indicator = createIndicator();
 	using services = new InstantiationService();
-	services.registerInstance(IHoverService, { setupHover: () => toDisposable(() => {}) } as unknown as IHoverService);
+	services.registerInstance(IHoverService, { setupHover: () => toDisposable(() => { }) } as unknown as IHoverService);
 	services.registerInstance(ISessionSummaryHoverService, services.createInstance(SessionSummaryHoverService));
 	services.registerInstance(IChatService, {
 		onDidChangeInteractionOffer: Event.None, getInteractionOffer: () => undefined,
-		subscribeThread: async () => {}, unsubscribeThread: async () => {},
+		subscribeThread: async () => { }, unsubscribeThread: async () => { },
 	} as unknown as IChatService);
 	const openList = (fixes?: BlockedSessionsCIFixModel) => showBlockedSessionsList(contextViews, navigation, indicator,
 		fixes, notifications, anchor, () => opened.push('all'), services);
@@ -406,7 +406,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 		menuButton().click();
 
 		assert.equal(openMenus(), 1);
-		assert.deepEqual([...titlebar.domNode.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['应用程序菜单', '隐藏侧栏', 'Back', 'Forward', 'Chat / Agents', 'Code']);
+		assert.deepEqual([...titlebar.domNode.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['应用程序菜单', '隐藏侧栏', 'Back', 'Forward', 'Ash', 'Code']);
 		assert.equal(titlebar.domNode.querySelector('[role="toolbar"]')?.getAttribute('aria-label'), '标题栏左侧操作');
 		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
 		settingsVisible.set(true);
@@ -419,7 +419,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 		titlebar.dispose();
 		assert.equal(openMenus(), 0);
 		using systemMenuTitlebar = registerTestComponentServices(services).createInstance(TitlebarPart, browser.window.document.body, 'actions-only');
-		assert.deepEqual([...systemMenuTitlebar.domNode.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['隐藏侧栏', 'Back', 'Forward', 'Chat / Agents', 'Code']);
+		assert.deepEqual([...systemMenuTitlebar.domNode.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['隐藏侧栏', 'Back', 'Forward', 'Ash', 'Code']);
 		const sidebarToggle = systemMenuTitlebar.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.sessions.toggleSidebar"] button')!;
 		sidebarToggle.click();
 		assert.equal(systemMenuTitlebar.domNode.querySelector('[data-action-id="ash.sessions.toggleSidebar"] button')!.getAttribute('aria-pressed'), 'false');

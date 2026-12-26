@@ -228,7 +228,7 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 			({ application, workbench } = await restartWorkbench());
 		}
 		const copy = locale === 'zh-CN'
-			? { code: '代码', picker: '选择聊天模型', auto: '自动', open: '打开 draft-source.txt', addContext: '添加上下文', upload: '上传', folder: '添加文件夹', rename: '会话名称', detach: '在新窗口中打开' }
+			? { code: 'Code', picker: '选择聊天模型', auto: '自动', open: '打开 draft-source.txt', addContext: '添加上下文', upload: '上传', folder: '添加文件夹', rename: '会话名称', detach: '在新窗口中打开' }
 			: { code: 'Code', picker: 'Choose a chat model', auto: 'Auto', open: 'Open draft-source.txt', addContext: 'Add context', upload: 'Upload', folder: 'Add folder', rename: 'Session name', detach: 'Open in new window' };
 		const provider = 'custom-sessions-draft-fixture';
 		const model = { provider, model: 'sessions-draft-model' };

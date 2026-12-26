@@ -19,8 +19,8 @@ resources.add(addDisposableListener(inside, 'contextmenu', event => {
 	const trigger = h(document, 'button', {}, 'Submenu');
 	overlays.show({
 		anchor: { left: event.clientX, top: event.clientY, width: 0, height: 0 },
-		content: trigger, presentation: 'menu', blockOutsidePointer: true,
-		isTargetWithin: target => nested.contains(target),
+		content: trigger, presentation: 'menu',
+		focusRestore: ContextViewFocusRestore.Previous,
 	});
 	trigger.focus();
 	trigger.onclick = () => {

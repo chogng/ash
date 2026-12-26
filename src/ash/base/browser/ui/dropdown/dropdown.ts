@@ -141,6 +141,7 @@ export class Dropdown extends Disposable {
 		}
 		const shown = contextView.show({
 			anchor: this.button,
+			dropdownTrigger: this.button,
 			content,
 			isMenu: true,
 			anchorAlignment: this.options.anchorAlignment,
@@ -201,10 +202,6 @@ export class DropdownMenu extends Disposable {
 		super();
 		button.setAttribute('aria-haspopup', 'menu');
 		button.setAttribute('aria-expanded', 'false');
-		// Don't blur an open menu before click gets to toggle it.
-		this._register(addDisposableListener(button, 'mousedown', event => {
-			if (this.visible && event.button === 0) event.preventDefault();
-		}));
 		if (activation === 'command') return;
 		this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
 		this._register(addDisposableListener(button, 'keydown', event => {
@@ -241,13 +238,7 @@ export class DropdownMenu extends Disposable {
 				getActions: () => actions,
 				autoSelectFirstItem,
 				cancellationToken: request.token,
-				onHide: (_cancelled, reason) => {
-					if (this.request.value !== request) return;
-					close();
-					if (reason === ContextViewHideReason.Escape && this.button.isConnected) {
-						this.button.focus({ preventScroll: true });
-					}
-				},
+				onHide: close,
 			});
 		};
 		try {

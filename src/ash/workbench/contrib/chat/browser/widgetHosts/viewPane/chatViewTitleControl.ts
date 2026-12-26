@@ -168,9 +168,7 @@ export class ChatViewTitleControl extends Disposable {
 				? { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY, targetWindow: tab.ownerDocument.defaultView ?? undefined }
 				: tab,
 			getActions: () => actions,
-			onHide: () => {
-				if (tab.isConnected && !this.tabsHost?.hidden) tab.querySelector<HTMLElement>('[role=tab]')?.focus();
-			},
+			focusRestore: tab.querySelector<HTMLElement>('[role=tab]') ?? undefined,
 		});
 	}
 
@@ -189,7 +187,7 @@ export class ChatViewTitleControl extends Disposable {
 				? { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY, targetWindow: this.titleButton.ownerDocument.defaultView ?? undefined }
 				: this.titleButton,
 			getActions: () => actions,
-			onHide: () => { if (this.titleButton.isConnected) this.titleButton.focus(); },
+			focusRestore: this.titleButton,
 		});
 	}
 

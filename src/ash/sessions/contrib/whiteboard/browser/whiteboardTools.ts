@@ -1,6 +1,6 @@
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorPosition, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -145,7 +145,6 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		store.add(addDisposableListener(content, 'keydown', event => {
 			const index = buttons.findIndex(button => button === event.target);
 			const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: -index, End: buttons.length - index - 1 };
-			if (event.key === 'Tab') { this.hidePicker(); anchor.focus(); return; }
 			if (index < 0 || !(event.key in steps)) { return; }
 			event.preventDefault();
 			event.stopPropagation();
@@ -156,16 +155,14 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		}));
 		this.pickerOpen = this.views.show({
 			anchor, content, anchorPosition: AnchorPosition.Above, gap: 8, presentation: 'menu',
-			isTargetWithin: target => anchor.contains(target),
-			onHide: reason => {
+			dropdownTrigger: anchor,
+			closeOnTab: true,
+			onHide: () => {
 				this.pickerOpen = false;
 				store.dispose();
-				anchor.setAttribute('aria-expanded', 'false');
-				if (reason === ContextViewHideReason.Escape) { anchor.focus(); }
 			},
 		});
 		if (this.pickerOpen) {
-			anchor.setAttribute('aria-expanded', 'true');
 			buttons[kinds.indexOf(this.shape)].focus();
 		} else { store.dispose(); }
 	}

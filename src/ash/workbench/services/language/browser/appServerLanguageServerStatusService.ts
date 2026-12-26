@@ -3,7 +3,7 @@ import { DeferredPromise } from '../../../../base/common/async.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { AnchorPosition, ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorPosition, ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { addDisposableListener, isHTMLElement } from '../../../../base/browser/dom.js';
 import { LanguageServerStatusWidget, type LanguageServerStatusFolder } from './languageServerStatusWidget.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
@@ -153,10 +153,6 @@ export class AppServerLanguageServerStatusService extends Disposable implements 
 		this.popup.value = resources;
 		this.widget = widget;
 		resources.add(toDisposable(() => {
-			// A replacement context view owns its own focus and must not be hidden.
-			if (widget.domNode.isConnected) {
-				view.hide();
-			}
 			if (this.widget === widget) {
 				this.widget = undefined;
 				this.setWidgetFocused(false);
@@ -176,15 +172,10 @@ export class AppServerLanguageServerStatusService extends Disposable implements 
 			}
 		}));
 		widget.update(this.widgetFolders());
-		if (isHTMLElement(anchor)) {
-			anchor.focus();
-		}
 		const shown = view.show({
 			anchor, content: widget.domNode, anchorPosition: AnchorPosition.Above,
 			// The window's shared tooltip host remains above this independent surface.
-			layer: -1, presentation: 'menu', focusRestore: ContextViewFocusRestore.Previous,
-			blockOutsidePointer: true,
-			isTargetWithin: target => widget.domNode.contains(target),
+			layer: -1, presentation: 'menu', focusRestore: isHTMLElement(anchor) ? anchor : undefined,
 			onHide: () => {
 				if (this.popup.value === resources) {
 					this.popup.clear();

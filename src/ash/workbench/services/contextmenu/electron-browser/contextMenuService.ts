@@ -1,7 +1,8 @@
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { isNode, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
+import { getActiveElement, isNode, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
+import { isFocusable, restoreFocus } from '../../../../base/browser/focus.js';
 import { suspendWindowDrag } from '../../../../base/browser/window.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -47,6 +48,7 @@ import { ContextMenuWindow } from './contextMenuWindow.js';
 
 interface ISystemMenuPopup {
 	readonly delegate: IContextMenuDelegate;
+	readonly focused?: Element | null;
 	readonly actions: ReadonlyMap<string, IAction>;
 	closed: boolean;
 	wasShown: boolean;
@@ -114,7 +116,10 @@ export class NativeContextMenuService extends Disposable
 			resolved.onHide?.(true);
 			return;
 		}
-		const popup: ISystemMenuPopup = { delegate: resolved, actions: serialized.actions, closed: false, wasShown: false };
+		const popup: ISystemMenuPopup = {
+			delegate: resolved, actions: serialized.actions, closed: false, wasShown: false,
+			focused: resolved.focusRestore && getActiveElement(resolved.focusRestore.ownerDocument),
+		};
 		this.activePopup = popup;
 		const lifetime = new DisposableStore();
 		this.popupLifetimes.set(popup, lifetime);
@@ -175,6 +180,13 @@ export class NativeContextMenuService extends Disposable
 		if (this.activePopup === popup) { this.activePopup = undefined; }
 		this.popupLifetimes.deleteAndDispose(popup);
 		try {
+			// Native popups keep DOM focus in the source document. Respect any later transfer.
+			const target = popup.delegate.focusRestore;
+			if (target && !this.isDisposed && !this.activePopup && !popup.closeOperation &&
+				!popup.delegate.cancellationToken?.isCancellationRequested && isFocusable(target) &&
+				getActiveElement(target.ownerDocument) === popup.focused) {
+				restoreFocus(target);
+			}
 			popup.delegate.onHide?.(didCancel);
 		} finally {
 			if (popup.wasShown) { this._onDidHideContextMenu.fire(); }

@@ -34,7 +34,7 @@ test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft',
 	await expect(composer.input).toBeFocused();
 	await composer.waitForEditorContents(text => text.includes('Help me create a scheduled task.'));
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 	await composer.waitForEditorContents(text => text === original);
 });
 
@@ -108,7 +108,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 	const model = { provider: 'custom-scheduled-fixture', model: 'scheduled-model' };
 	const defaultModel = { ...model, model: 'default-fixture' };
 	const tasks = [
-		{ kind: 'chat', title: 'Chat check', prompt: 'Check the morning agenda.', answer: 'Your agenda is clear.', action: 'Open chat', mode: 'Chat / Agents' },
+		{ kind: 'chat', title: 'Chat check', prompt: 'Check the morning agenda.', answer: 'Your agenda is clear.', action: 'Open chat', mode: 'Ash' },
 		{ kind: 'code', title: 'Code check', prompt: 'Check the workspace build.', answer: 'The build report is ready.', action: 'Open session', mode: 'Code' },
 	] as const;
 	// Only the model is simulated. Each reply depends on the instructions the scheduler actually sent.
@@ -271,7 +271,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			if (task.kind === 'code') await chatScheduled.click();
 			await row(task.title).getByRole('button', { name: task.action, exact: true }).click();
 			// Local workspace sessions also open in Chat when reached from its Scheduled page.
-			await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+			await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true })).toHaveAttribute('aria-pressed', 'true');
 			await expect(page.locator('.ash-chat-item-agentMessage').filter({ hasText: task.answer })).toBeVisible();
 			await expect(trail).toHaveCount(0);
 			await page.screenshot({ path: testInfo.outputPath(task.kind + '.png') });

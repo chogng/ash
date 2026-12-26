@@ -1,5 +1,6 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
@@ -103,7 +104,7 @@ export async function editDropdownOptions(accessor: ServicesAccessor, owner: HTM
 		draft.forEach((option, index) => {
 			const row = h(doc, 'div', { className: 'ash-sheet-dropdown-option' });
 			options.append(row);
-			const button = (icon: Icon, label: string, onClick: () => void, enabled = true) => rows.add(new Button(row, {
+			const button = (icon: Icon, label: string, onClick?: () => void, enabled = true) => rows.add(new Button(row, {
 				...defaultButtonStyles, icon, iconOnly: true, label, title: label, ariaLabel: label + ' ' + (index + 1), size: 'small', onClick, enabled,
 			}));
 			const applyColor = (color: string) => {
@@ -111,25 +112,26 @@ export async function editDropdownOptions(accessor: ServicesAccessor, owner: HTM
 				swatch.element.style.setProperty('--ash-sheet-option-color', color);
 				customEdit();
 			};
-			const swatch = button(Lxicon.circleFilled, colorLabel, () => menus.showContextMenu({
-				getAnchor: () => swatch.element, dropdownTrigger: swatch.element, iconPlacement: 'leading-with-trailing-check',
-				getMenuClassName: () => 'ash-sheet-menu', getCheckedActionsRepresentation: () => 'radio',
-				getActions: () => [
-					...dropdownColors.map(({ label, text }, i) => ({
-						id: 'sheet.dropdown.color.' + i, label, icon: Lxicon.circleFilled, iconColor: text, tooltip: '', enabled: true,
-						checked: option.color === text, run: () => applyColor(text),
-					})),
-					new Separator(),
-					{
-						id: 'sheet.dropdown.color.custom', label: localize({ bundle: 'ash.artifacts', key: 'sheetCustomColor' }, 'Custom color…'),
-						icon: Lxicon.symbolColor, tooltip: '', enabled: true, run: async () => {
-							const color = await instantiation.invokeFunction(pickSheetColor, owner, 'dropdown', option.color);
-							if (color && swatch.element.isConnected) applyColor(color);
-						}
-					},
-				],
+			const swatch = button(Lxicon.circleFilled, colorLabel);
+			rows.add(new DropdownMenu(swatch.element, () => [
+				...dropdownColors.map(({ label, text }, i) => ({
+					id: 'sheet.dropdown.color.' + i, label, icon: Lxicon.circleFilled, iconColor: text, tooltip: '', enabled: true,
+					checked: option.color === text, run: () => applyColor(text),
+				})),
+				new Separator(),
+				{
+					id: 'sheet.dropdown.color.custom', label: localize({ bundle: 'ash.artifacts', key: 'sheetCustomColor' }, 'Custom color…'),
+					icon: Lxicon.symbolColor, tooltip: '', enabled: true, run: async () => {
+						const color = await instantiation.invokeFunction(pickSheetColor, owner, 'dropdown', option.color);
+						if (color && swatch.element.isConnected) applyColor(color);
+					}
+				},
+			], {
+				showContextMenu: delegate => menus.showContextMenu({
+					...delegate, iconPlacement: 'leading-with-trailing-check',
+					getMenuClassName: () => 'ash-sheet-menu', getCheckedActionsRepresentation: () => 'radio',
+				}),
 			}));
-			swatch.element.setAttribute('aria-haspopup', 'menu');
 			swatch.element.style.setProperty('--ash-sheet-option-color', option.color);
 			const name = rows.add(new InputBox(row, { inputBoxStyles: defaultInputBoxStyles, presentation: 'field', ariaLabel: optionName + ' ' + (index + 1), placeholder: optionName }));
 			name.value = option.label;

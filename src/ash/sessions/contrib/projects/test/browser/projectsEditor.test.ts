@@ -41,7 +41,7 @@ suite('Projects toolbar', () => {
 		await page.getByRole('menuitem', { name: 'Remove from Symphony' }).click();
 		await expect(card).toBeVisible();
 		await expect(page.locator('.ash-sessions-navigation').getByRole('button', { name: 'New Session', exact: true })).toBeVisible();
-		await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 		await entry.click();
 		await expect(card).toBeVisible();
 		await catalog.getByRole('button', { name: 'New project', exact: true }).click();

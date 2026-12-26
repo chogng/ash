@@ -616,20 +616,19 @@ suite('Customize page', () => {
 		})).toBe(true);
 	});
 
-	test('icon buttons and badges show hints after 120ms while Add keeps its visible label only', async () => {
+	test('icon buttons and badges wait for a pause while Add keeps its visible label only', async () => {
 		const { page } = browser;
 		await openInstalledSkills(page);
 		const badge = page.getByRole('button', { name: 'code-review', exact: true }).locator('[data-ash-icon-id="verified"]');
 		const search = page.locator('.ash-customize-actions').getByRole('button', { name: 'Search', exact: true });
 		const tooltip = page.getByRole('tooltip');
-		// Opening the catalog focuses Search. Dismiss its pending hint before timing a fresh pointer visit.
-		await page.locator('#ash-customize-results-title').click();
 		const now = Date.now();
 		await page.clock.install({ time: now });
 		await page.clock.pauseAt(now + 1000);
+		expect(await tooltip.allTextContents()).toEqual([]);
 		for (const [target, label] of [[search, 'Search'], [badge, 'This badge confirms that Ash is the publisher.']] as const) {
 			await target.hover();
-			await page.clock.runFor(119);
+			await page.clock.runFor(499);
 			expect(await tooltip.allTextContents()).toEqual([]);
 			await page.clock.runFor(1);
 			await expect(tooltip).toHaveText(label);
@@ -775,7 +774,7 @@ suite('Customize page', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const root = page.locator('.ash-customize');
 		const mode = page.locator('.ash-window-mode-control');
-		const chat = mode.getByRole('button', { name: 'Chat / Agents', exact: true });
+		const chat = mode.getByRole('button', { name: 'Ash', exact: true });
 		const customize = page.locator('[data-action-id="sessions.open.customize"] button');
 		const conversationList = page.locator('.ash-chat-navigation-list');
 		await expect(conversationList).toBeVisible();

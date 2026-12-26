@@ -27,8 +27,7 @@ import { InlineEditInputBox } from '../../../src/ash/workbench/browser/parts/vie
 import { WorkbenchWindow } from '../../../src/ash/workbench/browser/window.js';
 import { WorkbenchState } from '../../../src/ash/platform/workspace/common/workspace.js';
 import { NotificationsToasts } from '../../../src/ash/workbench/browser/parts/notifications/notificationsToasts.js';
-import { Part } from '../../../src/ash/workbench/browser/part.js';
-import { WorkbenchPartView } from '../../../src/ash/workbench/browser/workbenchPartView.js';
+import { Part, PartView } from '../../../src/ash/workbench/browser/part.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../src/ash/workbench/common/contributions.js';
 import { CommandService } from '../../../src/ash/workbench/services/commands/common/commandService.js';
 import { BrowserWorkbenchEnvironmentService, IBrowserWorkbenchEnvironmentService } from '../../../src/ash/workbench/services/environment/browser/environmentService.js';
@@ -112,10 +111,10 @@ class Content extends Part {
 	}
 }
 const content = resources.add(new Content());
-const grid = resources.add(new Grid<WorkbenchPartView>(root, {
+const grid = resources.add(new Grid<PartView>(root, {
 	type: 'branch', orientation: Orientation.VERTICAL, size: innerHeight, children: [
-		{ type: 'leaf', view: new WorkbenchPartView('titlebar', titlebar), size: 35 },
-		{ type: 'leaf', view: new WorkbenchPartView('editor', content), size: innerHeight - 35 },
+		{ type: 'leaf', view: new PartView('titlebar', titlebar), size: 35 },
+		{ type: 'leaf', view: new PartView('editor', content), size: innerHeight - 35 },
 	],
 }));
 grid.element.style.cssText = 'width:100%;height:100%;flex:1 1 auto';

@@ -176,7 +176,7 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	assert.equal(list.notices.get()[0], undefined);
 });
 
-test('Sidebar Mica is opt-in and independent of the chat background', async () => {
+test('Translucent sidebar is opt-in and independent of the chat background', async () => {
 	using configuration = new SuggestionConfiguration();
 	const key = SessionsConfiguration.sidebarMica;
 	assert.equal(configuration.getValue(key), false);

@@ -13,11 +13,12 @@ import type { IKeybindingLabelStyles } from '../keybindinglabel/keybindinglabel.
 import { getActionForAltMode, type IAction, type IActionRunner, Separator, SubmenuAction } from '../../../common/actions.js';
 import { RunOnceScheduler } from '../../../common/async.js';
 import { onUnexpectedError } from '../../../common/errors.js';
-import { addDisposableListener, isNode, h, ModifierKeyEmitter, getActiveElement, getWindow, SafeTriangle } from '../../dom.js';
+import { addDisposableListener, isComposedAncestor, isNode, h, ModifierKeyEmitter, getActiveElement, getShadowRoot, getWindow, SafeTriangle } from '../../dom.js';
+import { createStyleSheet } from '../../domStylesheets.js';
 import { isModifierKey } from '../../keyboardEvent.js';
 import { Keybinding, logicalKey, matchesResolvedChord, resolveKeybinding, ResolvedKeybinding } from '../../../common/keybindings.js';
 import { isMacintosh } from '../../../common/platform.js';
-import { MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
+import { type IDisposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Scrollable } from '../../../common/scrollable.js';
 import { observeResize } from '../../observer.js';
 import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
@@ -354,17 +355,6 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		) {
 			throw new Error('Context view container belongs to another document');
 		}
-		const root = container.getRootNode();
-		const sharedView = this.options.submenuOptions?.submenuContextView;
-		this.contextView = sharedView ?? this._register(new ContextView(
-			this.contextViewContainer ?? (root.nodeType === 11 && 'host' in root ? root as ShadowRoot
-				: container.closest<HTMLElement>('dialog, [data-color-scheme]') ?? ownerDocument.body),
-		));
-		if (sharedView) {
-			this._register(toDisposable(() => this.close()));
-		} else {
-			this._register(this.contextView.onDidHide(reason => this.onSubmenuHidden(reason)));
-		}
 		this.button.element.setAttribute('role', 'menuitem');
 		this.button.element.classList.add('ash-submenu-trigger');
 		this.button.element.setAttribute('aria-haspopup', 'menu');
@@ -393,9 +383,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			this.showScheduler.cancel();
 		}));
 		this._register(addDisposableListener(container, 'focusout', () => this.hideScheduler.schedule()));
-		this._register(addDisposableListener(this.contextView.element, 'focusout', () => this.hideScheduler.schedule()));
 		this._register(addDisposableListener(container, 'focusin', () => this.hideScheduler.cancel()));
-		this._register(addDisposableListener(this.contextView.element, 'focusin', () => this.hideScheduler.cancel()));
 		this.update();
 	}
 
@@ -421,14 +409,26 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		this.pointerInside = true;
 		const delay = this.options.submenuOptions?.submenuHoverDelay;
 		if (delay === 0) this.open(false);
-		else this.showScheduler.schedule(delay ?? getHoverDelegate().defaultHoverDelay);
+		else this.showScheduler.schedule(delay ?? getHoverDelegate().submenuHoverDelay);
 	}
 
 	open(selectFirst = true): void {
-		if (!this.contextView) return;
+		if (!this.button) return;
+		// ActionBar renders detached rows. Resolve the host after the trigger has joined its tree.
+		const trigger = this.button.element;
+		const sharedView = this.options.submenuOptions?.submenuContextView;
+		if (!this.contextView) {
+			this.contextView = sharedView ?? this._register(new ContextView(
+				this.contextViewContainer ?? trigger.closest('.ash-context-view')?.parentElement ??
+				getShadowRoot(trigger) ?? trigger.closest<HTMLElement>('dialog, [data-color-scheme]') ?? trigger.ownerDocument.body,
+			));
+			if (sharedView) this._register(toDisposable(() => this.close()));
+			else this._register(this.contextView.onDidHide(reason => this.onSubmenuHidden(reason)));
+			this._register(addDisposableListener(this.contextView.element, 'focusout', () => this.hideScheduler.schedule()));
+			this._register(addDisposableListener(this.contextView.element, 'focusin', () => this.hideScheduler.cancel()));
+		}
 		// Build only the requested level instead of eagerly traversing the action graph.
 		if (!this.menu) {
-			const sharedView = this.options.submenuOptions?.submenuContextView;
 			const host = sharedView ? h(this.button.element.ownerDocument, 'div') : this.contextView.element;
 			this.menu = this._register(new Menu(host, this.submenuAction.actions, {
 				...this.options.submenuOptions,
@@ -468,11 +468,6 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		if (!this.isExpanded) {
 			const loadActions = this.submenuAction.loadActions;
 			if (loadActions) this.menu.setActions(this.submenuAction.actions);
-			// A popup can be rendered before it mounts. Use its overlay host once the anchor is attached.
-			const overlayHost = this.button.element.closest('.ash-context-view')?.parentNode;
-			if (!this.options.submenuOptions?.submenuContextView && !this.contextViewContainer && overlayHost && this.contextView.element.parentNode !== overlayHost) {
-				overlayHost.appendChild(this.contextView.element);
-			}
 			const content = this.menu.getContainer();
 			const rowSelector = ':scope > .ash-action-view-item > :is(.ash-button, .ash-input-box)';
 			const alignBottom = this.options.submenuOptions?.submenuVerticalAlignment === 'bottom';
@@ -499,6 +494,8 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 					? AnchorPosition.Above : AnchorPosition.Below,
 				gap: Number.isFinite(gap) ? gap : 2,
 				presentation: 'menu',
+				// The root menu's shield must leave every level of the menu reachable.
+				blockOutsidePointer: false,
 				layer: this.submenuLayer,
 				focusRestore: ContextViewFocusRestore.None,
 				isTargetWithin: (target) => this.menu?.contains(target) ?? false,
@@ -568,7 +565,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 
 	contains(target: Node): boolean {
 		if (this.options.submenuOptions?.submenuContextView && !this.isExpanded) return false;
-		return this.contextView?.element.contains(target) === true || this.menu?.contains(target) === true;
+		return isComposedAncestor(target, this.contextView?.element) || this.menu?.contains(target) === true;
 	}
 
 	ownsTrigger(target: Element | null): boolean {
@@ -728,8 +725,8 @@ export class Menu extends ActionBar {
 				}
 			}));
 		}
-		const root = container.getRootNode();
-		if (root.nodeType === 11 && 'host' in root) this._register(adoptMenuStyles(root as ShadowRoot));
+		const root = getShadowRoot(container);
+		if (root) this._register(adoptMenuStyles(root));
 		this._register(this.onScroll(event => {
 			if (event.scrollLeftChanged || event.scrollTopChanged) this.closeSubmenus();
 		}));
@@ -1037,7 +1034,7 @@ export class Menu extends ActionBar {
 	}
 
 	contains(target: Node): boolean {
-		return this.domNode.contains(target) ||
+		return isComposedAncestor(target, this.domNode) ||
 			this.submenus.some((submenu) => submenu.contains(target));
 	}
 
@@ -1086,22 +1083,20 @@ function parseMenuLabel(value: string, enabled = true): { label: string; mnemoni
 	};
 }
 
-const shadowMenuStyles = new WeakMap<ShadowRoot, { count: number; element: HTMLStyleElement; }>();
+const shadowMenuStyles = new WeakMap<ShadowRoot, { count: number; registration: IDisposable; }>();
 
-function adoptMenuStyles(root: ShadowRoot): ReturnType<typeof toDisposable> {
+function adoptMenuStyles(root: ShadowRoot): IDisposable {
 	let shared = shadowMenuStyles.get(root);
 	if (!shared) {
-		const element = h(root.ownerDocument, 'style');
 		// Use the component's own styles; theme values already live on each menu root.
-		element.textContent = [edgeFadeCSS, buttonCSS, actionbarCSS, iconlabelCSS, iconCSS, keybindingLabelCSS, contextviewCSS, menuCSS].join('\n');
-		root.append(element);
-		shared = { count: 0, element };
+		const css = [edgeFadeCSS, buttonCSS, actionbarCSS, iconlabelCSS, iconCSS, keybindingLabelCSS, contextviewCSS, menuCSS].join('\n');
+		shared = { count: 0, registration: createStyleSheet(root, css).registration };
 		shadowMenuStyles.set(root, shared);
 	}
 	shared.count++;
 	return toDisposable(() => {
 		if (--shared.count === 0) {
-			shared.element.remove();
+			shared.registration.dispose();
 			shadowMenuStyles.delete(root);
 		}
 	});

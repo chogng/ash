@@ -30,7 +30,7 @@ import { BrowserContextMenuService } from '../../platform/contextview/browser/co
 import { connectBrowserWorkbenchHost } from '../../workbench/browser/web.host.js';
 import { workspaceFromIdentifier } from '../../platform/workspace/common/workspace.js';
 import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
-import type { Workbench } from './workbench.js';
+import type { IWorkbenchOptions, Workbench } from './workbench.js';
 import { createSessionsWorkbench } from './workbenchFactory.js';
 import { registerTitleService } from './titleService.js';
 import { BrowserStorageService } from '../../workbench/services/storage/browser/storageService.js';
@@ -57,7 +57,7 @@ export class SessionsBrowserMain extends Disposable {
 		super();
 	}
 
-	public async open(): Promise<Workbench> {
+	public async open(beforeRestore?: IWorkbenchOptions['beforeRestore']): Promise<Workbench> {
 		this.assertNotDisposed();
 		const { container, profile } = this;
 		try {
@@ -72,6 +72,7 @@ export class SessionsBrowserMain extends Disposable {
 			if (!ownerWindow) throw new Error('Sessions renderer requires an owner window');
 			const browserFiles = host?.webWorkspaceClient ? undefined : this._register(new HTMLFileSystemProvider(ownerWindow.indexedDB, ownerWindow));
 			const workbench = await createSessionsWorkbench({
+				beforeRestore,
 				serviceCollection: new ServiceCollection([
 					IWorkbenchEnvironmentService,
 					new SyncDescriptor(BrowserWorkbenchEnvironmentService, [

@@ -474,6 +474,35 @@ for (const iconPlacement of ['trailing', 'leading-with-trailing-check'] as const
 	assert.ok(row?.querySelector('.ash-menu-trailing-check > [data-ash-icon-id="check"]'));
 });
 
+test('system menu dismissal restores its target only if focus has not moved', async () => {
+	using fixture = new SystemMenuFixture();
+	const { document, menus, popups } = fixture;
+	const origin = document.querySelector<HTMLButtonElement>('#origin')!;
+	Object.defineProperty(origin, 'getClientRects', { value: () => [new document.defaultView!.DOMRect(0, 0, 100, 20)] });
+	Object.defineProperty(document.defaultView!.Element.prototype, 'scrollTo', { value: () => { } });
+	const outside = document.createElement('button');
+	document.body.append(outside);
+	const open = () => {
+		const hidden = promiseWithResolvers<void>();
+		menus.showContextMenu({
+			getAnchor: () => origin, getActions: () => [menuAction('Open')],
+			focusRestore: origin, onHide: () => hidden.resolve(),
+		});
+		return hidden.promise;
+	};
+	outside.focus();
+	const first = open();
+	assert.equal(document.activeElement, outside);
+	popups[0]!.finish({});
+	await first;
+	assert.equal(document.activeElement, origin);
+	const second = open();
+	outside.focus();
+	popups[1]!.finish({});
+	await second;
+	assert.equal(document.activeElement, outside);
+});
+
 test('already canceled system requests do not display or disturb the current popup', async () => {
 	using fixture = new SystemMenuFixture();
 	const existing = fixture.show('Existing');

@@ -16,7 +16,7 @@ import { IArtifactDraftService } from '../../../src/ash/sessions/contrib/artifac
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
-import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench/browser/workbenchServiceContributions.js';
+import { installWorkbenchServiceContributions, registerWorkbenchServiceContribution } from '../../../src/ash/workbench/test/browser/workbenchServiceContributions.js';
 import { WorkspaceFolderCountContext } from '../../../src/ash/workbench/common/contextkeys.js';
 import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
 import { EditorParts } from '../../../src/ash/sessions/browser/parts/editorParts.js';
@@ -296,6 +296,7 @@ if (new URL(location.href).searchParams.has('environmentSetup')) {
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
 		appServer: { ...disconnectedApi.appServer, getConnectionState: async () => 'ready' },
+		workspaceTrust: { ...disconnectedApi.workspaceTrust, readWorkspaceDirectory: async () => undefined },
 		localGit: {
 			...disconnectedApi.localGit,
 			readWorktreeChanges: async (path, query, signal) => query === 'summary' && URI.file(path).path === '/workspace/host-a'
@@ -1073,7 +1074,7 @@ if (new URL(location.href).searchParams.has('treeSearch')) {
 }
 let main = new SessionsBrowserMain(document.querySelector<HTMLElement>('#app')!, codeSessionsProfile);
 window.addEventListener('pagehide', () => main.dispose(), { once: true });
-let workbench = await main.open();
+let workbench = await main.open(installWorkbenchServiceContributions);
 // Component scenarios own their layout rather than inheriting a previous fixture's setting.
 const errors: string[] = [];
 const errorDetails: string[] = [];
@@ -1170,7 +1171,7 @@ window.ashSessionsIntegration = {
 	remountAfterDirectDispose: async () => {
 		main.dispose();
 		main = new SessionsBrowserMain(document.querySelector<HTMLElement>('#app')!, codeSessionsProfile);
-		workbench = await main.open();
+		workbench = await main.open(installWorkbenchServiceContributions);
 	},
 	setTheme: id => workbench.configurationService.updateValue('workbench.colorTheme', id),
 	setWorkspaceFolderCount: count => setWorkspaceFolderCount(count),

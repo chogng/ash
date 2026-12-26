@@ -72,6 +72,7 @@ suite('Chat context budget', () => {
 			assert.equal(widget.domNode.querySelector('.ash-chat-context-usage-value')?.getAttribute('stroke-dasharray'), '100 0');
 			widget.domNode.click();
 			const details = environment.window.document.querySelector<HTMLElement>('.ash-chat-context-details')!;
+			assert.ok(environment.window.document.querySelector('.ash-context-view-pointer-shield'));
 			assert.equal(widget.domNode.getAttribute('aria-expanded'), 'true');
 			assert.match(details.querySelector('.ash-chat-context-details-summary')!.textContent!, /100%/u);
 			assert.equal(details.querySelector('.ash-chat-context-details-notes'), null);
@@ -79,6 +80,7 @@ suite('Chat context budget', () => {
 			assert.doesNotMatch(details.textContent!, /475,000/u);
 			assert.match(details.textContent!, locale === 'en' ? /Remaining input budget0/u : /剩余输入预算0/u);
 			details.dispatchEvent(new environment.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			assert.equal(environment.window.document.querySelector('.ash-context-view-pointer-shield'), null);
 			assert.equal(widget.domNode.getAttribute('aria-expanded'), 'false');
 			assert.equal(environment.window.document.activeElement, widget.domNode);
 		});

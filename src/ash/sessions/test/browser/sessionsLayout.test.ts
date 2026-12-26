@@ -19,7 +19,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&sessionHover&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const sidebar = page.locator('.ash-sessions-list:visible');
 		const preview = page.getByRole('tooltip').locator('.ash-sessions-list-preview');
 		const warmedHosts = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls
@@ -52,7 +52,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&addressableAgents&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		const editor = new Editor(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-part'));
 		await editor.waitForEditorFocus();
@@ -990,7 +990,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN&resourceProtection');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const sidebar = page.locator('.ash-sessions-list:visible');
 		const open = (host: string) => sidebar.getByRole('button', { name: 'Task from ' + host, exact: true }).click();
 		const menu = page.locator('.ash-sessions-titlebar-more:visible');
@@ -1068,7 +1068,7 @@ suite('sessions browser component', () => {
 		const row = tree.getByRole('treeitem', { name: 'Task from Host A', exact: true });
 		const conversation = row.getByRole('button', { name: 'Task from Host A', exact: true });
 		const sessionTitle = page.locator('.ash-sessions-titlebar-widget');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(newSession).toHaveAccessibleName('新建会话');
 		await newSession.click();
 		await expect(newSession).not.toHaveAttribute('aria-current');
@@ -1164,10 +1164,10 @@ suite('sessions browser component', () => {
 			};
 			await checkLabel(chinese ? '新建聊天' : 'New Chat');
 			const original = await button.elementHandle();
-			await modes.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+			await modes.getByRole('button', { name: 'Code', exact: true }).click();
 			await checkLabel(chinese ? '新建会话' : 'New Session');
 			expect(await button.evaluate((element, initial) => element === initial, original)).toBe(true);
-			await modes.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true }).click();
+			await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 			await checkLabel(chinese ? '新建聊天' : 'New Chat');
 			await original?.dispose();
 		});
@@ -1278,7 +1278,7 @@ suite('sessions browser component', () => {
 		await dialog.getByRole('button', { name: 'Restore Default Layout' }).click();
 		await page.keyboard.press('Escape');
 		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Projects', 'Customize', 'More']);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts', 'More']);
 		await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
 		await expect(page.getByRole('menuitem', { name: 'Navigation Dock' })).toHaveCount(0);
@@ -1841,7 +1841,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
 		const projects = activityNavigation.getByRole('button', { name: 'Projects', exact: true });
-		const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true });
+		const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true });
 		const projectsPage = page.locator('.ash-projects');
 		const chats = page.locator('[data-part="sidebar"] .ash-sessions-list:visible');
 		await expect(chats).toBeVisible();
@@ -2015,7 +2015,7 @@ suite('sessions browser component', () => {
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect(titlebar).toHaveCSS('background-image', 'none');
 			await titlebar.getByRole('button', { name: 'Back', exact: true }).click();
-			await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+			await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 		}
 	});
 
@@ -3428,8 +3428,8 @@ suite('sessions browser component', () => {
 			const top = await viewport.evaluate(node => { node.scrollTop = 12; return node.scrollTop; });
 			expect(top).toBeGreaterThan(0);
 			for (const [option, label, general, tips, lang] of [
-				['简体中文', '界面语言', '桌面应用', '显示聊天提示', 'zh-CN'],
-				['English', 'Interface language', 'Desktop app', 'Show Chat tips', 'en'],
+				['简体中文', '界面语言', '桌面应用', '使用提示', 'zh-CN'],
+				['English', 'Interface language', 'Desktop app', 'Tips', 'en'],
 			]) {
 				await language.press('Enter');
 				await page.getByRole('option', { name: option, exact: true }).click();
@@ -3448,7 +3448,7 @@ suite('sessions browser component', () => {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const location = settings.getByRole('combobox', { name: 'Interface language', exact: true });
-			const tips = settings.getByRole('switch', { name: 'Show Chat tips', exact: true });
+			const tips = settings.getByRole('switch', { name: 'Tips', exact: true });
 			const transparent = 'rgba(0, 0, 0, 0)';
 			await expect(location).toHaveCSS('background-color', transparent);
 			await expect(location).toHaveCSS('border-color', transparent);
@@ -3475,7 +3475,7 @@ suite('sessions browser component', () => {
 			await page.keyboard.press('Tab');
 			await expect(settings.getByRole('button', { name: 'Manage keyboard shortcuts' })).toBeFocused();
 			await page.keyboard.press('Tab');
-			await expect(settings.getByRole('toolbar', { name: 'Follow-up message action' }).getByRole('button', { name: 'Steer', pressed: true })).toBeFocused();
+			await expect(settings.getByRole('toolbar', { name: 'Follow-up behavior' }).getByRole('button', { name: 'Steer', pressed: true })).toBeFocused();
 			await page.keyboard.press('Tab');
 			await expect(tips).toBeFocused();
 			await expect(location).toHaveCSS('border-color', transparent);
@@ -3615,9 +3615,9 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('[data-configuration-key="accessibility.verbosity.sessionsActivityBar"]')).toHaveCount(0);
 			await expect(settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]')).toHaveCount(0);
 			const chatTips = settings.locator('[data-settings-item-id="chat.tips.enabled"]');
-			const chatTipsSwitch = chatTips.getByRole('switch', { name: 'Show Chat tips', exact: true });
+			const chatTipsSwitch = chatTips.getByRole('switch', { name: 'Tips', exact: true });
 			await expect(chatTipsSwitch).toBeChecked();
-			await chatTips.getByText('Show Chat tips', { exact: true }).click();
+			await chatTips.getByText('Tips', { exact: true }).click();
 			await expect(chatTipsSwitch).toBeChecked();
 			await chatTips.locator('.ash-switch-track').click();
 			await expect(chatTipsSwitch).not.toBeChecked();
@@ -3677,7 +3677,7 @@ suite('sessions browser component', () => {
 			await page.goto('/sessions.html?multiHost&catalog');
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const modeControl = page.locator('.ash-window-mode-control');
-			const modeButton = modeControl.getByRole('button', { name: mode === 'Chat' ? 'Chat / Agents' : 'Code', exact: true });
+			const modeButton = modeControl.getByRole('button', { name: mode === 'Chat' ? 'Ash' : 'Code', exact: true });
 			await modeButton.click();
 			const conversation = page.locator('[data-part="sessions"]');
 			const editor = page.locator('[data-part="editor"]');
@@ -3734,7 +3734,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&automations&scheduledMessage&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list:visible');
 		const indicator = list.getByRole('button', { name: '定时消息 (1)' });
 		await expect(indicator).toHaveCount(1);
@@ -3751,7 +3751,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&inbox&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const inbox = page.getByRole('button', { name: /^收件箱/u });
 		await inbox.click();
 		await page.getByRole('button', { name: 'Task from Host A 未读回复' }).click();
@@ -3773,7 +3773,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?multiHost&inbox&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const modes = page.locator('.ash-window-mode-control');
-		const code = modes.getByRole('button', { name: '代码', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
 		const chat = modes.getByRole('button').first();
 		const inbox = page.getByRole('button', { name: /^收件箱/u });
 		const panel = page.getByRole('dialog', { name: '收件箱', exact: true });
@@ -3856,7 +3856,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&inbox&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const footer = page.getByRole('toolbar', { name: '侧栏操作', exact: true });
 		const inbox = footer.getByRole('button', { name: '收件箱，2 个会话需要关注' });
 		const accounts = page.getByRole('button', { name: '账户', exact: true });
@@ -3892,7 +3892,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&inboxMergeReady&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const inbox = page.getByRole('button', { name: /^收件箱/u });
 		await inbox.press('Enter');
 		const panel = page.getByRole('dialog', { name: '收件箱', exact: true });
@@ -3914,7 +3914,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&inboxPullRequestEvents&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const inbox = page.getByRole('button', { name: '收件箱，1 个会话需要关注' });
 		await expect(inbox).toBeVisible();
 		await inbox.press('Enter');
@@ -3940,7 +3940,7 @@ suite('sessions browser component', () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?discussions&multiHost&sideThreads&inbox&botsInbox&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '讨论', exact: true }).click();
 		await page.getByRole('button', { name: '新建讨论', exact: true }).click();
@@ -4190,7 +4190,7 @@ suite('sessions browser component', () => {
 		const chinese = locale === 'zh-CN';
 		await page.goto(`/sessions.html?multiHost&sideThreads&inbox&botsInbox&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('[data-action-id="sessions.open.discussions"] > .ash-sessions-activity-item').press('Enter');
 		const sidebarPart = page.locator('[data-part="sidebar"]');
@@ -4263,7 +4263,7 @@ suite('sessions browser component', () => {
 		const card = page.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: '通讯录', exact: true });
 		await toggle.click();
 		await expect(card).toHaveCount(0);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await toggle.click();
 		await expect(card).toBeEnabled();
@@ -4299,7 +4299,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&inbox&inboxActions&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const inbox = page.getByRole('button', { name: /^收件箱/u });
 		const panel = page.getByRole('dialog', { name: '收件箱', exact: true });
 		const menu = page.getByRole('menu');
@@ -4496,7 +4496,7 @@ suite('sessions browser component', () => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto(`/sessions.html?multiHost&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 
 		const titlebar = page.locator('[data-part="titlebar"]');
@@ -4697,7 +4697,7 @@ suite('sessions browser component', () => {
 		await commands.runCommand('workbench.action.agentSessions.newFileTab');
 		await expect(bar.locator('.ash-sessions-files-view')).toBeVisible();
 		expect(await bar.evaluate((node, previous) => node === previous, owner)).toBe(true);
-		await switcher.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await switcher.getByRole('button', { name: 'Ash', exact: true }).click();
 		await commands.runCommand('sessions.artifacts.open.slides');
 		await expect(slides).toBeVisible();
 		await expect(bar.locator('.ash-sessions-files-view')).toBeHidden();
@@ -5868,7 +5868,7 @@ suite('sessions browser component', () => {
 			const { page } = browserTests;
 			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			await page.locator('.ash-projects-view .ash-catalog-header').getByRole('button', { name: locale === 'zh-CN' ? '新建项目' : 'New project', exact: true }).click();
 			const field = page.locator('.ash-project-details-form .ash-input-box-multiline');
@@ -6082,7 +6082,7 @@ suite('sessions browser component', () => {
 		await page.goto(`/sessions.html?multiHost&catalog&search&projectPicker&environmentSetup&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
 		const chat = page.locator('.ash-sessions-chat-slot.active .ash-chat');
 		const card = chat.locator('.ash-sessions-environment-card');
@@ -6479,7 +6479,7 @@ suite('sessions browser component', () => {
 		await slider.press('End');
 		await slider.press('Tab');
 		await expect(slider).toHaveCount(0);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(column).toHaveCSS('--ash-chat-content-max-width', '100%');
 		await expect(column).toHaveCSS('--ash-session-centered-content-max-width', '100%');
 		await open(3);
@@ -6512,7 +6512,7 @@ suite('sessions browser component', () => {
 		const row = chatGroup.locator('[data-settings-item-id]').first();
 		await expect(row).toHaveAttribute('data-settings-item-id', 'chat.requestQueuing.defaultAction');
 		await row.scrollIntoViewIfNeeded();
-		const control = row.getByRole('toolbar', { name: chinese ? '追加消息操作' : 'Follow-up message action', exact: true });
+		const control = row.getByRole('toolbar', { name: chinese ? '运行中发送消息' : 'Follow-up behavior', exact: true });
 		const buttons = control.getByRole('button');
 		const labels = chinese ? ['排队', '引导'] : ['Queue', 'Steer'];
 		await expect(buttons).toHaveText(labels);
@@ -6544,7 +6544,7 @@ suite('sessions browser component', () => {
 		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
 		await expect(buttons.nth(1)).toBeFocused();
 		await navigation.getByRole('searchbox').fill('@id:chat.requestQueuing.defaultAction');
-		const filteredControl = settings.locator('[data-settings-item-id="chat.requestQueuing.defaultAction"]').getByRole('toolbar', { name: chinese ? '追加消息操作' : 'Follow-up message action', exact: true });
+		const filteredControl = settings.locator('[data-settings-item-id="chat.requestQueuing.defaultAction"]').getByRole('toolbar', { name: chinese ? '运行中发送消息' : 'Follow-up behavior', exact: true });
 		await expect(filteredControl).toBeVisible();
 		await expect(filteredControl.getByRole('button').nth(1)).toHaveAttribute('aria-pressed', 'true');
 	});

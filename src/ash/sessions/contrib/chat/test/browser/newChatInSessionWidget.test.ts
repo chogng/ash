@@ -10,7 +10,7 @@ suite('New Parallel Task in Current Session', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&nestedDraft&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(async () => {
 			const fixture = window.ashSessionsIntegration.multiHost!;
 			await fixture.open('Host A');

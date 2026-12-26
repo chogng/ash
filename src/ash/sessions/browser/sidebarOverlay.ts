@@ -4,7 +4,7 @@ import { ContextView } from '../../base/browser/ui/contextview/contextview.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
-import type { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
+import type { PartView } from '../../workbench/browser/part.js';
 import type { TitlebarPart } from './parts/titlebarPart.js';
 
 const timing = { duration: 180, easing: 'ease-out' };
@@ -27,7 +27,7 @@ export class SidebarOverlay extends Disposable {
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly titlebar: TitlebarPart,
-		private readonly sidebar: WorkbenchPartView<string>,
+		private readonly sidebar: PartView<string>,
 		private readonly updateLayout: () => void,
 		private readonly hideSidebar: () => void,
 		@IContextMenuService private readonly menus: IContextMenuService,

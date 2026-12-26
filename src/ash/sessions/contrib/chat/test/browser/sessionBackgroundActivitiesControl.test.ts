@@ -10,7 +10,7 @@ suite('Session background activities', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&sideThreads&backgroundActivities&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		const slots = page.locator('.ash-sessions-chat-slot:visible');
 		await slots.first().locator('.ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();

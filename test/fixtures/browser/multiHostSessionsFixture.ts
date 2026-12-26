@@ -11,7 +11,7 @@ import { URI } from '../../../src/ash/base/common/uri.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
 import { IAgentExecutionSettingsService } from '../../../src/ash/platform/agentHost/common/agentExecutionSettingsService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
-import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench/browser/workbenchServiceContributions.js';
+import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench/test/browser/workbenchServiceContributions.js';
 import { observableValue } from '../../../src/ash/base/common/observable.js';
 import { AgentHostAutomationStore } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';

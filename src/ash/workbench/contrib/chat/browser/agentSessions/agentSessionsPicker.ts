@@ -118,20 +118,19 @@ export class AgentSessionsPicker {
 			}
 			if (!isHTMLElement(event.anchor)) return;
 			const button = event.anchor;
-			button.setAttribute('aria-expanded', 'true');
 			picker.ignoreFocusOut = true;
 			this.menus.showContextMenu({
 				cancellationToken,
 				// The child menu must be above the Quick Input that owns it.
 				layer: 200,
 				getAnchor: () => button,
+				menuTarget: { element: button, getExpandedTrigger: () => button },
 				autoSelectFirstItem: event.fromKeyboard,
 				getActions: () => this.actions(session).map(action => action instanceof Separator ? action : {
 					...action,
 					run: () => runOperation(() => action.run(), false, action.keepPickerOpen),
 				}),
 				onHide: () => {
-					button.setAttribute('aria-expanded', 'false');
 					picker.ignoreFocusOut = false;
 					if (!suspended && !disposables.isDisposed) {
 						refresh();

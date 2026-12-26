@@ -10,6 +10,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -313,18 +314,15 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 	private showHeaderMenu(button: Button, actions: readonly IAction[], autoSelectFirstItem: boolean): void {
 		this.cancelHeaderMenu();
 		const source = this.headerMenu = new CancellationTokenSource();
-		button.element.setAttribute('aria-expanded', 'true');
 		try {
 			this.contextMenuService.showContextMenu({
-				getAnchor: () => button.element, getActions: () => actions, actionRunner: this.actionRunner, autoSelectFirstItem, cancellationToken: source.token,
+				...menuButtonTarget(button.element), getActions: () => actions, actionRunner: this.actionRunner, autoSelectFirstItem, cancellationToken: source.token,
 				onHide: () => {
 					if (this.headerMenu === source) this.headerMenu = undefined;
 					source.dispose();
-					button.element.setAttribute('aria-expanded', 'false');
 				},
 			});
 		} catch (error) {
-			button.element.setAttribute('aria-expanded', 'false');
 			if (this.headerMenu === source) this.cancelHeaderMenu();
 			throw error;
 		}

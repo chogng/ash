@@ -139,17 +139,29 @@ suite('SegmentedControl contract', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		let registrations = 0;
 		let activations = 0;
+		const lifecycleOptions: Array<Parameters<ReturnType<typeof getHoverDelegate>['setupDelayedHover']>[2]> = [];
 		using control = new SegmentedControl(dom.window.document.body, {
 			ariaLabel: 'View', selectedId: 'list', presentation: 'icon',
-			items: [{ id: 'list', label: 'List', icon: Lxicon.chat }, { id: 'grid', label: 'Grid', icon: Lxicon.code }],
+			items: [
+				{ id: 'list', label: 'List', icon: Lxicon.chat, commandId: 'view.list' },
+				{ id: 'grid', label: 'Grid', icon: Lxicon.code, commandId: 'view.grid' },
+			],
 			hoverDelegate: {
 				...getHoverDelegate(),
-				setupDelayedHover: () => { registrations++; return toDisposable(() => { registrations--; }); },
+				setupDelayedHover: (_target, _options, lifecycle) => {
+					registrations++;
+					lifecycleOptions.push(lifecycle);
+					return toDisposable(() => { registrations--; });
+				},
 			},
 			onActivate: () => { activations++; },
 		});
 		const button = control.domNode.querySelector('button')!;
 		assert.equal(registrations, 2);
+		assert.deepEqual(lifecycleOptions.map(option => option?.commandId), ['view.list', 'view.grid']);
+		assert.ok(lifecycleOptions[0]?.groupId);
+		assert.equal(lifecycleOptions[0]?.groupId, lifecycleOptions[1]?.groupId);
+		assert.deepEqual(lifecycleOptions.map(option => option?.appearance?.compact), [true, true]);
 		control.dispose();
 		button.click();
 		assert.equal(activations, 0);

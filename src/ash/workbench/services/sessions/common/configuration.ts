@@ -146,14 +146,14 @@ export const SessionsConfiguration = Object.freeze({
 		scope: ConfigurationScope.APPLICATION,
 		schema: { type: 'boolean' },
 		parse(value: unknown): boolean {
-			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.sidebarMica.invalid', 'Choose whether to use Mica in the sidebar.'));
+			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.sidebarMica.invalid', 'Choose whether to use a translucent sidebar.'));
 			return value;
 		},
 		setting: {
 			included: false,
 			valueType: 'boolean',
-			get title() { return localize('sessions.sidebarMica.title', 'Sidebar Mica'); },
-			get description() { return localize('sessions.sidebarMica.description', 'Tint the sidebar and its toolbar with the desktop wallpaper on Windows 11 22H2 or later.'); },
+			get title() { return localize('sessions.sidebarMica.title', 'Translucent sidebar'); },
+			get description() { return localize('sessions.sidebarMica.description', 'Let the background show through the sidebar.'); },
 		},
 	}),
 	backgroundColor: configurationRegistry.registerConfiguration<SessionsBackgroundColor>({

@@ -720,7 +720,7 @@ test('Sessions Desktop app settings switch the interface language in place and p
 	const liveSettings = page.getByRole('region', { name: '设置', exact: true });
 	await expect(liveSettings.getByRole('combobox', { name: '界面语言', exact: true })).toBeFocused();
 	await expect(liveSettings.getByRole('toolbar', { name: '启动窗口', exact: true })).toBeVisible();
-	await expect(liveSettings.getByRole('switch', { name: '显示聊天提示', exact: true })).toBeVisible();
+	await expect(liveSettings.getByRole('switch', { name: '使用提示', exact: true })).toBeVisible();
 	await sessionsSettingsNavigation(liveSettings).getByRole('button', { name: '返回应用', exact: true }).click();
 	await expect(page.locator('[data-action-id="sessions.newSession"] button')).toHaveAccessibleName(/新建(聊天|会话)/u);
 	await page.locator('.ash-sessions-activity-bottom button').last().click();
@@ -1130,7 +1130,7 @@ test('Sessions shared shortcut editor retains the profile after reopening', asyn
 		await expect(page.locator('.ash-keybindings-editor')).toBeVisible();
 	};
 	await openShortcuts();
-	await expect(page.getByRole('toolbar', { name: 'Chat and Code' }).getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('toolbar', { name: 'Chat and Code' }).getByRole('button', { name: 'Ash', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	let shortcuts = page.locator('.ash-keybindings-editor');
 	await shortcuts.getByRole('searchbox').fill('workbench.action.openSettings');
 	const userRows = () => shortcuts.locator('.ash-keybindings-row').filter({ has: page.locator('.ash-keybindings-source', { hasText: /^User$/u }) });

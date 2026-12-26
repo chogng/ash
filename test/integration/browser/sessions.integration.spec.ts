@@ -294,10 +294,10 @@ for (const locale of ['en', 'zh-CN'])
 			exact: true,
 		});
 		const chat = modes.getByRole('button', {
-			name: locale === 'zh-CN' ? '聊天 / Agents' : 'Chat / Agents',
+			name: 'Ash',
 			exact: true,
 		});
-		const code = modes.getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
 		await expect(chat).toHaveAttribute('aria-pressed', 'true');
 		await expect(code).toHaveAttribute('aria-pressed', 'false');
 		const sidebar = await page.locator('[data-part="sidebar"]').boundingBox();
@@ -346,7 +346,7 @@ for (const locale of ['en', 'zh-CN'])
 		).toBeFocused();
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			await expect(chat).toHaveCSS('width', '28px');
+			await expect(chat).toHaveCSS('width', '36px');
 			await expect(chat).toHaveCSS('height', '28px');
 			await expect(chat.locator('.ash-icon')).toHaveCSS('width', '20px');
 			if (theme.includes('high-contrast')) {
@@ -354,9 +354,11 @@ for (const locale of ['en', 'zh-CN'])
 			}
 			await page.screenshot({ path: testInfo.outputPath(`window-mode-${theme}.png`) });
 		}
-		await page.setViewportSize({ width: 600, height: 700 });
+		await page.setViewportSize({ width: 470, height: 700 });
+		await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
 		await expect(modes).toBeHidden();
 		await page.setViewportSize({ width: 900, height: 700 });
+		await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 		await expect(modes).toBeVisible();
 		await expect(history).toBeVisible();
 		await expect(forward).toBeVisible();
@@ -382,10 +384,10 @@ for (const locale of ['en', 'zh-CN'])
 			exact: true,
 		});
 		const chat = modes.getByRole('button', {
-			name: locale === 'zh-CN' ? '聊天 / Agents' : 'Chat / Agents',
+			name: 'Ash',
 			exact: true,
 		});
-		const code = modes.getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
 		const pane = page.locator('.ash-sessions-chat-view:visible').locator(sessionPane);
 		const draftWidget = page.locator('.ash-sessions-chat-view:visible .ash-sessions-chat-slot.active [data-untitled-session-id]');
 		const root = await page.locator('.ash-sessions-window').elementHandle();
@@ -428,8 +430,8 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chinese = locale === 'zh-CN';
 		const modes = page.locator('.ash-window-mode-control');
-		const code = modes.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true });
-		const chat = modes.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
+		const chat = modes.getByRole('button', { name: 'Ash', exact: true });
 		const navigation = page.locator('.ash-sessions-navigation');
 		const collab = navigation.getByRole('button', { name: 'Collab', exact: true });
 		const dialog = await customizeSidebar(page);
@@ -522,8 +524,8 @@ for (const locale of ['en', 'zh-CN'])
 		await page.keyboard.press('Alt+F1');
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
 			chinese
-				? /在项目上按 Shift\+F10 打开菜单。菜单打开时，按 P 置顶或取消置顶/
-				: /Press Shift\+F10 on a project to open its menu\. While the menu is open, press P to pin or unpin/,
+				? /在项目卡片上按 Shift\+F10 打开菜单。菜单打开时，按 P 置顶或取消置顶/
+				: /Press Shift\+F10 on a project card to open its menu\. While the menu is open, press P to pin or unpin/,
 		);
 		await page.keyboard.press('Escape');
 		await expect(create).toBeFocused();
@@ -591,7 +593,7 @@ for (const locale of ['en', 'zh-CN'])
 		const activeDraft = page.locator('.ash-sessions-chat-slot.active [data-untitled-session-id]');
 		const code = page
 			.locator('.ash-window-mode-control')
-			.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true });
+			.getByRole('button', { name: 'Code', exact: true });
 		await code.click();
 		await expect(activeDraft).toHaveAttribute('data-untitled-session-id', /.+/);
 		let previousDraft = await activeDraft.getAttribute('data-untitled-session-id');
@@ -628,7 +630,7 @@ for (const locale of ['en', 'zh-CN'])
 		}
 		const chat = page
 			.locator('.ash-window-mode-control')
-			.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true });
+			.getByRole('button', { name: 'Ash', exact: true });
 		await chat.click();
 		await expect(chat).toHaveAttribute('aria-pressed', 'true');
 		await expect(custom).toBeHidden();
@@ -675,7 +677,7 @@ for (const locale of ['en', 'zh-CN'])
 		await input.focus();
 		await page.keyboard.type(draft);
 
-		for (const entry of [chinese ? '代码' : 'Code', chinese ? '新建' : 'New']) {
+		for (const entry of ['Code', chinese ? '新建' : 'New']) {
 			if (entry === (chinese ? '新建' : 'New')) {
 				await page.evaluate(() => window.ashSessionsIntegration.openChat());
 			} else {
@@ -719,7 +721,7 @@ for (const locale of ['en', 'zh-CN'])
 		const draftWidget = conversations.locator('[data-untitled-session-id]');
 		await expect(draftWidget).toHaveAttribute('data-untitled-session-id', /.+/);
 		const closedIdentity = await draftWidget.getAttribute('data-untitled-session-id');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const quickAccess = new QuickAccess(page);
 		await quickAccess.open('>sessionsViewPane.closeSession');
 		await quickAccess.select(chinese ? '关闭会话' : 'Close Session');
@@ -828,25 +830,24 @@ test('Artifacts canvas responds to wheel, drag and keyboard input', async ({ pag
 });
 
 test('Code binds the selected project folder and lists associated conversations under Projects', async ({ page }) => {
-	await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&locale=zh-CN');
+	await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&environmentSetup&locale=zh-CN');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	const sidebar = page.locator('.ash-sessions-list');
-	await expect(sidebar.locator('[data-row-order-id][data-parent-project-id="code-project"]')).toContainText('Task from Host A');
+	await expect(sidebar.locator('[data-row-order-id][data-parent-project-id="search-project"]')).toContainText('Task from Host A');
 	await expect(sidebar.locator('[data-row-order-id][data-parent-section="recent"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
-	await expect(sidebar.getByRole('button', { name: 'Search project fixture', exact: true })).toHaveCount(0);
+	await expect(sidebar.getByRole('button', { name: 'Search project fixture', exact: true })).toBeVisible();
 	await page.locator('[data-action-id="sessions.newSession"] button').click();
 	const chooser = page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker');
 	await expect(chooser).toContainText('选择项目');
 	await chooser.press('ArrowDown');
-	await expect(page.getByRole('menuitemradio', { name: 'Search project fixture', exact: true })).toHaveCount(0);
-	await page.getByRole('menuitemradio', { name: 'Code project fixture', exact: true }).click();
-	await expect(chooser).toContainText('Code project fixture');
+	await page.getByRole('menuitemradio', { name: 'Search project fixture', exact: true }).click();
+	await expect(chooser).toContainText('Search project fixture');
 	const recentProjects = page.getByRole('group', { name: '最近打开的项目', exact: true });
 	const recentProject = recentProjects.getByRole('button', { name: 'host-a', exact: true });
 	await expect(recentProject).toHaveAttribute('aria-pressed', 'true');
 	const chooseEnvironment = page.getByRole('button', { name: '选择环境', exact: true });
-	await recentProject.press('Tab');
+	await recentProjects.getByRole('button').last().press('Tab');
 	await expect(chooseEnvironment).toBeFocused();
 	await chooseEnvironment.press('Enter');
 	const environment = page.getByRole('dialog', { name: '新建环境', exact: true });
@@ -877,7 +878,8 @@ test('Code binds the selected project folder and lists associated conversations 
 	await input.press('Enter');
 	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions.map(request => request.text)))
 		.toContain('Start without a model reply');
-	await expect(sidebar.locator('[data-row-order-id]')).toHaveCount(3);
+	await expect(sidebar.locator('[data-row-order-id][data-parent-section="recent"]')).toHaveCount(3);
+	await expect(sidebar.locator('[data-row-order-id][data-parent-project-id="search-project"]')).toContainText('Task from Host A');
 	await expect(titlebar.getByRole('button', { name: /^更多会话操作/u })).toBeVisible();
 	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
 });
@@ -897,7 +899,7 @@ test('Code keeps saved conversations without a workspace in Recents', async ({ p
 	await expect(sidebar.locator('[data-row-order-id][data-parent-section="recent"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
 	await expect(legacyPane).toBeVisible();
 
-	await mode.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await mode.getByRole('button', { name: 'Ash', exact: true }).click();
 	await legacy.click();
 	await expect(legacyPane).toBeVisible();
 });
@@ -933,7 +935,7 @@ test('multiple Agent hosts keep equal backend IDs, model scopes and retained Cod
 	await active.locator('.stanza-editor-input').focus();
 	await page.keyboard.insertText('Private Host B draft');
 	await expect(active).toContainText('Host B model');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await expect(sidebar.locator('[data-item^="untitled:"]')).toHaveCount(0);
 	const openDraft = async (name: RegExp) => {
 		await page.locator('[data-action-id="sessions.search"] button').click();
@@ -978,7 +980,7 @@ test('multiple Agent hosts keep equal backend IDs, model scopes and retained Cod
 test('the environment picker and Connections settings share saved SSH records', async ({ page }) => {
 	await page.goto('/sessions.html?remoteManagement&locale=zh-CN');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await page.locator('[data-action-id="sessions.newSession"] button').click();
 	const active = page.locator('.ash-sessions-chat-slot.active');
 	const draft = active.locator('[data-untitled-session-id]');
@@ -1217,7 +1219,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await page.goto(`/sessions.html?multiHost&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control')
-			.getByRole('button', { name: locale === 'en' ? 'Code' : '代码', exact: true }).click();
+			.getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
 		const active = page.locator('.ash-sessions-chat-slot.active');
 		const draftPane = active.locator('[data-untitled-session-id]');
@@ -1328,7 +1330,7 @@ for (const locale of ['en', 'zh-CN']) {
 		};
 		for (const mode of ['chat', 'code']) {
 			if (mode === 'code') {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			}
 			const project = list.getByRole('treeitem', { name: /^Search project fixture/, level: 2 });
 			const more = project.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
@@ -1349,7 +1351,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chinese = locale === 'zh-CN';
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list:visible');
 		const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
 		const projectRow = list.getByRole('treeitem', { name: 'Search project fixture', exact: true });
@@ -1440,8 +1442,8 @@ for (const locale of ['en', 'zh-CN'])
 		const chinese = locale === 'zh-CN';
 		const list = page.locator('.ash-sessions-list:visible');
 		const mode = page.locator('.ash-window-mode-control');
-		const chatMode = mode.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true });
-		const codeMode = mode.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true });
+		const chatMode = mode.getByRole('button', { name: 'Ash', exact: true });
+		const codeMode = mode.getByRole('button', { name: 'Code', exact: true });
 		const groups = list.getByRole('treeitem', { level: 1 }).getByRole('heading', { level: 3 }).getByRole('button');
 		const recent = list.locator('[data-section=recent] > h3 button');
 		const pinned = list.locator('[data-section=pinned]');
@@ -1722,7 +1724,7 @@ test.describe('Sessions settings components', () => {
 	test('Web settings omit the empty browser category and retain preferences across navigation', async ({ page }) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
-		const tips = settings.getByRole('switch', { name: 'Show Chat tips', exact: true });
+		const tips = settings.getByRole('switch', { name: 'Tips', exact: true });
 		await expect(tips).toBeChecked();
 		await expect(navigation.locator('[data-settings-category-id="browser"]')).toHaveCount(0);
 		await tips.press('Space');

@@ -1,4 +1,4 @@
-import { addDisposableListener, h, isNode, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { AnchorAxisAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -15,7 +15,7 @@ import { defaultButtonStyles, defaultKeybindingLabelStyles, defaultMenuStyles } 
 export class SubmenuFlyout extends ButtonActionViewItem {
 	private readonly presentation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly hoverOpen = this._register(new RunOnceScheduler(() => this.show(false), 250));
-	private readonly hoverClose = this._register(new RunOnceScheduler(() => this.close(true), 300));
+	private readonly hoverClose = this._register(new RunOnceScheduler(() => this.close(), 300));
 	private menu: Menu | undefined;
 	private activated = false;
 
@@ -59,7 +59,8 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 	}
 
 	protected override runAction(): void {
-		this.show(true);
+		if (this.activated) this.close();
+		else this.show(true);
 	}
 
 	private show(activate: boolean): void {
@@ -67,14 +68,16 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 		this.hoverClose.cancel();
 		const anchor = this.button.element;
 		if (!anchor.isConnected || anchor.disabled || this.submenu.actions.length === 0) return;
-		if (!this.menu) this.open(anchor);
+		// A hover preview leaves the other cards reachable until this one is activated.
+		if (activate && this.menu && !this.activated) this.close();
+		if (!this.menu) this.open(anchor, activate);
 		if (activate && this.menu) {
 			this.activated = true;
 			this.menu.focusFirst();
 		}
 	}
 
-	private open(anchor: HTMLButtonElement): void {
+	private open(anchor: HTMLButtonElement, activate: boolean): void {
 		const lifetime = new DisposableStore();
 		this.presentation.value = lifetime;
 		const menu = lifetime.add(new Menu(h(anchor.ownerDocument, 'div'), this.submenu.actions, {
@@ -85,22 +88,13 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 			keybindingLabelStyles: defaultKeybindingLabelStyles,
 			iconPlacement: this.contextView.menuIconPlacement,
 			getKeyBinding: action => this.keybindings.lookupKeybinding(action.id),
-			onDidSelect: () => this.close(true),
+			onDidSelect: () => this.close(),
 		}, defaultMenuStyles));
 		this.menu = menu;
 		const content = menu.getContainer();
 		lifetime.add(addDisposableListener(content, 'pointerenter', () => this.hoverClose.cancel()));
 		lifetime.add(addDisposableListener(content, 'pointerleave', () => this.leave()));
-		lifetime.add(menu.onDidCancel(() => this.close(true)));
-		lifetime.add(addDisposableListener(content, 'keydown', event => {
-			if (event.key !== 'Tab' || event.isComposing || event.defaultPrevented) return;
-			// Resume native Tab navigation from the card's position in the toolbar.
-			this.close(true);
-			event.stopPropagation();
-		}, true));
-		lifetime.add(addDisposableListener(anchor.ownerDocument, 'focusin', event => {
-			if (isNode(event.target) && !anchor.contains(event.target) && !menu.contains(event.target)) this.close();
-		}));
+		lifetime.add(menu.onDidCancel(() => this.close()));
 		try {
 			const shown = this.contextView.show({
 				anchor,
@@ -108,19 +102,17 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 				anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 				gap: 2,
 				presentation: 'menu',
+				blockOutsidePointer: activate,
 				layer: 10,
-				isTargetWithin: target => menu.contains(target),
-				onEscape: () => {
-					this.close(true);
-					return true;
-				},
-				onHide: () => this.release(anchor),
+				dropdownTrigger: anchor,
+				closeOnTab: true,
+				dismissOnFocusOut: true,
+				onHide: () => this.release(),
 			});
-			if (shown) anchor.setAttribute('aria-expanded', 'true');
-			else this.release(anchor);
+			if (!shown) this.release();
 		} catch (error) {
 			this.close();
-			this.release(anchor);
+			this.release();
 			throw error;
 		}
 	}
@@ -130,20 +122,17 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 		if (this.menu && !this.activated) this.hoverClose.schedule();
 	}
 
-	private close(restoreFocus = false): void {
+	private close(): void {
 		this.hoverOpen.cancel();
 		this.hoverClose.cancel();
 		if (!this.menu) return;
-		const restoreAnchor = restoreFocus && this.menu.isFocused();
 		this.contextView.hide();
-		if (restoreAnchor && this.button.element.isConnected) this.focus();
 	}
 
-	private release(anchor: HTMLButtonElement): void {
+	private release(): void {
 		this.hoverClose.cancel();
 		this.menu = undefined;
 		this.activated = false;
-		anchor.setAttribute('aria-expanded', 'false');
 		this.presentation.clear();
 	}
 

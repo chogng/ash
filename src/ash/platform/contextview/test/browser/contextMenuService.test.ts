@@ -128,6 +128,31 @@ class BrowserMenuFixture extends Disposable {
 	}
 }
 
+test('a point menu inside a picker returns focus one level at a time', () => {
+	using fixture = new BrowserMenuFixture();
+	const { document, origin, outside, views, menus } = fixture;
+	const row = h(document, 'button');
+	Object.defineProperty(row, 'getClientRects', { value: () => origin.getClientRects() });
+	outside.focus();
+	views.show({ anchor: origin, content: row, isMenu: true, dropdownTrigger: origin });
+	row.focus();
+	menus.showContextMenu({
+		getAnchor: () => ({ x: 4, y: 8, targetWindow: document.defaultView! }),
+		getActions: () => [action('Open')],
+		focusRestore: row,
+	});
+	assert.equal(document.activeElement?.getAttribute('role'), 'menu');
+	assert.ok(row.isConnected);
+	assert.equal(document.querySelectorAll('.ash-context-view-pointer-shield').length, 1);
+	const escape = () => document.activeElement!.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	escape();
+	assert.equal(fixture.visibleLabel, undefined);
+	assert.equal(document.activeElement, row);
+	escape();
+	assert.equal(row.isConnected, false);
+	assert.equal(document.activeElement, origin);
+});
+
 test('an already canceled browser request leaves the existing menu alone', () => {
 	using fixture = new BrowserMenuFixture();
 	const hidden: boolean[] = [];

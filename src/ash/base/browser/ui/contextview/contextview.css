@@ -6,8 +6,8 @@
 	z-index: calc(
 		var(--ash-z-index-context-view, 2500) + var(--ash-context-view-layer, 0)
 	);
-	max-width: calc(100vw - 8px);
-	max-height: calc(100vh - 8px);
+	max-width: calc(var(--ash-context-view-viewport-width, 100vw) - 8px);
+	max-height: calc(var(--ash-context-view-viewport-height, 100vh) - 8px);
 }
 
 .ash-context-view-pointer-shield {

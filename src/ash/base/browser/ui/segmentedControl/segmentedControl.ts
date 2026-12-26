@@ -2,6 +2,7 @@ import './segmentedControl.css';
 import { addDisposableListener, getWindow, h } from '../../dom.js';
 import { observeResize } from '../../observer.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
+import { generateUuid } from '../../../common/uuid.js';
 import type { Icon } from '../../../common/icon.js';
 import { getHoverDelegate, type IHoverDelegate } from '../hover/hoverDelegate.js';
 import { appendIcon } from '../lxicons/lxicon.js';
@@ -11,6 +12,8 @@ export interface SegmentedControlItem<T extends string> {
 	/** Visible text and accessible name; callers provide localized product labels. */
 	readonly label: string;
 	readonly icon?: Icon;
+	/** Optional command ID passed to the hover delegate so tooltips can include the active keybinding. */
+	readonly commandId?: string;
 	readonly disabled?: boolean;
 }
 
@@ -76,6 +79,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 			group.remove();
 		}));
 		const hovers = options.hoverDelegate ?? getHoverDelegate();
+		const hoverGroupId = generateUuid();
 		this.buttons = options.items.map((item, index) => {
 			const button = h(container.ownerDocument, 'button');
 			button.className = 'ash-segmented-control-option';
@@ -90,7 +94,11 @@ export class SegmentedControl<T extends string> extends Disposable {
 				label.textContent = item.label;
 				button.append(label);
 			}
-			this._register(hovers.setupDelayedHover(button, () => ({ content: button.getAttribute('aria-label') ?? item.label })));
+			this._register(hovers.setupDelayedHover(button, () => ({ content: button.getAttribute('aria-label') ?? item.label }), {
+				groupId: hoverGroupId,
+				commandId: item.commandId,
+				appearance: { compact: true },
+			}));
 			this._register(addDisposableListener(button, 'focus', () => this.setTabStop(index)));
 			this._register(addDisposableListener(button, 'click', () => {
 				if (!button.disabled && !this.busy) options.onActivate(item.id);

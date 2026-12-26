@@ -86,6 +86,49 @@ test('ContextView positions next to its anchor and flips within the viewport', (
 	contextView.dispose();
 });
 
+test('ContextView snaps the edge against the anchor in the owner window and respects the viewport', () => {
+	const other = new JSDOM('<!doctype html><body></body>');
+	try {
+		Object.defineProperties(other.window, {
+			innerWidth: { value: 500 },
+			innerHeight: { value: 400 },
+			devicePixelRatio: { value: 1.25 },
+		});
+		using view = new ContextView(other.window.document.body);
+		view.element.getBoundingClientRect = () => rectangle(0, 0, 100.3, 80.3);
+		const content = other.window.document.createElement('div');
+		view.show({ anchor: rectangle(440.55, 350.95, 30, 20), content });
+		// Round the painted right and bottom edges before subtracting the painted size.
+		assert.equal(view.element.style.left, '370.4px');
+		assert.equal(view.element.style.top, '271.2px');
+		view.show({ anchor: rectangle(480, 20.7, 20, 20), content });
+		assert.equal(view.element.style.left, '399.2px');
+		assert.equal(view.element.style.top, '40.8px');
+	} finally {
+		other.window.close();
+	}
+});
+
+test('ContextView aligns relative to the visual viewport after a pinch and pan', () => {
+	const other = new JSDOM('<!doctype html><body></body>');
+	try {
+		const viewport = Object.assign(new other.window.EventTarget(), {
+			offsetLeft: 10.25, offsetTop: 6.125, width: 200, height: 180, scale: 2,
+		});
+		Object.defineProperty(other.window, 'visualViewport', { value: viewport });
+		using view = new ContextView(other.window.document.body);
+		view.element.getBoundingClientRect = () => rectangle(0, 0, 100, 60);
+		view.show({ anchor: rectangle(30.43, 30.95, 0, 0), content: other.window.document.createElement('div') });
+		assert.equal(view.element.style.left, '30.25px');
+		assert.equal(view.element.style.top, '31.125px');
+		viewport.offsetLeft = 20;
+		viewport.dispatchEvent(new other.window.Event('scroll'));
+		assert.equal(view.element.style.left, '30.5px');
+	} finally {
+		other.window.close();
+	}
+});
+
 test('automatic menu alignment tracks the nearest region without changing other views', () => {
 	const document = environment.window.document;
 	const container = requiredElement<HTMLElement>('main');
@@ -561,6 +604,93 @@ test('ContextView restores focus held by a shadow descendant', () => {
 	assert.deepEqual({ focused: environment.window.document.activeElement, attempts: fixture.focusAttempts(), reasons: fixture.reasons }, {
 		focused: fixture.anchor, attempts: 1, reasons: [ContextViewHideReason.Programmatic],
 	});
+});
+
+test('a plain menu owns trigger state and restores the trigger on Escape without stealing transferred focus', () => {
+	using fixture = createFocusFixture();
+	const { anchor, outside, content, contextView } = fixture;
+	anchor.setAttribute('aria-expanded', 'false');
+	const open = () => {
+		outside.focus();
+		contextView.show({ anchor, dropdownTrigger: anchor, content, presentation: 'plain', isMenu: true });
+		content.focus();
+	};
+	open();
+	assert.equal(anchor.getAttribute('aria-expanded'), 'true');
+	assert.equal(anchor.dispatchEvent(new environment.window.MouseEvent('mousedown', { bubbles: true, cancelable: true })), false);
+	content.dispatchEvent(new environment.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(document.activeElement, anchor);
+	assert.equal(anchor.getAttribute('aria-expanded'), 'false');
+	assert.equal(anchor.dispatchEvent(new environment.window.MouseEvent('mousedown', { bubbles: true, cancelable: true })), true);
+	open();
+	outside.focus();
+	assert.equal(contextView.visible, false);
+	assert.equal(document.activeElement, outside);
+	assert.equal(anchor.getAttribute('aria-expanded'), 'false');
+});
+
+test('a menu can close on Tab without cancelling native focus navigation', () => {
+	using fixture = createFocusFixture();
+	const { anchor, outside, content, contextView } = fixture;
+	outside.focus();
+	contextView.show({ anchor, content, dropdownTrigger: anchor, presentation: 'menu', closeOnTab: true });
+	content.focus();
+	assert.equal(document.activeElement, content);
+	assert.equal(content.dispatchEvent(new environment.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })), true);
+	assert.equal(contextView.visible, false);
+	assert.equal(document.activeElement, anchor);
+	assert.equal(anchor.hasAttribute('aria-expanded'), false);
+});
+
+test('a child menu in an independent host belongs to the plain picker until its parent closes', () => {
+	using fixture = createFocusFixture();
+	const { anchor, content, contextView } = fixture;
+	contextView.show({ anchor, content, presentation: 'plain', isMenu: true });
+	content.focus();
+	using child = new ContextView(fixture.host);
+	const item = h(document, 'button');
+	child.show({ anchor: content, content: item, presentation: 'menu' });
+	item.focus();
+	assert.equal(contextView.contains(item), true);
+	assert.equal(fixture.host.querySelectorAll('.ash-context-view-pointer-shield').length, 1);
+	contextView.hide();
+	assert.equal(child.visible, false);
+	assert.equal(fixture.host.querySelectorAll('.ash-context-view-pointer-shield').length, 0);
+});
+
+test('a menu keeps pointer and focus events from a control inside nested shadow roots', () => {
+	using fixture = createFocusFixture();
+	const host = h(document, 'div');
+	const input = h(document, 'input');
+	fixture.content.attachShadow({ mode: 'open' }).append(host);
+	host.attachShadow({ mode: 'open' }).append(input);
+	fixture.anchor.focus();
+	fixture.contextView.show({ anchor: fixture.anchor, content: fixture.content, presentation: 'menu' });
+	fixture.content.focus();
+	input.dispatchEvent(new environment.window.PointerEvent('pointerdown', { bubbles: true, composed: true }));
+	assert.ok(fixture.contextView.visible);
+	input.focus();
+	assert.equal(host.shadowRoot?.activeElement, input);
+	assert.ok(fixture.contextView.visible);
+	fixture.outside.focus();
+	assert.equal(fixture.contextView.visible, false);
+	assert.equal(document.activeElement, fixture.outside);
+});
+
+test('a menu recognizes a submenu trigger inside a shadow root and shares its shield', () => {
+	using fixture = createFocusFixture();
+	using submenu = new ContextView(fixture.host);
+	const trigger = h(document, 'button');
+	const action = h(document, 'button');
+	fixture.content.attachShadow({ mode: 'open' }).append(trigger);
+	fixture.contextView.show({ anchor: fixture.anchor, content: fixture.content, presentation: 'menu' });
+	assert.equal(ContextView.getContainingMenu(trigger), fixture.contextView);
+	submenu.show({ anchor: trigger, content: action, presentation: 'menu' });
+	action.focus();
+	assert.ok(fixture.contextView.visible);
+	assert.equal(fixture.host.querySelectorAll('.ash-context-view-pointer-shield').length, 1);
+	fixture.contextView.hide();
+	assert.equal(submenu.visible, false);
 });
 
 test('ContextView restores the menu owner before a related submenu action runs', async () => {

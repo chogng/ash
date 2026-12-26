@@ -932,6 +932,31 @@ suite('actionWidget browser component', () => {
 		await expect(page.getByRole('button', { name: 'Open actions', exact: true })).toBeFocused();
 	});
 
+	for (const kind of ['select', 'action dropdown'] as const) {
+		test(`the ${kind} keeps its trigger interactive and shields adjacent controls`, async () => {
+			const { page } = browserTests;
+			await page.goto('/actionWidget.html');
+			await page.evaluate(type => {
+				if (type === 'select') window.ashActionWidgetIntegration.mountSelect();
+				else window.ashActionWidgetIntegration.mountDropdown();
+			}, kind);
+			const trigger = kind === 'select' ? page.getByRole('combobox', { name: 'Select mode' }) : page.getByRole('button', { name: 'Choose action' });
+			const outside = page.getByRole('button', { name: 'Open actions', exact: true });
+			await outside.hover();
+			expect(await outside.evaluate(button => button.matches(':hover'))).toBe(true);
+			const { x, y, width, height } = (await outside.boundingBox())!;
+			await trigger.click();
+			await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+			expect(await trigger.evaluate(button => button.matches(':hover'))).toBe(true);
+			await page.mouse.move(x + width / 2, y + height / 2);
+			expect(await outside.evaluate(button => button.matches(':hover'))).toBe(false);
+			await page.mouse.down();
+			await page.mouse.up();
+			await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+			await expect(trigger).toBeFocused();
+		});
+	}
+
 	test('select options and action menu rows share control geometry and retain keyboard focus across themes', async function () {
 		const { page } = browserTests;
 

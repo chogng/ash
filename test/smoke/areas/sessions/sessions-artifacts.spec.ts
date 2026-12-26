@@ -69,7 +69,7 @@ test.describe('Artifacts conversation ownership', () => {
 
 		const agents = await workbench.openAgentsWindow(target.kind);
 		const mode = agents.locator('.ash-window-mode-control');
-		await mode.getByRole('button', { name: '代码', exact: true }).click();
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
 		const creationPage = agents.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 		await expect(creationPage).toHaveCount(0);
 		await agents.locator('.ash-sessions-list-item').filter({ hasText: title }).click();
@@ -84,7 +84,7 @@ test.describe('Artifacts conversation ownership', () => {
 		await file.press('Enter');
 		await new Editor(agents.locator('[data-part="editor"]')).waitForEditorContents(text => text.replace(/\s+/gu, ' ').trim() === 'Synthetic session artifact');
 
-		await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
+		await mode.getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(agents.locator('.ash-session-artifacts:visible')).toHaveCount(0);
 		await creationPage.click();
 		await expect(agents.locator('.ash-artifacts-home')).toBeVisible();
@@ -118,12 +118,12 @@ test.describe('Artifacts conversation ownership', () => {
 			await expect(chat()).toBeHidden();
 			await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 			await expect(slides()).toBeVisible();
-			await expect(mode('聊天 / Agents')).toHaveAttribute('aria-pressed', 'true');
+			await expect(mode('Ash')).toHaveAttribute('aria-pressed', 'true');
 			await expect(chatRow()).toHaveAttribute('aria-current', 'page');
 			await editor.waitForEditorContents(text => text === draft);
 			expect(await editor.input.evaluate((element, before) => element === before, original)).toBe(true);
 			await expect(page.locator('[data-part="sessions"] .native-chat-composer:visible, [data-part="sessions"] .ash-sessions-workspace-picker:visible, [data-part="sessions"] .ash-chat-changes-pill:visible')).toHaveCount(0);
-			await mode('聊天 / Agents').click();
+			await mode('Ash').click();
 			await expect(slides()).toBeHidden();
 			expect(await editor.input.evaluate((element, before) => element === before, original)).toBe(true);
 			await expect(editor.input).toBeFocused();
@@ -236,7 +236,7 @@ test.describe('Artifacts conversation ownership', () => {
 		await expect(chat).toBeVisible();
 		const original = (await chatEditor.input.elementHandle())!;
 		try {
-			await modeButton('代码').click();
+			await modeButton('Code').click();
 			const project = basename(root);
 			await page.locator('.ash-sessions-chat-slot.active:visible')
 				.getByRole('group', { name: '最近打开的项目', exact: true })
@@ -253,7 +253,7 @@ test.describe('Artifacts conversation ownership', () => {
 					if (artifact.command) {
 						await commands.runCommand(artifact.command);
 					} else {
-						await modeButton('聊天 / Agents').click();
+						await modeButton('Ash').click();
 						await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 						await page.locator(`.ash-artifacts-card.sheet[data-artifact-workspace="sheet:${sheetId}"]`).press('Enter');
 					}
@@ -276,7 +276,7 @@ test.describe('Artifacts conversation ownership', () => {
 					await expect(modelButton(chat)).toHaveText(artifact.model);
 					await expectDraft(chatEditor, chatTokens);
 					await expectFiles(chat, chatFiles);
-					await modeButton('代码').click();
+					await modeButton('Code').click();
 					await expect(chat).toBeHidden();
 					await expect(codeProject).toHaveText(project);
 					await expect(modelButton(code)).toHaveText(codeModel);
@@ -284,7 +284,7 @@ test.describe('Artifacts conversation ownership', () => {
 					await expectFiles(code, ['code-draft.txt']);
 				});
 			}
-			await modeButton('聊天 / Agents').click();
+			await modeButton('Ash').click();
 			await expect(modelButton(chat)).toHaveText(modes.at(-1)!.model);
 			await expectDraft(chatEditor, chatTokens);
 			await expectFiles(chat, chatFiles);
@@ -299,7 +299,7 @@ test.describe('Artifacts conversation ownership', () => {
 		await design.getByRole('button', { name: '预览 HTML', exact: true }).click();
 		await expect(design.getByTitle('运行预览', { exact: true })).toBeVisible();
 		await design.getByRole('button', { name: '交给 Agent 开发', exact: true }).click();
-		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: '聊天 / Agents' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash' })).toHaveAttribute('aria-pressed', 'true');
 		await expect(design).toBeVisible();
 		const draft = page.locator('.ash-sessions-chat-slot.active:visible');
 		await expect(draft.locator('.ash-chat-input-editor')).toContainText('修改附带的 Design HTML');

@@ -6,11 +6,12 @@ import {
 } from '../common/lifecycle.js';
 import {
 	addDisposableListener,
+	closestAcrossShadowRoots,
 	getActiveDocument,
 	getActiveElement,
+	getShadowRoot,
 	getWindow,
-	isAncestor,
-	isHTMLElement,
+	isComposedAncestor,
 	isNode,
 } from './dom.js';
 import { disposableWindowTimeout } from './scheduler.js';
@@ -71,18 +72,21 @@ export function trackFocus(
 }
 
 /** Focuses an element without changing the scroll positions of its ancestors. */
-export function focusPreservingScroll(element: HTMLElement): void {
+export function focusPreservingScroll(element: HTMLElement, focusVisible?: boolean): void {
 	const positions = saveAncestorScrollPositions(element);
-	element.focus({ preventScroll: true });
+	const options: FocusOptions & { focusVisible?: boolean; } = { preventScroll: true };
+	if (focusVisible !== undefined) options.focusVisible = focusVisible;
+	element.focus(options);
 	restoreAncestorScrollPositions(positions);
 }
 
 /** Restores focus only while the captured element remains connected. */
 export function restoreFocus(
 	element: HTMLElement | null | undefined,
+	focusVisible?: boolean,
 ): boolean {
 	if (!element?.isConnected) return false;
-	focusPreservingScroll(element);
+	focusPreservingScroll(element, focusVisible);
 	return isAncestorOfActiveElement(element);
 }
 
@@ -318,7 +322,7 @@ class FocusTracker extends Disposable implements IFocusTracker {
 function isUnavailableForFocus(element: HTMLElement): boolean {
 	if (
 		element.hidden ||
-		element.closest("[inert], [aria-hidden='true']") !== null ||
+		closestAcrossShadowRoots(element, "[inert], [aria-hidden='true']") !== null ||
 		element.matches(':disabled')
 	) {
 		return true;
@@ -340,25 +344,7 @@ function getOwnerDocument(node: ParentNode): Document {
 }
 
 function composedParent(element: Element): Element | null {
-	if (element.parentElement) return element.parentElement;
-	const root = element.getRootNode();
-	return isShadowRoot(root) ? root.host : null;
-}
-
-function isComposedAncestor(
-	candidate: Element | null,
-	ancestor: Element,
-): boolean {
-	for (let current = candidate; current; current = composedParent(current)) {
-		if (current === ancestor || isAncestor(current, ancestor)) return true;
-	}
-	return false;
-}
-
-function isShadowRoot(node: Node): node is ShadowRoot {
-	return node.nodeType === 11 &&
-		'host' in node &&
-		isHTMLElement((node as ShadowRoot).host);
+	return element.parentElement ?? getShadowRoot(element)?.host ?? null;
 }
 
 function isTabbableRadio(element: HTMLElement): boolean {

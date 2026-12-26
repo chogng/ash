@@ -1,4 +1,4 @@
-import { addDisposableListener, h, isNode } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Menu } from '../../../../base/browser/ui/menu/menu.js';
@@ -154,13 +154,7 @@ export class SidePaneLayoutActionViewItem extends MenuEntryActionViewItem {
 			actionViewItemProvider: action => action === moves ? new MoveToolbarItem(moves, this.services.get(IContextMenuService)) : undefined,
 		}, defaultMenuStyles));
 		const content = menu.domNode;
-		resources.add(addDisposableListener(content, 'keydown', event => {
-			if (event.key === 'Tab') this.hover.hide();
-		}, true));
 		resources.add(menu.onDidCancel(() => this.hover.hide()));
-		resources.add(addDisposableListener(document, 'focusin', event => {
-			if (isNode(event.target) && !content.contains(event.target) && !button.contains(event.target)) this.hover.hide();
-		}));
 		resources.add(token.onCancellationRequested(() => {
 			this.menu = undefined;
 			resources.dispose();

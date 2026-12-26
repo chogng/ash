@@ -360,7 +360,7 @@ for (const scenario of [
 			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.model).toEqual(rootModel);
 			expect((await client.request(APP_SERVER_METHODS['config/read'], {})).model).toEqual(defaultModel);
 			const openChat = async () => {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 				await expect(active()).toHaveClass(/\bash-native-chat\b/);
 			};
 			const selectCodeConversation = async (title: string) => {
@@ -614,7 +614,7 @@ async function verifySubscriptionUpdates(
 	if (!(await codeAuto.isChecked())) await codeAuto.press('Space');
 	await expect(codeAuto).toBeChecked();
 	await collab.keyboard.press('Escape');
-	await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await selectModel(source, sourceChat, initial);
 	await selectModel(collab, collabChat, initial);
 	await expect(sourceChat.locator('.ash-chat-input-configuration-action')).toHaveText('Medium');
@@ -637,7 +637,7 @@ async function verifySubscriptionUpdates(
 		await expandChatModelList(codePicker);
 		await expect(codeAuto).toBeChecked();
 		await collab.keyboard.press('Escape');
-		await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(collabChat.locator('.ash-chat-input-model-action')).toHaveText(updated);
 		await collabChat.locator('.ash-chat-input-model-action').press('ArrowDown');
 		await picker(collab).getByRole('combobox').fill('Synthetic catalog');

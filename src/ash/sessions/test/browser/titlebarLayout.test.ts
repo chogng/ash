@@ -212,7 +212,7 @@ suite('Sessions native titlebar layout', () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&emptyEditorArea&locale=zh-CN${ready ? '&threadWorkspace' : ''}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const session = page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true });
 			await session.click();
 			await expect(session).toHaveAttribute('aria-current', 'page');
@@ -585,7 +585,10 @@ suite('Sessions native titlebar layout', () => {
 		await toggle.click();
 		await page.mouse.move(40, 400);
 		await toggle.hover();
-		await page.clock.runFor(119);
+		await page.clock.runFor(350);
+		const bounds = (await toggle.boundingBox())!;
+		await page.mouse.move(bounds.x + 5, bounds.y + bounds.height / 2);
+		await page.clock.runFor(499);
 		await expect(page.getByRole('tooltip')).toHaveCount(0);
 		await page.clock.runFor(1);
 		await expect(page.getByRole('tooltip')).toBeVisible();
@@ -779,7 +782,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.getByRole('tab', { name: 'Shell', exact: true })).toBeVisible();
 		await expectSplit(0.4);
 		await dragSplit(0.55);
-		await mode.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await mode.getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(editor.locator('.ash-empty-editor-group-add-tab:visible')).toBeVisible();
 		await expectSplit(0.55);
 
@@ -934,7 +937,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(conversation).toBeVisible();
 		await expectEmptyGroup();
 		await expect(maximize).toBeFocused();
-		await mode.getByRole('button', { name: '代码', exact: true }).click();
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(editor).toBeHidden();
 		await expect(maximize).toHaveCount(0);
 		await expectCenteredTitlebarIcon(toggle);
@@ -1011,8 +1014,8 @@ suite('Sessions native titlebar layout', () => {
 		await expectEmptyGroup();
 		await expect.poll(async () => (await editor.boundingBox())!.width).toBeCloseTo(originalWidth, 0);
 
-		const chat = mode.getByRole('button', { name: '聊天 / Agents', exact: true });
-		const code = mode.getByRole('button', { name: '代码', exact: true });
+		const chat = mode.getByRole('button', { name: 'Ash', exact: true });
+		const code = mode.getByRole('button', { name: 'Code', exact: true });
 		await chat.click();
 		await expect(chat).toHaveAttribute('aria-pressed', 'true');
 		await expectEmptyGroup();
@@ -1039,7 +1042,7 @@ suite('Sessions native titlebar layout', () => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?multiHost&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const more = titlebar.locator('.ash-sessions-titlebar-right').getByRole('button', { name: '更多操作', exact: true });
 		const sidePanel = titlebar.getByRole('button', { name: '切换侧面板', exact: true });
@@ -1164,7 +1167,7 @@ suite('Sessions native titlebar layout', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const newSession = page.locator('[data-action-id="sessions.newSession"] button');
 		await newSession.click();
 		await expect(newSession).not.toHaveAttribute('aria-current');
@@ -1326,6 +1329,27 @@ suite('Sessions native titlebar layout', () => {
 		await expect(attention).toHaveCount(0);
 	});
 
+	test('the attention row yields to its action tooltip and resumes previewing on the label', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&blockedTitlebar');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.showAttentionDraft());
+		await page.getByRole('button', { name: '1 session requires attention' }).press('Enter');
+		const row = page.locator('.ash-blocked-row');
+		const label = row.locator(':scope > span');
+		const ignore = row.getByRole('button', { name: 'Ignore this alert' });
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		await label.hover();
+		await page.clock.runFor(300);
+		await ignore.hover();
+		await page.clock.runFor(500);
+		await expect(page.getByRole('tooltip')).toHaveText('Ignore this alert');
+		await label.hover();
+		await page.clock.runFor(500);
+		await expect(page.locator('.ash-session-summary-hover')).toContainText('Task from Host B');
+	});
+
 	test('the attention list shows host details and approves only the offered request without opening the session', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&blockedTitlebar&inlineApproval');
@@ -1382,7 +1406,7 @@ suite('Sessions native titlebar layout', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
 		const widget = page.locator('.ash-sessions-titlebar-widget');
 		const button = widget.getByRole('button', { name: '更多会话操作（Task from Host B）' });
@@ -1437,7 +1461,7 @@ suite('Sessions native titlebar layout', () => {
 		await button.press('ArrowDown');
 		await rename.press('Enter');
 		await input.fill('失焦时取消此名称');
-		const mode = page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true });
+		const mode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 		await mode.focus();
 		await expect(input).toBeHidden();
 		await expect(title).toHaveText('Task from Host B');
@@ -1472,6 +1496,76 @@ suite('Sessions native titlebar layout', () => {
 		await expect(tooltip).toBeVisible();
 		await expect(tooltip).toHaveCSS('overflow-wrap', 'anywhere');
 		expect(await renameHosts()).toEqual(['Host B', 'Host B']);
+	});
+
+	test('Escape ends fast tooltip switching until the next pause and arrow navigation still shows hints', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const modes = page.locator('.ash-window-mode-control');
+		const ash = modes.getByRole('button', { name: 'Ash', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
+		const hint = page.getByRole('tooltip');
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		await ash.hover();
+		await page.clock.runFor(500);
+		await expect(hint).toContainText('Ash');
+		await code.hover();
+		await page.clock.runFor(10);
+		await expect(hint).toContainText('Code');
+		await page.keyboard.press('Escape');
+		await ash.hover();
+		await page.clock.runFor(499);
+		expect(await hint.count()).toBe(0);
+		await page.clock.runFor(1);
+		await expect(hint).toContainText('Ash');
+		await ash.click();
+		await page.clock.runFor(500);
+		expect(await hint.count()).toBe(0);
+		await ash.press('ArrowRight');
+		await expect(code).toBeFocused();
+		await page.clock.runFor(500);
+		await expect(hint).toContainText('Code');
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Mode switcher shows Ash/Code shortcut tooltips, switches via keyboard and keeps Mica uniform (${locale})`, async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto(`/sessions.html?locale=${locale}`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const modes = page.locator('.ash-window-mode-control');
+		const ash = modes.getByRole('button', { name: 'Ash', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
+		await expect(ash).toHaveAttribute('aria-pressed', 'true');
+		await expect(code).toHaveAttribute('aria-pressed', 'false');
+
+		const mac = process.platform === 'darwin';
+		const shortcutModifier = mac ? 'Meta+Alt' : 'Control+Alt';
+		const expectedModifiers = mac ? ['⌥', '⌘'] : ['Ctrl', 'Alt'];
+
+		await ash.hover();
+		const tooltip = page.locator('.ash-hover-compact');
+		await expect(tooltip).toBeVisible();
+		await expect(tooltip.locator('.ash-hover-action > span').first()).toHaveText('Ash');
+		await expect(tooltip.locator('.ash-keybinding-label-keycap kbd')).toHaveText([...expectedModifiers, '←']);
+
+		await code.hover();
+		await expect(tooltip.locator('.ash-hover-action > span').first()).toHaveText('Code');
+		await expect(tooltip.locator('.ash-keybinding-label-keycap kbd')).toHaveText([...expectedModifiers, '→']);
+
+		await page.keyboard.press(`${shortcutModifier}+ArrowRight`);
+		await expect(code).toHaveAttribute('aria-pressed', 'true');
+		await expect(ash).toHaveAttribute('aria-pressed', 'false');
+		await page.keyboard.press(`${shortcutModifier}+ArrowLeft`);
+		await expect(ash).toHaveAttribute('aria-pressed', 'true');
+		await expect(code).toHaveAttribute('aria-pressed', 'false');
+
+		await page.evaluate(() => document.documentElement.classList.add('ash-sessions-mica'));
+		const layout = page.locator('.ash-sessions-workbench-layout');
+		await expect(layout).toHaveCSS('background-image', 'none');
+		await expect(layout).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await page.evaluate(() => document.documentElement.classList.remove('ash-sessions-mica'));
 	});
 
 	test('Windows reserves the native button width across viewport and zoom changes', async () => {

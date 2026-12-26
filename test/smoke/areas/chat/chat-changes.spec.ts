@@ -31,7 +31,7 @@ test('Chat changes follow the selected conversation, history cursor and workspac
 	const summary = (conversation: Conversation) => client.request(methods['turnChanges/summary'], identity(conversation));
 	const expectChanges = async (conversation: Conversation, additions: number) => {
 		await expect.poll(async () => (await summary(conversation)).statistics, { timeout: 30_000 }).toEqual({ files: additions ? 1 : 0, additions, deletions: 0 });
-		if (additions) await expect(pill).toHaveAttribute('aria-label', `Open Session Changes: 1 files, ${additions} lines added, 0 lines removed`);
+		if (additions) await expect(pill).toHaveAttribute('aria-label', `Open Session Changes: 1 file, ${additions} lines added, 0 lines removed`);
 		else await expect(pill).toBeHidden();
 	};
 	const shell = async (conversation: Conversation, command: string, commandId: string) => {
@@ -57,7 +57,7 @@ test('Chat changes follow the selected conversation, history cursor and workspac
 		: `i=1; while [ "$i" -le ${count} ]; do printf '${prefix} %s\\n' "$i"; i=$((i+1)); done > ${path}`;
 	try {
 		if (!await page.locator('.ash-chat-view-pane').isVisible()) await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
-		await expect(pill).toHaveAttribute('aria-label', 'Open Workspace Changes: 1 files, 3 lines added, 0 lines removed', { timeout: 30_000 });
+		await expect(pill).toHaveAttribute('aria-label', 'Open Workspace Changes: 1 file, 3 lines added, 0 lines removed', { timeout: 30_000 });
 		const a = await create('Conversation A');
 		const b = await create('Conversation B');
 		await open(a);
@@ -93,7 +93,7 @@ test('Chat changes follow the selected conversation, history cursor and workspac
 		await showSidebar();
 		await sidebar.getByRole('button', { name: 'New Session', exact: true }).click();
 		await expect(chat).not.toHaveAttribute('data-thread-id', /.+/);
-		await expect(pill).toHaveAttribute('aria-label', 'Open Workspace Changes: 1 files, 3 lines added, 0 lines removed');
+		await expect(pill).toHaveAttribute('aria-label', 'Open Workspace Changes: 1 file, 3 lines added, 0 lines removed');
 		const workspaceDiff = await openDiff('main.ts', 'workspace only 3');
 		await expect(workspaceDiff).not.toContainText('continued.txt');
 		await expect(workspaceDiff).not.toContainText('b.txt');

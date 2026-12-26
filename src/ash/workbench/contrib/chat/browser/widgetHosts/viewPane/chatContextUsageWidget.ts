@@ -1,10 +1,10 @@
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import './media/chatContextUsageWidget.css';
-import { addDisposableListener, h, isNode, svg } from '../../../../../../base/browser/dom.js';
+import { h, svg } from '../../../../../../base/browser/dom.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment, AnchorPosition, ContextViewFocusRestore } from '../../../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorAlignment, AnchorPosition } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../../../base/common/errors.js';
 import { localize } from '../../../../../../nls.js';
@@ -24,7 +24,6 @@ export class ChatContextUsageWidget extends Disposable {
 	private readonly hover: IManagedHover;
 	private readonly hoverContent: HTMLElement;
 	private readonly details = this._register(new MutableDisposable<ChatContextUsageDetails>());
-	private readonly detailsListeners = this._register(new DisposableStore());
 	private usage: ChatContextUsage | undefined;
 
 	constructor(document: Document,
@@ -103,22 +102,15 @@ export class ChatContextUsageWidget extends Disposable {
 		});
 		details.update(this.usage);
 		this.details.value = details;
-		this.detailsListeners.add(addDisposableListener(details.domNode, 'focusout', event => {
-			if (!isNode(event.relatedTarget) || (!details.domNode.contains(event.relatedTarget) && event.relatedTarget !== this.domNode)) this.hideDetails();
-		}));
 		this.hover.hide();
 		this.hover.update(undefined);
-		this.button.focus();
 		this.domNode.setAttribute('aria-controls', details.domNode.id);
-		this.domNode.setAttribute('aria-expanded', 'true');
 		const shown = this.contextViews.show({
 			anchor: this.domNode, content: details.domNode,
 			anchorPosition: AnchorPosition.Above, anchorAlignment: AnchorAlignment.Right,
-			presentation: 'default', focusRestore: ContextViewFocusRestore.Previous,
+			isMenu: true, dropdownTrigger: this.domNode,
 			onHide: () => {
-				this.detailsListeners.clear();
 				this.details.clear();
-				this.domNode.setAttribute('aria-expanded', 'false');
 				this.domNode.removeAttribute('aria-controls');
 				this.hover.update(this.hoverContent);
 			},

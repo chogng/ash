@@ -4,7 +4,8 @@ import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../test/unit/browser/context.js';
 import { JSDOM } from 'jsdom';
 import { h } from '../../../../base/browser/dom.js';
-import type { IRectangle } from '../../../../base/common/layout.js';
+import type { ContextViewAnchor } from '../../../../base/browser/ui/contextview/contextview.js';
+import { BrowserLayoutService } from '../../../layout/browser/layoutService.js';
 
 const environment = new JSDOM(
 	'<!doctype html><html><head></head><body><main></main></body></html>',
@@ -51,13 +52,25 @@ test('context view service hosts overlays inside its Workbench container', () =>
 	assert.equal(container.querySelector('.ash-context-view'), null);
 });
 
+test('point anchors with an undefined target window use the active container', () => {
+	const container = environment.window.document.querySelector('main')!;
+	using layout = new BrowserLayoutService({ root: container });
+	using service = new BrowserContextViewService(container, layout);
+	const content = h(environment.window.document, 'div');
+	assert.equal(service.show({
+		anchor: { left: 12, top: 24, width: 0, height: 0, targetWindow: undefined },
+		content,
+	}), true);
+	assert.ok(container.contains(content));
+});
+
 test('point anchors render in the window that owns their viewport coordinates', () => {
 	const auxiliary = new JSDOM('<!doctype html><body></body>');
 	const container = environment.window.document.querySelector('main');
 	assert.ok(container);
 	const service = new BrowserContextViewService(container);
 	const content = h(environment.window.document, 'div');
-	const anchor: IRectangle & { readonly targetWindow: Window; } = {
+	const anchor: ContextViewAnchor = {
 		left: 24,
 		top: 36,
 		width: 0,
@@ -87,10 +100,26 @@ suite('context view in a native modal', () => {
 		await expect(modal.locator('.ash-context-view-pointer-shield:popover-open')).toHaveCount(1);
 		await trigger.click();
 		await expect(modal.getByRole('button', { name: 'Nested action' })).toBeFocused();
+		await expect(modal.locator('.ash-context-view-pointer-shield:popover-open')).toHaveCount(1);
 		await page.keyboard.press('Escape');
 		await expect(trigger).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(modal.locator(':popover-open')).toHaveCount(0);
+	});
+
+	test('dismissing a submenu from the shared shield returns focus to the original control', async () => {
+		const { page } = browserTests;
+		await page.goto('/contextView.html');
+		await page.getByRole('button', { name: 'Open dialog' }).click();
+		const modal = page.locator('dialog:modal');
+		const inside = modal.getByRole('button', { name: 'Inside overlay' });
+		await inside.focus();
+		await inside.click({ button: 'right' });
+		await modal.getByRole('button', { name: 'Submenu' }).click();
+		await expect(modal.getByRole('button', { name: 'Nested action' })).toBeFocused();
+		await page.mouse.click(10, 10);
+		await expect(modal.locator(':popover-open')).toHaveCount(0);
+		await expect(inside).toBeFocused();
 	});
 
 	test('anchored Quick Input escapes a filtered modal and restores its trigger', async () => {

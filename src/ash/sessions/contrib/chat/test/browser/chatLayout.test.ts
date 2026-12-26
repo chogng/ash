@@ -33,7 +33,7 @@ suite('sessionsArtifacts browser component', () => {
 			await page.setViewportSize([{ width: 1793, height: 1333 }, { width: 1280, height: 800 }, { width: 760, height: 600 }][session]!);
 			const navigation = page.locator('.ash-sessions-activity-content');
 			if (session === 2) {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 				await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 			}
 			if (session === 1) {

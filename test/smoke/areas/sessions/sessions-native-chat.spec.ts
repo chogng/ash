@@ -213,7 +213,7 @@ test('Chat stops a reply and continues in Code without changing directories or c
 		const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 		await expect(code).toHaveAttribute('data-thread-id', threadId);
 		await expect(code).toContainText('Answer from Ash');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);
 		await expect(chat.locator('.ash-session-workspace-status')).toBeHidden();
 		expect((await read()).directory).toEqual(snapshot.directory);

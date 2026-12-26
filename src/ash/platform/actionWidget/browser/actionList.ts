@@ -68,6 +68,8 @@ function isDisabled(entry: IActionListItem<unknown>): boolean {
 
 export interface IActionListOptions {
 	readonly anchorPosition?: AnchorPosition;
+	/** The button that can close an open dropdown, independent of the anchor. */
+	readonly dropdownTrigger?: HTMLElement;
 	readonly className?: string;
 	readonly presentation?: 'menu' | 'details';
 	readonly menuIconPlacement?: IMenuOptions['iconPlacement'];

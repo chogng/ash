@@ -92,6 +92,7 @@
     "color.menu.selectionForeground": "选中菜单项的前景色。",
     "color.menu.selectionBackground": "选中菜单项的背景色。",
     "color.menu.background": "命令菜单的背景色。",
+    "color.menu.separatorBackground": "菜单分组之间的分隔线颜色。",
     "color.menu.hoverBackground": "鼠标悬停时菜单项的背景色。",
     "color.minimapSlider.background": "小地图视口滑块的背景色。",
     "color.minimap.shadow": "提示右侧还有内容的小地图阴影颜色。",

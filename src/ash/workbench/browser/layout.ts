@@ -34,10 +34,9 @@ import {
 	type WorkbenchPartVisibilityChangeEvent,
 	workbenchPartIds,
 } from '../services/layout/browser/layoutService.js';
-import type { Part } from './part.js';
+import { type Part, PartView } from './part.js';
 import { ChatHostPart } from './parts/chat/chatHostPart.js';
 import { gridGapSashPresentation } from './parts/partGrid/partGridGap.js';
-import { WorkbenchPartView } from './workbenchPartView.js';
 import {
 	IAuxiliaryWindowService,
 	type IAuxiliaryWindow,
@@ -114,9 +113,9 @@ export interface WorkbenchLayoutOptions {
  * owner throughout startup. Layout completion events follow Grid and Part layout.
  */
 export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchLayoutService {
-	private readonly views = new Map<WorkbenchPartId, WorkbenchPartView>();
-	private grid!: SerializableGrid<WorkbenchPartView>;
-	private readonly gridHandle = this._register(new MutableDisposable<SerializableGrid<WorkbenchPartView>>());
+	private readonly views = new Map<WorkbenchPartId, PartView>();
+	private grid!: SerializableGrid<PartView>;
+	private readonly gridHandle = this._register(new MutableDisposable<SerializableGrid<PartView>>());
 	private readonly gridChangeHandle = this._register(new MutableDisposable());
 	private readonly stateModel: WorkbenchLayoutStateModel;
 	private readonly initialDimension: IDimension;
@@ -290,7 +289,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			const part = requiredPart(parts, partId);
 			this.views.set(
 				partId,
-				new WorkbenchPartView(partId, part, {
+				new PartView(partId, part, {
 					snap: isSnappableWorkbenchPart(partId),
 					priority: part instanceof ChatHostPart ? () => part.priority : undefined,
 				}),
@@ -872,7 +871,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		}
 	}
 
-	private view(partId: WorkbenchPartId): WorkbenchPartView {
+	private view(partId: WorkbenchPartId): PartView {
 		const view = this.views.get(partId);
 		if (!view) throw new Error(`Unknown Workbench Part: ${partId}`);
 		return view;
@@ -897,7 +896,7 @@ function isSnappableWorkbenchPart(partId: WorkbenchPartId): boolean {
 }
 
 function createWorkbenchGridDescriptor(
-	views: ReadonlyMap<WorkbenchPartId, WorkbenchPartView>,
+	views: ReadonlyMap<WorkbenchPartId, PartView>,
 	dimension: IDimension,
 	state: WorkbenchLayoutState,
 	activityBarLocation: ActivityBarPosition,
@@ -1028,9 +1027,9 @@ function parseWorkbenchPartId(value: unknown): WorkbenchPartId {
 }
 
 function requiredView(
-	views: ReadonlyMap<WorkbenchPartId, WorkbenchPartView>,
+	views: ReadonlyMap<WorkbenchPartId, PartView>,
 	partId: WorkbenchPartId,
-): WorkbenchPartView {
+): PartView {
 	const view = views.get(partId);
 	if (!view) throw new Error(`Workbench Part view is not registered: ${partId}`);
 	return view;

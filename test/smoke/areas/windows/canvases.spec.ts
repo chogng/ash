@@ -46,7 +46,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 					for (const mode of ['ide', 'agents'] as const) {
 						const page = mode === 'ide' ? workbench.page : await workbench.openAgentsWindow('electron');
 						if (mode === 'agents') {
-							await page.locator('.ash-window-mode-control').getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true }).click();
+							await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 						}
 						await installMainChannelTestClient(page);
 						const commands = new QuickAccess(page);

@@ -268,6 +268,18 @@ export function $<T extends HTMLElement>(description: string, attrs?: { [key: st
 	return result;
 }
 
+/** Effective CSS zoom from local lengths to client coordinates, independent of display density. */
+export function getDomNodeZoomLevel(element: HTMLElement): number {
+	if (element.currentCSSZoom > 0) return element.currentCSSZoom;
+	if (!('zoom' in element.style)) return 1;
+	const targetWindow = getWindow(element);
+	let zoom = 1;
+	for (let node: Element | null = element; node; node = node.assignedSlot ?? node.parentElement ?? getShadowRoot(node)?.host ?? null) {
+		zoom *= Number(targetWindow.getComputedStyle(node).zoom) || 1;
+	}
+	return zoom;
+}
+
 /** Keeps a CSS size on a stable whole-screen-pixel boundary. */
 export function computeScreenAwareSize(targetWindow: Window, cssPixels: number): number {
 	return Math.max(1, Math.floor(targetWindow.devicePixelRatio * cssPixels)) / targetWindow.devicePixelRatio;
@@ -447,6 +459,29 @@ export function isEditableElement(element: Element): boolean {
 export function getShadowRoot(node: Node): ShadowRoot | null {
 	const root = node.getRootNode();
 	return root.nodeType === 11 && 'host' in root ? root as ShadowRoot : null;
+}
+
+/** Like isAncestor, but continue at each shadow host when the nodes are in different trees. */
+export function isComposedAncestor(candidate: Node | null, ancestor: Node | null | undefined): boolean {
+	if (!ancestor) return false;
+	for (let node = candidate; node; node = getShadowRoot(node)?.host ?? null) {
+		if (ancestor.contains(node)) return true;
+	}
+	return false;
+}
+
+/** Find the nearest match in the element's tree or one of its enclosing shadow hosts' trees. */
+export function closestAcrossShadowRoots<T extends Element = Element>(element: Element | null, selector: string): T | null {
+	for (let node = element; node; node = getShadowRoot(node)?.host ?? null) {
+		const match = node.closest<T>(selector);
+		if (match) return match;
+	}
+	return null;
+}
+
+/** The original target visible to this listener, falling back to the retargeted node after dispatch. */
+export function getComposedEventTarget(event: Event): EventTarget | null {
+	return event.composedPath()[0] ?? event.target;
 }
 
 /** Stops propagation and, by default, the browser's native behavior. */

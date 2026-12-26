@@ -10,7 +10,7 @@ suite('Sessions Chat accessibility help', () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: locale === 'en' ? 'Code' : '代码', exact: true }).click();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const controls = page.locator('.ash-sessions-chat-slot.active').getByRole('toolbar', { name: locale === 'en' ? 'Session controls' : '会话控件', exact: true });
 			await expect(controls.getByRole('button')).toHaveCount(2);
 			const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox');

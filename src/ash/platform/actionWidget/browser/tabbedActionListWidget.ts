@@ -113,6 +113,7 @@ export class TabbedActionListWidget extends Disposable {
 				},
 				content: host,
 				presentation: 'menu',
+				blockOutsidePointer: false,
 				anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 				anchorPosition: AnchorPosition.Above,
 				gap: 4,
@@ -359,17 +360,14 @@ export class TabbedActionListWidget extends Disposable {
 		focus: () => void,
 	): void {
 		const { anchor, content } = options;
-		if (isHTMLElement(anchor) && anchor.hasAttribute('aria-expanded')) {
-			anchor.setAttribute('aria-expanded', 'true');
-			lifetime.add(toDisposable(() => anchor.setAttribute('aria-expanded', 'false')));
-		}
+		const dropdownTrigger = isHTMLElement(anchor) && anchor.hasAttribute('aria-expanded') ? anchor : undefined;
 		const shown = this.contextViewService.show({
 			...options,
+			dropdownTrigger,
 			isMenu: true,
 			presentation: 'plain',
 			gap: 4,
 			focusRestore: ContextViewFocusRestore.Previous,
-			blockOutsidePointer: true,
 			onHide: reason => {
 				if (this.popup.value === lifetime) { this.popup.clear(); }
 				options.onHide?.(reason);

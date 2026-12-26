@@ -15,7 +15,7 @@ import { InstantiationService } from '../../../../../../platform/instantiation/c
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
-import type { IContextMenuDelegate } from '../../../../../../base/browser/contextmenu.js';
+import { showContextMenuTarget, type IContextMenuDelegate } from '../../../../../../base/browser/contextmenu.js';
 import { DisposableTracker, installDisposableTracker, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../services/storage/browser/storageService.js';
@@ -68,7 +68,14 @@ let items: readonly IAgentSession[] = Array.from({ length: Number(parameters.get
 }));
 services.registerInstance(IContextMenuService, {
 	contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
-	showContextMenu: (value: IContextMenuDelegate) => { menu = value; menuCount++; },
+	showContextMenu: (value: IContextMenuDelegate) => {
+		const target = value.menuTarget && showContextMenuTarget(value.menuTarget);
+		menu = { ...value, onHide: (cancelled, reason) => {
+			target?.dispose();
+			value.onHide?.(cancelled, reason);
+		} };
+		menuCount++;
+	},
 	hideContextMenu: () => { const current = menu; menu = undefined; current?.onHide?.(false); },
 } as IContextMenuService);
 const container = document.createElement('main');

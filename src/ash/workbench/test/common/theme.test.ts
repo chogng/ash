@@ -37,6 +37,17 @@ test('contributed Ash themes resolve authored window colors and included syntax 
 	assert.equal(resolveWorkbenchColorTheme('system', false), getWorkbenchColorTheme('ash-light'));
 });
 
+test('menu separators follow foreground opacity in regular themes and contrast borders in high contrast themes', () => {
+	for (const id of ['ash-light', 'ash-dark']) {
+		const theme = getWorkbenchColorTheme(id);
+		assert.equal(theme.getColor('menu.separatorBackground')?.toString(), theme.getColor('foreground')!.transparent(0.2).toString());
+	}
+	for (const id of ['ash-high-contrast-light', 'ash-high-contrast-dark']) {
+		const theme = getWorkbenchColorTheme(id);
+		assert.equal(theme.getColorCss('menu.separatorBackground'), theme.getColorCss('contrastBorder'));
+	}
+});
+
 test('built-in high contrast themes keep common foreground and background pairs readable', () => {
 	assert.deepEqual(WorkbenchThemesRegistry.getColorThemes().filter(theme => theme.id.startsWith('ash-high-contrast-')).map(theme => theme.id), [
 		highContrastLightColorTheme.id,

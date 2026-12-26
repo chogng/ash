@@ -39,6 +39,8 @@ export interface IContextMenuDelegate {
 	};
 	/** The button that toggles this dropdown, independent of its positioning anchor. */
 	readonly dropdownTrigger?: HTMLElement;
+	/** Focus target for point menus and composite controls whose anchor is not focusable. */
+	readonly focusRestore?: HTMLElement;
 	readonly ariaLabel?: string;
 	readonly tabLeavesSubmenu?: boolean;
 	/** Desktop can place a non-modal menu above an embedded native view. */
@@ -87,6 +89,15 @@ export interface IContextMenuDelegate {
  */
 export interface IContextMenuProvider {
 	showContextMenu(delegate: IContextMenuDelegate): void;
+}
+
+/** A button anchors its menu, exposes expansion and receives focus back on dismissal. */
+export function menuButtonTarget(button: HTMLElement, element = button): Pick<IContextMenuDelegate, 'getAnchor' | 'menuTarget' | 'focusRestore'> {
+	return {
+		getAnchor: () => button,
+		menuTarget: { element, getExpandedTrigger: () => button },
+		focusRestore: button,
+	};
 }
 
 /** Present toolbar overflow and dropdown actions without their toolbar icons. */

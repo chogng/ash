@@ -1,5 +1,5 @@
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
-import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Action } from '../../../../base/common/actions.js';
@@ -52,23 +52,15 @@ export class SchedulePicker extends Disposable {
 			const view = this.view ??= this._register(new ContextView(field.closest('dialog') ?? parent));
 			const panel = h(document, 'div', { className: 'ash-schedule-picker', attributes: { role: 'dialog', 'aria-label': label } });
 			const focus = this.render(panel);
-			this.listeners.add(addDisposableListener(panel, 'focusout', event => {
-				if (event.relatedTarget && !panel.contains(event.relatedTarget as Node)) view.hide();
-			}));
-			input.focus();
 			if (view.show({
 				content: panel, anchor: field, presentation: 'menu', gap: 4,
-				focusRestore: ContextViewFocusRestore.Previous,
-				onHide: () => {
-					trigger.setAttribute('aria-expanded', 'false');
-					this.listeners.clear();
-				},
+				dropdownTrigger: trigger,
+				focusRestore: input,
+				onHide: () => this.listeners.clear(),
 			})) {
-				trigger.setAttribute('aria-expanded', 'true');
 				focus();
 			}
 		};
-		this._register(addDisposableListener(trigger, 'mousedown', event => event.preventDefault()));
 		this._register(addDisposableListener(input, 'keydown', event => {
 			const separator = type === 'datetime-local' && input.selectionStart === 10 && input.value.length === 10;
 			if ((event.key === ' ' && !separator) || event.key === 'F4' || (event.altKey && event.key === 'ArrowDown')) {

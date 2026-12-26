@@ -12,3 +12,26 @@
 .ash-chat-pills-row[hidden] {
 	display: none;
 }
+
+.ash-chat-changes-pill.ash-button {
+	min-width: 0;
+	gap: var(--ash-spacing-size60);
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size60);
+	border-color: var(--ash-widget-border);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.ash-chat-changes-pill:hover {
+	background: var(--ash-button-hoverBackground);
+}
+
+.ash-chat-changes-statistics .ash-changes-stats {
+	flex-wrap: nowrap;
+}
+
+.ash-chat-changes-statistics.partial .ash-animated-counter::after {
+	content: "*";
+}

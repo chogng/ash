@@ -202,8 +202,81 @@ suite('Split button rendering', () => {
 		await expect(browser.page.locator('body')).toHaveAttribute('data-ready', 'true');
 	});
 
+	test('only the dropdown half of a split button remains interactive while its menu is open', async () => {
+		const { page } = browser;
+		const primary = page.getByRole('button', { name: 'Save and Apply', exact: true });
+		const dropdown = page.locator('#buttons').getByRole('button', { name: 'More Actions...', exact: true });
+		const menu = page.getByRole('menu');
+		await primary.hover();
+		expect(await primary.evaluate(button => button.matches(':hover'))).toBe(true);
+		const { x, y, width, height } = (await primary.boundingBox())!;
+		await dropdown.click();
+		await expect(menu).toBeFocused();
+		expect(await dropdown.evaluate(button => button.matches(':hover'))).toBe(true);
+		await page.mouse.move(x + width / 2, y + height / 2);
+		expect(await primary.evaluate(button => button.matches(':hover'))).toBe(false);
+		await dropdown.click();
+		await expect(menu).toHaveCount(0);
+		await expect(page.locator('output')).toBeEmpty();
+	});
+
+	test('hiding the dropdown button dismisses its menu and releases the shield', async () => {
+		const { page } = browser;
+		const dropdown = page.locator('#buttons').getByRole('button', { name: 'More Actions...', exact: true });
+		await dropdown.click();
+		await expect(page.getByRole('menu')).toBeFocused();
+		const shield = page.locator('.ash-context-view-pointer-shield:popover-open');
+		await expect(shield).toHaveCount(1);
+		await dropdown.evaluate(button => { button.style.display = 'none'; });
+		await expect(shield).toHaveCount(0);
+		await expect(page.getByRole('menu')).toHaveCount(0);
+	});
+
+	for (const part of ['pointer shield', 'menu']) {
+		test(`cancelling the ${part} popover leaves the dropdown ready to open again`, async () => {
+			const { page } = browser;
+			const dropdown = page.locator('#buttons').getByRole('button', { name: 'More Actions...', exact: true });
+			await page.evaluate(part => {
+				const cancel = (event: Event) => {
+					if (!(event.target instanceof HTMLElement) || !event.target.classList.contains(
+						part === 'menu' ? 'ash-context-view-menu' : 'ash-context-view-pointer-shield',
+					)) return;
+					event.preventDefault();
+					document.removeEventListener('beforetoggle', cancel, true);
+				};
+				document.addEventListener('beforetoggle', cancel, true);
+			}, part);
+			await dropdown.click();
+			await expect(dropdown).toHaveAttribute('aria-expanded', 'false');
+			await expect(page.locator(':popover-open')).toHaveCount(0);
+			await dropdown.click();
+			await expect(page.getByRole('menu')).toBeFocused();
+			await expect(page.locator('.ash-context-view-pointer-shield:popover-open')).toHaveCount(1);
+		});
+	}
+
 	suite('Fractional-density toolbar', () => {
 		browser.use({ deviceScaleFactor: 1.25 });
+
+		for (const zoom of [0.8, 1, 1.25]) {
+			test(`the menu and its trigger cutout stay aligned at ${zoom} CSS zoom`, async () => {
+				const { page } = browser;
+				await page.evaluate(zoom => {
+					document.body.style.zoom = String(zoom);
+					document.querySelector<HTMLElement>('#buttons')!.style.transform = 'translate(0.35px, 0.25px)';
+				}, zoom);
+				const dropdown = page.locator('#buttons').getByRole('button', { name: 'More Actions...', exact: true });
+				await dropdown.click();
+				await expect(page.getByRole('menu')).toBeFocused();
+				const anchor = (await dropdown.boundingBox())!;
+				const popup = (await page.locator('.ash-context-view-menu:popover-open').boundingBox())!;
+				expect(popup.x * 1.25).toBeCloseTo(Math.round(anchor.x * 1.25), 1);
+				expect(popup.y * 1.25).toBeCloseTo(Math.round((anchor.y + anchor.height) * 1.25), 1);
+				expect(await dropdown.evaluate(button => button.matches(':hover'))).toBe(true);
+				await dropdown.click();
+				await expect(page.getByRole('menu')).toHaveCount(0);
+			});
+		}
 
 		test('the IDE glyph stays centered as the toolbar size and position change', async () => {
 			const toolbar = browser.page.locator('#labelled-toolbar');

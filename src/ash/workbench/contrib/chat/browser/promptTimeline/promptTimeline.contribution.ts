@@ -28,17 +28,17 @@ registry.registerConfiguration<PromptTimelineRailStyle>({
 	schema: { type: 'string', enum: [...PROMPT_TIMELINE_RAIL_STYLES] },
 	parse(value: unknown): PromptTimelineRailStyle {
 		if (value === 'off' || value === 'gutter' || value === 'ruler') return value;
-		throw new TypeError(localize('chat.promptTimeline.invalid', 'Choose off, gutter or ruler for the prompt timeline.'));
+		throw new TypeError(localize('chat.promptTimeline.invalid', 'Choose off, gutter, or ruler for the message timeline.'));
 	},
 	setting: {
 		valueType: 'select',
-		get title() { return localize('chat.promptTimeline.title', 'Prompt timeline'); },
-		get description() { return localize('chat.promptTimeline.description', 'Choose a prompt list in the gutter, an overview ruler, or no timeline in the Agents window.'); },
+		get title() { return localize('chat.promptTimeline.title', 'Message timeline'); },
+		get description() { return localize('chat.promptTimeline.description', 'Show a timeline along the edge to jump between your messages.'); },
 		get options() {
 			return [
 				{ value: 'off' as const, label: localize('chat.promptTimeline.off', 'Off') },
-				{ value: 'gutter' as const, label: localize('chat.promptTimeline.gutter', 'Gutter') },
-				{ value: 'ruler' as const, label: localize('chat.promptTimeline.ruler', 'Overview ruler') },
+				{ value: 'gutter' as const, label: localize('chat.promptTimeline.gutter', 'Compact') },
+				{ value: 'ruler' as const, label: localize('chat.promptTimeline.ruler', 'Scroll marks') },
 			];
 		},
 	},

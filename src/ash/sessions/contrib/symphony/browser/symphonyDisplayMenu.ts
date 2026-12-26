@@ -2,7 +2,7 @@ import { addDisposableListener, getWindow, h } from '../../../../base/browser/do
 import { FocusNavigationBoundary, FocusNavigationDirection, moveFocus } from '../../../../base/browser/focus.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Action } from '../../../../base/common/actions.js';
@@ -248,11 +248,9 @@ export class SymphonyDisplayMenu extends Disposable {
 		};
 		this.render();
 		const anchor = this.element;
-		anchor.focus();
 		if (this.views.show({
 			anchor, content: panel, presentation: 'menu', gap: 4,
-			focusRestore: ContextViewFocusRestore.Previous,
-			isTargetWithin: target => anchor.contains(target),
+			dropdownTrigger: anchor,
 			getAnchor: () => {
 				const bounds = anchor.getBoundingClientRect();
 				const space = Math.max(bounds.top, getWindow(anchor).innerHeight - bounds.bottom);
@@ -262,12 +260,10 @@ export class SymphonyDisplayMenu extends Disposable {
 			onHide: () => {
 				this.render = undefined;
 				this.trigger.toggleClassName('open', false);
-				anchor.setAttribute('aria-expanded', 'false');
 				store.dispose();
 			},
 		})) {
 			this.trigger.toggleClassName('open', true);
-			anchor.setAttribute('aria-expanded', 'true');
 			layout.focus();
 		}
 	}

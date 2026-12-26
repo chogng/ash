@@ -4,7 +4,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { registerWorkbenchServiceContribution } from '../../../../workbench/browser/workbenchServiceContributions.js';
+import { registerWorkbenchServiceContribution } from '../../../../workbench/test/browser/workbenchServiceContributions.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';

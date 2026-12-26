@@ -142,7 +142,9 @@
 	.ash-tree-indent-guide:last-child,
 .ash-sessions-list-tree
 	.ash-tree-row:has([data-thread-depth])
-	.ash-tree-indent-guide:not([data-tree-parent-id^="section:"]):nth-last-child(-n + 4) {
+	.ash-tree-indent-guide:not(
+		[data-tree-parent-id^="section:"]
+	):nth-last-child(-n + 4) {
 	display: block;
 }
 
@@ -215,6 +217,13 @@
 	--ash-list-style-list-hover-background: var(
 		--ash-sessions-sidebar-hover-background
 	);
+}
+
+/* Hovering the open filter button also matches :hover on its heading. */
+.ash-sessions-list-section-row:has(
+	.ash-sessions-list-more.ash-toolbar-menu-visible
+) {
+	--ash-list-style-list-hover-background: transparent;
 }
 
 .ash-sessions-list-item {
@@ -649,7 +658,7 @@
 .ash-sessions-list-project-navigation:hover,
 :is(.ash-sessions-list-row, .ash-sessions-list-project-row):is(
 	.ash-context-menu-target,
-	:focus-within:not(.menu-dismissed-by-pointer)
+	:has(:focus-visible)
 ) {
 	--sessions-row-actions-visible: 1;
 
@@ -750,7 +759,8 @@
 	flex: none;
 }
 
-.ash-sessions-list-row:has(> .ash-session-scheduled-indicator) > .ash-sessions-list-actions {
+.ash-sessions-list-row:has(> .ash-session-scheduled-indicator)
+	> .ash-sessions-list-actions {
 	margin-inline-end: 28px;
 }
 

@@ -126,13 +126,13 @@
 
 .ash-agent-session-item:hover .ash-agent-session-actions,
 .ash-agent-session-item:focus-within .ash-agent-session-actions,
-.ash-agent-session-item.menu-visible .ash-agent-session-actions {
+.ash-agent-session-item.ash-context-menu-target .ash-agent-session-actions {
 	opacity: 1;
 	pointer-events: auto;
 }
 
 .ash-agent-session-item:hover .ash-agent-session-actions,
-.ash-agent-session-item.menu-visible .ash-agent-session-actions {
+.ash-agent-session-item.ash-context-menu-target .ash-agent-session-actions {
 	background:
 		linear-gradient(
 			var(--ash-list-hoverBackground),

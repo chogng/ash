@@ -9,7 +9,7 @@ suite('New Session in Folder', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&catalog&search&projectPicker&environmentSetup&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const composer = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
 		const message = composer.getByRole('textbox');
 		await message.focus();

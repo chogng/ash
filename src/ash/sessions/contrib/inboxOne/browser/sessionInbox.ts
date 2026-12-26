@@ -14,7 +14,7 @@ import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.
 import { observeResize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextViewFocusRestore, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
@@ -199,7 +199,6 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			resizeFrame.value = scheduleAtNextAnimationFrame(getWindow(footer), updateWidth);
 		}) : undefined;
 		this.panel = panel;
-		trigger?.focus();
 		if (this.contextViews.show({
 			// Center across the sidebar while keeping the vertical anchor on the button.
 			anchor: inRail ? button : {
@@ -216,8 +215,8 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			anchorAxisAlignment: inRail ? AnchorAxisAlignment.Horizontal : undefined,
 			content: panel,
 			presentation: 'dialog',
-			focusRestore: ContextViewFocusRestore.Previous,
-			isTargetWithin: target => button?.contains(target) ?? false,
+			isMenu: true,
+			dropdownTrigger: button,
 			onHide: () => {
 				context.dispose();
 				resize?.dispose();
@@ -225,11 +224,9 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 				this.panel = undefined;
 				this.renderedItems = [];
 				trigger?.toggleClassName('active', false);
-				button?.setAttribute('aria-expanded', 'false');
 			},
 		})) {
 			trigger?.toggleClassName('active', true);
-			button?.setAttribute('aria-expanded', 'true');
 			const focused = focusId === undefined ? undefined : rows[items.findIndex(item => item.id === focusId)];
 			(focused ?? rows[0] ?? panel).focus();
 		}
@@ -310,8 +307,12 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			const decision = row && decisions.get(row.sessionId);
 			const decisionReason = getInboxDecisionReason(decision);
 			const rank = decision?.focusArea ? 0 : item.priority < InboxNotificationPriority.Later ? 1 : decision?.needsYou ? 2 : 3;
-			return { item: decisionReason ? { ...item, decisionReason, description: decision?.needsYou
-				? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.replyLikely' }, 'May need a reply') : item.description } : item, rank };
+			return {
+				item: decisionReason ? {
+					...item, decisionReason, description: decision?.needsYou
+						? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.replyLikely' }, 'May need a reply') : item.description
+				} : item, rank
+			};
 		}).sort((a, b) => a.rank - b.rank).map(entry => entry.item);
 	}
 
@@ -358,7 +359,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			if (!current(reader)) this.advancing.clear();
 		}));
 		let queued = false;
-		const accepted = (event: { sessionId: string; threadId: string }) => {
+		const accepted = (event: { sessionId: string; threadId: string; }) => {
 			if (queued || event.sessionId !== sessionId || event.threadId !== threadId) return;
 			queued = true;
 			store.add(scheduleAtNextAnimationFrame(getWindow(this.layout.mainContainer), () => {
@@ -507,9 +508,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			getAnchor: () => ({ x: left, y: bottom, targetWindow }),
 			getActions: () => actions,
 			...presentation,
-			onHide: (cancelled, reason) => {
-				if (cancelled && reason === ContextViewHideReason.Escape) this.button?.focus();
-			},
+			focusRestore: this.button?.element,
 		});
 	}
 }

@@ -104,10 +104,8 @@ export class LanguageStatusContribution extends Disposable {
 			getMenuClassName: () => 'ash-language-status-menu',
 			cancellationToken: cancelOnDispose(resources),
 			anchorPosition: AnchorPosition.Above, autoSelectFirstItem,
-			onHide: didCancel => {
-				this.menuFocused.reset();
-				if (didCancel && anchor.isConnected) anchor.focus();
-			},
+			focusRestore: anchor,
+			onHide: () => this.menuFocused.reset(),
 		});
 	}
 

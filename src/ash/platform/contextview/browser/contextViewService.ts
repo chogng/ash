@@ -19,7 +19,7 @@ export class BrowserContextViewService
 	readonly container: HTMLElement;
 	private readonly contextView: ContextView;
 
-	constructor(container: HTMLElement, private readonly layoutService?: ILayoutService, readonly menuIconPlacement?: IMenuOptions['iconPlacement'], readonly allowDropdownToggle = false) {
+	constructor(container: HTMLElement, private readonly layoutService?: ILayoutService, readonly menuIconPlacement?: IMenuOptions['iconPlacement']) {
 		super();
 		this.container = container;
 		this.contextView = this._register(new ContextView(container));
@@ -37,7 +37,7 @@ export class BrowserContextViewService
 		let container = this.container;
 		if (this.layoutService) {
 			const targetWindow = isNode(options.anchor) ? getWindow(options.anchor) :
-				'targetWindow' in options.anchor ? (options.anchor as { targetWindow: Window; }).targetWindow : getWindow(this.layoutService.activeContainer);
+				options.anchor.targetWindow ?? getWindow(this.layoutService.activeContainer);
 			let overlayContainer = this.layoutService.getOverlayContainer?.(targetWindow);
 			if (overlayContainer) {
 				// Project only window-owned views. Native dialogs keep their own viewport and focus scope.

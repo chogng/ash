@@ -167,7 +167,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await language.press('Enter');
 			({ application, workbench } = await restartWorkbench());
 		}
-		const copy = locale === 'zh-CN' ? { code: '代码', picker: '选择聊天模型', auto: '自动' } : { code: 'Code', picker: 'Choose a chat model', auto: 'Auto' };
+		const copy = locale === 'zh-CN' ? { code: 'Code', picker: '选择聊天模型', auto: '自动' } : { code: 'Code', picker: 'Choose a chat model', auto: 'Auto' };
 		const invokedModels: string[] = [];
 		const modelServer = createServer(async (request, response) => {
 			if (request.method === 'GET') {

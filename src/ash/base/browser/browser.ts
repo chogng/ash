@@ -72,18 +72,28 @@ export function isStandalone(targetWindow: Window = globalThis.window): boolean 
 	return installed || standaloneWindows.get(targetWindow) === true;
 }
 
+interface WindowControlsOverlay extends EventTarget {
+	readonly visible: boolean;
+	getTitlebarAreaRect(): DOMRect;
+}
+
+export function getWindowControlsOverlay(targetWindow: Window): WindowControlsOverlay | undefined {
+	return (targetWindow?.navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay; })?.windowControlsOverlay;
+}
+
 export function isWCOEnabled(targetWindow: Window = globalThis.window): boolean {
-	return (targetWindow?.navigator as Navigator & { windowControlsOverlay?: { visible: boolean; }; })?.windowControlsOverlay?.visible === true;
+	return getWindowControlsOverlay(targetWindow)?.visible === true;
 }
 
 /** The browser supplies viewport coordinates; callers convert to their own container. */
 export function getWCOTitlebarAreaRect(targetWindow: Window): DOMRect | undefined {
-	return (targetWindow.navigator as Navigator & { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect; }; }).windowControlsOverlay?.getTitlebarAreaRect();
+	return getWindowControlsOverlay(targetWindow)?.getTitlebarAreaRect();
 }
 
 /** Hidden overlays can retain their previous geometry, including in fullscreen. */
 export function getVisibleWCOTitlebarAreaRect(targetWindow: Window): DOMRect | undefined {
-	return isWCOEnabled(targetWindow) ? getWCOTitlebarAreaRect(targetWindow) : undefined;
+	const overlay = getWindowControlsOverlay(targetWindow);
+	return overlay?.visible ? overlay.getTitlebarAreaRect() : undefined;
 }
 
 export function getMonacoEnvironment(): IMonacoEnvironment | undefined {

@@ -18,7 +18,7 @@ import { HoverPosition } from '../../../base/browser/ui/hover/hoverWidget.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
-import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
+import { showContextMenuTarget, type IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import type { IAction } from '../../../base/common/actions.js';
 import { Emitter, Event as BaseEvent } from '../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
@@ -2415,7 +2415,11 @@ for (const [overflowActionSize, availableWidth] of [
 		const contextMenuProvider: IContextMenuProvider = {
 			showContextMenu(options): void {
 				overflowActions = options.getActions();
-				hideOverflowMenu = () => options.onHide?.(true);
+				const target = options.menuTarget && disposables.add(showContextMenuTarget(options.menuTarget));
+				hideOverflowMenu = () => {
+					target?.dispose();
+					options.onHide?.(true);
+				};
 			},
 		};
 		const barOptions = {

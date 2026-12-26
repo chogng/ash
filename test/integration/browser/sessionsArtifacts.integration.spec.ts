@@ -24,7 +24,7 @@ test.use({ viewport: { width: 1600, height: 900 } });
 test('The sample Docs editor stays in Chat when Code opens or restores its side pane', { tag: '@artifact-examples' }, async ({ page }) => {
 	const mode = page.locator('.ash-window-mode-control');
 	const code = mode.getByRole('button', { name: 'Code', exact: true });
-	const chat = mode.getByRole('button', { name: 'Chat / Agents', exact: true });
+	const chat = mode.getByRole('button', { name: 'Ash', exact: true });
 	const editor = page.locator('[data-part="editor"]');
 	const docs = editor.locator('.ash-docs-workspace:visible');
 	const verifyCode = async () => {

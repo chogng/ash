@@ -32,6 +32,7 @@ import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../.
 import { IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ViewPane, type IViewPaneOptions, type PartTitleProjection } from '../../../browser/parts/views/viewPane.js';
@@ -512,13 +513,9 @@ class ActiveTerminalActionViewItem extends LabelActionViewItem {
 		const open = () => {
 			using menu = this.menuService.createMenu(MenuId.TerminalInstanceContext, this.contextKeyService);
 			const actions = getFlatContextMenuActions(menu.getActions({ args: [new InstanceContext(this.instance)] }));
-			button.setAttribute('aria-expanded', 'true');
-			try {
-				this.menus.showContextMenu({
-					getAnchor: () => button, getActions: () => actions,
-					onHide: didCancel => { button.setAttribute('aria-expanded', 'false'); if (didCancel && button.isConnected) button.focus(); },
-				});
-			} catch (error) { button.setAttribute('aria-expanded', 'false'); throw error; }
+			this.menus.showContextMenu({
+				...menuButtonTarget(button), getActions: () => actions,
+			});
 		};
 		this._register(addDisposableListener(button, 'click', event => {
 			stopEvent(event);

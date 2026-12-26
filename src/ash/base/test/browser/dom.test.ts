@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { addDisposableListener, computeScreenAwareSize, Dimension, getActiveDocument, getActiveElement, getDocument, getDomNodePagePosition, getShadowRoot, getWindow, h, isEditableElement, isElement, isHTMLElement, isNode, SafeTriangle, stopEvent, svg } from '../../browser/dom.js';
+import { addDisposableListener, closestAcrossShadowRoots, computeScreenAwareSize, Dimension, getActiveDocument, getActiveElement, getComposedEventTarget, getDocument, getDomNodePagePosition, getShadowRoot, getWindow, h, isAncestor, isComposedAncestor, isEditableElement, isElement, isHTMLElement, isNode, SafeTriangle, stopEvent, svg } from '../../browser/dom.js';
 import { getWindowById, getWindowId, registerWindow } from '../../browser/window.js';
 
 test('SafeTriangle includes the path to the popup in all directions and stops at the far edge', () => {
@@ -181,6 +181,34 @@ test('getShadowRoot resolves an element inside an open shadow tree', () => {
 
 	assert.equal(getShadowRoot(shadowChild), shadowRoot);
 	ownerWindow.close();
+});
+
+test('DOM queries cross nested shadow hosts without treating a sibling as an ancestor', () => {
+	const { window } = new JSDOM('<main><section></section><aside></aside></main>');
+	try {
+		const { document } = window;
+		const outer = document.querySelector('section')!;
+		const sibling = document.querySelector('aside')!;
+		const inner = h(document, 'div');
+		const input = h(document, 'input');
+		outer.attachShadow({ mode: 'open' }).append(inner);
+		inner.attachShadow({ mode: 'open' }).append(input);
+		assert.equal(isAncestor(input, outer), false);
+		assert.equal(isComposedAncestor(input, outer), true);
+		assert.equal(isComposedAncestor(input, sibling), false);
+		assert.equal(closestAcrossShadowRoots(input, 'main, section'), outer);
+		assert.equal(closestAcrossShadowRoots(input, 'aside'), null);
+
+		const event = new window.Event('input', { bubbles: true, composed: true });
+		let target: EventTarget | null = null;
+		document.addEventListener('input', e => { target = getComposedEventTarget(e); }, { once: true });
+		input.dispatchEvent(event);
+		assert.equal(target, input);
+		assert.equal(event.target, outer);
+		assert.equal(getComposedEventTarget(event), outer);
+	} finally {
+		window.close();
+	}
 });
 
 test('stopEvent prevents native behavior and propagation', () => {

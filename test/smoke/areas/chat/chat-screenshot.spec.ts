@@ -730,11 +730,11 @@ test('Agents screenshot command and shortcut work in Chat and Code modes', { tag
 		const page = await workbench.openAgentsWindow(target.kind);
 		const modes = page.locator('.ash-window-mode-control');
 		const commands = new QuickAccess(page);
-		for (const mode of ['Chat / Agents', 'Code']) {
+		for (const mode of ['Ash', 'Code']) {
 			const button = modes.getByRole('button', { name: mode, exact: true });
 			await button.click();
 			await expect(button).toHaveAttribute('aria-pressed', 'true');
-			if (mode === 'Chat / Agents') {
+			if (mode === 'Ash') {
 				await commands.runCommand('workbench.action.screenshot.capture');
 			} else {
 				await page.keyboard.press(screenshotShortcut);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { createServiceIdentifier } from '../../../platform/instantiation/common/instantiation.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
-import { WorkbenchServiceContributionRegistry, type WorkbenchServiceContributionContext } from '../../browser/workbenchServiceContributions.js';
+import { WorkbenchServiceContributionRegistry, type WorkbenchServiceContributionContext } from './workbenchServiceContributions.js';
 
 test('Workbench service contributions install by declared dependency topology', () => {
 	const first = createServiceIdentifier<{ readonly value: string; }>('testFirst');

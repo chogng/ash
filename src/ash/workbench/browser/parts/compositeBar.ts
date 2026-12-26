@@ -278,9 +278,7 @@ export class CompositeBar extends Disposable {
 			getActions: () => Separator.join([...this.createContextMenuActions(containerId, itemOptions?.transformContextMenuActionsForComposite)], [...additionalActions]),
 			getKeyBinding: itemOptions?.getKeyBinding,
 			getCheckedActionsRepresentation: () => 'checkbox',
-			onHide: didCancel => {
-				if (didCancel && target?.isConnected) target.focus();
-			},
+			focusRestore: target ?? undefined,
 		});
 	}
 

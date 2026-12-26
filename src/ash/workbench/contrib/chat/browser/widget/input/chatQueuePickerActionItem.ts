@@ -200,15 +200,13 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		lifetime.add(widget.onDidChangeViewModel(cancel));
 		this.menuLifetime.value = lifetime;
 		this.menuOpen = true;
-		this.more.element.setAttribute('aria-expanded', 'true');
 		this.menus.show('chat.queuePicker', false, items, {
 			onSelect: command => this.execute(command, current),
 			onHide: () => {
 				this.menuOpen = false;
 				this.menuLifetime.clear();
-				this.more?.element.setAttribute('aria-expanded', 'false');
 			},
-		}, this.more.element, { anchorPosition: AnchorPosition.Above, presentation: 'details' });
+		}, this.more.element, { dropdownTrigger: this.more.element, anchorPosition: AnchorPosition.Above, presentation: 'details' });
 	}
 
 	private closeMenu(): void {

@@ -73,14 +73,12 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 		const rows = resources.add(new DisposableStore());
 		// A settings action must keep the panel inside that modal's native focus scope.
 		const view = resources.add(new ContextView(dialog ?? container));
-		let menuOpen = false;
 		let fetchRevision = 0;
 		const run = (entry: BrowserDownload, action: 'open' | 'show' | 'deleteFile' | 'remove' | 'copy'): void => {
 			void (action === 'copy' ? this.clipboard.writeText(entry.url).then(() => announceStatus(localize({ bundle: 'ash', key: 'downloads.copied' }, 'Download link copied'))) : this.downloads.perform(entry.id, action))
 				.catch(error => this.notifications.error(error));
 		};
 		const menu = (entry: BrowserDownload, row: HTMLElement, event?: MouseEvent): void => {
-			menuOpen = true;
 			this.menus.showContextMenu({
 				getAnchor: () => event ? { x: event.clientX, y: event.clientY, targetWindow: document.defaultView! } : row,
 				iconPlacement: 'leading-with-trailing-check',
@@ -90,7 +88,7 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 					enabled: action === 'copy' ? !!entry.url : action === 'remove' ? entry.state !== 'progressing' : entry.state === 'completed',
 					run: () => run(entry, action),
 				})),
-				onHide: () => { menuOpen = false; if (row.isConnected) row.focus(); },
+				focusRestore: row,
 			});
 		};
 		const render = (): void => {
@@ -157,13 +155,12 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 			},
 		}));
 		render();
-		view.show({
+		if (view.show({
 			anchor: anchor ?? (dialog ? trigger : undefined) ?? { left: container.clientWidth / 2, top: 80, width: 0, height: 0 }, content: root,
 			presentation: 'menu', focusRestore: ContextViewFocusRestore.Previous,
-			isTargetWithin: target => root.contains(target) || menuOpen,
+			dropdownTrigger: anchor,
 			onHide: () => { if (this.popup.value === resources) this.popup.clear(); },
-		});
-		search.focus();
+		})) search.focus();
 	}
 }
 registerSingleton(IBrowserDownloadsView, BrowserDownloadsView, InstantiationType.Delayed);

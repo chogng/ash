@@ -62,7 +62,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 			}
 			const before = await read();
 			if (ashChat) {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 				await page.locator(`.ash-chat-navigation [data-item="ash:${sessionId}"] .ash-sessions-list-item`).click();
 			} else if (agents) {
 				await page.locator('.ash-sessions-list-item').filter({ hasText: 'Find earlier conversation' }).click();

@@ -1,7 +1,7 @@
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
-import { Direction, Orientation, SerializableGrid, Sizing, type ISerializableView, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
+import { Direction, Orientation, SerializableGrid, Sizing, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
@@ -15,8 +15,7 @@ import { addDisposableListener, Dimension, type IDimension } from '../../../base
 import { MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { isRecord } from '../../../base/common/types.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { Part } from '../../../workbench/browser/part.js';
-import { WorkbenchPartView } from '../../../workbench/browser/workbenchPartView.js';
+import { Part, PartView } from '../../../workbench/browser/part.js';
 import type { DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { EditorHasMultipleToolsContext, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
@@ -108,7 +107,7 @@ export interface ToolSlot {
 	readonly ratio: number;
 }
 
-class ToolPartView extends WorkbenchPartView<DesktopEditorTool> implements ISerializableView {
+class ToolPartView extends PartView<DesktopEditorTool> {
 	constructor(tool: DesktopEditorTool, private readonly editor: WorkbenchEditorPart, private readonly container: HTMLElement) {
 		super(tool, editor);
 		container.append(this.frame);

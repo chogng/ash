@@ -14,8 +14,8 @@ test.describe('Environment draft navigation in Simplified Chinese', () => {
 	test('A new environment draft is protected during keyboard workspace switching', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		const modes = page.locator('.ash-window-mode-control');
-		const code = modes.getByRole('button', { name: '代码', exact: true });
-		const agents = modes.getByRole('button', { name: '聊天 / Agents', exact: true });
+		const code = modes.getByRole('button', { name: 'Code', exact: true });
+		const agents = modes.getByRole('button', { name: 'Ash', exact: true });
 		await code.click();
 		const picker = page.locator('.ash-sessions-chat-slot.active:visible .ash-sessions-environment-picker');
 		await picker.click();

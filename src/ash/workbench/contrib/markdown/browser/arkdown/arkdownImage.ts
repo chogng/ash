@@ -1,5 +1,5 @@
 import './media/arkdownImage.css';
-import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -123,7 +123,12 @@ export class ArkdownImage extends Disposable {
 
 	private showMenu(x: number, y: number): void {
 		this.menuVisible = true;
-		this.menus.showContextMenu({ getAnchor: () => ({ x, y }), getActions: () => this.getActions(this.domNode.closest('.wide') !== null).more, onHide: () => { this.menuVisible = false; if (!this.isDisposed) this.focus(); } });
+		this.menus.showContextMenu({
+			getAnchor: () => ({ x, y, targetWindow: getWindow(this.domNode) }),
+			getActions: () => this.getActions(this.domNode.closest('.wide') !== null).more,
+			focusRestore: this.domNode,
+			onHide: () => { this.menuVisible = false; },
+		});
 	}
 
 	getActions(wide: boolean): { readonly alignment: readonly IAction[]; readonly more: readonly IAction[]; } {

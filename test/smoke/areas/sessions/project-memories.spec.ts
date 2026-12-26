@@ -99,7 +99,7 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		const read = (memory: typeof first) => client.request(APP_SERVER_METHODS['memory/read'], memory);
 		expect((await read(first)).body).toBe('更新的项目记忆\n保留换行');
 		expect((await read(other)).body).toBe('初始内容');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.getByRole('button', { name: '代码项目样本', exact: true }).press('Shift+F10');
 		await expect(page.getByRole('menuitem', { name: '置顶', exact: true })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: '项目记忆', exact: true })).toHaveCount(0);

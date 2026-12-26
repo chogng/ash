@@ -262,7 +262,8 @@ export class TreeView extends Disposable {
 				menuId: MenuId.for('view/item/context'), contextKeyService: scope,
 				menuActionOptions: { arg: { viewId: this.id, handle: node.handle } },
 				getAnchor: () => event.anchor,
-				onHide: () => { if (menuContext.value === scope) { menuContext.clear(); } if (this.tree === tree && !tree.isDisposed) { tree.domFocus(); } },
+				focusRestore: tree.element,
+				onHide: () => { if (menuContext.value === scope) menuContext.clear(); },
 			});
 		}));
 		mounting.add(addDisposableListener(tree.element, 'keydown', event => {

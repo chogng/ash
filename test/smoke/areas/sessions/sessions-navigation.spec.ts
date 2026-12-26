@@ -25,7 +25,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	const page = await workbench.openAgentsWindow(target.kind);
 	const mode = page.locator('.ash-window-mode-control');
 	const code = mode.getByRole('button', { name: 'Code', exact: true });
-	const chat = mode.getByRole('button', { name: 'Chat / Agents', exact: true });
+	const chat = mode.getByRole('button', { name: 'Ash', exact: true });
 	const checkCommand = async (id: string, count: number) => {
 		const commands = new QuickAccess(page);
 		await commands.open(`>${id}`);
@@ -216,7 +216,7 @@ test('Discussions keeps the Code session list beside the conversation and Contac
 	await composer.waitForEditorContents(text => text === 'Which tests are missing for these changes?');
 	const chat = await new Workbench(page).switchAgentWindowMode('chat');
 	await expect(chat.locator('.ash-bots-page')).toBeHidden();
-	await expect(chat.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(chat.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(chat.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Discussions', exact: true })).toHaveCount(0);
 });
 
@@ -237,7 +237,7 @@ test('Sessions discards an unavailable saved entry and completes restoration wit
 	page.on('pageerror', error => errors.push(error.message));
 	await workbench.reloadWindow(page);
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true });
+	const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true });
 	await expect(chatMode).toHaveAttribute('aria-pressed', 'true');
 	await new Editor(page.locator('.ash-sessions-chat-slot.active:visible')).waitForEditorContents(text => text === draft);
 	await expect.poll(readEntryCommand).toBe(initialChatEntry);
@@ -284,7 +284,7 @@ test('Sessions New opens Ash Chat in the retained Sessions Part', { tag: ['@elec
 	await expect(chat).toBeVisible();
 	await expect(sidebar).toBeVisible();
 	expect(await chat.evaluate((element, previous) => element === previous, retained)).toBe(true);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	await expect(page.locator('.ash-projects')).toBeVisible();
 });
@@ -338,7 +338,7 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	await expect(page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'New project', exact: true })).toBeVisible();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await chatEditor().waitForEditorContents(text => text === draft);
 });
 
@@ -810,7 +810,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await new QuickAccess(page).runCommand('workbench.action.files.newUntitledFile');
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await creator.click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await expect(creator).toHaveAttribute('aria-current', 'page');
@@ -821,13 +821,13 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	await expect(page.locator('[data-part="panel"]')).toBeHidden();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-projects')).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)')).toBeVisible();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');
 	await creator.focus();
 	const currentBeforeKeyboardMove = await chat.getAttribute('aria-current');
@@ -848,7 +848,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(navigation.locator('[role="separator"]')).toHaveCount(0);
 	await pinnedSymphony.click();
 	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await expect(pinnedSymphony).toHaveCount(0);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(pinnedSymphony).toBeVisible();
@@ -856,7 +856,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await expect.poll(() => codeAuxiliary.isVisible()).toBe(codeAuxiliaryWasVisible);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');
 	await expect(page.locator('.ash-sessions-activity-host.top')).toBeVisible();
 	await expect(navigation.locator('.ash-sessions-navigation[role="toolbar"]')).toHaveAttribute('aria-orientation', 'vertical');

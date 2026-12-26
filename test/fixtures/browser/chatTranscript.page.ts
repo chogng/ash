@@ -11,6 +11,7 @@ import './chatFixtureLocalization.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IChatEntitlementService } from '../../../src/ash/workbench/services/chat/common/chatEntitlementService.js';
 import { ISessionGroupsService, SessionGroupsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { ISessionDraftsService, SessionDraftsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { ServiceCollection } from '../../../src/ash/platform/instantiation/common/serviceCollection.js';
 import { IChatWindowService } from '../../../src/ash/workbench/contrib/chatWindow/browser/chatWindow.js';
 import { ChatWindowService } from '../../../src/ash/workbench/contrib/chatWindow/browser/chatWindowService.js';
@@ -1648,6 +1649,7 @@ window.ashChatTranscriptIntegration = {
 		lifecycleServices.registerInstance(IViewsService, { focusView: async () => { file.focus(); return true; } } as unknown as IViewsService);
 		const historyDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
 		lifecycleServices.registerSingleton(IAgentSessionsService, () => lifecycleServices.createInstance(historyDescriptor));
+		lifecycleServices.registerSingleton(ISessionDraftsService, () => lifecycleServices.createInstance(SessionDraftsService, undefined, constObservable(false)));
 		lifecycleServices.registerSingleton(ISessionGroupsService, () => lifecycleServices.createInstance(SessionGroupsService));
 		const actionsDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionActionsService)![1];
 		lifecycleServices.registerSingleton(ISessionsListModelService, () => lifecycleServices.createInstance(SessionsListModelService));

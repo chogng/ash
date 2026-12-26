@@ -12,7 +12,7 @@ import { addDisposableListener, h, isNode } from '../../../base/browser/dom.js';
 import {
 	AnchorPosition,
 	ContextView,
-	ContextViewFocusRestore,
+	type ContextViewAnchor,
 	type ContextViewHideReason,
 	type IContextViewProvider,
 } from '../../../base/browser/ui/contextview/contextview.js';
@@ -20,7 +20,6 @@ import { Menu } from '../../../base/browser/ui/menu/menu.js';
 import { ActionRunner, type IAction } from '../../../base/common/actions.js';
 import { toErrorMessage } from '../../../base/common/errorMessage.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
-import type { IRectangle } from '../../../base/common/layout.js';
 import type { IKeybindingService } from '../../keybinding/common/keybinding.js';
 import type { INotificationService } from '../../notification/common/notification.js';
 import type { IContextViewService } from './contextView.js';
@@ -116,9 +115,9 @@ export class ContextMenuHandler extends Disposable {
 		const anchorDocument = isNode(anchor) ? anchor.ownerDocument : anchor.targetWindow?.document;
 		const owner = delegate.domForShadowRoot;
 		const shadowOwner = owner?.isConnected && (!anchorDocument || owner.ownerDocument === anchorDocument) ? owner : undefined;
-		const dialogAnchor = shadowOwner ?? (isNode(anchor) ? anchor : undefined);
-		const dialog = dialogAnchor && ContextView.getContainingDialog(dialogAnchor);
-		let menuContainer = delegate.contextViewContainer ?? dialog?.element ?? this.contextViewService.container;
+		const source = shadowOwner ?? (isNode(anchor) ? anchor : delegate.dropdownTrigger ?? delegate.focusRestore);
+		const parent = source && ContextView.getContainingView(source);
+		let menuContainer = delegate.contextViewContainer ?? parent?.element ?? this.contextViewService.container;
 		let container: HTMLElement | ShadowRoot = menuContainer;
 		if (shadowOwner) {
 			const host = h(shadowOwner.ownerDocument, 'div');
@@ -131,12 +130,11 @@ export class ContextMenuHandler extends Disposable {
 			}
 			container = root;
 		}
-		if (shadowOwner || dialog || delegate.contextViewContainer) {
-			// A local menu can open without replacing the containing dialog.
+		if (shadowOwner || parent || delegate.contextViewContainer) {
+			// A local menu can open without replacing its containing panel.
 			const localView = disposables.add(new ContextView(container));
 			view = localView;
-			if (shadowOwner) menuContainer = localView.element;
-			if (dialog) disposables.add(dialog.onDidHide(() => request.hide()));
+			menuContainer = localView.element;
 		}
 		const menu = new Menu(menuContainer, actions, {
 			ariaLabel: delegate.ariaLabel,
@@ -163,7 +161,7 @@ export class ContextMenuHandler extends Disposable {
 		disposables.add(menu.onDidCancel(() => request.hide()));
 		disposables.add(menu.onDidBlur(() => request.hide()));
 		// Replacement callbacks can cancel this request or open a successor before it mounts.
-		if (!dialog) this.contextViewService.hide();
+		if (!parent) this.contextViewService.hide();
 		if (didHide) { return false; }
 		// Mounting owns the host before synchronous layout callbacks can cancel this request.
 		shown = true;
@@ -177,10 +175,9 @@ export class ContextMenuHandler extends Disposable {
 				anchorPosition: delegate.anchorPosition ?? AnchorPosition.Below,
 				gap: delegate.gap,
 				presentation: 'menu',
-				focusRestore: ContextViewFocusRestore.Previous,
+				focusRestore: delegate.focusRestore,
 				layer: delegate.layer ?? 10,
-				blockOutsidePointer: !delegate.dropdownTrigger || !this.contextViewService.allowDropdownToggle,
-				isTargetWithin: target => menu.contains(target) || !!delegate.dropdownTrigger?.contains(target),
+				dropdownTrigger: delegate.dropdownTrigger,
 				onHide: finish,
 			});
 		} catch (error) {
@@ -232,9 +229,7 @@ export class ContextMenuHandler extends Disposable {
 	}
 }
 
-function toContextViewAnchor(
-	anchor: ContextMenuAnchor,
-): Element | (IRectangle & { readonly targetWindow?: Window; }) {
+function toContextViewAnchor(anchor: ContextMenuAnchor): ContextViewAnchor {
 	if (isNode(anchor)) return anchor;
 	return {
 		left: anchor.x,

@@ -1,6 +1,6 @@
-import { type IDisposable } from '../../base/common/lifecycle.js';
-import { type InstantiationService } from '../../platform/instantiation/common/instantiationService.js';
-import { type ServiceIdentifier } from '../../platform/instantiation/common/instantiation.js';
+import type { DisposableStore, IDisposable } from '../../../base/common/lifecycle.js';
+import type { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
+import type { ServiceIdentifier } from '../../../platform/instantiation/common/instantiation.js';
 
 export interface WorkbenchServiceContributionContext {
 	readonly container: InstantiationService;
@@ -37,15 +37,17 @@ export class WorkbenchServiceContributionRegistry {
 	}
 }
 
-export const WorkbenchServiceContributionsRegistry = new WorkbenchServiceContributionRegistry();
+const registry = new WorkbenchServiceContributionRegistry();
 
-/** Adds a host-provided registration before window restoration. */
+/** Declares fixture services for every window started by this test page. */
 export function registerWorkbenchServiceContribution<T>(contribution: WorkbenchServiceContribution<T>): void {
-	WorkbenchServiceContributionsRegistry.register(contribution);
+	registry.register(contribution);
 }
 
-export function installWorkbenchServiceContributions(context: WorkbenchServiceContributionContext): void {
-	WorkbenchServiceContributionsRegistry.install(context);
+export function installWorkbenchServiceContributions(container: InstantiationService, lifetime: DisposableStore): Promise<void> {
+	const ready: Promise<void>[] = [];
+	registry.install({ container, register: value => lifetime.add(value), blockRestorationUntil: operation => ready.push(operation) });
+	return Promise.all(ready).then(() => undefined);
 }
 
 function serviceName(service: ServiceIdentifier<unknown>): string {

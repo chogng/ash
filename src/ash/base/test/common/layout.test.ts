@@ -65,6 +65,14 @@ test('layout2d respects a non-zero visual viewport origin', () => {
 	assert.equal(result.top, 20);
 });
 
+test('layout2d keeps a popup visible after the anchor scrolls past either viewport edge', () => {
+	const visible = { left: 30, top: 20, width: 300, height: 200 };
+	assert.equal(layout2d(visible, view, { left: 50, top: -100, width: 30, height: 20 }).top, 20);
+	assert.equal(layout2d(visible, view, { left: 400, top: 30, width: 30, height: 20 }, {
+		anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
+	}).left, 130);
+});
+
 test('layout2d supports horizontal anchored views', () => {
 	const result = layout2d(
 		viewport,

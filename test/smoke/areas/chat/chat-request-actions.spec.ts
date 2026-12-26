@@ -158,7 +158,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				await expect.poll(async () => (await client.request(methods['turnChanges/list'], { sessionId, threadId: root })).changeSets.at(-1)?.captureState).toBe('sealed');
 			}
 			if (ashChat) {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 				await page.locator(`.ash-chat-navigation [data-item="ash:${sessionId}"] .ash-sessions-list-item`).click();
 			} else if (agents) {
 				await page.locator('.ash-sessions-list-item').filter({ hasText: 'Request actions source' }).click();
@@ -278,11 +278,11 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					await window.quickaccess.runCommand('workbench.action.openSettings2');
 					const settings = page.getByRole('region', { name: 'Settings', exact: true });
 					await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
-					const display = settings.getByRole('combobox', { name: 'Prompt timeline', exact: true });
+					const display = settings.getByRole('combobox', { name: 'Message timeline', exact: true });
 					await expect(display).toHaveText('Off');
 					await display.press('Enter');
-					await page.getByRole('option', { name: 'Gutter', exact: true }).click();
-					await expect(display).toHaveText('Gutter');
+					await page.getByRole('option', { name: 'Compact', exact: true }).click();
+					await expect(display).toHaveText('Compact');
 					await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 					await expect(promptList).toBeVisible();
 				}

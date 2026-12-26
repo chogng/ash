@@ -1,6 +1,6 @@
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h } from '../../../base/browser/dom.js';
-import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
+import { menuButtonTarget, type IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { IconLabel } from '../../../base/browser/ui/iconlabel/iconlabel.js';
 import type { IAction } from '../../../base/common/actions.js';
@@ -289,17 +289,10 @@ export class CompositeOverflowActivityActionViewItem extends ActionViewItem {
 	private show(): void {
 		const actions = this.getActions();
 		if (actions.length === 0 || this.container.getAttribute('aria-expanded') === 'true') return;
-		this.container.setAttribute('aria-expanded', 'true');
-		try {
-			this.contextMenuProvider.showContextMenu({
-				getAnchor: () => this.container,
-				getActions: () => actions,
-				onHide: () => this.container.setAttribute('aria-expanded', 'false'),
-			});
-		} catch (error) {
-			this.container.setAttribute('aria-expanded', 'false');
-			throw error;
-		}
+		this.contextMenuProvider.showContextMenu({
+			...menuButtonTarget(this.container),
+			getActions: () => actions,
+		});
 	}
 
 	private get container(): HTMLElement {

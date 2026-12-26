@@ -12,6 +12,8 @@ export type { AgentWindowMode } from '../../../../platform/native/common/nativeH
 export const AGENT_WINDOW_CONTRIBUTION_ID = 'workbench.contrib.agentWindow';
 export const AGENT_WINDOW_MODE_STORAGE_KEY = 'sessions.layout.windowMode';
 export const OPEN_AGENT_WINDOW_MODE_COMMAND = 'sessions.open.mode';
+export const OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND = 'sessions.open.mode.chat';
+export const OPEN_AGENT_WINDOW_CODE_MODE_COMMAND = 'sessions.open.mode.code';
 
 export function agentWindowStateKey(key: string, mode: AgentWindowMode | undefined): string {
 	return mode ? `${key}.${mode}` : key;

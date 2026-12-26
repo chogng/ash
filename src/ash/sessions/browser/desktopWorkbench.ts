@@ -29,11 +29,10 @@ import { IContextKeyService } from '../../platform/contextkey/browser/contextKey
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
 import type { LogService } from '../../platform/log/common/logServiceImpl.js';
-import type { Part } from '../../workbench/browser/part.js';
+import { type Part, PartView } from '../../workbench/browser/part.js';
 import { EDITOR_PART_DEFAULT_WIDTH, EDITOR_PART_MINIMUM_WIDTH } from '../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js';
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
-import { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
 import { defaultSidebarWidth, minimumSidebarWidth, SessionsLayoutPolicy, sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
 import { ChatConversationPageContext, AgentWindowModeContext, SessionsEditorPageHasConversationContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -227,7 +226,7 @@ const defaultSidePaneShare = 0.5;
 const conversationMinimumHeight = 120;
 
 function createSessionsWorkbenchGridDescriptor(
-	views: ReadonlyMap<SessionsPartId, WorkbenchPartView<SessionsPartId>>,
+	views: ReadonlyMap<SessionsPartId, PartView<SessionsPartId>>,
 	dimension: IDimension,
 	state: SessionsWorkbenchLayoutState,
 	primaryPart: 'sessions' | 'editor' = 'sessions',
@@ -283,9 +282,9 @@ function resolveSessionsInitialDimension(container: HTMLElement, dimension: IDim
 }
 
 function requiredView(
-	views: ReadonlyMap<SessionsPartId, WorkbenchPartView<SessionsPartId>>,
+	views: ReadonlyMap<SessionsPartId, PartView<SessionsPartId>>,
 	partId: SessionsPartId,
-): WorkbenchPartView<SessionsPartId> {
+): PartView<SessionsPartId> {
 	const view = views.get(partId);
 	if (!view) throw new Error(`Sessions Part view is not registered: ${partId}`);
 	return view;
@@ -311,7 +310,7 @@ export interface SessionsWorkbenchLayoutOptions {
 }
 
 /** Adapts retained Workbench Parts to the window Grid. */
-class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
+class SessionsPartView extends PartView<SessionsPartId> {
 	private sashResetListener: IDisposable | undefined;
 	constructor(
 		partId: SessionsPartId,
@@ -370,7 +369,7 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 export class DesktopWorkbenchLayout
 	extends BrowserLayoutService
 	implements IAgentWorkbenchLayoutService {
-	private readonly views = new Map<SessionsPartId, SessionsWorkbenchPartView>();
+	private readonly views = new Map<SessionsPartId, SessionsPartView>();
 	private grid!: SerializableGrid<ISerializableView>;
 	private readonly gridHandle = this._register(new MutableDisposable<SerializableGrid<ISerializableView>>());
 	private readonly gridChangeHandle = this._register(new MutableDisposable<IDisposable>());
@@ -552,7 +551,7 @@ export class DesktopWorkbenchLayout
 		for (const partId of parts.keys()) {
 			this.views.set(
 				partId,
-				new SessionsWorkbenchPartView(
+				new SessionsPartView(
 					partId,
 					requiredPart(parts, partId),
 					() => this.primaryPart === 'editor',
@@ -1347,7 +1346,7 @@ export class DesktopWorkbenchLayout
 	private getViewSize(view: ISerializableView): IDimension { return this.grid.getViewSize(view); }
 	private resizeView(view: ISerializableView, dimension: IDimension): void { this.grid.resizeView(view, dimension); }
 
-	private view(partId: SessionsPartId): SessionsWorkbenchPartView {
+	private view(partId: SessionsPartId): SessionsPartView {
 		const view = this.views.get(partId);
 		if (!view) throw new Error(`Unknown Sessions Part: ${partId}`);
 		return view;

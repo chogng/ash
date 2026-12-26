@@ -1,5 +1,5 @@
 import './menubar.css';
-import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../dom.js';
+import { addDisposableListener, getActiveElement, getComposedEventTarget, getShadowRoot, h, isComposedAncestor, isHTMLElement } from '../../dom.js';
 import { observeResize } from '../../observer.js';
 import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../common/actions.js';
 import { Emitter } from '../../../common/event.js';
@@ -243,11 +243,9 @@ export class MenuBar extends Disposable {
 		this.closeMenu(false);
 		button.focus();
 		const lifetime = this.popup.value = new DisposableStore();
-		const root = this.element.getRootNode();
 		const host = this.options.contextViewContainer?.ownerDocument === this.container.ownerDocument
 			? this.options.contextViewContainer
-			: root.nodeType === 11 && 'host' in root ? root as ShadowRoot
-				: this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.container.ownerDocument.body;
+			: getShadowRoot(this.element) ?? this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.container.ownerDocument.body;
 		const view = lifetime.add(new ContextView(host));
 		const menu = lifetime.add(new Menu(view.element, actions, {
 			buttonStyles: this.options.buttonStyles,
@@ -275,7 +273,6 @@ export class MenuBar extends Disposable {
 			anchorAlignment: this.options.compactMode?.horizontal === HorizontalDirection.Left ? AnchorAlignment.Right : AnchorAlignment.Left,
 			anchorPosition: this.options.compactMode?.vertical === VerticalDirection.Above ? AnchorPosition.Above : AnchorPosition.Below,
 			gap: 2, layer: 10, focusRestore: ContextViewFocusRestore.Previous,
-			blockOutsidePointer: true,
 			onOutsidePointerMove: event => {
 				if (event.pointerType === 'touch' || event.buttons !== 0) return;
 				const { clientX, clientY } = event;
@@ -334,11 +331,11 @@ export class MenuBar extends Disposable {
 				return;
 			}
 		}
-		const target = event.composedPath()[0];
+		const target = getComposedEventTarget(event);
 		if (!isHTMLElement(target)) return;
 		const buttons = this.visibleButtons();
-		const current = buttons.findIndex(entry => entry.button.element.contains(target));
-		const inRootMenu = this.activeMenu?.getContainer().contains(target) === true;
+		const current = buttons.findIndex(entry => isComposedAncestor(target, entry.button.element));
+		const inRootMenu = isComposedAncestor(target, this.activeMenu?.getContainer());
 		if (current < 0 && !inRootMenu) return;
 		if (event.key === 'ArrowDown' && current >= 0) this.openMenu(buttons[current]!.index, true);
 		else if (event.key === 'Escape' && current >= 0) this.blur();

@@ -140,8 +140,8 @@ function placeBeside(
 	const anchorEnd = anchorStart + anchorSize;
 	const after = anchorEnd + gap;
 	const before = anchorStart - gap - viewSize;
-	const fitsAfter = after + viewSize <= viewportEnd;
-	const fitsBefore = before >= viewportStart;
+	const fitsAfter = after >= viewportStart && after + viewSize <= viewportEnd;
+	const fitsBefore = before >= viewportStart && before + viewSize <= viewportEnd;
 
 	if (requested === AnchorPosition.Below) {
 		if (fitsAfter) {

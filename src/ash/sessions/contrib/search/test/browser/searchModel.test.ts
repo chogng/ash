@@ -371,7 +371,7 @@ suite('Sessions archive search', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&search&searchArchived&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('[data-action-id="sessions.search"] button').press('Enter');
 		const dialog = page.locator('.ash-sessions-search-dialog:visible');
 		const input = dialog.getByRole('combobox');
@@ -401,7 +401,7 @@ suite('Sessions pull request search', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&search&inboxMergeReady&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const titleBar = page.locator('.ash-sessions-titlebar');
 		const toggle = titleBar.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
 		await toggle.click();

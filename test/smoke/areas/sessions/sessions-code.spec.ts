@@ -573,7 +573,7 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue('No changes in this session.');
 	await page.keyboard.press('Escape');
 	await expect(comparison).toBeFocused();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await expect(auxiliary).toBeHidden();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(tabs.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute('aria-selected', 'true');

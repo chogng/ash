@@ -46,8 +46,8 @@ export interface IManagedHover extends IDisposable {
  * service implementation.
  */
 export interface IHoverDelegate {
-	/** Window override for controls that otherwise use their own initial hover delay. */
-	readonly defaultHoverDelay?: number;
+	/** Initial pointer delay before expanding a submenu in this window. */
+	readonly submenuHoverDelay?: number;
 	/** Keep an expanded submenu while the pointer travels toward it across other rows. */
 	readonly submenuPointerIntent?: boolean;
 	setupHover(options: HoverDelegateSetupOptions): IManagedHover;
@@ -110,6 +110,7 @@ class NativeTitleHover implements IManagedHover {
 	constructor(private readonly target: HTMLElement, content: HoverContent) {
 		this.previousTitle = target.getAttribute('title');
 		target.addEventListener('pointerenter', this.refresh);
+		target.addEventListener('focus', this.refresh);
 		this.update(content);
 	}
 
@@ -138,6 +139,7 @@ class NativeTitleHover implements IManagedHover {
 		if (this.disposed) return;
 		this.disposed = true;
 		this.target.removeEventListener('pointerenter', this.refresh);
+		this.target.removeEventListener('focus', this.refresh);
 		if (this.previousTitle === null) {
 			this.target.removeAttribute('title');
 		} else {

@@ -781,8 +781,8 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	const hoverService = {
 		setupHover({ target, content, anchor, delay, groupId }: HoverSetupOptions) {
 			assert.equal(anchor, target.closest('.ash-sessions-list-row, .ash-sessions-list-project-row'));
-			assert.equal(delay, 300);
-			assert.equal(groupId, 'sessions-list-preview');
+			assert.equal(delay, undefined, 'Use the configured window delay');
+			assert.equal(groupId, undefined, 'Each preview should wait for a pause');
 			assert.equal(hovers.has(target), false);
 			hovers.set(target, content);
 			return Object.assign(toDisposable(() => { hovers.delete(target); }), {

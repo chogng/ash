@@ -70,7 +70,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(uploadIcon).toBeVisible();
 		await page.screenshot({ path: browserTests.info.outputPath(`chat-add-${locale}.png`) });
 		await page.keyboard.press('Escape');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await navigation.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true }).click();
 		await add.click();
 		await expect(menu).toBeFocused();

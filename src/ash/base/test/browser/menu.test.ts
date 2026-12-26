@@ -345,7 +345,7 @@ for (const direction of [1, -1]) {
 	test(`Menu protects diagonal travel into a ${direction > 0 ? 'right' : 'left'} submenu and yields to deliberate navigation`, async () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		using globals = installEditorTestDom(dom, ['Node']);
-		using delegate = setHoverDelegate({ ...getHoverDelegate(), submenuPointerIntent: true, defaultHoverDelay: 120 });
+		using delegate = setHoverDelegate({ ...getHoverDelegate(), submenuPointerIntent: true, submenuHoverDelay: 120 });
 		const { SubmenuAction } = await import('../../common/actions.js');
 		const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
 		const { document, MouseEvent, DOMRect, KeyboardEvent } = dom.window;

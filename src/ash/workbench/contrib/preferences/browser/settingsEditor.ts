@@ -8,7 +8,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
 import './media/settingsEditor.css';
-import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
+import { menuButtonTarget, type IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
@@ -389,25 +389,18 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 
 	private showFolderTargetMenu(): void {
 		if (this.folderTargetButton.element.getAttribute('aria-expanded') === 'true') return;
-		this.folderTargetButton.element.setAttribute('aria-expanded', 'true');
-		try {
-			this.contextMenuProvider.showContextMenu({
-				getAnchor: () => this.folderTargetButton.element,
-				getCheckedActionsRepresentation: () => 'radio',
-				onHide: () => this.folderTargetButton.element.setAttribute('aria-expanded', 'false'),
-				getActions: () => this.workspace.getWorkspace().folders.map((folder, index) => ({
-					id: `settings.target.${index}`,
-					label: folder.name,
-					tooltip: folder.uri.toString(),
-					enabled: true,
-					checked: this.target === ConfigurationTarget.WORKSPACE_FOLDER && this.folderUri?.toString() === folder.uri.toString(),
-					run: () => this.openTarget(ConfigurationTarget.WORKSPACE_FOLDER, folder.uri),
-				})),
-			});
-		} catch (error) {
-			this.folderTargetButton.element.setAttribute('aria-expanded', 'false');
-			throw error;
-		}
+		this.contextMenuProvider.showContextMenu({
+			...menuButtonTarget(this.folderTargetButton.element),
+			getCheckedActionsRepresentation: () => 'radio',
+			getActions: () => this.workspace.getWorkspace().folders.map((folder, index) => ({
+				id: `settings.target.${index}`,
+				label: folder.name,
+				tooltip: folder.uri.toString(),
+				enabled: true,
+				checked: this.target === ConfigurationTarget.WORKSPACE_FOLDER && this.folderUri?.toString() === folder.uri.toString(),
+				run: () => this.openTarget(ConfigurationTarget.WORKSPACE_FOLDER, folder.uri),
+			})),
+		});
 	}
 
 	public setOptions(options: IOpenSettingsOptions): void {

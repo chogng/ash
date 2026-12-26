@@ -1,5 +1,5 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { getWCOTitlebarAreaRect, isStandalone, isWCOEnabled } from '../../../../base/browser/browser.js';
+import { getVisibleWCOTitlebarAreaRect, getWindowControlsOverlay, isStandalone } from '../../../../base/browser/browser.js';
 import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -185,7 +185,7 @@ export abstract class WebTitlebarPart extends Part {
 			const targetWindow = container.ownerDocument.defaultView!;
 			const refresh = (): void => this.updateWebWindowControls();
 			this._register(addDisposableListener(targetWindow, 'ash-system-caption-changed', refresh));
-			const overlay = (targetWindow.navigator as Navigator & { windowControlsOverlay?: EventTarget; }).windowControlsOverlay;
+			const overlay = getWindowControlsOverlay(targetWindow);
 			if (overlay) this._register(addDisposableListener(overlay, 'geometrychange', refresh));
 			this._register(addDisposableListener(targetWindow, 'resize', refresh));
 			for (const mode of ['standalone', 'window-controls-overlay', 'fullscreen']) {
@@ -210,7 +210,7 @@ export abstract class WebTitlebarPart extends Part {
 		const hasSystemCaption = Number.isFinite(systemHeight) && systemHeight > 0
 			&& Number.isFinite(systemLeftInset) && systemLeftInset >= 0
 			&& Number.isFinite(systemRightInset) && systemRightInset >= 0;
-		const area = isWCOEnabled(targetWindow) ? getWCOTitlebarAreaRect(targetWindow) : undefined;
+		const area = getVisibleWCOTitlebarAreaRect(targetWindow);
 		// In fullscreen the API can remain enabled while its titlebar rectangle is empty.
 		const overlay = area !== undefined && area.width > 0 && area.height > 0;
 		this.domNode.classList.toggle('ash-web-titlebar-overlay', overlay || hasSystemCaption);

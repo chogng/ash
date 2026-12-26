@@ -7,7 +7,6 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import type { AsyncTreeDataSource, TreeDragAndDrop, TreeDragData } from '../../../../../base/browser/ui/tree/tree.js';
 import type { ListAccessibilityProvider } from '../../../../../base/browser/ui/list/list.js';
 import type { CompressibleKeyboardNavigationLabelProvider } from '../../../../../base/browser/ui/tree/objectTree.js';
@@ -139,10 +138,16 @@ export class AgentSessionsDataSource implements AsyncTreeDataSource<IAgentSessio
 	}
 }
 
+interface SessionMenuRequest {
+	readonly item: IAgentSession;
+	readonly anchor: HTMLElement;
+	readonly target: HTMLElement;
+}
+
 /** Owns only rendered row resources; the shared Tree owns their placement and navigation. */
 export class AgentSessionRenderer extends Disposable {
 	private readonly rows = this._register(new DisposableMap<HTMLElement, AgentSessionRow>());
-	private readonly menuRequested = this._register(new Emitter<{ readonly item: IAgentSession; readonly anchor: ContextMenuAnchor; onHide(): void; }>());
+	private readonly menuRequested = this._register(new Emitter<SessionMenuRequest>());
 	public readonly onDidRequestContextMenu = this.menuRequested.event;
 	private readonly rowRemoved = this._register(new Emitter<string>());
 	public readonly onDidRemoveSession = this.rowRemoved.event;
@@ -189,7 +194,7 @@ class AgentSessionRow extends Disposable {
 	private item: IAgentSession | undefined;
 	private readonly more: Button;
 
-	constructor(document: Document, showMenu: (event: { item: IAgentSession; anchor: ContextMenuAnchor; onHide(): void; }) => void) {
+	constructor(document: Document, showMenu: (event: SessionMenuRequest) => void) {
 		super();
 		this.domNode = h(document, 'div');
 		this.domNode.className = 'ash-agent-session-item';
@@ -202,23 +207,16 @@ class AgentSessionRow extends Disposable {
 		this.button.append(this.title, this.description);
 		this._register(setupLabelHover(this.title));
 		this.domNode.append(this.button);
-		const openMenu = (anchor: ContextMenuAnchor) => {
+		const openMenu = () => {
 			if (!this.item) return;
-			this.domNode.classList.add('menu-visible');
-			this.more.element.setAttribute('aria-expanded', 'true');
-			showMenu({
-				item: this.item, anchor, onHide: () => {
-					this.domNode.classList.remove('menu-visible');
-					this.more.element.setAttribute('aria-expanded', 'false');
-				}
-			});
+			showMenu({ item: this.item, anchor: this.more.element, target: this.domNode });
 		};
 		const actions = h(document, 'div');
 		actions.className = 'ash-agent-session-actions ash-fade-actions';
 		this.domNode.append(actions);
 		this.more = this._register(new Button(actions, {
 			...defaultButtonStyles, buttonSecondaryForeground: 'currentColor', presentation: 'quiet', icon: Lxicon.ellipsis, iconOnly: true,
-			label: localize('sessions.list.more', 'More actions'), onClick: event => { event.stopPropagation(); openMenu(this.more.element); },
+			label: localize('sessions.list.more', 'More actions'), onClick: event => { event.stopPropagation(); openMenu(); },
 		}));
 		this.more.element.classList.add('ash-agent-session-more');
 		this._register(addDisposableListener(this.more.element, 'keydown', event => {
@@ -226,7 +224,7 @@ class AgentSessionRow extends Disposable {
 			if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
 				event.preventDefault();
 				event.stopPropagation();
-				openMenu(this.more.element);
+				openMenu();
 			}
 		}));
 		this.more.element.setAttribute('aria-haspopup', 'menu');

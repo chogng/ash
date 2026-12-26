@@ -320,18 +320,34 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts', 'More']);
 });
 
-test('workspace mode controls switch retained pages and follow their owner selection', async () => {
+test('workspace mode controls switch retained pages, bind shortcuts and show compact tooltips', async () => {
+	await import('../../contrib/agentWindow/browser/agentWindow.contribution.js');
 	const { WindowModeControl } = await import('../../browser/parts/titlebar/windowModeControl.js');
-	const { OPEN_AGENT_WINDOW_MODE_COMMAND } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
+	const { OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, OPEN_AGENT_WINDOW_CODE_MODE_COMMAND, OPEN_AGENT_WINDOW_MODE_COMMAND } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
+	const { KeybindingsRegistry } = await import('../../../platform/keybinding/common/keybindingsRegistry.js');
+	const { KeyCode, KeyMod } = await import('../../../base/common/keyCodes.js');
+	const { IsAuxiliaryWindowContext, IsSessionsWindowContext } = await import('../../../workbench/common/contextkeys.js');
+	const { TerminalContextKeys } = await import('../../../workbench/contrib/terminal/common/terminalContextKey.js');
+	const { decodeKeybinding, Keybinding, logicalKey, resolveKeybinding } = await import('../../../base/common/keybindings.js');
+	const { OperatingSystem, operatingSystem } = await import('../../../base/common/platform.js');
 	const { observableValue } = await import('../../../base/common/observable.js');
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
 	using configuration = new WorkbenchConfigurationService();
 	using views = new BrowserContextViewService(ownerDocument.body);
 	const contextMenus: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
-	using hovers = new HoverService(configuration, views, contextMenus);
+	const bindings = new Map([
+		[OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, resolveKeybinding(Keybinding.single(logicalKey('ArrowLeft', { ctrlKey: true, altKey: true })), OperatingSystem.Windows)],
+		[OPEN_AGENT_WINDOW_CODE_MODE_COMMAND, resolveKeybinding(Keybinding.single(logicalKey('ArrowRight', { ctrlKey: true, altKey: true })), OperatingSystem.Windows)],
+	]);
+	using hovers = new HoverService(configuration, views, contextMenus, {
+		lookupKeybinding: commandId => bindings.get(commandId),
+	});
+	using contexts = new ContextKeyService();
+	contexts.setContext(IsSessionsWindowContext.key, true);
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
+	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IHoverService, hovers);
 	const active = observableValue<'chat' | 'code'>('test mode', 'chat');
@@ -343,6 +359,7 @@ test('workspace mode controls switch retained pages and follow their owner selec
 	});
 	using control = services.createInstance(WindowModeControl, ownerDocument.body, active);
 	const buttons = [...ownerDocument.querySelectorAll<HTMLButtonElement>('.ash-window-mode-control .ash-segmented-control-option')];
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-label')), ['Ash', 'Code']);
 	assert.equal(buttons[0]!.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'chat');
 	buttons[0]!.click();
 	assert.deepEqual(opened, ['chat']);
@@ -355,6 +372,32 @@ test('workspace mode controls switch retained pages and follow their owner selec
 	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['true', 'false']);
 	active.set('code');
 	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
+
+	hovers.showManagedHover(buttons[0]!);
+	assert.equal(ownerDocument.querySelector('.ash-hover-compact .ash-hover-action > span')?.textContent, 'Ash');
+	assert.deepEqual([...ownerDocument.querySelectorAll('.ash-hover-compact .ash-keybinding-label-keycap kbd')].map(node => node.textContent), ['Ctrl', 'Alt', '←']);
+	hovers.showManagedHover(buttons[1]!);
+	assert.equal(ownerDocument.querySelector('.ash-hover-compact .ash-hover-action > span')?.textContent, 'Code');
+	assert.deepEqual([...ownerDocument.querySelectorAll('.ash-hover-compact .ash-keybinding-label-keycap kbd')].map(node => node.textContent), ['Ctrl', 'Alt', '→']);
+	hovers.hideHover();
+
+	const rules = KeybindingsRegistry.getKeybindings();
+	const chatRule = rules.find(rule => 'command' in rule && rule.command === OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND);
+	const codeRule = rules.find(rule => 'command' in rule && rule.command === OPEN_AGENT_WINDOW_CODE_MODE_COMMAND);
+	assert.deepEqual(chatRule?.keybinding, decodeKeybinding(KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.LeftArrow, operatingSystem));
+	assert.deepEqual(codeRule?.keybinding, decodeKeybinding(KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.RightArrow, operatingSystem));
+	assert.equal(contexts.contextMatchesRules(chatRule?.when), true);
+	assert.equal(contexts.contextMatchesRules(codeRule?.when), true);
+	contexts.setContext(TerminalContextKeys.focus.key, true);
+	assert.equal(contexts.contextMatchesRules(chatRule?.when), false);
+	assert.equal(contexts.contextMatchesRules(codeRule?.when), false);
+	contexts.setContext(TerminalContextKeys.focus.key, false);
+	await commands.executeCommand(OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND);
+	await commands.executeCommand(OPEN_AGENT_WINDOW_CODE_MODE_COMMAND);
+	assert.deepEqual(opened.slice(-2), ['chat', 'code']);
+	contexts.setContext(IsAuxiliaryWindowContext.key, true);
+	await commands.executeCommand(OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND);
+	assert.deepEqual(opened.slice(-2), ['chat', 'code']);
 	control.dispose();
 	assert.equal(ownerDocument.querySelector('.ash-window-mode-control'), null);
 });

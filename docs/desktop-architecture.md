@@ -786,8 +786,8 @@ Hooks 的前端读取与变更通知由 Chat 的 `IPromptsService.getHooks` / `o
 
 `common/*Service.ts` 只能包含调用方使用的领域类型和 service identifier。IPC channel、生成 DTO、
 context bridge API 与 host validation 留在 `*Ipc.ts` 或具体运行时实现中。功能 contribution 可以加载
-所属 service 注册，但实例创建与释放由窗口容器统一负责。`workbenchServiceContributions.ts` 只描述 service、依赖与安装函数，composition root
-负责提供原始 capability，并在缺失依赖或依赖环时启动失败。
+所属 service 注册，窗口容器统一创建和释放实例。Sessions 的浏览器宿主可以在恢复工作区前通过
+`beforeRestore` 准备窗口服务。测试夹具在 `workbench/test/browser` 内检查依赖顺序和循环依赖。
 
 Electron 主进程连接由 `IMainProcessService` 提供 channel。Workbench 和 Sessions 在创建领域 API 前，先取得可信路由确认的窗口 ID，随后创建同步可用的 Electron IPC client。`base/parts/ipc` 使用 `ash:hello`、`ash:message` 和 `ash:disconnect` 建立每份 Renderer 文档的连接，不再为 Main 服务申请 MessagePort。Main 在加载窗口入口前注册允许的 webContents、入口 URL 和窗口上下文；每条消息都验证发送者、main frame identity 和确切入口 URL，连接上下文不接受 Renderer 输入。窗口重载或关闭会取消该连接的请求并释放订阅，其他窗口的连接继续使用。
 

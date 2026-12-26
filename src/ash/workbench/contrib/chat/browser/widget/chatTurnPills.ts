@@ -1,46 +1,47 @@
 import { h } from '../../../../../base/browser/dom.js';
-import { ActionViewItem, type ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
-import type { Button } from '../../../../../base/browser/ui/button/button.js';
-import { AnchorPosition, ContextViewFocusRestore } from '../../../../../base/browser/ui/contextview/contextview.js';
+import type { ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { Button, IButtonOptions } from '../../../../../base/browser/ui/button/button.js';
+import { AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';
 import type { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { chatPillButtonClassName } from '../../../../browser/chatPills.js';
+import { ChatPillActionViewItemBase } from '../../../../browser/chatPills.js';
 import { formatLoadedSkillReason } from '../../common/model/chatViewModel.js';
 import { ChatResponseActionContext } from '../chat.js';
 
 /** Displays the count as part of the existing reply action bar. */
-export class ChatLoadedSkillsActionViewItem extends ActionViewItem {
-	private button: Button | undefined;
+export class ChatLoadedSkillsActionViewItem extends ChatPillActionViewItemBase {
+	private readonly count: string;
 	private readonly popup = this._register(new MutableDisposable());
 
-	constructor(action: IAction, options: ActionViewItemOptions, private readonly count: number) {
-		super(action, options);
+	constructor(action: IAction, options: ActionViewItemOptions, count: number) {
+		super(undefined, action, options);
+		this.count = new Intl.NumberFormat(getNLSLanguage()).format(count);
 	}
 
-	override render(container: HTMLElement): void {
-		const count = new Intl.NumberFormat(getNLSLanguage()).format(this.count);
-		const label = localize('chat.skills.viewLoadedCount', 'View loaded Skills ({0})', count);
-		const button = this.button = this.createButton(container, {
-			label: count, title: label, ariaLabel: label, icon: Lxicon.skill, iconOnly: false,
-			onClick: () => this.runActionWithContext(this.action, this),
-		});
-		button.element.classList.add(chatPillButtonClassName);
+	protected override get buttonOptions(): IButtonOptions {
+		return { label: this.count, icon: Lxicon.skill };
+	}
+
+	protected override getTooltip(): string {
+		return localize('chat.skills.viewLoadedCount', 'View loaded Skills ({0})', this.count);
+	}
+
+	protected override renderContent(button: Button): void {
 		button.element.setAttribute('aria-haspopup', 'dialog');
 		button.element.setAttribute('aria-expanded', 'false');
 	}
 
-	override focus(): void { this.button?.focus(); }
-	override setTabbable(tabbable: boolean): void {
-		if (this.button) this.button.element.tabIndex = tabbable ? 0 : -1;
+	protected override onDidClickButton(): void {
+		this.runActionWithContext(this.action, this);
 	}
 
 	/** Opens details scoped to the exact reply and its toolbar lifetime. */
 	show(contextView: IContextViewService): void {
 		const response = this.actionContext;
-		const anchor = this.button?.element;
+		const anchor = this.buttonElement;
 		if (!(response instanceof ChatResponseActionContext) || !response.visible || !anchor?.isConnected) return;
 		const skills = response.item.loadedSkills;
 		if (!skills?.length) return;
@@ -74,13 +75,11 @@ export class ChatLoadedSkillsActionViewItem extends ActionViewItem {
 		content.append(heading, list);
 		if (contextView.show({
 			anchor, content, anchorPosition: AnchorPosition.Below, presentation: 'hover',
-			focusRestore: ContextViewFocusRestore.Previous,
+			isMenu: true, dropdownTrigger: anchor,
 			onHide: () => {
-				anchor.setAttribute('aria-expanded', 'false');
 				this.popup.clear();
 			},
 		})) {
-			anchor.setAttribute('aria-expanded', 'true');
 			this.popup.value = toDisposable(() => {
 				if (anchor.getAttribute('aria-expanded') === 'true') contextView.hide();
 			});

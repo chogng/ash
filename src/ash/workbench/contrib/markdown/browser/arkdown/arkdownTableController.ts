@@ -829,9 +829,9 @@ export class ArkdownTableController extends Disposable {
 		this.menuVisible = true;
 		this.hoverCell = undefined;
 		const button = [this.rowGrip, this.columnGrip, this.tableMenu].find(button => button.element === anchor);
-		button?.element.setAttribute('aria-expanded', 'true');
 		this.update();
 		this.menus.showContextMenu({
+			menuTarget: button && { element: button.element, getExpandedTrigger: () => button.element },
 			getAnchor: () => anchor, getActions: () => {
 				const actions = this.actions();
 				if (!kind) return actions;
@@ -841,7 +841,6 @@ export class ArkdownTableController extends Disposable {
 			iconPlacement: 'leading-with-trailing-check', autoSelectFirstItem: true,
 			onHide: cancelled => {
 				this.menuVisible = false;
-				button?.element.setAttribute('aria-expanded', 'false');
 				if (cancelled && this.selection?.kind === 'cells' && this.selection.row === this.selection.bottom && this.selection.column === this.selection.right) this.clearSelection();
 				if (this.table?.isConnected) { this.prose.focus({ preventScroll: true }); if (!this.selection) this.host.setCaret(this.table, this.cell.row, this.cell.column); this.update(); }
 			},

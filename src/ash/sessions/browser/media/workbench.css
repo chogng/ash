@@ -62,18 +62,9 @@ html.ash-sessions-mica :is(body, #app, .ash-workbench, .ash-sessions-window) {
 	background: transparent;
 }
 
-/* Fade into the content surface across the full height, including the titlebar.
-   The leading region follows the sidebar as it resizes or collapses. */
+/* Keep the layout shell transparent so native Mica runs uniformly to the divider. */
 html.ash-sessions-mica .ash-sessions-workbench-layout {
-	--mica-surface: var(--ash-sessions-conversation-background);
-	background: linear-gradient(
-			to right,
-			color-mix(in srgb, var(--mica-surface) 24%, transparent),
-			color-mix(in srgb, var(--mica-surface) 32%, transparent) 62%,
-			color-mix(in srgb, var(--mica-surface) 60%, transparent) 84%,
-			var(--mica-surface)
-		)
-		left / var(--ash-sessions-sidebar-width, 0px) 100% no-repeat;
+	background: transparent;
 }
 
 .ash-sessions-mica
