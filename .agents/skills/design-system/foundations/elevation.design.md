@@ -128,7 +128,7 @@ Use elevation to show which surface owns the next action while keeping the under
 <a id="elevation-tiers"></a>
 ## Surface hierarchy
 
-Apply [Elevation is encoded](principles.design.md#5-elevation-is-encoded-not-eyeballed) by choosing the least intrusive relationship that supports the task:
+Choose the least intrusive relationship that supports the task. Decide separately [how the surface looks and whether it blocks interaction](principles.design.md#distinguish-visual-depth-from-modality).
 
 | Relationship | Purpose | Ash example | Visual treatment |
 | --- | --- | --- | --- |
@@ -254,7 +254,7 @@ These are implemented treatments, not a requirement to make every surface look i
 | --- | --- | --- |
 | Custom menus and submenus | Menu colors, boundary, and a shadow with a theme fallback | [Menu styling](../../../../src/ash/base/browser/ui/menu/menu.css) and [default styles](../../../../src/ash/platform/theme/browser/defaultStyles.ts) |
 | Editor and workbench hovers | Each hover owner supplies its colors and corner geometry | [Editor hover](../../../../src/ash/editor/contrib/hover/browser/hover.css), [workbench hover](../../../../src/ash/base/browser/ui/contextview/contextview.css) |
-| Custom select dropdowns | Owned list surface and selection treatment | [SelectBox styles](../../../../src/ash/base/browser/ui/selectBox/selectBox.css) |
+| Custom select dropdowns | Owned list surface and selection treatment | [SelectBox styles](../../../../src/ash/base/browser/ui/selectbox/selectbox.css) |
 | Quick Input | Its own picker surface, theme shadow, and focus lifecycle | [Quick Input styles](../../../../src/ash/platform/quickinput/browser/media/quickInput.css) |
 | Custom dialogs | Its own dialog shadow with a theme or widget style override | [Dialog styles](../../../../src/ash/base/browser/ui/dialog/dialog.css), [style application](../../../../src/ash/base/browser/ui/dialog/dialog.ts) |
 | Notification toasts | The notification surface owns the shadow and geometry | [Toast styles](../../../../src/ash/workbench/browser/media/notifications.css) |

@@ -63,7 +63,7 @@ import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmPr
 import { validateProjectName, IProjectsViewService, type CatalogProjectAppearance } from '../projects/projectsView.js';
 import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
 import { sidebarListStyles, trackPointerFocus } from '../parts/sidebar/sidebarRenderers.js';
-import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer, rowMoreAction, SessionListSection, type SessionListSectionKind, collapseRenderers, SessionListRowRenderer } from './sessionsListRenderers.js';
+import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer, rowMoreAction, getRowMoreMenuAnchor, SessionListSection, type SessionListSectionKind, collapseRenderers, SessionListRowRenderer } from './sessionsListRenderers.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -336,6 +336,7 @@ export class SessionsList extends DomWidget {
 				return new DropdownMenuActionViewItem(action, () => this.getFilterActions(), {
 					showContextMenu: delegate => contextMenus.showContextMenu({
 						...delegate,
+						menuTarget: { element: this.listToolbar.element.parentElement! },
 						getMenuClassName: () => 'ash-sessions-list-menu',
 						submenuClassName: 'ash-sessions-list-menu',
 						iconPlacement: 'trailing',
@@ -1833,7 +1834,7 @@ class SessionListItem extends AbstractDisposable {
 				if (action !== this.moreAction) return undefined;
 				return this.moreDropdown = new DropdownMenuActionViewItem(action, token => this.getActions?.(token) ?? [], {
 					showContextMenu: delegate => showMenuForRow(this, delegate),
-				}, { ...options, iconOnly: true });
+				}, { ...options, iconOnly: true }, getRowMoreMenuAnchor);
 			},
 			ariaLabel: mode === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'),
 		});

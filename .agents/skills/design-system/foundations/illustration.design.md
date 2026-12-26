@@ -46,9 +46,9 @@ Reuse kit parts instead of redrawing a window for each illustration.
 <a id="illustration-principles"></a>
 ## Principles
 
-Apply [One thing leads](principles.design.md#4-one-thing-leads-the-rest-supports) within the picture: show one idea with one accent. Keep supporting shapes quiet without reducing meaningful contrast.
+Use one accent to draw attention to the main idea. Keep supporting shapes quiet without reducing meaningful contrast.
 
-Reuse shared UI parts to apply [Sameness signals sameness](principles.design.md#6-sameness-signals-sameness). These are illustration-specific applications, not a separate set of design values.
+When an illustration depicts Ash controls, reuse familiar UI elements so people can recognize the action in the actual interface.
 
 <a id="illustration-style"></a>
 ## Visual style

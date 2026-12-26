@@ -24,7 +24,7 @@ Start with `src/ash/sessions/README.md`, then read only the specifications relev
 | Area | Specification |
 |------|---------------|
 | Layering, folder ownership, cross-module imports | `src/ash/sessions/LAYERS.md` |
-| UI implementation, interaction, and style boundaries | `src/ash/sessions/STYLE.md` |
+| Component selection, visual hierarchy and interaction | [Agent Window design](../agent-window-design/SKILL.md) |
 | Session/chat model, services, provider contract, core data flow | `src/ash/sessions/SESSIONS.md` |
 | Workbench parts, grid, title bar, editor presentation | `src/ash/sessions/LAYOUT.md` |
 | Code editor working-set state and restoration | `src/ash/sessions/EDITOR_WORKING_SETS.md` |
@@ -38,7 +38,6 @@ Do not load the learning inbox by default. Search its headings and scopes, then 
 - Search for shared helpers, context keys, menu IDs, entry-point imports, and provider abstractions before adding new ones.
 - For module placement and file boundaries, follow [VS Code architecture](../vscode-architecture/SKILL.md#设计流程). Confirm which layer owns the behavior. Keep provider-specific decisions in the provider and view/layout decisions in Sessions-owned browser code.
 - For actions that may cross between Chat and Code, use the [Chat and Code boundary audit](../agent-window-chat-code-boundaries/SKILL.md).
-- For visible UI components, use the [Agent Window component workflow](../agent-window-components/SKILL.md).
 - For agent, LLM, policy, permissions, telemetry, or managed-setting changes, invoke the applicable specialist skill before implementation.
 
 ## 4. Implement the contract

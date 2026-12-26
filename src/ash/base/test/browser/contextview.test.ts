@@ -42,7 +42,7 @@ suiteTeardown(() => {
 	}
 });
 
-const { AnchorAlignment, ContextView, ContextViewFocusRestore, ContextViewHideReason, registerMenuRegions } = await import('../../browser/ui/contextview/contextview.js');
+const { AnchorAlignment, AnchorAxisAlignment, ContextView, ContextViewFocusRestore, ContextViewHideReason, registerMenuRegions } = await import('../../browser/ui/contextview/contextview.js');
 const { Hover } = await import('../../browser/ui/hover/hover.js');
 const { registerWindowDragRegions } = await import('../../browser/window.js');
 
@@ -145,7 +145,7 @@ test('automatic menu alignment tracks the nearest region without changing other 
 	const show = (presentation: 'menu' | 'hover') => view.show({ anchor, content: h(document, 'div'), presentation });
 	show('menu');
 	assert.equal(view.element.style.left, '250px');
-	using registration = registerMenuRegions(document, 'section, main');
+	using registration = registerMenuRegions(document, { selector: 'section, main', preferRight: { selector: 'main', gap: 4 } });
 	show('menu');
 	assert.equal(view.element.style.left, '80px');
 	width = 700;
@@ -160,6 +160,47 @@ test('automatic menu alignment tracks the nearest region without changing other 
 	assert.equal(view.element.style.left, '165px');
 	show('hover');
 	assert.equal(view.element.style.left, '250px');
+});
+
+function createRightMenuRegion(store: DisposableStore) {
+	const document = environment.window.document;
+	const region = h(document, 'section');
+	const anchor = h(document, 'button');
+	region.append(anchor);
+	document.body.append(region);
+	const view = store.add(new ContextView(requiredElement('main')));
+	store.add(registerMenuRegions(document, { selector: 'section', preferRight: { selector: 'section', gap: 4 } }));
+	store.add(toDisposable(() => region.remove()));
+	region.getBoundingClientRect = () => rectangle(20, 0, 300, 600);
+	return { view, anchor, content: h(document, 'div') };
+}
+
+test('a vertical menu stays at its trigger in a region that prefers right-side menus', () => {
+	using store = new DisposableStore();
+	const { view, anchor, content } = createRightMenuRegion(store);
+	let top = 50;
+	anchor.getBoundingClientRect = () => rectangle(270, top, 30, 28);
+	view.element.getBoundingClientRect = () => rectangle(0, 0, 180, 120);
+	view.show({ anchor, content, presentation: 'menu', anchorAxisAlignment: AnchorAxisAlignment.Vertical });
+	assert.deepEqual([view.element.style.left, view.element.style.top], ['120px', '82px']);
+	top = 550;
+	view.layout();
+	assert.deepEqual([view.element.style.left, view.element.style.top], ['120px', '426px']);
+});
+
+test('a menu beside its region falls back below the trigger when it no longer fits', () => {
+	using store = new DisposableStore();
+	const { view, anchor, content } = createRightMenuRegion(store);
+	anchor.getBoundingClientRect = () => rectangle(270, 50, 30, 28);
+	let width = 476;
+	view.element.getBoundingClientRect = () => rectangle(0, 0, width, 120);
+	view.show({ anchor, content, presentation: 'menu' });
+	assert.deepEqual([view.element.style.left, view.element.style.top], ['324px', '50px']);
+	assert.equal(view.element.classList.contains('ash-context-view-axis-horizontal'), true);
+	width++;
+	view.layout();
+	assert.deepEqual([view.element.style.left, view.element.style.top], ['270px', '82px']);
+	assert.equal(view.element.classList.contains('ash-context-view-axis-horizontal'), false);
 });
 
 test('ContextView reevaluates a rectangle anchor on scroll and closes when it disappears', () => {

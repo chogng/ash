@@ -18,11 +18,22 @@ suite('Sessions list toolbar', () => {
 			const recents = list.locator('[data-section="recent"]');
 			await expect(recents.getByRole('toolbar').getByRole('button')).toHaveCount(1);
 			const more = recents.getByRole('button', { name: mode === 'chat' ? 'More Chat Actions' : 'More Sessions Actions' });
+			const row = list.getByRole('treeitem').filter({ has: page.locator('[data-section="recent"]') });
+			const idle = await row.evaluate(element => getComputedStyle(element).backgroundColor);
 			await recents.hover();
 			await more.click();
 			await expect(page.getByRole('menuitem', { name: 'Group By Projects', exact: true })).toBeVisible();
+			const sidebar = (await page.locator('[data-part="sidebar"]').boundingBox())!;
+			const trigger = (await more.boundingBox())!;
+			const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
+			expect(popup.x).toBeCloseTo(sidebar.x + sidebar.width + 4, 0);
+			expect(popup.y).toBeCloseTo(trigger.y, 0);
+			await page.getByRole('menuitem', { name: 'Find in Sessions', exact: true }).hover();
+			await expect(row).not.toHaveCSS('background-color', idle);
+			await expect(more).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await page.keyboard.press('Escape');
 			await expect(more).toBeFocused();
+			await expect(row).toHaveCSS('background-color', idle);
 		}
 	});
 
@@ -117,6 +128,37 @@ suite('Sessions list toolbar', () => {
 			await expect(toolbar).toHaveCSS('pointer-events', 'auto');
 		} finally {
 			await session.detach();
+		}
+	});
+
+	test('project and conversation menus open below More and keep their row highlighted', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await page.goto('/sessions.html?multiHost&search&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const project = sidebar.locator('[data-tree-id="section:project:search-project"]');
+		const chat = sidebar.locator('.ash-sessions-list-row').filter({ hasText: 'Task from Host B' });
+		for (const [row, name] of [[project, 'More project actions'], [chat, 'More actions']] as const) {
+			const more = row.getByRole('button', { name, exact: true });
+			const idle = await row.evaluate(node => getComputedStyle(node).backgroundColor);
+			await row.hover();
+			await expect(row).not.toHaveCSS('background-color', idle);
+			const highlight = await row.evaluate(node => getComputedStyle(node).backgroundColor);
+			await more.click();
+			const menu = page.getByRole('menu');
+			await expect(menu).toBeFocused();
+			const popup = (await menu.locator('..').boundingBox())!;
+			const trigger = (await more.boundingBox())!;
+			expect(popup.y).toBeCloseTo(trigger.y + trigger.height + 4, 0);
+			expect(popup.x + popup.width).toBeCloseTo(trigger.x + trigger.width, 0);
+			await menu.getByRole('menuitem').first().hover();
+			await expect(row).toHaveCSS('background-color', highlight);
+			await expect(more).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(more).toHaveAttribute('aria-expanded', 'true');
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
+			await expect(more).toHaveAttribute('aria-expanded', 'false');
 		}
 	});
 
@@ -404,7 +446,7 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				test('the grouping menu shields the Projects heading from hover and dismissal clicks', async () => {
+				test('the grouping menu keeps Projects highlighted while shielding it from hover and dismissal clicks', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[role="treeitem"][data-tree-id="section:projects"]');
@@ -416,15 +458,17 @@ suite('Sessions list toolbar', () => {
 					await toggle.hover();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 					await expect(projects).not.toHaveCSS('background-color', background);
+					const highlight = await projects.evaluate(row => getComputedStyle(row).backgroundColor);
 					const { x, y, width, height } = (await toggle.boundingBox())!;
 					await more.click();
 					await expect(menu).toBeFocused();
 					expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
-					await expect(projects).toHaveCSS('background-color', background);
+					await expect(projects).toHaveCSS('background-color', highlight);
 					await menu.getByRole('menuitem', { name: chinese ? '分组方式 项目' : 'Group By Projects', exact: true }).hover();
 					await expect(page.getByRole('menuitemradio', { name: chinese ? '状态' : 'Status', exact: true })).toBeVisible();
 					await page.mouse.move(x + width / 2, y + height / 2);
 					expect(await projects.evaluate(row => row.matches(':hover'))).toBe(false);
+					await expect(projects).toHaveCSS('background-color', highlight);
 					await expect(page.locator('[role="menu"]:focus')).toHaveCount(1);
 					await page.mouse.down();
 					await page.mouse.up();

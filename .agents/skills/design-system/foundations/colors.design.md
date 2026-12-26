@@ -81,7 +81,7 @@ Keep the main task readable and the surrounding UI quieter. Use surface and fore
 
 Give the next step the primary treatment and keep alternatives secondary. Accent is interactive emphasis, not a success signal or a permanent decorative fill.
 
-In product UI, use `defaultButtonStyles` so the button-specific colors and theme overrides remain intact. The Agent Window supplies its own neutral primary treatment through [Sessions style](../../../../src/ash/sessions/STYLE.md).
+In product UI, use `defaultButtonStyles` so the button-specific colors and theme overrides remain intact. Agent Window uses a [neutral primary action](../../agent-window-design/SKILL.md#emphasis-and-risk).
 
 <a id="colors-feedback"></a>
 ## Use semantic color only when it has meaning

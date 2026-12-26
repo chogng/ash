@@ -34,7 +34,7 @@ Most elements use one of four forms:
 - **Circle:** avatars and other square elements that represent a person or a single glyph.
 - **Attached:** a surface that grows out of another, such as a selected tab joined to its content or a beak joined to its callout body.
 
-For rectangles in the IDE, use small corners for controls, medium corners for contained surfaces, and large corners for overlays as starting roles. Use the [Agent Window role table](../../../../src/ash/sessions/STYLE.md#圆角与边界) for its host-specific sizes. Small elements need proportionally small radii; a radius that suits a dialog makes a badge or checkbox read as a blob. Apply [Room to breathe](principles.design.md#2-room-to-breathe) and [surface ownership](principles.design.md#5-elevation-is-encoded-not-eyeballed); preserve component-owned exceptions.
+For the standalone IDE, follow its [elevation tiers](../../design-philosophy/SKILL.md#elevation-tiers). In Agent Window, choose corners by [surface size and nesting](../../agent-window-design/SKILL.md#corners-and-boundaries). Small elements need proportionally small radii. Preserve component-owned exceptions.
 
 Then classify the relationship with neighboring curves:
 

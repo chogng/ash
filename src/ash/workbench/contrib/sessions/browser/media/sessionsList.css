@@ -217,13 +217,6 @@
 	--ash-list-style-list-hover-background: var(--ash-sidebar-hover-background);
 }
 
-/* Hovering the open filter button also matches :hover on its heading. */
-.ash-sessions-list-section-row:has(
-	.ash-sessions-list-more.ash-toolbar-menu-visible
-) {
-	--ash-list-style-list-hover-background: transparent;
-}
-
 .ash-sessions-list-item {
 	width: 100%;
 	display: flex;

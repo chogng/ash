@@ -109,7 +109,7 @@ Activity Bar 的首选 tooltip 方向由组件层的 `getActivityHoverPosition` 
 
 一个 `PaneComposite` 至多允许一个可见 View 提供 `partTitleProjection`；若多个 View 同时提供，运行时立即拒绝该歧义配置，而不会拼接或按顺序挑选不同 View 的标题片段。
 
-标题、toolbar 和 `CompositeBar` 的视觉尺寸、状态 class 与 CSS selector 规则以 [`ui-styling-ownership.md`](ui-styling-ownership.md) 为准。
+标题区的布局与状态归属见[样式职责](ui-styling-ownership.md#commands-and-navigation)。[工具栏](../src/ash/base/browser/ui/toolbar/toolbar.design.md)和[组合栏](../src/ash/workbench/browser/parts/composite-bar.design.md)分别处理命令与目的地的溢出。
 
 ## 6. 当前 Part 的正式变体
 

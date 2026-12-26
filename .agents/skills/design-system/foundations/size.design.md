@@ -15,12 +15,12 @@ Keep actions recognizable by choosing icon dimensions for their context while pr
 <a id="size-glyphs"></a>
 ## Choose a glyph size
 
-Apply [Sameness signals sameness](principles.design.md#6-sameness-signals-sameness) by keeping equivalent icons at the same density. Reuse the component's existing icon and target treatment first.
+Match the density of equivalent actions in the same host. Reuse the component's existing icon and target treatment first.
 
 | Context | Choice |
 | --- | --- |
 | Standalone IDE action | Base glyph size |
-| Agent Window action | The [glyph role for its host](../../../../src/ash/sessions/STYLE.md#图标与点击区域) |
+| Agent Window action | [Size by visual role](../../agent-window-design/SKILL.md#icons-and-targets) |
 | Dense text or compact context | Compact glyph size with a matching compact glyph when available |
 
 Glyph size is not a hit target. A smaller icon must not shrink its component's interactive area.

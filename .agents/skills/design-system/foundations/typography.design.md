@@ -41,7 +41,7 @@ Help people find the main task and read its supporting information by choosing t
 <a id="typography-composition"></a>
 ## Hierarchy and reading rhythm
 
-Apply [One thing leads](principles.design.md#4-one-thing-leads-the-rest-supports) through headings, reading text, and control labels. Start with the existing component's style contract.
+Use headings, reading text, and control labels to convey the [hierarchy of the current task](principles.design.md#adapt-layout-to-the-task). Start with the existing component's style contract.
 
 In a new composition, identify the leading content, sustained reading, and compact context. If it feels crowded, reconsider grouping and available space before shrinking text.
 

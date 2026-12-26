@@ -19,7 +19,7 @@ Use an icon with a clear meaning and an accessible name. Choose the base or comp
 
 ## Choose a recognizable symbol
 
-Apply [The interface explains itself](principles.design.md#3-the-interface-explains-itself-plainly-and-kindly). Prefer a visible text label when a symbol is unfamiliar or its meaning depends on product-specific context. A lone icon is appropriate when its meaning is widely recognized or space is genuinely constrained.
+Keep the [action understandable](principles.design.md#preserve-the-meaning-of-a-control) when its symbol is unfamiliar or specific to the product. Prefer a visible text label in those cases. A widely recognized action can use an icon alone when space is tight.
 
 Reuse established product icons for familiar actions and states. Do not select a glyph only because its silhouette or color looks suitable; confirm that people can predict the result.
 

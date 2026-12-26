@@ -16,7 +16,7 @@ Keep the user's main task usable while navigation and supporting tools share the
 <a id="layout-hierarchy"></a>
 ## Arrange the primary task
 
-Apply [One thing leads](principles.design.md#4-one-thing-leads-the-rest-supports) by allocating the leading area to the current work. Place navigation and supporting details around it.
+[Adapt the layout to the task](principles.design.md#adapt-layout-to-the-task) by giving the current work the space it needs. Place navigation and supporting details around it.
 
 | Need | Layout choice |
 | --- | --- |

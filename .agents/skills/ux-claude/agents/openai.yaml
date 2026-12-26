@@ -1,4 +1,0 @@
-interface:
-  display_name: "Claude UI 设计风格"
-  short_description: "借鉴 Claude UI 的视觉层次、排版和交互，设计与打磨 Ash 界面"
-  default_prompt: "用 $ux-claude 评审这个界面，指出最影响使用的细节、值得保留的设计和具体改法。"

@@ -5,7 +5,7 @@ applyTo: "**/src/ash/**/browser/**/*.ts,**/src/ash/**/browser/**/*.css,**/src/as
 
 # Browser UI Guidelines
 
-Detailed ownership contract: [UI styling ownership](../../docs/ui-styling-ownership.md).
+Use [UI styling ownership](../../docs/ui-styling-ownership.md) to locate the owner of a change. Read the adjacent `*.design.md` for a control's intended use and interaction model.
 
 ## DOM vocabulary and ownership
 

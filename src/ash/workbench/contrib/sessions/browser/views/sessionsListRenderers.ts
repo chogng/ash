@@ -10,6 +10,7 @@ import type { IKeybindingService } from '../../../../../platform/keybinding/comm
 import '../media/sessionsList.css';
 import '../media/sessionHoverContent.css';
 import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
+import { AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { setAriaAttribute } from '../../../../../base/browser/ui/aria/aria.js';
 import { createLoadingSpinner } from '../../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
@@ -199,6 +200,10 @@ export function rowMoreAction(run: () => void, project: boolean): IAction {
 	return { id: 'sessions.list.more', label, tooltip: label, icon: Lxicon.ellipsis, enabled: true, run };
 }
 
+export function getRowMoreMenuAnchor() {
+	return { anchorAxisAlignment: AnchorAxisAlignment.Vertical };
+}
+
 export type SessionListSectionKind = 'section' | 'subgroup' | 'project';
 
 export class SessionListSection extends Disposable {
@@ -283,7 +288,7 @@ export class SessionListSection extends Disposable {
 								...delegate, iconPlacement: 'none',
 								menuTarget: { element: this.domNode },
 							}),
-						}, iconOptions);
+						}, iconOptions, getRowMoreMenuAnchor);
 					}
 					return action instanceof MenuItemAction ? new MenuEntryActionViewItem(action, iconOptions) : undefined;
 				},

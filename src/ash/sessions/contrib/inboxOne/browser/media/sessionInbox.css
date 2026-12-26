@@ -12,6 +12,7 @@
 
 .ash-sessions-inbox-button.ash-button:not(.ash-sessions-activity-item):is(
 		:hover,
+		.ash-context-menu-target,
 		.active
 	) {
 	background: var(--ash-sidebar-hover-background);

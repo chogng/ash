@@ -18,7 +18,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../common/sessionContextKeys.js';
+import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../common/sessionContextKeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -52,6 +52,7 @@ const sessionNavigationWhen = ContextKeyExpr.and(
 	IsSessionsWindowContext.isEqualTo(true),
 	ContextKeyExpr.not(SessionsEditorToolContext.key),
 	ContextKeyExpr.not(SessionsSettingsVisibleContext.key),
+	ContextKeyExpr.not(SessionsSidebarCustomizationContext.key),
 	ContextKeyExpr.not(TerminalContextKeys.focus.key),
 	ContextKeyExpr.not(inQuickInputContext.key),
 );

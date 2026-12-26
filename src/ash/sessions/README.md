@@ -5,8 +5,7 @@
 [`docs/workbench.md`](../../../docs/workbench.md); this README
 is canonical for the renderer implementation and extension points.
 
-[Sessions style](STYLE.md) covers visual conventions, including [settings](STYLE.md#设置页)
-and [switches](STYLE.md#开关).
+[Agent Window design](../../../.agents/skills/agent-window-design/SKILL.md) covers visual hierarchy and interaction across Chat and Code.
 
 ## Chat providers and catalogs
 

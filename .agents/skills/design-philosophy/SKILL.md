@@ -95,7 +95,7 @@ Calm UI is generous and soft. Space isn't wasted; it's what lets the eye rest an
 
 > **Ask:** *could someone understand this at a glance, without guessing?*
 
-The UI should read like a person talking. Prefer a word to a mystery glyph; write in sentence case; keep the tone human. A lone unlabeled icon, or a Title-Cased Marketing Headline, makes the user work harder than they should - never cryptic, never shouting.
+Prefer a familiar word to an ambiguous symbol. Use a natural voice so people can understand what an action will do before choosing it.
 
 *Carried out by:* [words & casing](#words-casing).
 
@@ -192,7 +192,7 @@ Design-system spacing, radii, type roles, and colors should use a named token or
 <a id="elevation-tiers"></a>
 ### Elevation tiers - IDE default radii
 
-In the IDE, corner radius encodes **how far a surface floats above the one beneath it**. Agent Window uses the component assignments in [Sessions style](../../../src/ash/sessions/STYLE.md#圆角与边界). The IDE default tiers are:
+In the IDE, corner radius encodes **how far a surface floats above the one beneath it**. For Agent Window, follow its [surface hierarchy](../agent-window-design/SKILL.md#corners-and-boundaries).
 
 | Tier | Radius | Token | What it is |
 |------|--------|-------|------------|
@@ -270,16 +270,14 @@ The row owner implements these parameters in co-located CSS; shared ActionBar ow
 | Focus outline | Inset overlay by the stroke width, or paint the complete outline above it |
 | Accessibility | Reduced motion: no transition; high contrast: solid background, no fade; touch: visible actions or row menu |
 
-Cover only auxiliary text that meets the [full-text access rules](../design-system/patterns/inline-actions.design.md#提示与快捷键). Keep errors, status and pending decisions visible. Verify light/dark/high-contrast themes and combined hover + keyboard focus, including focus inside actions.
+Cover only auxiliary text that meets the [full-text access rules](../design-system/patterns/inline-actions.design.md#hints-and-shortcuts). Keep errors, status and pending decisions visible. Verify light/dark/high-contrast themes and combined hover + keyboard focus, including focus inside actions.
 
 <a id="words-casing"></a>
 ### Words & casing
 
 **Prefer a text label to an icon.** A word is read; an icon is *guessed*. Reach for a glyph only when its meaning is near-universal (close, search) or space is genuinely scarce - otherwise label the thing, or pair icon + label when you need both recognition and recall. A lone mystery glyph is the bug, not a badly-chosen one: *"this action is unlabeled - give it a word,"* not *"find a clearer icon."*
 
-**Write in sentence case.** Labels, buttons, menus, and messages capitalize the first word and proper nouns only - *"Start new session,"* not *"Start New Session."* It's calmer, friendlier, and quicker to scan. Report it as *"this is Title Case - make it sentence case,"* a tone fix, not a reword.
-
-> **⚠️ Known conflict - reconcile later.** This sentence-case guidance is the intended modern-UI direction, but it **contradicts** the repo-wide coding guideline that mandates title-style capitalization for command labels, buttons, and menu items (see [typescript-coding-guidelines.instructions.md](../../../.github/instructions/typescript-coding-guidelines.instructions.md), "UI labels"). The two conventions have not yet been reconciled. Until they are, **follow the existing title-case rule for shipped, non-experimental UI**, and apply sentence case only within surfaces that have explicitly adopted the modern UI direction. TODO: agree a single casing convention and update whichever doc loses.
+**Match the IDE surface.** Keep title case for command labels, buttons, and menu items in established standalone IDE surfaces. Where a surface has explicitly adopted sentence case, capitalize the first word and proper names only. For a control shared with Agent Window, use the convention of the window presenting it.
 
 - **Serves:** *The interface explains itself* (3).
 
@@ -341,6 +339,8 @@ These aren't wrong, they're just *incomplete* - they fix one spot and drift back
 - **Several things at once.** Split *"this panel is busy, off-grid, and the icon's wrong"* into three, each with its own value.
 
 ### Practical notes
+
+- **Compare the same task.** In a crowded IDE view, trace the path from the editor to the relevant control and back. Compare references at a similar zoom and pane width. Keep cues that help people find their way back to the editor.
 
 - **Attach the surface.** A screenshot or a short clip (for motion) plus the name of the view beats a paragraph of description. Circle the spot.
 - **One observation per thread.** Keep each piece of feedback to a single surface + value, so it can be discussed and resolved on its own.

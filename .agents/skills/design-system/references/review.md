@@ -13,7 +13,7 @@ Read the complete subject and its neighbors before judging. Compare terminology 
 
 1. **Fit.** The opening states the job, when it applies, and its boundary, within the [author](author.md) length limits.
 2. **Decisions first.** Selection guidance comes before examples and reference detail.
-3. **Owners.** Each rule lives once. Design reasoning links to the [design principles](../foundations/principles.design.md); implemented values and APIs link to code.
+3. **Owners.** Check the [scope of each decision](../foundations/principles.design.md#choose-guidance-by-host). Link shared behavior to its component, presentation choices to the host, and API details to code.
 4. **Accuracy.** Rules match the current implementation, or the gap is named as an unresolved decision. A changed rule is justified by the change, not just restated to match it.
 5. **Strength.** Rules keep their original scope; local or draft guidance isn't promoted to policy.
 6. **Accessibility.** Obligations are visible before the affected action; examples have text equivalents.
@@ -21,28 +21,9 @@ Read the complete subject and its neighbors before judging. Compare terminology 
 
 ## Phrase the finding
 
-Describe the design rather than leading with a number. Name the feeling, surface, principle, and proposed move; include a measurement only when it clarifies the evidence.
+Identify who would be affected if someone followed the guidance as written. Point to the specific claim and the source that supports or contradicts it. Explain which behavior should remain consistent and which decisions the host can make independently.
 
-| Less actionable | More actionable |
-| --- | --- |
-| "The corner should be 6px." | "This overlay uses the control radius; follow the outer-surface role." |
-| "Add 2px of padding." | "This content is off the spacing scale and needs more breathing room." |
-| "Make this 14px." | "This label needs the hierarchy of the `label1` role." |
-| "Shrink this icon." | "This is dense secondary chrome; use the compact glyph and preserve its hit target." |
-| "Change this gray." | "This surface uses the wrong theme role and disappears in high contrast." |
-| "The ring shows on click." | "The focus cue should follow keyboard intent, not pointer activation." |
-| "The transition is slow." | "This routine action feels delayed; keep the state change immediate." |
-| "The title looks thin." | "Check the heading role and which face rendered the text." |
-| "This border is too thick." | "Standard borders use the one registered stroke; preserve thicker focus and semantic strokes." |
-| "The command center has a box around it." | "Chrome should be quiet at rest and reveal on hover." |
-| "The list is cut off at the bottom." | "The surface is missing its scroll-shadow fade." |
-| "The pane header has a hard edge." | "Modern UI pane headers are rounded and use a short inset separator, not a full-width rule." |
-
-Name these in order: the feeling, the surface, the principle, and the proposed move. Include a measurement only when it clarifies the evidence. Keep one observation focused on one surface and principle.
-
-A taste claim with no rule, or a fix with no stated feeling, fixes one spot and drifts. Name the value or principle so the fix lands everywhere.
-
-Attach a screenshot or short motion clip when useful, and name the view, theme, density, and state shown. Separate multiple issues so each can be discussed and resolved on its own.
+Use the affected window's design guidance when judging a visual choice. A screenshot can show how a specific host presents a component. Include the view, theme, density, and state when those details affect the conclusion.
 
 ## Validate in use
 

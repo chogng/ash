@@ -501,11 +501,16 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 	private showMenu(event: MouseEvent | KeyboardEvent, anchor: HTMLElement, actions: readonly IAction[], presentation: Pick<IContextMenuDelegate, 'iconPlacement' | 'autoSelectFirstItem'> = { autoSelectFirstItem: true }): void {
 		event.preventDefault();
 		event.stopPropagation();
-		// The menu replaces the popover, so keep an anchor independent of its rows.
+		// The footer button survives dismissal. Rows inside the replaced popover do not.
+		const footer = anchor === this.button?.element;
 		const { left, bottom } = anchor.getBoundingClientRect();
 		const targetWindow = getWindow(anchor);
 		this.contextMenus.showContextMenu({
-			getAnchor: () => ({ x: left, y: bottom, targetWindow }),
+			getAnchor: () => {
+				if (!footer) return { x: left, y: bottom, targetWindow };
+				return 'clientX' in event ? { x: event.clientX, y: event.clientY, targetWindow } : anchor;
+			},
+			menuTarget: footer ? { element: anchor } : undefined,
 			getActions: () => actions,
 			...presentation,
 			focusRestore: this.button?.element,

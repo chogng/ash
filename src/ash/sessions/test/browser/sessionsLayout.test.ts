@@ -411,6 +411,10 @@ suite('sessions browser component', () => {
 		}
 		const items = page.locator('.ash-menu').getByRole('menuitem');
 		await expect(items).toHaveCount(chatCreationKinds.length);
+		const sidebar = (await page.locator('[data-part="sidebar"]').boundingBox())!;
+		const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
+		expect(popup.x).toBeCloseTo(sidebar.x + sidebar.width + 4, 0);
+		expect(popup.y).toBeCloseTo((await add.boundingBox())!.y, 0);
 		await items.first().hover();
 		await expect(artifacts).toHaveCSS('background-color', hover);
 		await expect(add).toHaveCSS('background-color', /, 0\.08\)$/);
@@ -1706,7 +1710,7 @@ suite('sessions browser component', () => {
 			await expectMenuSurface(surface);
 			if (theme === 'ash-light') await expect(settings).toHaveCSS('color', 'rgb(26, 26, 26)');
 			if (theme.includes('high-contrast')) {
-				await expect(surface).toHaveCSS('border-color', await menu.getByRole('separator').evaluate(el => getComputedStyle(el).backgroundColor));
+				await expect(surface).toHaveCSS('border-color', await menu.getByRole('separator').evaluate(el => getComputedStyle(el).borderBottomColor));
 			}
 			await page.screenshot({ path: info.outputPath(`account-menu-${theme}.png`) });
 			await page.keyboard.press('Escape');
@@ -4314,10 +4318,16 @@ suite('sessions browser component', () => {
 		await expect(sidebar).toBeVisible();
 		await expect(panel.getByRole('button').first()).toHaveAccessibleName('Task from Host B 等待你的输入');
 		await page.keyboard.press('Escape');
+		await page.mouse.move(800, 400);
+		const idle = await inbox.evaluate(node => getComputedStyle(node).backgroundColor);
 		await inbox.press('Shift+F10');
 		await expect(menu).toBeVisible();
+		const bounds = (await sidebar.boundingBox())!;
+		expect((await menu.locator('..').boundingBox())!.x).toBeCloseTo(bounds.x + bounds.width + 4, 0);
+		await expect(inbox).not.toHaveCSS('background-color', idle);
 		await page.keyboard.press('Escape');
 		await expect(inbox).toBeFocused();
+		await expect(inbox).toHaveCSS('background-color', idle);
 		await inbox.press('Shift+F10');
 		await menu.getByText('按最近活动排序', { exact: true }).click();
 		const unread = panel.getByRole('button', { name: 'Task from Host A 未读回复' });
@@ -4369,6 +4379,38 @@ suite('sessions browser component', () => {
 		await menu.getByText('Done Sessions', { exact: true }).click();
 		const done = page.getByRole('dialog', { name: 'Done Sessions', exact: true });
 		await expect(done.getByRole('button', { name: 'Task from Host A Unread reply' })).toBeFocused();
+	});
+
+	test('navigation context menus highlight their row and respect pointer and keyboard anchors', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts&locale=en');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const item = sidebar.getByRole('button', { name: 'Artifacts', exact: true });
+		const idle = await item.evaluate(node => getComputedStyle(node).backgroundColor);
+		await item.hover();
+		await expect(item).not.toHaveCSS('background-color', idle);
+		const highlight = await item.evaluate(node => getComputedStyle(node).backgroundColor);
+		const button = (await item.boundingBox())!;
+		await item.click({ button: 'right', position: { x: 40, y: 14 } });
+		const menu = page.getByRole('menu');
+		await expect(menu).toBeVisible();
+		const pointerMenu = (await menu.locator('..').boundingBox())!;
+		expect(Math.abs(pointerMenu.x - (button.x + 40))).toBeLessThanOrEqual(1);
+		expect(Math.abs(pointerMenu.y - (button.y + 14))).toBeLessThanOrEqual(1);
+		await page.mouse.move(800, 400);
+		await expect(item).toHaveCSS('background-color', highlight);
+		await page.keyboard.press('Escape');
+		await expect(item).toHaveCSS('background-color', idle);
+		await item.press('Shift+F10');
+		await expect(menu).toBeVisible();
+		const bounds = (await sidebar.boundingBox())!;
+		const keyboardMenu = (await menu.locator('..').boundingBox())!;
+		expect(keyboardMenu.x).toBeCloseTo(bounds.x + bounds.width + 4, 0);
+		await expect(item).toHaveCSS('background-color', highlight);
+		await page.keyboard.press('Escape');
+		await expect(item).toBeFocused();
+		await expect(item).toHaveCSS('background-color', idle);
 	});
 
 	test('customizes sidebar in Chinese from the navigation context menu', async () => {

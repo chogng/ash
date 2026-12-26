@@ -50,7 +50,7 @@ Keep final state, contrast, status, and access equally clear. Removing animation
 
 ## Principles
 
-Apply [Delight earns its keep](principles.design.md#7-delight-earns-its-keep) to changes over time. The checks below apply shared principles to motion; they are not another set of product values.
+Use motion to explain a change while [keeping the current task available](principles.design.md#protect-ongoing-interaction).
 
 ### Purposeful
 
@@ -72,7 +72,7 @@ Follow the [accessibility contract](#accessibility) for stable targets, equivale
 
 ### Consistent
 
-Apply [Sameness signals sameness](principles.design.md#6-sameness-signals-sameness) by sharing behavior for equivalent interactions. Geometry can fit the context without giving every control separate choreography.
+Use a consistent response for equivalent interactions. Fit travel distance and direction to the control's geometry.
 
 ### Motion styles
 
@@ -289,7 +289,7 @@ Reserve expressive motion for an occasional welcome, a primary working moment, o
 
 Reuse complete choreography with its existing drawing, timing, and scope. Expression is not an interchangeable loading speed or a source for ordinary transition durations.
 
-Apply the [design principles](principles.design.md#7-delight-earns-its-keep), including immediate task access and one leading cue. Brand and personality do not create an exception to accessibility.
+Give expressive motion one clear purpose. Preserve [immediate access to the task](principles.design.md#protect-ongoing-interaction) and the same accessibility guarantees as functional motion.
 
 Existing examples retain scoped product choreography, not a claim of system-wide consistency. Their visual languages need refinement before broader reuse.
 

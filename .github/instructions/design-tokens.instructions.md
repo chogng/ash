@@ -5,7 +5,7 @@ applyTo: src/ash/**/*.css
 
 # Design tokens for CSS
 
-IDE and Agent Window share token registration, CSS variable naming, and the default values below. Agent Window-only assignments and overrides belong to [Sessions style](../../src/ash/sessions/STYLE.md); unoverridden rules keep the shared defaults. Reuse existing tokens for the same semantic role, and apply window-specific values in the owning window or component's scope instead of changing shared defaults. A window-specific assignment does not by itself require a separate token namespace.
+IDE and Agent Window share token registration, CSS variable naming, and the default values below. For Agent Window, follow [its design principles](../../.agents/skills/agent-window-design/SKILL.md) and keep shared defaults where no override applies. Reuse existing tokens for the same semantic role, and apply window-specific values in the owning window or component's scope instead of changing shared defaults. A window-specific assignment does not by itself require a separate token namespace.
 
 The owning surface determines the role of each token. For IDE design decisions, see the [`design-philosophy` skill](../../.agents/skills/design-philosophy/SKILL.md).
 
@@ -68,7 +68,7 @@ Use for `padding`, `margin`, `gap`, and fixed `width`/`height` of spacers. The n
 
 ## Corner radius — `border-radius`
 
-Token values are shared; the role assignments below are **IDE defaults**. Agent Window-only component assignments are defined in [Sessions style](../../src/ash/sessions/STYLE.md#圆角与边界).
+Token values are shared. The role assignments below are **IDE defaults**. For Agent Window, see [corners and boundaries](../../.agents/skills/agent-window-design/SKILL.md#corners-and-boundaries).
 
 | px | Variable | Use |
 |----|----------|-----|
@@ -87,7 +87,7 @@ Token values are shared; the role assignments below are **IDE defaults**. Agent 
 
 ## Font size — `font-size`
 
-The values below are **IDE defaults**; Agent Window-only typography assignments are defined in [Sessions style](../../src/ash/sessions/STYLE.md#字体与留白). Pair a **size** token with a **weight** token; "Strong" reuses the matching size token + `fontWeight.semiBold`, **never** a separate "strong" size:
+The values below are **IDE defaults**. For Agent Window, follow its [typographic hierarchy](../../.agents/skills/agent-window-design/SKILL.md#typography-and-spacing). Pair a **size** token with a **weight** token. "Strong" reuses the matching size token + `fontWeight.semiBold`. **Never** define a separate size for strong text.
 
 | px | Size var | Weight |
 |----|----------|--------|
@@ -102,7 +102,7 @@ The values below are **IDE defaults**; Agent Window-only typography assignments 
 
 ## Font weight — `font-weight`
 
-Choose the weight assigned to the text role. Use the [Agent Window typography table](../../src/ash/sessions/STYLE.md#字体与留白) for its page assignments.
+Choose the weight assigned to the text role.
 
 | Weight | Variable | Use |
 |--------|----------|-----|
@@ -116,7 +116,7 @@ Choose the weight assigned to the text role. Use the [Agent Window typography ta
 
 ## Lxicon size — icon `font-size`
 
-Choose the token by component role. Keep the base token at 16px in both windows. Agent Window sets the large token locally and uses it by default. See [Agent Window display sizes](../../src/ash/sessions/STYLE.md#图标与点击区域) and the [Ash icon skill](../../.agents/skills/svg-icon-font/SKILL.md) for artwork and optical sizing.
+Choose the token by component role. Keep the base token at 16px in both windows. Agent Window sets the large token locally and uses it by default. See [Agent Window icon guidance](../../.agents/skills/agent-window-design/SKILL.md#icons-and-targets) and the [Ash icon skill](../../.agents/skills/svg-icon-font/SKILL.md) for artwork and optical sizing.
 
 | Variable | IDE | Agent Window |
 | --- | --- | --- |

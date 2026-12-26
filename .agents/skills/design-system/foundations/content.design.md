@@ -21,7 +21,7 @@ Prefer concrete verbs and familiar words. Name the outcome rather than the imple
 
 Use the same term for the same action throughout a workflow. Distinguish an action from its result, and make errors say what happened and how the user can recover.
 
-Follow the owning surface's capitalization convention. The [Agent Window](../../../../src/ash/sessions/STYLE.md) uses sentence case in English, as in “Start new session”. Match the surrounding controls and preserve proper names.
+For English labels, follow the convention of the [Agent Window](../../agent-window-design/SKILL.md#emphasis-and-risk) or [standalone IDE](../../design-philosophy/SKILL.md#words-casing) surface that presents the control. Preserve proper names.
 
 ## Localize visible text
 

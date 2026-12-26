@@ -1,33 +1,128 @@
 ---
 name: agent-window-design
-description: 为 Ash Agent Window 的 Chat 和 Code 界面做设计、实现与评审，包括截图反馈和局部微调。独立 IDE 不适用。
+description: Design, implement, or review Ash Agent Window interfaces in Chat and Code. Use for component selection and reuse, visual hierarchy, interaction feedback, screenshot comparisons, and UI refinements. Excludes the standalone IDE.
 ---
 
-# Agent Window 设计
+# Agent Window design
 
-**一张人与 AI 共同工作的书桌。**
+**Let the user set the pace.** Someone may still be reading a conclusion while the agent starts the next task. Keep that text in place and make progress easy to find. When work needs a decision, bring the choices and their consequences into view.
 
-纸张的安静，书籍的秩序，精密工具的可靠感。
+Start with the task, the information people need to see together, and where they should resume afterward.
 
-从用户的目标和这条主张出发，独立判断如何呈现、如何交互。其他文档和技能只用于核对产品行为、技术约束和无障碍要求，不作为审美依据。共享组件的窗口专属改动不影响独立 IDE。
+## Review the task in context
 
-## Chat 和 Code 侧栏
+Use real content to judge what draws attention. A prominent action may help someone get started in an empty view and compete with their work once the view fills up. Trace the same task across the whole screen before changing a single control.
 
-一个会话最多归属一个项目。单独置顶会话时，侧栏在原项目下隐藏该会话，项目归属和详情页保持不变。取消置顶后，会话回到原项目下。
+Compare reference designs at a similar width, scale, and state. Identify what a difference helps someone do. Preserve that benefit when the available space or input method changes. A screenshot shows placement and emphasis. Establish focus movement, timing, and dismissal through interaction.
 
-项目行保留项目图标。项目下的会话隐藏默认图标，标题与项目名称左对齐。项目置顶后，子会话沿用此规则。单独置顶的会话和 Recents 中的会话保留各自模式的默认图标。状态、分支和自定义图标保留。
+Prioritize mistakes that could lose work or block progress, then steps that make people hunt for a target, then recurring visual distractions. Explain the effect on the task and what already works. After a change, look again at the whole view. Removing one distraction can reveal another or hide the only clue that an action is available.
 
-Recents 汇总当前模式的所有可见会话，默认按最近活动时间从新到旧排列。加入项目、置顶或分组后，会话仍在 Recents 中显示。每个会话在 Recents 中只列一次。
+## Choosing and reusing components
 
-同一会话只高亮一个可见入口。优先高亮用户打开会话的入口。该入口不可见时，优先高亮 Recents 中的对应会话。后台更新和重新排序保留键盘焦点。
+**Choose a control by what the user needs to know afterward.** A command menu names the actions available. Show the outcome near the affected object. A picker lets people compare options and keeps the current value visible after it closes.
 
-项目折叠时，项目行显示成员会话中优先级最高的状态，依次为等待输入、失败、待审阅、运行中。展开后，状态显示在各会话行。
+Before reusing a control, compare how it handles input, changes state, and moves focus in an existing screen. If those behaviors fit, prefer an existing visual variant. When adjacent actions have distinct effects, compose controls that keep their familiar keyboard behavior.
 
-## 验收
+**Decide where a change belongs** by considering whether people would expect the same behavior on a different page or in another window.
 
-把改动放回实际使用场景，检查与本次任务相关的问题。
+- **Shared controls** own interactions intrinsic to the control, including keyboard navigation and focus restoration. Fix gaps where that behavior is managed.
+- **Agent Window** sets conventions across Chat and Code. Enable window-specific behavior here and preserve the standalone IDE's defaults.
+- **Pages** combine controls for a task, determine which objects and commands are available, and arrange them locally. The feature owns the state shown by each control.
 
-- 细节单独看是否精致，放回整体是否自然协调，同类元素是否有清晰的家族特征？
-- 人能否专心做眼前的事，随时看清 AI 做到了哪一步？
-- 需要人决定时，能否看清选项、后果和下一步？
-- 离开再回来，能否找到结果和未完成的工作，接着做下去？
+## Protect attention
+
+Summarize background work and let people inspect details on demand. Reserve attention badges for work that needs a response. In a collapsed group, a pending decision takes precedence over ongoing activity. When expanded, show each status beside its task.
+
+Place permission requests beside the proposed action. Identify what it affects and what each choice allows. On failure, explain the cause and how to recover. Keep results and pending decisions available in context after notifications disappear. Prioritize actionable changes in screen reader announcements and let people read streaming output without constant interruptions.
+
+### Action feedback
+
+Acknowledge a press immediately. Confirm success only when the action completes. For longer operations, show progress near the initiating control and place cancellation beside it when available. Keep the target in place as feedback changes.
+
+### Conversation and composer
+
+Align the transcript and composer so readers can move easily between them. Limit line length for prose. Give code, tables, and diffs more width when comparison depends on seeing related content together.
+
+As a draft grows, leave room for the passage the user is referring to. Keep attachments and references close to the draft so people can tell what they will send. Give Send and Stop priority over model and mode choices. Keep editing focus distinct from agent activity.
+
+## Preserve the user's place
+
+Follow new messages while the user is at the end of the conversation. When they scroll back, hold their position and offer a way to return to the latest message. When a list updates, preserve keyboard focus and keep the row under the pointer in place.
+
+Keep ready content usable while other regions load. Reserve space when the layout is predictable. Refresh in place, preserving content, selection, and drafts. Distinguish waiting from an empty result or a failure so people know whether to wait, adjust a filter, or retry.
+
+### Navigation and sessions
+
+Keep global navigation stable and local tools near the objects they affect. Preserve layout preferences across pages. In narrow windows, give the conversation and composer priority while keeping the active session identifiable and switching within reach.
+
+A session holds the context for a piece of work. A chat is one conversation in it. Avoid duplicate titles for a single chat. When several chats share a session, show both their common context and which chat is open.
+
+Projects, pins, and Recents offer different routes to the same session. Highlight one location, favoring the route the user took. If that entry is hidden, prefer its visible counterpart in Recents. For a draft that has no list entry yet, highlight New Chat or New Session.
+
+Use group headings for scanning and session names for identification. When a project icon already establishes membership, omit repeated default icons on child rows. Preserve meaningful differences in source, branch, and status.
+
+## Make the scope of an action clear
+
+**Selection identifies what is open. Hover reveals what the pointer can act on. Keyboard focus identifies where the next keystroke goes.** These can belong to different objects. Preserve selection during a temporary action. When the user dismisses a menu, restore focus to its trigger. When a command starts a new task or removes the trigger, move focus where the user can continue.
+
+### Menus
+
+Choose placement by what needs to stay visible. In the sidebar, open actions for one object below its trigger so the name and commands stay together. Open list-wide controls to the right so users can compare choices with the list. When space is tight, keep commands reachable and their origin clear.
+
+While the menu is open, use a subtle highlight for the affected row or group and a stronger one for the trigger. Keep both visible when the pointer or keyboard focus moves into the menu.
+
+Align command names for scanning. Put action icons before names and use the trailing edge for checkmarks, shortcuts, and submenu arrows. Keep submenus close to their parent item so users can retrace their path.
+
+### Search and filters
+
+Place search near the content it filters. Keep the field visible for repeated filtering. When search is part of choosing an item, group the field and results in one surface with a single navigation path.
+
+Occasional search can expand in place from a toolbar. While a query affects results, keep it visible and easy to clear. Collapsing an empty field should leave focus wherever the user moved it.
+
+### Settings and switches
+
+Use headings to supply missing context. When navigation and the first group already identify the category, omit the repeated heading. Restore category names in results that span categories. When a saved change takes effect later, make the active value and the pending change distinguishable.
+
+Match feedback to the target. Highlight the whole row when it is selectable. When only the control acts, highlight the control. Use a switch for an immediate binary choice and convey its value through position as well as color. A row and switch that perform one action share one tab stop.
+
+### Form dialogs
+
+For a simple decision, state the consequences and choices directly. Use a form when people need to edit related fields, review information together, or keep a draft. Align the title, fields, and footer. In long forms, keep the title and actions visible so people know what they are editing and how to finish or leave.
+
+Preserve input after a failed submission so the user can correct it and retry. Ask for confirmation on close only when work could be lost. Make continuing to edit the easiest choice.
+
+## Express relationships visually
+
+Use consistent emphasis for comparable priorities across Chat and Code. When space is scarce, first remove redundant explanations and tuck away infrequent tools. Protect the content, current state, and next action.
+
+### Typography and spacing
+
+A prominent title orients people on a catalog or welcome page. Once work begins, let the content lead and use weight to distinguish sections. Give timestamps, sources, and counts less emphasis. Keep error messages and details that affect a decision easy to read in full.
+
+Place related elements close together and leave more space between groups. Give text with the same role a consistent scale and alignment across pages. Let text wrap as space narrows or type grows.
+
+### Corners and boundaries
+
+Group content with alignment and space first. Let adjacent work areas share a single divider. Add a stronger outline when it clarifies an independent control or separates a raised surface from its surroundings.
+
+Scale corners to the size and role of the surface. Small labels and inline controls need tighter corners than cards, menus, and dialogs. Keep nested outlines in proportion so the enclosing surface reads as a whole.
+
+### Icons and targets
+
+Use the same symbol for the same action. Make navigation icons easy to spot and keep inline icons in proportion to text. A compact glyph still needs a generous target. Secondary actions may appear on hover or keyboard focus. Keep an entry point visible on touch screens.
+
+Judge alignment by the visible marks as well as their targets. When one symbol looks out of line, check the space inside its glyph before shifting a whole column or shrinking a target.
+
+An icon and label that perform one action share a target. Independent actions need distinct targets and accessible names. Support every action by keyboard and let focus follow reading order.
+
+### Emphasis and risk
+
+Use a solid neutral button for the primary action and a quieter surface for secondary actions. Reserve danger colors for actions that cause loss, including deletion and discarding changes. Keep actions that preserve content visually neutral.
+
+Use precise verbs to distinguish closing, stopping, archiving, and deleting. State prerequisites and risks beside the action. Use tooltips to clarify icons or reveal truncated text. Use sentence case for English labels, including menu items and buttons. Preserve proper names.
+
+### Color and motion
+
+Preserve hierarchy across themes and background materials. In dark themes, increase lightness from the content area to the sidebar to raised surfaces. In light themes, darken supporting text on gray backgrounds to maintain legibility. Use explicit outlines in high contrast. Reinforce color with text or shape.
+
+Use motion to explain changes in position or state. Let the next interaction interrupt a transition. Keep content still on hover and focus. With reduced motion, the final state should communicate the full result.

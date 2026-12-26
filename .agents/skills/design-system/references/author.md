@@ -29,16 +29,12 @@ Use the [component authoring conventions](authoring-conventions.md#component-ref
 
 ## 2. Inherit the design contract
 
-Consult the [design principles](../foundations/principles.design.md), relevant specifications, and owning token registrations. Discover current sources rather than relying on cached topic assessments.
+Identify which decisions hold across hosts using [shared principles](../foundations/principles.design.md#choose-guidance-by-host). Check the relevant specifications and owning token registrations.
 
-The principles document owns shared values and design reasoning. Topics apply them to specific decisions; they do not need a separate principles section.
-
-- Link to a shared principle instead of restating it.
-- If a topic needs an extension, name the inherited principle, local decision, and applicability boundary.
-- Keep independent domain obligations, such as accessibility contracts, with their authoritative owners.
-- Resolve conflicting wording at its owner; do not invent precedence or silently weaken a rule.
-
-For example, typography can link to "One thing leads" and explain how text roles establish hierarchy. It need not redefine the Focused value.
+- Link to the owner of each rule. Keep a window's design choices in its own guidance.
+- Describe how a component applies a shared behavior and where any exception applies.
+- Keep accessibility requirements and other domain obligations with their authoritative owners.
+- Resolve conflicts at the source while preserving each rule's intended scope.
 
 Separate recommendations, API facts, and observed implementation. Preserve each rule's original strength and scope; an implementation example is not product-wide policy.
 

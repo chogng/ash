@@ -12,7 +12,7 @@ Patterns help designers and agents reuse a shared task structure instead of desi
 
 A pattern needs a recurring user job, not just a shared container or visual resemblance. Name the task relationship it preserves across features.
 
-Use [Modal](../patterns/modal.design.md) for bounded management tasks sharing a temporary surface. The [Dialog component](../../../../src/ash/base/browser/ui/dialog/dialog.ts) remains the owner for a short modal decision.
+Use [Modal](../patterns/modal.design.md) for bounded management tasks sharing a temporary surface. The [Dialog component](../../../../src/ash/base/browser/ui/dialog/dialog.design.md) remains the owner for a short modal decision.
 
 ## Establish the reusable contract
 
@@ -32,7 +32,7 @@ These are content requirements, not mandatory section titles. Follow [topic auth
 
 ## Put sameness before differences
 
-Apply [Sameness signals sameness](../foundations/principles.design.md#6-sameness-signals-sameness) to both appearance and response. Explain the common experience before listing feature-specific needs.
+Describe the [behavior users can carry across contexts](../foundations/principles.design.md#preserve-the-meaning-of-a-control) before explaining how a particular feature or window presents it.
 
 - **Keep consistent:** relationships with the same meaning, such as collection tools versus item actions, or local Back versus closing the task.
 - **Vary deliberately:** regions, metadata, or actions required by the task, such as categories for browsing versus connection state for environments.

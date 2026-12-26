@@ -263,11 +263,14 @@ function createSessionsWorkbenchGridDescriptor(
 	};
 }
 
-const menuRegionSelector = [
-	'[data-part]', 'dialog', '[role="dialog"]', '.ash-sessions-titlebar-session-content',
-	'.ash-sessions-titlebar-editor-region', '.ash-session-pane', '.ash-chat-input-container',
-	'.ash-catalog-header', '.ash-automation-card', '.ash-symphony-columns .has-actions',
-].join(', ');
+const menuRegions = {
+	selector: [
+		'[data-part]', 'dialog', '[role="dialog"]', '.ash-sessions-titlebar-session-content',
+		'.ash-sessions-titlebar-editor-region', '.ash-session-pane', '.ash-chat-input-container',
+		'.ash-catalog-header', '.ash-automation-card', '.ash-symphony-columns .has-actions',
+	].join(', '),
+	preferRight: { selector: '[data-part="sidebar"]', gap: 4 },
+};
 
 function resolveSessionsInitialDimension(container: HTMLElement, dimension: IDimension | undefined): Dimension {
 	if (dimension) {
@@ -427,7 +430,7 @@ export class DesktopWorkbenchLayout
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super({ root: container, focus: options.focus });
-		this._register(registerMenuRegions(container.ownerDocument, menuRegionSelector));
+		this._register(registerMenuRegions(container.ownerDocument, menuRegions));
 		this.initialDimension = resolveSessionsInitialDimension(container, options.initialDimension);
 		this.domNode = h(container.ownerDocument, 'div');
 		this.domNode.className = 'ash-sessions-workbench-layout';
@@ -523,7 +526,7 @@ export class DesktopWorkbenchLayout
 	private trackAuxiliaryWindow(window: IAuxiliaryWindow): void {
 		const resources = this.auxiliaryContainers.set(window, new DisposableStore());
 		const { container } = window;
-		resources.add(registerMenuRegions(container.ownerDocument, menuRegionSelector));
+		resources.add(registerMenuRegions(container.ownerDocument, menuRegions));
 		for (const event of ['focus', 'keydown', 'pointerdown'] as const) {
 			resources.add(addDisposableListener(window.window, event, () => this.activateContainer(container), true));
 		}

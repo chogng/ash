@@ -102,7 +102,7 @@ Help people scan related content by keeping groups close and separating changes 
 <a id="spacing-grouping"></a>
 ## Make relationships visible
 
-Apply [Room to breathe](principles.design.md#2-room-to-breathe) through grouping: use less space within a group than between groups. Repeat intervals for equivalent relationships before adding borders.
+Use [spacing to group related content](principles.design.md#adapt-layout-to-the-task). Leave less space within a group than between groups. Repeat intervals for equivalent relationships before adding borders.
 
 <a id="spacing-ownership"></a>
 <a id="spacing-guidance"></a>
@@ -151,7 +151,7 @@ Use one consistent inset to align content and keep it clear of the boundary.
 
 ## Padding ownership
 
-The container sets the content inset. In [Agent Window forms](../../../../src/ash/sessions/STYLE.md#表单弹窗), one inset aligns the title, fields, and footer. Adding horizontal padding to the form alone would shift the fields out of line.
+The container sets the content inset. In [Agent Window forms](../../agent-window-design/SKILL.md#form-dialogs), one inset aligns the title, fields, and footer. Adding horizontal padding to the form alone would shift the fields out of line.
 
 ## Gap ownership
 

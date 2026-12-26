@@ -1,7 +1,7 @@
 import { isSidebarFooterToggle, sidebarFooterActions } from '../sidebarFooter.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/activityBarPart.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, closestAcrossShadowRoots, getComposedEventTarget, h, isElement } from '../../../../base/browser/dom.js';
 import { parse } from '../../../../base/common/json.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -242,11 +242,16 @@ export class ActivityBar extends Disposable {
 	public showContextMenu(event: MouseEvent | KeyboardEvent): void {
 		event.preventDefault();
 		event.stopPropagation();
+		const target = getComposedEventTarget(event);
+		if (!isElement(target)) return;
+		const item = closestAcrossShadowRoots<HTMLElement>(target, '.ash-sessions-activity-item')
+			?? closestAcrossShadowRoots(target, '.ash-action-row')?.querySelector<HTMLElement>(':scope > .ash-sessions-activity-item');
 		this.contextMenuService.showContextMenu({
-			getAnchor: () => event.type === 'contextmenu'
-				? { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY, targetWindow: this.domNode.ownerDocument.defaultView ?? undefined }
-				: event.target as HTMLElement,
-			getActions: () => this.getContextMenuActions(event.target as Element),
+			getAnchor: () => 'clientX' in event
+				? { x: event.clientX, y: event.clientY, targetWindow: this.domNode.ownerDocument.defaultView ?? undefined }
+				: target,
+			getActions: () => this.getContextMenuActions(item ?? target),
+			menuTarget: item ? { element: item } : undefined,
 			iconPlacement: 'trailing',
 			getCheckedActionsRepresentation: action => isSidebarFooterToggle(action) ? 'checkbox' : 'radio',
 			autoSelectFirstItem: event.type === 'keydown',

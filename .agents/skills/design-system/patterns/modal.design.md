@@ -16,7 +16,7 @@ A management modal lets people find, inspect, and act on related items, then ret
 <a id="modal-overview"></a>
 ## Overview
 
-Apply [Sameness signals sameness](../foundations/principles.design.md#6-sameness-signals-sameness) to the whole journey, not just the frame. People should recognize how to browse, narrow a collection, inspect an item, act, and return.
+Keep the [interaction consistent](../foundations/principles.design.md#preserve-the-meaning-of-a-control) across management dialogs. People should recognize how to browse, narrow a collection, inspect an item, act, and return.
 
 Keep these relationships consistent:
 

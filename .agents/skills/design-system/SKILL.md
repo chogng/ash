@@ -1,6 +1,6 @@
 ---
 name: design-system
-description: Find, author, update, review, or audit Ash design guidance. Use when a design question or review needs an owning specification, design-system rule, or source-backed example.
+description: Find, author, update, review, or audit shared Ash design specifications and component patterns. Use for reusable design contracts, their sources, and the boundaries between shared behavior and window-specific choices.
 license: MIT
 ---
 
@@ -8,17 +8,17 @@ license: MIT
 
 <!-- Adapted from microsoft/vscode .github/skills/design-system at 6643ed3214104ec11d2b70c3f42ab71dd2bb955f. -->
 
-For UI work, consult relevant existing guidance and follow the normal implementation and validation workflow. Writing specifications and using an external viewer are optional.
+Use this skill for guidance shared across Ash and for the specifications that describe it. Each window owns its visual priorities and interaction choices.
 
 ## Find the owning guidance
 
-For component guidance, read any existing `*.design.md` beside the implementation. If none applies, use the existing source, specifications, and skills for the owning contract.
+Read the `*.design.md` beside the component for its intended use. For changes that span controls, hosts or windows, consult [Renderer UI styling ownership](../../../docs/ui-styling-ownership.md). Check the implementation and its tests for supported behavior, especially when a component has no specification.
 
 Find shared guidance in [foundations](foundations/) and [patterns](patterns/) using ordinary repository search. With repository dependencies available, `node .agents/skills/design-system/scripts/validate.mts --list` can optionally list specification paths, titles, kinds, and readiness.
 
-Use the [IDE design instructions](../../../.github/instructions/design-philosophy.instructions.md) for the standalone IDE and [Agent Window design](../agent-window-design/SKILL.md) for Agent Window. Check [token rules](../../../.github/instructions/design-tokens.instructions.md) and [Sessions style](../../../src/ash/sessions/STYLE.md) for implementation constraints.
+For window-specific decisions, follow [Agent Window design](../agent-window-design/SKILL.md) in Chat and Code and [IDE design philosophy](../design-philosophy/SKILL.md) in the standalone IDE. The window displaying a shared control determines which guidance applies. Check [token rules](../../../.github/instructions/design-tokens.instructions.md) for implementation constraints.
 
-For a contract such as the shared Button's root element, see the [Button implementation](../../../src/ash/base/browser/ui/button/button.ts) and [its tests](../../../src/ash/base/test/browser/button.test.ts). For sizing, look up the control role and confirm the rendered size in its host.
+For sizing, look up the control role and confirm the rendered size in its host.
 
 ## Commands
 
@@ -39,7 +39,7 @@ Use author, update, review, or audit when guidance itself is in scope. A prose e
 - **Ownership.** Code and tests own implemented values, APIs, and behavior. Specifications explain intent, usage, and scoped exceptions. Edit a rule once and link to its owner.
 - **Composition.** Optional presentation metadata lets external viewers render guidance and examples from product-owned sources. Documentation remains useful as Markdown and does not depend on viewer implementation, installation, or validation.
 - **Curation.** Component specifications are optional and focus on design-system primitives (reusable building blocks), including composed controls. `kind: "component"` identifies them; fixtures supply examples, not classification.
-- **Principles.** Apply the [design principles](foundations/principles.design.md); link to this single owner instead of copying its values, principles, or examples.
+- **Scope.** Use [shared principles](foundations/principles.design.md) for decisions common to both windows. Link to the owning window for its presentation choices.
 - **Evidence.** Keep recommendations, draft guidance, and observed implementation distinct. A specification's presence does not make it product-wide policy.
 - **Validation.** When changing specification metadata, placement, or source bindings, run `node .agents/skills/design-system/scripts/validate.mts`. Ordinary UI work does not require documentation validation.
 

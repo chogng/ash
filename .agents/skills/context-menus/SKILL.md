@@ -28,12 +28,12 @@ Groups render in lexicographic order of their ID, with `navigation` always first
 
 - **Related actions stay together.** Variants of one operation (Move Up and Move Down, Move to Session... and Move to New Session, Copy Link and Copy Path) share one group with consecutive `order` values, so they render next to each other. Never split them across groups.
 - **Destructive actions last.** An action that deletes or removes data is the final item of the menu. Never place it mid-menu.
-- **Same object, same menu.** An object shown in several places (list row, tab, header, card) offers the same actions in the same order. Reuse one `MenuId` or the same group IDs rather than building a parallel action list by hand.
-- **Inline actions are in the menu too.** Every hover or toolbar action of a row or header also appears in its context menu.
+- **Same object, same menu.** Keep actions and order consistent across rows, tabs, headers, and cards for the same object and capabilities. Reuse one `MenuId` or the same group IDs. Respect [Chat and Code action boundaries](../agent-window-chat-code-boundaries/SKILL.md#determine-the-owner).
+- **Inline actions are in the menu too.** Include each applicable row or header action in the corresponding context menu. Keep the same availability conditions across entry points.
 - **Only actions for the clicked object.** List-wide or unrelated actions belong on the section header, view title, or empty space, not on an item.
 - **Hide what doesn't apply; disable what can't run now.** Use `when` for actions irrelevant to the object and `precondition` for applicable actions that are temporarily unavailable, such as single-item actions during multi-selection.
 - **Keep it short.** At most about 5 groups and 15 items, with one level of submenus. Use a submenu for 3 or more related targets, and a toggle rather than a submenu for a two-way choice.
-- **Labels.** Use Title Case. End with `...` when the action asks for more input or confirmation. Labels must be unique within a menu.
+- **Labels.** Follow the host window's English casing rules for [Agent Window](../agent-window-design/SKILL.md#emphasis-and-risk) or the [standalone IDE](../design-philosophy/SKILL.md#words-casing). End with `...` when the action asks for more input or confirmation. Labels must be unique within a menu.
 - **Dynamic actions join their group.** When actions must be built in code, merge them into the matching group of the menu's actions instead of appending them after a final separator. Join groups with `Separator.join`.
 
 ## Placing an item

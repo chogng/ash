@@ -75,11 +75,17 @@ export interface ContextViewOptions {
 	readonly onHide?: (reason: ContextViewHideReason) => void;
 }
 
-const menuRegions = new WeakMap<Document, string>();
+interface MenuRegions {
+	readonly selector: string;
+	/** Default placement for action menus in matching regions. Explicit axes take precedence. */
+	readonly preferRight?: { readonly selector: string; readonly gap: number; };
+}
+
+const menuRegions = new WeakMap<Document, MenuRegions>();
 
 /** Opt a window into automatic menu placement within its nearest matching region. */
-export function registerMenuRegions(document: Document, selector: string) {
-	menuRegions.set(document, selector);
+export function registerMenuRegions(document: Document, regions: MenuRegions) {
+	menuRegions.set(document, regions);
 	return toDisposable(() => menuRegions.delete(document));
 }
 
@@ -109,7 +115,7 @@ export class ContextView
 	private readonly submenus = new Set<ContextView>();
 	private restoreFocusTo: HTMLElement | undefined;
 	private options: ContextViewOptions | undefined;
-	private menuRegion: Element | undefined;
+	private menuRegion: { element: Element; rightGap?: number; } | undefined;
 	private pointerShield: HTMLElement | undefined;
 
 	constructor(container: HTMLElement | ShadowRoot) {
@@ -216,7 +222,12 @@ export class ContextView
 		// submenus and centered panels keep their own positioning.
 		if (regions && isMenu && isElementAnchor
 			&& options.anchorAxisAlignment !== AnchorAxisAlignment.Horizontal && options.anchorAlignment !== AnchorAlignment.Center) {
-			this.menuRegion = DOM.closestAcrossShadowRoots(anchor, regions) ?? ownerDocument.documentElement;
+			const element = DOM.closestAcrossShadowRoots(anchor, regions.selector) ?? ownerDocument.documentElement;
+			const right = regions.preferRight;
+			this.menuRegion = {
+				element,
+				rightGap: right && options.presentation === 'menu' && element.matches(right.selector) ? right.gap : undefined,
+			};
 		}
 		const owner = isElementAnchor ? anchor : pointOwner(ownerDocument, anchor.left, anchor.top);
 		DOM.reset(this.element, options.content);
@@ -375,7 +386,7 @@ export class ContextView
 		const observed: Element[] = [this.element];
 		if (isElementAnchor) observed.push(anchor);
 		if (options.dropdownTrigger && options.dropdownTrigger !== anchor) observed.push(options.dropdownTrigger);
-		if (this.menuRegion) observed.push(this.menuRegion);
+		if (this.menuRegion) observed.push(this.menuRegion.element);
 		this.visibleListeners.add(observeResize(observed, () => this.layout()));
 		return true;
 	}
@@ -427,13 +438,19 @@ export class ContextView
 				top -= alignTopTo.getBoundingClientRect().top - bounds.top + options.content.scrollTop * zoom;
 			}
 		}
-		const anchorRect = { left: anchor.left, top, width: anchor.width, height: anchor.height };
+		const region = this.menuRegion?.element.getBoundingClientRect();
+		const rightGap = this.menuRegion?.rightGap;
+		const gap = (options.gap ?? rightGap ?? 0) * zoom;
+		const besideRegion = region && rightGap !== undefined && options.anchorAxisAlignment === undefined
+			&& region.right + gap + bounds.width <= viewport.left + viewport.width;
+		const axis = besideRegion ? AnchorAxisAlignment.Horizontal : options.anchorAxisAlignment;
+		const anchorRect = { left: anchor.left, top, width: besideRegion ? region.right - anchor.left : anchor.width, height: anchor.height };
 		const result = layout2d(viewport, bounds, anchorRect, {
-			anchorAlignment: this.menuRegion ? AnchorAlignment.Auto : options.anchorAlignment,
-			alignmentRegion: this.menuRegion?.getBoundingClientRect(),
-			anchorPosition: options.anchorPosition,
-			anchorAxisAlignment: options.anchorAxisAlignment,
-			gap: (options.gap ?? 0) * zoom,
+			anchorAlignment: besideRegion ? AnchorAlignment.Left : region ? AnchorAlignment.Auto : options.anchorAlignment,
+			alignmentRegion: region,
+			anchorPosition: besideRegion ? AnchorPosition.Below : options.anchorPosition,
+			anchorAxisAlignment: axis,
+			gap,
 		});
 		const titlebar = getVisibleWCOTitlebarAreaRect(targetWindow);
 		const controls = titlebar && {
@@ -463,14 +480,14 @@ export class ContextView
 			'ash-context-view-align-center',
 			result.anchorAlignment === AnchorAlignment.Center,
 		);
-		if (result.anchorAlignment === AnchorAlignment.Center && options.anchorAxisAlignment !== AnchorAxisAlignment.Horizontal) {
+		if (result.anchorAlignment === AnchorAlignment.Center && axis !== AnchorAxisAlignment.Horizontal) {
 			this.element.style.setProperty('--ash-context-view-anchor-offset', `${(anchor.left + anchor.width / 2 - position.left) / zoom}px`);
 		} else {
 			this.element.style.removeProperty('--ash-context-view-anchor-offset');
 		}
 		this.element.classList.toggle(
 			'ash-context-view-axis-horizontal',
-			options.anchorAxisAlignment === AnchorAxisAlignment.Horizontal,
+			axis === AnchorAxisAlignment.Horizontal,
 		);
 		this.element.style.left = `${position.left / zoom}px`;
 		this.element.style.top = `${position.top / zoom}px`;

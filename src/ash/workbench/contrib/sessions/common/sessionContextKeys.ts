@@ -30,6 +30,7 @@ export const SessionsSidePaneAvailable = ContextKeyExpr.or(
 export const ChatNavigationSelectedContext = new RawContextKey<boolean>('sessions.activity.chatNavigationSelected', false);
 export const SessionsListFocusContext = new RawContextKey<boolean>('sessions.listFocus', false);
 export const SessionsSidebarFocusContext = new RawContextKey<boolean>('sessions.sidebarFocus', false);
+export const SessionsSidebarCustomizationContext = new RawContextKey<boolean>('sessions.sidebarCustomization', false);
 export const EmptyFileEditorFocusedContext = new RawContextKey<boolean>('emptyFileEditorFocused', false);
 export const SessionBrowserTabsAvailableContext = new RawContextKey<boolean>('sessions.browserTabsAvailable', false);
 

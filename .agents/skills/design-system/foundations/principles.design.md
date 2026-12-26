@@ -8,90 +8,36 @@ presentation: "guidance"
 
 # Design principles
 
-Use the [shared design principles](../../../../.github/instructions/design-philosophy.instructions.md) to explain how a visual choice affects the user's task. This topic shows how those principles apply across the foundations.
+These principles describe what people can rely on when they encounter a shared control in different Ash windows. Each window decides how to present that control alongside its own content.
 
-Sources: [Colors](colors.design.md), [Elevation](elevation.design.md), [Accessibility](accessibility.design.md), [Content](content.design.md), [Motion](motion.design.md), [Review guidance](../references/review.md).
+## Choose guidance by host
 
-## Values
+Use [Agent Window design](../../agent-window-design/SKILL.md) for Chat and Code and [IDE design philosophy](../../design-philosophy/SKILL.md) for the standalone IDE. The same control can appear in both. Its source directory does not determine its visual treatment.
 
-| Value | Intended feeling | Common tension |
-| --- | --- | --- |
-| **Calm** | Quiet at rest, uncluttered, and plain-spoken | Density: what belongs at rest? |
-| **Focused** | One thing leads while supporting information stays secondary | Access: what can be demoted without being lost? |
-| **Consistent** | Equivalent choices use shared roles and behavior | Context: when is a difference intentional? |
-| **Delightful** | Small moments guide, confirm, or orient | Restraint: when does polish become noise? |
-
-These values name qualities that are easy to lose in a dense, long-lived tool. They can conflict; make the tradeoff deliberate rather than treating any one value as an absolute.
+Keep decisions about a feature's data and available operations with that feature. A reusable control owns the interaction it offers. Each window chooses the appropriate presentation and defaults for its users.
 
 <a id="principles-practice"></a>
-## Principles
 
-### Calm
+## Preserve the meaning of a control
 
-#### 1. Quiet at rest, present on intent
+When two controls perform the same action, people should be able to transfer what they learned about activation, feedback, and recovery. Keep the action recognizable even when a host changes density, placement, or input method. Reuse [semantic roles](tokens.design.md) so each host can supply its own values.
 
-> **Ask:** Is anything competing for attention when nothing is happening?
+Give unfamiliar symbols a visible label. Keep a control's purpose and current state available while typing, waiting, or navigating by keyboard. If a secondary action appears on hover, provide a way to discover and use it with the keyboard and on touch screens. See [content](content.design.md), [accessibility](accessibility.design.md), and [inline actions](../patterns/inline-actions.design.md).
 
-Let chrome recede until it helps with the current task. Quiet must not make controls undiscoverable or hide keyboard focus. See [theming](theming.design.md), [hover guidance](../../../../src/ash/platform/hover/common/hoverService.ts), [context menus](../../../../docs/menu-system.md), [focus guidance](accessibility.design.md), and [elevation](elevation.design.md).
+## Adapt layout to the task
 
-Apply reveal-on-intent only where the component owns it. Preserve the Command Center's visible resting boundary and distinguish hover from keyboard focus. See the [design philosophy examples](../../design-philosophy/SKILL.md#reveal-on-intent).
+Keep related labels, values, and actions easy to associate as space changes. Let the host set the reading order and emphasis. Preserve the information needed to make a choice when text wraps, controls move, or the layout becomes compact. Protect usable targets at the edges of the window. See [layout](layout.design.md), [spacing](spacing.design.md), and [typography](typography.design.md).
 
-#### 2. Room to breathe
+## Distinguish visual depth from modality
 
-> **Ask:** Does the content feel cramped, boxed in, or jagged?
+A raised surface can indicate a temporary relationship to its source. Whether it overlaps other content and whether it blocks interaction are separate decisions. Keep the boundary with the surface that owns it, and give blocking decisions the focus behavior of a dialog. See [elevation](elevation.design.md), [shape](shape.design.md), and [dialogs](../patterns/modal.design.md).
 
-Space and soft geometry should clarify grouping without squeezing the work. More padding is not always calmer, especially in narrow or dense layouts, so check that screen-edge controls are still easy to acquire. See [spacing](spacing.design.md), [shape](shape.design.md), and [layout](layout.design.md).
+## Protect ongoing interaction
 
-#### 3. The interface explains itself, plainly and kindly
-
-> **Ask:** Can someone understand the control and its result without guessing?
-
-Prefer clear, visible labels when a symbol is not self-explanatory. Keep purpose available while typing, waiting, and using assistive technology. Make gestures honest, discoverable, and keyboard-accessible. See [content](content.design.md) and [accessibility](accessibility.design.md).
-
-### Focused
-
-#### 4. One thing leads; the rest supports
-
-> **Ask:** Where does the eye go first, and is anything secondary competing with it?
-
-Give each view a clear center of attention. Supporting detail should explain rather than cover the work; quiet can yield when a meaningful warning needs attention, without making it harder to see what's selected, pinned, or focused. See [typography](typography.design.md), [size](size.design.md), [iconography](iconography.design.md), and [elevation](elevation.design.md).
-
-#### 5. Elevation is encoded, not eyeballed
-
-> **Ask:** Does the surface treatment explain ownership, overlap, and the next action?
-
-Use the owning component's complete surface treatment. Visual lift, paint order, and modality are separate contracts: a shadow does not bring a popup forward, and a backdrop does not implement a modal. See [elevation](elevation.design.md), [shape](shape.design.md), and the [modal pattern](../patterns/modal.design.md).
-
-### Consistent
-
-#### 6. Sameness signals sameness
-
-> **Ask:** Do equivalent things look and respond alike, and are differences intentional?
-
-Use shared roles and behavior for equivalent choices. A difference in purpose or density can justify a difference in treatment; accidental drift cannot. See [tokens](tokens.design.md), [spacing](spacing.design.md), [typography](typography.design.md), [iconography](iconography.design.md), and [stroke](stroke.design.md).
-
-### Delightful
-
-#### 7. Delight earns its keep
-
-> **Ask:** What does this change help the user recognize, understand, or do?
-
-Keep a flourish only when it guides, confirms, or orients. Make it bounded and interruptible, preserve access to the task, and keep the result understandable without motion. See [motion](motion.design.md).
-
-An invitation isn't an interruption. A preview shouldn't open just because the pointer crosses a busy route to another control, or cover a picker the user has already opened. Judge automatic reveals by whether they respect intent; keep explicit click and keyboard activation dependable, even when there is nothing to preview. See [accessibility](accessibility.design.md) for keyboard and reduced-motion obligations.
+An explicit action takes precedence over a preview. Passing over a control on the way to a target should leave an open picker usable. Keep the next action available during a transition, and make the outcome clear when motion is reduced. See [motion](motion.design.md).
 
 ## Make unavailable features understandable
 
-When a relevant feature is blocked by policy, entitlement, setup, or platform support, prefer a concise explanation and useful next step over unexplained disappearance. Distinguish authoritative reasons, keep explanation available without hover, and prevent presentation from granting access. Preserve intentional hiding choices, including disabled AI and unreleased feature gates.
+When a relevant action is blocked by policy, entitlement, setup, or platform support, explain the reason and a useful next step without relying on hover. Respect intentional hiding and access restrictions. The feature decides availability and the control communicates it.
 
-Check the owning patterns for [managed-setting indicators](../../../../src/ash/workbench/contrib/preferences/browser/settingsEditorSettingIndicators.ts) and [model availability](../../../../src/ash/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerItemPrimitives.ts). Follow [accessibility guidance](accessibility.design.md) for exposing the reason and next action.
-
-## Worked examples
-
-- **Busy panel:** If a panel feels noisy and competes with the editor, question its permanent emphasis and hierarchy before tuning a color.
-- **Boxed-in toolbar:** If a toolbar feels crowded, reconsider separators and spacing together rather than shrinking its controls.
-- **Flat settings row:** If the label, help text, and reset action have equal weight, let the task lead and make the reset action secondary.
-- **Mismatched dialogs:** If equivalent menus use different corners and shadows, reuse the owning surface contract instead of tuning each wrapper.
-- **Bouncing panel:** If motion delays a routine toggle without helping orientation, remove it; if arrival needs explaining, use one restrained, interruptible cue.
-
-For feedback, name the feeling, surface, principle, and proposed move before discussing a measurement. The [review guide](../references/review.md) contains the phrasebook and evidence checklist.
+See [managed settings](../../../../src/ash/workbench/contrib/preferences/browser/settingsEditorSettingIndicators.ts) and [model availability](../../../../src/ash/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerItemPrimitives.ts) for the sources of these decisions.

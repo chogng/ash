@@ -1,46 +1,29 @@
 ---
-title: "行内操作、悬停与快捷键"
+title: "Inline actions, hovers and shortcuts"
 kind: "pattern"
 ---
 
-# 行内操作、悬停与快捷键
+# Inline actions, hovers and shortcuts
 
-先判断整行和行尾按钮分别做什么，再决定怎样提示。点击行打开详情、点击加号安装时，需要区分两个目标。同一列表的行尾按钮统一使用 `inline-action`，包括与行主体打开相同详情的箭头按钮。
+Use inline actions when a row has a primary destination and a few commands that make sense in context. Keep the row easy to open and each command easy to target. Move less frequent commands into a [menu](../../../../src/ash/base/browser/ui/menu/menu.design.md) when they would crowd the label.
 
-## 状态优先级
+## Keep the target clear
 
-- **悬停**标明指针所在的点击区域。**按下**只加深当前操作的目标，释放后按指针位置恢复。
-- **选中**标明当前位置。移入已选行、移到行尾按钮或打开菜单时，行保留选中底色。按钮可以单独高亮。
-- **键盘焦点**标明下一次按键作用的目标。焦点环独立于选中和悬停，行内按钮获得焦点时仍须可见。触屏提供常显操作或可打开的行菜单。
-- 各状态保持行高、内容起点和点击范围稳定。高对比度主题用实色和可见边界区分目标。禁用的操作不显示可按下的反馈。
+A row and its trailing buttons provide two levels of feedback. Hovering the row reveals available actions. Moving onto a button keeps the row recognizable and emphasizes that button. Pressing deepens the feedback only on the target being pressed. When a button opens a menu, keep its origin visible until the menu closes.
 
-## 两层底色
+Selection continues to identify the current destination. Keep keyboard focus visible on the actual target, including a button inside a selected row. Provide persistent actions or a reachable menu on touch screens. Disabled actions should look unavailable even when the surrounding row is active.
 
-浅色和深色主题的默认值按主题前景色的不透明度计算。
+Keep the text origin, row height and hit areas stable across these states. Use solid fills and visible boundaries in high contrast. The [toolbar styling](../../../../src/ash/base/browser/ui/toolbar/toolbar.css) combines row and action backgrounds using [theme roles](../../../../src/ash/platform/theme/common/colors/componentColors.ts).
 
-| 操作 | 行主体 | 行内按钮 |
-| --- | --- | --- |
-| 离开整行 | 透明 | 透明 |
-| 悬停在行主体 | 4% | 5% |
-| 悬停在按钮 | 4% | 8% |
-| 按下按钮 | 4% | 12% |
-| 按下行主体 | 12% | 5% |
+## Hints and shortcuts
 
-行底色铺在按钮下方。指针移到按钮时，按钮层用 8% 替换 5%，下方仍是 4%。移回行主体，按钮恢复为 5%。标题、描述和图标保持原色。持续选中的导航行和独立按钮沿用各自的样式。
+- Omit a hover that only repeats a visible name. Keep useful extra context such as a path or preview.
+- When text is truncated or covered, make the full text available by keyboard and pointer. Use an existing detail view or preview when it already serves that purpose. Otherwise offer a [hover](../../../../src/ash/base/browser/ui/hover/hover-widget.design.md) on overflow and retain the complete accessible name or description.
+- For a text navigation item, show its [shortcut](../../../../src/ash/base/browser/ui/keybindinglabel/keybinding-label.design.md) on hover or keyboard focus. Give actions priority over keycaps when space is tight. Keep the shortcut available to assistive technology and update it when the binding changes or disappears.
+- Give icon buttons accessible names and concise action hints. Include the current shortcut in the hint when useful. Keep essential instructions in [visible content](../foundations/content.design.md).
 
-## 提示与快捷键
+## Compose the row
 
-| 场景 | 呈现方式 |
-| --- | --- |
-| 导航名称、分组标题已完整显示 | 省略只重复名称的 Tooltip。额外说明、路径和内容预览可以保留。 |
-| 带文字的导航入口有快捷键 | 悬停或键盘聚焦时在行尾显示键帽，避让操作按钮。空间不足时隐藏键帽，读屏仍可获取快捷键。 |
-| 纯图标按钮 | 提供可访问名称和动作提示。有快捷键时可在提示中显示。 |
-| 文字被截断或遮盖 | 确保完整内容可通过键盘和指针获取。已有详情、展开或预览可读全文时，可省略重复提示。否则在文字实际溢出时提供全文提示，并保留完整的可访问名称或说明。 |
+Use the [toolbar](../../../../src/ash/base/browser/ui/toolbar/toolbar.design.md) inline action presentation. The [row owner](../../../../docs/ui-styling-ownership.md#rows-and-scrolling) places the toolbar and reserves space for it.
 
-快捷键取自当前命令绑定。切换上下文或改绑后同步更新，解绑后移除键帽和对应的读屏说明。必要的操作说明遵循[内容规范](../foundations/content.design.md)。
-
-## 组件接入
-
-- 容器使用 `ash-action-row`，铺满行的 quiet 按钮和行尾工具栏是它的两个直接子元素。工具栏设置 `presentation: 'inline-action'`。宿主安排位置和文字避让，[工具栏样式](../../../../src/ash/base/browser/ui/toolbar/toolbar.css)读取[主题注册表](../../../../src/ash/platform/theme/common/colors/componentColors.ts)中的 `actionRow.*`。
-- 每个独立操作提供可访问名称和键盘入口。操作替换当前按钮时，将焦点还给同一条目中的可用目标。
-- 动作来源和布局边界见[控件职责](../../../../docs/ui-styling-ownership.md#当前控件的准确职责)。可以用 [Customize 列表](../../../../src/ash/workbench/contrib/extensions/browser/customizationListWidget.ts)核对安装、更新和详情三种操作。
+In a [catalog](../../../../src/ash/workbench/contrib/extensions/browser/customizationListWidget.ts), activating the row opens details while an install button acts directly on the item. If the action changes after installation, keep focus on an available control for that item. In [navigation](../../agent-window-design/SKILL.md#menus), opening a row's action menu leaves the current destination selected.

@@ -12,6 +12,7 @@ import { localize } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { SessionsSidebarCustomizationContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import './media/sidebarDialog.css';
 
@@ -31,7 +32,9 @@ export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWi
 	const list = h(document, 'div', { className: 'ash-sidebar-items' });
 	const hint = h(document, 'div', { className: 'ash-sidebar-hint' });
 	hint.textContent = localize('sessions.sidebar.hint', 'Drag or use Alt+Up and Alt+Down to reorder. Pin items to show them in the sidebar.');
-	lifetime.add(contexts.createScoped(body)).createKey('sessionsActivityBarFocused', true);
+	const context = lifetime.add(contexts.createScoped(body));
+	context.createKey('sessionsActivityBarFocused', true);
+	SessionsSidebarCustomizationContext.bindTo(context).set(true);
 	let mode = initialMode;
 	let selected: string | undefined;
 	let dragged: string | undefined;

@@ -230,7 +230,7 @@ This is the standard pattern for tree rows, list items, tab labels, and view pan
 
 ### Hover for Full Text
 
-Use the [full-text and tooltip rules](../design-system/patterns/inline-actions.design.md#提示与快捷键) to choose how readers reach the complete string. Test both a fitting label and an overflowing one. Check keyboard access and the accessible name or description in both states.
+Use the [full-text and tooltip rules](../design-system/patterns/inline-actions.design.md#hints-and-shortcuts) to choose how readers reach the complete string. Test both a fitting label and an overflowing one. Check keyboard access and the accessible name or description in both states.
 
 For a custom label that needs a tooltip, use `IHoverService.setupDelayedHover()` and check overflow when the hint is requested. Check whether the renderer already supplies a hint before adding one.
 
@@ -284,7 +284,7 @@ The legacy Agents-specific `--ash-agents-fontSize-*` and `--ash-agents-fontWeigh
 
 ### Lxicon size — icon `font-size`
 
-Follow the [shared icon tokens](../../../.github/instructions/design-tokens.instructions.md) and [Agent Window size roles](../../../src/ash/sessions/STYLE.md#图标与点击区域). Keep the base token at 16px in every window. Choose the role at the consumer.
+Follow the [shared icon tokens](../../../.github/instructions/design-tokens.instructions.md) and [Agent Window icon guidance](../agent-window-design/SKILL.md#icons-and-targets). Keep the base token at 16px in every window. Choose the role at the consumer.
 
 | px | Variable | Use |
 |----|----------|-----|
