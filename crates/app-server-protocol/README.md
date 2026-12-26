@@ -90,8 +90,8 @@ annotations、下一页和 Actions job 识别结果。注释最多读取 100 页
 fuzzy 返回 `matches: [{ path, score }]` 与截断前的 `totalMatches`，成功结果注明实际 `freshness`；
 `path` 相对所选目录，`score` 是 Nucleo 评分，客户端按评分合并已授权目录、按 URI 去重后应用总上限。
 默认复用配置的 tgrep 目录注册，在独立于内容就绪的路径分页上完成全局评分；游标失效时
-返回错误，不发布部分排序。关闭索引时读取当前路径。显式 glob 保持当前磁盘与
-ignore override 语义。对应的 `/cancel` 响应只确认取消请求，原查询仍返回终态。
+返回错误，不发布部分排序。关闭索引时读取当前路径。glob 保留 ignore override 语义，优先使用 [tgrep 文件清单](../../docs/search.md#文件路径搜索)，清单不可用时实时扫描。
+外部编辑在文件监听通知到达前可能暂不可见。对应的 `/cancel` 响应只确认取消请求，原查询仍返回终态。
 
 - 队列、通话、协作和任务交付使用各自的 `*-contract` crate；服务端启用执行 feature 时也不改变协议依赖。协议构建不编译这些领域的执行器、SQLite、工具执行、剪贴板或图片处理；默认与服务端 feature 合并后的依赖边界由 `tests/dependency_boundary.rs` 验证。
 - 默认构建使用空实现 `JsonSchema` / `TS` 派生，保留属性但不生成实现；握手 hash 由构建脚本从 `.build/protocol/metadata.json` 写入编译常量。

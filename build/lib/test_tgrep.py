@@ -317,7 +317,7 @@ class TgrepTests(unittest.TestCase):
                         )
 
     def test_shared_sources_are_verified_injected_and_part_of_cache_identity(self):
-        for name in ("ranking", "discovery"):
+        for name in ("ranking", "discovery", "glob_match"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 lock = self.fixture(root)

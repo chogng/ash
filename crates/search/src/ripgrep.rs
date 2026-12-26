@@ -3,10 +3,13 @@ mod ordered_scan;
 
 use crate::Error;
 use crate::Freshness;
+use crate::GlobQuery;
+use crate::GlobResult;
 use crate::Match;
 use crate::MatchRange;
 use crate::Query;
 use crate::SearchResult;
+use crate::files::path_error;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
 use ash_install_context::ExecutableCandidates;
@@ -59,6 +62,61 @@ impl Engine {
         .map_err(|error| Error::Failed(error.to_string()))
     }
 
+    pub(super) fn glob(
+        &self,
+        dir: &Dir,
+        query: &GlobQuery,
+        cancellation: &CancellationToken,
+    ) -> Result<GlobResult, Error> {
+        // The bundled fast path uses ripgrep's ignore walker directly. An
+        // explicit executable override must be honored for both operations.
+        let Self::External(rg) = self else {
+            return ash_file_search::Service
+                .glob(dir, query, cancellation)
+                .map_err(path_error);
+        };
+        let mut collector =
+            ash_file_search::GlobCollector::new(dir, query, cancellation).map_err(path_error)?;
+        let mut command = Command::new(rg.path());
+        command
+            .current_dir(dir.canonical_path())
+            .args(["--no-config", "--files", "--null"]);
+        for pattern in &query.include_patterns {
+            command.arg(format!("--glob={pattern}"));
+        }
+        for pattern in &query.exclude_patterns {
+            command.arg(format!("--glob=!{pattern}"));
+        }
+        command
+            .arg("--")
+            .arg(if collector.scope().as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                collector.scope()
+            });
+        let token = cancellation.clone();
+        run(command, cancellation, move |stdout| {
+            let mut reader = BufReader::new(stdout);
+            let mut bytes = Vec::new();
+            loop {
+                bytes.clear();
+                if reader.by_ref().take(65537).read_until(0, &mut bytes)? == 0 {
+                    break;
+                }
+                if bytes.pop() != Some(0) {
+                    return Err(Error::Failed("invalid ripgrep path record".into()));
+                }
+                token
+                    .check()
+                    .map_err(|signal| Error::Cancelled(signal.reason().to_string()))?;
+                if let Ok(path) = std::str::from_utf8(&bytes) {
+                    collector.push(Path::new(path)).map_err(path_error)?;
+                }
+            }
+            Ok((collector.finish(), false))
+        })
+    }
+
     pub(super) fn search(
         &self,
         dir: &Dir,
@@ -109,6 +167,21 @@ fn search_cli(
         } else {
             &query.scope
         });
+    let max_results = query.max_results;
+    let result = run(command, cancellation, move |stdout| {
+        let result = parse(stdout, max_results)?;
+        let stop = result.limit_hit;
+        Ok((result, stop))
+    })?;
+    validate_paths(dir, query, &result)?;
+    Ok(result)
+}
+
+fn run<T: Send + 'static>(
+    mut command: Command,
+    cancellation: &CancellationToken,
+    read: impl FnOnce(std::process::ChildStdout) -> Result<(T, bool), Error> + Send + 'static,
+) -> Result<T, Error> {
     let mut child = Process(
         command
             .stdin(Stdio::null())
@@ -118,10 +191,9 @@ fn search_cli(
     );
     let stdout = child.0.stdout.take().expect("piped stdout");
     let stderr = child.0.stderr.take().expect("piped stderr");
-    let max_results = query.max_results;
     let (sender, receiver) = mpsc::sync_channel(1);
     let parser = thread::spawn(move || {
-        let result = parse(stdout, max_results);
+        let result = read(stdout);
         let _ = sender.send(result);
     });
     let errors = thread::spawn(move || {
@@ -146,7 +218,7 @@ fn search_cli(
             Err(_) => break Err(Error::Failed("grep output reader stopped".into())),
         }
     };
-    let stopped = parsed.as_ref().map_or(true, |result| result.limit_hit);
+    let stopped = parsed.as_ref().map_or(true, |(_, stop)| *stop);
     if stopped {
         let _ = child.0.kill();
     }
@@ -170,12 +242,11 @@ fn search_cli(
     let _ = child.0.wait();
     let _ = parser.join();
     let stderr = errors.join().unwrap_or_default();
-    let result = parsed?;
+    let (result, _) = parsed?;
     let status = status?;
     if !stopped && !matches!(status.code(), Some(0 | 1)) {
         return Err(Error::Failed(stderr.trim().to_owned()));
     }
-    validate_paths(dir, query, &result)?;
     Ok(result)
 }
 

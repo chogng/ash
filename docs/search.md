@@ -14,8 +14,8 @@ flowchart TD
     A -->|search_code| C[Codebase]
     C -->|ash-search-contract 文字候选| S
     S -->|内容索引与文件清单| T[ash-tgrep]
-    S -->|磁盘内容| D[ripgrep]
-    S -->|磁盘路径| F[ash-file-search]
+    S -->|实时正文和路径| D[ripgrep]
+    S -->|路径匹配和排序| F[ash-file-search]
     U[TUI 文件补全] --> F
 ```
 
@@ -81,13 +81,13 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 ## 文件路径搜索
 
-Quick Open 和工作区文件选择器通过 `ISearchService.fileSearch` 查询路径。[`ash-search` 的路径接口](../crates/search/src/files.rs) 统一处理模糊匹配和 glob。磁盘遍历由 [`ash-file-search`](../crates/file-search/src/lib.rs) 完成，无需读取文件内容。
+Quick Open 和工作区文件选择器通过 `ISearchService.fileSearch` 查询路径。[`ash-search` 的路径接口](../crates/search/src/files.rs) 统一处理模糊匹配和 glob。路径匹配无需读取文件内容。
 
 | 请求                                   | 候选来源                                                 |
 | -------------------------------------- | -------------------------------------------------------- |
 | 无过滤条件的 `file/search/fuzzy`       | `Service::fuzzy` 等待 tgrep 文件清单，关闭索引时扫描磁盘 |
 | 带包含或排除条件的 `file/search/fuzzy` | `Service::fuzzy` 在磁盘遍历时应用 `PathFilters`          |
-| `file/search/glob` 和 Agent 的 `glob`  | `Service::glob` 始终按当前磁盘上的路径匹配               |
+| `file/search/glob` 和 Agent 的 `glob`  | `Service::glob_snapshot` 优先查询 tgrep 文件清单，必要时实时扫描       |
 
 模糊查询通过 `freshness` 返回候选来源。索引查询没有命中时返回空列表。失败和取消直接返回错误，不再扫描磁盘。
 
@@ -108,11 +108,21 @@ Quick Open 和工作区文件选择器通过 `ISearchService.fileSearch` 查询�
 | `.git`、`.ash`、`node_modules`、`target` | 按隐藏和忽略规则处理 | 跳过这些子目录，搜索根目录本身不受名称限制 |
 | 单个条目遍历失败                         | 返回错误             | 跳过该条目                                 |
 
-[`GlobQuery`](../crates/file-search/src/glob.rs) 的 `scope` 可限定子目录，结果仍相对于授权根目录。例如，`scope` 为 `src` 时返回 `src/lib.rs`。文件按修改时间从新到旧排列，同一时间按路径升序排列。
+[`GlobQuery`](../crates/file-search/src/glob_match.rs) 的 `scope` 可限定子目录，结果仍相对于授权根目录。例如，`scope` 为 `src` 时返回 `src/lib.rs`。文件按修改时间从新到旧排列，同一时间按路径升序排列。
 
 - `include_patterns` 取并集，留空时使用默认规则。显式包含模式可以重新纳入被忽略的文件。
 - `exclude_patterns` 优先。两组模式都填写相对路径模式，带 `!` 前缀会返回输入错误。
 - `required_pattern` 进一步收窄 glob 结果。例如，包含 `**/*.rs` 和 `**/*.md`，同时要求 `src/**`，只返回 `src` 下的 Rust 和 Markdown 文件。
+
+[tgrep 的文件清单](../third_party/tgrep/ash-runtime.patch)为每个根目录维护一张路径表。`files/fuzzy` 和 `files/page` 使用原有的文件成员标记，`files/glob` 首次使用时在同一张表里补充可见性和修改时间。这样显式包含的隐藏文件或被忽略的文件不会改变模糊查询的候选集。正文索引、路径查询共用目录注册和监听。正文尚未就绪时也可以查文件名。
+
+Ash 写入通知和文件监听事件由同一批变更记录驱动。下一次查询更新受影响的路径和子树，忽略规则变化、事件丢失或变更过多时重新遍历。只改时间戳也会让最近一次 glob 的缓存结果失效，文件名分页游标仍然有效。外部改动可能在监听通知到达前短暂不可见。为防止遗漏，glob 还会按需复核可见性和修改时间，间隔取上次完整遍历耗时的 20 倍，最短 200 毫秒，最长 5 秒。没有 glob 请求时不做这项复核。
+
+macOS 上，tgrep 注册原生监听最多等待 250 毫秒。超时或进程内已有 4 个未完成的注册时，该目录使用 tgrep 自带的轮询机制。
+
+目录没有就绪的 tgrep 注册、查询需要进入已跳过的目录、索引查询失败时，[实时扫描](../crates/search/src/ripgrep.rs)重新计算全部结果。取消直接结束查询。仅有浏览权限的 Agent 不会因 glob 启动正文索引。内置扫描使用 ripgrep 的 `ignore` 遍历器，显式指定 rg 可执行文件时调用 `rg --files --null`。两种扫描与 tgrep 使用[同一份模式编译和有界排序代码](../crates/file-search/src/glob_match.rs)，都在截断前统计匹配数。
+
+Agent 直接使用单个目录的 glob 顺序。工作区文件搜索提供程序去重后按目录顺序和路径排列，单目录也会重排。启用评分的模糊查询先比较分数。正文命中按路径和行号排列，避免不同的结果上限改变同一文件内的阅读顺序。
 
 模糊查询接受最多 1 KiB 的文本，忽略大小写，按完整相对路径评分。结果按分数降序排列，同分时按路径升序排列。空查询下所有路径得分相同。`PathMatch.indices` 按字符从 0 计数，例如在 `docs/src-notes.md` 中查询 `src` 的高亮位置为 `[5, 6, 7]`。
 

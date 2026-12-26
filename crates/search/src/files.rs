@@ -48,20 +48,36 @@ impl Service {
         })
     }
 
-    /// Enumerates current paths in modification order without opening an index.
-    pub fn glob(
+    /// Uses the same registration as fuzzy and content queries. No partial
+    /// indexed results are merged into the live ripgrep walk.
+    pub fn glob_snapshot(
         &self,
         dir: &Dir,
         query: &GlobQuery,
         cancellation: &CancellationToken,
     ) -> Result<GlobResult, Error> {
-        ash_file_search::Service
-            .glob(dir, query, cancellation)
-            .map_err(path_error)
+        let scope = ash_file_search::checked_scope(dir, query, cancellation).map_err(path_error)?;
+        let relative = scope
+            .strip_prefix(dir.canonical_path())
+            .map_err(|error| Error::InvalidInput(error.to_string()))?;
+        let normalized;
+        let indexed = if relative.as_os_str() == query.scope.as_os_str() {
+            query
+        } else {
+            normalized = GlobQuery {
+                scope: relative.to_owned(),
+                ..query.clone()
+            };
+            &normalized
+        };
+        if let Some(found) = self.indexed_glob(dir, indexed, cancellation)? {
+            return Ok(found);
+        }
+        self.glob(dir, query, cancellation)
     }
 }
 
-fn path_error(error: ash_file_search::Error) -> Error {
+pub(crate) fn path_error(error: ash_file_search::Error) -> Error {
     match error {
         ash_file_search::Error::InvalidInput(message) => Error::InvalidInput(message),
         ash_file_search::Error::Cancelled(reason) => Error::Cancelled(reason),

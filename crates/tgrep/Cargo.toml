@@ -10,6 +10,7 @@ name = "tgrep"
 doctest = false
 
 [dependencies]
+ash-file-search = { workspace = true }
 ash-utils-process = { workspace = true, features = ["process-tree"] }
 ash-async-utils = { workspace = true }
 ash-install-context = { workspace = true }
@@ -21,7 +22,6 @@ ignore = { workspace = true }
 process-hardening = { workspace = true }
 
 [dev-dependencies]
-ash-file-search = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

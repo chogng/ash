@@ -166,7 +166,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         };
         let scan = |query: &search::GlobQuery| {
             run_file_search(&authorization, || {
-                let found = service.glob(authorization.dir(), query, cancellation)?;
+                let found = service.glob_snapshot(authorization.dir(), query, cancellation)?;
                 let paths = found
                     .paths
                     .into_iter()

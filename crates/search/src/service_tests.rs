@@ -644,7 +644,11 @@ fn jobs_page_more_than_agent_limit_and_enforce_ownership() {
 #[test]
 fn current_ripgrep_queries_are_cancelled_and_drained_before_directory_release() {
     use std::os::unix::fs::PermissionsExt;
-    for backend in [Backend::Tgrep, Backend::Ripgrep] {
+    for (backend, glob) in [
+        (Backend::Tgrep, false),
+        (Backend::Ripgrep, false),
+        (Backend::Tgrep, true),
+    ] {
         let (_temporary, root) = fixture();
         let executable = root.canonical_path().join("slow-search");
         let marker = root.canonical_path().join("pid");
@@ -661,8 +665,22 @@ fn current_ripgrep_queries_are_cancelled_and_drained_before_directory_release() 
         let mut request = query("needle");
         request.mode = TextSearchMode::Current;
         let drain = CancellationSource::new();
+        let run = || {
+            if glob {
+                let query = GlobQuery {
+                    scope: PathBuf::new(),
+                    include_patterns: Vec::new(),
+                    exclude_patterns: Vec::new(),
+                    required_pattern: None,
+                    max_results: 1,
+                };
+                service.glob_snapshot(&root, &query, &token).map(|_| ())
+            } else {
+                service.search(&root, &request, &token).map(|_| ())
+            }
+        };
         std::thread::scope(|threads| {
-            let worker = threads.spawn(|| service.search(&root, &request, &token));
+            let worker = threads.spawn(run);
             let deadline = Instant::now() + Duration::from_secs(5);
             let pid = loop {
                 if let Some(pid) = fs::read_to_string(&marker)
@@ -688,7 +706,7 @@ fn current_ripgrep_queries_are_cancelled_and_drained_before_directory_release() 
                 std::thread::sleep(Duration::from_millis(5));
             }
             assert!(!release.is_finished());
-            assert!(service.search(&root, &request, &token).is_err());
+            assert!(run().is_err());
             cancellation.cancel();
             assert!(matches!(worker.join().unwrap(), Err(Error::Cancelled(_))));
             release.join().unwrap().unwrap();
@@ -1328,4 +1346,82 @@ fn strong_drain_and_backend_change_wait_for_retiring_processes() {
         assert!(service.registration(root.canonical_path()).is_none());
     }
     assert_eq!(service.backend(), Backend::Ripgrep);
+}
+
+#[test]
+fn glob_validates_external_edits_even_without_a_content_index() {
+    let (_temp, dir) = fixture();
+    let service = Service::new(Backend::Ripgrep, ripgrep(), None).unwrap();
+    let token = CancellationSource::new().token();
+    let query = GlobQuery {
+        scope: PathBuf::new(),
+        include_patterns: vec!["**/*.rs".into()],
+        exclude_patterns: Vec::new(),
+        required_pattern: None,
+        max_results: 1,
+    };
+    let read = || service.glob(&dir, &query, &token).unwrap();
+    let a = dir.canonical_path().join("before.rs");
+    let b = dir.canonical_path().join("after.rs");
+    fs::write(&a, "a").unwrap();
+    assert_eq!(read().paths, [PathBuf::from("before.rs")]);
+    fs::rename(&a, &b).unwrap();
+    assert_eq!(read().paths, [PathBuf::from("after.rs")]);
+    fs::remove_file(&b).unwrap();
+    service.paths_changed(&dir, &[b]);
+    assert_eq!(read().total_matches, 0);
+    assert!(!service.index_status(&dir, &token).unwrap().active);
+    service
+        .release_directory(dir.canonical_path(), &token)
+        .unwrap();
+    fs::write(&a, "b").unwrap();
+    assert_eq!(read().paths, [PathBuf::from("before.rs")]);
+}
+
+#[test]
+fn glob_catalog_matches_the_live_walk_and_falls_back_for_pruned_directories() {
+    let (_temp, dir) = fixture();
+    let root = dir.canonical_path();
+    for folder in ["src", ".private", "target", "node_modules"] {
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("main.rs"), "marker").unwrap();
+    }
+    fs::write(root.join("src/ignored.rs"), "ignored").unwrap();
+    fs::write(root.join(".gitignore"), "ignored.rs\n").unwrap();
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    let token = CancellationSource::new().token();
+    let mut query = GlobQuery {
+        scope: PathBuf::new(),
+        include_patterns: vec!["**/*.rs".into()],
+        exclude_patterns: vec![],
+        required_pattern: None,
+        max_results: 100,
+    };
+    let compare = |query: &GlobQuery, indexed: bool| {
+        let expected = service.glob(&dir, query, &token).unwrap();
+        let result = service.indexed_glob(&dir, query, &token).unwrap();
+        assert_eq!(result.is_some(), indexed);
+        if let Some(found) = result {
+            assert_eq!(found, expected);
+        }
+        assert_eq!(
+            service.glob_snapshot(&dir, query, &token).unwrap(),
+            expected
+        );
+    };
+    compare(&query, false);
+    assert!(!service.index_status(&dir, &token).unwrap().active);
+    service.prepare_index(&dir, &token).unwrap();
+    compare(&query, true);
+    query.include_patterns.clear();
+    compare(&query, true);
+    query.exclude_patterns = vec!["src".into(), "node_modules".into()];
+    compare(&query, true);
+    query.include_patterns.push(".private".into());
+    query.include_patterns.push("**/*.rs".into());
+    compare(&query, false);
+    query.scope = ".private".into();
+    compare(&query, false);
+    service.configure(Backend::Ripgrep).unwrap();
+    compare(&query, false);
 }

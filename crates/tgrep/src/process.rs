@@ -499,6 +499,7 @@ impl Server {
                     "files",
                     "file-pages",
                     "file-fuzzy",
+                    "file-glob",
                     "request-cancellation"
                 ])
                 || hello["profile"] != super::profile()
@@ -570,7 +571,12 @@ impl Server {
         socket.set_write_timeout(Some(Duration::from_secs(1)))?;
         let mut envelope = json!({"jsonrpc":"2.0","id":1,"method":method});
         envelope["params"] = params;
-        if !self.is_managed() && matches!(method, "files/fuzzy" | "files/refresh" | "files/page") {
+        if !self.is_managed()
+            && matches!(
+                method,
+                "files/glob" | "files/fuzzy" | "files/refresh" | "files/page"
+            )
+        {
             envelope["cancellable"] = json!(true);
         }
         if let Protocol::Directory(info) = &self.protocol {

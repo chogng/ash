@@ -1510,12 +1510,13 @@ async fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellati
     fs::create_dir_all(dir.path().join("src")).unwrap();
     fs::write(dir.path().join("src/visible.rs"), "").unwrap();
     fs::write(dir.path().join("src/.env"), "marker").unwrap();
-    // This rg fixture only echoes arguments; successful paths must come from file-search.
-    let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
-    let shell =
-        LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
-    let search =
-        Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
+    let shell = LocalShellSessions::new(
+        dir.authorization(),
+        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+        PassThroughBackend,
+    )
+    .unwrap();
+    let search = Arc::new(search::Service::installed(search::Backend::Ripgrep, None).unwrap());
     let suite = LocalToolSuite::new(
         shell,
         search,

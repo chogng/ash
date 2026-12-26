@@ -2825,3 +2825,102 @@ fn retiring_a_shared_standalone_server_cannot_interrupt_another_session() {
     drop(first);
     assert_eq!(search(&next, "shared_standalone").matches.len(), 1);
 }
+
+#[test]
+fn glob_keeps_fuzzy_membership_and_updates_mtime_without_changing_paths() {
+    let (root, _index, session) = fixture();
+    let token = CancellationSource::new().token();
+    fs::create_dir(root.path().join("src")).unwrap();
+    fs::write(root.path().join(".gitignore"), "src/ignored.rs\n").unwrap();
+    let write = |name: &str, seconds| {
+        let path = session.root.join(name);
+        let file = fs::File::create(&path).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+            .unwrap();
+        session.paths_changed(&[path]);
+    };
+    write("src/a.rs", 1);
+    write("src/b.rs", 1);
+    write("src/ignored.rs", 2);
+    write("src/.hidden.rs", 3);
+    write("src/z.md", 4);
+    session.paths_changed(&[session.root.join(".gitignore")]);
+    let mut query = ash_file_search::GlobQuery {
+        scope: "src".into(),
+        include_patterns: vec![],
+        exclude_patterns: vec![],
+        required_pattern: Some("**/*.rs".into()),
+        max_results: 1,
+    };
+    let read =
+        |query: &ash_file_search::GlobQuery| session.file_glob(query, &token).unwrap().unwrap();
+    let result = read(&query);
+    assert_eq!(result.total_matches, 2);
+    assert_eq!(result.paths, [Path::new("src/a.rs")]);
+    let members = session.files(&token).unwrap();
+    assert!(!members.contains(&PathBuf::from("src/ignored.rs")));
+    assert!(members.contains(&PathBuf::from("src/.hidden.rs")));
+    write("src/b.rs", 5);
+    assert_eq!(read(&query).paths, [Path::new("src/b.rs")]);
+    assert_eq!(session.files(&token).unwrap(), members);
+    query.include_patterns.push("src/**".into());
+    query.exclude_patterns.push("**/b.rs".into());
+    query.max_results = 3;
+    assert_eq!(
+        read(&query).paths,
+        [
+            Path::new("src/.hidden.rs"),
+            Path::new("src/ignored.rs"),
+            Path::new("src/a.rs")
+        ]
+    );
+    assert_eq!(session.files(&token).unwrap(), members);
+    fs::remove_file(session.root.join("src/a.rs")).unwrap();
+    session.paths_changed(&[session.root.join("src/a.rs")]);
+    assert_eq!(read(&query).total_matches, 2);
+}
+
+#[test]
+fn glob_rechecks_external_timestamp_changes_without_a_native_watcher() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let stamp = |name: &str, seconds| {
+        fs::File::options()
+            .create(true)
+            .append(true)
+            .open(root.path().join(name))
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+            .unwrap();
+    };
+    stamp("a.rs", 2);
+    stamp("b.rs", 1);
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    let session = Session::open_runtime(
+        executable.prepare_directory(root.path(), &token).unwrap(),
+        index.path(),
+        &token,
+        (),
+        process::Runtime::UnwatchedDirectory,
+    )
+    .unwrap();
+    let query = ash_file_search::GlobQuery {
+        scope: PathBuf::new(),
+        include_patterns: vec!["*.rs".into()],
+        exclude_patterns: Vec::new(),
+        required_pattern: None,
+        max_results: 1,
+    };
+    let first = || session.file_glob(&query, &token).unwrap().unwrap().paths;
+    assert_eq!(first(), [Path::new("a.rs")]);
+    stamp("b.rs", 3);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while first() != [Path::new("b.rs")] {
+        assert!(
+            Instant::now() < deadline,
+            "stale glob order after a missed event"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}

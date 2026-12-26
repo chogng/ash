@@ -395,6 +395,52 @@ impl Service {
         }
     }
 
+    // Worktree removal must also wait for live scans. Vacant registrations
+    // hold no tgrep process, watcher or storage lease.
+    fn admit_scan(&self, dir: &Dir) -> Result<DirectoryUse, Error> {
+        self.state
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .indexes
+            .entry(dir.id())
+            .or_insert_with(|| Arc::new(DirectoryIndex::new(dir)))
+            .acquire()
+    }
+
+    /// Enumerates current paths in modification order without opening an index.
+    pub fn glob(
+        &self,
+        dir: &Dir,
+        query: &crate::GlobQuery,
+        cancellation: &CancellationToken,
+    ) -> Result<crate::GlobResult, Error> {
+        cancelled(cancellation)?;
+        let _directory = self.admit_scan(dir)?;
+        self.disk.glob(dir, query, cancellation)
+    }
+
+    pub(crate) fn indexed_glob(
+        &self,
+        dir: &Dir,
+        query: &crate::GlobQuery,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<crate::GlobResult>, Error> {
+        // Only the SearchFiles warmup or a content/fuzzy request may open a
+        // registration. A BrowseFiles call never starts an index or waits for one.
+        cancelled(cancellation)?;
+        let (Backend::Tgrep, Some(index)) = self.registered_index(dir)? else {
+            return Ok(None);
+        };
+        match index.index.search.file_glob(query, cancellation) {
+            Ok(found) => Ok(found),
+            Err(tgrep::Error::Cancelled(reason)) => Err(Error::Cancelled(reason)),
+            Err(error) => {
+                log::debug!("glob catalog unavailable, reading current files: {error}");
+                Ok(None)
+            }
+        }
+    }
+
     /// Keeps this directory registration alive while its engine scores the canonical catalog.
     pub(crate) fn indexed_fuzzy(
         &self,
@@ -909,16 +955,7 @@ impl Service {
                 "search scope escapes its directory".into(),
             ));
         }
-        // Disk scans share directory admission so worktree removal also waits for rg to exit.
-        // A vacant registration owns no tgrep process, watcher or storage lease.
-        let _directory = {
-            let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-            state
-                .indexes
-                .entry(dir.id())
-                .or_insert_with(|| Arc::new(DirectoryIndex::new(dir)))
-                .acquire()?
-        };
+        let _directory = self.admit_scan(dir)?;
         // Current and explicit-file reads must not start watchers or wait for index preparation.
         let scan = || self.disk.search(dir, query, regex.as_str(), cancellation);
         if scope.is_file() {

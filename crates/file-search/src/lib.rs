@@ -552,6 +552,9 @@ mod tests;
 mod ranking_tests;
 
 mod glob;
+mod glob_match;
 pub use glob::Error;
-pub use glob::GlobQuery;
-pub use glob::GlobResult;
+pub use glob::GlobCollector;
+pub use glob::checked_scope;
+pub use glob_match::GlobQuery;
+pub use glob_match::GlobResult;

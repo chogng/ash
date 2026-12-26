@@ -170,6 +170,7 @@ fn managed_allocation(hello: &Value) -> Result<u64, Error> {
             "private-rpc-authentication",
             "host-owner-lifetime",
             "file-fuzzy",
+            "file-glob",
             "file-pages",
             "request-cancellation",
         ]

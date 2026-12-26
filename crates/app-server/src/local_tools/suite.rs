@@ -1316,7 +1316,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             None => include_patterns.push(pattern.clone()),
         }
         let result = match crate::host_runtime::blocking(|| {
-            self.search.glob(
+            self.search.glob_snapshot(
                 &resolved.root,
                 &search::GlobQuery {
                     scope: resolved.relative,

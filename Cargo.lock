@@ -2052,6 +2052,7 @@ dependencies = [
  "nucleo",
  "nucleo-matcher",
  "rayon",
+ "serde",
  "serde_json",
  "tempfile",
 ]

@@ -20,7 +20,7 @@ In a clean upstream checkout, set `$out` to the absolute path of this directory 
    git -c core.autocrlf=false archive --format=tar.gz -o "$out/source.tar.gz" "$commit" -- . ':(exclude)scripts/benchmark-results'
    ```
 
-2. Rebase and stage the Ash patch against that commit. Keep the shared [ranking](../../crates/file-search/src/ranking.rs) and [directory rules](../../crates/file-search/src/discovery.rs) outside the patch.
+2. Rebase and stage the Ash patch against that commit. Keep the shared [fuzzy ranking](../../crates/file-search/src/ranking.rs), [glob matching and ordering](../../crates/file-search/src/glob_match.rs) and [directory rules](../../crates/file-search/src/discovery.rs) outside the patch.
 
    ```sh
    git -c diff.suppressBlankEmpty=true diff --cached --binary "$commit" --output="$out/ash-runtime.patch"

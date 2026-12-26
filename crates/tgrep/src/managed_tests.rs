@@ -844,3 +844,28 @@ fn managed_discovery_preserves_inherited_and_local_ignores_in_small_and_wide_dir
     );
     assert_eq!(search(&session, "checkout_marker").matches.len(), 48);
 }
+
+#[test]
+fn managed_glob_and_content_share_a_registration_and_observe_creation() {
+    let (_root, _index, session) = fixture();
+    let token = CancellationSource::new().token();
+    let query = ash_file_search::GlobQuery {
+        scope: Default::default(),
+        include_patterns: vec!["**/*.rs".into()],
+        exclude_patterns: vec![],
+        required_pattern: None,
+        max_results: 100,
+    };
+    let read = || session.file_glob(&query, &token).unwrap().unwrap();
+    assert_eq!(read().paths, [Path::new("source.rs")]);
+    let path = session.root.join("new.rs");
+    fs::write(&path, "changed_marker\n").unwrap();
+    session.paths_changed(&[path]);
+    assert_eq!(
+        session.file_fuzzy("new", 10, &token).unwrap().matches.len(),
+        1
+    );
+    assert_eq!(read().total_matches, 2);
+    assert_eq!(search(&session, "changed_marker").matches.len(), 1);
+    assert_eq!(read().total_matches, 2);
+}

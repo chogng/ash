@@ -32,7 +32,7 @@ def resolve_tgrep(
     source = _verified_input(lock_path.parent, lock["source"])
     patch = _verified_input(lock_path.parent, lock["patch"])
     shared_sources = {}
-    for name in ("ranking", "discovery"):
+    for name in ("ranking", "discovery", "glob_match"):
         if name in lock:
             # Shared product policy and computation participate in the runtime's identity.
             path = (lock_path.parent / lock[name]["file"]).resolve()

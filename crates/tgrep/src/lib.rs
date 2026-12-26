@@ -965,6 +965,41 @@ impl Session {
         Ok(())
     }
 
+    /// Returns None if an override needs to enter a directory pruned by the catalog.
+    pub fn file_glob(
+        &self,
+        query: &ash_file_search::GlobQuery,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<ash_file_search::GlobResult>, Error> {
+        validate_relative(&query.scope)?;
+        let deadline = Instant::now() + TIMEOUT;
+        self.synchronize_files(cancellation, deadline)?;
+        let mut response = self.rpc(
+            "files/glob",
+            serde_json::to_value(query)?,
+            cancellation,
+            deadline,
+        )?;
+        let value = response
+            .get_mut("result")
+            .ok_or_else(|| failed("missing glob result"))?
+            .take();
+        let Some(result) = serde_json::from_value::<Option<ash_file_search::GlobResult>>(value)?
+        else {
+            return Ok(None);
+        };
+        if result.paths.len() != query.max_results.min(result.total_matches) {
+            return Err(failed("invalid glob result counts"));
+        }
+        for path in &result.paths {
+            validate_relative(path)?;
+            if path.as_os_str().is_empty() || !path.starts_with(&query.scope) {
+                return Err(failed("out-of-scope glob result"));
+            }
+        }
+        Ok(Some(result))
+    }
+
     /// Scores the engine-owned catalog, retaining only the requested best paths on the wire.
     pub fn file_fuzzy(
         &self,
@@ -1035,7 +1070,7 @@ impl Session {
                     deadline,
                 )?;
                 self.validate_view(&value)?;
-                let readiness = if matches!(method, "files/page" | "files/fuzzy") {
+                let readiness = if matches!(method, "files/page" | "files/glob" | "files/fuzzy") {
                     "files_ready"
                 } else {
                     "ready"
