@@ -206,6 +206,39 @@ async fn local_extension_sources_refresh_development_manifests_without_restartin
     }
 }
 
+#[test]
+fn skill_projection_uses_the_latest_commit_even_during_an_invalid_external_edit() {
+    let profile = tempfile::tempdir().unwrap();
+    let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite")).unwrap());
+    let provider = LocalSkillConfigProvider {
+        config: Arc::clone(&config),
+    };
+    let skill = ash_config::SkillId::new(
+        ash_config::SkillSourceId::new("builtin:skill-source:ash-release").unwrap(),
+        ash_config::SkillName::new("skill-creator").unwrap(),
+    );
+    assert_eq!(
+        provider.snapshot().unwrap().skill_enablement(&skill),
+        ash_config::SkillEnablement::Enabled
+    );
+    config
+        .apply(ConfigCommandRequest {
+            command_id: CommandId::new("disable-skill").unwrap(),
+            expected_revision: ConfigRevision::INITIAL,
+            command: UserConfigCommand::SetSkillEnablement {
+                skill_id: skill.clone(),
+                enablement: ash_config::SkillEnablement::Disabled,
+            },
+        })
+        .unwrap();
+    std::fs::write(config.config_path(), "[unfinished").unwrap();
+    assert!(config.read_snapshot().is_err());
+    assert_eq!(
+        provider.snapshot().unwrap().skill_enablement(&skill),
+        ash_config::SkillEnablement::Disabled
+    );
+}
+
 fn config_path(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "ash-app-server-{label}-{}-{}.authority.json",

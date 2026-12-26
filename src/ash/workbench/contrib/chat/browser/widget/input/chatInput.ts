@@ -1,3 +1,5 @@
+import type { Event } from '../../../../../../base/common/event.js';
+import type { IChatWidgetModel } from '../chatWidget.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
 import type { ChatRequestQueueKind, ChatContextUsage, TaskSlashCommandName } from '../../../../../services/chat/common/chatService.js';
 import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TurnInteraction } from '../../../../../services/chat/common/chatService.js';
@@ -9,6 +11,15 @@ import type { ChatContextAttachment } from '../../../../../services/chat/common/
 
 import type { ChatChangedFileTarget } from '../../../common/chat.js';
 import type { ThreadChangesSummary } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
+
+/** Transcript-only text appends leave the composer, its actions and their layout unchanged. */
+export function chatInputStateChanges(model: Pick<IChatWidgetModel, 'onDidChange' | 'onDidChangePresentation'>): Event<void> {
+	const changes = model.onDidChangePresentation;
+	if (!changes) return model.onDidChange;
+	return (listener, thisArgs, disposables) => changes(update => {
+		if (!update) listener.call(thisArgs);
+	}, undefined, disposables);
+}
 
 /** Line totals can be partial when the Git provider cannot read some workspace files. */
 export type ChatChangesStatistics = TurnChangeSetSummary['statistics'] & { readonly partial?: boolean; };

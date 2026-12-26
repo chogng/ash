@@ -68,10 +68,15 @@ Electron 自动化普通测试在本地和 CI 都隐藏窗口，`--debug` 显示
 
 ```sh
 ASH_CHAT_STREAM_BENCHMARK=fixed pnpm smoketest test/smoke/areas/chat/chat-response-stream.spec.ts --workers=1 --trace=off
+ASH_CHAT_STREAM_BENCHMARK=sessions pnpm smoketest test/smoke/areas/chat/chat-response-stream.spec.ts --workers=1 --trace=off
 pnpm test:browser:integration chatTranscript.integration.spec.ts --project=chromium --workers=1 --trace=off --grep 'streaming Markdown (large tail delivery costs|controlled rendering comparison)'
 ```
 
 `fixed` 每 30 毫秒发一个字符。设为 `1` 时逐键等待，渲染阻塞会延长整段输入的时间。不设置该变量时运行原有的选区、媒体和纠错测试。桌面性能模式关闭录像。构建未变化时可以用 `pnpm smoketest-no-compile` 复测。
+
+`sessions` 通过 App Server 创建 48 轮历史，第 49 轮在后台接收相同的 Markdown。测试检查隐藏列表无内容变更、前台草稿和焦点保留、切回后回复完整。切换耗时从点击事件算到目标会话内容就绪且输入框获焦的首个动画帧。测试在首次打开会话前关闭截图追踪，避免 Playwright 缓存持有旧节点。
+
+`session-lifecycle.json` 记录 6 次往返和 3 轮缓存淘汰。每轮依次打开另外 3 个会话，让长会话移出最近使用的两个视图。测试在计时区间外强制回收，记录渲染进程的 V8 堆、DOM 节点和监听器，再通过弱引用检查旧视图是否释放。堆大小不包含整个应用的内存。
 
 Playwright 附件 `desktop-stream.json` 记录按键、帧间隔和末段到达 DOM 的时间。固定节奏下，同一按键的 `deliveryMs` 加 `lineUpdates` 是测试端发键到编辑器文本更新的时间，加 `inputMs` 是发键到第二次动画帧回调的时间。回调时间不能代表屏幕实际显示时间。先逐键相加，再算分位数。
 

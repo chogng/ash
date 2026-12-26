@@ -24,14 +24,19 @@ suite('New Parallel Task in Current Session', () => {
 		await expect(draftRow).toHaveAttribute('aria-level', '3');
 		const relevantCalls = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'fork' || call.method === 'send'));
 		expect(await relevantCalls()).toEqual([]);
-		await active.locator('.ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
+		const editor = active.locator('.ash-chat-input-editor .stanza-editor');
+		await editor.getByRole('textbox').focus();
 		await page.keyboard.insertText('Write a follow-up test');
 		await page.screenshot({ path: browser.info.outputPath('new-chat-in-session.png') });
-		await page.keyboard.press('Enter');
-		await expect.poll(relevantCalls).toEqual([
-			{ host: 'Host A', method: 'fork', sessionId: 'same', threadId: 'same' },
-			{ host: 'Host A', method: 'send', sessionId: 'same', threadId: 'side' },
-		]);
+		const draftEditor = await editor.elementHandle();
+		try {
+			await page.keyboard.press('Enter');
+			await expect.poll(relevantCalls).toEqual([
+				{ host: 'Host A', method: 'fork', sessionId: 'same', threadId: 'same' },
+				{ host: 'Host A', method: 'send', sessionId: 'same', threadId: 'side' },
+			]);
+			expect(await editor.evaluate((element, original) => element === original, draftEditor)).toBe(true);
+		} finally { await draftEditor?.dispose(); }
 		await expect(page.locator('.ash-sessions-chat-slot:visible')).toHaveCount(2);
 		const chatRow = page.getByRole('treeitem', { name: '新并行任务', exact: true });
 		await expect(chatRow).toHaveAttribute('aria-level', '3');

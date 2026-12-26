@@ -3267,10 +3267,10 @@ struct LocalSkillConfigProvider {
 
 impl SkillConfigSnapshotProvider for LocalSkillConfigProvider {
     fn snapshot(&self) -> Result<ash_config::SkillsConfig, String> {
-        self.config
-            .read_snapshot()
-            .map(|snapshot| snapshot.values.skills)
-            .map_err(|error| error.0)
+        // Skill preparation holds its catalog lock. A synchronous database read here
+        // can strand both runtime workers behind that lock. Use the same accepted
+        // generation that drives config_changes, including reconciled external edits.
+        Ok(self.config.committed_snapshot().values.skills)
     }
 
     fn config_changes(

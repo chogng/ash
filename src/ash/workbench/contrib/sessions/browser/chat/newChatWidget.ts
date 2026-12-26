@@ -21,7 +21,7 @@ import type { ChatWidgetModel } from './chatWidgetModel.js';
 import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
 import { ChatInputTipPresenter } from '../../../chat/browser/widget/input/chatInputTipPresenter.js';
 import { IVoiceModeOnboardingService } from '../../../agentsVoice/browser/voiceModeOnboarding.js';
-import type { ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
+import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
 import type { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
 import { ComposerSessionControls } from './sharedChatInputComposerToolbar.js';
 import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedChatInputComposer.js';
@@ -210,7 +210,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 			codePresentation.read(reader);
 			this.updateComposer();
 		}));
-		this._register(model.onDidChange(() => {
+		this._register(chatInputStateChanges(model)(() => {
 			updatePickerAvailability();
 			if (this.composerThreadId !== model.threadId && this.composerThreadId !== undefined) {
 				this.submittedInput = false;

@@ -12,7 +12,7 @@ import { IContextMenuService, IContextViewService } from '../../../../../platfor
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { ChatWidgetModel } from './chatWidgetModel.js';
-import type { ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
+import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
 import { ChatInputPart, type ChatInputPartOptions } from '../../../chat/browser/widget/input/chatInputPart.js';
 import type { IChatInputEditorProvider } from '../../../chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
@@ -77,7 +77,7 @@ export class SharedChatInputComposer extends Disposable {
 				get enabled() { return !model.inputState.aiDisabled && model.inputState.phase !== 'submitting'; },
 				run: () => this.input.openPermissionPicker(),
 			},
-			onDidChange: model.onDidChange,
+			onDidChange: chatInputStateChanges(model),
 			actionProvider: {
 				getActions: () => approvalModeDefinitions.map(definition => ({
 					id: definition.id,
@@ -145,7 +145,7 @@ export class SharedChatInputComposer extends Disposable {
 		const updateHistoryScope = () => input.setHistoryScope(configuration.getValue<boolean>(AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING) === false
 			? undefined : JSON.stringify(model.sessionId ? ['sessions', model.sessionId] : ['sessions-draft', model.untitledSessionId]));
 		updateHistoryScope();
-		this._register(model.onDidChange(updateHistoryScope));
+		this._register(chatInputStateChanges(model)(updateHistoryScope));
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING)) updateHistoryScope();
 		}));

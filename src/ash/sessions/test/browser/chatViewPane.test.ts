@@ -70,7 +70,7 @@ import { ChatInputPart } from '../../../workbench/contrib/chat/browser/widget/in
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { createTestLanguageModelToolsService } from '../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ChatInputEditors } from '../../../workbench/contrib/chat/browser/widget/input/chatInputEditorRegistry.js';
-import type { ChatInputDelegate } from '../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
+import { chatInputStateChanges, type ChatInputDelegate } from '../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { createTestModel } from '../../../platform/agentHost/test/common/testAppServerProtocol.js';
 import { ActionWidgetService, IActionWidgetService } from '../../../platform/actionWidget/browser/actionWidget.js';
 import { ILanguageModelsService, LanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
@@ -5923,10 +5923,15 @@ test('stream updates preserve message order and survive an older refresh snapsho
 	});
 	const changes: unknown[] = [];
 	using presentation = model.onDidChangePresentation(update => changes.push(update));
+	let inputChanges = 0;
+	using inputSubscription = chatInputStateChanges(model)(() => inputChanges++);
 	emit(2, 'first', 'Partial');
 	emit(3, 'second', 'Later message');
+	assert.equal(inputChanges, 2);
 	emit(4, 'first', 'Partial reply');
+	assert.equal(inputChanges, 2);
 	emit(5, 'first', 'Corrected');
+	assert.equal(inputChanges, 3);
 	// A revision gap triggers a snapshot read while the first message keeps streaming.
 	emit(7, 'gap', 'Not applied');
 	await waitFor(() => reads === 1);

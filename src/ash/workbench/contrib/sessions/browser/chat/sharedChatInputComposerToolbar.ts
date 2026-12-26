@@ -11,6 +11,7 @@ import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/to
 import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { chatInputStateChanges } from '../../../chat/browser/widget/input/chatInput.js';
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import { IChatWidgetService } from '../../../chat/browser/chat.js';
 import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
@@ -107,7 +108,7 @@ export class ComposerSessionControls extends Disposable {
 		this._register(toDisposable(() => toolbar.element.remove()));
 		const update = (): void => { toolbar.element.hidden = !model.untitledSessionId || toolbar.getItemsLength() === 0; };
 		update();
-		this._register(model.onDidChange(update));
+		this._register(chatInputStateChanges(model)(update));
 		this._register(toolbar.onDidChangeMenuItems(update));
 	}
 

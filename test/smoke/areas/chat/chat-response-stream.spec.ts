@@ -6,11 +6,13 @@ import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
+import { historyTurns, measureSessionLifecycle } from './chatSessionLifecycle.js';
 
 // Opt in to the same isolated provider and real submission path, with recording disabled.
 // The default smoke scenario still covers selections, corrections and media.
 const fixedRate = process.env.ASH_CHAT_STREAM_BENCHMARK === 'fixed';
-const benchmark = fixedRate || process.env.ASH_CHAT_STREAM_BENCHMARK === '1';
+const lifecycle = process.env.ASH_CHAT_STREAM_BENCHMARK === 'sessions';
+const benchmark = lifecycle || fixedRate || process.env.ASH_CHAT_STREAM_BENCHMARK === '1';
 
 async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragment: string) => void) {
 	const page = chat.page();
@@ -118,7 +120,7 @@ async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragmen
 // transport and response widgets are the same ones used by the product.
 test.use({ video: benchmark ? 'off' : 'on' });
 
-test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real streamed Chat responses retain code selection, focus and reading position through media and corrections', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
+test(lifecycle ? 'Long sessions retain background updates and release evicted views' : benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real streamed Chat responses retain code selection, focus and reading position through media and corrections', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
 	const provider = 'custom-chat-response-fixture';
 	const model = { provider, model: 'chat-response-model' };
@@ -126,6 +128,7 @@ test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real
 	const stages: { stage: string; at: string; }[] = [];
 	let stream: ServerResponse | undefined;
 	let modelRequestAt: number | undefined;
+	let history = 0;
 	const server = createServer(async (request, response) => {
 		if (request.method === 'GET') {
 			response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: model.model }] }));
@@ -134,6 +137,20 @@ test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real
 		try {
 			const chunks: Buffer[] = [];
 			for await (const chunk of request) chunks.push(Buffer.from(chunk));
+			if (lifecycle && history < historyTurns) {
+				const id = `history-${++history}`;
+				const text = `History answer ${history}\n\n` + 'A **bold** item, [link](https://example.com) and `code`. '.repeat(10);
+				const item = { ...message(1, text), id };
+				response.writeHead(200, { 'content-type': 'text/event-stream' });
+				for (const event of [
+					{ type: 'response.output_item.added', output_index: 0, item: { ...message(1, ''), id } },
+					{ type: 'response.output_text.delta', output_index: 0, item_id: id, delta: text },
+					{ type: 'response.output_item.done', output_index: 0, item },
+					{ type: 'response.completed', response: { id, status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } },
+				]) response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+				response.end();
+				return;
+			}
 			modelRequestAt = performance.timeOrigin + performance.now();
 			requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 			if (stream) throw new Error('The response fixture expected exactly one model request');
@@ -171,9 +188,29 @@ test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real
 		const threadId = created.session.threads[0]!.threadId;
 		const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
 		readThread = read;
+		const others = [];
+		if (lifecycle) {
+			// A traced click keeps the first transcript alive in Playwright's DOM snapshot cache.
+			await page.context().tracing.stopChunk();
+			for (let i = 1; i <= historyTurns; i++) {
+				await client.request(APP_SERVER_METHODS['session/request'], {
+					sessionId, commandId: `history-turn-${i}`, request: {
+						type: 'startTurn', threadId, expectedSequence: (await read()).sequence, model,
+						input: [{ type: 'text', text: `History prompt ${i}` }],
+					},
+				});
+				await expect.poll(async () => (await read()).turns.at(-1)?.status, { intervals: [25, 50, 100] }).toBe('completed');
+			}
+			for (let index = 0; index < 3; index++) {
+				const title = `Reading session ${index}`;
+				const other = await client.request(APP_SERVER_METHODS['session/create'], { commandId: `reading-${index}`, access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+				others.push({ title, threadId: other.session.threads[0].threadId });
+			}
+		}
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Controlled Chat response' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);
+		if (lifecycle) await expect(chat).toContainText(`History answer ${historyTurns}`);
 		const input = new Editor(chat);
 		await input.waitForEditorFocus();
 		await input.waitForTypeInEditor('Return the synthetic streamed response without using tools.');
@@ -195,18 +232,31 @@ test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real
 			send({ type: 'response.output_item.added', output_index: 1, item: message(1, '') });
 			// The workbench fixture starts its own screenshot trace independently
 			// of Playwright's --trace flag. Keep it out of the timed interaction.
-			await page.context().tracing.stopChunk();
-			const metrics = await measureDesktopStream(chat, input, fragment => delta(1, fragment))
-				.finally(() => page.context().tracing.startChunk({ title: 'Validate the completed response' }));
-			const reply = message(1, streamingPriceList());
-			send({ type: 'response.output_item.done', output_index: 1, item: reply });
-			send({ type: 'response.completed', response: { id: 'response-fixture', status: 'completed', output: [intro, reply], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } });
-			stream!.end();
-			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
+			if (!lifecycle) await page.context().tracing.stopChunk();
+			const complete = async () => {
+				const reply = message(1, streamingPriceList());
+				send({ type: 'response.output_item.done', output_index: 1, item: reply });
+				send({ type: 'response.completed', response: { id: 'response-fixture', status: 'completed', output: [intro, reply], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } });
+				stream!.end();
+				await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
+			};
+			const emit = (fragment: string) => delta(1, fragment);
+			if (lifecycle) {
+				const metrics = await measureSessionLifecycle(chat, { title: 'Controlled Chat response', threadId }, others, emit, complete)
+					.finally(() => page.context().tracing.startChunk({ title: 'Validate session history' }));
+				await testInfo.attach('session-lifecycle.json', { body: JSON.stringify(metrics, null, 2), contentType: 'application/json' });
+				expect(metrics.background.mutations).toBe(0);
+				expect(metrics.released).toEqual([true, true, true]);
+				expect((await read()).turns).toHaveLength(historyTurns + 1);
+			} else {
+				const metrics = await measureDesktopStream(chat, input, emit)
+					.finally(() => page.context().tracing.startChunk({ title: 'Validate the completed response' }));
+				await complete();
+				await expect(chat.locator('.ash-chat-markdown-part li')).toHaveCount(512);
+				await testInfo.attach('desktop-stream.json', { body: JSON.stringify(metrics, null, 2), contentType: 'application/json' });
+			}
 			const saved = (await read()).turns.at(-1)!.items.filter(item => item.type === 'agentMessage');
 			expect(saved.map(item => item.text)).toEqual([intro.content[0].text, streamingPriceList()]);
-			await expect(chat.locator('.ash-chat-markdown-part li')).toHaveCount(512);
-			await testInfo.attach('desktop-stream.json', { body: JSON.stringify(metrics, null, 2), contentType: 'application/json' });
 			return;
 		}
 		const workingLogo = chat.locator('.ash-chat-working-logo');

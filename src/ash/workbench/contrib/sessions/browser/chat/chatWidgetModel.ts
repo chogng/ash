@@ -2207,8 +2207,15 @@ export class ChatWidgetModel extends Disposable {
 		if (this.selection.kind === 'session') return this.selection.active;
 		if (this.requestHandler) throw canceled();
 		const untitledSession = this.selection.session;
-		return this.commitDraft(untitledSession, this.composerGeneration,
+		const created = await this.commitDraft(untitledSession, this.composerGeneration,
 			() => this.sessionService.materializeUntitledSession(untitledSession.untitledSessionId, signal), forVoice);
+		// Promoting a fork merges the new chat into the existing catalog session.
+		// Dispatch must use that live owner, not the provider's creation snapshot.
+		if (untitledSession.forkSource) {
+			const session = getSessionById(this.sessionService, created.session.sessionId);
+			if (session?.getChat(created.threadId)) return { session, threadId: created.threadId };
+		}
+		return created;
 	}
 
 	private commitDraft(untitledSession: ISessionComposerState, generation: number, resolve: () => Promise<IActiveSessionThread>, forVoice = false): Promise<IActiveSessionThread> {

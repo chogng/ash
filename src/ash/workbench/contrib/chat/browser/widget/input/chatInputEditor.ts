@@ -252,8 +252,18 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	layout(): void {
+		const expandedHeight = this.compactLayout ? 0 : this.expandedMinLines * this.editor.getOption(EditorOption.lineHeight);
 		const textWidth = this.element.clientWidth;
-		if (textWidth <= 0) return;
+		if (textWidth <= 0) {
+			// Replacement drafts are configured before their pane is attached. Reserve
+			// the expanded rows immediately, without measuring wrapped content yet.
+			const reserved = Math.min(this.maximumHeight, expandedHeight);
+			if (this.height < reserved) {
+				this.height = reserved;
+				this.element.style.height = `${reserved}px`;
+			}
+			return;
+		}
 		// Adaptive inputs place the scrollbar in the form's right padding, outside the text width.
 		const width = textWidth + this.scrollbarInset;
 		const hadScrollbar = this.scrollbarInset === 0 && this.editor.getOption(EditorOption.scrollbar).verticalScrollbarSize > 0;
@@ -264,7 +274,6 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		const contentHeight = this.editor.getBottomForLineNumber(this.model.lineCount) + CHAT_INPUT_EDITOR_PADDING.bottom;
 		const needsScrollbar = this.scrollbarInset === 0 && contentHeight > this.maximumHeight;
 		if (needsScrollbar) this.editor.updateOptions({ scrollbar: { verticalScrollbarSize: this.verticalScrollbarSize } });
-		const expandedHeight = this.compactLayout ? 0 : this.expandedMinLines * this.editor.getOption(EditorOption.lineHeight);
 		const height = Math.min(this.maximumHeight, Math.max(this.minimumHeight, expandedHeight, contentHeight));
 		if (height !== this.height) {
 			this.height = height;

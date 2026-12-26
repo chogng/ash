@@ -37,6 +37,7 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDis
 import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
 import { ISessionsProvidersService } from '../sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { chatInputStateChanges } from '../../../chat/browser/widget/input/chatInput.js';
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { DraftWorkspaceChanges } from './draftWorkspaceChanges.js';
@@ -196,7 +197,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		lifetime.add(this.sessions.onDidChange(() => this.update()));
 		lifetime.add(this.providers.onDidChangeProviders(() => { dropdown.hide(); this.update(); }));
 		lifetime.add(this.remoteHosts.onDidChangeConnections(() => this.update(true)));
-		lifetime.add(this.model.onDidChange(() => this.update()));
+		lifetime.add(chatInputStateChanges(this.model)(() => this.update()));
 		lifetime.add(toDisposable(() => element.remove()));
 		this.update();
 		return Object.assign(toDisposable(() => lifetime.dispose()), { element });

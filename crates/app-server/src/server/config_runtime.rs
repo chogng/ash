@@ -52,9 +52,9 @@ impl ConfigWatcher {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone()
                     && let Some(owner) = target.runtime.upgrade()
-                    && let Ok(snapshot) = target.config.read_snapshot()
                     && let Ok(mut runtime) = owner.lock()
                 {
+                    let snapshot = target.config.committed_snapshot();
                     runtime.reconcile_configuration(&snapshot.values.language_servers);
                 }
             });

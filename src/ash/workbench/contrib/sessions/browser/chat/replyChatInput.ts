@@ -14,7 +14,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../chat/browser/widget/input/chatInputSurface.js';
-import type { ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
+import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
 import type { ChatInputEditorOptions } from '../../../chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatInputPart, type ChatInputPartOptions } from '../../../chat/browser/widget/input/chatInputPart.js';
@@ -152,7 +152,7 @@ export class ReplyChatInputFactory {
 		};
 		owner.add(model.onDidChangeComposer(() => { submitted = false; }));
 		// An append to an existing response cannot change the welcome state or tips.
-		owner.add((model.onDidChangePresentation ?? model.onDidChange)(append => { if (!append) update(); }));
+		owner.add(chatInputStateChanges(model)(update));
 		owner.add(this.configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.TipsEnabled)) tips.update();
 		}));

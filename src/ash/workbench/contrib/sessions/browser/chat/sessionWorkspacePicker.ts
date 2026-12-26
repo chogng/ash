@@ -41,6 +41,7 @@ import { IActionWidgetService } from '../../../../../platform/actionWidget/brows
 import { ActionListItemKind, type IActionListItem, type IActionListItemInlineToggle } from '../../../../../platform/actionWidget/browser/actionList.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { getHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
+import { chatInputStateChanges } from '../../../chat/browser/widget/input/chatInput.js';
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '../../common/agentHostSessionsProvider.js';
 import { ISessionFolderAuthorizationService } from '../../../../services/sessions/common/sessionFolderAuthorizationService.js';
@@ -248,7 +249,7 @@ export class SessionWorkspacePicker extends Disposable {
 		}));
 		this.host = this.picker.render(container);
 		this._register(sessions.onDidChange(() => this.render()));
-		this._register(model.onDidChange(() => this.render()));
+		this._register(chatInputStateChanges(model)(() => this.render()));
 		this._register(workspace.onDidChangeWorkspaceFolders(() => this.render()));
 		this._register(providers.onDidChangeProviders(() => this.render()));
 		this._register(projects.onDidChange(() => {

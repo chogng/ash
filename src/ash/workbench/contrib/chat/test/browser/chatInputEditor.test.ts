@@ -40,7 +40,7 @@ const { EndOfLineSequence } = await import('../../../../../editor/common/model.j
 const { EditorOption } = await import('../../../../../editor/common/config/editorOptions.js');
 const { FontMeasurements } = await import('../../../../../editor/browser/config/fontMeasurements.js');
 const { Range } = await import('../../../../../editor/common/core/range.js');
-const { CompletionTriggerKind } = await import('../../../../../editor/common/languages.js');
+const { CompletionItemKind, CompletionTriggerKind } = await import('../../../../../editor/common/languages.js');
 const { TextModel } = await import('../../../../../editor/common/model/textModel.js');
 const { ICodeEditorService } = await import('../../../../../editor/browser/services/codeEditorService.js');
 const { ICommandService } = await import('../../../../../platform/commands/common/commands.js');
@@ -1770,7 +1770,7 @@ test('Context completion resolves an open editor snapshot and a directory throug
 	await fixture.accept((await fixture.suggest('@open'))!.suggestions[0]!);
 	assert.equal((await fixture.references.variables[0]!.resolve()).content, 'Unsaved text');
 	const result = await fixture.suggest('@workspace');
-	assert.equal(result!.suggestions.find(item => item.label === 'workspace')!.kind, 'folder');
+	assert.equal(result!.suggestions.find(item => item.label === 'workspace')!.kind, CompletionItemKind.Folder);
 });
 
 test('Context completion leaves read failures unbound and cancels late reads after a draft switch', async () => {

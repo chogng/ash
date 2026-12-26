@@ -12,7 +12,7 @@ import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.j
 import type { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
 import { chatCreationKinds, type ChatCreationKind } from '../../../../services/sessions/common/session.js';
 import { creationIcons, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
-import { canChangeChatContext } from '../../../chat/browser/widget/input/chatInput.js';
+import { canChangeChatContext, chatInputStateChanges } from '../../../chat/browser/widget/input/chatInput.js';
 import './media/chatInputArtifactPill.css';
 
 export interface ChatCreationModel {
@@ -81,7 +81,7 @@ export class ChatInputArtifactPill extends Disposable {
 				if (!languageChanged) status(localize('sessions.artifacts.draftSelected', '{0} selected for this draft.', chatCreationTitle(kind)));
 			}
 		};
-		this._register(model.onDidChange(() => render()));
+		this._register(chatInputStateChanges(model)(() => render()));
 		this._register(onDidChangeLanguage(() => render(true)));
 		render();
 	}

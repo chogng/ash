@@ -182,7 +182,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 	get navigationRevision(): number { return this._navigationRevision; }
 
-	private readonly presentation = observableValue<{ part: ISessionsPartService; source?: ISessionGridPane } | undefined>(this, undefined);
+	private readonly presentation = observableValue<{ part: ISessionsPartService; source?: ISessionGridPane; } | undefined>(this, undefined);
 
 	/** The Part is created after the model and can be released independently. */
 	attachPart(part: ISessionsPartService): IDisposable {
@@ -196,9 +196,16 @@ export class SessionsService extends Disposable implements ISessionsService {
 				if (selection) this.activateSelection(selection);
 			}));
 			binding.add(autorun(reader => {
-				const panes = this.panes.read(reader);
-				for (const pane of panes) pane.selection.read(reader);
-				part.updatePanes(panes, this.activePane.read(reader));
+				const source = this.presentation.read(reader)?.source;
+				if (source) {
+					source.selection.read(reader);
+					part.updatePanes([source], source);
+					return;
+				}
+				// VisibleSessions publishes a fresh array for every selection transaction.
+				// Listening to retiring panes separately can expose a cleared draft before
+				// its replacement arrives and dispose the composer during its first send.
+				part.updatePanes(this.slots.panes.read(reader), this.slots.activePane.get());
 			}));
 			return binding;
 		} catch (error) {
