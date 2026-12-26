@@ -1,4 +1,4 @@
-name: Publish installation scripts
+name: Publish Component Explorer and installation scripts
 
 on:
   push:
@@ -21,7 +21,9 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -40,12 +42,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          tag="$(gh repo view "$GITHUB_REPOSITORY" --json latestRelease --jq '.latestRelease.tagName // empty')"
+          if [[ -n "$tag" ]]; then
+            ref="refs/tags/$tag"
+          else
+            # Last successfully published scripts before the first stable CLI release.
+            ref=5c993304bfef366dea3f6f926d2dd81a25e5c12f
+            echo "::notice::No stable release yet. Keeping the previously published installers."
+          fi
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out installers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.release.outputs.tag }}
+          ref: ${{ steps.release.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: build/code
+
+      - name: Check out the static Component Explorer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/gh-pages
+          path: explorer
+          persist-credentials: false
 
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
@@ -59,6 +78,26 @@ jobs:
           sh -n "$RUNNER_TEMP/ash-pages/cli/install.sh"
           cmp build/code/install.sh "$RUNNER_TEMP/ash-pages/cli/install.sh"
           cmp build/code/install.ps1 "$RUNNER_TEMP/ash-pages/cli/install.ps1"
+
+      - name: Stage Component Explorer
+        shell: bash
+        run: |
+          site="$RUNNER_TEMP/ash-pages"
+          test -z "$(find explorer/ui -type l -print -quit)"
+          for file in index.html componentFixture.html componentExplorer.html catalog.json; do
+            test -s "explorer/ui/$file"
+          done
+          jq -e 'type == "array" and length > 0' explorer/ui/catalog.json > /dev/null
+          cp -R explorer/ui "$site/ui"
+          cat > "$site/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Ash UI</title>
+          <meta http-equiv="refresh" content="0; url=./ui/">
+          <a href="./ui/">Open Ash Component Explorer</a>
+          </html>
+          HTML
 
       - name: Upload static files
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

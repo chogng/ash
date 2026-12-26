@@ -188,11 +188,15 @@ notice. A missing locale, failed request or invalid feed displays no notice.
 for local verification. An empty value disables the request. It is independent of
 the authenticated software-update endpoints and cannot change what gets installed.
 
-The [Pages workflow](../.github/workflows/pages.yml) publishes the installers from
-`build/code/` at the latest released tag after platform publication, on an installer change, or on manual dispatch.
-It never publishes a main-branch installer ahead of its matching CLI. Its static artifact contains `.nojekyll`
-at the root and the two scripts at the public `/cli/` URL path; no Jekyll build runs. Installation packages
-remain GitHub Release assets and must be published before installation can succeed.
+The [Pages workflow](../.github/workflows/pages.yml) publishes both installers under
+`/cli/` from the latest stable release after platform publication, on an installer change,
+or on manual dispatch. Until the first stable release, the workflow keeps the previously
+published scripts. Installation requires matching packages on GitHub Releases.
+The same deployment serves [Component Explorer](https://chogng.github.io/ash/ui/)
+from the `ui/` directory of the `gh-pages` branch. To refresh the site, replace that
+directory with the contents of `.build/component-fixtures/site/`, push the updated
+branch, and run `gh workflow run pages.yml --ref main` from the repository.
+
 On macOS, Linux, and WSL, ensure `~/.local/bin` is on `PATH` to invoke `ash` after installation.
 
 The verified download invokes the internal `install-managed` entry point. Bootstrap and updates
