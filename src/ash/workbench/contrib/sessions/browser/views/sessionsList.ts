@@ -461,7 +461,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private navigateSession(target: SessionListTarget): void {
-		// Project, pinned and recent entries can point to the same session.
+		// Project and recent entries can point to the same session.
 		const rows = new Map<string, SessionListElement>();
 		let current: string | undefined;
 		for (const node of this.tree.model.visibleNodes) {

@@ -118,7 +118,7 @@ suite('Ash chat list model', () => {
 		const groups = groupChatList(snapshots);
 		assert.deepEqual(groups.map(group => [group.key, group.rows.map(row => row.id)]), [
 			['pinned', ['opaque-b', 'opaque-e']],
-			['recent', ['opaque-b', 'opaque-a', 'opaque-c', 'opaque-d', 'opaque-e', 'opaque-f']],
+			['recent', ['opaque-a', 'opaque-c', 'opaque-d', 'opaque-f']],
 		]);
 		const projects = groupChatList(snapshots, 'projects');
 		assert.equal(projects[0]?.title, 'Field notes');

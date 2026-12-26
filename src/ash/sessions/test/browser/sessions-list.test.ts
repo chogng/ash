@@ -674,7 +674,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	await enable.run();
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, true);
 	assert.equal(attention()?.label, '需要处理');
-	assert.equal(tree().find(section => section.id === 'recent')?.children?.length, 4);
+	assert.equal(tree().find(section => section.id === 'recent')?.children?.length, 3);
 	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
 	assert.equal(tree()[0].id, 'pinned');
 	const trees = list.domNode.querySelectorAll('[role="tree"]');
@@ -920,6 +920,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	snapshot.set(catalog({ ...active, pinned: true }, 'Research'), undefined);
 	const pinned = list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="pinned"] .ash-sessions-list-item')!;
 	assert.equal(pinned.textContent, row.title);
+	assert.equal(recentChat(), null);
 	assert.equal(list.domNode.querySelector('[data-parent-project="project:research"]'), null);
 	assertCurrent(pinned);
 	snapshot.set(catalog(active, 'Research'), undefined);

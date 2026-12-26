@@ -94,7 +94,7 @@ Sessions created by automation runs are hidden by default, with an exception for
 
 The experimental `sessions.drafts.enabled` setting defaults to off. When enabled and AI features are visible, parked inputs appear after Pinned and Needs Attention. Drafts starts collapsed and remembers each mode’s expansion state. Separate Chat and Code composers list their own inputs. When both modes share a composer, both list its unscoped inputs. A fork under its source keeps its nested row. Hiding Drafts preserves inputs and their availability in search and history.
 
-Each session has one primary placement. Recents includes each visible session once regardless of primary placement.
+Each session has one primary placement. Recents includes each visible unpinned session once.
 
 ```text
 Archived

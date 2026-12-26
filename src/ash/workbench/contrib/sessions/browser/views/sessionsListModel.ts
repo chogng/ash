@@ -26,7 +26,7 @@ export function buildSessionsListModel(input: ISessionsListModelInput): Readonly
 		if (placements.has(entry.id)) continue;
 		const alert = !entry.disabled && entry.sessionId && input.attention.has(entry.sessionId);
 		const section = entry.pinned ? 'pinned' : alert ? attentionSection : sections.get(entry.id) ?? 'recent';
-		const recentId = section === 'recent' || !input.includeShortcutsInRecents ? undefined : recentRowKey(entry.id);
+		const recentId = input.includeShortcutsInRecents && section !== 'recent' && section !== 'pinned' ? recentRowKey(entry.id) : undefined;
 		placements.set(entry.id, { id: entry.id, section, recentId });
 	}
 	return placements;

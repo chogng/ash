@@ -506,8 +506,7 @@ function groupEntries(snapshots: readonly ChatListSnapshot[], entries: readonly 
 		const project = entry.projectId ? projects.get(entry.projectId) ?? other : undefined;
 		if (mode === 'chat') {
 			if (project?.project?.archived) continue;
-			if (entry.pinned) pinned.rows.push(entry);
-			recent.rows.push(entry);
+			(entry.pinned ? pinned : recent).rows.push(entry);
 		} else {
 			project?.rows.push(entry);
 		}
