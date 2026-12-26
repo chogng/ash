@@ -225,6 +225,23 @@ fn indentation_moves_selected_siblings_together() {
 }
 
 #[test]
+fn utf8_bom_keeps_frontmatter_separate_and_preserves_source_ranges() {
+    let source = "\u{feff}---\r\ntitle: $hidden$\r\n---\r\n\r\n# Review\r\n\r\n中文 $x$";
+    let nodes = parse(source).unwrap();
+    assert!(matches!(nodes[0].kind, NodeKind::MetadataBlock { .. }));
+    assert_eq!(nodes[0].source.bytes.start, 3);
+    assert_eq!(nodes[0].source.utf16.start, 1);
+    let mut flat = Vec::new();
+    walk(&nodes, &mut flat);
+    let formulas: Vec<_> = flat
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::InlineMath { .. }))
+        .map(|node| &source[node.source.bytes.start..node.source.bytes.end])
+        .collect();
+    assert_eq!(formulas, ["$x$"]);
+}
+
+#[test]
 fn parsed_nodes_map_back_to_exact_source_syntax() {
     let source = "# 中文🙂\r\n\r\nA **bold** &amp; `code`\r\n\r\n- [x] task\r\n\r\n| a | b |\r\n|:-|--:|\r\n| c | d |\r\n";
     let nodes = parse(source).unwrap();

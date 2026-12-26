@@ -95,6 +95,17 @@ test('Upload skill retains package resources and exact manifest bytes', async ()
 	assert.deepEqual(state.opened, []);
 });
 
+test('Skill upload preserves one UTF-8 BOM and rejects a second one before publishing', async () => {
+	const { resources, files, actions } = fixture();
+	using lifetime = resources;
+	const upload = (text: string) => actions.uploadFiles([new File([text], 'SKILL.md')]);
+	await assert.rejects(upload('\uFEFF\uFEFF' + instructions), /valid name/);
+	await assert.rejects(files.stat(target));
+	const source = '\uFEFF' + instructions;
+	assert.equal(await upload(source), true);
+	assert.deepEqual((await files.readFileBytes(target)).bytes, new TextEncoder().encode(source));
+});
+
 test('Cancelled and invalid skill forms never publish files or register sources', async () => {
 	const { resources, files, state, actions } = fixture();
 	using lifetime = resources;

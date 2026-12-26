@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
-import { PromptFileParser } from '../../../../common/promptSyntax/promptFileParser.js';
+import { PromptFileParser, skillManifestName } from '../../../../common/promptSyntax/promptFileParser.js';
 
 for (const eol of ['\n', '\r\n', '\r']) {
 	test(`Prompt body retains exact source endings ${JSON.stringify(eol)} and editor coordinates`, () => {
@@ -17,6 +17,21 @@ for (const eol of ['\n', '\r\n', '\r']) {
 		assert.equal(parsed.body?.uri, uri);
 	});
 }
+
+test('A UTF-8 BOM before Skill frontmatter preserves the manifest name and original source offsets', () => {
+	const uri = URI.file('/skills/review/SKILL.md');
+	const header = '\uFEFF---\r\nname: review\r\ndescription: Review changes\r\nmetadata:\r\n  composer-visibility: hidden\r\n---\r\n';
+	const source = header + '# Review';
+	const parsed = new PromptFileParser().parse(uri, source);
+	assert.equal(skillManifestName(uri, source), 'review');
+	assert.equal(parsed.content, source);
+	assert.deepEqual(parsed.header?.getAttribute('name')?.range, new Range(2, 1, 2, 13));
+	assert.equal(parsed.body?.offset, header.length);
+	assert.equal(parsed.body?.getContent(), '# Review');
+	const unclosed = new PromptFileParser().parse(uri, '\uFEFF---\nname: review');
+	assert.deepEqual(unclosed.header?.errors[0]?.range, new Range(1, 2, 1, 5));
+	assert.equal(skillManifestName(uri, '\uFEFF' + source), undefined);
+});
 
 test('Prompt files without a complete header preserve their entire body', () => {
 	const parser = new PromptFileParser();

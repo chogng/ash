@@ -174,6 +174,21 @@ test('heading links share preview slugs and destination ranges even when titles 
 	assert.match(preview.update.html, /annotation encoding="application\/x-tex">E=mc\^2/);
 });
 
+test('Markdown with a UTF-8 BOM excludes frontmatter from preview and link analysis without shifting body links', async () => {
+	const uri = 'untitled:/SKILL.md';
+	const text = '\uFEFF---\r\nname: review\r\ndescription: "[example](#review)"\r\nmetadata:\r\n  composer-visibility: hidden\r\n---\r\n\r\n# Review\r\n\r\n[go](#review)';
+	const document = { uri, text, version: 1, languageId: 'markdown' };
+	const { invoke, handlers } = await loadMarkdown('en', [document]);
+	const signal = new AbortController().signal;
+	const preview = await handlers.get('vscode.markdown.preview.editor')!('resolveCustomTextEditor', { document }, signal) as { update: { html: string; }; };
+	assert.doesNotMatch(preview.update.html, /composer-visibility|example/u);
+	assert.match(preview.update.html, /<h1 id="review"/u);
+	const links = await invoke('documentLinks', { resource: uri, text, version: 1 }, signal) as { range: unknown; target: string; }[];
+	assert.equal(links.length, 1);
+	assert.deepEqual(links[0]!.range, { start: { lineIndex: 9, columnIndex: 5 }, end: { lineIndex: 9, columnIndex: 12 } });
+	assert.equal(URI.parse(links[0]!.target).fragment, '8,1');
+});
+
 test('link diagnostics reuse target snapshots without listing unrelated open documents', async () => {
 	const target = { uri: 'file:///workspace/target.md', text: '# Target\n', version: 1, languageId: 'markdown' };
 	const current = { ...target, uri: 'file:///workspace/current.md', text: '[go](./target.md#TARGET)\n\n'.repeat(1000) };

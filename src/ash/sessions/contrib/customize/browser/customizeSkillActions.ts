@@ -61,7 +61,7 @@ export class CustomizeSkillActions extends Disposable {
 		this.assertActive(signal);
 		const manifest = files.find(file => file.path === 'SKILL.md');
 		if (!manifest) throw new Error(localize('customize.chooseSkill', 'Choose SKILL.md or a folder containing SKILL.md.'));
-		const name = this.skillName(URI.from({ scheme: 'untitled', path: '/SKILL.md' }), new TextDecoder('utf-8', { fatal: true }).decode(manifest.bytes));
+		const name = this.skillName(URI.from({ scheme: 'untitled', path: '/SKILL.md' }), manifest.bytes);
 		if (folder && folder !== name) throw new Error(localize('customize.skillFolderName', 'The skill folder must have the same name as the skill: {0}.', name));
 		await this.publish(name, files, signal);
 		return true;
@@ -96,8 +96,9 @@ export class CustomizeSkillActions extends Disposable {
 		this.navigation.appendToActiveDraft('$skill-creator\n' + localize('customize.createSkillPrompt', 'Help me create a reusable skill. Ask me what it should do and when to use it, then help me write and validate it.'));
 	}
 
-	private skillName(resource: URI, content: string): string {
-		if (new TextEncoder().encode(content).length > 1024 * 1024) throw new Error(localize('customize.invalidSkillFile', 'Skill files must be regular files within the supported size limits.'));
+	private skillName(resource: URI, content: string | Uint8Array): string {
+		const size = typeof content === 'string' ? new TextEncoder().encode(content).length : content.byteLength;
+		if (size > 1024 * 1024) throw new Error(localize('customize.invalidSkillFile', 'Skill files must be regular files within the supported size limits.'));
 		const name = skillManifestName(resource, content);
 		if (!name) {
 			throw new Error(localize('customize.invalidSkill', 'The skill needs a valid name (up to 64 lowercase letters, numbers and single hyphens), a description, and valid SKILL.md frontmatter.'));

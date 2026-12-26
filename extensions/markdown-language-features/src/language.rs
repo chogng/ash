@@ -322,8 +322,15 @@ impl Document {
         let mut broken = |link: pulldown_cmark::BrokenLink<'_>| {
             Some(("".into(), link.reference.to_string().into()))
         };
+        // Parse past the optional BOM, but report every span in the original snapshot.
+        let text = snapshot
+            .text
+            .strip_prefix('\u{feff}')
+            .unwrap_or(&snapshot.text);
+        let prefix = snapshot.text.len() - text.len();
+        let source_span = |span: Range<usize>| span.start + prefix..span.end + prefix;
         let parser = Parser::new_with_broken_link_callback(
-            &snapshot.text,
+            text,
             Options::ENABLE_TABLES
                 | Options::ENABLE_STRIKETHROUGH
                 | Options::ENABLE_TASKLISTS
@@ -333,7 +340,7 @@ impl Document {
             Some(&mut broken),
         );
         for (id, definition) in parser.reference_definitions().iter() {
-            let span = definition.span.clone();
+            let span = source_span(definition.span.clone());
             definitions.push(Definition::new(
                 id,
                 span,
@@ -343,6 +350,7 @@ impl Document {
         }
         for (event, span) in parser.into_offset_iter() {
             token.check_cancelled()?;
+            let span = source_span(span);
             occupied.push(span.clone());
             match event {
                 Event::Start(Tag::Heading { .. }) => heading = Some((span, String::new())),
@@ -355,9 +363,7 @@ impl Document {
                     if let Some((span, title)) = heading.take() {
                         let unique = slugs.insert(&title);
                         let raw = snapshot.text[span.clone()].trim_end_matches(['\r', '\n']);
-                        let trimmed = raw.trim_start_matches('\u{feff}');
-                        let start = span.start + raw.len() - trimmed.len();
-                        let first = trimmed.lines().next().unwrap_or("");
+                        let first = raw.lines().next().unwrap_or("");
                         let content_start =
                             first.len() - first.trim_start_matches('#').trim_start().len();
                         let content_end = if first.starts_with('#') {
@@ -373,7 +379,8 @@ impl Document {
                         headings.push(Heading {
                             title,
                             slug: unique,
-                            content: start + content_start..start + content_end.max(content_start),
+                            content: span.start + content_start
+                                ..span.start + content_end.max(content_start),
                             range: span.start..span.start + raw.len(),
                         });
                     }
@@ -432,8 +439,8 @@ impl Document {
                 covered.push(span);
             }
         }
-        let mut offset = 0;
-        for line in snapshot.text.split_inclusive('\n') {
+        let mut offset = prefix;
+        for line in text.split_inclusive('\n') {
             let trimmed = line.trim_start_matches(' ');
             let start = offset + line.len() - trimmed.len();
             if line.len() - trimmed.len() <= 3

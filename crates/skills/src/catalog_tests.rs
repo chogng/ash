@@ -63,6 +63,31 @@ fn discovery_is_metadata_only_stable_and_source_qualified() {
 }
 
 #[test]
+fn discovery_accepts_utf8_bom_before_skill_frontmatter() {
+    let directory = TestDirectory::new();
+    let root = directory.path().join("review");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("SKILL.md"),
+        "\u{feff}---\r\nname: review\r\ndescription: Review changes\r\nmetadata:\r\n  composer-visibility: hidden\r\n---\r\n# Review",
+    )
+    .unwrap();
+
+    let catalog =
+        SkillCatalog::discover(vec![source("user:skill-source:personal", directory.path())])
+            .unwrap();
+    let snapshot = catalog.snapshot();
+    assert!(snapshot.diagnostics().is_empty());
+    assert_eq!(snapshot.list().len(), 1);
+    let entry = &snapshot.list()[0];
+    assert_eq!(entry.id().name.as_str(), "review");
+    assert_eq!(
+        entry.metadata().extensions()["composer-visibility"],
+        "hidden"
+    );
+}
+
+#[test]
 fn one_invalid_skill_isolated_as_a_sanitized_diagnostic() {
     let directory = TestDirectory::new();
     create_skill(

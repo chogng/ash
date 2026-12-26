@@ -427,7 +427,11 @@ impl FrontmatterCapture {
 
     fn finish_line(&mut self) -> Result<(), ScanFailure> {
         if self.first_line {
-            if !matches!(self.current_line.as_slice(), b"---\n" | b"---\r\n") {
+            let first_line = self
+                .current_line
+                .strip_prefix("\u{feff}".as_bytes())
+                .unwrap_or(&self.current_line);
+            if !matches!(first_line, b"---\n" | b"---\r\n") {
                 return Err(invalid_frontmatter());
             }
             self.first_line = false;

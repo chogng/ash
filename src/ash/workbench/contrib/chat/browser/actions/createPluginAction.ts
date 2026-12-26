@@ -69,8 +69,7 @@ class CreatePluginAction extends Action2 {
 		const source = URI.joinPath(folder.uri, sourcePath);
 		const skill = URI.joinPath(source, 'SKILL.md');
 		const regular = (await files.stat(source)).kind === FileKind.Directory && (await files.stat(skill)).kind === FileKind.File;
-		const skillName = regular && skillManifestName(skill, new TextDecoder('utf-8', { fatal: true }).decode(
-			(await files.readFileBytes(skill, { size: 1024 * 1024 })).bytes));
+		const skillName = regular && skillManifestName(skill, (await files.readFileBytes(skill, { size: 1024 * 1024 })).bytes);
 		if (!skillName) {
 			throw new Error(localize('chat.plugin.create.noSkill', 'Choose a folder containing a valid SKILL.md with a name and description.'));
 		}

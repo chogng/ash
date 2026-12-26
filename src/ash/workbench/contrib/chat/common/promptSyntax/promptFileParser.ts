@@ -7,8 +7,10 @@ import { Range } from '../../../../../editor/common/core/range.js';
 import { getPromptFileType, PromptsType } from './promptTypes.js';
 
 /** The package directory must match the name declared by the skill. */
-export function skillManifestName(resource: URI, content: string): string | undefined {
-	const parsed = new PromptFileParser().parse(resource, content);
+export function skillManifestName(resource: URI, content: string | Uint8Array): string | undefined {
+	// Preserve the BOM for the parser so byte uploads and editor text accept exactly the same header.
+	const text = typeof content === 'string' ? content : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
+	const parsed = new PromptFileParser().parse(resource, text);
 	const name = parsed.header?.getAttribute('name')?.value;
 	const description = parsed.header?.getAttribute('description')?.value;
 	if (!parsed.header || parsed.header.errors.length || name?.type !== 'scalar' || name.value.length > 64
@@ -132,7 +134,7 @@ export class PromptFileParser {
 		let headerRange: Range | undefined;
 		let headerEnd = content.length;
 		let headerClosed = false;
-		if (lines[0] === '---') {
+		if (lines[0] === '---' || (lines[0] === '\uFEFF---' && getPromptFileType(uri) === PromptsType.skill)) {
 			headerRange = new Range(Math.min(2, Math.floor(lines.length / 2) + 1), 1, Math.floor(lines.length / 2) + 1, lines.at(-1)!.length + 1);
 			let offset = lines[0].length + (lines[1]?.length ?? 0);
 			for (let index = 2; index < lines.length; index += 2) {
@@ -178,11 +180,14 @@ function parseHeader(uri: URI, source: string, offset: number, end: number, rang
 		const last = position(offset + Math.max(start, finish));
 		return new Range(first.line, first.column, last.line, last.column);
 	};
-	if (!closed) errors.push({
-		code: 'unclosedHeader', range: new Range(1, 1, 1, 4), message: definition
-			? localize('prompt.syntax.definitionUnclosed', 'Close the definition header with a line containing --- before the Markdown body.')
-			: localize('prompt.syntax.unclosed', 'Close the Skill header with a line containing --- before the Markdown body.')
-	});
+	if (!closed) {
+		const column = source.startsWith('\uFEFF') ? 2 : 1;
+		errors.push({
+			code: 'unclosedHeader', range: new Range(1, column, 1, column + 3), message: definition
+				? localize('prompt.syntax.definitionUnclosed', 'Close the definition header with a line containing --- before the Markdown body.')
+				: localize('prompt.syntax.unclosed', 'Close the Skill header with a line containing --- before the Markdown body.')
+		});
+	}
 	const text = source.slice(offset, end);
 	const encoder = new TextEncoder();
 	const headerLines = text.split(/\r\n|\n|\r/u);

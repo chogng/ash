@@ -5,6 +5,19 @@ use pulldown_cmark::Tag;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+// A leading UTF-8 BOM is not Markdown content. Keep all event ranges relative
+// to the original text for both formula masking and the editor's source map.
+fn document_events(
+    text: &str,
+    options: Options,
+) -> impl Iterator<Item = (Event<'_>, Range<usize>)> {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let offset = text.len() - body.len();
+    Parser::new_ext(body, options)
+        .into_offset_iter()
+        .map(move |(event, span)| (event, span.start + offset..span.end + offset))
+}
+
 /// Protect recognized formulas from Markdown's escape/emphasis processing without
 /// changing any byte offsets. The temporary code spans are converted back to math
 /// events before consumers see them; editor ranges always address original source.
@@ -28,7 +41,7 @@ impl<'a> MathSource<'a> {
             let mut protected = 0;
             // Only ordinary text can open a formula. Code, images, destinations,
             // HTML and metadata retain their Markdown meaning and never invoke math.
-            for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
+            for (event, range) in document_events(source, options) {
                 check()?;
                 if matches!(
                     event,
@@ -83,7 +96,7 @@ impl<'a> MathSource<'a> {
     }
 
     pub fn events(&self, options: Options) -> impl Iterator<Item = (Event<'_>, Range<usize>)> {
-        let mut events = Parser::new_ext(&self.text, options).into_offset_iter();
+        let mut events = document_events(&self.text, options);
         let mut pending = std::collections::VecDeque::new();
         std::iter::from_fn(move || {
             if let Some(event) = pending.pop_front() {

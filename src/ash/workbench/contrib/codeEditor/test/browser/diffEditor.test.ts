@@ -52,6 +52,19 @@ suite('diff browser component', () => {
 		});
 	}
 
+	test('Markdown diff shows a frontmatter-only change and keeps both sources intact', async function () {
+		const { page } = browserTests;
+		await openDiffPage(page);
+		await page.evaluate(() => window.ashDiffIntegration.openTitleComparison('markdown'));
+		const original = '---\nname: skill-creator\ndescription: Create skills\nmetadata:\n  author: Ash\n  version: "1.0"\n---\n\n# Skill creator';
+		const modified = original.replace('  version:', '  composer-visibility: hidden\n  version:');
+		await page.evaluate(([left, right]) => window.ashDiffIntegration.setTitleComparisonText(left, right), [original, modified]);
+		const host = page.locator('#title-comparison');
+		await expect(host.locator('.stanza-diff-editor-side.modified .view-lines')).toContainText('composer-visibility: hidden');
+		await expect(host.locator('.stanza-diff-editor-side.original .view-lines')).toContainText('version: "1.0"');
+		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.readTitleComparison())).toMatchObject({ original, modified, changes: 1 });
+	});
+
 	test('diff wrapping preserves column modes and aligns the same Markdown lines after resize', async function () {
 		const { page } = browserTests;
 
