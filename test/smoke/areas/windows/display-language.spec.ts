@@ -382,6 +382,40 @@ test('command palette changes and resets display language in the current window'
 	await expect(settings.getByRole('combobox', { name: 'Interface language', exact: true })).toHaveText('English');
 });
 
+test('returning to English releases the Chinese JSON catalog without reloading', { tag: ['@electron-app-server', '@browser-ui'] }, async ({ workbench }) => {
+	const page = workbench.page;
+	const probe = await page.evaluateHandle(() => {
+		const original = Response.prototype.json;
+		const refs: WeakRef<object>[] = [];
+		Response.prototype.json = async function () {
+			const value = await original.call(this);
+			if (value?.locale === 'zh-CN' && value?.bundles?.['ash.regions']) {
+				refs.push(new WeakRef(value), new WeakRef(value.bundles), new WeakRef(value.bundles['ash.regions']));
+			}
+			return value;
+		};
+		return { alive: () => refs.map(ref => !!ref.deref()), restore: () => { Response.prototype.json = original; } };
+	});
+	try {
+		await workbench.quickaccess.runCommand('workbench.action.configureLocale');
+		const input = page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
+		await input.fill('简体中文');
+		await input.press('Enter');
+		await expect(page.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
+		await page.requestGC();
+		expect(await probe.evaluate(state => state.alive())).toEqual([true, true, true]);
+		await workbench.quickaccess.runCommand('workbench.action.clearLocalePreference');
+		await expect(page.getByRole('button', { name: 'Search commands', exact: true })).toBeVisible();
+		await expect.poll(async () => {
+			await page.requestGC();
+			return probe.evaluate(state => state.alive());
+		}).toEqual([false, false, false]);
+	} finally {
+		await probe.evaluate(state => state.restore());
+		await probe.dispose();
+	}
+});
+
 test('display language picker opens Extensions with language packs selected', async ({ workbench }) => {
 	const page = workbench.page;
 	await expect(page.getByRole('button', { name: 'Search commands', exact: true })).toBeVisible();

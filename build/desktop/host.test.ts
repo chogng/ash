@@ -21,6 +21,7 @@ test('Windows packaging publishes only bundled Main and child entrypoints and ke
 		'.build/desktop/hostLogs.js': 'export const hostLogExecutable = "host-logs/current/host.exe";',
 		'host-logs/current/host.exe': 'current helper',
 		'host-logs/old/host.exe': 'old helper',
+		'.build/desktop/localization/localizationCatalog.zh-CN.json': '{"locale":"zh-CN"}',
 		'src/startup.js': 'export const message = "ready";',
 		'src/optional.js': 'console.log("optional");',
 		'src/unused.js': 'throw new Error("unused");',
@@ -34,6 +35,7 @@ test('Windows packaging publishes only bundled Main and child entrypoints and ke
 		await writeFile(join(source, path), content);
 	}
 	await copyHostOutput(source, destination, { bundle: true });
+	assert.equal(await readFile(join(destination, 'src/localizationCatalog.zh-CN.json'), 'utf8'), '{"locale":"zh-CN"}');
 	for (const path of ['.build/desktop/hostLogs.js', 'host-logs/old/host.exe', 'src/startup.js', 'src/optional.js', 'src/unused.js']) {
 		await assert.rejects(stat(join(destination, path)), { code: 'ENOENT' });
 	}

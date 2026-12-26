@@ -60,6 +60,14 @@ async function bundleMainOutput(source: string, destination: string): Promise<vo
 		sourcemap: 'linked',
 		write: false,
 	});
+	// esbuild relocates import.meta.url to src, alongside the main entry and shared chunks.
+	const catalogs = join(source, '.build/desktop/localization');
+	for (const file of await readdir(catalogs).catch(error => {
+		if (error.code === 'ENOENT') return [];
+		throw error;
+	})) {
+		if (/^localizationCatalog\.[\w-]+\.json$/u.test(file)) await cp(join(catalogs, file), join(destination, 'src', file));
+	}
 	await Promise.all(result.outputFiles.map(async file => {
 		await mkdir(dirname(file.path), { recursive: true });
 		await writeFile(file.path, file.contents);

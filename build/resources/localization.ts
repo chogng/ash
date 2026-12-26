@@ -419,35 +419,10 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	const startupCatalogs = catalogs.filter(catalog => languages.some(language => language.locale === catalog.locale));
 	const outputs: { file: string; text: string; }[] = [];
 	for (const catalog of startupCatalogs) {
-		const serialized = JSON.stringify(catalog, null, '\t');
-		if (Buffer.byteLength(serialized) <= 200_000) {
-			outputs.push({ file: `localizationCatalog.${catalog.locale}.ts`, text: `${header}\nexport const languagePackCatalog: LanguagePackCatalog = ${serialized};\n` });
-			continue;
-		}
-		// Message data grows independently of catalog metadata. Bound each module in UTF-8 bytes,
-		// then let the renderer keep those modules separate instead of merging a whole locale.
-		const imports: string[] = [], bundles: string[] = [];
-		let part = 0;
-		for (const [bundle, messages] of Object.entries(catalog.bundles)) {
-			const names: string[] = [];
-			let chunk: Record<string, string> = {}, bytes = 0;
-			const emit = () => {
-				const name = `messages${part}`, file = `localizationMessages.${catalog.locale}.${part++}`;
-				outputs.push({ file: `${file}.ts`, text: `// Generated localization messages.\nexport const messages: Record<string, string> = ${JSON.stringify(chunk, null, '\t')};\n` });
-				imports.push(`import { messages as ${name} } from './${file}.js';`); names.push(name);
-				chunk = {}; bytes = 0;
-			};
-			for (const [key, message] of Object.entries(messages)) {
-				const size = Buffer.byteLength(JSON.stringify({ [key]: message })) + 8;
-				if (bytes && bytes + size > 160_000) { emit(); }
-				chunk[key] = message; bytes += size;
-			}
-			if (bytes) { emit(); }
-			const messagesExpression = names.length === 1 ? names[0] : `{ ${names.map(name => `...${name}`).join(', ')} }`;
-			bundles.push(`${JSON.stringify(bundle)}: ${messagesExpression}`);
-		}
-		const { bundles: _bundles, ...metadata } = catalog;
-		outputs.push({ file: `localizationCatalog.${catalog.locale}.ts`, text: `${header}${imports.join('\n')}\nexport const languagePackCatalog: LanguagePackCatalog = { ...${JSON.stringify(metadata)}, bundles: { ${bundles.join(', ')} } };\n` });
+		const file = `localizationCatalog.${catalog.locale}.json`;
+		outputs.push({ file, text: JSON.stringify(catalog, null, 2) + '\n' });
+		// Synchronous fixtures only. Product entry points use the URL loader below.
+		outputs.push({ file: `localizationCatalog.${catalog.locale}.ts`, text: `${header}import messages from './${file}' with { type: 'json' };\nexport const languagePackCatalog: LanguagePackCatalog = messages as LanguagePackCatalog;\n` });
 	}
 	// Tests that inspect multiple catalogs synchronously use the eager fixture index.
 	outputs.push({
@@ -457,14 +432,14 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	const englishCatalog = startupCatalogs.find(catalog => catalog.locale === 'en')!;
 	const { bundles: _sourceBundles, ...sourceMetadata } = englishCatalog;
 	const catalogSource = ({ locale, languageName, localizedLanguageName }: LanguagePackCatalog) =>
-		`{ ...${JSON.stringify({ locale, languageName, localizedLanguageName })}, load: async () => (await import('./localizationCatalog.${locale}.js')).languagePackCatalog }`;
+		`builtinLanguage(${JSON.stringify({ locale, languageName, localizedLanguageName })}, new URL('./localizationCatalog.${locale}.json?no-inline', import.meta.url))`;
 	outputs.push({
 		file: 'localizationLanguages.ts',
 		text: `// Generated language metadata; configuration does not need message catalogs.\nexport const productLanguages = ${JSON.stringify(startupCatalogs.map(({ locale, localizedLanguageName }) => ({ locale, localizedLanguageName })))};\n`,
 	});
 	outputs.push({
 		file: 'localizationCatalogLoader.ts',
-		text: `${header}import type { LanguagePackCatalogSource } from '${contract}';\n\nexport const fallbackLanguagePackCatalog: LanguagePackCatalog = { ...${JSON.stringify(sourceMetadata)}, bundles: {} };\nexport const builtinLanguagePackSources: readonly LanguagePackCatalogSource[] = [\n${startupCatalogs.map(catalog => `\t${catalogSource(catalog)},`).join('\n')}\n];\n\nexport async function loadProductLanguagePackCatalog(locale: unknown): Promise<LanguagePackCatalog> {\n\treturn (builtinLanguagePackSources.find(source => source.locale === locale) ?? builtinLanguagePackSources[0]).load();\n}\n`,
+		text: `${header}import { builtinLanguage } from '../../../src/ash/platform/languagePacks/common/builtinLanguage.js';\nimport type { LanguagePackCatalogSource } from '${contract}';\n\nexport const fallbackLanguagePackCatalog: LanguagePackCatalog = { ...${JSON.stringify(sourceMetadata)}, bundles: {} };\nexport const builtinLanguagePackSources: readonly LanguagePackCatalogSource[] = [\n${startupCatalogs.map(catalog => `\t${catalogSource(catalog)},`).join('\n')}\n];\n\nexport async function loadProductLanguagePackCatalog(locale: unknown): Promise<LanguagePackCatalog> {\n\treturn (builtinLanguagePackSources.find(source => source.locale === locale) ?? builtinLanguagePackSources[0]).load();\n}\n`,
 	});
 	for (const extension of languagePacks) {
 		const { manifest, language } = extension;
@@ -505,7 +480,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		if (error.code === 'ENOENT') return [];
 		throw error;
 	})) {
-		if (/^localization(?:Catalog|Messages)\..+\.ts$/u.test(file) && !outputs.some(output => output.file === file)) {
+		if (/^localization(?:Catalog|Messages)\..+\.(?:ts|json)$/u.test(file) && !outputs.some(output => output.file === file)) {
 			await rm(resolve(localizationDirectory, file));
 			changed = true;
 		}

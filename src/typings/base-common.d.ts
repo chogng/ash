@@ -26,6 +26,16 @@ declare class AbortController {
 	abort(reason?: unknown): void;
 }
 
+interface ImportMeta {
+	readonly url: string;
+}
+
+declare function fetch(url: URL): Promise<{
+	readonly ok: boolean;
+	readonly status: number;
+	json(): Promise<unknown>;
+}>;
+
 declare function structuredClone<T>(value: T): T;
 declare function queueMicrotask(callback: () => void): void;
 

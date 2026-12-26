@@ -208,7 +208,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		await mkdir(dirname(join(root, name)), { recursive: true });
 		await writeFile(join(root, name), text);
 	}
-	for (const file of ['build/resources/localization.ts', 'build/resources/languagePacks.ts', 'build/builtin/extensionManifest.ts', 'build/lib/watchRebuild.ts', 'build/lib/preparedInputs.ts', entry]) {
+	for (const file of ['src/ash/platform/languagePacks/common/builtinLanguage.ts', 'build/resources/localization.ts', 'build/resources/languagePacks.ts', 'build/builtin/extensionManifest.ts', 'build/lib/watchRebuild.ts', 'build/lib/preparedInputs.ts', entry]) {
 		await mkdir(dirname(join(root, file)), { recursive: true });
 		await copyFile(join(repository, file), join(root, file));
 	}
@@ -249,18 +249,18 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	await writeFile(join(retiredPackage, 'manifest.json'), JSON.stringify({ packageType: 'localization', id: 'test/language-pack-zh-cn' }));
 	run(['build/resources/localization.ts']);
 	const outputs = (await readdir(generated)).sort();
-	assert.deepEqual(outputs, ['extensions', 'localizationCatalog.en.ts', 'localizationCatalog.zh-CN.ts', 'localizationCatalogLoader.ts', 'localizationCatalogs.ts', 'localizationLanguages.ts']);
+	assert.deepEqual(outputs, ['extensions', 'localizationCatalog.en.json', 'localizationCatalog.en.ts', 'localizationCatalog.zh-CN.json', 'localizationCatalog.zh-CN.ts', 'localizationCatalogLoader.ts', 'localizationCatalogs.ts', 'localizationLanguages.ts']);
 	assert.deepEqual(JSON.parse((await readFile(join(generated, 'localizationLanguages.ts'), 'utf8')).match(/productLanguages = (.+);/)![1]!), [{ locale: 'en', localizedLanguageName: 'en' }, { locale: 'zh-CN', localizedLanguageName: '简体中文' }]);
 	assert.deepEqual(await readdir(join(generated, 'extensions')), ['test.language-pack-fr']);
 	const extensionRoot = join(generated, 'extensions/test.language-pack-fr');
 	assert.deepEqual(JSON.parse(await readFile(join(extensionRoot, 'manifest.json'), 'utf8')).uiTargets, ['ide', 'agents']);
-	const readChinese = async () => (await import(pathToFileURL(join(generated, 'localizationCatalog.zh-CN.ts')).href + '?v=' + Date.now())).languagePackCatalog;
+	const readChinese = async () => JSON.parse(await readFile(join(generated, 'localizationCatalog.zh-CN.json'), 'utf8'));
 	const packedCatalog = await readChinese();
 	assert.equal(packedCatalog.extensionTranslations['test.git'].package.title, '版本控制');
 	assert.equal(packedCatalog.locale, 'zh-CN');
 	assert.equal(packedCatalog.bundles.ash.packageClient, '包内文档');
-	assert.match(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /Package client/u);
-	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /extensionOwned|Extension-owned view/u);
+	assert.match(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /Package client/u);
+	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /extensionOwned|Extension-owned view/u);
 	assert.equal(packedCatalog.bundles.ash.extensionOwned, undefined);
 	assert.equal(packedCatalog.bundles.ash.hello, '你好');
 	const frenchCatalog = JSON.parse(await readFile(join(extensionRoot, 'localization/package.json'), 'utf8'));
@@ -270,12 +270,12 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	await writeFile(join(generated, 'localizationCatalog.fr.ts'), 'export const obsolete = true;');
 	run(['build/resources/localization.ts']);
 	await assert.rejects(stat(join(generated, 'localizationCatalog.fr.ts')), { code: 'ENOENT' });
-	assert.match(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /"slash.permission.description": "Choose permissions"/u);
+	assert.match(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /"slash.permission.description": "Choose permissions"/u);
 	await writeFile(join(root, '.build/protocol/typescript/ProductSlashCommands.ts'), `export const PRODUCT_SLASH_COMMANDS = { permission: { description: 'Choose next-turn permissions' }, guardian: { description: 'Prepare project background' }, side: { description: 'Ask a side question' } };`);
 	run(['build/resources/localization.ts', '--check']);
-	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /Choose next-turn permissions/u);
+	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /Choose next-turn permissions/u);
 	run(['build/resources/localization.ts']);
-	assert.match(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /"slash.permission.description": "Choose next-turn permissions"/u);
+	assert.match(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /"slash.permission.description": "Choose next-turn permissions"/u);
 	const manifest = JSON.parse(await readFile(join(extensionRoot, 'package.json'), 'utf8'));
 	assert.deepEqual(manifest.engines, { ash: '*' });
 	assert.equal(manifest.main, undefined);
@@ -291,14 +291,20 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	assert.deepEqual(await Promise.all(outputs.map(async file => (await stat(join(generated, file), { bigint: true })).mtimeNs)), before);
 	for (const target of ['main', 'test']) {
 		const output = `.build/desktop/${target}`;
-		run([join(repository, 'node_modules/@ash/typescript-compiler/bin/tsc'), '--module', 'NodeNext', '--target', 'ES2022', '--rootDir', '.', '--outDir', output, '--types', 'node', '--skipLibCheck', entry, '.build/desktop/localization/localizationCatalogLoader.ts']);
+		run([join(repository, 'node_modules/@ash/typescript-compiler/bin/tsc'), '--module', 'NodeNext', '--target', 'ES2022', '--rootDir', '.', '--outDir', output, '--types', 'node', '--skipLibCheck', '--resolveJsonModule', entry, '.build/desktop/localization/localizationCatalogLoader.ts']);
 		const selected = JSON.parse(run(['--input-type=module', '--eval', `
-			import { registerHooks } from 'node:module';
+			import { promises } from 'node:fs';
 			const loaded = [];
-			registerHooks({ load(url, context, next) { const match = /localizationCatalog\\.(.+)\\.js$/.exec(url); if (match) loaded.push(match[1]); return next(url, context); } });
+			const read = promises.readFile;
+			promises.readFile = (url, ...args) => {
+				const match = /localizationCatalog\\.(.+)\\.json$/.exec(url.pathname);
+				if (match) loaded.push(match[1]);
+				return read(url, ...args);
+			};
 			const { fallbackLanguagePackCatalog, loadProductLanguagePackCatalog } = await import('./${output}/.build/desktop/localization/localizationCatalogLoader.js');
 			const eager = [...loaded];
-			const chinese = await loadProductLanguagePackCatalog('zh-CN');
+			const [chinese, concurrent] = await Promise.all([loadProductLanguagePackCatalog('zh-CN'), loadProductLanguagePackCatalog('zh-CN')]);
+			if (concurrent !== chinese) throw new Error('Concurrent loads should share one catalog');
 			const afterChinese = [...loaded];
 			const fallback = await loadProductLanguagePackCatalog('unknown');
 			console.log(JSON.stringify({ eager, afterChinese, loaded, fallbackMessages: fallbackLanguagePackCatalog.bundles, chinese: chinese.bundles.ash.hello, fallback: fallback.bundles.ash.hello, reused: chinese === await loadProductLanguagePackCatalog('zh-CN') }));
@@ -315,9 +321,9 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	await writeFile(join(root, 'src/ash/feature.ts'), `import { localize } from './nls.js'; localize('hello', 'Hello again');`);
 	await writeFile(join(root, 'src/ash/nested/feature.ts'), `import { localize } from '../nls.js'; localize('hello', 'Hello again');`);
 	run(['build/resources/localization.ts', '--check']);
-	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /Hello again/u);
+	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /Hello again/u);
 	run(['build/resources/localization.ts']);
-	assert.match(await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8'), /Hello again/u);
+	assert.match(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /Hello again/u);
 	// Use a real Vite watcher: this declaration is outside root and never enters the module graph.
 	await mkdir(join(root, 'src/ash/code'));
 	await writeFile(join(root, 'src/ash/code/entry.js'), 'export const entry = 1;');
@@ -350,7 +356,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		const updatedBy = Date.now() + 5_000;
 		let catalog = '';
 		do {
-			catalog = await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8');
+			catalog = await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8');
 			if (catalog.includes('After edit') && catalog.includes('Package after')) break;
 			await delay(20);
 		} while (Date.now() < updatedBy);
@@ -360,7 +366,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		await rm(dormant);
 		const removedBy = Date.now() + 5_000;
 		do {
-			catalog = await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8');
+			catalog = await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8');
 			if (!catalog.includes('After edit')) break;
 			await delay(20);
 		} while (Date.now() < removedBy);
@@ -388,14 +394,13 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		assert.equal(repaired.bundles.ash.hello, '你好，已恢复', 'the real watcher recovers after fixing duplicate translations');
 		assert.equal(httpServer.listening, true);
 	} finally { await server.close(); }
-	// Large CJK catalogs remain byte-bounded modules while preserving the same runtime contract.
+	// A large CJK catalog stays in a single JSON asset outside the JS module graph.
 	const largeMessages = Object.fromEntries(Array.from({ length: 120 }, (_, index) => [`large.${index}`, '翻译'.repeat(1000)]));
 	await writeFile(join(root, 'src/ash/large.ts'), `import { localize } from './nls.js';\n` + Object.keys(largeMessages).map(key => `localize(${JSON.stringify(key)}, ${JSON.stringify('English '.repeat(400))});`).join('\n'));
 	await writeFile(join(root, 'localization/zh-CN/large.json'), JSON.stringify({ ash: largeMessages }));
 	run(['build/resources/localization.ts']);
-	const parts = (await readdir(generated)).filter(file => file.startsWith('localizationMessages.zh-CN.'));
-	assert.ok(parts.length >= 5);
-	for (const file of parts) { assert.ok((await stat(join(generated, file))).size < 170_000); }
+	assert.ok((await stat(join(generated, 'localizationCatalog.zh-CN.json'))).size > 500_000);
+	assert.ok((await stat(join(generated, 'localizationCatalogLoader.ts'))).size < 4_000);
 	const readOutputs = async () => Object.fromEntries(await Promise.all(
 		(await readdir(generated, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(async entry => {
 			const path = join(entry.parentPath, entry.name);
@@ -409,7 +414,7 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	await writeFile(splitDomain, JSON.stringify({ ash: Object.fromEntries(entries.slice(0, 60)) }));
 	run(['build/resources/localization.ts']);
 	assert.deepEqual(await readOutputs(), combinedOutputs, 'source JSON boundaries must not affect generated modules or language packages');
-	run([join(repository, 'node_modules/@ash/typescript-compiler/bin/tsc'), '--module', 'NodeNext', '--target', 'ES2022', '--rootDir', '.', '--outDir', '.build/desktop/large', '--types', 'node', '--skipLibCheck', entry]);
+	run([join(repository, 'node_modules/@ash/typescript-compiler/bin/tsc'), '--module', 'NodeNext', '--target', 'ES2022', '--rootDir', '.', '--outDir', '.build/desktop/large', '--types', 'node', '--skipLibCheck', '--resolveJsonModule', entry]);
 	const restored = JSON.parse(run(['--input-type=module', '--eval', `import { productLanguagePackCatalogs } from './.build/desktop/large/${entry.replace(/\.ts$/u, '.js')}'; console.log(JSON.stringify(productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN').bundles.ash));`]));
 	for (const [key, value] of Object.entries(largeMessages)) { assert.equal(restored[key], value); }
 	await writeFile(join(root, 'src/ash/large.ts'), '');

@@ -10,6 +10,7 @@
     "types": ["node", "electron"]
   },
   "include": [
+    ".build/desktop/localization/localizationCatalog.*.json",
     "src/bootstrap.ts",
     "src/main.ts",
     "src/ash/base/common/**/*.ts",

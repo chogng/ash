@@ -25,7 +25,7 @@
 | 文档、PDF、媒体预览和参考资料            | `editor-documents.json`                                                                                                          |
 | 项目、创作入口和制品                     | `artifacts.json`                                                                                                                 |
 
-`build/resources/localization.ts` 提取英文、合并并排序译文，生成 `.build/desktop/localization/` 中的语言目录和加载器。产品按需加载所选语言，生成模块按消息体积分块，源码 JSON 的文件边界只用于维护。测试需要简中译文时读取生成的 `localizationCatalog.zh-CN.js`，需要同步读取多份目录时使用 `localizationCatalogs.ts`。生成文件不提交到 Git，也不要手工修改。
+`build/resources/localization.ts` 提取英文、合并并排序译文，生成 `.build/desktop/localization/` 中的语言目录和加载器。每种内置语言生成一份独立的 JSON 文件，按需读取。并发请求共用一次读取，加载器在读取完成后只保留弱引用，切换后旧译文可以被垃圾回收。测试需要简中译文时读取生成的 `localizationCatalog.zh-CN.js`，需要同步读取多份目录时使用 `localizationCatalogs.ts`。生成文件不提交到 Git，也不要手工修改。
 
 ## 生成与校验
 

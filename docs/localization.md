@@ -6,7 +6,7 @@ identity. Users can install additional languages through the Rust Extensions Man
 
 Build and test preparation generate the official catalogs in
 `.build/desktop/localization/`. The generated loader lists languages using metadata and loads
-message modules for the selected language. Vite shares these modules across renderer entry points.
+one JSON asset for the selected language. Renderer entry points share the same asset URLs.
 Tests that need synchronous access to multiple catalogs use the `localizationCatalogs.ts` fixture
 entry point. `pnpm localization:check` validates source declarations and translations without
 requiring or writing generated catalogs.
@@ -112,8 +112,8 @@ other providers from loading.
 
 `WorkbenchLocaleService` saves the profile preference. Electron and Web resolve their startup
 catalog before importing Workbench contributions. For built-in languages, Electron sends the
-locale ID to Main, which loads its own catalog for native menus. Each process reuses a language's
-module after the first load. Only downloaded languages need a local copy in IndexedDB
+locale ID to Main, which loads its own catalog for native menus. Concurrent loads share one read. The loader keeps only a weak reference to the parsed
+catalog after that read finishes, so inactive translations can be garbage collected. Only downloaded languages need a local copy in IndexedDB
 (`ash-language-packs`) and a full catalog sent to Main. Rust extension management owns installed packages.
 
 Resolution normalizes the requested locale, tries an exact
