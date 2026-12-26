@@ -17,7 +17,6 @@ export class ChatReadOnlyBanner extends Disposable {
 	private readonly action: Button;
 	private readonly message: HTMLElement;
 	private notice?: ChatReadOnlyNotice;
-	private busy = false;
 
 	constructor(document: Document, private readonly report: (error: unknown) => void) {
 		super();
@@ -43,9 +42,8 @@ export class ChatReadOnlyBanner extends Disposable {
 		this.domNode.hidden = !notice;
 		this.message.textContent = notice?.message ?? '';
 		this.action.label = notice?.action?.label ?? '';
-		this.action.element.hidden = !notice?.action;
-		this.action.enabled = !!notice?.action && !this.busy;
-		this.domNode.setAttribute('aria-busy', String(this.busy));
+		this.action.hidden = !notice?.action;
+		this.action.enabled = !!notice?.action;
 	}
 
 	focus(): void {
@@ -54,16 +52,16 @@ export class ChatReadOnlyBanner extends Disposable {
 	}
 
 	private async run(): Promise<void> {
-		if (!this.notice?.action || this.busy) return;
-		this.busy = true;
-		this.render(this.notice);
+		if (!this.notice?.action) return;
+		this.action.busy = true;
+		this.domNode.ariaBusy = 'true';
 		try {
 			await this.notice.action.run();
 		} catch (error) {
 			if (!this.isDisposed) this.report(error);
 		} finally {
-			this.busy = false;
-			if (!this.isDisposed) this.render(this.notice);
+			this.action.busy = false;
+			this.domNode.ariaBusy = null;
 		}
 	}
 }

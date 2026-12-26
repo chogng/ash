@@ -1,14 +1,12 @@
 import { TextModel } from '../model/textModel.js';
-import { LanguageDiagnosticSeverity, type LanguageDiagnostic, type LanguageDiagnosticsSource } from '../languages.js';
+import { toLanguageDiagnosticSeverity, type LanguageDiagnostic, type LanguageDiagnosticsSource } from '../languages.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { type URI } from '../../../base/common/uri.js';
 import { IMarkerService, MarkerSeverity, type IMarker } from '../../../platform/markers/common/markers.js';
 import { Range } from '../core/range.js';
-import { type IModelDecoration, type IModelDeltaDecoration, type ITextModel, TrackedRangeStickiness, OverviewRulerLane, MinimapPosition } from '../model.js';
-import { type IMarkerDecorationsService, type IMarkerLimit } from './markerDecorations.js';
-import { themeColorFromId } from '../../../base/common/themables.js';
-import { accentForeground, errorForeground, warningForeground } from '../../../platform/theme/common/colors/baseColors.js';
+import { type IModelDecoration, type IModelDeltaDecoration, type ITextModel, TrackedRangeStickiness } from '../model.js';
+import { markerDecorationOptions, type IMarkerDecorationsService, type IMarkerLimit } from './markerDecorations.js';
 
 const decorationBudget = 5000;
 
@@ -179,39 +177,18 @@ export class MarkerDecorationsService extends Disposable implements IMarkerDecor
 }
 
 function markerOptions(marker: IMarker): IModelDeltaDecoration['options'] {
-	const colorId = marker.severity === MarkerSeverity.Error ? errorForeground
-		: marker.severity === MarkerSeverity.Warning ? warningForeground : accentForeground;
-	const color = themeColorFromId(colorId);
-	const severity = {
-		[MarkerSeverity.Error]: 'error',
-		[MarkerSeverity.Warning]: 'warning',
-		[MarkerSeverity.Info]: 'info',
-		[MarkerSeverity.Hint]: 'hint',
-	}[marker.severity];
 	const code = typeof marker.code === 'object' ? marker.code.value : marker.code;
-	const prefix = [marker.source, code].filter(value => value !== undefined).join(' ');
 	return {
-		description: 'marker-decoration',
-		className: `squiggly-${severity}`,
-		hoverMessage: { value: prefix ? `${prefix}: ${marker.message}` : marker.message },
-		showIfCollapsed: true,
+		...markerDecorationOptions(marker.severity, marker.message, marker.source, code),
 		stickiness: TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-		overviewRuler: { color, position: OverviewRulerLane.Right },
-		minimap: { color, position: MinimapPosition.Inline },
 	};
 }
-
-const severityOrder = [
-	[MarkerSeverity.Error, LanguageDiagnosticSeverity.Error],
-	[MarkerSeverity.Warning, LanguageDiagnosticSeverity.Warning],
-	[MarkerSeverity.Info, LanguageDiagnosticSeverity.Information],
-	[MarkerSeverity.Hint, LanguageDiagnosticSeverity.Hint],
-] as const;
 
 // A server can report a hint for every declaration. Keep source order within
 // each severity and only materialize diagnostics until the budget is reached.
 function* prioritizedMarkers(model: ITextModel, markers: readonly IMarker[], ...sources: (readonly LanguageDiagnostic[])[]): Iterable<IMarker> {
-	for (const [severity, diagnosticSeverity] of severityOrder) {
+	for (const severity of MarkerSeverity.ordered) {
+		const diagnosticSeverity = toLanguageDiagnosticSeverity(severity);
 		for (const marker of markers) {
 			if (marker.severity === severity) yield marker;
 		}

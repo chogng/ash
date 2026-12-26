@@ -7,7 +7,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { SeverityIcon } from '../../../../base/browser/ui/severityIcon/severityIcon.js';
 import { basename } from '../../../../base/common/resources.js';
 import Severity from '../../../../base/common/severity.js';
 import { localize } from '../../../../nls.js';
@@ -92,14 +92,9 @@ export class ErrorPlaceholderEditor extends EditorPane implements IEditorPane {
 		this.root.classList.toggle('warning', severity === Severity.Warning);
 		this.root.classList.toggle('info', severity === Severity.Info);
 		this.root.setAttribute('role', severity === Severity.Info ? 'status' : 'alert');
-		const [icon, severityLabel] = severity === Severity.Warning
-			? [Lxicon.warning, localize('workbench.editorOpenWarning', 'Warning')] as const
-			: severity === Severity.Info
-				? [Lxicon.info, localize('workbench.editorOpenInfo', 'Information')] as const
-				: [Lxicon.error, localize('workbench.editorOpenError', 'Error')] as const;
-		this.severityIcon.setAttribute('aria-label', severityLabel);
+		this.severityIcon.setAttribute('aria-label', SeverityIcon.getLabel(severity));
 		this.severityIcon.replaceChildren();
-		appendIcon(icon, this.severityIcon);
+		appendIcon(SeverityIcon.getIcon(severity), this.severityIcon);
 		this.title.textContent = error?.forceMessage ? error.message : this.input
 			? localize('workbench.editorOpenFailure', 'Unable to open {0}', this.input.label || basename(this.input.resource))
 			: localize('workbench.editorOpenFailureGeneric', 'Unable to open editor');

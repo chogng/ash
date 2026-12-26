@@ -12,6 +12,7 @@ test('ViewPane progress follows delay, body visibility, completion and disposal'
 	try {
 		const { ViewPane } = await import('../../viewPane.js');
 		class ProgressPane extends ViewPane {
+			setLoading(active: boolean): void { this.setViewLoading(active); }
 			constructor() { super(dom.window.document.body, { id: 'progress', title: 'Search' }); }
 		}
 		using pane = new ProgressPane();
@@ -19,9 +20,16 @@ test('ViewPane progress follows delay, body visibility, completion and disposal'
 		const indicator = pane.getProgressIndicator();
 		assert.equal(pane.getProgressIndicator(), indicator);
 		const bar = pane.element.querySelector<HTMLProgressElement>('progress')!;
-		const early = indicator.show(true, 150);
-		early.done();
+		pane.setLoading(true);
+		pane.setLoading(false);
 		mock.timers.tick(150);
+		assert.equal(bar.hidden, true);
+		pane.setLoading(true);
+		mock.timers.tick(100);
+		pane.setLoading(true);
+		mock.timers.tick(50);
+		assert.equal(bar.hidden, false);
+		pane.setLoading(false);
 		assert.equal(bar.hidden, true);
 		const runner = indicator.show(100, 150);
 		runner.worked(25);

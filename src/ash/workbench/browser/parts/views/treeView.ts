@@ -1,4 +1,5 @@
 import './media/views.css';
+import { IActivityService, NumberBadge } from '../../../services/activity/common/activity.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -67,6 +68,7 @@ export class TreeView extends Disposable {
 	private readonly collapsed = this._register(new Emitter<ITreeItem>());
 	public readonly onDidCollapseItem = this.collapsed.event;
 	private options: ITreeViewOptions = {};
+	private readonly badgeActivity = this._register(new MutableDisposable());
 	private empty = false;
 	private readonly emptyChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeWelcomeState = this.emptyChanged.event;
@@ -89,6 +91,7 @@ export class TreeView extends Disposable {
 		@IResourceIconRenderer private readonly resourceIcons: IResourceIconRenderer,
 		@ITreeViewsDnDService private readonly dragTransfers: ITreeViewsDnDService,
 		@IFileService private readonly files: IFileService,
+		@IActivityService private readonly activity: IActivityService,
 	) {
 		super();
 		this.collapseAction = this._register(new Action(`treeView.${id}.collapseAll`, localize('treeView.collapseAll', 'Collapse All'), '', true, () => this.collapseAll()));
@@ -104,7 +107,13 @@ export class TreeView extends Disposable {
 	public getActions(): readonly IAction[] { return this.options.showCollapseAllAction ? [this.collapseAction] : []; }
 	public configure(options: ITreeViewOptions): void {
 		const remount = options.canSelectMany !== undefined && options.canSelectMany !== this.options.canSelectMany;
+		const previous = this.options.badge;
 		this.options = { ...this.options, ...options };
+		const badge = this.options.badge;
+		if (badge?.value !== previous?.value || badge?.tooltip !== previous?.tooltip) {
+			this.badgeActivity.clear();
+			if (badge) this.badgeActivity.value = this.activity.showViewActivity(this.id, { badge: new NumberBadge(badge.value, () => badge.tooltip) });
+		}
 		if (remount && this.container) {
 			const container = this.container;
 			const visible = this.visible;
@@ -516,28 +525,15 @@ export class TreeViewPane extends ViewPane {
 		scope.createKey('view', treeView.id);
 		this.titleMenu = this._register(menus.createMenu(MenuId.for('view/title'), scope));
 		this._register(this.titleMenu.onDidChange(() => this.updateTitleArea()));
-		const badge = h(container.ownerDocument, 'span');
-		badge.className = 'ash-custom-tree-badge';
-		this.titleElement.after(badge);
 		const updateTitle = () => {
 			this.setTitle(treeView.title);
 			this.updateTitleDescription(treeView.description);
-			badge.hidden = !treeView.badge;
-			badge.textContent = treeView.badge ? String(treeView.badge.value) : '';
-			badge.title = treeView.badge?.tooltip ?? '';
-			badge.setAttribute('aria-label', treeView.badge?.tooltip ?? '');
 			this.updateTitleArea();
 		};
 		this._register(treeView.onDidChangeActions(updateTitle));
 		this._register(treeView.onDidChangeWelcomeState(() => this.viewWelcomeState.fire()));
 		updateTitle();
-		const loading = this._register(new MutableDisposable());
-		this._register(treeView.onDidChangeLoading(active => {
-			if (active && !loading.value) {
-				const progress = this.getProgressIndicator().show(true, 150);
-				loading.value = toDisposable(() => progress.done());
-			} else if (!active) loading.clear();
-		}));
+		this._register(treeView.onDidChangeLoading(active => this.setViewLoading(active)));
 		treeView.show(this.contentElement);
 		const welcome = this._register(instantiation.createInstance(ViewWelcomeController, this.contentElement, this, ViewsRegistry));
 		welcome.update();

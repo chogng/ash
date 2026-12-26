@@ -32,6 +32,8 @@ import { IViewDescriptorService, WorkbenchViewRegistry, ViewContainerLocation, V
 import { HoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { setHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { ViewDescriptorService } from '../../../../services/views/browser/viewDescriptorService.js';
+import { IActivityService, NumberBadge } from '../../../../services/activity/common/activity.js';
+import { ActivityService } from '../../../../services/activity/browser/activityService.js';
 import { MainThreadTreeViews } from '../../../browser/mainThreadTreeViews.js';
 import { PaneComposite } from '../../../../browser/panecomposite.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
@@ -91,6 +93,8 @@ resources.add(registry.registerViewContainer(first));
 resources.add(registry.registerViewContainer(second));
 const descriptors = resources.add(services.createInstance(ViewDescriptorService, { registry }));
 services.registerInstance(IViewDescriptorService, descriptors);
+const activity = resources.add(services.createInstance(ActivityService));
+services.registerInstance(IActivityService, activity);
 const composites = [first, second].map((descriptor, index) => {
 	const composite = resources.add(services.createInstance(PaneComposite, document.querySelector<HTMLElement>(index ? '#second' : '#first')!, {
 		viewContainer: descriptor, model: descriptors.getViewContainerModel(descriptor.id), onDidFailCreateView: (error: unknown) => { throw error; },
@@ -160,6 +164,7 @@ declare global {
 			refreshBranches(state: 'fail' | 'recover' | 'quota', full?: boolean): void;
 			operation(action: string, handles?: string[], options?: JsonValue): Promise<void>;
 			iconReads(): readonly string[];
+			badges(container: string): { count: number; description: string; }[];
 			move(): void; stop(): void; block(): void; release(): void; aborted(): boolean; stale(): boolean;
 			accessible(help: boolean): string | undefined; verbosity(value: boolean): void; dispose(): void;
 		};
@@ -168,6 +173,8 @@ declare global {
 window.treeIntegration = {
 	requests: () => requests, commands: () => commands,
 	iconReads: () => iconReads,
+	badges: container => activity.getViewContainerActivities(container).flatMap(({ badge }) =>
+		badge instanceof NumberBadge ? [{ count: badge.number, description: badge.getDescription() }] : []),
 	operation: (action, handles, options) => bridge.handleOperation({ method: 'treeViewOperation', registrationId: 'tree', action, ...(handles ? { handles } : {}), ...(options === undefined ? {} : { options }) }, source, new AbortController().signal),
 	refresh: (value, handle) => { label = value; bridge.handleChange({ method: 'treeViewChanged', registrationId: 'tree', ...(handle ? { handles: [handle] } : {}) }, source); },
 	refreshBranches: (state, full) => {

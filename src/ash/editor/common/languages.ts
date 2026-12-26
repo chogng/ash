@@ -1,4 +1,5 @@
 import { Lxicon } from '../../base/common/lxicons.js';
+import { MarkerSeverity } from '../../platform/markers/common/markers.js';
 import type { ThemeIcon } from '../../base/common/themables.js';
 import { Range, type IRange } from './core/range.js';
 import { type TextSnapshot, normalizeTextLineEndings } from './core/textChange.js';
@@ -698,7 +699,7 @@ export interface FoldingRangeSnapshot {
 
 export interface FoldingRangeUpdate extends FoldingRangeSnapshot {
 	/** Replace a window in the supplied snapshot and shift the remaining suffix. */
-	readonly splice?: { readonly start: number; readonly deleteCount: number; readonly suffixShift: number };
+	readonly splice?: { readonly start: number; readonly deleteCount: number; readonly suffixShift: number; };
 }
 
 export interface LanguageFoldingRangeRequest extends LanguageFeatureRequest {
@@ -1803,6 +1804,30 @@ export enum LanguageDiagnosticSeverity {
 	Hint = 'hint',
 }
 
+const diagnosticSeverities = {
+	[MarkerSeverity.Error]: LanguageDiagnosticSeverity.Error,
+	[MarkerSeverity.Warning]: LanguageDiagnosticSeverity.Warning,
+	[MarkerSeverity.Info]: LanguageDiagnosticSeverity.Information,
+	[MarkerSeverity.Hint]: LanguageDiagnosticSeverity.Hint,
+};
+
+export function toLanguageDiagnosticSeverity(severity: MarkerSeverity): LanguageDiagnosticSeverity {
+	return diagnosticSeverities[severity];
+}
+
+const markerSeverities = new Map<string, MarkerSeverity>(MarkerSeverity.ordered.map(severity => [diagnosticSeverities[severity], severity]));
+
+export function isLanguageDiagnosticSeverity(value: unknown): value is LanguageDiagnosticSeverity {
+	return typeof value === 'string' && markerSeverities.has(value);
+}
+
+/** Extension diagnostics use the same string values as editor diagnostics. */
+export function toMarkerSeverity(value: `${LanguageDiagnosticSeverity}`): MarkerSeverity {
+	const severity = markerSeverities.get(value);
+	if (severity === undefined) throw new TypeError(`Unknown diagnostic severity: ${value}`);
+	return severity;
+}
+
 export type LanguageDiagnosticCode = string | number;
 
 export interface LanguageDiagnostic {
@@ -1831,7 +1856,7 @@ export function normalizeLanguageDiagnosticResult(value: LanguageDiagnosticResul
 			throw new TypeError('Language diagnostic must be an object');
 		}
 		validateRange(diagnostic.range);
-		if (!Object.values(LanguageDiagnosticSeverity).includes(diagnostic.severity)) {
+		if (!isLanguageDiagnosticSeverity(diagnostic.severity)) {
 			throw new TypeError('Unknown language diagnostic severity');
 		}
 		if (typeof diagnostic.message !== 'string' || diagnostic.message.trim().length === 0) {

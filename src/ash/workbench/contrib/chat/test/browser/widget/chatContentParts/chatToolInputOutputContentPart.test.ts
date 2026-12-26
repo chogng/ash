@@ -323,14 +323,21 @@ suite('Tool activity and input/output presentation', () => {
 			part.render({ ...base, result: result(target) }, source, { generatedImages: false });
 			assert.equal(part.domNode.querySelector('script'), null);
 			const button = part.domNode.querySelector('button')!;
+			button.focus();
 			button.click();
+			button.click();
+			assert.equal(document.activeElement, button);
+			assert.equal(button.getAttribute('aria-busy'), 'true');
+			assert.equal(requests.length, targets.indexOf(target) + 1);
 			assert.equal(requests.at(-1)?.source, source.sessionId);
 			assert.deepEqual(requests.at(-1)?.target, target);
 			assert.equal(requests.at(-1)?.signal.aborted, false);
 			part.setVisible(false);
 			assert.equal(requests.at(-1)?.signal.aborted, true);
 			button.click(); assert.equal(requests.length, targets.indexOf(target) + 1);
-			part.setVisible(true); assert.equal(button.disabled, false);
+			part.setVisible(true);
+			assert.equal(button.hasAttribute('aria-busy'), false);
+			assert.equal(button.disabled, false);
 		}
 		part.render({ ...base, result: { ...result(targets[0]), isError: true } }, source, { generatedImages: false });
 		assert.equal(part.domNode.querySelectorAll('button').length, 0);
@@ -499,7 +506,8 @@ suite('Rendered tool input/output', () => {
 		await page.locator('main').screenshot({ path: browserTests.info.outputPath('disclosure-titles.png') });
 		await thought.click();
 		await page.locator('.ash-chat-thinking strong').dblclick();
-		assert.equal(await page.evaluate(() => window.getSelection()!.toString()), 'Git');
+		// Native word selection on Windows can include the space after the word.
+		assert.match(await page.evaluate(() => window.getSelection()!.toString()), /^Git ?$/u);
 		await groupTitle.click();
 		const command = group.locator('.ash-chat-tool-invocation').first();
 		const commandTitle = command.locator(':scope > summary');
@@ -608,7 +616,13 @@ suite('Rendered tool input/output', () => {
 		await page.mouse.wheel(0, 24);
 		await expect.poll(positions).toEqual(['bottom', 'bottom', 24]);
 
-		await output.hover();
+		// The output is now partially clipped. Locator.hover() would scroll the group
+		// back up to reveal the whole output before the first upward wheel event.
+		const bounds = await output.boundingBox();
+		assert.ok(bounds);
+		await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		assert.ok(await output.evaluate(node => node.matches(':hover')));
+		assert.deepEqual(await positions(), ['bottom', 'bottom', 24]);
 		await page.mouse.wheel(0, -2000);
 		await expect.poll(positions).toEqual(['top', 'bottom', 24]);
 		await page.mouse.wheel(0, -2000);
@@ -619,6 +633,7 @@ suite('Rendered tool input/output', () => {
 
 	test('a single command scrolls its script and output independently and lets short streams pass through', async () => {
 		const { page } = browserTests;
+		await page.setViewportSize({ width: 960, height: 900 });
 		await page.goto('/chatTranscript.html?sessions&workbench&locale=zh-CN');
 		const items = groupChatTools([
 			completedCommand(0, 'sh', ['-c', 'echo hello\n'.repeat(40)], '/workspace', 'hello\n'.repeat(40)),
@@ -638,6 +653,7 @@ suite('Rendered tool input/output', () => {
 		const stdout = viewport.locator('[data-tool-section="stdout"] pre');
 		const stderr = viewport.locator('[data-tool-section="stderr"] pre');
 		const positions = () => Promise.all([script, stdout, stderr, viewport].map(region => region.evaluate(node => node.scrollTop)));
+		await expect(stderr).toBeInViewport({ ratio: 1 });
 		await script.hover();
 		await page.mouse.wheel(0, 48);
 		await expect.poll(positions).toEqual([48, 0, 0, 0]);
@@ -645,6 +661,7 @@ suite('Rendered tool input/output', () => {
 		await page.mouse.wheel(0, 48);
 		await expect.poll(positions).toEqual([48, 48, 0, 0]);
 		await stderr.hover();
+		assert.deepEqual(await positions(), [48, 48, 0, 0]);
 		await page.mouse.wheel(0, 48);
 		await expect.poll(positions).toEqual([48, 48, 0, 48]);
 	});

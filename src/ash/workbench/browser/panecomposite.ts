@@ -71,6 +71,8 @@ export class PaneComposite extends ViewPaneContainer implements IPaneComposite {
 		return paneTitle && paneTitle !== this.title ? `${this.title}: ${paneTitle}` : this.title;
 	}
 
+	get mergedViewId(): string | undefined { return this.mergedPane?.id; }
+
 	setMergedTitleActionsHost(host?: HTMLElement, actions?: HTMLElement): void {
 		this.mergedPane?.setHeaderActionsHost(host, actions);
 	}

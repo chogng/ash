@@ -77,6 +77,16 @@ test('Completion widget projects named options, focus and ARIA into the content 
 	dom.window.close();
 });
 
+test('Completion highlights translate code points into contiguous UTF-16 ranges', () => {
+	using fixture = createFixture('con');
+	accept(fixture.store, fixture.model, 1, [{
+		...completion('file', '😀console', CompletionItemKind.File, 'a😀bc'),
+		labelMatchIndices: [1, 2, 3, 7], detailMatchIndices: [1, 2],
+	}]);
+	const matches = fixture.suggest.widget.element.querySelectorAll('.ash-icon-label-highlight');
+	assert.deepEqual([...matches].map(node => node.textContent), ['con', 'e', '😀b']);
+});
+
 test('File and folder completions use resource icon classes in the Editor widget', () => {
 	using fixture = createFixture('con');
 	accept(fixture.store, fixture.model, 1, [

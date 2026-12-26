@@ -116,7 +116,7 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 			}
 			if (hadFocus) this.focus();
 		}
-		for (const button of this.buttons) button.enabled = !this.running;
+		for (const button of this.buttons) button.busy = this.running;
 		if (!this.claim.value) {
 			this.claim.value = this.delegate.noticeHost.occupy(ChatInputNoticeLane.Notification, {
 				focusTarget: this,
@@ -135,11 +135,9 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 		const notification = this.current;
 		const action = notification?.actions[index];
 		if (!notification || !action || !this.canFocus() || this.running || this.isDisposed) return;
-		const document = this.domNode.ownerDocument;
-		const focused = this.hasFocus() ? document.activeElement as HTMLElement : undefined;
 		this.running = true;
 		this.actionError.textContent = '';
-		for (const button of this.buttons) button.enabled = false;
+		for (const button of this.buttons) button.busy = true;
 		try {
 			await this.execute(action);
 			if (!this.isDisposed) this.notifications.dismissNotification(notification.id, notification);
@@ -149,15 +147,7 @@ export class ChatInputNotificationWidget extends Disposable implements IChatInpu
 			}
 		} finally {
 			this.running = false;
-			if (!this.isDisposed) {
-				for (const button of this.buttons) button.enabled = true;
-				// Disabling an action can put focus on body. Restore it before the queued
-				// dismissal releases the lane, without taking focus from an opened picker.
-				if (focused && this.current === notification && this.canFocus() && document.activeElement === document.body) {
-					if (focused.isConnected) focused.focus();
-					else this.focus();
-				}
-			}
+			for (const button of this.buttons) button.busy = false;
 		}
 	}
 

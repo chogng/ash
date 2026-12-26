@@ -7,7 +7,6 @@ import type { ChatTurnErrorAction, IChatListItem } from '../../../common/model/c
 /** Renders the literal error detail and delegates recovery to the owning conversation. */
 export class ChatErrorContentPart extends Disposable {
 	private readonly buttons: Button[] = [];
-	private running = false;
 
 	constructor(
 		article: HTMLElement,
@@ -41,16 +40,12 @@ export class ChatErrorContentPart extends Disposable {
 	}
 
 	private async runAction(action: ChatTurnErrorAction): Promise<void> {
-		if (this.running || this.isDisposed || !this.controls.isConnected) return;
-		this.running = true;
-		for (const button of this.buttons) button.element.setAttribute('aria-disabled', 'true');
+		if (this.isDisposed || !this.controls.isConnected) return;
+		for (const button of this.buttons) button.busy = true;
 		try {
 			await this.onAction?.(action);
 		} finally {
-			this.running = false;
-			if (!this.isDisposed) {
-				for (const button of this.buttons) button.element.removeAttribute('aria-disabled');
-			}
+			for (const button of this.buttons) button.busy = false;
 		}
 	}
 }

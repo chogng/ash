@@ -1,28 +1,20 @@
-import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h } from '../../../../../base/browser/dom.js';
 import { observeIntersection } from '../../../../../base/browser/observer.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
-import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
-import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
+import Severity from '../../../../../base/common/severity.js';
 import { localize } from '../../../../../nls.js';
-import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ViewNotification } from '../../../../browser/parts/views/viewNotification.js';
 import '../media/sessionsListNotification.css';
 
 /** A reversible list change stays available for ten visible seconds. */
 export class SessionsListNotification extends Disposable {
-	constructor(container: HTMLElement, message: string, undo: () => void | Promise<void>, notifications: INotificationService, restoreFocus: () => void, closed?: () => void) {
+	constructor(container: HTMLElement, message: string, undo: () => void | Promise<void>, instantiation: IInstantiationService, restoreFocus: () => void, closed?: () => void) {
 		super();
 		const document = container.ownerDocument;
-		const region = h(document, 'div', { className: 'ash-sessions-list-notification', attributes: { role: 'group', 'aria-label': message } },
-			h(document, 'span', {}, message));
-		this._register(toDisposable(() => {
-			if (region.contains(document.activeElement)) restoreFocus();
-			region.remove();
-			closed?.();
-		}));
+		const region = h(document, 'div', { className: 'ash-sessions-list-notification', attributes: { role: 'group' } });
 		const timer = this._register(new RunOnceScheduler(() => this.dispose(), 10000));
 		let remaining = 10000;
 		let started: number | undefined;
@@ -30,7 +22,7 @@ export class SessionsListNotification extends Disposable {
 		let hovered = false;
 		let busy = false;
 		const update = () => {
-			const paused = !visible || document.hidden || hovered || busy || region.contains(document.activeElement);
+			const paused = !visible || document.hidden || hovered || busy || region.contains(getActiveElement(document));
 			if (paused && started !== undefined) {
 				remaining = Math.max(0, remaining - (Date.now() - started));
 				timer.cancel();
@@ -40,30 +32,31 @@ export class SessionsListNotification extends Disposable {
 				timer.schedule(remaining);
 			}
 		};
-		const action = this._register(new Button(region, {
-			...defaultButtonStyles, label: localize('sessions.list.undo', 'Undo'), size: 'small', presentation: 'secondary',
-			ariaLabel: localize('sessions.list.undoLabel', 'Undo: {0}', message),
-			onClick: async () => {
-				if (busy) return;
-				busy = true;
-				update();
-				action.element.setAttribute('aria-disabled', 'true');
-				try {
-					await undo();
-					this.dispose();
-				} catch (error) {
-					notifications.error(toErrorMessage(error));
-					if (this.isDisposed) return;
-					action.element.removeAttribute('aria-disabled');
-					busy = false;
+		this._register(instantiation.createInstance(ViewNotification, region, {
+			message, severity: Severity.Info,
+			action: {
+				label: localize('sessions.list.undo', 'Undo'),
+				ariaLabel: localize('sessions.list.undoLabel', 'Undo: {0}', message),
+				run: async () => {
+					busy = true;
 					update();
-				}
+					try {
+						await undo();
+						this.dispose();
+					} finally {
+						if (!this.isDisposed) {
+							busy = false;
+							update();
+						}
+					}
+				},
 			},
+			dismiss: { run: () => this.dispose() },
 		}));
-		const dismiss = localize('sessions.list.dismiss', 'Dismiss');
-		this._register(new Button(region, {
-			...defaultButtonStyles, label: dismiss, title: dismiss, iconOnly: true, icon: Lxicon.close, size: 'small', presentation: 'secondary',
-			onClick: () => this.dispose(),
+		this._register(toDisposable(() => {
+			if (region.contains(getActiveElement(document))) restoreFocus();
+			region.remove();
+			closed?.();
 		}));
 		this._register(addDisposableListener(region, 'keydown', event => {
 			if (event.key === 'Escape' && !event.isComposing) {

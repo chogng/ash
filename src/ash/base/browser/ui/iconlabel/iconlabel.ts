@@ -7,8 +7,8 @@ import type { IMatch } from '../../../common/filters.js';
 import { URI } from '../../../common/uri.js';
 import type { Icon } from '../../../common/icon.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
-import { h, text as createText } from '../../dom.js';
-import { renderLabelWithIcons } from './iconLabels.js';
+import { h } from '../../dom.js';
+import { HighlightedLabel } from '../highlightedlabel/highlightedLabel.js';
 
 export interface IconLabelValueOptions {
 	readonly title?: HoverContent;
@@ -52,12 +52,11 @@ export class IconLabel extends Disposable {
 	readonly labelElement: HTMLSpanElement;
 
 	private readonly labelContainer: HTMLSpanElement;
-	private readonly descriptionHover = this._register(new MutableDisposable<IManagedHover>());
 	private readonly titleHover = this._register(new MutableDisposable<IManagedHover>());
 	private readonly supportIcons: boolean;
 	private readonly hoverTarget: HTMLElement;
 	private appliedClasses: readonly string[] = [];
-	private descriptionElement: HTMLSpanElement | undefined;
+	private description: HighlightedLabel | undefined;
 	private suffixElement: HTMLSpanElement | undefined;
 	private suffixIconElement: HTMLSpanElement | undefined;
 	private suffixIconId: string | undefined;
@@ -112,10 +111,16 @@ export class IconLabel extends Disposable {
 
 		const supportIcons = options?.supportIcons ?? this.supportIcons;
 		const separator = options?.separator ?? '/';
-		const escapedName = normalizeLabel(label ?? '', options?.matches, options?.labelEscapeNewLines === true, separator);
-		const escapedDescription = normalizeLabel(description, options?.descriptionMatches, options?.labelEscapeNewLines === true);
-		this.renderName(escapedName.value ?? '', supportIcons, escapedName.matches, separator, options?.domId);
-		this.renderDescription(typeof escapedDescription.value === 'string' ? escapedDescription.value : undefined, escapedDescription.matches, supportIcons, options?.descriptionTitle);
+		const escapeNewLines = options?.labelEscapeNewLines === true;
+		this.renderName(label ?? '', supportIcons, options?.matches, separator, options?.domId, escapeNewLines);
+		if (description !== undefined || this.description) {
+			if (!this.description) {
+				this.description = this._register(new HighlightedLabel(this.labelContainer));
+				this.description.element.classList.add('ash-icon-label-description');
+			}
+			this.description.element.hidden = !description;
+			this.description.set(description, options?.descriptionMatches, options?.descriptionTitle, escapeNewLines, supportIcons);
+		}
 		this.renderSuffix(options?.suffix);
 		this.renderSuffixIcon(options?.suffixIcon);
 		this.setHover(this.titleHover, this.hoverTarget, options?.title);
@@ -156,11 +161,12 @@ export class IconLabel extends Disposable {
 		matches: readonly IMatch[] | undefined,
 		separator: string,
 		domId: string | undefined,
+		escapeNewLines: boolean,
 	): void {
 		// Buttons frequently publish the same plain label as their state changes.
 		// Reuse only an unadorned segment, never a highlighted or multi-part name.
 		const segment = this.labelElement.firstElementChild;
-		if (typeof label === 'string' && !supportIcons && !matches?.length && !domId
+		if (typeof label === 'string' && !supportIcons && !escapeNewLines && !matches?.length && !domId
 			&& !this.labelElement.id && !this.labelElement.classList.contains('multiple')
 			&& this.labelElement.childNodes.length === 1 && segment?.className === 'ash-icon-label-segment'
 			&& !segment.childElementCount && segment.textContent === label) return;
@@ -185,8 +191,7 @@ export class IconLabel extends Disposable {
 				const end = Math.min(offset + value.length, match.end);
 				return start < end ? [{ start: start - offset, end: end - offset }] : [];
 			});
-			if (supportIcons) renderLabelWithIcons(segment, value, { matches: segmentMatches });
-			else appendTextWithMatches(segment, value, offset, matches);
+			HighlightedLabel.render(segment, value, segmentMatches, escapeNewLines, supportIcons);
 			this.labelElement.append(segment);
 			offset += value.length;
 			if (index < labels.length - 1) {
@@ -199,23 +204,6 @@ export class IconLabel extends Disposable {
 		}
 	}
 
-	private renderDescription(
-		description: string | undefined,
-		matches: readonly IMatch[] | undefined,
-		supportIcons: boolean,
-		title: HoverContent,
-	): void {
-		if (description !== undefined || this.descriptionElement) {
-			const element = this.descriptionElement ??= this.createDescriptionElement();
-			element.replaceChildren();
-			element.hidden = !description;
-			if (supportIcons) renderLabelWithIcons(element, description ?? '', { matches });
-			else appendTextWithMatches(element, description ?? '', 0, matches);
-			this.setHover(this.descriptionHover, element, title);
-		} else {
-			this.descriptionHover.clear();
-		}
-	}
 
 	private renderSuffix(suffix: string | undefined): void {
 		if (suffix !== undefined || this.suffixElement) {
@@ -240,12 +228,6 @@ export class IconLabel extends Disposable {
 		}
 	}
 
-	private createDescriptionElement(): HTMLSpanElement {
-		const element = h(this.element.ownerDocument, 'span');
-		element.className = 'ash-icon-label-description';
-		this.labelContainer.append(element);
-		return element;
-	}
 
 	private createSuffixElement(): HTMLSpanElement {
 		const element = h(this.element.ownerDocument, 'span');
@@ -276,84 +258,4 @@ export class IconLabel extends Disposable {
 		if (content === undefined || content === '') return;
 		slot.value = getHoverDelegate().setupHover({ target, content });
 	}
-}
-
-function appendTextWithMatches(
-	container: HTMLElement,
-	text: string,
-	start: number,
-	matches: readonly IMatch[] | undefined,
-): void {
-	if (!text) return;
-	if (!matches || matches.length === 0) {
-		container.textContent = text;
-		return;
-	}
-	let cursor = 0;
-	for (const match of matches) {
-		const localStart = Math.max(0, match.start - start);
-		const localEnd = Math.min(text.length, match.end - start);
-		if (localStart >= localEnd || localStart < cursor) continue;
-		if (localStart > cursor) container.append(createText(container.ownerDocument, text.slice(cursor, localStart)));
-		const highlight = h(container.ownerDocument, 'span');
-		highlight.className = 'ash-icon-label-highlight';
-		highlight.textContent = text.slice(localStart, localEnd);
-		container.append(highlight);
-		cursor = localEnd;
-	}
-	if (cursor < text.length) container.append(createText(container.ownerDocument, text.slice(cursor)));
-}
-
-function normalizeLabel(
-	value: string | readonly string[] | undefined,
-	matches: readonly IMatch[] | undefined,
-	escapeNewLines: boolean,
-	separator = '/',
-): { readonly value: string | readonly string[] | undefined; readonly matches: readonly IMatch[] | undefined; } {
-	if (!escapeNewLines || value === undefined) return { value, matches };
-	if (typeof value !== 'string') {
-		let sourceOffset = 0;
-		let outputOffset = 0;
-		const normalized: string[] = [];
-		const normalizedMatches: IMatch[] = [];
-		for (const [index, segment] of value.entries()) {
-			const result = escapeLabelNewLines(segment);
-			normalized.push(result.value);
-			for (const match of matches ?? []) {
-				const start = Math.max(sourceOffset, match.start);
-				const end = Math.min(sourceOffset + segment.length, match.end);
-				if (start < end) normalizedMatches.push({ start: outputOffset + result.offset(start - sourceOffset), end: outputOffset + result.offset(end - sourceOffset) });
-			}
-			sourceOffset += segment.length + (index < value.length - 1 ? separator.length : 0);
-			outputOffset += result.value.length + (index < value.length - 1 ? separator.length : 0);
-		}
-		return { value: normalized, matches: normalizedMatches };
-	}
-	const result = escapeLabelNewLines(value);
-	return { value: result.value, matches: matches?.map(match => ({ start: result.offset(match.start), end: result.offset(match.end) })) };
-}
-
-function escapeLabelNewLines(value: string): { readonly value: string; readonly offset: (sourceOffset: number) => number; } {
-	const offsets = new Array<number>(value.length + 1);
-	let result = '';
-	let sourceOffset = 0;
-	while (sourceOffset < value.length) {
-		offsets[sourceOffset] = result.length;
-		if (value[sourceOffset] === '\r' && value[sourceOffset + 1] === '\n') {
-			result += '↵';
-			sourceOffset += 2;
-			offsets[sourceOffset] = result.length;
-			continue;
-		}
-		if (value[sourceOffset] === '\r' || value[sourceOffset] === '\n') {
-			result += '↵';
-			sourceOffset += 1;
-			offsets[sourceOffset] = result.length;
-			continue;
-		}
-		result += value[sourceOffset];
-		sourceOffset += 1;
-	}
-	offsets[value.length] ??= result.length;
-	return { value: result, offset: sourceOffset => offsets[Math.max(0, Math.min(value.length, sourceOffset))] ?? result.length };
 }

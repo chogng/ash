@@ -21,7 +21,6 @@ export class ImplicitContextAttachmentWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly button: Button;
 	private readonly controller = new AbortController();
-	private pending = false;
 
 	constructor(
 		container: HTMLElement,
@@ -71,7 +70,6 @@ export class ImplicitContextAttachmentWidget extends Disposable {
 		const resource = this.editorInput?.resource;
 		const hadFocus = this.button.hasFocus();
 		this.domNode.hidden = !resource;
-		this.button.enabled = !this.pending;
 		if (!resource) {
 			if (hadFocus) this.focusInput();
 			return;
@@ -85,10 +83,9 @@ export class ImplicitContextAttachmentWidget extends Disposable {
 
 	private async attach(): Promise<void> {
 		const input = this.editorInput;
-		if (!input || this.pending) return;
+		if (!input) return;
 		const resource = input.resource;
-		this.pending = true;
-		this.render();
+		this.button.busy = true;
 		try {
 			// Capture the clicked source, while the shared draft owner gates sending and cancels stale reads.
 			const attached = await this.attachments.acquireContext(async draftSignal => {
@@ -102,7 +99,7 @@ export class ImplicitContextAttachmentWidget extends Disposable {
 		} catch (error) {
 			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(localize('chat.context.failed', 'Could not add context: {0}', String(error)));
 		} finally {
-			this.pending = false;
+			this.button.busy = false;
 			if (!this.isDisposed) this.render();
 		}
 	}

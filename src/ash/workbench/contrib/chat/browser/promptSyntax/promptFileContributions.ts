@@ -14,7 +14,8 @@ import { ICodeEditorService } from '../../../../../editor/browser/services/codeE
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IModelService } from '../../../../../editor/common/services/model.js';
-import { IMarkerService, MarkerSeverity } from '../../../../../platform/markers/common/markers.js';
+import { IMarkerService } from '../../../../../platform/markers/common/markers.js';
+import { toMarkerSeverity } from '../../../../../editor/common/languages.js';
 import { PromptFileParser } from '../../common/promptSyntax/promptFileParser.js';
 import { PromptHeaderAutocompletion } from '../../common/promptSyntax/languageProviders/promptHeaderAutocompletion.js';
 import { PromptHoverProvider } from '../../common/promptSyntax/languageProviders/promptHovers.js';
@@ -126,7 +127,7 @@ export class PromptLanguageFeaturesProvider extends Disposable {
 				startColumn: diagnostic.range.startColumn,
 				endLineNumber: diagnostic.range.endLineNumber,
 				endColumn: diagnostic.range.endColumn,
-				severity: diagnostic.severity === 'warning' ? MarkerSeverity.Warning : MarkerSeverity.Error,
+				severity: toMarkerSeverity(diagnostic.severity),
 				message: diagnostic.message, source: diagnostic.source,
 				...(diagnostic.code === undefined ? {} : { code: String(diagnostic.code) }),
 			})));

@@ -58,12 +58,10 @@ export class ChatForkActionViewItem extends Disposable {
 	}
 
 	private async run(toSide: boolean): Promise<void> {
-		if (this.spinner.value || this.button.hidden || !this.isVisible()) return;
+		if (this.button.busy || this.button.hidden || !this.isVisible()) return;
 		const progress = localize('chat.forkConversation.running', 'Forking chat');
-		const button = this.button.element;
-		this.spinner.value = createPixelSpinner(button, { variant: 'ring' });
-		button.setAttribute('aria-busy', 'true');
-		button.setAttribute('aria-disabled', 'true');
+		this.spinner.value = createPixelSpinner(this.button.element, { variant: 'ring' });
+		this.button.busy = true;
 		this.button.setTitle(progress);
 		status(progress);
 		try {
@@ -75,8 +73,7 @@ export class ChatForkActionViewItem extends Disposable {
 		} finally {
 			if (!this.isDisposed) {
 				this.spinner.clear();
-				button.removeAttribute('aria-busy');
-				button.removeAttribute('aria-disabled');
+				this.button.busy = false;
 				this.button.setTitle(this.label);
 			}
 		}

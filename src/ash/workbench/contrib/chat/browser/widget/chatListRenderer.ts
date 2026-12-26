@@ -667,7 +667,6 @@ export class ChatListItemRenderer extends Disposable {
 		commands: readonly { readonly id: string; readonly label: string; readonly icon: Icon; }[],
 		getTarget: () => object | undefined,
 	): () => void {
-		let pending = false;
 		const buttons = commands.map(command => {
 			const button = lifetime.add(new Button(actions, {
 				...defaultButtonStyles, label: command.label, title: command.label, icon: command.icon, iconOnly: true, presentation: 'quiet', size: 'small',
@@ -675,9 +674,8 @@ export class ChatListItemRenderer extends Disposable {
 			lifetime.add(button.onDidClick(async event => {
 				event.stopPropagation();
 				const target = getTarget();
-				if (pending || button.hidden || !target || !this.options.isVisible()) return;
-				pending = true;
-				for (const action of buttons) action.element.setAttribute('aria-disabled', 'true');
+				if (button.hidden || !target || !this.options.isVisible()) return;
+				for (const action of buttons) action.busy = true;
 				try {
 					await this.commands.executeCommand(command.id, target);
 				} catch (error) {
@@ -685,8 +683,7 @@ export class ChatListItemRenderer extends Disposable {
 						this.notifications.error(localize('chat.messageAction.failed', 'Could not run {0}: {1}', command.label, String(error)));
 					}
 				} finally {
-					pending = false;
-					if (!this.isDisposed) for (const action of buttons) action.element.removeAttribute('aria-disabled');
+					for (const action of buttons) action.busy = false;
 				}
 			}));
 			return button;

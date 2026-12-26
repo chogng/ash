@@ -2,8 +2,7 @@ import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextv
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
-import Severity from '../../../../base/common/severity.js';
+import { SeverityIcon } from '../../../../base/browser/ui/severityIcon/severityIcon.js';
 import { getCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -71,7 +70,7 @@ export class LanguageStatusContribution extends Disposable {
 		const severity = Math.max(...statuses.map(status => status.severity));
 		const entry = {
 			text, tooltip, ariaLabel: `${text}. ${tooltip}`,
-			icon: severity >= Severity.Error ? Lxicon.error : severity >= Severity.Warning ? Lxicon.warning : Lxicon.info,
+			icon: SeverityIcon.getIcon(severity),
 			showProgress: statuses.some(status => status.busy),
 			run: (_anchor: HTMLElement | undefined, event: MouseEvent | KeyboardEvent | undefined) => this.open((event?.detail ?? 0) === 0),
 		};

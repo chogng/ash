@@ -26,7 +26,7 @@ for (const [name, value] of Object.entries({
 
 const { toDisposable, DisposableStore } = await import('../../../../../../base/common/lifecycle.js');
 const { ContextKeyService, IContextKeyService } = await import('../../../../../../platform/contextkey/browser/contextKeyService.js');
-const { ViewContainerLocation } = await import('../../../../../../workbench/common/views.js');
+const { ViewContainerLocation, IViewDescriptorService } = await import('../../../../../../workbench/common/views.js');
 const { ViewPaneContainer } = await import('../../../../../../workbench/browser/parts/views/viewPaneContainer.js');
 const { InstantiationService } = await import('../../../../../../platform/instantiation/common/instantiationService.js');
 const { BrowserStorageService } = await import('../../../../../../workbench/services/storage/browser/storageService.js');
@@ -59,6 +59,7 @@ test('content-sized ViewPanes retain profile collapse state across workspaces wi
 		services.registerInstance(IStorageService, storage);
 		services.registerInstance(IContextKeyService, contextKeys);
 		const descriptors = resources.add(services.createInstance(ViewDescriptorService, { registry }));
+		services.registerInstance(IViewDescriptorService, descriptors);
 		const container = resources.add(registerContainerServices(services).createInstance(ViewPaneContainer, browserEnvironment.window.document.body, {
 			viewContainer: descriptor, model: descriptors.getViewContainerModel(descriptor.id)!,
 			paneLayout: 'content', stateScope: StorageScope.PROFILE,
@@ -160,6 +161,7 @@ test('ViewPaneContainer derives preferred width from visible view content', asyn
 	using contextKeys = new ContextKeyService();
 	services.registerInstance(IContextKeyService, contextKeys);
 	using descriptors = services.createInstance(ViewDescriptorService, { registry });
+	services.registerInstance(IViewDescriptorService, descriptors);
 	const model = descriptors.getViewContainerModel(descriptor.id)!;
 	using container = registerContainerServices(services).createInstance(ViewPaneContainer, browserEnvironment.window.document.body, {
 		viewContainer: descriptor, model,
@@ -198,20 +200,15 @@ test('ViewPaneContainer opens a collapsed view and focuses only when requested',
 	services.registerInstance(IContextKeyService, contextKeys);
 	const viewContainer: IViewContainerDescriptor = { id: 'test', title: 'Test', location: ViewContainerLocation.Panel };
 	const descriptor = { id: 'test.view', title: 'Test View', collapsed: true, ctorDescriptor: new SyncDescriptor(TestView) };
-	const views = [descriptor];
+	const { WorkbenchViewRegistry } = await import('../../../../../../workbench/common/views.js');
+	using registry = new WorkbenchViewRegistry();
+	using registration = registry.registerViewContainer(viewContainer);
+	using views = registry.registerViews(viewContainer.id, [descriptor]);
+	using descriptors = new TestViewDescriptorService({ registry }, contextKeys, storage);
+	services.registerInstance(IViewDescriptorService, descriptors);
 	using container = registerContainerServices(services).createInstance(ViewPaneContainer, browserEnvironment.window.document.body, {
 		viewContainer,
-		model: {
-			viewContainer,
-			allViewDescriptors: views,
-			activeViewDescriptors: views,
-			visibleViewDescriptors: views,
-			onDidChangeAllViewDescriptors: () => toDisposable(() => undefined),
-			onDidChangeActiveViewDescriptors: () => toDisposable(() => undefined),
-			onDidChangeVisibleViewDescriptors: () => toDisposable(() => undefined),
-			isVisible: () => true,
-			setVisible: () => { throw new Error('View is already registered as visible'); },
-		},
+		model: descriptors.getViewContainerModel(viewContainer.id),
 	});
 	const view = container.getView(descriptor.id)!;
 	assert.equal(view.isBodyVisible(), false);
@@ -254,6 +251,7 @@ test('ViewPaneContainer retains hidden view instances and restores workspace siz
 		{ id: 'test.second', title: 'Second', collapsed: true, ctorDescriptor: new SyncDescriptor(TestView) },
 	]);
 	using descriptors = new TestViewDescriptorService({ registry }, contextKeys);
+	services.registerInstance(IViewDescriptorService, descriptors);
 	using storage = createStorage('test');
 	const options = { viewContainer, model: descriptors.getViewContainerModel(viewContainer.id) };
 	assert.throws(() => services.createInstance(ViewPaneContainer, browserEnvironment.window.document.body, options), /Unknown service: storageService/);
@@ -337,7 +335,7 @@ function registerContainerServices(services: InstanceType<typeof InstantiationSe
 
 test('Pane Composite combines scoped container and View actions while retaining the global title menu', async () => {
 	const { IWorkbenchLayoutService, Position } = await import('../../../../../../workbench/services/layout/browser/layoutService.js');
-	const { WorkbenchViewRegistry, IViewDescriptorService } = await import('../../../../../../workbench/common/views.js');
+	const { WorkbenchViewRegistry } = await import('../../../../../../workbench/common/views.js');
 	const { ViewDescriptorService } = await import('../../../../../../workbench/services/views/browser/viewDescriptorService.js');
 	const { ViewPane } = await import('../../viewPane.js');
 	const { PaneComposite } = await import('../../../../panecomposite.js');

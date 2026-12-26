@@ -2,6 +2,8 @@ import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { SeverityIcon } from '../../../../base/browser/ui/severityIcon/severityIcon.js';
+import { toLanguageDiagnosticSeverity } from '../../../../editor/common/languages.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -26,21 +28,6 @@ interface ProblemEntry {
 	readonly marker: IMarker;
 }
 
-const severities = Object.freeze([
-	MarkerSeverity.Error,
-	MarkerSeverity.Warning,
-	MarkerSeverity.Info,
-	MarkerSeverity.Hint,
-]);
-
-// Severity is a bit mask in the domain contract; CSS keeps its existing semantic state names.
-const severityClasses: Readonly<Record<MarkerSeverity, string>> = Object.freeze({
-	[MarkerSeverity.Error]: 'error',
-	[MarkerSeverity.Warning]: 'warning',
-	[MarkerSeverity.Info]: 'information',
-	[MarkerSeverity.Hint]: 'hint',
-});
-
 /** Aggregated workspace diagnostics with severity filtering and editor navigation. */
 export class ProblemsViewPane extends ViewPane {
 	private readonly filterInput: InputBox;
@@ -49,7 +36,7 @@ export class ProblemsViewPane extends ViewPane {
 	private readonly collapsedResources = new Set<string>();
 	private actionsEnabled: boolean | undefined;
 	private readonly clearFiltersButton: Button;
-	private readonly enabledSeverities = new Set<MarkerSeverity>(severities);
+	private readonly enabledSeverities = new Set<MarkerSeverity>(MarkerSeverity.ordered);
 	private readonly statusElement: HTMLDivElement;
 	private readonly resultsElement: HTMLUListElement;
 	private renderedProblems: readonly ProblemEntry[] = [];
@@ -167,7 +154,7 @@ export class ProblemsViewPane extends ViewPane {
 		const text = this.renderedProblems.map(({ marker }) => localize(
 			'problems.copyEntry', '{0}({1},{2}): {3}: {4} {5}',
 			marker.resource.scheme === 'file' ? marker.resource.fsPath : marker.resource.toString(),
-			marker.startLineNumber, marker.startColumn, severityLabel(marker.severity), marker.message, diagnosticSource(marker),
+			marker.startLineNumber, marker.startColumn, MarkerSeverity.toStringPlural(marker.severity), marker.message, diagnosticSource(marker),
 		).trimEnd()).join('\n');
 		try {
 			await this.clipboardService.writeText(text);
@@ -180,10 +167,10 @@ export class ProblemsViewPane extends ViewPane {
 	}
 
 	private severityActions(): readonly IAction[] {
-		return severities.map(severity => ({
-			id: `ash.problems.severity.${severityClasses[severity]}`,
-			label: severityLabel(severity),
-			tooltip: severityLabel(severity),
+		return MarkerSeverity.ordered.map(severity => ({
+			id: `ash.problems.severity.${toLanguageDiagnosticSeverity(severity)}`,
+			label: MarkerSeverity.toStringPlural(severity),
+			tooltip: MarkerSeverity.toStringPlural(severity),
 			enabled: true,
 			checked: this.enabledSeverities.has(severity),
 			run: () => {
@@ -196,7 +183,7 @@ export class ProblemsViewPane extends ViewPane {
 
 	private clearFilters(): void {
 		this.filterInput.value = '';
-		for (const severity of severities) this.enabledSeverities.add(severity);
+		for (const severity of MarkerSeverity.ordered) this.enabledSeverities.add(severity);
 		this.render();
 		this.filterInput.focus();
 	}
@@ -229,7 +216,7 @@ export class ProblemsViewPane extends ViewPane {
 		}
 		const indexes = new Map(visible.map((problem, index) => [problem, index]));
 		this.resultsElement.replaceChildren(...groupProblems(visible).map(group => this.renderGroup(group.resource, group.problems, indexes)));
-		const hasFilters = Boolean(filter) || this.enabledSeverities.size < severities.length;
+		const hasFilters = Boolean(filter) || this.enabledSeverities.size < MarkerSeverity.ordered.length;
 		this.clearFiltersButton.element.hidden = !hasFilters;
 		this.statusElement.textContent = this.interactionError ?? statusMessage(all.length, visible.length, hasFilters, this.workspaceService.getWorkbenchState());
 	}
@@ -266,15 +253,15 @@ export class ProblemsViewPane extends ViewPane {
 	private renderProblem(entry: ProblemEntry, index: number): HTMLLIElement {
 		const document = this.element.ownerDocument;
 		const item = h(document, 'li');
-		item.className = `ash-problems-item ${severityClasses[entry.marker.severity]}`;
+		item.className = `ash-problems-item ${toLanguageDiagnosticSeverity(entry.marker.severity)}`;
 		const button = h(document, 'button');
 		button.type = 'button';
 		button.className = 'ash-problems-item-button';
 		button.dataset.problemIndex = String(index);
 		button.title = `${entry.marker.message} — ${resourceName(entry.marker.resource)}:${entry.marker.startLineNumber}:${entry.marker.startColumn}`;
-		const marker = h(document, 'span');
-		marker.className = 'ash-problems-marker';
-		marker.setAttribute('aria-hidden', 'true');
+		const marker = appendIcon(SeverityIcon.getIcon(MarkerSeverity.toSeverity(entry.marker.severity)), button);
+		marker.classList.add('ash-problems-marker');
+		button.setAttribute('aria-label', `${MarkerSeverity.toString(entry.marker.severity)}: ${button.title}`);
 		const message = h(document, 'span');
 		message.className = 'ash-problems-message';
 		message.textContent = entry.marker.message;
@@ -284,7 +271,7 @@ export class ProblemsViewPane extends ViewPane {
 		const location = h(document, 'span');
 		location.className = 'ash-problems-location';
 		location.textContent = localize('problems.location', '[Ln {0}, Col {1}]', entry.marker.startLineNumber, entry.marker.startColumn);
-		button.append(marker, message, source, location);
+		button.append(message, source, location);
 		item.append(button);
 		return item;
 	}
@@ -313,7 +300,7 @@ function markerEntries(markers: readonly IMarker[]): readonly ProblemEntry[] {
 }
 
 function compareProblems(left: ProblemEntry, right: ProblemEntry): number {
-	return left.marker.resource.toString().localeCompare(right.marker.resource.toString()) || severities.indexOf(left.marker.severity) - severities.indexOf(right.marker.severity) || left.marker.startLineNumber - right.marker.startLineNumber || left.marker.startColumn - right.marker.startColumn || left.marker.message.localeCompare(right.marker.message);
+	return left.marker.resource.toString().localeCompare(right.marker.resource.toString()) || MarkerSeverity.compare(left.marker.severity, right.marker.severity) || left.marker.startLineNumber - right.marker.startLineNumber || left.marker.startColumn - right.marker.startColumn || left.marker.message.localeCompare(right.marker.message);
 }
 
 function groupProblems(problems: readonly ProblemEntry[]): readonly { readonly resource: URI; readonly problems: readonly ProblemEntry[]; }[] {
@@ -333,14 +320,6 @@ function matchesFilter(entry: ProblemEntry, filter: string): boolean {
 	return `${marker.message} ${marker.source ?? ''} ${code ?? ''} ${resourceName(marker.resource)} ${resourceParent(marker.resource)}`.toLocaleLowerCase().includes(filter);
 }
 
-function severityLabel(severity: MarkerSeverity): string {
-	switch (severity) {
-		case MarkerSeverity.Error: return localize('problems.errors', 'Errors');
-		case MarkerSeverity.Warning: return localize('problems.warnings', 'Warnings');
-		case MarkerSeverity.Info: return localize('problems.information', 'Information');
-		case MarkerSeverity.Hint: return localize('problems.hints', 'Hints');
-	}
-}
 
 function statusMessage(total: number, visible: number, hasFilters: boolean, state: WorkbenchState): string {
 	// Loose files can still publish diagnostics in an empty window, so actual markers take precedence.

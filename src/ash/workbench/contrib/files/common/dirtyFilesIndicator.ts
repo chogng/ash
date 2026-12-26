@@ -11,7 +11,7 @@ export class DirtyFilesIndicator extends Disposable implements IWorkbenchContrib
 	private readonly badge = this._register(new MutableDisposable());
 
 	constructor(
-		private readonly activityService: IActivityService,
+		private readonly activityService: Pick<IActivityService, 'showViewContainerActivity'>,
 		private readonly workingCopyService: IWorkingCopyService,
 	) {
 		super();

@@ -8,7 +8,7 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { INotificationsCenter, NotificationsFocusedContext } from './notificationsCenter.js';
 import { DisposableMap, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
-import { Severity } from '../../../../platform/notification/common/notification.js';
+import { SeverityIcon } from '../../../../base/browser/ui/severityIcon/severityIcon.js';
 import type { NotificationItem } from '../../../common/notifications.js';
 
 AccessibleViewRegistry.register({
@@ -133,8 +133,7 @@ AccessibleViewRegistry.register({
 });
 
 function notificationContent(item: NotificationItem): string {
-	const severity = item.severity === Severity.Error ? localize('notifications.error', 'Error')
-		: item.severity === Severity.Warning ? localize('notifications.warning', 'Warning') : localize('notifications.info', 'Information');
+	const severity = SeverityIcon.getLabel(item.severity);
 	const details = [severity + ': ' + parseLinkedText(item.message).toString()];
 	if (item.source) details.push(localize('notifications.source', 'Source: {0}', item.source));
 	if (item.hasActiveProgress) {

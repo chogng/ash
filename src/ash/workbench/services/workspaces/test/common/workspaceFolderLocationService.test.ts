@@ -24,6 +24,10 @@ import { TestWorkspaceService } from '../../../configuration/test/common/testSer
 import { IHostService } from '../../../host/browser/host.js';
 import { IWorkingCopyService } from '../../../workingCopy/common/workingCopyService.js';
 import { WorkspaceFolderLocationService } from '../../common/workspaceFolderLocationService.js';
+import { FolderLocationTitleBadgeContribution } from '../../../../contrib/workspace/browser/folderLocationTitleBadge.js';
+import { VIEW_ID } from '../../../../contrib/files/common/files.js';
+import type { IViewTitleBadge } from '../../../activity/common/activity.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { IWorkspaceEditingService } from '../../common/workspaceEditing.js';
 import { WorkspaceEditingService } from '../../electron-browser/workspaceEditingService.js';
 
@@ -129,6 +133,16 @@ test('Desktop folder location command switches from the primary location and bac
 	using commands = new CommandService(services);
 
 	const first = original.folders[0]!;
+	const badges = new Map<string, IViewTitleBadge>();
+	using contribution = new FolderLocationTitleBadgeContribution(locations, context, {
+		getUriBasenameLabel: uri => uri.path.split('/').at(-1)!, onDidChangeFormatters: Event.None,
+	}, {
+		showViewTitleBadge(id, badge) {
+			badges.set(id, badge);
+			return toDisposable(() => { if (badges.get(id) === badge) badges.delete(id); });
+		},
+	});
+	assert.equal(badges.size, 0);
 	assert.deepEqual((await locations.getFolderLocations(first, CancellationToken.None)).map(entry => entry.uri.toString()), [primary.toString(), checkout.toString()]);
 	assert.equal((await locations.getLocationGroups(primary, CancellationToken.None))[0]?.label, 'Git 工作树');
 	await assert.rejects(editing.setFolderLocation(checkout), /请先保存或还原/);
@@ -146,10 +160,14 @@ test('Desktop folder location command switches from the primary location and bac
 	const active = context.getWorkspace().folders[0]!;
 	assert.equal(context.getWorkspace().id, original.id);
 	assert.equal(locations.getLocation(active)?.providerId, 'git-worktrees');
+	assert.deepEqual(badges.get(VIEW_ID), {
+		icon: Lxicon.gitBranch, label: 'review', tooltip: 'review（“project”的备用位置）', ariaLabel: '文件夹位置，review',
+	});
 	assert.deepEqual(changes, [{ folder: active, reason: 'user' }]);
 	await editing.setFolderLocation(primary, { folder: active.uri });
 	assert.equal(submitted.length, 2);
 	assert.equal(locations.isAtAlternateLocation(context.getWorkspace().folders[0]!), false);
+	assert.equal(badges.size, 0);
 	assert.equal(changes[1]?.reason, 'programmatic');
 	assert.deepEqual(confirmations, [{
 		title: '切换文件夹位置',

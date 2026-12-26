@@ -381,33 +381,24 @@ class ExtensionsContent extends Disposable {
 	private async run(operation: () => Promise<void>): Promise<void> { try { await operation(); } catch (error) { if (!this.isDisposed) { this.status.textContent = error instanceof Error ? error.message : String(error); } } }
 }
 
+function createResultsBadge(header: HTMLElement, id: string, titleFormat: () => string): CountBadge {
+	const host = h(header.ownerDocument, 'span', { className: 'ash-extensions-count', attributes: { id: `${id}-count` } });
+	header.append(host);
+	header.setAttribute('aria-describedby', host.id);
+	return new CountBadge(host, { get titleFormat() { return titleFormat(); } }, defaultCountBadgeStyles);
+}
+
 export class ExtensionsListView extends ViewPane {
 	private readonly content: ExtensionsContent;
 	constructor(container: HTMLElement, options: IViewPaneOptions, @IInstantiationService instantiation: IInstantiationService) {
 		super(container, { ...options, minimumBodySize: 160 });
 		this.element.classList.add('ash-extensions-view');
 		const isPluginsPane = options.id === 'ash.extensions.plugins';
-		const countContainer = h(this.headerElement.ownerDocument, 'span', {
-			className: 'ash-extensions-count',
-			attributes: { id: `${this.id}-count` },
-		});
-		this.headerElement.append(countContainer);
-		const badge = this._register(new CountBadge(countContainer, {
-			get titleFormat() {
-				return isPluginsPane
-					? localize({ bundle: 'ash.extensions', key: 'pluginResults' }, '{0} plugins')
-					: localize({ bundle: 'ash.extensions', key: 'results' }, '{0} extensions');
-			},
-		}, defaultCountBadgeStyles));
-		this.headerElement.setAttribute('aria-describedby', countContainer.id);
+		const badge = this._register(createResultsBadge(this.headerElement, this.id, () => isPluginsPane
+			? localize({ bundle: 'ash.extensions', key: 'pluginResults' }, '{0} plugins')
+			: localize({ bundle: 'ash.extensions', key: 'results' }, '{0} extensions')));
 		this.content = this._register(instantiation.createInstance(ExtensionsContent, this.contentElement, isPluginsPane ? { view: 'plugins', mode: 'installed' } : { mode: 'browse' }));
-		const loading = this._register(new MutableDisposable());
-		this._register(this.content.onDidChangeLoading(active => {
-			if (active && !loading.value) {
-				const progress = this.getProgressIndicator().show(true, 150);
-				loading.value = toDisposable(() => progress.done());
-			} else if (!active) loading.clear();
-		}));
+		this._register(this.content.onDidChangeLoading(active => this.setViewLoading(active)));
 		this._register(this.content.onDidChange(count => badge.setCount(count)));
 		this._register(this.onDidChangeVisibility(visible => this.content.setVisible(visible)));
 	}
@@ -466,15 +457,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 	protected constructor(container: HTMLElement, options: IViewPaneOptions, private readonly editors: IEditorService, contextKeys: IContextKeyService, configuration: IConfigurationService, private readonly packageManagement: IExtensionManagementService, private readonly verbositySetting = AccessibilityVerbositySettingId.Extensions) {
 		super(container, { ...options, minimumBodySize: 80 });
 		this.element.classList.add('ash-extensions-view');
-		const countContainer = h(this.headerElement.ownerDocument, 'span', {
-			className: 'ash-extensions-count',
-			attributes: { id: `${this.id}-count` },
-		});
-		this.headerElement.append(countContainer);
-		this.badge = this._register(new CountBadge(countContainer, {
-			get titleFormat() { return localize({ bundle: 'ash.extensions', key: 'paneResults' }, '{0} items'); },
-		}, defaultCountBadgeStyles));
-		this.headerElement.setAttribute('aria-describedby', countContainer.id);
+		this.badge = this._register(createResultsBadge(this.headerElement, this.id, () => localize({ bundle: 'ash.extensions', key: 'paneResults' }, '{0} items')));
 		const body = h(mainWindow.document, 'section');
 		this.body = body;
 		body.className = 'ash-extensions extension-capability-pane';

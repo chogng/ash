@@ -92,7 +92,7 @@ suite('treeView browser component', () => {
 			await expect(child).toHaveAttribute('aria-selected', 'true');
 			await expect(page.getByRole('tree')).toHaveAttribute('aria-label', 'Changed title');
 			await expect(page.locator('.ash-view-pane-header-description')).toHaveText('Changed description');
-			await expect(page.locator('.ash-custom-tree-badge')).toHaveText('3');
+			expect(await page.evaluate(() => window.treeIntegration.badges('test.first'))).toEqual([{ count: 3, description: 'Three pending items' }]);
 			await expect(page.locator('.ash-custom-tree-status')).toHaveText('Provider message');
 			await page.evaluate(() => window.treeIntegration.operation('select', ['root', 'child']));
 			await expect(page.locator('[role="treeitem"][aria-selected="true"]')).toHaveCount(2);
@@ -101,6 +101,11 @@ suite('treeView browser component', () => {
 			await expect(page.locator('[role="treeitem"][aria-selected="true"]')).toHaveCount(2);
 			await page.evaluate(() => window.treeIntegration.operation('collapseAll', []));
 			await expect(page.getByRole('treeitem').filter({ hasText: 'Root' })).toHaveAttribute('aria-expanded', 'false');
+			await page.evaluate(() => window.treeIntegration.move());
+			expect(await page.evaluate(() => window.treeIntegration.badges('test.first'))).toEqual([]);
+			expect(await page.evaluate(() => window.treeIntegration.badges('test.second'))).toEqual([{ count: 3, description: 'Three pending items' }]);
+			await page.evaluate(() => window.treeIntegration.operation('configure', undefined, { badge: null }));
+			expect(await page.evaluate(() => window.treeIntegration.badges('test.second'))).toEqual([]);
 		} finally { await page.evaluate(() => window.treeIntegration.dispose()); }
 	});
 

@@ -6,6 +6,8 @@ import type { ILanguageService } from '../../../common/languages/language.js';
 import { getIconClasses } from '../../../common/services/getIconClasses.js';
 import { addDisposableListener, fragment as createFragment, getClientArea, getWindow, h, isElement, stopEvent } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
+import { HighlightedLabel } from '../../../../base/browser/ui/highlightedlabel/highlightedLabel.js';
+import type { IMatch } from '../../../../base/common/filters.js';
 import { List } from '../../../../base/browser/ui/list/listWidget.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { applyFontInfo } from '../../../browser/config/domFontInfo.js';
@@ -259,10 +261,10 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 			kind.classList.add('ash-themed-file-icon', ...iconClasses, ...(fileKind === FileKind.Directory ? detailClasses : []));
 		}
 		const label = h(ownerDocument, 'span', { className: 'stanza-editor-completion-label' });
-		appendHighlightedText(label, item.label, item.labelMatchIndices);
+		HighlightedLabel.render(label, item.label, completionMatches(item.label, item.labelMatchIndices));
 		const detail = h(ownerDocument, 'span', { className: 'stanza-editor-completion-detail' });
 		const detailText = (details ? details.detail : item.detail) ?? '';
-		appendHighlightedText(detail, detailText, detailText === item.detail ? item.detailMatchIndices : undefined);
+		HighlightedLabel.render(detail, detailText, detailText === item.detail ? completionMatches(detailText, item.detailMatchIndices) : undefined);
 		contents.append(kind, label, detail);
 		if (details?.documentation !== undefined) {
 			const documentation = h(ownerDocument, 'span', { className: 'stanza-editor-completion-documentation' });
@@ -322,23 +324,24 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 	}
 }
 
-function appendHighlightedText(element: HTMLElement, value: string, indices: readonly number[] | undefined): void {
-	if (!indices?.length) {
-		element.textContent = value;
-		return;
-	}
-	const characters = [...value];
-	const matched = new Set(indices);
-	for (let index = 0; index < characters.length; index++) {
-		const character = characters[index]!;
-		if (matched.has(index)) {
-			const strong = h(element.ownerDocument, 'strong');
-			strong.textContent = character;
-			element.append(strong);
-		} else {
-			element.append(character);
+/** Completion providers index code points. Label ranges use UTF-16 offsets. */
+function completionMatches(value: string, indices: readonly number[] | undefined): IMatch[] | undefined {
+	if (!indices?.length) return undefined;
+	const ranges: IMatch[] = [];
+	let offset = 0;
+	let index = 0;
+	let next = 0;
+	for (const character of value) {
+		if (indices[next] === index) {
+			const last = ranges.at(-1);
+			if (last?.end === offset) last.end += character.length;
+			else ranges.push({ start: offset, end: offset + character.length });
+			if (++next === indices.length) break;
 		}
+		index++;
+		offset += character.length;
 	}
+	return ranges;
 }
 
 function completionKindLabel(kind: CompletionItemKind): string {

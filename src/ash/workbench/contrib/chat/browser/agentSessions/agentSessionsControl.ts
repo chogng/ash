@@ -80,9 +80,9 @@ export class AgentSessionsControl extends Disposable {
 		}));
 		button(localize('chat.sessions.new', 'New Session'), Lxicon.add, () => this.newSessionRequested.fire()).element.classList.add('ash-chat-sessions-new');
 		const refresh = button(localize('chat.sessions.refresh', 'Refresh Sessions'), Lxicon.refresh, () => {
-			refresh.enabled = false;
+			refresh.busy = true;
 			void this.model.refresh!().then(() => this.update()).catch(onUnexpectedError).finally(() => {
-				if (!this.isDisposed) refresh.enabled = true;
+				refresh.busy = false;
 			});
 		});
 		refresh.enabled = this.model.refresh !== undefined;

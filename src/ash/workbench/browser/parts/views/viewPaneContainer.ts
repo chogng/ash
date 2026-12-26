@@ -1,6 +1,7 @@
 import './media/paneviewlet.css';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
+import { IActivityService } from '../../../services/activity/common/activity.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -353,6 +354,7 @@ export class ViewPaneContainer extends Composite {
 			this.element,
 			{
 				id: descriptor.id,
+				activityService: this.instantiationService.getOptional(IActivityService),
 				canMoveView: descriptor.canMoveView,
 				title: localize(this.localizationService, descriptor.localizationKey, descriptor.title),
 				collapsed: this.storageService.getBoolean(this.stateKey(descriptor.id, 'collapsed'), this.stateScope) ?? descriptor.collapsed,

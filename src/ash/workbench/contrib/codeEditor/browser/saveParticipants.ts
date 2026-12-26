@@ -10,7 +10,7 @@ import { trimTrailingWhitespace } from '../../../../editor/common/commands/trimT
 import { EditOperation } from '../../../../editor/common/core/editOperation.js';
 import { Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, LanguageDiagnosticSeverity, type LanguageCodeActionRequest } from '../../../../editor/common/languages.js';
+import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, toLanguageDiagnosticSeverity, type LanguageCodeActionRequest } from '../../../../editor/common/languages.js';
 import type { TextModel } from '../../../../editor/common/model/textModel.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { EditSources } from '../../../../editor/common/textModelEditSource.js';
@@ -20,17 +20,10 @@ import type { SnippetController2 } from '../../../../editor/contrib/snippet/brow
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IMarkerService, MarkerSeverity } from '../../../../platform/markers/common/markers.js';
+import { IMarkerService } from '../../../../platform/markers/common/markers.js';
 import type { IWorkbenchContribution } from '../../../common/contributions.js';
 import { SaveReason } from '../../../common/editor.js';
 import { IFileTextModelService, type ITextModelSaveParticipant } from '../../../services/textmodelResolver/common/textModelResourceService.js';
-
-const diagnosticSeverity = {
-	[MarkerSeverity.Error]: LanguageDiagnosticSeverity.Error,
-	[MarkerSeverity.Warning]: LanguageDiagnosticSeverity.Warning,
-	[MarkerSeverity.Info]: LanguageDiagnosticSeverity.Information,
-	[MarkerSeverity.Hint]: LanguageDiagnosticSeverity.Hint,
-};
 
 class TrimWhitespaceParticipant implements ITextModelSaveParticipant {
 	constructor(
@@ -138,7 +131,7 @@ class CodeActionOnSaveParticipant implements ITextModelSaveParticipant {
 			resource: model.uri, range: model.getFullModelRange(), only: [kind.value],
 			diagnostics: this.markers.read({ resource: model.uri }).map(marker => ({
 				range: new Range(marker.startLineNumber, marker.startColumn, marker.endLineNumber, marker.endColumn),
-				severity: diagnosticSeverity[marker.severity], message: marker.message, source: marker.source,
+				severity: toLanguageDiagnosticSeverity(marker.severity), message: marker.message, source: marker.source,
 				code: typeof marker.code === 'object' ? marker.code.value : marker.code,
 			})),
 		};

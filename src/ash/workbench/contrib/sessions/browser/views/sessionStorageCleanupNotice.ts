@@ -40,16 +40,17 @@ export function registerWorktreeStorageSuggestion(
 				: localize({ bundle: 'ash.sessions', key: 'sessions.storage.cleanupSuggestion' }, 'Archived sessions have worktrees that can be cleaned up.');
 			const dismiss = () => presentation.clear();
 			const review = async () => { await openWorktrees(); dismiss(); };
+			const severity = lowDisk ? Severity.Warning : Severity.Info;
 			presentation.add(list.showNotice({
-				message, dismiss,
-				actions: [
-					{ label, run: review },
-					{ label: localize('sessions.storage.dismissSuggestion', 'Dismiss'), run: dismiss },
-					{ label: localize('sessions.storage.disableSuggestion', "Don't show again"), run: () => configuration.updateValue(setting, false, ConfigurationTarget.USER_LOCAL) },
-				],
+				message, severity, dismiss,
+				action: { label, run: review },
+				secondaryAction: {
+					label: localize('sessions.storage.disableSuggestion', "Don't show again"),
+					run: () => configuration.updateValue(setting, false, ConfigurationTarget.USER_LOCAL),
+				},
 			}));
 			const notification = notifications.notify({
-				severity: lowDisk ? Severity.Warning : Severity.Info, message,
+				severity, message,
 				actions: { primary: [{ id: 'sessions.storage.reviewWorktrees', label, tooltip: label, enabled: true, run: review }] },
 			});
 			presentation.add(toDisposable(() => notification.close()));

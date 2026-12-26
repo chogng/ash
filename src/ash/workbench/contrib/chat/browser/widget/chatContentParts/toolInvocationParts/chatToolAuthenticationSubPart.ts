@@ -38,12 +38,13 @@ export class ChatToolAuthenticationSubPart extends AbstractToolConfirmationSubPa
 			onClick: () => {
 				if (this.controller.signal.aborted || !this.domNode.isConnected || !action.enabled) return;
 				const signal = this.controller.signal;
-				action.enabled = false;
+				action.busy = true;
 				feedback.textContent = localize('chat.tool.authPending', 'Waiting for sign-in…');
 				root.setAttribute('aria-busy', 'true');
 				void this.servers.login(this.serverId, undefined, signal).then(() => {
 					if (signal.aborted) return;
 					this.signedIn = true;
+					action.enabled = false;
 					feedback.textContent = localize('chat.tool.authReady', 'Sign-in completed. Review the tool approval to continue.');
 				}, error => {
 					if (signal.aborted) return;
@@ -51,6 +52,7 @@ export class ChatToolAuthenticationSubPart extends AbstractToolConfirmationSubPa
 				}).finally(() => {
 					if (!this.isDisposed && signal === this.controller.signal && !signal.aborted) {
 						root.removeAttribute('aria-busy');
+						action.busy = false;
 						action.enabled = !this.signedIn && this.servers.isOAuthAvailable;
 					}
 				});
@@ -65,6 +67,7 @@ export class ChatToolAuthenticationSubPart extends AbstractToolConfirmationSubPa
 		if (!visible) {
 			this.controller.abort();
 			this.section?.removeAttribute('aria-busy');
+			if (this.action) this.action.busy = false;
 			if (this.feedback && !this.signedIn) this.feedback.textContent = '';
 		} else if (this.controller.signal.aborted) {
 			this.controller = new AbortController();

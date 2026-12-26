@@ -27,7 +27,7 @@ import { languageWorkspaceDirId, resolveAppServerLanguageDirAccess } from './app
 type LocationKind = 'declaration' | 'definition' | 'implementation' | 'typeDefinition' | 'references';
 // Background providers share the quiet period for one revision. Explicit
 // navigation, completion and formatting commands bypass this gate.
-const pendingRevisions = new WeakMap<ITextModel, { version: number; ready: Promise<void>; document?: WeakRef<LanguageDocumentDto> }>();
+const pendingRevisions = new WeakMap<ITextModel, { version: number; ready: Promise<void>; document?: WeakRef<LanguageDocumentDto>; }>();
 
 function backgroundOptions(signal: AbortSignal, model: ITextModel, revision: number) {
 	return {
@@ -458,7 +458,7 @@ class AppServerLanguageProvider implements languages.CompletionProviderRegistrat
 		const result = await this.requestFeature('codeActions', document, token, signal => this.api.codeActions({
 			document,
 			range: dtoRange(request.range),
-			diagnostics: request.diagnostics.map(diagnostic => ({ range: dtoRange(diagnostic.range), severity: diagnosticSeverity(diagnostic.severity), message: diagnostic.message, code: diagnostic.code ?? null, source: diagnostic.source ?? null })),
+			diagnostics: request.diagnostics.map(diagnostic => ({ range: dtoRange(diagnostic.range), severity: diagnostic.severity, message: diagnostic.message, code: diagnostic.code ?? null, source: diagnostic.source ?? null })),
 			only: [...(request.only ?? [])],
 		}, backgroundOptions(signal, request.model, document.revision)));
 		if (!result || token.isCancellationRequested || this.capabilities.get(key) !== capabilities) return Object.freeze([]);
@@ -1012,10 +1012,6 @@ function codeLens(value: LanguageCodeLensDto): languages.CodeLens {
 
 function codeLensDto(value: languages.CodeLens): LanguageCodeLensDto {
 	return { range: dtoRange(value.range), command: value.command ? { id: value.command.id, title: value.command.title, arguments: [...(value.command.arguments ?? [])] } : null, providerData: (value as AppServerCodeLens).providerData };
-}
-
-function diagnosticSeverity(severity: languages.LanguageDiagnosticSeverity): 'error' | 'warning' | 'information' | 'hint' {
-	return severity;
 }
 
 function workspaceRootForResource(workspace: IWorkspaceContextService, resource: URI | undefined): LanguageWorkspaceRoot {

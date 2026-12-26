@@ -34,12 +34,10 @@ export class ChatRestoreCheckpointActionViewItem extends Disposable {
 			if (event.affectsSome(contextKeys)) updateVisibility();
 		}));
 		const { sessionId, threadId, itemId } = source;
-		let pending = false;
 		this._register(button.onDidClick(async event => {
 			event.stopPropagation();
-			if (pending || button.hidden || !isVisible()) return;
-			pending = true;
-			button.element.setAttribute('aria-disabled', 'true');
+			if (button.hidden || !isVisible()) return;
+			button.busy = true;
 			try {
 				await commands.executeCommand(RestoreCheckpointActionId, { sessionId, threadId, itemId });
 			} catch (error) {
@@ -47,8 +45,7 @@ export class ChatRestoreCheckpointActionViewItem extends Disposable {
 					notifications.error(localize('chat.restoreCheckpoint.failed', 'Could not restore the checkpoint: {0}', String(error)));
 				}
 			} finally {
-				pending = false;
-				if (!this.isDisposed) button.element.removeAttribute('aria-disabled');
+				button.busy = false;
 			}
 		}));
 	}

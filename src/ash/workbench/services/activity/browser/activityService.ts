@@ -1,7 +1,7 @@
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { IViewDescriptorService, type IViewContainerDescriptor } from '../../../common/views.js';
-import type { IActivity, IActivityService } from '../common/activity.js';
+import type { IActivity, IActivityService, IViewTitleBadge } from '../common/activity.js';
 
 type ActivityTarget = { readonly viewId: string; } | { readonly containerId: string; };
 
@@ -11,6 +11,9 @@ export class ActivityService extends Disposable implements IActivityService {
 	private readonly activities = new Map<symbol, { readonly target: ActivityTarget; readonly activity: IActivity; }>();
 	private readonly activityChanged = this._register(new Emitter<string | IViewContainerDescriptor>());
 	readonly onDidChangeActivity = this.activityChanged.event;
+	private readonly titleBadges = new Map<string, { readonly badge: IViewTitleBadge; }>();
+	private readonly titleBadgeChanged = this._register(new Emitter<string>());
+	readonly onDidChangeViewTitleBadge = this.titleBadgeChanged.event;
 
 	constructor(@IViewDescriptorService private readonly viewDescriptorService: IViewDescriptorService) {
 		super();
@@ -38,6 +41,23 @@ export class ActivityService extends Disposable implements IActivityService {
 
 	showViewActivity(viewId: string, activity: IActivity): IDisposable {
 		return this.add({ viewId }, activity);
+	}
+
+	showViewTitleBadge(viewId: string, badge: IViewTitleBadge): IDisposable {
+		this.assertNotDisposed();
+		// Each registration owns its slot, even when the same badge object is reused.
+		const entry = { badge };
+		this.titleBadges.set(viewId, entry);
+		this.titleBadgeChanged.fire(viewId);
+		return toDisposable(() => {
+			if (this.titleBadges.get(viewId) !== entry) return;
+			this.titleBadges.delete(viewId);
+			this.titleBadgeChanged.fire(viewId);
+		});
+	}
+
+	getViewTitleBadge(viewId: string): IViewTitleBadge | undefined {
+		return this.titleBadges.get(viewId)?.badge;
 	}
 
 	getViewContainerActivities(viewContainerId: string): IActivity[] {
@@ -68,6 +88,10 @@ export class ActivityService extends Disposable implements IActivityService {
 	}
 
 	protected override disposeCore(): void {
+		for (const id of this.titleBadges.keys()) {
+			this.titleBadges.delete(id);
+			this.titleBadgeChanged.fire(id);
+		}
 		const containers = new Set([...this.activities.values()].map(entry => this.container(entry.target)));
 		this.activities.clear();
 		for (const container of containers) {

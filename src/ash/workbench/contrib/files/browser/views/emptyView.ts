@@ -117,9 +117,8 @@ export class EmptyView extends ViewPane {
 	}
 
 	private async runAction(button: Button, run: () => Promise<unknown>, fallback: string): Promise<void> {
-		if (button.element.getAttribute('aria-disabled') === 'true') return;
-		// Pickers restore focus to their invoking button when dismissed.
-		button.element.setAttribute('aria-disabled', 'true');
+		if (button.busy) return;
+		button.busy = true;
 		this.statusElement.textContent = '';
 		try {
 			await run();
@@ -129,9 +128,7 @@ export class EmptyView extends ViewPane {
 				? error.message
 				: fallback;
 		} finally {
-			if (!this.isDisposed) {
-				button.element.removeAttribute('aria-disabled');
-			}
+			button.busy = false;
 		}
 	}
 }

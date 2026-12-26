@@ -32,16 +32,16 @@ export class ChatTurnPillsContentPart extends Disposable {
 		const { button } = this.stats;
 		this._register(button.onDidClick(async event => {
 			event.stopPropagation();
-			if (this.pending || button.hidden) return;
+			if (button.hidden) return;
 			const request = this.pending = new AbortController();
-			button.element.setAttribute('aria-disabled', 'true');
+			button.busy = true;
 			try {
 				await open(request.signal);
 			} catch (error) {
 				if (!request.signal.aborted && !isCancellationError(error)) notifications.error(error instanceof Error ? error : String(error));
 			} finally {
 				this.pending = undefined;
-				if (!this.isDisposed) button.element.removeAttribute('aria-disabled');
+				button.busy = false;
 			}
 		}));
 	}

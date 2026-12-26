@@ -157,6 +157,7 @@ export class Button extends Disposable {
 		if (this.isDisposed || this.busy === value) return;
 		this.element.classList.toggle('busy', value);
 		setAriaAttribute(this.element, 'busy', value || undefined);
+		setAriaAttribute(this.element, 'disabled', value || undefined);
 		if (value) {
 			// Capture clicks before action listeners and the native submit/reset default.
 			const blocker = this.busyBlocker ??= this._register(new MutableDisposable<IDisposable>());

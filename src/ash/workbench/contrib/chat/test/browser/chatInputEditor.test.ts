@@ -1201,7 +1201,7 @@ test('Chat input shows a missing-character match without choosing it', async () 
 	await waitFor(() => completionLabels(editor.element).length > 0);
 	assert.deepEqual(completionLabels(editor.element), ['/config']);
 	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused'), null);
-	assert.deepEqual([...editor.element.querySelectorAll('.stanza-editor-completion-label strong')].map(element => element.textContent), ['c', 'o', 'f', 'i', 'g']);
+	assert.deepEqual([...editor.element.querySelectorAll('.stanza-editor-completion-label .ash-icon-label-highlight')].map(element => element.textContent).join(''), 'cofig');
 	assert.equal(submissions, 0);
 
 	const navigate = keyboardEvent(dom.window, 'ArrowDown');
@@ -1235,7 +1235,7 @@ test('Chat input emphasizes a description-only command match', async () => {
 	await waitFor(() => completionLabels(editor.element).includes('/config'));
 	assert.deepEqual(completionLabels(editor.element), ['/config']);
 	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused'), null);
-	assert.deepEqual([...editor.element.querySelectorAll('.stanza-editor-completion-detail strong')].map(element => element.textContent), [...'settings']);
+	assert.deepEqual([...editor.element.querySelectorAll('.stanza-editor-completion-detail .ash-icon-label-highlight')].map(element => element.textContent).join(''), 'settings');
 	dom.window.close();
 });
 

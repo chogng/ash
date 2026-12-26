@@ -11,6 +11,8 @@ import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { getMediaMime, Mimes } from '../../../../../../base/common/mime.js';
 import { htmlAttributeEncodeValue } from '../../../../../../base/common/strings.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
+import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { localize } from '../../../../../../nls.js';
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
@@ -62,12 +64,12 @@ function isImage(part: MediaPart): part is ImagePart {
 class MediaRow extends Disposable {
 	public readonly element: HTMLElement;
 	public readonly status: HTMLElement;
-	public readonly loadButton: HTMLButtonElement;
-	public readonly openButton: HTMLButtonElement;
+	public readonly loadButton: Button;
+	public readonly openButton: Button;
 	public readonly association = this._register(new MutableDisposable<IChatResourceAssociation>());
 	public readonly media: HTMLElement;
-	public readonly downloadButton: HTMLButtonElement;
-	public readonly copyButton: HTMLButtonElement | undefined;
+	public readonly downloadButton: Button;
+	public readonly copyButton: Button | undefined;
 	public blob: Blob | undefined;
 	public readonly preview = this._register(new MutableDisposable<IWebviewElement | IEditorPane>());
 	public readonly objectUrl = this._register(new MutableDisposable());
@@ -78,7 +80,6 @@ class MediaRow extends Disposable {
 	public readonly resources = this._register(new DisposableStore());
 	public readonly controller = new AbortController();
 	public loaded = false;
-	public loading = false;
 
 	public setStatus(message: string): void {
 		this.status.textContent = this.part.type === 'resource' ? localize('chat.resource.loadStatus', '{0}: {1}', this.part.name, message) : message;
@@ -114,17 +115,9 @@ class MediaRow extends Disposable {
 			player.preload = 'none';
 		}
 		this.media.hidden = true;
-		this.loadButton = h(document, 'button');
-		this.loadButton.type = 'button';
-		this.loadButton.textContent = part.type === 'resource' ? localize('chat.resource.preview', 'Preview') : image ? localize('chat.media.loadImage', 'Load image') : localize('chat.media.loadAudio', 'Load audio');
-		this.openButton = h(document, 'button');
-		this.openButton.type = 'button';
-		this.openButton.textContent = part.type === 'resource' ? localize('chat.resource.open', 'Open resource') : image ? localize('chat.media.openImage', 'Open image') : localize('chat.media.openAudio', 'Open audio');
-		this.openButton.hidden = true;
-		this.downloadButton = h(document, 'button');
-		this.downloadButton.type = 'button';
-		this.downloadButton.textContent = localize('chat.resource.download', 'Download');
-		this.downloadButton.hidden = true;
+		const addButton = (label: string) => this._register(new Button(this.element, { ...defaultButtonStyles, label, presentation: 'secondary' }));
+		this.element.append(this.status);
+		this.loadButton = addButton(part.type === 'resource' ? localize('chat.resource.preview', 'Preview') : image ? localize('chat.media.loadImage', 'Load image') : localize('chat.media.loadAudio', 'Load audio'));
 		const content = this.imageContainer ?? this.media;
 		if (image && useImagePopup) {
 			this.imageTrigger = h(document, 'button', {
@@ -133,15 +126,14 @@ class MediaRow extends Disposable {
 				attributes: { 'aria-label': localize('chat.context.previewImage', 'Preview {0}', this.status.textContent) },
 			}, content);
 		}
-		this.element.append(this.status, this.loadButton, this.imageTrigger ?? content);
-		if (!this.imageTrigger) this.element.append(this.openButton);
-		this.element.append(this.downloadButton);
+		this.element.append(this.imageTrigger ?? content);
+		this.openButton = addButton(part.type === 'resource' ? localize('chat.resource.open', 'Open resource') : image ? localize('chat.media.openImage', 'Open image') : localize('chat.media.openAudio', 'Open audio'));
+		this.openButton.hidden = true;
+		this.downloadButton = addButton(localize('chat.resource.download', 'Download'));
+		this.downloadButton.hidden = true;
 		if (image) {
-			this.copyButton = h(document, 'button');
-			this.copyButton.type = 'button';
-			this.copyButton.textContent = localize('chat.media.copyImage', 'Copy image');
+			this.copyButton = addButton(localize('chat.media.copyImage', 'Copy image'));
 			this.copyButton.hidden = true;
-			this.element.append(this.copyButton);
 		}
 		this._register(toDisposable(() => {
 			this.controller.abort();
@@ -219,22 +211,28 @@ export class ChatAttachmentsContentPart extends Disposable {
 					current.imageReveal.value = this.instantiation.createInstance(ChatImageReveal, current.imageContainer, current.media as HTMLImageElement, origin);
 				}
 				// The row owns listeners even when a later update replaces it at the same content index.
-				row.resources.add(addDisposableListener(row.loadButton, 'click', () => { void this.load(current); }));
-				row.resources.add(addDisposableListener(row.openButton, 'click', () => { void this.open(current); }));
+				row.resources.add(row.loadButton.onDidClick(() => { void this.load(current); }));
+				row.resources.add(row.openButton.onDidClick(() => { void this.open(current); }));
 				if (row.imageTrigger) row.resources.add(addDisposableListener(row.imageTrigger, 'click', () => this.showImage(current)));
-				row.resources.add(addDisposableListener(row.downloadButton, 'click', () => {
+				row.resources.add(row.downloadButton.onDidClick(async () => {
 					const blob = current.blob;
 					if (!blob) return;
 					const name = resourceFileName(mediaName(current.part, !!current.imageTrigger), '');
-					void this.instantiation.invokeFunction(saveResourceAs, blob, name, this.options.ownerDocument, { download: true, signal: current.controller.signal })
-						.catch(error => this.instantiation.invokeFunction(accessor => accessor.get(INotificationService).error(String(error))));
+					current.downloadButton.busy = true;
+					try {
+						await this.instantiation.invokeFunction(saveResourceAs, blob, name, this.options.ownerDocument, { download: true, signal: current.controller.signal });
+					} catch (error) {
+						if (!current.isDisposed && !isCancellationError(error)) this.instantiation.invokeFunction(accessor => accessor.get(INotificationService).error(String(error)));
+					} finally {
+						current.downloadButton.busy = false;
+					}
 				}));
 				if (row.copyButton) {
 					const button = row.copyButton;
 					const image = row.media as HTMLImageElement;
-					row.resources.add(addDisposableListener(button, 'click', async () => {
-						if (button.hidden || button.getAttribute('aria-disabled') === 'true') return;
-						button.setAttribute('aria-disabled', 'true');
+					row.resources.add(button.onDidClick(async () => {
+						if (button.hidden) return;
+						button.busy = true;
 						try {
 							await this.instantiation.invokeFunction(copyChatImage, image, current.blob);
 						} catch (error) {
@@ -243,7 +241,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 									localize('chat.media.copyFailed', 'Could not copy this image: {0}', String(error))));
 							}
 						} finally {
-							if (!current.isDisposed) button.removeAttribute('aria-disabled');
+							button.busy = false;
 						}
 					}));
 				}
@@ -258,7 +256,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 						current.copyButton.hidden = !image.naturalWidth || !/^(?:blob:|data:image\/)/u.test(image.currentSrc || image.src);
 					}
 					if (current.imageContainer && current.association.value) {
-						current.openButton.hidden = false;
+						current.openButton.hidden = !!current.imageTrigger;
 						current.downloadButton.hidden = false;
 					}
 					this._onDidChangeHeight.fire();
@@ -363,17 +361,17 @@ export class ChatAttachmentsContentPart extends Disposable {
 	}
 
 	private async load(row: MediaRow): Promise<void> {
-		if (row.loaded || row.loading || row.isDisposed) return;
-		if (row.part.type === 'resource') { await this.loadResource(row); return; }
-		if (!row.source) {
-			row.imageReveal.clear();
-			row.status.textContent = localize('chat.media.noThread', 'Open this media in its original chat.');
-			return;
-		}
-		row.loading = true;
-		row.loadButton.setAttribute('aria-disabled', 'true');
+		if (row.loaded || row.loadButton.busy || row.isDisposed) return;
+		if (row.part.type === 'resource' && !this.options.readResource) return;
+		row.loadButton.busy = true;
 		row.element.setAttribute('aria-busy', 'true');
 		try {
+			if (row.part.type === 'resource') { await this.loadResource(row); return; }
+			if (!row.source) {
+				row.imageReveal.clear();
+				row.status.textContent = localize('chat.media.noThread', 'Open this media in its original chat.');
+				return;
+			}
 			// Presentation sources may be structurally typed Thread snapshots. Only send resource coordinates.
 			const { sessionId, threadId, itemId, kind } = row.source;
 			const data = await this.threads.readAttachment({ sessionId, threadId, itemId, contentIndex: kind === 'toolResult' ? row.index : undefined }, row.controller.signal);
@@ -390,7 +388,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 				row.association.value = this.files.associate(data.bytes, { id: JSON.stringify([row.source, row.index, row.part.type, row.part.attachment.contentDigest]), name });
 				row.openButton.hidden = this.options.imagePresentation === 'inline';
 			}
-			const focused = this.options.ownerDocument.activeElement === row.loadButton;
+			const focused = this.options.ownerDocument.activeElement === row.loadButton.element;
 			this.reveal(row, objectUrl.url.toString());
 			if (focused) row.element.focus();
 		} catch (error) {
@@ -398,8 +396,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 			if (!row.isDisposed && !this.isDisposed) row.setStatus(localize('chat.media.loadFailed', 'Could not load this media: {0}', String(error)));
 		} finally {
 			if (!row.isDisposed) {
-				row.loading = false;
-				row.loadButton.removeAttribute('aria-disabled');
+				row.loadButton.busy = false;
 				row.element.removeAttribute('aria-busy');
 				this._onDidChangeHeight.fire();
 			}
@@ -428,9 +425,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 	}
 
 	private async loadResource(row: MediaRow): Promise<void> {
-		if (row.part.type !== 'resource' || !this.options.readResource) return;
-		row.loading = true;
-		row.element.setAttribute('aria-busy', 'true');
+		if (row.part.type !== 'resource') return;
 		try {
 			const blob = await this.readResource(row.part, row.controller.signal);
 			if (!blob || row.isDisposed || this.isDisposed) return;
@@ -440,7 +435,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 				if (!mime.startsWith('image/')) throw new Error(localize('chat.media.wrongType', 'The attachment has an unexpected media type.'));
 				const url = createObjectUrl(this.options.ownerDocument.defaultView!, blob);
 				row.objectUrl.value = url.registration;
-				const focused = this.options.ownerDocument.activeElement === row.loadButton;
+				const focused = this.options.ownerDocument.activeElement === row.loadButton.element;
 				this.reveal(row, url.url.toString());
 				if (focused) row.element.focus();
 				return;
@@ -492,7 +487,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 			}
 			row.loaded = true;
 			row.media.hidden = false;
-			const focused = this.options.ownerDocument.activeElement === row.loadButton;
+			const focused = this.options.ownerDocument.activeElement === row.loadButton.element;
 			row.loadButton.hidden = true;
 			if (focused) row.element.focus();
 		} catch (error) {
@@ -504,8 +499,6 @@ export class ChatAttachmentsContentPart extends Disposable {
 				return;
 			}
 			if (!row.isDisposed && !this.isDisposed) row.setStatus(localize('chat.media.loadFailed', 'Could not load this media: {0}', String(error)));
-		} finally {
-			if (!row.isDisposed) { row.loading = false; row.element.removeAttribute('aria-busy'); this._onDidChangeHeight.fire(); }
 		}
 	}
 
@@ -553,9 +546,8 @@ export class ChatAttachmentsContentPart extends Disposable {
 	}
 
 	private async downloadFile(row: MediaRow, part: IChatAttachmentResource, link: HTMLAnchorElement): Promise<void> {
-		if (row.loading || row.isDisposed) return;
-		row.loading = true;
-		link.setAttribute('aria-busy', 'true');
+		if (link.ariaBusy === 'true' || row.isDisposed) return;
+		link.ariaBusy = 'true';
 		const signal = row.controller.signal;
 		try {
 			const blob = await this.readResource(part, signal);
@@ -565,14 +557,13 @@ export class ChatAttachmentsContentPart extends Disposable {
 		} catch (error) {
 			if (!signal.aborted && !isCancellationError(error)) this.instantiation.invokeFunction(accessor => accessor.get(INotificationService).error(String(error)));
 		} finally {
-			row.loading = false;
-			link.removeAttribute('aria-busy');
+			link.ariaBusy = null;
 		}
 	}
 
 	private async open(row: MediaRow): Promise<void> {
-		if (row.isDisposed || this.isDisposed || !row.association.value || row.openButton.disabled) return;
-		row.openButton.disabled = true;
+		if (row.isDisposed || this.isDisposed || !row.association.value || row.openButton.busy) return;
+		row.openButton.busy = true;
 		try {
 			if (row.media.matches('audio,video')) (row.media as HTMLMediaElement).pause();
 			const resource = row.association.value.resource;
@@ -580,7 +571,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 		} catch (error) {
 			if (!row.isDisposed && !this.isDisposed) row.status.textContent = localize('chat.media.openFailed', 'Could not open this media: {0}', String(error));
 		} finally {
-			if (!row.isDisposed) row.openButton.disabled = false;
+			if (!row.isDisposed) row.openButton.busy = false;
 		}
 	}
 

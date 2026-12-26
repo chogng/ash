@@ -754,13 +754,8 @@
 }
 
 .ash-sessions-list-notice {
+	flex: none;
 	padding-inline: var(--ash-spacing-size120);
-}
-
-.ash-sessions-list-notice > div {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size40);
 }
 
 .ash-session-scheduled-indicator {

@@ -89,13 +89,14 @@
 	font-size: 0.9em;
 }
 
-.stanza-editor-completion-label strong,
-.stanza-editor-completion-detail strong {
+.stanza-editor-completion-label .ash-icon-label-highlight,
+.stanza-editor-completion-detail .ash-icon-label-highlight {
+	background: none;
 	color: var(--ash-editor-foreground);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.stanza-editor-completion-option.focused strong {
+.stanza-editor-completion-option.focused .ash-icon-label-highlight {
 	color: inherit;
 }
 

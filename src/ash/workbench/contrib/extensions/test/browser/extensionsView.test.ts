@@ -867,6 +867,48 @@ suite('extensions browser component', () => {
 		await expect(pane.getByRole('option')).not.toContainText('Web tools');
 	});
 
+	test('MCP search notification reflows, preserves focus and opens Connections', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html?classification&marketplace');
+		const host = page.locator('#extensions');
+		const search = host.getByRole('searchbox');
+		const notice = host.locator('.view-notification');
+		const find = async (query: string) => {
+			await search.fill(query);
+			await search.press('Enter');
+		};
+		await find('my_mcp');
+		await expect(notice).toHaveCount(0);
+		await find('git-MCP');
+		await expect(notice).toBeVisible();
+		await host.evaluate(element => { element.style.width = '210px'; });
+		const button = notice.getByRole('button', { name: 'Browse MCP Servers' });
+		await button.focus();
+		await expect(button).toBeFocused();
+		expect(await notice.evaluate(element => {
+			const message = element.querySelector('.message-text')!.getBoundingClientRect();
+			const action = element.querySelector('.message-action-button')!.getBoundingClientRect();
+			return action.top >= message.bottom && Math.abs(action.left - message.left) < 1 && element.scrollWidth <= element.clientWidth;
+		})).toBe(true);
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(notice.getByRole('button', { name: '浏览 MCP 服务器' })).toBeFocused();
+		await notice.getByRole('button', { name: '关闭通知' }).press('Space');
+		await expect(notice).toHaveCount(0);
+		await expect(search).toBeFocused();
+		await find('mcp server');
+		await expect(notice).toHaveCount(0);
+		await find('tools');
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('en'));
+		await find('mcp');
+		await expect(notice).toBeVisible();
+		await page.evaluate(() => window.ashExtensionsIntegration.setAIDisabled(true));
+		await expect(notice).toHaveCount(0);
+		await page.evaluate(() => window.ashExtensionsIntegration.setAIDisabled(false));
+		await button.press('Enter');
+		await expect(notice).toHaveCount(0);
+		await expect(host.locator('[data-view-id="ash.extensions.mcp"]').getByRole('option')).toContainText('Docs MCP');
+	});
+
 	test('MCP discovery skips disabled requests and resumes in the open pane', async function () {
 		const { page } = browserTests;
 		await page.goto('/extensions.html?marketplace');

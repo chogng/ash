@@ -36,6 +36,17 @@ import { IDebugService } from '../../debug/common/debug.js';
 import { getRemoteWorkspacePath, isRemoteResource } from '../../../../platform/remote/common/remote.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { IWorkspaceFolderLocationService } from '../../../../platform/workspace/common/folderLocations.js';
+import { WorkspaceFolderLocationService } from '../../../services/workspaces/common/workspaceFolderLocationService.js';
+import { FolderLocationTitleBadgeContribution } from './folderLocationTitleBadge.js';
+
+registerSingleton(IWorkspaceFolderLocationService, WorkspaceFolderLocationService, InstantiationType.Delayed);
+registerWorkbenchContribution(
+	FolderLocationTitleBadgeContribution.ID,
+	WorkbenchPhase.AfterRestored,
+	accessor => accessor.get(IInstantiationService).createInstance(FolderLocationTitleBadgeContribution),
+);
 
 /** Owns the lifetime of the window’s active workspace trust prompt. */
 export class WorkspaceTrustPrompt extends Disposable {

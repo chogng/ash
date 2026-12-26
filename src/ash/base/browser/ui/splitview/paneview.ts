@@ -42,7 +42,7 @@ export class Pane extends Disposable implements IView {
 	protected readonly headerElement: HTMLDivElement;
 	protected readonly headerActionsElement: HTMLDivElement;
 	protected readonly contentElement: HTMLDivElement;
-	private readonly headerButton: HTMLButtonElement;
+	protected readonly headerButton: HTMLButtonElement;
 	protected readonly titleElement: HTMLHeadingElement;
 	private focused = false;
 	private readonly focusedEmitter = this._register(new Emitter<void>());

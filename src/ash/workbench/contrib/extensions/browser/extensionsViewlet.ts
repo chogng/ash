@@ -5,6 +5,7 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
+import { observeResize } from '../../../../base/browser/observer.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -12,12 +13,16 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import Severity from '../../../../base/common/severity.js';
+import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { CustomizationMarketplaceConfiguration } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceSources.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { type PaneCompositeOptions } from '../../../browser/panecomposite.js';
+import { ViewNotification } from '../../../browser/parts/views/viewNotification.js';
 import { FilterViewPaneContainer } from '../../../browser/parts/views/viewsViewlet.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -41,6 +46,10 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 	private readonly filterChanged: Emitter<string[]>;
 	private readonly searchRegion: HTMLElement;
+	private readonly notificationContainer: HTMLElement;
+	private readonly notification = this._register(new MutableDisposable<ViewNotification>());
+	private mcpSearch = false;
+	private mcpSearchNotificationDismissed = false;
 	private readonly search: InputBox;
 	private readonly searchActions: ActionBar;
 	private readonly searchScheduler = this._register(new RunOnceScheduler(() => { void this.applySearch(); }, 250));
@@ -50,21 +59,30 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 
 	constructor(container: HTMLElement, options: PaneCompositeOptions,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
-		@IConfigurationService configuration: IConfigurationService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IStorageService storage: IStorageService,
 		@IThemeService theme: IThemeService,
 		@IMenuService menus: IMenuService,
 		@IContextMenuService contextMenus: IContextMenuService,
-		@IInstantiationService instantiationService: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		const filterChanged = new Emitter<string[]>();
-		super(container, { ...options, mergeViewWithContainerWhenSingleView: false }, filterChanged.event, storage, theme, menus, configuration, instantiationService, contextKeys);
+		super(container, { ...options, mergeViewWithContainerWhenSingleView: false }, filterChanged.event, storage, theme, menus, configuration, instantiation, contextKeys);
 		this.filterChanged = this._register(filterChanged);
 		filterChanged.fire(['skills', 'plugins', 'mcp', 'recommended']);
 		this.element.classList.add('ash-extensions-view-container');
 		this.searchRegion = h(container.ownerDocument, 'div');
 		this.searchRegion.className = 'extensions-global-search';
-		this.element.prepend(this.searchRegion);
+		this.notificationContainer = h(container.ownerDocument, 'div', { className: 'extensions-notification', attributes: { role: 'group' } });
+		this.element.prepend(this.searchRegion, this.notificationContainer);
+		this._register(observeResize(this.notificationContainer, () => {
+			if (this.element.clientHeight) this.layout({ width: this.element.clientWidth, height: this.element.clientHeight });
+		}));
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(CustomizationMarketplaceConfiguration.MarketplaceEnabled) || event.affectsConfiguration(ChatAIDisabledSettingId)) {
+				this.renderNotification();
+			}
+		}));
 		const searchLabel = () => localize({ bundle: 'ash.extensions', key: 'searchPackages' }, 'Search extensions');
 		const actionsLabel = () => localize({ bundle: 'ash.extensions', key: 'searchActions' }, 'Extension search actions');
 		this.search = this._register(new InputBox(this.searchRegion, {
@@ -94,6 +112,7 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 			if (this.search.inputElement.hasAttribute('aria-description')) this.search.inputElement.setAttribute('aria-description', help());
 			this.searchActions.setAriaLabel(actionsLabel());
 			this.searchActions.updateActions(this.createSearchActions());
+			this.renderNotification();
 		}));
 
 		this._register(this.search.onDidChange(() => {
@@ -174,8 +193,36 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 	}
 
 	public override layout(dimension: IDimension): void {
-		// Pane changes can reuse the previous content allocation; measure the host to subtract the search row once.
-		super.layout({ ...dimension, height: Math.max(0, (this.element.clientHeight || dimension.height) - (this.searchRegion?.offsetHeight ?? 0)) });
+		// Pane changes can reuse the previous content allocation; subtract the header only once.
+		const headerHeight = (this.searchRegion?.offsetHeight ?? 0) + (this.notificationContainer?.offsetHeight ?? 0);
+		super.layout({ ...dimension, height: Math.max(0, (this.element.clientHeight || dimension.height) - headerHeight) });
+	}
+
+	private renderNotification(): void {
+		const focused = this.notification.value?.getFocusedAction();
+		this.notification.clear();
+		const eligible = this.mcpSearch && this.configuration.getValue<boolean>(CustomizationMarketplaceConfiguration.MarketplaceEnabled)
+			&& !this.configuration.getValue<boolean>(ChatAIDisabledSettingId);
+		if (!eligible) this.mcpSearchNotificationDismissed = false;
+		if (!eligible || this.mcpSearchNotificationDismissed) {
+			if (focused) this.search.focus();
+			return;
+		}
+		this.notification.value = this.instantiation.createInstance(ViewNotification, this.notificationContainer, {
+			message: localize({ bundle: 'ash.extensions', key: 'mcpSearchNotification' }, "Showing extension results containing 'mcp'. Browse and install MCP servers in Connections."),
+			severity: Severity.Info,
+			action: {
+				label: localize({ bundle: 'ash.extensions', key: 'browseMcpServers' }, 'Browse MCP Servers'),
+				run: () => this.open({ mode: 'browse', view: 'mcp' }),
+			},
+			dismiss: {
+				run: () => {
+					this.mcpSearchNotificationDismissed = true;
+					this.renderNotification();
+				},
+			},
+		});
+		if (focused) this.notification.value.focusAction(focused);
 	}
 
 	public override focus(): void { this.search.focus(); }
@@ -221,6 +268,11 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 		const searchPlugins = marketplace && this.searchOptions.mode !== 'browse' && category === 'view'
 			&& !!query && !this.searchOptions.capabilityKind && !this.searchOptions.languageId;
 		const marketplaceCategories = searchPlugins ? [category, 'plugins'] : [category];
+		const mcpSearch = marketplace && category === 'view' && /(^|[^a-z0-9_])mcp($|[^a-z0-9_])/i.test(query);
+		if (this.mcpSearch !== mcpSearch) {
+			this.mcpSearch = mcpSearch;
+			this.renderNotification();
+		}
 		this.contextKeys.bufferChangeEvents(() => {
 			this.contextKeys.setContext('extensionsMarketplaceVisible', marketplace);
 		});

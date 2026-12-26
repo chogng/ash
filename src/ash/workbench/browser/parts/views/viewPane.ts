@@ -9,7 +9,7 @@ import { observeResize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -18,6 +18,8 @@ import { localize } from '../../../../nls.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { FilterWidget, type IFilterWidgetOptions } from './viewFilter.js';
+import type { IActivityService } from '../../../services/activity/common/activity.js';
+import { ViewTitleBadgeWidget } from './viewTitleBadge.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import type { IProgressIndicator } from '../../../../platform/progress/common/progress.js';
 import { ScopedProgressIndicator } from '../../../services/progress/browser/progressIndicator.js';
@@ -33,6 +35,7 @@ export enum ViewPaneShowActions {
 
 /** Runtime inputs supplied by a browser view container to every pane. */
 export interface IViewPaneOptions extends IPaneOptions {
+	readonly activityService?: IActivityService;
 	readonly showActions?: ViewPaneShowActions;
 	readonly canMoveView?: boolean;
 }
@@ -54,6 +57,7 @@ export abstract class ViewPane extends Pane implements IView {
 	private titleDescriptionElement: HTMLSpanElement | undefined;
 	private progressBar: ProgressBar | undefined;
 	private progressIndicator: ScopedProgressIndicator | undefined;
+	private readonly viewLoadingProgress = this._register(new MutableDisposable());
 	private readonly constraintsChanged = this._register(new Emitter<void>());
 	readonly onDidChangeConstraints = this.constraintsChanged.event;
 
@@ -109,6 +113,15 @@ export abstract class ViewPane extends Pane implements IView {
 		super.setTitle(title);
 		this.progressBar?.element.setAttribute('aria-label', title);
 		this.updateTitleArea();
+	}
+
+	/** Boolean loading sources share one delayed progress run for the lifetime of the pane. */
+	protected setViewLoading(active: boolean): void {
+		if (!active) this.viewLoadingProgress.clear();
+		else if (!this.viewLoadingProgress.value) {
+			const progress = this.getProgressIndicator().show(true, 150);
+			this.viewLoadingProgress.value = toDisposable(() => progress.done());
+		}
 	}
 
 	public getProgressIndicator(): IProgressIndicator {
@@ -178,7 +191,15 @@ export abstract class ViewPane extends Pane implements IView {
 		this.element.classList.toggle('show-actions', options.showActions === ViewPaneShowActions.WhenExpanded || options.showActions === ViewPaneShowActions.Always);
 		this.element.dataset.viewId = options.id;
 		this.headerElement.draggable = options.canMoveView === true;
-		if (options.canMoveView) this.headerElement.querySelector('button')?.setAttribute('aria-description', localize('views.moveViewHint', 'Drag to move this view, or use Move View in the Command Palette.'));
+		if (options.canMoveView) this.headerButton.setAttribute('aria-description', localize('views.moveViewHint', 'Drag to move this view, or use Move View in the Command Palette.'));
+		if (options.activityService) {
+			const badge = this._register(new ViewTitleBadgeWidget(container.ownerDocument, this.id, options.activityService));
+			this.titleElement.after(badge.element);
+			const update = () => badge.updateAriaLabel(this.headerButton, [this.paneTitle, this.titleDescriptionElement?.textContent].filter(Boolean).join(', '));
+			this._register(badge.onDidChange(update));
+			this._register(this.onDidChangeTitleArea(update));
+			update();
+		}
 		this.element.hidden = true;
 	}
 

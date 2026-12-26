@@ -1263,10 +1263,20 @@ test('Git sidebar uses its preferred reset width and merges a lone view into the
 	assert.ok(headerButton);
 	assert.equal(changes.isExpanded(), false);
 	assert.equal(sidebar.domNode.querySelector('.ash-sidebar-title-label')?.textContent, 'Git');
+	const titleLabel = sidebar.domNode.querySelector('.ash-sidebar-title-label')!;
+	const titleBadge = sidebar.domNode.querySelector<HTMLElement>('.ash-pane-composite-title-label .ash-view-title-badge-container')!;
+	const registration = componentServices.get(IActivityService).showViewTitleBadge('test.changes', {
+		icon: Lxicon.gitBranch, label: 'review', tooltip: 'Review checkout', ariaLabel: 'Folder Location, review',
+	});
+	assert.equal(headerButton.getAttribute('aria-label'), 'Changes, Folder Location, review');
+	assert.equal(titleBadge.hidden, true);
 	headerButton.focus();
 	assert.equal(dom.window.document.activeElement, headerButton);
 	model.setVisible('test.graph', false);
 	assert.equal(sidebar.domNode.querySelector('.ash-sidebar-title-label')?.textContent, 'Git: Changes');
+	assert.equal(titleBadge.hidden, false);
+	assert.equal(titleBadge.textContent, 'review');
+	assert.equal(titleLabel.getAttribute('aria-label'), 'Git: Changes, Folder Location, review');
 	assert.equal(header.hidden, true);
 	assert.equal(changes.element.getAttribute('aria-label'), 'Changes');
 	assert.equal(changes.isBodyVisible(), true);
@@ -1275,6 +1285,10 @@ test('Git sidebar uses its preferred reset width and merges a lone view into the
 	changes.action.focus();
 	model.setVisible('test.graph', true);
 	assert.equal(sidebar.domNode.querySelector('.ash-sidebar-title-label')?.textContent, 'Git');
+	assert.equal(titleBadge.hidden, true);
+	assert.equal(titleLabel.hasAttribute('aria-label'), false);
+	registration.dispose();
+	assert.equal(headerButton.hasAttribute('aria-label'), false);
 	assert.equal(header.hidden, false);
 	assert.equal(changes.isExpanded(), false);
 	assert.equal(changes.action.closest('.ash-pane-view-header') !== null, true);

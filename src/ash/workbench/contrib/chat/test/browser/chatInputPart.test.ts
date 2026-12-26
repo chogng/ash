@@ -6237,7 +6237,13 @@ test('authentication uses the bound MCP host and cancels hidden login without ap
 	const state = richApprovalState(reviewTool({ type: 'authentication', provider: 'Source provider' }));
 	part.render(state);
 	const signIn = [...part.element.querySelectorAll('button')].find(button => button.textContent === 'Sign in to Source provider')!;
+	signIn.focus();
 	signIn.click();
+	signIn.click();
+	assert.equal(attempts.length, 1);
+	assert.equal(signIn.ownerDocument.activeElement, signIn);
+	assert.equal(signIn.getAttribute('aria-busy'), 'true');
+	assert.equal(signIn.disabled, false);
 	assert.equal(attempts[0]?.serverId, 'source-host:mcp');
 	assert.equal(attempts[0]?.signal?.aborted, false);
 	assert.equal(signIn.closest('section')?.getAttribute('aria-busy'), 'true');
@@ -6246,6 +6252,7 @@ test('authentication uses the bound MCP host and cancels hidden login without ap
 	part.setVisible(false);
 	assert.equal(attempts[0]?.signal?.aborted, true);
 	assert.equal(signIn.closest('section')?.hasAttribute('aria-busy'), false);
+	assert.equal(signIn.hasAttribute('aria-busy'), false);
 	assert.equal(feedback?.textContent, '');
 	await login.complete();
 	await Promise.resolve();

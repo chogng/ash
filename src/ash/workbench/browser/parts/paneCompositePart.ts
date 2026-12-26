@@ -22,6 +22,7 @@ import type { IViewDescriptorService } from '../../common/views.js';
 import { CompositePart } from './compositePart.js';
 import { CompositeBar, type CompositeBarPresentation, type ICompositeBarOptions } from './compositeBar.js';
 import type { PartTitleProjection } from './views/viewPane.js';
+import { ViewTitleBadgeWidget } from './views/viewTitleBadge.js';
 import { h } from '../../../base/browser/dom.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 
@@ -73,6 +74,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 	private readonly partTitleActionsDomNode: HTMLDivElement;
 	private compositeBarVisible = true;
 	private hasCustomTitleContent = false;
+	private titleLabel: { readonly label: HTMLElement; readonly badge: ViewTitleBadgeWidget; } | undefined;
 
 	/** The host chooses presentation; the shared service only creates and activates containers. */
 	public getPaneCompositeOptions(): Pick<PaneCompositeOptions, 'paneHeaders' | 'paneLayout' | 'mergeViewWithContainerWhenSingleView'> {
@@ -84,7 +86,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 		options: PaneCompositePartOptions,
 		@IThemeService themeService: IThemeService,
 		@IStorageService private readonly storageService: IStorageService,
-		@IActivityService activityService: IActivityService,
+		@IActivityService private readonly activityService: IActivityService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super(container, options.id, themeService, storageService);
@@ -181,9 +183,24 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 		super.showComposite(compositeId, focus);
 	}
 
+	/** Text titles follow the merged view. Tab selectors keep their own activity badges. */
+	protected createTitleLabel(label: HTMLSpanElement): HTMLSpanElement {
+		const document = label.ownerDocument;
+		const badge = this._register(new ViewTitleBadgeWidget(document, undefined, this.activityService));
+		this.titleLabel = { label, badge };
+		this._register(badge.onDidChange(() => badge.updateAriaLabel(label, label.textContent ?? '')));
+		return h(document, 'span', { className: 'ash-pane-composite-title-label' }, label, badge.element);
+	}
+
 	protected override updateTitleArea(): void {
 		super.updateTitleArea();
 		const composite = this.activeCompositeId ? this.getComposite(this.activeCompositeId) : undefined;
+		if (this.titleLabel) {
+			const { label, badge } = this.titleLabel;
+			label.textContent = composite?.getTitle() ?? '';
+			badge.setViewId(composite?.mergedViewId);
+			badge.updateAriaLabel(label, label.textContent);
+		}
 		if (this.location === ViewContainerLocation.Chat) this.setTitleProjection(composite?.partTitleProjection);
 		composite?.setMergedTitleActionsHost(this.viewTitleActionsDomNode, this.compositeToolBar?.element);
 		this.updateTitleVisibility();

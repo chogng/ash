@@ -74,9 +74,9 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 		this.selectorHost.className = 'ash-auxiliarybar-view-selector';
 		this.titleHost = h(container.ownerDocument, 'div');
 		this.titleHost.className = 'ash-auxiliarybar-title-content';
-		this.activeTitle = h(container.ownerDocument, 'span');
-		this.activeTitle.className = 'ash-auxiliarybar-title-label';
-		this._register(hoverService.setupDelayedHover(this.activeTitle, () => ({ content: this.activeTitle.textContent ?? '' })));
+		const label = h(container.ownerDocument, 'span', { className: 'ash-auxiliarybar-title-label' });
+		this.activeTitle = this.createTitleLabel(label);
+		this._register(hoverService.setupDelayedHover(label, () => ({ content: label.textContent ?? '' })));
 		const showSelectorMenu = (event: MouseEvent | KeyboardEvent): void => {
 			this.compositeBar.showContextMenu(event, [], {
 				transformContextMenuActionsForComposite: (actions, id) => {
@@ -131,8 +131,6 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 		const hideForContainerCount = this.visibleViewContainersTracker.visibleCount <= 1
 			&& (projection?.hideContainerSelector || this.configurationService.getValue<boolean>(WorkbenchConfiguration.activityBarAutoHide));
 		const visible = position !== ActivityBarPosition.HIDDEN && !hideForContainerCount;
-		const active = this.activeCompositeId ? this.getComposite(this.activeCompositeId) : undefined;
-		this.activeTitle.textContent = active?.getTitle() ?? '';
 		// Custom view headers and the container selector share this Part-owned title slot.
 		const content: HTMLElement[] = [];
 		if (!separateRow && visible) {
@@ -163,6 +161,7 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 		this.setCompositeBarVisible(visible);
 		this.layoutComposite();
 		if (focused) {
+			const active = this.activeCompositeId ? this.getComposite(this.activeCompositeId) : undefined;
 			if (visible) {
 				focused.focus();
 			} else if (active?.panes.length) {

@@ -1,4 +1,5 @@
 import type { Event } from '../../../../base/common/event.js';
+import type { Icon } from '../../../../base/common/icon.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IViewContainerDescriptor } from '../../../common/views.js';
@@ -12,6 +13,14 @@ export interface IActivity {
 	readonly badge: IBadge;
 }
 
+/** Context displayed beside a view title, independently of numeric container activity. */
+export interface IViewTitleBadge {
+	readonly icon: Icon;
+	readonly label: string;
+	readonly tooltip: string;
+	readonly ariaLabel: string;
+}
+
 /** Numeric activity with a description that retains the full count. */
 export class NumberBadge implements IBadge {
 	constructor(readonly number: number, private readonly descriptorFn: (number: number) => string) { }
@@ -23,6 +32,9 @@ export class NumberBadge implements IBadge {
 
 export interface IActivityService {
 	readonly onDidChangeActivity: Event<string | IViewContainerDescriptor>;
+	readonly onDidChangeViewTitleBadge: Event<string>;
+	showViewTitleBadge(viewId: string, badge: IViewTitleBadge): IDisposable;
+	getViewTitleBadge(viewId: string): IViewTitleBadge | undefined;
 	showViewContainerActivity(viewContainerId: string, activity: IActivity): IDisposable;
 	getViewContainerActivities(viewContainerId: string): IActivity[];
 	showViewActivity(viewId: string, activity: IActivity): IDisposable;

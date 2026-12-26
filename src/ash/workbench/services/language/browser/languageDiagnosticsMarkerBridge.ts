@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { toMarkerSeverity } from '../../../../editor/common/languages.js';
 import {
-	MarkerSeverity,
 	type IMarkerService,
 	type IResourceMarker,
 } from '../../../../platform/markers/common/markers.js';
@@ -46,15 +46,5 @@ export class LanguageDiagnosticsMarkerBridge extends Disposable {
 	protected override disposeCore(): void {
 		this.markerService.changeAll(LanguageDiagnosticsOwner, []);
 		super.disposeCore();
-	}
-}
-
-function toMarkerSeverity(value: string): MarkerSeverity {
-	switch (value) {
-		case 'error': return MarkerSeverity.Error;
-		case 'warning': return MarkerSeverity.Warning;
-		case 'information': return MarkerSeverity.Info;
-		case 'hint': return MarkerSeverity.Hint;
-		default: throw new TypeError(`Unknown language diagnostic severity: ${value}`);
 	}
 }

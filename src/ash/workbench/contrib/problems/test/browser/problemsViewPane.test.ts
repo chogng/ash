@@ -69,6 +69,9 @@ test('ProblemsViewPane filters diagnostics and opens the selected range', async 
 		const filterAction = titleControls.querySelector<HTMLButtonElement>("[data-action-id='ash.problems.filter'] button")!;
 		assert.equal(filterAction.getAttribute('aria-haspopup'), 'menu');
 		assert.equal(pane.element.querySelectorAll('.ash-problems-item').length, 3);
+		assert.ok(pane.element.querySelector('.ash-problems-item.error .ash-icon-error'));
+		assert.ok(pane.element.querySelector('.ash-problems-item.warning .ash-icon-warning'));
+		assert.ok(pane.element.querySelector('.ash-problems-item.information .ash-icon-info'));
 		assert.equal(pane.element.querySelector('.ash-problems-status')?.textContent, '3 problems in the workspace.');
 		assert.ok(titleControls.querySelector('.ash-problems-filter')!.contains(filterAction));
 		titleControls.querySelector<HTMLButtonElement>("[data-action-id='ash.problems.collapseAll'] button")!.click();

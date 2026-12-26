@@ -475,6 +475,7 @@ services.registerInstance(IMenuService, new MenuService(services.get(ICommandSer
 const titleMenus = disposables.add(new BrowserContextMenuService(services.get(IMenuService), services.get(IContextKeyService),
 	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService, services.get(IContextViewService), disposables.add(new TestNotificationService())));
 services.registerInstance(IContextMenuService, titleMenus);
+services.registerInstance(IHoverService, disposables.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), titleMenus)));
 services.registerInstance(IQuickInputService, disposables.add(new TestQuickInputService({ instantiationService: services, container: document.body, contextKeyService: services.get(IContextKeyService) })));
 let pluginRevision = 0;
 const pluginEvents = disposables.add(new Emitter<ServerNotification>());

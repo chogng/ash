@@ -8,8 +8,8 @@ import { extUriBiasedIgnorePathCase } from '../../../base/common/resources.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import type { ExtensionClientSource, ExtensionHostFleetSnapshot } from '../../../platform/extensions/common/extensionHostApi.js';
 import { localize, getNLSLanguage } from '../../../nls.js';
-import { IMarkerService } from '../../../platform/markers/common/markers.js';
-import { MarkerSeverity } from '../../../platform/markers/common/markers.js';
+import { IMarkerService, MarkerSeverity } from '../../../platform/markers/common/markers.js';
+import { isLanguageDiagnosticSeverity, toMarkerSeverity } from '../../../editor/common/languages.js';
 import { URI } from '../../../base/common/uri.js';
 import { IEditorService } from '../../services/editor/common/editorService.js';
 import { IEditorPart } from '../../browser/parts/editor/editorPart.js';
@@ -238,13 +238,17 @@ export class MainThreadEditors extends Disposable {
 					if (dirty.some(copy => copy.isDirty)) return false;
 				}
 				if (request.diagnostics != null) {
-					const sources = record(request.diagnostics);
-					if (Object.keys(sources).length > 100 || Object.values(sources).some(level => level !== 'error' && level !== 'warning' && level !== 'information' && level !== 'hint' && level !== 'none')) throw new TypeError('Invalid diagnostic policy');
+					const sources = Object.entries(record(request.diagnostics));
+					if (sources.length > 100) throw new TypeError('Invalid diagnostic policy');
+					const thresholds = new Map<string, MarkerSeverity | 'none'>();
+					for (const [source, level] of sources) {
+						if (level !== 'none' && !isLanguageDiagnosticSeverity(level)) throw new TypeError('Invalid diagnostic policy');
+						thresholds.set(source, level === 'none' ? level : toMarkerSeverity(level));
+					}
 					const markers = this.instantiation.invokeFunction(accessor => accessor.get(IMarkerService)).read();
 					const blocked = markers.filter(marker => paths.some(path => extUriBiasedIgnorePathCase.isEqual(path, marker.resource))).filter(marker => {
-						const threshold = sources[marker.source ?? marker.owner] ?? sources['*'];
-						const minimum = threshold === 'error' ? MarkerSeverity.Error : threshold === 'warning' ? MarkerSeverity.Warning : threshold === 'information' ? MarkerSeverity.Info : threshold === 'hint' ? MarkerSeverity.Hint : undefined;
-						return minimum !== undefined && marker.severity >= minimum;
+						const minimum = thresholds.get(marker.source ?? marker.owner) ?? thresholds.get('*');
+						return minimum !== undefined && minimum !== 'none' && MarkerSeverity.compare(marker.severity, minimum) <= 0;
 					});
 					if (blocked.length) {
 						await this.dialogs.confirm({ message: localize({ bundle: 'ash', key: 'extension.editor.commitDiagnostics' }, 'Resolve {0} diagnostics before committing.', blocked.length) });

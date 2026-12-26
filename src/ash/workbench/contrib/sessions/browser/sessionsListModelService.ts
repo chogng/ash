@@ -8,6 +8,7 @@ import type { Event } from '../../../../base/common/event.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import type { IViewNotificationOptions } from '../../../browser/parts/views/viewNotification.js';
 import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../../../services/sessions/common/sessionsListStorage.js';
 import type { ISession } from '../../../services/sessions/common/session.js';
 import type { ISessionStatusIcon } from './sessionStatusIcon.js';
@@ -37,10 +38,8 @@ export interface ISessionsListTreeNode {
 	readonly children?: readonly ISessionsListTreeNode[];
 }
 
-export interface ISessionsListNotice {
+export interface ISessionsListNotice extends Omit<IViewNotificationOptions, 'dismiss'> {
 	readonly mode?: SessionsListMode;
-	readonly message: string;
-	readonly actions: readonly { readonly label: string; run(): void | Promise<void>; }[];
 	dismiss(): void;
 }
 

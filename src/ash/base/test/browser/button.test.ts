@@ -23,6 +23,7 @@ suite('Button deferred content', () => {
 		button.focus();
 		button.element.click();
 		assert.equal(button.element.getAttribute('aria-busy'), 'true');
+		assert.equal(button.element.getAttribute('aria-disabled'), 'true');
 		assert.equal(button.enabled, true);
 		assert.equal(button.hasFocus(), true);
 		assert.equal(button.label, 'Save');
@@ -30,6 +31,7 @@ suite('Button deferred content', () => {
 		button.enabled = false;
 		button.busy = false;
 		assert.equal(button.element.hasAttribute('aria-busy'), false);
+		assert.equal(button.element.hasAttribute('aria-disabled'), false);
 		assert.equal(button.element.disabled, true);
 		button.enabled = true;
 		button.focus();

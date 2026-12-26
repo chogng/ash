@@ -164,14 +164,14 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	assert.equal(notices.length, 1);
 	assert.equal(notices[0]!.severity, Severity.Warning);
 	const notice = list.notices.get()[0]!;
-	assert.equal(notice.actions.length, 3);
-	await notice.actions[2]!.run();
+	assert.equal(notice.severity, Severity.Warning);
+	await notice.secondaryAction!.run();
 	assert.equal(configuration.getValue(SessionsConfiguration.storageCleanupSuggestion), false);
 	assert.equal(list.notices.get()[0], undefined);
 	await configuration.updateValue(SessionsConfiguration.storageCleanupSuggestion, true);
 	mock.timers.tick(5000);
 	await Promise.resolve();
-	await list.notices.get()[0]!.actions[0]!.run();
+	await list.notices.get()[0]!.action!.run();
 	assert.equal(opened, 1);
 	assert.equal(list.notices.get()[0], undefined);
 });

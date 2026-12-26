@@ -13,13 +13,11 @@ import '../media/chatSessionCreatedResult.css';
 export class ChatAutomationConfiguredResultSubPart extends BaseChatToolInvocationSubPart {
 	private controller = new AbortController();
 	private readonly action: Button;
-	private readonly supported: boolean;
 	constructor(document: Document, target: Extract<ToolResultPresentation, { type: 'automationConfigured'; }>, sourceSessionId: string,
 		@IChatSessionNavigationService navigation: IChatSessionNavigationService,
 		@INotificationService notifications: INotificationService,
 	) {
 		super(h(document, 'section', { className: 'ash-chat-created-result' }));
-		this.supported = !!navigation.openToolResult;
 		const label = h(document, 'p');
 		label.textContent = localize('chat.tool.automationConfigured', 'Task configured: {0}', target.label);
 		this.domNode.append(label);
@@ -28,11 +26,11 @@ export class ChatAutomationConfiguredResultSubPart extends BaseChatToolInvocatio
 			label: localize('chat.tool.openAutomationResult', 'Review task'),
 			onClick: () => {
 				if (this.controller.signal.aborted || !this.domNode.isConnected) return;
-				button.enabled = false;
+				button.busy = true;
 				const signal = this.controller.signal;
 				void navigation.openToolResult?.(sourceSessionId, target, signal).catch(error => {
 					if (!signal.aborted) notifications.error(String(error));
-				}).finally(() => { if (!this.isDisposed && this.controller.signal === signal && !signal.aborted) button.enabled = !!navigation.openToolResult; });
+				}).finally(() => { if (!this.isDisposed && this.controller.signal === signal && !signal.aborted) button.busy = false; });
 			},
 		}));
 		button.enabled = !!navigation.openToolResult;
@@ -40,6 +38,6 @@ export class ChatAutomationConfiguredResultSubPart extends BaseChatToolInvocatio
 	}
 	public setVisible(visible: boolean): void {
 		if (!visible) this.controller.abort();
-		else if (this.controller.signal.aborted) { this.controller = new AbortController(); this.action.enabled = this.supported; }
+		else if (this.controller.signal.aborted) { this.controller = new AbortController(); this.action.busy = false; }
 	}
 }

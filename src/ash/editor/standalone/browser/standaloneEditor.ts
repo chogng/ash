@@ -211,7 +211,7 @@ function validateMarkerOwner(owner: string): void {
 
 function validateMarkerData(marker: IMarkerData): void {
 	if (typeof marker !== 'object' || marker === null) throw new TypeError('Marker must be an object');
-	if (![MarkerSeverity.Error, MarkerSeverity.Warning, MarkerSeverity.Info, MarkerSeverity.Hint].includes(marker.severity)) {
+	if (!MarkerSeverity.ordered.includes(marker.severity)) {
 		throw new TypeError('Unknown marker severity');
 	}
 	validateMarkerLocation(marker);

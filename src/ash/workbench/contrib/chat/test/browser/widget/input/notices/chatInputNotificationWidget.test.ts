@@ -129,7 +129,12 @@ suite('Chat input notification production widget', () => {
 		const original = { ...notice('error', inputUri), actions: [{ kind: ChatInputNotificationActionKind.Command, commandId: 'test.repair', commandArgs: ['captured'], label: 'Repair' }] } as const;
 		f.notifications.setNotification(original);
 		await flush();
-		view.domNode.querySelector<HTMLButtonElement>('button')!.click();
+		const button = view.domNode.querySelector<HTMLButtonElement>('button')!;
+		button.focus();
+		button.click();
+		button.click();
+		assert.equal(button.getAttribute('aria-busy'), 'true');
+		assert.equal(button.ownerDocument.activeElement, button);
 		assert.deepEqual(executed, [['test.repair', 'captured']]);
 		const replacement = { ...original, message: 'Replacement error' };
 		f.notifications.setNotification(replacement);

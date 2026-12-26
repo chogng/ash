@@ -109,7 +109,7 @@
 
 .ash-problems-item-button {
 	display: grid;
-	grid-template-columns: 10px minmax(120px, 1fr) auto auto;
+	grid-template-columns: auto minmax(120px, 1fr) auto auto;
 	gap: 8px;
 	align-items: center;
 	width: 100%;
@@ -124,13 +124,6 @@
 
 .ash-problems-item-button:hover {
 	background: color-mix(in srgb, currentColor 7%, transparent);
-}
-
-.ash-problems-marker {
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: currentColor;
 }
 
 .ash-problems-item.error .ash-problems-marker {

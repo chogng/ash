@@ -75,18 +75,6 @@
 	max-height: calc(var(--ash-spacing-size40) * 160);
 	overflow: auto;
 }
-.ash-chat-media > button:where(:not(.ash-chat-media-preview-trigger)) {
-	padding: 4px 8px;
-	border: var(--ash-strokeThickness) solid var(--ash-border);
-	border-radius: var(--ash-cornerRadius-small);
-	background: var(--ash-button-secondaryBackground);
-	color: var(--ash-button-foreground);
-	font: inherit;
-	cursor: pointer;
-}
-.ash-chat-media > button:where(:not(.ash-chat-media-preview-trigger)):hover {
-	background: var(--ash-button-hoverBackground);
-}
 .ash-chat-media-preview-trigger {
 	padding: 0;
 	border: 0;
@@ -98,7 +86,6 @@
 	display: block;
 }
 .ash-chat-media:focus-visible,
-.ash-chat-media > button:focus-visible,
 .ash-chat-media-preview-trigger:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;

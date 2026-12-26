@@ -94,15 +94,3 @@
 .ash-custom-tree-row:has(> .ash-inline-edit-input) > .ash-custom-tree-content {
 	display: none;
 }
-
-.ash-custom-tree-badge {
-	margin-inline-start: var(--ash-spacing-size80);
-	color: var(--ash-badge-foreground);
-	background: var(--ash-badge-background);
-	border-radius: var(--ash-cornerRadius-circle);
-	padding-inline: var(--ash-spacing-size80);
-}
-
-.ash-custom-tree-badge[hidden] {
-	display: none;
-}

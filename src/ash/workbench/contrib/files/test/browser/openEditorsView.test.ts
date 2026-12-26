@@ -110,10 +110,7 @@ test('Dirty file activity follows working copy registration and dirty state', ()
 	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 	let isDirty = true;
 	let activeBadge: NumberBadge | undefined;
-	const activity: IActivityService = {
-		onDidChangeActivity: Event.None,
-		getViewContainerActivities: () => [],
-		showViewActivity: () => { throw new Error('Unexpected view activity'); },
+	const activity: Pick<IActivityService, 'showViewContainerActivity'> = {
 		showViewContainerActivity(_containerId, badge) {
 			activeBadge = badge.badge as NumberBadge;
 			return toDisposable(() => {

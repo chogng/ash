@@ -13,6 +13,13 @@
 	flex: 1;
 	min-width: 0;
 }
+.extensions-notification {
+	flex: none;
+	padding-inline: var(--ash-spacing-size120);
+}
+.extensions-notification:empty {
+	display: none;
+}
 .extensions-search-input {
 	display: flex;
 	align-items: center;

@@ -41,7 +41,6 @@ export class SidebarPart extends PaneCompositePart {
 	private readonly activeTitleDomNode: HTMLSpanElement;
 	private readonly topCompositeBarDomNode: HTMLDivElement;
 	private readonly bottomCompositeBarDomNode: HTMLDivElement;
-	private readonly activeTitleListener = this._register(new MutableDisposable());
 	private readonly boundarySashPresentation = this._register(new MutableDisposable());
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker | undefined;
 	private activityBarLocation = ActivityBarPosition.DEFAULT;
@@ -90,8 +89,7 @@ export class SidebarPart extends PaneCompositePart {
 		this.bottomCompositeBarDomNode.className = 'ash-sidebar-composite-bar-bottom';
 		this.bottomCompositeBarDomNode.hidden = true;
 		this.domNode.append(this.bottomCompositeBarDomNode);
-		this.activeTitleDomNode = h(container.ownerDocument, 'span');
-		this.activeTitleDomNode.className = 'ash-sidebar-title-label';
+		this.activeTitleDomNode = this.createTitleLabel(h(container.ownerDocument, 'span', { className: 'ash-sidebar-title-label' }));
 		this.titleContentDomNode.replaceChildren(this.activeTitleDomNode);
 		// Sessions supplies its own navigation bar and deliberately disables this selector.
 		if (options.compositeBarVisible !== false) {
@@ -163,25 +161,8 @@ export class SidebarPart extends PaneCompositePart {
 		}
 	}
 
-	override showComposite(compositeId: string, focus = false): void {
-		super.showComposite(compositeId, focus);
-		this.activeTitleListener.value = this.getComposite(compositeId)?.onTitleAreaUpdate(() => this.updateActiveTitle());
-		this.updateActiveTitle();
-	}
-
 	protected override setTitleProjection(projection: PartTitleProjection | undefined): void {
 		// The primary selector belongs to the Activity Bar, including while its active view moves away.
-		if (!this.activeCompositeId) {
-			this.activeTitleListener.clear();
-			this.activeTitleDomNode.textContent = '';
-		}
 		super.setTitleProjection({ ...projection, content: projection?.content ?? this.activeTitleDomNode });
-	}
-
-	private updateActiveTitle(): void {
-		if (!this.activeCompositeId) return;
-		const composite = this.getComposite(this.activeCompositeId);
-		if (!composite) return;
-		this.activeTitleDomNode.textContent = composite.getTitle();
 	}
 }

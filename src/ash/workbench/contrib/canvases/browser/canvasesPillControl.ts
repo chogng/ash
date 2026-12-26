@@ -19,8 +19,6 @@ interface CanvasPillEntry {
 
 interface CanvasRow extends CanvasPillEntry {
 	readonly close: Button;
-	readonly lifetime: DisposableStore;
-	closing: boolean;
 }
 
 /** Live conversation references, independent of draft attachments and their undo history. */
@@ -60,7 +58,7 @@ export class CanvasesPillControl extends Disposable {
 		const element = h(this.domNode.ownerDocument, 'div', { className: 'ash-canvas-pill' });
 		const open = lifetime.add(createChatPillButton(element, { label: '', presentation: 'quiet', icon: Lxicon.preview }));
 		const close = lifetime.add(createChatPillButton(element, { label: '', presentation: 'quiet', icon: Lxicon.close, iconOnly: true }));
-		const row: CanvasRow = { ...entry, close, lifetime, closing: false };
+		const row: CanvasRow = { ...entry, close };
 		lifetime.add(open.onDidClick(() => {
 			void this.canvases.revealCanvas({ ...row.context.owner, canvas: row.canvas.resource }).catch(error => this.notifications.error(error));
 		}));
@@ -85,12 +83,10 @@ export class CanvasesPillControl extends Disposable {
 	getAccessibleContent(): string { return this.content; }
 
 	private async close(row: CanvasRow): Promise<void> {
-		if (row.closing || !row.context.closeCanvas || !this.canvases.isOwnerPresentable({ ...row.context.owner, canvas: row.canvas.resource })) { return; }
-		row.closing = true;
-		// Keep keyboard focus until removal can return it to the composer.
-		row.close.element.setAttribute('aria-disabled', 'true');
+		if (!row.context.closeCanvas || !this.canvases.isOwnerPresentable({ ...row.context.owner, canvas: row.canvas.resource })) { return; }
+		row.close.busy = true;
 		try { await row.context.closeCanvas(row.canvas); }
 		catch (error) { this.notifications.error(localize('canvas.closeFailed', 'Could not close Canvas {0}: {1}', row.label, String(error))); }
-		finally { row.closing = false; if (!this.isDisposed && !row.lifetime.isDisposed) { row.close.element.removeAttribute('aria-disabled'); } }
+		finally { row.close.busy = false; }
 	}
 }

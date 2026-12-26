@@ -1,7 +1,7 @@
 import { getWindow, h } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
-import { MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -25,19 +25,9 @@ export abstract class SessionsView extends ViewPane {
 		const lists = SessionsList.instantiateObservable(instantiation, this._store, h(this.contentElement.ownerDocument, 'div'), title, presentation);
 		this.list = lists.get();
 		this.contentElement.append(this.list.element);
-		const loading = this._register(new MutableDisposable());
 		const loadingListener = this._register(new MutableDisposable());
 		const watchLoading = (list: SessionsList): void => {
-			loadingListener.value = autorun(reader => {
-				if (list.loading.read(reader)) {
-					if (!loading.value) {
-						const progress = this.getProgressIndicator().show(true, 150);
-						loading.value = toDisposable(() => progress.done());
-					}
-				} else {
-					loading.clear();
-				}
-			});
+			loadingListener.value = autorun(reader => this.setViewLoading(list.loading.read(reader)));
 		};
 		watchLoading(this.list);
 		this._register(lists.onDidChange(watchLoading));

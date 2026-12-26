@@ -33,10 +33,10 @@ export class ChatTerminalToolExplanation extends Disposable {
 	}
 
 	public async explain(): Promise<void> {
-		if (this.isDisposed || !this.visible || !this.button.enabled || !this.context.isCurrent() || !this.sideChats.canAskInSideChat(this.context.resource)) {
+		if (this.isDisposed || !this.visible || this.button.busy || !this.context.isCurrent() || !this.sideChats.canAskInSideChat(this.context.resource)) {
 			return;
 		}
-		this.button.enabled = false;
+		this.button.busy = true;
 		const lifetime = this.lifetime;
 		try {
 			await this.sideChats.askInSideChat(this.context.resource,
@@ -47,7 +47,7 @@ export class ChatTerminalToolExplanation extends Disposable {
 				this.notifications.error(localize('chat.tool.explainCommandFailed', 'Could not explain the command: {0}', String(error)));
 			}
 		} finally {
-			if (!this.isDisposed && this.lifetime === lifetime && this.context.isCurrent()) { this.button.enabled = true; }
+			if (!this.isDisposed && this.lifetime === lifetime && this.context.isCurrent()) { this.button.busy = false; }
 		}
 	}
 
@@ -56,7 +56,7 @@ export class ChatTerminalToolExplanation extends Disposable {
 		this.visible = visible;
 		if (!visible) { this.lifetime.abort(); }
 		else if (this.lifetime.signal.aborted) { this.lifetime = new AbortController(); }
-		this.button.enabled = visible;
+		this.button.busy = false;
 		this.domNode.hidden = !visible || !this.sideChats.canAskInSideChat(this.context.resource);
 	}
 }

@@ -616,9 +616,8 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 		this._register(toDisposable(() => thumbnail.removeAttribute('src')));
 		const thumbnailHover = this._register(new MutableDisposable<IManagedHover>());
 		let imageContent: Blob | string | undefined;
-		let isLoading = false;
 		const activate = () => {
-			if (this.isDisposed || !source.enabled || isLoading) return;
+			if (this.isDisposed || !source.enabled || source.busy) return;
 			if (!imageContent) {
 				void load();
 				return;
@@ -645,8 +644,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 		}
 		const finishLoading = () => {
 			loading.clear();
-			isLoading = false;
-			source.element.removeAttribute('aria-disabled');
+			source.busy = false;
 		};
 		const unavailable = () => {
 			if (this.isDisposed) return;
@@ -713,10 +711,8 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 			this.previewResolved.fire(true);
 		};
 		const load = async () => {
-			isLoading = true;
+			source.busy = true;
 			if (source.enabled) {
-				// Keep the focused retry button in the tab order until it becomes the preview button.
-				source.element.setAttribute('aria-disabled', 'true');
 				const retrying = localize('chat.context.retryingImagePreview', 'Retrying…');
 				source.label = retrying;
 				source.element.setAttribute('aria-label', retrying);

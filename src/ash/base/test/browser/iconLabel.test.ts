@@ -5,10 +5,34 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 import { setIconResolver } from '../../browser/ui/lxicons/lxicon.js';
 import { JSDOM } from 'jsdom';
 import { IconLabel } from '../../browser/ui/iconlabel/iconlabel.js';
+import { HighlightedLabel } from '../../browser/ui/highlightedlabel/highlightedLabel.js';
 import { SimpleIconLabel } from '../../browser/ui/iconlabel/simpleIconLabel.js';
 import { h } from '../../browser/dom.js';
 import { registerLxicon } from '../../common/lxiconsUtil.js';
 import { setHoverDelegate, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
+
+test('HighlightedLabel preserves source ranges across CRLF, escaped icons and hover updates', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = { [Symbol.dispose]: () => dom.window.close() };
+	using label = new HighlightedLabel(dom.window.document.body);
+	const text = 'a\r\n\\$(unknown)😀z';
+	const matches = [{ start: text.length - 3, end: text.length - 1, extraClasses: ['hit'] }];
+	label.set(text, matches, 'First', true, true);
+	assert.equal(label.element.textContent, 'a↵$(unknown)😀z');
+	assert.equal(label.element.querySelector('.hit')?.textContent, '😀');
+	assert.equal(label.element.title, 'First');
+	assert.equal(matches[0]?.start, text.length - 3);
+	const hit = label.element.querySelector('.hit');
+	label.set(text, matches, 'Updated', true, true);
+	assert.equal(label.element.querySelector('.hit'), hit);
+	assert.equal(label.element.title, 'Updated');
+	label.set('plain', [], 'Second');
+	assert.equal(label.element.title, 'Second');
+	assert.equal(label.element.childElementCount, 0);
+	label.set(undefined);
+	assert.equal(label.element.textContent, '');
+	assert.equal(label.element.title, '');
+});
 
 test('IconLabel retains plain text across description changes and clears highlights', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');

@@ -1,11 +1,12 @@
 import '../../../../../base/browser/ui/edgeFade.css';
-import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, getWindow, h } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { AbstractDisposable, Disposable, MutableDisposable, type IDisposable, toDisposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { bindSidebarShortcut } from '../parts/sidebar/sidebarShortcut.js';
 import type { IListRenderer, IListVirtualDelegate } from '../../../../../base/browser/ui/list/list.js';
 import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { autorun, derived, type IObservable } from '../../../../../base/common/observable.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import '../media/sessionsList.css';
 import '../media/sessionHoverContent.css';
@@ -28,8 +29,10 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import { ILabelService } from '../../../../../platform/label/common/label.js';
 import { projectFolders, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { InlineEditInputBox, inlineRenameOptions } from '../../../../browser/parts/views/inlineEditInputBox.js';
+import { ViewNotification } from '../../../../browser/parts/views/viewNotification.js';
 import type { IEditableData } from '../../../../common/views.js';
 import { sessionNameLabel } from './sessionsListCommon.js';
+import type { ISessionsListNotice, SessionsListMode } from '../sessionsListModelService.js';
 import { SidebarGroup } from '../parts/sidebar/sidebarGroup.js';
 import { Menus } from '../menus.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../projects/projectsActions.js';
@@ -47,6 +50,36 @@ import { getSessionListStatus, sessionManagementLabel } from './sessionsListHelp
 import type { SessionsCatalogRow } from './sessionsCatalogList.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
 import type { SessionListElement, SessionTemplateId } from './sessionsListCommon.js';
+
+export class SessionNotificationRenderer extends Disposable {
+	constructor(container: HTMLElement, mode: SessionsListMode, notices: IObservable<readonly ISessionsListNotice[]>,
+		instantiation: IInstantiationService, restoreFocus: () => void) {
+		super();
+		const active = derived(reader => notices.read(reader).find(notice => !notice.mode || notice.mode === mode));
+		const view = this._register(new DisposableStore());
+		this._register(autorun(reader => {
+			const notice = active.read(reader);
+			view.clear();
+			if (!notice) return;
+			const region = h(container.ownerDocument, 'section', { className: 'ash-sessions-list-notice' });
+			container.append(region);
+			view.add(instantiation.createInstance(ViewNotification, region, {
+				...notice, dismiss: { run: () => notice.dismiss() },
+			}));
+			view.add(toDisposable(() => {
+				if (region.contains(getActiveElement(region.ownerDocument))) restoreFocus();
+				region.remove();
+			}));
+			view.add(addDisposableListener(region, 'keydown', event => {
+				if (event.key === 'Escape' && !event.isComposing) {
+					event.stopPropagation();
+					event.preventDefault();
+					notice.dismiss();
+				}
+			}));
+		}));
+	}
+}
 
 export class SessionListTitle extends AbstractDisposable {
 	readonly element: HTMLSpanElement;

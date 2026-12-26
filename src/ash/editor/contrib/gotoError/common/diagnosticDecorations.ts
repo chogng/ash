@@ -1,11 +1,10 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { TextDecorationCollection } from '../../../common/model/decorationCollection.js';
 import { type VersionedLanguageResultStore } from '../../../common/model/languageResultStore.js';
-import { type LanguageDiagnostic, type LanguageDiagnosticResult, type LanguageDiagnosticsPublisher, type LanguageDiagnosticsSource, LanguageDiagnosticSeverity } from '../../../common/languages.js';
+import { type LanguageDiagnostic, type LanguageDiagnosticResult, type LanguageDiagnosticsPublisher, type LanguageDiagnosticsSource, toMarkerSeverity } from '../../../common/languages.js';
 import { type URI } from '../../../../base/common/uri.js';
-import { MinimapPosition, OverviewRulerLane, TrackedRangeStickiness, type IModelDecorationOptions } from '../../../common/model.js';
-import { themeColorFromId } from '../../../../base/common/themables.js';
-import { accentForeground, errorForeground, warningForeground } from '../../../../platform/theme/common/colors/baseColors.js';
+import { TrackedRangeStickiness, type IModelDecorationOptions } from '../../../common/model.js';
+import { markerDecorationOptions } from '../../../common/services/markerDecorations.js';
 
 /**
  * Projects current-version diagnostics into generic text decorations.
@@ -47,41 +46,7 @@ export class LanguageDiagnosticDecorationBridge extends Disposable {
 }
 
 export function diagnosticDecorationOptions(diagnostic: LanguageDiagnostic): Omit<IModelDecorationOptions, 'stickiness'> {
-	const hoverMessage = { value: diagnosticHoverText(diagnostic) };
-	switch (diagnostic.severity) {
-		case LanguageDiagnosticSeverity.Error:
-			return markerOptions('squiggly-error', errorForeground, 30, hoverMessage);
-		case LanguageDiagnosticSeverity.Warning:
-			return markerOptions('squiggly-warning', warningForeground, 20, hoverMessage);
-		case LanguageDiagnosticSeverity.Information:
-			return markerOptions('squiggly-info', accentForeground, 10, hoverMessage);
-		case LanguageDiagnosticSeverity.Hint:
-			return {
-				description: 'marker-decoration',
-				className: 'squiggly-hint',
-				showIfCollapsed: true,
-				hoverMessage,
-				zIndex: 0,
-			};
-	}
-}
-
-function markerOptions(className: string, colorId: string, zIndex: number, hoverMessage: { readonly value: string; }): Omit<IModelDecorationOptions, 'stickiness'> {
-	const color = themeColorFromId(colorId);
-	return {
-		description: 'marker-decoration',
-		className,
-		showIfCollapsed: true,
-		hoverMessage,
-		overviewRuler: { color, position: OverviewRulerLane.Right },
-		minimap: { color, position: MinimapPosition.Inline },
-		zIndex,
-	};
-}
-
-function diagnosticHoverText(diagnostic: LanguageDiagnostic): string {
-	const prefix = [diagnostic.source, diagnostic.code].filter(value => value !== undefined).join(' ');
-	return prefix.length === 0 ? diagnostic.message : `${prefix}: ${diagnostic.message}`;
+	return markerDecorationOptions(toMarkerSeverity(diagnostic.severity), diagnostic.message, diagnostic.source, diagnostic.code);
 }
 
 /** Publishes the local syntax worker's current revision into the shared diagnostic repository. */

@@ -636,7 +636,7 @@ suite('Workbench localization', () => {
 		);
 		assert.deepEqual(
 			[
-				localization.translate('ash', 'workbench.editorOpenWarning', 'Warning'),
+				localization.translate('ash', 'severity.warning', 'Warning'),
 				localization.translate('ash', 'workbench.editorOpenBinaryMessage', ''),
 				localization.translate('ash', 'workbench.editorOpenNotFound', ''),
 				localization.translate('ash', 'workbench.editorOpenCreateFile', ''),

@@ -14,7 +14,6 @@ import '../media/chatSessionCreatedResult.css';
 export class ChatSessionTargetResultPillSubPart extends BaseChatToolInvocationSubPart {
 	private controller = new AbortController();
 	private readonly actions: Button[] = [];
-	private opening = false;
 	protected readonly controls: HTMLElement;
 	constructor(document: Document, private readonly target: Extract<ToolResultPresentation, { type: 'sessionTarget'; }>, private readonly sourceSessionId: string,
 		@IChatSessionNavigationService protected readonly navigation: IChatSessionNavigationService,
@@ -34,10 +33,9 @@ export class ChatSessionTargetResultPillSubPart extends BaseChatToolInvocationSu
 			size: 'standard',
 			label,
 			onClick: () => {
-				if (!this.navigation.openToolResult || this.opening || this.controller.signal.aborted || !this.domNode.isConnected) return;
-				this.opening = true;
+				if (!this.navigation.openToolResult || this.controller.signal.aborted || !this.domNode.isConnected) return;
 				const signal = this.controller.signal;
-				for (const action of this.actions) action.enabled = false;
+				for (const action of this.actions) action.busy = true;
 				void this.navigation.openToolResult(this.sourceSessionId, this.target, signal, sideBySide ? { sideBySide: true } : undefined).catch(error => {
 					if (!signal.aborted && !isCancellationError(error)) this.notifications.error(String(error));
 				}).finally(() => {
@@ -50,8 +48,7 @@ export class ChatSessionTargetResultPillSubPart extends BaseChatToolInvocationSu
 	}
 
 	private resetActions(): void {
-		this.opening = false;
-		for (const action of this.actions) action.enabled = !!this.navigation.openToolResult;
+		for (const action of this.actions) action.busy = false;
 	}
 	public setVisible(visible: boolean): void {
 		if (!visible) this.controller.abort();

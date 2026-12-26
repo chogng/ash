@@ -1,7 +1,8 @@
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import { IFileTextModelService } from '../../services/textmodelResolver/common/textModelResourceService.js';
-import { IMarkerService, MarkerSeverity, type IResourceMarker } from '../../../platform/markers/common/markers.js';
+import { toMarkerSeverity } from '../../../editor/common/languages.js';
+import { IMarkerService, type IResourceMarker } from '../../../platform/markers/common/markers.js';
 import type { ExtensionClientSource, ExtensionHostFleetSnapshot } from '../../../platform/extensions/common/extensionHostApi.js';
 import type { ExtensionDiagnosticEntry } from '../common/extHost.protocol.js';
 
@@ -47,7 +48,7 @@ export class MainThreadDiagnostics extends Disposable {
 						endLineNumber: end.line + 1,
 						endColumn: end.character + 1,
 						message: diagnostic.message,
-						severity: diagnosticSeverity(diagnostic.severity),
+						severity: toMarkerSeverity(diagnostic.severity),
 						...(entry.version === null ? {} : { modelVersionId: entry.version }),
 						...(diagnostic.source === null ? {} : { source: diagnostic.source }),
 						...(diagnostic.code === null ? {} : { code: diagnostic.code }),
@@ -87,14 +88,4 @@ export class MainThreadDiagnostics extends Disposable {
 	}
 
 	public clear(): void { this.collections.clearAndDisposeAll(); this.sources.clear(); }
-}
-
-function diagnosticSeverity(value: ExtensionDiagnosticEntry['diagnostics'][number]['severity']): MarkerSeverity {
-	switch (value) {
-		case 'error': return MarkerSeverity.Error;
-		case 'warning': return MarkerSeverity.Warning;
-		case 'information': return MarkerSeverity.Info;
-		case 'hint': return MarkerSeverity.Hint;
-		default: throw new TypeError('Unknown diagnostic severity');
-	}
 }

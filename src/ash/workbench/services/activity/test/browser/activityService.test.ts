@@ -12,11 +12,46 @@ import { HoverPosition } from '../../../../../base/browser/ui/hover/hoverWidget.
 import { ViewContainerLocation, WorkbenchViewRegistry } from '../../../../common/views.js';
 import { ActivityService } from '../../browser/activityService.js';
 import { NumberBadge } from '../../common/activity.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { ViewTitleBadgeWidget } from '../../../../browser/parts/views/viewTitleBadge.js';
 import { BrowserStorageService } from '../../../storage/browser/storageService.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { productLanguagePackCatalogs } from '../../../localization/common/localizationCatalogs.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
+
+test('view title badges follow the current view and only the latest registration can clear a badge', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = { [Symbol.dispose]: () => dom.window.close() };
+	using registry = new WorkbenchViewRegistry();
+	using contexts = new ContextKeyService();
+	using views = new TestViewDescriptorService({ registry }, contexts);
+	using activity = new ActivityService(views);
+	using widget = new ViewTitleBadgeWidget(dom.window.document, 'files', activity);
+	const changes: string[] = [];
+	using listener = activity.onDidChangeViewTitleBadge(id => changes.push(id));
+	const badge = { icon: Lxicon.gitBranch, label: 'review', tooltip: 'Review checkout', ariaLabel: 'Folder Location, review' };
+	assert.equal(widget.element.hidden, true);
+	const previous = activity.showViewTitleBadge('files', badge);
+	using current = activity.showViewTitleBadge('files', badge);
+	previous.dispose();
+	assert.equal(widget.badge, badge);
+	assert.equal(widget.element.hidden, false);
+	assert.equal(widget.element.querySelector('.ash-view-title-badge')?.getAttribute('title'), badge.tooltip);
+	assert.ok(widget.element.querySelector('.ash-icon-git-branch'));
+	const other = activity.showViewTitleBadge('tests', { ...badge, label: 'results' });
+	assert.equal(widget.element.textContent, 'review');
+	widget.setViewId('tests');
+	assert.equal(widget.element.textContent, 'results');
+	other.dispose();
+	assert.equal(widget.element.hidden, true);
+	assert.equal(widget.element.textContent, '');
+	widget.setViewId('files');
+	assert.equal(widget.badge, badge);
+	widget.setViewId(undefined);
+	assert.equal(widget.element.hidden, true);
+	assert.deepEqual(changes, ['files', 'files', 'tests', 'tests']);
+});
 
 test('activity counts abbreviate visually while retaining complete descriptions', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');

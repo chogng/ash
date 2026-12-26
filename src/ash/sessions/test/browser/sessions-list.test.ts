@@ -5,7 +5,7 @@ import type { IAutomationService } from '../../../workbench/services/automation/
 import { IAutomationRunner } from '../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { mock } from 'node:test';
 import { SessionsListNotification } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotification.js';
-import { SessionsListNotice } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotice.js';
+import { SessionNotificationRenderer } from '../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
 import { SessionsListStateStorage } from '../../../workbench/contrib/sessions/browser/views/sessionsListStateStorage.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from './testSessionPanes.js';
@@ -13,7 +13,7 @@ import { copyChat, createSession, copySession } from '../../../workbench/contrib
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import '../../contrib/projects/browser/projects.contribution.js';
-import { TestSessionsList } from './testSessionsList.js';
+import { registerListNotificationServices, TestSessionsList } from './testSessionsList.js';
 import { type IProjectsViewService, validateProjectName } from '../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, renameProject } from '../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
@@ -294,7 +294,8 @@ test('Code project actions use the saved workspace and yield to later navigation
 			return projectRead;
 		},
 	} as IProjectService);
-	services.registerInstance(ISessionsService, { ...testSessionPanes({}),
+	services.registerInstance(ISessionsService, {
+		...testSessionPanes({}),
 		get navigationRevision() { return revision; },
 		openNewSession: (_title, options) => { opened.push(options); },
 	} as ISessionsService);
@@ -1251,7 +1252,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	});
 	const sessionService = { ...testSessionLookup, pendingArchives: noPendingArchives, get sessions() { return [session]; }, untitledSessions: [], state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	let activeSelection: SessionsViewSelection | undefined;
-	const viewService = { onDidChange: selectionChanges.event, ...testSessionPanes({ code: () => { return activeSelection; }, visible: () => ([]) }),  openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
+	const viewService = { onDidChange: selectionChanges.event, ...testSessionPanes({ code: () => { return activeSelection; }, visible: () => ([]) }), openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
 	const request: IResolvedSessionPullRequest = { uri: URI.parse('https://github.com/fixture/repo/pull/7'), owner: 'fixture', repo: 'repo', number: 7, title: 'Synthetic PR', state: 'open', status: { hasFailingChecks: true }, icon: computePullRequestIcon('open', { hasFailingChecks: true }) };
 	let pullRequestReads = 0;
 	const summaries = new Map<HTMLElement, HoverContent>();
@@ -1420,7 +1421,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 		changeDirectory: async (id: string, path: string | null) => { workspaceChanges.push([id, path]); },
 		getChatMoveDestinations: (id: string, threadId: string) => id === 'source' && threadId === 'original' ? [destination] : [],
 	} as unknown as ISessionsManagementService;
-	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }),  } as unknown as ISessionsService;
+	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }), } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
 	const invoked: unknown[][] = [];
 	let confirmChange = false;
@@ -1525,10 +1526,12 @@ test('Session hover localizes the project folder independently of the thread dir
 			providerLabel: 'Provider name', workspace: { authorityId: 'local', root: '/workspace' },
 		});
 		assert.deepEqual(getSessionSummaryHoverData(session), ['项目文件夹：/workspace', '提供方：Provider name']);
-		const chat = copySession(session, { chats: [{
-			threadId: 'child', status: 'active', origin: { type: 'root' },
-			workspace: { authorityId: 'remote', root: '/child-workspace' },
-		}] }).getChat('child')!;
+		const chat = copySession(session, {
+			chats: [{
+				threadId: 'child', status: 'active', origin: { type: 'root' },
+				workspace: { authorityId: 'remote', root: '/child-workspace' },
+			}]
+		}).getChat('child')!;
 		assert.deepEqual(getSessionSummaryHoverData(session, chat), ['项目文件夹：/workspace', '提供方：Provider name']);
 		assert.deepEqual(getSessionSummaryHoverData(session, copyChat(chat, { workspace: null })), ['项目文件夹：/workspace', '提供方：Provider name']);
 		assert.deepEqual(getSessionSummaryHoverData(copySession(session, { workspace: null }), chat), ['提供方：Provider name']);
@@ -1582,7 +1585,7 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback', forkSource: { sessionId: 'source', threadId: 'root' } }];
 	const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 	const sessions = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
-	const views = { onDidChange: changes.event, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }),  } as unknown as ISessionsService;
+	const views = { onDidChange: changes.event, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }), } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
 	const commands = { executeCommand: () => pending.p } as unknown as ICommandService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessions, views,
@@ -1709,8 +1712,8 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] button')!);
 		assert.deepEqual(sectionNames(list), ['Release', 'Quality']);
 		assert.deepEqual(rows(list), ['two', 'one']);
-		const firstRow = list.domNode.querySelector<HTMLElement>('[data-row-order-id="two"]')!;
-		const secondRow = list.domNode.querySelector<HTMLElement>('[data-row-order-id="one"]')!;
+		const firstRow = list.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
+		const secondRow = list.domNode.querySelector<HTMLElement>('[data-item="session:one"]')!;
 		firstRow.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
 		secondRow.dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
 		secondRow.dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
@@ -1742,17 +1745,20 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	assert.deepEqual(rows(restored), ['one', 'two']);
 	listModel.setSortMode('code', 'updated');
 	assert.deepEqual(rows(restored), ['two', 'one']);
-	const source = restored.domNode.querySelector<HTMLElement>('[data-row-order-id="two"]')!;
+	// Recents also shows this session. Only the primary row moves between groups.
+	const source = restored.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
+	assert.equal(source.dataset.parentSection, 'group:quality');
 	const destination = restored.domNode.querySelector<HTMLElement>('[data-section="group:release"] > h3 button')!;
 	source.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
 	destination.dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
 	destination.dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
 	await Promise.resolve();
 	assert.deepEqual(rows(restored), ['one']);
-	const moved = restored.domNode.querySelector('[data-parent-section="group:release"][data-row-order-id="two"]');
-	assert.equal(moved?.getAttribute('data-item'), 'session:two');
-	assert.equal(restored.domNode.querySelectorAll('[data-item="session:two"]').length, 1);
-
+	const moved = restored.domNode.querySelectorAll<HTMLElement>('[data-item="session:two"]');
+	assert.equal(moved.length, 1);
+	assert.equal(moved[0].dataset.parentSection, 'group:release');
+	assert.equal(moved[0].dataset.rowOrderId, 'two');
+	assert.ok(restored.domNode.querySelector('[data-parent-section="recent"][data-row-order-id="two"]'));
 });
 
 test('Discussion runs stay with the group unless pinned or awaiting attention', () => {
@@ -1984,7 +1990,9 @@ test('list Undo counts only visible time outside hover and keyboard focus', () =
 	using timers = toDisposable(() => mock.timers.reset());
 	const { body } = dom.window.document;
 	using aria = setARIAContainer(body);
-	using notice = new SessionsListNotification(body, 'Filters reset', () => {}, listNotifications, () => {});
+	using services = new InstantiationService();
+	registerListNotificationServices(services, listNotifications);
+	using notice = new SessionsListNotification(body, 'Filters reset', () => { }, services, () => { });
 	const region = body.querySelector<HTMLElement>('.ash-sessions-list-notification')!;
 	mock.timers.tick(4000);
 	region.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
@@ -2001,6 +2009,39 @@ test('list Undo counts only visible time outside hover and keyboard focus', () =
 	assert.ok(!region.isConnected);
 });
 
+test('list Undo prevents duplicate requests and remains available after failure', async () => {
+	const dom = new JSDOM('<!doctype html><body><button>Sessions</button></body>', { pretendToBeVisual: true, url: 'https://ash.test' });
+	using lifetime = toDisposable(() => dom.window.close());
+	const { body } = dom.window.document;
+	using aria = setARIAContainer(body);
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'undo', flushInterval: 0 });
+	using notifications = new NotificationService(storage);
+	using services = new InstantiationService();
+	registerListNotificationServices(services, notifications);
+	const row = body.querySelector('button')!;
+	const pending = new DeferredPromise<void>();
+	let attempts = 0;
+	using notice = new SessionsListNotification(body, 'Filters reset', () => {
+		if (++attempts === 1) return pending.p;
+	}, services, () => row.focus());
+	const undo = body.querySelector<HTMLButtonElement>('.view-notification .message-action-button')!;
+	undo.focus();
+	undo.click();
+	assert.equal(undo.getAttribute('aria-disabled'), 'true');
+	undo.click();
+	assert.equal(attempts, 1);
+	await pending.error(new Error('Could not undo'));
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(notifications.model.getNotifications()[0]?.message, 'Could not undo');
+	assert.equal(undo.hasAttribute('aria-disabled'), false);
+	assert.equal(dom.window.document.activeElement, undo);
+	undo.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(attempts, 2);
+	assert.equal(undo.isConnected, false);
+	assert.equal(dom.window.document.activeElement, row);
+});
+
 test('A notice keeps keyboard focus across other modes and returns it to the list on Escape', () => {
 	const dom = new JSDOM('<!doctype html><body><button>Sessions</button></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
@@ -2008,11 +2049,13 @@ test('A notice keeps keyboard focus across other modes and returns it to the lis
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const model = new SessionsListModelService(storage);
 	const row = body.querySelector('button')!;
-	using view = new SessionsListNotice(body, 'chat', model.notices, listNotifications, () => row.focus());
-	using chat = model.showNotice({ message: 'Retry', mode: 'chat', actions: [{ label: 'Retry', run() {} }], dismiss: () => chat.dispose() });
+	using services = new InstantiationService();
+	registerListNotificationServices(services, listNotifications);
+	using view = new SessionNotificationRenderer(body, 'chat', model.notices, services, () => row.focus());
+	using chat = model.showNotice({ message: 'Retry', mode: 'chat', severity: Severity.Warning, action: { label: 'Retry', run() { } }, dismiss: () => chat.dispose() });
 	const retry = body.querySelector<HTMLButtonElement>('section button')!;
 	retry.focus();
-	using code = model.showNotice({ message: 'Code', mode: 'code', actions: [], dismiss() {} });
+	using code = model.showNotice({ message: 'Code', mode: 'code', severity: Severity.Info, dismiss() { } });
 	assert.equal(dom.window.document.activeElement, retry);
 	retry.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 	assert.equal(body.querySelector('section'), null);
@@ -2123,7 +2166,7 @@ test('scheduled cards isolate provider threads, retire one-time delivery before 
 	const calls: string[] = [];
 	const service = {
 		getAutomation: () => current, canRunAutomation: () => true, canUpdateAutomation: () => true,
-		updateAutomationIfUnchanged: async (id: string, patch: { enabled: boolean }, expected: IAutomationDescriptor) => {
+		updateAutomationIfUnchanged: async (id: string, patch: { enabled: boolean; }, expected: IAutomationDescriptor) => {
 			assert.equal(id, plan.id);
 			assert.equal(expected, current);
 			calls.push(patch.enabled ? 'resume' : 'pause');
@@ -2146,7 +2189,7 @@ test('scheduled cards isolate provider threads, retire one-time delivery before 
 	const hover = {
 		setupHover({ content }: HoverSetupOptions) {
 			if (typeof content === 'function') card = content(CancellationToken.None) as HTMLElement;
-			return toDisposable(() => {});
+			return toDisposable(() => { });
 		},
 	} as unknown as IHoverService;
 	using indicator = new SessionScheduledRequestsCard([plan], row, hover, service, services, listNotifications);

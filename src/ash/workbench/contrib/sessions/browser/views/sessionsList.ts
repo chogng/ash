@@ -2,7 +2,6 @@ import { IAutomationService } from '../../../../services/automation/common/autom
 import { scheduledMessages, SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
 import { SessionsListNotification } from './sessionsListNotification.js';
 import { SessionsListRenderedRows, type SessionTemplate } from './sessionsListRenderedRows.js';
-import { SessionsListNotice } from './sessionsListNotice.js';
 import { SessionsListStateStorage } from './sessionsListStateStorage.js';
 import type { IPendingSessionSection } from './pendingSessions.js';
 import { getActiveSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
@@ -61,7 +60,7 @@ import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmPr
 import { validateProjectName, IProjectsViewService } from '../projects/projectsView.js';
 import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
 import { sidebarListStyles, trackPointerFocus } from '../parts/sidebar/sidebarRenderers.js';
-import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer, renderInlineRename, resumeInlineRename, SessionItemTemplate, SessionPlaceholderTemplate, SessionListSection, type SessionListSectionKind } from './sessionsListRenderers.js';
+import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer, renderInlineRename, resumeInlineRename, SessionItemTemplate, SessionPlaceholderTemplate, SessionListSection, type SessionListSectionKind, SessionNotificationRenderer } from './sessionsListRenderers.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -346,7 +345,7 @@ export class SessionsList extends DomWidget {
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
 		if (!this.entry) this._register(listModel.undoService.registerPresenter({
 			visible: () => this.domNode.isConnected && this.domNode.getClientRects().length > 0,
-			show: (message, undo, closed) => this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.notifications, () => this.focus(), closed),
+			show: (message, undo, closed) => this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.instantiation, () => this.focus(), closed),
 		}));
 		if (!this.entry) this._register(listModel.registerTree(mode, {
 			read: () => this.tree.readTree(),
@@ -365,7 +364,7 @@ export class SessionsList extends DomWidget {
 			const keys = new Set([activeContext]);
 			this._register(contextKeys.onDidChangeContext(event => { if (event.affectsSome(keys)) this.updateNativeSelection(); }));
 		}
-		if (!this.entry) this._register(new SessionsListNotice(this.domNode, mode, listModel.notices, this.notifications, () => this.focus()));
+		if (!this.entry) this._register(new SessionNotificationRenderer(this.domNode, mode, listModel.notices, this.instantiation, () => this.focus()));
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
@@ -920,7 +919,7 @@ export class SessionsList extends DomWidget {
 	private showUndo(kind: 'filters' | 'group', message: string, undo: () => void | Promise<void>): void {
 		if (!this.listModel.undoService.show(kind, [undo], count => kind === 'group' && count > 1
 			? localize('sessions.list.groupsDeleted', 'Deleted {0} groups.', count) : message)) {
-			this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.notifications, () => this.focus());
+			this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.instantiation, () => this.focus());
 		}
 	}
 

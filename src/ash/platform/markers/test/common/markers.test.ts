@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../base/common/uri.js';
+import Severity from '../../../../base/common/severity.js';
 import { MarkerService } from '../../../../platform/markers/common/markerService.js';
 import { MarkerSeverity, MarkerTag, type IMarkerData, type IResourceMarker } from '../../../../platform/markers/common/markers.js';
+
+test('MarkerSeverity orders errors first and round-trips all four severities', () => {
+	const sorted = [MarkerSeverity.Info, MarkerSeverity.Error, MarkerSeverity.Hint, MarkerSeverity.Warning].sort(MarkerSeverity.compare);
+	assert.deepEqual(sorted, MarkerSeverity.ordered);
+	assert.deepEqual(sorted.map(MarkerSeverity.toString), ['Error', 'Warning', 'Info', 'Hint']);
+	assert.deepEqual(sorted.map(MarkerSeverity.toStringPlural), ['Errors', 'Warnings', 'Information', 'Hints']);
+	const severities = [Severity.Error, Severity.Warning, Severity.Info, Severity.Ignore];
+	assert.deepEqual(sorted.map(MarkerSeverity.toSeverity), severities);
+	assert.deepEqual(severities.map(MarkerSeverity.fromSeverity), sorted);
+});
 
 test('marker service replaces an owner atomically and reports affected resources', () => {
 	using service = new MarkerService();

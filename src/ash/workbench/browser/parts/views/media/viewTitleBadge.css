@@ -1,0 +1,62 @@
+.ash-view-title-badge-container {
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	min-width: 0;
+	margin-inline-start: var(--ash-spacing-size60);
+	container: view-title-badge / inline-size;
+}
+
+.ash-view-title-badge-container[hidden] {
+	display: none;
+}
+
+.ash-view-title-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	box-sizing: border-box;
+	height: 18px;
+	max-width: 100%;
+	padding-inline: var(--ash-spacing-size60);
+	overflow: hidden;
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-button-secondaryBackground);
+	color: var(--ash-button-foreground);
+	font-size: var(--ash-fontSize-label2);
+	font-weight: var(--ash-fontWeight-regular);
+	line-height: normal;
+	text-transform: none;
+	white-space: nowrap;
+	cursor: default;
+}
+
+.ash-view-title-badge > .ash-icon {
+	flex: none;
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-view-title-badge-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+@container view-title-badge (max-width: 64px) {
+	.ash-view-title-badge {
+		gap: 0;
+		padding-inline: var(--ash-spacing-size20);
+	}
+
+	.ash-view-title-badge-label {
+		display: none;
+	}
+}
+
+@container view-title-badge (max-width: 19px) {
+	.ash-view-title-badge {
+		visibility: hidden;
+	}
+}
