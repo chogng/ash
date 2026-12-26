@@ -103,7 +103,8 @@ class TestWindow extends EventEmitter implements ICodeWindowHandle<TestWindow> {
 	public getContentSize(): number[] { return [this.bounds.width, this.bounds.height]; }
 	public setBackgroundColor(_color: string): void { }
 	public setBackgroundMaterial(_material: string): void { }
-	public setVibrancy(_type: string | null): void { }
+	public readonly vibrancyChanges: (string | null)[] = [];
+	public setVibrancy(type: string | null): void { this.vibrancyChanges.push(type); }
 	public setTitleBarOverlay(_colors: { color: string; symbolColor: string; height: number; }): void { }
 	public setBounds(bounds: IWindowBounds): void { this.bounds = { ...bounds, width: bounds.width + this.frameRounding.width, height: bounds.height + this.frameRounding.height }; }
 	public maximize(): void { this.maximized++; }
@@ -528,14 +529,14 @@ test('CodeWindow keeps its old host when opening the replacement fails', async (
 	assert.deepEqual(errors.map(args => args[1]), ['Window is unresponsive', 'Window recovery failed']);
 });
 
-test('CodeWindow resolves the window kind and workspace theme snapshot before OS window creation', async () => {
+test('CodeWindow prepares the compositor and workspace theme before showing the window', async () => {
 	const theme = windowServices.get(IThemeMainService);
 	await theme.saveWindowSplash('workbench:fixture', { baseTheme: ColorScheme.Dark, colorInfo: { background: '#123456', foreground: '#ffffff' } });
 	await theme.saveWindowSplash('sessions:fixture', { baseTheme: ColorScheme.Light, colorInfo: { background: '#abcdef', foreground: '#000000' } });
 	for (const [isSessionsWindow, backgroundColor] of [[false, '#123456'], [true, '#abcdef']] as const) {
-		let actual: string | undefined;
+		let received: IWindowConstructorOptions | undefined;
 		using host = windowServices.createInstance(CodeWindow<TestWindow>, (options: IWindowConstructorOptions) => {
-			actual = options.backgroundColor;
+			received = options;
 			return new TestWindow();
 		}, {
 			workspace: { id: 'fixture' }, isSessionsWindow,
@@ -544,7 +545,11 @@ test('CodeWindow resolves the window kind and workspace theme snapshot before OS
 			webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: '', additionalArguments: [] },
 			title: 'Workbench',
 		}, new DisposableStore());
-		assert.equal(actual, backgroundColor);
+		const nativeSidebar = process.platform === 'darwin' && isSessionsWindow;
+		assert.equal(received?.backgroundColor, backgroundColor);
+		assert.equal(received?.vibrancy, nativeSidebar ? 'sidebar' : undefined);
+		assert.deepEqual(host.win.vibrancyChanges, nativeSidebar ? [null] : []);
+		assert.equal(host.win.shown, 0);
 	}
 });
 

@@ -41,6 +41,7 @@ import {
 export interface IWindowConstructorOptions {
 	show: boolean;
 	backgroundColor?: string;
+	vibrancy?: 'sidebar';
 	x?: number;
 	y?: number;
 	width: number;
@@ -232,6 +233,9 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 				icon: options.icon,
 				tabbingIdentifier: options.tabbingIdentifier,
 			});
+			// Remove the full-window effect before first paint. WindowMaterialController
+			// installs the actual sidebar only when the renderer requests it.
+			if (windowOptions.vibrancy) this.win.setVibrancy(null);
 		} catch (error) {
 			this.dispose();
 			throw error;
@@ -749,6 +753,9 @@ export function resolveBrowserWindowOptions({
 	const browserWindowOptions: IWindowConstructorOptions = {
 		show: state.mode === WindowMode.Normal,
 		...(backgroundColor ? { backgroundColor } : {}),
+		// Electron chooses a translucent compositor at window creation. Clearing the
+		// background later on an opaque one lets backdrop filters accumulate on repaint.
+		...(platform === 'darwin' && isSessionsWindow ? { vibrancy: 'sidebar' } : {}),
 		x: state.x,
 		y: state.y,
 		width: state.width,
