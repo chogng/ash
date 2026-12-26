@@ -116,6 +116,7 @@ export interface CanvasEditorContributionContext {
 	readonly ownerDocument: Document;
 	readonly editorDomNode: HTMLElement;
 	readonly canvasDomNode: HTMLElement;
+	readonly viewport: Readonly<Pick<CanvasViewport, 'panX' | 'panY' | 'scale'>>;
 	readonly overlayDomNode: SVGGElement;
 	toDesignPoint(point: { readonly clientX: number; readonly clientY: number; }): CanvasPoint;
 	readonly workingCopy: CanvasWorkingCopy;

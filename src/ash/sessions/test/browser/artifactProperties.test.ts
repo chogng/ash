@@ -10,7 +10,6 @@ import { DataPropertiesViewPane } from '../../contrib/data/browser/dataPropertie
 import { DesignPropertiesViewPane } from '../../contrib/design/browser/designPropertiesView.js';
 import { DocsPropertiesViewPane } from '../../contrib/docs/browser/docsPropertiesView.js';
 import { MotionPropertiesViewPane } from '../../contrib/motion/browser/motionPropertiesView.js';
-import { PrototypePropertiesViewPane } from '../../contrib/prototype/browser/prototypePropertiesView.js';
 import { SheetPropertiesViewPane } from '../../contrib/sheets/browser/sheetPropertiesView.js';
 import { SitesPropertiesViewPane } from '../../contrib/sites/browser/sitesPropertiesView.js';
 import { SlidesPropertiesViewPane } from '../../contrib/slides/browser/slidesPropertiesView.js';
@@ -26,7 +25,6 @@ test('Each artifact contribution registers its own properties container and pane
 		motion: { pane: MotionPropertiesViewPane, load: () => import('../../contrib/motion/browser/motion.contribution.js') },
 		brand: { pane: BrandPropertiesViewPane, load: () => import('../../contrib/brand/browser/brand.contribution.js') },
 		sites: { pane: SitesPropertiesViewPane, load: () => import('../../contrib/sites/browser/sites.contribution.js') },
-		prototype: { pane: PrototypePropertiesViewPane, load: () => import('../../contrib/prototype/browser/prototype.contribution.js') },
 		docs: { pane: DocsPropertiesViewPane, load: () => import('../../contrib/docs/browser/docs.contribution.js') },
 		sheet: { pane: SheetPropertiesViewPane, load: () => import('../../contrib/sheets/browser/sheets.contribution.js') },
 		data: { pane: DataPropertiesViewPane, load: () => import('../../contrib/data/browser/data.contribution.js') },

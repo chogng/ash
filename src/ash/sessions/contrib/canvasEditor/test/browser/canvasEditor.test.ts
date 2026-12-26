@@ -22,7 +22,7 @@ import { createCanvasEditorContributionFactory } from '../../browser/canvasEdito
 import { CanvasEditorWidget } from '../../browser/widget/canvasEditorWidget.js';
 import '../../browser/canvasEditor.contribution.js';
 
-test('A standalone canvas offers SVG export without Code, Motion or Prototype contributions', () => {
+test('A standalone canvas offers SVG export without Code, Motion or interaction controls', () => {
 	using services = createTestEditorServices();
 	using contextView = new ContextView(document.body);
 	using notifications = new TestNotificationService();

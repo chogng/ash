@@ -2,7 +2,7 @@ import { VectorCommands, flattenCanvasVector } from './vectorCommands.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from '../model/canvasVector.js';
 import { TextCommands } from './textCommands.js';
 import { updateCanvasText, scaleCanvasText } from '../model/canvasText.js';
-import { mapPrototypeActions } from '../model/prototype.js';
+import { mapInteractionActions } from '../model/canvasInteractions.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { getCanvasShapeEntries } from '../model/hitTest.js';
@@ -124,7 +124,7 @@ export class DocumentCommands {
 		const copies: string[] = [];
 		const cloneIds = new Map(entries.filter(entry => selected.has(entry.shape.id) && !(entry.shape.kind === 'frame' && entry.shape.component?.kind === 'main')).flatMap(entry => flattenCanvasShapes([entry.shape])).map(shape => [shape.id, generateUuid()]));
 		const clone = (shape: CanvasShape): CanvasShape => {
-			const copy = { ...shape, id: cloneIds.get(shape.id)!, ...(shape.interactions ? { interactions: shape.interactions.map(interaction => ({ ...interaction, actions: mapPrototypeActions(interaction.actions, action => ({ ...action, ...(action.destination ? { destination: cloneIds.get(action.destination) ?? action.destination } : {}) })) })) } : {}) };
+			const copy = { ...shape, id: cloneIds.get(shape.id)!, ...(shape.interactions ? { interactions: shape.interactions.map(interaction => ({ ...interaction, actions: mapInteractionActions(interaction.actions, action => ({ ...action, ...(action.destination ? { destination: cloneIds.get(action.destination) ?? action.destination } : {}) })) })) } : {}) };
 			if (copy.kind === 'path' && copy.connector) {
 				const from = cloneIds.get(copy.connector.from), to = cloneIds.get(copy.connector.to);
 				// A copied wire without its objects is an independent, editable path.

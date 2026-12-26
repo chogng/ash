@@ -42,7 +42,7 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 - [Docs](../docs/browser/docsPropertiesView.ts)、[Sheets](../sheets/browser/sheetPropertiesView.ts) 和 [Data](../data/browser/dataPropertiesView.ts) 调用 [`registerArtifactProperties`](browser/artifactProperties.ts) 注册。Docs 复用正文的字体和页面宽度设置。Sheets 显示行列数、当前单元格及其值。Data 显示当前数据源、上次加载时间、行列数、字段类型、匹配记录数和仪表盘项目数。
 - 画布类作品继承 [`CanvasPropertiesViewPane`](../canvasEditor/browser/canvasPropertiesView.ts)，调用 [`registerCanvasProperties`](../canvasEditor/browser/canvasProperties.ts) 注册。各自的 `renderProperties` 直接组合页面、选区、资源和导出等控件。编辑器保留选区、预览、快捷键及控件状态。组件、资源、布局参考线和导出控件在视图首次使用时创建。[Motion](../motion/browser/motionPropertiesView.ts) 和 [Design](../design/browser/designPropertiesView.ts) 共用画布工作区，各自注册属性视图。Motion 借用时间线的关键帧控件，收起属性栏后控件回到时间线。
-- [Prototype](../prototype/browser/prototypePropertiesView.ts) 将交互面板放在页面属性之前，Design 将它放在导出之后。预览和连线由 Prototype 模块提供，关闭属性栏后仍可用。
+- Design 的导出区下方是[交互设置](../design/browser/interactions/interactionEditor.ts)。关闭属性栏后，画板上的播放按钮和已显示的连线仍可用。
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`CanvasEditorView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
 
@@ -64,20 +64,19 @@ Sheets 默认单表沿用 `rows`，新增工作表、改名、合并单元格、
 
 ## 画布工作区
 
-Brand、Sites、Prototype 也可以通过命令面板打开。画布工作空间各自拥有文档、保存基准和撤销历史，选区、视口及编辑工具由各自的编辑器实例持有。各画布模式复用图层和通用属性控件，以及现有的配置、主题、快捷键、文件访问、对话框和窗口生命周期服务。
+Brand、Sites 也可以通过命令面板打开。画布工作空间各自拥有文档、保存基准和撤销历史，选区、视口及编辑工具由各自的编辑器实例持有。各画布模式复用图层和通用属性控件，以及现有的配置、主题、快捷键、文件访问、对话框和窗口生命周期服务。
 
-| 模式       | 当前操作                                                                             |
-| ---------- | ------------------------------------------------------------------------------------ |
-| Design     | 画板、图片和图形编辑；代码查看、HTML 预览与 Agent 对话；自动保存与恢复未命名草稿     |
-| Whiteboard | 便签、自由绘图、流程图、分区、表格、图片、视频和随对象移动的箭头，支持 PNG、SVG 导出 |
-| Slides     | 16:9 页面、排序、插入文本、媒体、表格、形状和演示                                    |
-| Brand      | 常用素材尺寸、整批尺寸变体                                                           |
-| Sites      | 网页画板、页面预览和包含导航的 HTML 导出                                             |
-| Prototype  | 手机屏幕、热点连线、分支流程、浮层和过渡动画                                         |
+| 模式       | 当前操作                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| Design     | 画板、图片和图形编辑，交互连线与播放预览，代码查看、HTML 预览与 Agent 对话，草稿自动保存与恢复 |
+| Whiteboard | 便签、自由绘图、流程图、分区、表格、图片、视频和随对象移动的箭头，支持 PNG、SVG 导出           |
+| Slides     | 16:9 页面、排序、插入文本、媒体、表格、形状和演示                                              |
+| Brand      | 常用素材尺寸、整批尺寸变体                                                                     |
+| Sites      | 网页画板、页面预览和包含导航的 HTML 导出                                                       |
 
 Sites 尚未提供网站布局重排、路由文档和发布，完整领域约定见 [Artifacts Sites](../../ARTIFACT_SITES.md)。Design 的 Agent 操作保留当前设计页，打开共享对话并附上当前 HTML 草稿；预览和生成代码由同一文档派生。
 
-上表是画布工作区的当前操作。[设计方案](DESIGN.md#六项画布工作区的-part-分工)记录这些工作区的目标布局和验收要求。
+上表是画布工作区的当前操作。[设计方案](DESIGN.md#画布工作区的-part-分工)记录这些工作区的目标布局和验收要求。
 
 ### Design 画布布局
 
@@ -118,7 +117,7 @@ Slides 在编辑器工具栏提供视图、添加幻灯片、选页、排序和�
 - [Docs](../docs/browser/docs.contribution.ts) 负责文档编辑、[聊天文本替换](../docs/browser/documentEdits.ts)和 [DOCX、Markdown 版本恢复](../docs/browser/docsVersions.ts)。
 - [Sheets](../sheets/browser/sheets.contribution.ts) 和 [Data](../data/browser/data.contribution.ts) 各自注册编辑器、目录和属性视图。公式、合并和工作表标签由 [WorkbookModel](../sheets/common/workbookModel.ts) 管理，Data 仅按原始文本读取字段。
 - [Canvas Editor](../canvasEditor/browser/canvasEditor.contribution.ts) 负责画布文档、撤销历史、选区、绘制、文字和渲染。[Canvas](../canvas/README.md) 负责几何计算、视口和指针捕获。各工作区注册自己的操作和属性视图。[Slides](../slides/browser/slides.contribution.ts) 提供标题、文件包限制和导出规则。
-- [Design](../design/browser/design.contribution.ts) 提供代码面板、HTML 预览和代码导出。[Motion](../motion/browser/motion.contribution.ts) 提供动效模式和时间线。[Prototype](../prototype/browser/prototype.contribution.ts) 持有[原型命令](../prototype/common/prototypeCommands.ts)和[预览状态](../prototype/common/prototypePlayback.ts)。画布文档保留原型及动画字段的读写和校验，未加载相关工具时仍能读取已有文件。
+- [Design](../design/browser/design.contribution.ts) 提供[交互编辑](../design/browser/interactions/interactionEditor.ts)、[交互命令](../design/common/interactions/interactionCommands.ts)、[播放预览](../design/common/interactions/interactionPlayback.ts)、代码面板、HTML 预览和代码导出。[Motion](../motion/browser/motion.contribution.ts) 提供动效模式和时间线。画布文档负责交互及动画字段的读写和校验，未加载相关工具时仍能读取已有文件。
 
 各功能通过 [registerCanvasEditorContribution](../canvasEditor/browser/canvasEditorExtensions.ts) 注册实例工厂和可选的模式操作。每个 `CanvasEditorWidget` 按需使用自己的功能实例，释放时一并清理。Widget、View 和输入控制器通过 [canvasEditorBrowser.ts](../canvasEditor/browser/canvasEditorBrowser.ts) 约定交互方式、预览和属性控件。
 
@@ -159,7 +158,7 @@ Design 与 Editor 共用 Base、Platform 提供的生命周期、控件、配置
 
 Typography 面板面向整层或当前字符选区，显示混合值，支持字体、粗细、斜体、颜色、装饰、大小写、行高／字距及 px／% 换算、段落、列表、方向、换行策略和垂直裁剪。字体列表按用户点击通过 Base 的 `getFonts` 查询；字体、OpenType 特性和可变字体轴使用运行环境实际可用的字体。选区可引用本地或已接受的库样式，局部强调保留引用；复制使用文本和受限富文本，外部 HTML 只读取文本与允许的排版属性。
 
-`canvasTextRendering.ts` 统一画布、编辑覆盖层和 HTML 导出的字体排版。浏览器测量通过模型端口进入 Auto Layout、尺寸限制与原型场景；字体载入后重算当前文档和历史的派生几何，不添加撤销步骤。自动宽度保留显式段落，自动高度随固定宽度换行，固定尺寸允许溢出；截断与最大行数只影响显示。SVG 的文字使用 XHTML `foreignObject` 保留浏览器排版，依赖支持该 SVG 特性及相同字体的查看器；HTML 使用可重排的文本 DOM。
+`canvasTextRendering.ts` 统一画布、编辑覆盖层和 HTML 导出的字体排版。浏览器测量通过模型端口进入 Auto Layout、尺寸限制与交互预览；字体载入后重算当前文档和历史的派生几何，不添加撤销步骤。自动宽度保留显式段落，自动高度随固定宽度换行，固定尺寸允许溢出；截断与最大行数只影响显示。SVG 的文字使用 XHTML `foreignObject` 保留浏览器排版，依赖支持该 SVG 特性及相同字体的查看器；HTML 使用可重排的文本 DOM。
 
 ## 依赖与状态归属
 
@@ -294,17 +293,19 @@ pnpm run test:smoke:desktop --grep 'Sessions Design'
 
 路径偏移复用浏览器几何引擎，先处理填充规则和孔洞，再按正负距离及方角／圆角生成路径。`VectorAppearanceWidget` 持有版本和选区约束下的临时预览；确认后重算曲线边界并通过模型提交一次编辑，取消不写入历史。偏移后完全消失的路径在确认时删除，撤销可恢复。
 
-### 原型文档与预览
+### 交互与播放预览
 
-图层的 `interactions` 和顶层画板的 `flowStart` 随设计文档保存，共用 `CanvasModel` 的撤销历史；实例继承主组件交互，实例编辑可以覆盖交互。页面跳转目标是顶层画板，Change to 目标是同组件集的其他变体；删除目标同时清除连接，撤销恢复两者。未知外部目标保持不可执行。原型贡献只通过编辑器的坐标转换与覆盖层接口绘制连线，不让共享 Canvas 依赖 Artifacts。
+Design 在带有交互、滚动设置或流程起点的顶层画板右上方显示[播放按钮](../design/browser/interactions/artboardPlayButton.ts)。播放从该画板开始，跳转、弹层和滚动都显示在原位。上方的返回、重新开始和停止按钮控制本次播放。Escape 先关闭最上层浮层，再退出播放。「交互」面板中的「播放预览」仍可在整个编辑区播放并选择流程。
+
+图层的 `interactions` 和顶层画板的 `flowStart` 随设计文档保存，共用 `CanvasModel` 的撤销历史；实例继承主组件交互，实例编辑可以覆盖交互。页面跳转目标是顶层画板，Change to 目标是同组件集的其他变体；删除目标同时清除连接，撤销恢复两者。未知外部目标保持不可执行。交互编辑器只通过编辑器的坐标转换与覆盖层接口绘制连线，不让共享 Canvas 依赖 Artifacts。
 
 交互的 `actions` 是有序动作树，条件分支与变量表达式随同保存，表达式引用变量 ID。读取旧版单动作记录时只在文件边界迁移到动作数组；复制、删除目标和实例覆盖均遍历同一动作树。表达式采用受限语法与类型检查，不执行脚本。
 
-`PrototypePlayback` 为每次预览单独持有导航历史、浮层栈、变量覆盖值和模式。变量绑定及别名复用资源解析器；运行时写值不修改资源定义。动作按序求值，浏览器在一个动画完成后才继续迭代下一动作；条件采用首个匹配分支。重启丢弃运行状态，临时悬停/按压恢复快照。自定义弹簧保存质量、刚度、阻尼和初速度，由物理响应决定回弹及收敛时长。Change to 复用组件实例的继承与覆盖解析，只替换触发热点最近的实例，其他实例及文档保持原状。预览不写入文档；关闭、切换工作空间、替换或编辑文档均释放计时器和动画。Smart Animate 在相同父层级内按图层名称匹配，未匹配内容溶解；系统减少动态效果时即时完成过渡。Artifacts 无障碍帮助及可访问内容同时覆盖原型作者面板和当前播放状态。
+`InteractionPlayback` 为每次预览单独持有导航历史、浮层栈、变量覆盖值和模式。变量绑定及别名复用资源解析器；运行时写值不修改资源定义。动作按序求值，浏览器在一个动画完成后才继续迭代下一动作；条件采用首个匹配分支。重启丢弃运行状态，临时悬停/按压恢复快照。自定义弹簧保存质量、刚度、阻尼和初速度，由物理响应决定回弹及收敛时长。Change to 复用组件实例的继承与覆盖解析，只替换触发热点最近的实例，其他实例及文档保持原状。预览不写入文档；关闭、切换工作空间、替换或编辑文档均释放计时器和动画。Smart Animate 在相同父层级内按图层名称匹配，未匹配内容溶解；系统减少动态效果时即时完成过渡。Artifacts 无障碍帮助及可访问内容同时覆盖交互面板和当前播放状态。
 
 画板的 `overflowDirection` 选择无滚动、水平、垂直或双向；图层的 `scrollPosition` 选择随父层滚动、固定或粘性，`layoutPositioning: absolute` 在自动布局中忽略流式尺寸和排布。固定层排在同级滚动内容上方；粘性层保持原有顺序，到视口顶端停住，并受直接父层的下边界约束。`scrollTo` 可指向同屏任意后代图层，属性选择器列出滚动画板的直接子层，连线可指向更深的图层。滚动过渡保存即时或动画设置，复用缓动与自定义弹簧。
 
-滚动偏移仅由 `PrototypePlayback` 持有，按画板记忆并纳入临时交互快照；同名或名称包含共同 `/` 前缀的屏幕按相同父路径和图层名共享位置。导航动作的 `resetScroll` 清空目标及嵌套画板偏移，重启清空会话。预览支持滚轮、嵌套边界传递、拖动及键盘滚动，明确的 On drag 动作优先；滚动动画逐帧派生固定和粘性位置，不插值或回写设计坐标。可访问区域和热点遵循裁切范围，输入滚动不会重启延时动作。
+滚动偏移仅由 `InteractionPlayback` 持有，按画板记忆并纳入临时交互快照；同名或名称包含共同 `/` 前缀的屏幕按相同父路径和图层名共享位置。导航动作的 `resetScroll` 清空目标及嵌套画板偏移，重启清空会话。预览支持滚轮、嵌套边界传递、拖动及键盘滚动，明确的 On drag 动作优先；滚动动画逐帧派生固定和粘性位置，不插值或回写设计坐标。可访问区域和热点遵循裁切范围，输入滚动不会重启延时动作。
 
 ### 分叉矢量网络与文字轮廓
 
@@ -318,7 +319,7 @@ pnpm run test:smoke:desktop --grep 'Sessions Design'
 
 `PaintPropertiesWidget` 提供填充增删、复制、排序、色标与数值控制；选中的色标共用颜色选择器。画布控制柄、色标拖拽和轴上插点只预览派生结果，结束时提交一次编辑；键盘可以移动或删除色标。图层默认穿透，填充默认正常；图层正常模式隔离内部混合，填充不能选择穿透。引用颜色样式时禁用单独修改填充混合模式。
 
-`canvasPaintRendering.ts` 与画布、原型及导出共用渲染：线性和径向使用 SVG 渐变，角度和菱形使用嵌入式 PNG 纹理（最长边上限 2048 像素，编辑参数仍保持矢量数据）。18 种混合模式使用浏览器合成；Chromium 不支持的 Plus darker 由 sRGB 背景滤镜实现，并在 SVG 滤镜源中嵌入图片数据。此模式的 SVG 外观依赖支持 CSS backdrop-filter 的浏览器。图层不透明度在渲染前应用，避免画布刷新或动画覆盖已保存的外观。
+`canvasPaintRendering.ts` 与画布、交互预览及导出共用渲染：线性和径向使用 SVG 渐变，角度和菱形使用嵌入式 PNG 纹理（最长边上限 2048 像素，编辑参数仍保持矢量数据）。18 种混合模式使用浏览器合成；Chromium 不支持的 Plus darker 由 sRGB 背景滤镜实现，并在 SVG 滤镜源中嵌入图片数据。此模式的 SVG 外观依赖支持 CSS backdrop-filter 的浏览器。图层不透明度在渲染前应用，避免画布刷新或动画覆盖已保存的外观。
 
 行为依据：[Figma 渐变](https://help.figma.com/hc/en-us/articles/34208860210199-Use-gradients-as-a-fill-or-stroke)、[填充叠层](https://help.figma.com/hc/en-us/articles/360041003694-Guide-to-fills)、[混合与穿透](https://help.figma.com/hc/en-us/articles/360040667874-Apply-blend-modes-to-layers-fills-and-effects)。
 
@@ -328,8 +329,8 @@ pnpm run test:smoke:desktop --grep 'Sessions Design'
 
 `EffectPropertiesWidget` 提供增删、复制、排序、显隐、数值输入和颜色选择器，所有控制可用键盘操作。矩形和椭圆支持扩展；画框、组件及实例需要启用内容裁切，并具有至少 1% 不透明度的可见填充。其他图层保留扩展参数，但不应用到渲染。
 
-`canvasEffectRendering.ts` 在填充后、整层混合前组合 SVG 效果。投影位于内容后方，内阴影位于填充上方和路径描边下方，图层模糊作用于合成后的图层。背景模糊采样前方图层出现前的场景，排除已有背景模糊后再按当前轮廓裁切，避免重叠模糊累加。嵌入的背景快照保留旋转和容器坐标；原型滚动和动画重绘时重新采样。阴影与蒙版副本不携带交互图层标识。
+`canvasEffectRendering.ts` 在填充后、整层混合前组合 SVG 效果。投影位于内容后方，内阴影位于填充上方和路径描边下方，图层模糊作用于合成后的图层。背景模糊采样前方图层出现前的场景，排除已有背景模糊后再按当前轮廓裁切，避免重叠模糊累加。嵌入的背景快照保留旋转和容器坐标；预览滚动和动画重绘时重新采样。阴影与蒙版副本不携带交互图层标识。
 
-支持均匀与渐进式图层／背景模糊。渐进式效果保存起点半径、终点半径和相对图层的两端位置；允许反向模糊、相等半径和范围外端点。属性面板可键盘输入半径与百分比坐标；画布支持端点与轴线拖动、Shift 方向吸附、Enter 切换端点、方向键微调及 Escape 取消，一次拖动形成一次撤销。方向重合时使用终点半径。SVG 使用最多 33 个高斯采样和权重插值近似连续半径，超出轴线两端采用对应端点半径，半径相同时直接使用均匀模糊。此近似共享于各输出，不宣称与 Figma 私有渲染器逐像素一致。画布、原型、SVG 和生成代码共用效果渲染；包含效果列表的图层及其容器在生成的 HTML 中使用 SVG，以保留叠加与裁切结果。导出边界包含阴影、模糊和未裁切子层的扩展范围。
+支持均匀与渐进式图层／背景模糊。渐进式效果保存起点半径、终点半径和相对图层的两端位置；允许反向模糊、相等半径和范围外端点。属性面板可键盘输入半径与百分比坐标；画布支持端点与轴线拖动、Shift 方向吸附、Enter 切换端点、方向键微调及 Escape 取消，一次拖动形成一次撤销。方向重合时使用终点半径。SVG 使用最多 33 个高斯采样和权重插值近似连续半径，超出轴线两端采用对应端点半径，半径相同时直接使用均匀模糊。此近似共享于各输出，不宣称与 Figma 私有渲染器逐像素一致。画布、交互预览、SVG 和生成代码共用效果渲染；包含效果列表的图层及其容器在生成的 HTML 中使用 SVG，以保留叠加与裁切结果。导出边界包含阴影、模糊和未裁切子层的扩展范围。
 
 行为依据：[Figma 图层效果](https://help.figma.com/hc/en-us/articles/360041488473-Apply-effects-to-layers)、[效果数据约束](https://developers.figma.com/docs/plugins/api/Effect/)。

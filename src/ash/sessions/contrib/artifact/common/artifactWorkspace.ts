@@ -27,7 +27,6 @@ export enum ArtifactWorkspaceId {
 	Slides = 'slides',
 	Brand = 'brand',
 	Sites = 'sites',
-	Prototype = 'prototype',
 }
 
 export type ArtifactPropertiesKind = ChatCreationKind | ArtifactWorkspaceId;

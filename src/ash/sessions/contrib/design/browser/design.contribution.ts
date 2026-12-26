@@ -1,4 +1,6 @@
 import './code/designCode.contribution.js';
+import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
+import { InteractionEditor } from './interactions/interactionEditor.js';
 import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { DesignPropertiesViewPane } from './designPropertiesView.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
@@ -18,6 +20,15 @@ registerCanvasDocumentOptions('design', {
 	saveTitle: localize2('sessions.design.save', 'Save design'),
 });
 
+registerCanvasEditorContribution(InteractionEditor.ID, {
+	create(context, instantiation) {
+		if (context.workingCopy.kind === ArtifactWorkspaceId.Design) {
+			return instantiation.createInstance(InteractionEditor, context);
+		}
+		return undefined;
+	},
+});
+
 DesignWorkspace.registerToolbarActions();
 
 registerCanvasProperties(DesignPropertiesViewPane);
@@ -27,7 +38,7 @@ registerCanvasWorkspace({
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Design),
 	description: localize('sessions.artifacts.design.description', 'Design interfaces, components and vector artwork.'),
 	icon: creationIcons.design,
-	help: localize('sessions.artifacts.design.help', 'Design uses the canvas, Layers and Shape properties. The canvas context menu offers Add frame, Import image, Open design, Save a copy and Export SVG. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
+	help: localize('sessions.artifacts.design.help', 'Design uses the canvas, Layers and Shape properties. Interactions connect layers to screens. Play above an interactive frame starts a preview in place. Escape dismisses an overlay or stops playback. The canvas context menu offers Add frame, Import image, Open design, Save a copy and Export SVG. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
 }, DesignWorkspace);
 
 CommandsRegistry.register('sessions.restore.artifactsDesign', (accessor, source) => openCanvasDocument(accessor, ArtifactWorkspaceId.Design, { source: source === 'restore' ? source : undefined }));

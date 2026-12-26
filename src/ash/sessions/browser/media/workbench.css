@@ -36,7 +36,7 @@
 		.dragging,
 		.ash-chat-pending-drag-handle,
 		.ash-customize-import-drop:disabled,
-		.ash-prototype-hotspot
+		.ash-interaction-hotspot
 	) {
 	cursor: default;
 }

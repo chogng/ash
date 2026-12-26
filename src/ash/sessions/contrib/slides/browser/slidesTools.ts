@@ -31,7 +31,7 @@ import { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEdit
 import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { createCanvasTable } from '../../canvasEditor/common/model/canvasShapes.js';
-import { defaultPrototypeTransition, isPrototypeUrl } from '../../canvasEditor/common/model/prototype.js';
+import { defaultInteractionTransition, isInteractionUrl } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { SlideShapePicker } from './slideShapePicker.js';
 import { createSlideShape, slideShapes, type SlideShape } from './slideShapes.js';
 
@@ -169,7 +169,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	}
 
 	async insertLink(input: IQuickInputService): Promise<void> {
-		const valid = (value: string) => value.length <= 2048 && /^https?:\/\//iu.test(value) && isPrototypeUrl(value);
+		const valid = (value: string) => value.length <= 2048 && /^https?:\/\//iu.test(value) && isInteractionUrl(value);
 		const url = await input.input({
 			title: localize('sessions.artifacts.slides.videoLinkPrompt', 'Enter a video URL to open during the presentation.'),
 			validateInput: async value => valid(value) ? undefined : localize('sessions.artifacts.slides.invalidUrl', 'Enter an HTTP or HTTPS URL.'),
@@ -179,7 +179,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		this.insert({
 			id: generateUuid(), kind: 'text', x: x - 200, y: y - 24, width: 400, height: 48, rotation: 0,
 			text: '▶  ' + new URL(url).hostname, textAlign: 'center', textVerticalAlign: 'center', fontSize: 24, fill: '#285eb7',
-			interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url, transition: defaultPrototypeTransition }] }],
+			interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url, transition: defaultInteractionTransition }] }],
 		});
 	}
 

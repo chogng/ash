@@ -1,70 +1,58 @@
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { prototypeScrollRange, type PrototypeScrollPositions } from '../common/prototypeScroll.js';
-import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
-import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
-import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { defaultPrototypeTransition, prototypeFrames, prototypeOwner, type PrototypeFrame, type PrototypeInteraction, type PrototypeTransition, type PrototypeTrigger } from '../../canvasEditor/common/model/prototype.js';
-import { PrototypePlayback, samplePrototypeTransition, prototypeTransitionDuration, prototypeProgress, springProgress, type PrototypeEffect, type PrototypeSnapshot } from '../common/prototypePlayback.js';
-import { actionLabels, triggerLabels } from './prototypeLabels.js';
+import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { interactionScrollRange, type InteractionScrollPositions } from '../../common/interactions/interactionScroll.js';
+import { canvasBounds, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { addDisposableListener, h, svg } from '../../../../../base/browser/dom.js';
+import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import type { Icon } from '../../../../../base/common/icon.js';
+import { frameOnCanvas, positionFrameControls } from './artboardPlayButton.js';
+import { localize } from '../../../../../nls.js';
+import { renderCanvasShape } from '../../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import type { CanvasEditorContributionContext } from '../../../canvasEditor/browser/canvasEditorBrowser.js';
+import { defaultInteractionTransition, interactionFrames, interactionOwner, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../../canvasEditor/common/model/canvasInteractions.js';
+import { InteractionPlayback, sampleInteractionTransition, interactionTransitionDuration, interactionProgress, springProgress, type InteractionEffect, type InteractionSnapshot } from '../../common/interactions/interactionPlayback.js';
+import { actionLabels, triggerLabels } from './interactionLabels.js';
 
 /** Playback input, timers and animation frames have the lifetime of one preview, never of the file. */
-export class PrototypePreview extends Disposable {
+export class InteractionPreview extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly scene: SVGSVGElement;
 	private readonly status: HTMLElement;
-	private readonly back: Button;
+	private readonly controls: HTMLElement;
+	private readonly buttons = this._register(new DisposableStore());
+	private back!: Button;
 	private readonly flow: HTMLSelectElement;
 	private readonly pending = this._register(new DisposableStore());
-	private playback: PrototypePlayback | undefined;
+	private playback: InteractionPlayback | undefined;
 	private returnFocus: HTMLElement | undefined;
 	private start = '';
 	private readonly inertSiblings = new Map<HTMLElement, boolean>();
 	private animating = false;
-	private chain: Generator<PrototypeEffect> | undefined;
+	private chain: Generator<InteractionEffect> | undefined;
 	private failure = '';
 	private delayFrame = '';
 	private readonly firedDelays = new Set<string>();
-	private temporary: { snapshot: PrototypeSnapshot; trigger: 'hover' | 'press'; bounds: DOMRect; transition: PrototypeTransition; } | undefined;
+	private temporary: { snapshot: InteractionSnapshot; trigger: 'hover' | 'press'; bounds: DOMRect; transition: InteractionTransition; } | undefined;
 	private pointer: { id: string; sourceId: string; x: number; y: number; pointerId: number; } | undefined;
 	private suppressClick = false;
 	private pan: { id: string; pointerId: number; x: number; y: number; moved: boolean; } | undefined;
 	constructor(private readonly context: CanvasEditorContributionContext, private readonly openExternal: (url: string) => void) {
 		super();
 		const doc = context.ownerDocument;
-		this.domNode = h(doc, 'section', { className: 'ash-prototype-preview', attributes: { role: 'region', 'aria-label': localize('sessions.design.prototype.preview', 'Prototype preview'), tabindex: '0' } });
+		this.domNode = h(doc, 'section', { className: 'ash-interaction-preview', attributes: { role: 'region', 'aria-label': localize('sessions.design.interactions.preview', 'Play preview'), tabindex: '0' } });
 		this.domNode.hidden = true;
-		const controls = h(doc, 'div', { className: 'ash-prototype-preview-controls' });
-		this.flow = h(doc, 'select', { attributes: { 'aria-label': localize('sessions.design.prototype.flow', 'Flow starting point') } });
-		controls.append(this.flow);
-		this.back = this._register(new Button(controls, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label: actionLabels().back,
-			onClick: () => this.perform({ id: '', trigger: 'click', actions: [{ action: 'back', transition: defaultPrototypeTransition }] }),
-		}));
-		this._register(new Button(controls, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label: localize('sessions.design.prototype.restart', 'Restart flow'),
-			onClick: () => this.restart(this.start),
-		}));
-		this._register(new Button(controls, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label: localize('sessions.artifacts.closePreview', 'Close preview'),
-			onClick: () => this.close(),
-		}));
+		this.controls = h(doc, 'div', { className: 'ash-interaction-preview-controls' });
+		this.flow = h(doc, 'select', { attributes: { 'aria-label': localize('sessions.design.interactions.flow', 'Flow starting point') } });
 		this.status = h(doc, 'span', { attributes: { role: 'status', 'aria-live': 'polite' } });
-		controls.append(this.status);
-		this.scene = svg(doc, 'svg', { className: 'ash-prototype-preview-scene' });
-		this.domNode.append(controls, this.scene);
+		this.scene = svg(doc, 'svg', { className: 'ash-interaction-preview-scene' });
+		this.domNode.append(this.controls, this.scene);
+		this._register(addDisposableListener(this.domNode, 'click', event => {
+			if (event.target === this.domNode && this.domNode.classList.contains('on-canvas')) this.close();
+		}));
 		this._register(addDisposableListener(this.flow, 'change', () => this.restart(this.flow.value)));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
-			if (event.key === 'Escape') { event.preventDefault(); if (this.playback?.state.overlays.length) { this.perform({ id: '', trigger: 'click', actions: [{ action: 'close', transition: defaultPrototypeTransition }] }); } else { this.close(); } return; }
+			if (event.key === 'Escape') { event.preventDefault(); if (this.playback?.state.overlays.length) { this.perform({ id: '', trigger: 'click', actions: [{ action: 'close', transition: defaultInteractionTransition }] }); } else { this.close(); } return; }
 			if (event.target !== this.domNode && !this.scene.contains(event.target as Node)) { return; }
 			const hot = this.playback?.hotspots.find(shape => shape.interactions?.some(item => item.trigger === 'key' && item.key?.toLowerCase() === event.key.toLowerCase()));
 			const keyInteraction = hot?.interactions?.find(item => item.trigger === 'key' && item.key?.toLowerCase() === event.key.toLowerCase());
@@ -92,7 +80,7 @@ export class PrototypePreview extends Disposable {
 			const match = this.hotspot(event.target, 'click');
 			if (match) { this.activate(match.interaction, match.element); return; }
 			const overlay = this.playback?.state.overlays.at(-1);
-			if (overlay?.settings.closeOutside && !(event.target as Element).closest(`[data-shape-id="${overlay.frame.id}"]`)) { this.perform({ id: '', trigger: 'click', actions: [{ action: 'close', transition: defaultPrototypeTransition }] }); }
+			if (overlay?.settings.closeOutside && !(event.target as Element).closest(`[data-shape-id="${overlay.frame.id}"]`)) { this.perform({ id: '', trigger: 'click', actions: [{ action: 'close', transition: defaultInteractionTransition }] }); }
 		}));
 		this._register(addDisposableListener(this.scene, 'pointerdown', event => {
 			if (event.button !== 0) { return; }
@@ -136,13 +124,44 @@ export class PrototypePreview extends Disposable {
 		this._register(context.workingCopy.model.onDidChange(() => { if (this.isOpen) { this.close(this.domNode.contains(this.context.ownerDocument.activeElement)); } }));
 	}
 	public get isOpen(): boolean { return !this.domNode.hidden; }
-	public show(): void {
+	private prepareControls(frame: InteractionFrame | undefined): void {
+		this.buttons.clear();
+		this.controls.replaceChildren();
+		this.domNode.classList.toggle('on-canvas', !!frame);
+		if (frame) {
+			// Navigation changes the contents of this frame, never its place on the canvas.
+			const box = frameOnCanvas(frame, this.context.viewport);
+			this.scene.style.left = `${box.x}px`;
+			this.scene.style.top = `${box.y}px`;
+			this.scene.style.width = `${box.width}px`;
+			this.scene.style.height = `${box.height}px`;
+			this.scene.style.transform = `rotate(${box.rotation}deg)`;
+			positionFrameControls(this.controls, canvasBounds([box]), 92);
+		} else {
+			this.scene.removeAttribute('style');
+			this.controls.removeAttribute('style');
+			this.controls.append(this.flow);
+		}
+		const button = (label: string, icon: Icon, onClick: () => void) => this.buttons.add(new Button(this.controls, {
+			...defaultButtonStyles,
+			...(frame ? { iconOnly: true, size: 'small', title: label, icon } : { presentation: 'secondary' }),
+			label, onClick,
+		}));
+		this.back = button(actionLabels().back, Lxicon.arrowLeft, () => this.perform({ id: '', trigger: 'click', actions: [{ action: 'back', transition: defaultInteractionTransition }] }));
+		button(localize('sessions.design.interactions.restart', 'Restart flow'), Lxicon.refresh, () => this.restart(this.start));
+		button(frame ? localize('sessions.design.interactions.stop', 'Stop playback') : localize('sessions.artifacts.closePreview', 'Close preview'), Lxicon.stop, () => this.close());
+		(frame ? this.domNode : this.controls).append(this.status);
+	}
+
+	public show(frameId?: string): void {
 		if (this.isOpen) { this.focus(); return; }
 		const shapes = this.context.workingCopy.model.value.shapes;
-		const frames = prototypeFrames(shapes);
-		if (!frames.length) { return; }
+		const frames = interactionFrames(shapes);
+		const frame = frames.find(item => item.id === frameId);
+		if (!frames.length || (frameId && !frame)) return;
 		this.returnFocus = this.context.ownerDocument.activeElement as HTMLElement;
-		const selected = prototypeOwner(shapes, [...this.context.selection.ids][0]);
+		const selected = frame ?? interactionOwner(shapes, [...this.context.selection.ids][0]);
+		this.prepareControls(frame);
 		this.domNode.hidden = false;
 		for (const sibling of this.domNode.parentElement?.children ?? []) { if (sibling !== this.domNode && sibling instanceof this.context.ownerDocument.defaultView!.HTMLElement) { this.inertSiblings.set(sibling, sibling.inert); sibling.inert = true; } }
 		this.flow.replaceChildren(...frames.filter(frame => frame.flowStart).map(frame => h(this.context.ownerDocument, 'option', { properties: { value: frame.id } }, frame.flowStart!)));
@@ -150,16 +169,29 @@ export class PrototypePreview extends Disposable {
 		this.focus();
 	}
 	public focus(): void { this.domNode.focus(); }
-	public close(restoreFocus = true): void { this.cancelPan(); this.chain = undefined; this.pending.clear(); this.animating = false; this.temporary = undefined; this.pointer = undefined; this.playback = undefined; this.domNode.hidden = true; for (const [sibling, inert] of this.inertSiblings) { sibling.inert = inert; } this.inertSiblings.clear(); if (restoreFocus && this.returnFocus?.isConnected) { this.returnFocus.focus(); } }
+	public close(restoreFocus = true): void {
+		this.cancelPan();
+		this.chain = undefined;
+		this.pending.clear();
+		this.animating = false;
+		this.temporary = undefined;
+		this.pointer = undefined;
+		this.playback = undefined;
+		this.domNode.hidden = true;
+		for (const [sibling, inert] of this.inertSiblings) sibling.inert = inert;
+		this.inertSiblings.clear();
+		if (restoreFocus && this.returnFocus?.isConnected) this.returnFocus.focus();
+		this.returnFocus = undefined;
+	}
 	private restart(id: string): void {
 		this.cancelPan(); this.pointer = undefined;
 		this.chain = undefined; this.failure = ''; this.firedDelays.clear(); this.pending.clear(); this.temporary = undefined; this.animating = false; this.start = id;
-		this.playback = new PrototypePlayback(this.context.workingCopy.model.value.shapes, id, this.context.workingCopy.model.value.resources, this.context.workingCopy.model.measureText);
-		if (![...this.flow.options].some(option => option.value === id)) { const frame = this.playback.state.frame; this.flow.append(h(this.context.ownerDocument, 'option', { properties: { value: id } }, frame.name || localize('sessions.design.prototype.selectedScreen', 'Selected screen'))); }
+		this.playback = new InteractionPlayback(this.context.workingCopy.model.value.shapes, id, this.context.workingCopy.model.value.resources, this.context.workingCopy.model.measureText);
+		if (![...this.flow.options].some(option => option.value === id)) { const frame = this.playback.state.frame; this.flow.append(h(this.context.ownerDocument, 'option', { properties: { value: id } }, frame.name || localize('sessions.design.interactions.selectedScreen', 'Selected screen'))); }
 		this.flow.value = id;
 		this.finish();
 	}
-	private hotspot(target: EventTarget | null, trigger?: PrototypeTrigger): { interaction: PrototypeInteraction; element: Element; } | undefined {
+	private hotspot(target: EventTarget | null, trigger?: InteractionTrigger): { interaction: CanvasInteraction; element: Element; } | undefined {
 		if (this.animating || !this.playback || !(target instanceof this.context.ownerDocument.defaultView!.Element)) { return; }
 		for (let element: Element | null = target; element && element !== this.scene; element = element.parentElement) {
 			const shape = this.playback.hotspots.find(shape => shape.id === element!.getAttribute('data-shape-id'));
@@ -168,7 +200,7 @@ export class PrototypePreview extends Disposable {
 		}
 		return;
 	}
-	private activate(interaction: PrototypeInteraction, element: Element): void {
+	private activate(interaction: CanvasInteraction, element: Element): void {
 		if (!this.playback || this.temporary) { return; }
 		if (interaction.trigger === 'hover' || interaction.trigger === 'press') { this.temporary = { snapshot: this.playback.snapshot(), trigger: interaction.trigger, bounds: element.getBoundingClientRect(), transition: interaction.actions[0].transition }; }
 		this.perform(interaction, element.getAttribute('data-shape-id')!);
@@ -178,7 +210,7 @@ export class PrototypePreview extends Disposable {
 		const from = this.playback.scene, scrollFrom = this.playback.snapshot().scroll; const { snapshot, transition } = this.temporary;
 		this.chain = undefined; this.temporary = undefined; this.playback.restore(snapshot); this.animate(from, transition, () => this.finish(), transition.type === 'scroll' ? { from: scrollFrom, to: snapshot.scroll } : undefined);
 	}
-	private perform(interaction: PrototypeInteraction, sourceId?: string): void {
+	private perform(interaction: CanvasInteraction, sourceId?: string): void {
 		if (!this.playback || this.animating || this.chain) { return; }
 		this.pending.clear(); this.failure = '';
 		this.chain = this.playback.run(interaction, sourceId);
@@ -189,27 +221,29 @@ export class PrototypePreview extends Disposable {
 			const next = this.chain.next();
 			if (next.done) { this.chain = undefined; this.finish(); return; }
 			const effect = next.value;
-			if (effect.failed) { this.failure = localize('sessions.design.prototype.actionFailed', 'An action could not run. Check its variable references and expression values.'); continue; }
+			if (effect.failed) { this.failure = localize('sessions.design.interactions.actionFailed', 'An action could not run. Check its variable references and expression values.'); continue; }
 			if (effect.url) { this.openExternal(effect.url); continue; }
 			if (effect.transition.type !== 'instant' && !this.context.ownerDocument.defaultView!.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { this.animate(effect.from, effect.transition, () => this.advance(), effect.scroll); return; }
 		}
 	}
-	private animate(from: PrototypeFrame, transition: PrototypeTransition, complete: () => void = () => this.finish(), scroll?: PrototypeEffect['scroll']): void {
+	private animate(from: InteractionFrame, transition: InteractionTransition, complete: () => void = () => this.finish(), scroll?: InteractionEffect['scroll']): void {
 		this.pending.clear();
 		const window = this.context.ownerDocument.defaultView!;
 		if (transition.type === 'instant' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { complete(); return; }
 		this.animating = true;
+		// The first animation frame replaces the hotspot that received the click.
+		if (this.scene.contains(this.context.ownerDocument.activeElement)) this.focus();
 		const to = this.playback!.scene;
 		const start = window.performance.now();
-		const duration = prototypeTransitionDuration(transition);
+		const duration = interactionTransitionDuration(transition);
 		let frame = 0;
 		this.pending.add(toDisposable(() => window.cancelAnimationFrame(frame)));
 		const tick = (now: number): void => {
 			const progress = Math.min(1, (now - start) / duration);
 			this.scene.setAttribute('viewBox', `0 0 ${from.width + (to.width - from.width) * progress} ${from.height + (to.height - from.height) * progress}`);
-			const t = progress >= 1 ? 1 : transition.easing === 'spring' && transition.spring ? springProgress(progress * duration / 1000, transition.spring) : prototypeProgress(progress, transition.easing);
-			const offsets: PrototypeScrollPositions = scroll ? Object.fromEntries([...new Set([...Object.keys(scroll.from), ...Object.keys(scroll.to)])].map(id => { const a = scroll.from[id] ?? { x: 0, y: 0 }, b = scroll.to[id] ?? { x: 0, y: 0 }; return [id, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }]; })) : {};
-			const layers = scroll ? [{ shape: this.playback!.sceneAtScroll(offsets), x: 0, y: 0, opacity: 1 }] : samplePrototypeTransition(from, to, transition, progress);
+			const t = progress >= 1 ? 1 : transition.easing === 'spring' && transition.spring ? springProgress(progress * duration / 1000, transition.spring) : interactionProgress(progress, transition.easing);
+			const offsets: InteractionScrollPositions = scroll ? Object.fromEntries([...new Set([...Object.keys(scroll.from), ...Object.keys(scroll.to)])].map(id => { const a = scroll.from[id] ?? { x: 0, y: 0 }, b = scroll.to[id] ?? { x: 0, y: 0 }; return [id, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }]; })) : {};
+			const layers = scroll ? [{ shape: this.playback!.sceneAtScroll(offsets), x: 0, y: 0, opacity: 1 }] : sampleInteractionTransition(from, to, transition, progress);
 			this.scene.replaceChildren(...layers.map(layer => {
 				const group = svg(this.context.ownerDocument, 'g', { attributes: { transform: `translate(${layer.x} ${layer.y})`, opacity: `${layer.opacity}`, 'aria-hidden': 'true' } }); group.append(this.renderShape(layer.shape)); return group;
 			}));
@@ -226,7 +260,7 @@ export class PrototypePreview extends Disposable {
 		const element = this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${this.playback?.activeFrame.id}"]`), matrix = element?.getScreenCTM?.()?.inverse();
 		return matrix ? { x: matrix.a * x + matrix.c * y, y: matrix.b * x + matrix.d * y } : { x, y };
 	}
-	private renderShape(shape: PrototypeFrame | import('../../canvasEditor/common/model/canvasDocument.js').CanvasShape): SVGGraphicsElement {
+	private renderShape(shape: InteractionFrame | import('../../../canvasEditor/common/model/canvasDocument.js').CanvasShape): SVGGraphicsElement {
 		const element = renderCanvasShape(shape, undefined, this.context.workingCopy.getEmbeddedImageSources());
 		for (const guide of element.querySelectorAll('[data-layout-guide]')) { guide.remove(); }
 		return element;
@@ -241,23 +275,25 @@ export class PrototypePreview extends Disposable {
 		this.scene.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
 		this.scene.replaceChildren(this.renderShape(scene));
 		this.scene.dataset.screenId = playback.activeFrame.id;
+		if (focused === this.back.element && !playback.canBack) this.focus();
 		this.back.enabled = playback.canBack;
-		this.status.textContent = playback.activeFrame.name || localize('sessions.design.prototype.screenNumber', 'Screen {0}', prototypeFrames(this.context.workingCopy.model.value.shapes).findIndex(frame => frame.id === playback.activeFrame.id) + 1);
+		this.status.textContent = playback.activeFrame.name || localize('sessions.design.interactions.screenNumber', 'Screen {0}', interactionFrames(this.context.workingCopy.model.value.shapes).findIndex(frame => frame.id === playback.activeFrame.id) + 1);
+		this.status.classList.toggle('ash-interaction-error', !!this.failure);
 		if (this.failure) { this.status.textContent += ' — ' + this.failure; }
 		if (this.delayFrame !== playback.activeFrame.id) { this.delayFrame = playback.activeFrame.id; this.firedDelays.clear(); }
 		for (const frame of playback.scrollRegions) {
 			const element = this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${frame.id}"]`);
 			if (!element) { continue; }
-			const offset = playback.scrollOffset(frame.id), range = prototypeScrollRange(frame);
+			const offset = playback.scrollOffset(frame.id), range = interactionScrollRange(frame);
 			element.dataset.scrollX = `${offset.x}`; element.dataset.scrollY = `${offset.y}`;
 			element.setAttribute('tabindex', '0'); element.setAttribute('role', 'region');
-			element.setAttribute('aria-label', localize('sessions.design.prototype.scrollRegion', '{0}. Scroll position {1} of {2} horizontally, {3} of {4} vertically. Use arrow keys, Page Up, Page Down, Home or End.', frame.name || localize('sessions.design.prototype.scrollableFrame', 'Scrollable frame'), Math.round(offset.x), Math.round(range.x), Math.round(offset.y), Math.round(range.y)));
+			element.setAttribute('aria-label', localize('sessions.design.interactions.scrollRegion', '{0}. Scroll position {1} of {2} horizontally, {3} of {4} vertically. Use arrow keys, Page Up, Page Down, Home or End.', frame.name || localize('sessions.design.interactions.scrollableFrame', 'Scrollable frame'), Math.round(offset.x), Math.round(range.x), Math.round(offset.y), Math.round(range.y)));
 		}
 		for (const shape of playback.hotspots) {
 			const element = this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${shape.id}"]`);
 			if (!element || !shape.interactions?.some(item => !['delay', 'key'].includes(item.trigger))) { continue; }
-			const label = shape.name || (shape.kind === 'text' ? shape.text : localize('sessions.design.prototype.hotspot', 'Hotspot'));
-			element.setAttribute('tabindex', '0'); element.setAttribute('role', 'button'); element.setAttribute('aria-label', label + ': ' + shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')); element.classList.add('ash-prototype-hotspot');
+			const label = shape.name || (shape.kind === 'text' ? shape.text : localize('sessions.design.interactions.hotspot', 'Hotspot'));
+			element.setAttribute('tabindex', '0'); element.setAttribute('role', 'button'); element.setAttribute('aria-label', label + ': ' + shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')); element.classList.add('ash-interaction-hotspot');
 		}
 		for (const shape of schedule ? playback.delayHotspots : []) {
 			for (const interaction of shape.interactions ?? []) {
@@ -271,7 +307,7 @@ export class PrototypePreview extends Disposable {
 		if (hadFocus) { const target = focusId ? this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${focusId}"][tabindex="0"]`) : undefined; if (target) { target.focus(); } else { this.focus(); } }
 	}
 	public getAccessibleContent(): string {
-		return this.playback ? [localize('sessions.design.prototype.currentScreen', 'Current screen: {0}', this.status.textContent ?? ''), ...this.playback.scrollRegions.map(frame => localize('sessions.design.prototype.scrollSummary', '{0}: scroll position {1}, {2}.', frame.name || localize('sessions.design.prototype.scrollableFrame', 'Scrollable frame'), Math.round(this.playback!.scrollOffset(frame.id).x), Math.round(this.playback!.scrollOffset(frame.id).y))), ...this.playback.hotspots.map(shape => `${shape.name || (shape.kind === 'text' ? shape.text : localize('sessions.design.prototype.hotspot', 'Hotspot'))}: ${shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')}`)].join('\n') : '';
+		return this.playback ? [localize('sessions.design.interactions.currentScreen', 'Current screen: {0}', this.status.textContent ?? ''), ...this.playback.scrollRegions.map(frame => localize('sessions.design.interactions.scrollSummary', '{0}: scroll position {1}, {2}.', frame.name || localize('sessions.design.interactions.scrollableFrame', 'Scrollable frame'), Math.round(this.playback!.scrollOffset(frame.id).x), Math.round(this.playback!.scrollOffset(frame.id).y))), ...this.playback.hotspots.map(shape => `${shape.name || (shape.kind === 'text' ? shape.text : localize('sessions.design.interactions.hotspot', 'Hotspot'))}: ${shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')}`)].join('\n') : '';
 	}
-	public override dispose(): void { this.cancelPan(); this.chain = undefined; this.pending.clear(); for (const [sibling, inert] of this.inertSiblings) { sibling.inert = inert; } this.inertSiblings.clear(); this.domNode.remove(); super.dispose(); }
+	public override dispose(): void { this.close(false); this.domNode.remove(); super.dispose(); }
 }

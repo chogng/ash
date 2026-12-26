@@ -8,6 +8,13 @@ import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
 
+test('Canvas rejects files saved in the retired prototype workspace', () => {
+	const document = documentFromShapes([]);
+	const file = JSON.parse(serializeCanvasDocument(document));
+	file.artifacts[document.artifactId].mode = 'prototype';
+	assert.throws(() => parseCanvasDocument(JSON.stringify(file)), /Invalid Artifacts document mode/u);
+});
+
 test('Canvas arrows track object bounds through edits, copies, deletion and reload', () => {
 	using model = new CanvasModel();
 	const commands = new DocumentCommands(model);

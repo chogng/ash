@@ -2281,14 +2281,14 @@ suite('sessions browser component', () => {
 			['设计图层', '移动选中的图层 10 像素', 8],
 			['设计矢量编辑', '联集', 3],
 			['设计文本编辑', '结束文本编辑', 3],
-			['设计原型预览', '按页滚动原型预览', 2],
+			['设计交互预览', '按页滚动交互预览', 2],
 		] as const : [
 			['Terminal in Code', 'Toggle terminal', 2],
 			['Design Canvas', 'Switch to the pen tool', 1],
 			['Design Layers', 'Move selected layers by ten pixels', 8],
 			['Design Vector Editing', 'Union selection', 3],
 			['Design Text Editing', 'Finish editing text', 3],
-			['Design Prototype Preview', 'Scroll the prototype preview by a page', 2],
+			['Design Interaction Preview', 'Scroll the interaction preview by a page', 2],
 		] as const) {
 			const group = shortcuts.getByRole('heading', { name: heading, exact: true }).locator('+ ul');
 			await expect(group.getByRole('listitem').filter({ hasText: command }).locator('kbd')).toHaveCount(keyCount);
@@ -2296,7 +2296,7 @@ suite('sessions browser component', () => {
 		const designCanvas = shortcuts.getByRole('heading', { name: chinese ? '设计画布' : 'Design Canvas', exact: true }).locator('+ ul');
 		await expect(designCanvas.getByRole('listitem').filter({ hasText: chinese ? '保存设计' : 'Save design' }).locator('kbd')).toHaveCount(2);
 		await expect(designCanvas.getByText(chinese ? '保存' : 'Save', { exact: true })).toHaveCount(0);
-		await shortcuts.getByRole('heading', { name: chinese ? '设计原型预览' : 'Design Prototype Preview' }).scrollIntoViewIfNeeded();
+		await shortcuts.getByRole('heading', { name: chinese ? '设计交互预览' : 'Design Interaction Preview' }).scrollIntoViewIfNeeded();
 		await expect(search).toBeInViewport();
 		await expect(tabs).toBeInViewport();
 		const rightColumn = shortcuts.getByRole('heading', { name: chinese ? '设计图层' : 'Design Layers', exact: true }).locator('+ ul');
@@ -2317,11 +2317,11 @@ suite('sessions browser component', () => {
 			await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 			await expect(picker).toBeVisible();
 		}
-		await search.fill(chinese ? '设计原型预览' : 'design prototype preview');
-		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '设计原型预览' : 'Design Prototype Preview');
+		await search.fill(chinese ? '设计交互预览' : 'design interaction preview');
+		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '设计交互预览' : 'Design Interaction Preview');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(3);
 		await search.fill('Page Up');
-		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '按页滚动原型预览' : 'Scroll the prototype preview by a page' })).toBeVisible();
+		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '按页滚动交互预览' : 'Scroll the interaction preview by a page' })).toBeVisible();
 		await search.fill('+');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '放大' : 'Zoom in' })).toBeVisible();

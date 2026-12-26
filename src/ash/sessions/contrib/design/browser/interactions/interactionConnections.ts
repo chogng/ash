@@ -1,13 +1,13 @@
-import type { PrototypeCommands } from '../common/prototypeCommands.js';
-import { prototypeScrollTargets, prototypeShapeEntries } from '../common/prototypeScroll.js';
-import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
-import { toCanvasLocal, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';
-import { flattenPrototypeActions, prototypeFrames, prototypeScrollScope, prototypeVariants } from '../../canvasEditor/common/model/prototype.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { interactionScrollTargets, interactionShapeEntries, interactionVariants } from '../../common/interactions/interactionTargets.js';
+import type { InteractionCommands } from '../../common/interactions/interactionCommands.js';
+import { addDisposableListener, svg } from '../../../../../base/browser/dom.js';
+import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { flattenInteractionActions, interactionFrames, interactionScrollScope } from '../../../canvasEditor/common/model/canvasInteractions.js';
+import type { CanvasEditorContributionContext } from '../../../canvasEditor/browser/canvasEditorBrowser.js';
 
 /** The canvas retains its coordinate system; this contribution only owns connection marks and its drag. */
-export class PrototypeConnections extends Disposable {
+export class InteractionConnections extends Disposable {
 	private readonly marks: SVGGElement;
 	private start: CanvasPoint | undefined;
 	private pointer: number | undefined;
@@ -15,14 +15,14 @@ export class PrototypeConnections extends Disposable {
 	private scale = 1;
 	private enabled = false;
 	private end: CanvasPoint | undefined;
-	constructor(private readonly context: CanvasEditorContributionContext, commands: PrototypeCommands, private readonly focusProperties: (interactionId?: string) => void) {
+	constructor(private readonly context: CanvasEditorContributionContext, commands: InteractionCommands, private readonly focusProperties: (interactionId?: string) => void) {
 		super();
-		this.marks = svg(context.ownerDocument, 'g', { className: 'ash-prototype-connections' });
+		this.marks = svg(context.ownerDocument, 'g', { className: 'ash-interaction-connections' });
 		context.overlayDomNode.append(this.marks);
 		this._register(addDisposableListener(this.marks, 'pointerdown', event => {
-			const wire = (event.target as Element).closest<SVGElement>('[data-prototype-interaction]');
-			if (wire && !context.workingCopy.isBusy) { event.preventDefault(); event.stopPropagation(); const id = wire.dataset.prototypeSource!; const interaction = wire.dataset.prototypeInteraction!; context.selectShape(id); this.focusProperties(interaction); return; }
-			const handle = (event.target as Element).closest('[data-prototype-handle]');
+			const wire = (event.target as Element).closest<SVGElement>('[data-interaction-id]');
+			if (wire && !context.workingCopy.isBusy) { event.preventDefault(); event.stopPropagation(); const id = wire.dataset.interactionSource!; const interaction = wire.dataset.interactionId!; context.selectShape(id); this.focusProperties(interaction); return; }
+			const handle = (event.target as Element).closest('[data-interaction-handle]');
 			if (!handle || event.button !== 0 || !this.enabled || context.workingCopy.isBusy) { return; }
 			event.preventDefault(); event.stopPropagation();
 			this.pointer = event.pointerId;
@@ -39,8 +39,8 @@ export class PrototypeConnections extends Disposable {
 			if (event.pointerId !== this.pointer) { return; }
 			event.preventDefault(); event.stopImmediatePropagation();
 			const point = context.toDesignPoint(event);
-			const entries = prototypeShapeEntries(context.workingCopy.model.value.shapes);
-			const target = [...entries].reverse().find(entry => { const frame = entry.world; const eligible = [...this.draggedIds].some(id => prototypeScrollTargets(context.workingCopy.model.value.shapes, id, false).some(target => target.id === entry.shape.id)) || frame.kind === 'frame' && (frame.component?.kind === 'main' || !entry.ancestors.length && !frame.component); const local = toCanvasLocal(frame, point); return eligible && entry.ancestors.every(ancestor => { if (ancestor.visible === false) { return false; } if (ancestor.kind !== 'frame' || !ancestor.clip) { return true; } const bounds = entries.find(item => item.shape.id === ancestor.id)!.world, pointInParent = toCanvasLocal(bounds, point); return pointInParent.x >= 0 && pointInParent.y >= 0 && pointInParent.x <= bounds.width && pointInParent.y <= bounds.height; }) && frame.visible !== false && local.x >= 0 && local.y >= 0 && local.x <= frame.width && local.y <= frame.height; });
+			const entries = interactionShapeEntries(context.workingCopy.model.value.shapes);
+			const target = [...entries].reverse().find(entry => { const frame = entry.world; const eligible = [...this.draggedIds].some(id => interactionScrollTargets(context.workingCopy.model.value.shapes, id, false).some(target => target.id === entry.shape.id)) || frame.kind === 'frame' && (frame.component?.kind === 'main' || !entry.ancestors.length && !frame.component); const local = toCanvasLocal(frame, point); return eligible && entry.ancestors.every(ancestor => { if (ancestor.visible === false) { return false; } if (ancestor.kind !== 'frame' || !ancestor.clip) { return true; } const bounds = entries.find(item => item.shape.id === ancestor.id)!.world, pointInParent = toCanvasLocal(bounds, point); return pointInParent.x >= 0 && pointInParent.y >= 0 && pointInParent.x <= bounds.width && pointInParent.y <= bounds.height; }) && frame.visible !== false && local.x >= 0 && local.y >= 0 && local.x <= frame.width && local.y <= frame.height; });
 			const ids = this.draggedIds; this.cancel();
 			if (target && !context.workingCopy.isBusy) { commands.connect(ids, target.shape.id); this.focusProperties(); }
 		}, true));
@@ -59,12 +59,12 @@ export class PrototypeConnections extends Disposable {
 		this.marks.replaceChildren();
 		if (!this.enabled) { return; }
 		const shapes = this.context.workingCopy.model.value.shapes;
-		const frames = prototypeFrames(shapes);
-		const entries = prototypeShapeEntries(shapes);
+		const frames = interactionFrames(shapes);
+		const entries = interactionShapeEntries(shapes);
 		const ownerDocument = this.context.ownerDocument;
 		const wire = (from: CanvasPoint, to: CanvasPoint, source?: string, interaction?: string): void => {
 			const bend = Math.max(48 / this.scale, Math.abs(to.x - from.x) / 2);
-			this.marks.append(svg(ownerDocument, 'path', { className: source ? 'ash-prototype-wire' : '', attributes: { ...(source ? { 'data-prototype-source': source, 'data-prototype-interaction': interaction! } : {}), d: `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}` } }));
+			this.marks.append(svg(ownerDocument, 'path', { className: source ? 'ash-interaction-wire' : '', attributes: { ...(source ? { 'data-interaction-source': source, 'data-interaction-id': interaction! } : {}), d: `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}` } }));
 			this.marks.append(svg(ownerDocument, 'path', { attributes: { d: `M ${to.x - 6 / this.scale} ${to.y - 4 / this.scale} L ${to.x} ${to.y} L ${to.x - 6 / this.scale} ${to.y + 4 / this.scale}` } }));
 		};
 		for (const { shape, world } of entries) {
@@ -72,13 +72,13 @@ export class PrototypeConnections extends Disposable {
 			const angle = world.rotation * Math.PI / 180;
 			const from = { x: world.x + world.width / 2 + world.width / 2 * Math.cos(angle), y: world.y + world.height / 2 + world.width / 2 * Math.sin(angle) };
 			for (const interaction of shape.interactions ?? []) {
-				for (const action of flattenPrototypeActions(interaction.actions)) {
+				for (const action of flattenInteractionActions(interaction.actions)) {
 					const target = action.action === 'changeTo' || action.action === 'scrollTo' ? entries.find(entry => entry.shape.id === action.destination)?.world : frames.find(frame => frame.id === action.destination);
 					if (target) { wire(from, { x: target.x, y: target.y + target.height / 2 }, shape.id, interaction.id); }
 				}
 			}
-			if (this.context.selection.ids.has(shape.id) && (prototypeScrollScope(shapes, shape.id) || prototypeVariants(shapes, shape.id).length)) {
-				this.marks.append(svg(ownerDocument, 'circle', { className: 'ash-prototype-handle', attributes: { 'data-prototype-handle': shape.id, cx: `${from.x}`, cy: `${from.y}`, r: `${6 / this.scale}` } }));
+			if (this.context.selection.ids.has(shape.id) && (interactionScrollScope(shapes, shape.id) || interactionVariants(shapes, shape.id).length)) {
+				this.marks.append(svg(ownerDocument, 'circle', { className: 'ash-interaction-handle', attributes: { 'data-interaction-handle': shape.id, cx: `${from.x}`, cy: `${from.y}`, r: `${6 / this.scale}` } }));
 			}
 			if (shape.flowStart) {
 				const label = svg(ownerDocument, 'text', { attributes: { x: `${world.x}`, y: `${world.y - 12 / this.scale}`, 'font-size': `${12 / this.scale}` } }); label.textContent = shape.flowStart; this.marks.append(label);

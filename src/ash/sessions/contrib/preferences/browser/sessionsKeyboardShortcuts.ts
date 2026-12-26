@@ -98,7 +98,7 @@ const groupAreas = {
 	designLayers: 'apps',
 	artifactCanvasVector: 'apps',
 	artifactCanvasText: 'apps',
-	designPrototype: 'apps',
+	designInteractionPreview: 'apps',
 	other: 'general',
 } satisfies Record<string, ShortcutArea>;
 
@@ -181,7 +181,7 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 		designLayers: localize('sessions.shortcuts.designLayers', 'Design Layers'),
 		artifactCanvasVector: localize('sessions.shortcuts.artifactCanvasVector', 'Design Vector Editing'),
 		artifactCanvasText: localize('sessions.shortcuts.artifactCanvasText', 'Design Text Editing'),
-		designPrototype: localize('sessions.shortcuts.designPrototype', 'Design Prototype Preview'),
+		designInteractionPreview: localize('sessions.shortcuts.designInteractionPreview', 'Design Interaction Preview'),
 		other: localize('sessions.shortcuts.other', 'Other'),
 	};
 
@@ -288,8 +288,8 @@ function widgetShortcuts(): readonly (readonly [ShortcutGroupId, string, string,
 		['artifactCanvasVector', 'exitVectorEditing', localize('sessions.shortcuts.exitVectorEditing', 'Exit vector, gradient, or blur editing'), keys(['Escape'])],
 		['artifactCanvasText', 'editText', localize('sessions.shortcuts.editText', 'Edit the selected text layer'), keys(['Enter', 'F2'])],
 		['artifactCanvasText', 'finishText', localize('sessions.shortcuts.finishText', 'Finish editing text'), [logicalKey('Escape'), logicalKey('Enter', primary)]],
-		['designPrototype', 'scrollPrototype', localize('sessions.shortcuts.scrollPrototype', 'Scroll the prototype preview'), keys(arrows)],
-		['designPrototype', 'scrollPrototypePage', localize('sessions.shortcuts.scrollPrototypePage', 'Scroll the prototype preview by a page'), keys(['PageUp', 'PageDown'])],
-		['designPrototype', 'scrollPrototypeEdge', localize('sessions.shortcuts.scrollPrototypeEdge', 'Jump to the start or end of the scroll region'), keys(['Home', 'End'])],
+		['designInteractionPreview', 'scrollInteractionPreview', localize('sessions.shortcuts.scrollInteractionPreview', 'Scroll the interaction preview'), keys(arrows)],
+		['designInteractionPreview', 'scrollInteractionPreviewPage', localize('sessions.shortcuts.scrollInteractionPreviewPage', 'Scroll the interaction preview by a page'), keys(['PageUp', 'PageDown'])],
+		['designInteractionPreview', 'scrollInteractionPreviewEdge', localize('sessions.shortcuts.scrollInteractionPreviewEdge', 'Jump to the start or end of the scroll region'), keys(['Home', 'End'])],
 	];
 }
