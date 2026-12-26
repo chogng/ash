@@ -1171,6 +1171,12 @@ window.ashChatTranscriptIntegration = {
 		// Large snapshots are consumed by the owning response in the next frame.
 		if (value.length >= 1024) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 		const root = list.element.querySelector<HTMLElement>('.ash-chat-markdown-part')!;
+		// A newly mounted reply can paint its fence before the viewport observer
+		// creates the editor. Compare the actual model once it is available.
+		const blocks = [...root.querySelectorAll('.ash-chat-code-block')];
+		for (let frame = 0; frame < 10 && blocks.some(block => !block.querySelector('.stanza-editor')); frame++) {
+			await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+		}
 		const copy = root.cloneNode(true) as HTMLElement;
 		for (const fragment of copy.querySelectorAll('.ash-chat-markdown-fragment')) fragment.replaceWith(...fragment.childNodes);
 		const codeNode = (language: string, text: string): HTMLElement => {
@@ -1180,11 +1186,12 @@ window.ashChatTranscriptIntegration = {
 			return code;
 		};
 		const editors = services.get(ICodeEditorService).listCodeEditors();
-		const blocks = [...root.querySelectorAll('.ash-chat-code-block')];
 		for (const [index, block] of copy.querySelectorAll('.ash-chat-code-block').entries()) {
 			const editor = editors.find(editor => blocks[index].contains(editor.getDomNode()));
+			const model = editor?.getModel();
+			if (!model) throw new Error(`Missing model for streamed code block ${index}`);
 			const pre = document.createElement('pre');
-			pre.append(codeNode(block.querySelector('.ash-chat-code-block-language')!.textContent!, editor!.getModel()!.getValue()));
+			pre.append(codeNode(block.querySelector('.ash-chat-code-block-language')!.textContent!, model.getValue()));
 			block.replaceWith(pre);
 		}
 		using renderer = services.createInstance(ChatContentMarkdownRenderer);

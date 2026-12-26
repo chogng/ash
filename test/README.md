@@ -62,6 +62,21 @@ Electron 自动化普通测试在本地和 CI 都隐藏窗口，`--debug` 显示
 
 组件布局和输入在源码 owner 的 `.test.ts` 中通过真实浏览器验证；Sessions Activity Bar、设置、画布、标题栏与 SCM history hover 使用隔离的浏览器页面，保留主题、辅助功能和非默认语言覆盖。Smoke 保留真实启动、跨窗口 IPC、宿主剪贴板、编辑器内容、配置持久化和重启链路。
 
+## 聊天流式渲染性能
+
+桌面测试使用隔离的 Electron 配置和实际 App Server。本地模型端点以约 16 毫秒的间隔发送 128 段 Markdown，测试同时输入 67 个字符并向上滚动。测试检查草稿、焦点、滚动位置、列表行数和持久化的完整回复。
+
+```sh
+ASH_CHAT_STREAM_BENCHMARK=fixed pnpm smoketest test/smoke/areas/chat/chat-response-stream.spec.ts --workers=1 --trace=off
+pnpm test:browser:integration chatTranscript.integration.spec.ts --project=chromium --workers=1 --trace=off --grep 'streaming Markdown (large tail delivery costs|controlled rendering comparison)'
+```
+
+`fixed` 每 30 毫秒发一个字符。设为 `1` 时逐键等待，渲染阻塞会延长整段输入的时间。不设置该变量时运行原有的选区、媒体和纠错测试。桌面性能模式关闭录像。构建未变化时可以用 `pnpm smoketest-no-compile` 复测。
+
+Playwright 附件 `desktop-stream.json` 记录按键、帧间隔和末段到达 DOM 的时间。固定节奏下，同一按键的 `deliveryMs` 加 `lineUpdates` 是测试端发键到编辑器文本更新的时间，加 `inputMs` 是发键到第二次动画帧回调的时间。回调时间不能代表屏幕实际显示时间。先逐键相加，再算分位数。
+
+Chromium 集成测试在独立页面每帧提交 8 段，预热后采样 7 次。`markdown-tail-costs.json` 中的 `priceList` 与桌面使用同一份源文，`listAfterCode` 用于检查已结束的代码块是否影响后续列表。分别比较同步入队、实际渲染、布局和渲染进程任务耗时。各阶段存在重叠。
+
 ## 发布成品检查
 
 `.github/workflows/platform-checks.yml` 先构建、签名和公证，上传 Actions 产物，再调用 `release-sanity.yml`；所有成品检查通过后才向 GitHub Release 上传安装包和更新描述。Desktop 检查 Apple Silicon Mac 和 Windows x64。Code 与独立 App Server 分别在 Apple Silicon Mac、Linux 和 Windows 的 arm64/x64 机器上运行。Windows ARM64 的交叉编译结果也必须在 ARM64 机器通过运行验证。

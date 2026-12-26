@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { rendererCost } from '../../fixtures/chatStreamingMarkdown.js';
 
 test('Chat renders language-specific Markdown diffs through completion, resize and correction', async ({ page }) => {
 	const errors: string[] = [];
@@ -300,16 +301,6 @@ test('streamed CJK Markdown matches a full render after append, completion and c
 	await expect(body).toContainText('https://example.net。下一句。');
 });
 
-type RendererCounters = { metrics: { name: string; value: number }[] };
-
-function rendererCost(before: RendererCounters, after: RendererCounters) {
-	const change = (name: string) => after.metrics.find(metric => metric.name === name)!.value - before.metrics.find(metric => metric.name === name)!.value;
-	return {
-		taskMs: change('TaskDuration') * 1000, layoutCount: change('LayoutCount'),
-		layoutMs: change('LayoutDuration') * 1000, styleMs: change('RecalcStyleDuration') * 1000
-	};
-}
-
 test('streaming Markdown controlled rendering comparison', async ({ page }, testInfo) => {
 	test.setTimeout(180_000);
 	const errors: string[] = [];
@@ -403,8 +394,7 @@ test('streaming Markdown remaining consumer costs', async ({ page }, testInfo) =
 				expect(result.finalVisible).toBe(true);
 				expect(result.codeTextMatches).toBe(true);
 				expect(result.codeBlocks).toBe(kind === 'largeParagraph' ? 0 : 1);
-				const taskMs = (after.metrics.find(metric => metric.name === 'TaskDuration')!.value - before.metrics.find(metric => metric.name === 'TaskDuration')!.value) * 1000;
-				samples.push({ kind, repetition, ...result, taskMs });
+				samples.push({ kind, repetition, ...result, ...rendererCost(before, after) });
 			}
 		}
 		await testInfo.attach('markdown-consumer-costs.json', {

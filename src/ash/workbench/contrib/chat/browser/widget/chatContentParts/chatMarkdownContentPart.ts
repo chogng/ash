@@ -292,9 +292,11 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		// Keep an established list checkpoint through completion. A one-shot
 		// reply below the tail threshold has no future row updates to amortize it.
 		const allowEarlyList = fillInIncompleteTokens || previousTail?.tail?.checkpoint?.kind === 'list';
+		// A closed fence in a retained fragment does not change the next list.
+		// Reference definitions and normalized offsets still need a message-wide check.
 		const ordinaryTail = sameOptions && canPatchTail(tail, allowEarlyList) && markdown.value.length <= markdownSizeLimit
 			&& !markdown.richContent && !markdown.supportHtml && !this.options.markedExtensions?.length
-			&& canPatchSyntax(markdown.value) && !/\r|\]:/u.test(markdown.value)
+			&& canPatchSyntax(tail) && !/\r|\]:/u.test(markdown.value)
 			&& previousTail?.element.childElementCount === 1
 			&& previousTail.element.firstElementChild!.matches(`p, ul, ol, .${chatMarkdownTableScrollClass}`);
 		// An ordinary tail without a new blank line can go directly to the renderer.
@@ -308,8 +310,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		if (!sources && (!markdown.supportHtml && !richContent || richContent && canSplitRichMarkdown(tail, richContent))
 			&& !this.options.markedExtensions?.length && !tail.includes('\r')
 			&& !tail.includes('$$') && !tail.includes('\\[') && markdown.value.length <= markdownSizeLimit) {
-			// With no possible math opener, no extension scan or recursive math-token
-			// walk is needed. A later delimiter still selects the full math path.
+			// Only potential formulas need the extension and recursive token walk.
 			const lexer = richContent ? new Marked(chatMarkdownRichContentExtension(richContent))
 				: possibleMath.test(tail) ? this.lexer : this.plainLexer;
 			const options = { ...lexer.defaults, gfm: true, breaks: true, ...this.options.markedOptions };

@@ -1,14 +1,16 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { Locator } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
-import { streamingPriceList } from '../../../fixtures/chatStreamingMarkdown.js';
+import { rendererCost, streamingPriceList } from '../../../fixtures/chatStreamingMarkdown.js';
 import { Editor } from '../../../automation/editor.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
 // Opt in to the same isolated provider and real submission path, with recording disabled.
 // The default smoke scenario still covers selections, corrections and media.
-const benchmark = process.env.ASH_CHAT_STREAM_BENCHMARK === '1';
+const fixedRate = process.env.ASH_CHAT_STREAM_BENCHMARK === 'fixed';
+const benchmark = fixedRate || process.env.ASH_CHAT_STREAM_BENCHMARK === '1';
 
 async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragment: string) => void) {
 	const page = chat.page();
@@ -36,7 +38,7 @@ async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragmen
 			for (let i = lineUpdates.length; i < Math.min(length, keys.length); i++) lineUpdates.push(performance.now() - keys[i]);
 		});
 		lines.observe(composer.querySelector('.view-lines')!, { childList: true, characterData: true, subtree: true });
-		const sample = { frameMs, keys, inputMs, lineUpdates, width: innerWidth, height: innerHeight, runtime: navigator.userAgent, markerAt: 0 };
+		const sample = { frameMs, keys, inputMs, lineUpdates, timeOrigin: performance.timeOrigin, width: innerWidth, height: innerHeight, runtime: navigator.userAgent, markerAt: 0 };
 		const paragraphs = element.getElementsByTagName('p');
 		let last = performance.now();
 		let frame: number;
@@ -75,14 +77,21 @@ async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragmen
 			await expect.poll(() => viewport.evaluate(view => view.scrollTop)).toBeLessThan(top - 500);
 			return top;
 		};
-		const [, , scrollFrom] = await Promise.all([stream(), page.keyboard.type(draft, { delay: 24 }), scroll()]);
+		// Serial typing waits for the renderer after each key. Also support an
+		// independent producer so a busy renderer cannot slow down the test input.
+		const issuedAt: number[] = [];
+		const type = () => fixedRate ? Promise.all([...draft].map(async (key, index) => {
+			await new Promise(resolve => setTimeout(resolve, index * 30));
+			issuedAt[index] = performance.timeOrigin + performance.now();
+			await page.keyboard.type(key);
+		})) : page.keyboard.type(draft, { delay: 24 });
+		const [, , scrollFrom] = await Promise.all([stream(), type(), scroll()]);
 		const body = chat.locator('.ash-chat-markdown-part').filter({ hasText: 'Final visible marker.' });
 		await expect(body).toBeAttached();
 		await chat.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 		const after = await cdp.send('Performance.getMetrics');
 		const elapsedMs = performance.now() - start;
 		const sample = await timing.evaluate(t => { t.stop(); return t.sample; });
-		const change = (name: string) => after.metrics.find(metric => metric.name === name)!.value - before.metrics.find(metric => metric.name === name)!.value;
 		await expect(input.input).toBeFocused();
 		await input.waitForEditorContents(text => text === draft);
 		await expect(body.locator('li')).toHaveCount(512);
@@ -93,10 +102,10 @@ async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragmen
 		expect(sample.lineUpdates).toHaveLength(draft.length);
 		const markerMs = sample.markerAt - (performance.timeOrigin + start + sentMs.at(-1)!);
 		expect(markerMs).toBeGreaterThanOrEqual(0);
+		const deliveryMs = issuedAt.map((at, i) => sample.timeOrigin + sample.keys[i] - at);
 		return {
 			...sample, bytes: Buffer.byteLength(source), sentMs, elapsedMs, markerMs, scrollFrom, distance,
-			taskMs: change('TaskDuration') * 1000, layoutCount: change('LayoutCount'), layoutMs: change('LayoutDuration') * 1000,
-			styleMs: change('RecalcStyleDuration') * 1000,
+			issuedAt, deliveryMs, ...rendererCost(before, after),
 		};
 	} finally {
 		await timing.evaluate(t => t.stop());
@@ -147,6 +156,7 @@ test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real
 	try {
 		// The Browser connection belongs to this realm, so open Agents before creating it.
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		if (benchmark) await new Workbench(page).waitForUiIdle();
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		const { client } = connection;
 		const address = server.address();
@@ -183,7 +193,11 @@ test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real
 			send({ type: 'response.output_item.done', output_index: 0, item: intro });
 			await expect(chat).toContainText(intro.content[0].text);
 			send({ type: 'response.output_item.added', output_index: 1, item: message(1, '') });
-			const metrics = await measureDesktopStream(chat, input, fragment => delta(1, fragment));
+			// The workbench fixture starts its own screenshot trace independently
+			// of Playwright's --trace flag. Keep it out of the timed interaction.
+			await page.context().tracing.stopChunk();
+			const metrics = await measureDesktopStream(chat, input, fragment => delta(1, fragment))
+				.finally(() => page.context().tracing.startChunk({ title: 'Validate the completed response' }));
 			const reply = message(1, streamingPriceList());
 			send({ type: 'response.output_item.done', output_index: 1, item: reply });
 			send({ type: 'response.completed', response: { id: 'response-fixture', status: 'completed', output: [intro, reply], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } });

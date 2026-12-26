@@ -1721,18 +1721,20 @@ suite('chatTranscript browser component', () => {
 	test('streaming Markdown checkpoints retain stable children and reparse changed structure', async function () {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');
-		for (const [kind, rows] of [['hugeParagraph'], ['largeList', 32], ['largeList'], ['largeTable']] as const) {
+		for (const [kind, rows] of [['hugeParagraph'], ['largeList', 32], ['largeList'], ['priceList'], ['listAfterCode'], ['largeTable']] as const) {
 			const label = rows ? `${kind} at ${rows} items` : kind;
 			const result = await page.evaluate(async ({ kind, rows }) => {
 				const fixture = window.ashChatTranscriptIntegration;
 				const root = () => document.querySelector('[data-item-id="stream"] .ash-chat-markdown-part')!;
-				const body = fixture.markdownWorkload(kind).split('\n\n')[0];
+				const source = fixture.markdownWorkload(kind);
+				const body = source.slice(0, source.lastIndexOf('\n\n'));
 				const prefix = rows ? body.split('\n', rows).join('\n') : body;
+				const shape = kind === 'listAfterCode' || kind === 'priceList' ? 'largeList' : kind;
 				const [selector, addition, structuralChange] = {
 					hugeParagraph: ['strong', ' New **tail**.', '\n---'],
 					largeList: ['li', '\n- New item.', '\n\n- Loose item.'],
 					largeTable: ['tbody tr', '\n| New | **cell** | Tail |', '\nA row | without | a leading pipe'],
-				}[kind];
+				}[shape];
 				fixture.remove();
 				await fixture.compareStreamingMarkdown(prefix, false);
 				const stable = root().querySelector(selector);
@@ -1744,7 +1746,7 @@ suite('chatTranscript browser component', () => {
 				fixture.remove();
 				await fixture.compareStreamingMarkdown(appended, false);
 				const afterStructure = await fixture.compareStreamingMarkdown(appended + structuralChange, false);
-				const corrected = appended.replace(kind === 'hugeParagraph' ? 'Markdown' : kind === 'largeList' ? 'Item 0' : 'Row 0', 'Corrected');
+				const corrected = appended.replace(shape === 'hugeParagraph' ? 'Markdown' : shape === 'largeList' ? 'Item 0' : 'Row 0', 'Corrected');
 				const afterCorrection = await fixture.compareStreamingMarkdown(corrected, true);
 				return { retained, retainedOnCompletion, afterAppend, afterCompletion, afterStructure, afterCorrection };
 			}, { kind, rows });

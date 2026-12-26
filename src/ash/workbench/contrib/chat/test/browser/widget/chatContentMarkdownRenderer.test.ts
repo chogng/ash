@@ -400,9 +400,10 @@ suite('Shared chat Markdown rendering', () => {
 	test('streaming Markdown list markers retain the checkpoint until the last item is filled', async () => {
 		using scope = services();
 		using renderer = scope.createInstance(ChatContentMarkdownRenderer);
-		for (const ordered of [false, true]) {
+		// Code delimiters in a completed paragraph must not force a full list scan.
+		for (const [ordered, intro] of [[false, ''], [true, ''], [false, 'See ```items``` below.\n\n']] as const) {
 			const marker = (index: number) => ordered ? `${index})` : '-';
-			const prefix = Array.from({ length: 128 }, (_, index) => `${marker(index + 1)} Item ${index + 1} with **bold** and \`code\`.`).join('\n');
+			const prefix = intro + Array.from({ length: 128 }, (_, index) => `${marker(index + 1)} Item ${index + 1} with **bold** and \`code\`.`).join('\n');
 			let didRender: () => void = () => { };
 			using part = scope.createInstance(ChatMarkdownContentPart, {
 				ownerDocument: document,
