@@ -10,6 +10,7 @@
 }
 .ash-sessions-window .ash-automation-detail-history .ash-list:focus-visible .focused .ash-automation-run {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 .ash-sessions-window .ash-automation-run {
 	display: flex;

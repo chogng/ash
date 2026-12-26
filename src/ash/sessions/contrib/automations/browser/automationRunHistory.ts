@@ -6,7 +6,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { SessionsFlatList } from '../../../../workbench/contrib/sessions/browser/views/sessionsFlatList.js';
-import type { IAutomationRun } from '../../../../workbench/services/automation/common/automation.js';
+import { isTerminalAutomationRun, type IAutomationRun } from '../../../../workbench/services/automation/common/automation.js';
 import type { AutomationCatalogueState } from '../../../../workbench/services/automation/common/automationService.js';
 import { automationRunStatusLabel } from '../../sessions/browser/views/automationsAccessibility.js';
 import './media/automationRunHistory.css';
@@ -35,7 +35,7 @@ function groupRunsByDate(runs: readonly IAutomationRun[]) {
 		const time = runTime(run);
 		const label = time >= today ? localize('automations.today', 'Today')
 			: time >= yesterday ? localize('automations.yesterday', 'Yesterday')
-			: time >= week ? localize('automations.lastWeek', 'Last week') : month.format(time);
+				: time >= week ? localize('automations.lastWeek', 'Last week') : month.format(time);
 		const group = groups.get(label);
 		if (group) group.push(run);
 		else groups.set(label, [run]);
@@ -48,12 +48,12 @@ export class AutomationHistorySection extends Disposable {
 	private readonly history: HTMLElement;
 	private readonly showMore: Button;
 	private runs: readonly IAutomationRun[] = [];
-	private visibleCount = 10;
+	private pageEnd = 10;
 	private readonly empty: HTMLElement;
-	private approvals: ReadonlyMap<string, { session: ISession; threadId: string }> = new Map();
+	private approvals: ReadonlyMap<string, { session: ISession; threadId: string; }> = new Map();
 	private titles: ReadonlyMap<string, string> = new Map();
 	private readonly groups = new Map<string, HistoryGroup>();
-	private readonly rows: { run: IAutomationRun; list: SessionsFlatList<IAutomationRun> }[] = [];
+	private readonly rows: { run: IAutomationRun; list: SessionsFlatList<IAutomationRun>; }[] = [];
 
 	constructor(document: Document, private readonly instantiation: IInstantiationService, private readonly notice: HistoryNotice, private readonly onOpen: (run: IAutomationRun, alt: boolean) => void) {
 		super();
@@ -67,13 +67,7 @@ export class AutomationHistorySection extends Disposable {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			label: localize('automations.showMoreHistory', 'Show More'),
-			onClick: () => {
-				const firstHidden = this.visibleCount;
-				this.visibleCount += 20;
-				this.render();
-				const target = this.rows[firstHidden];
-				target?.list.focusSession(target.run, true);
-			},
+			onClick: () => this.render(20),
 		}));
 		this._register(addDisposableListener(this.history, 'keydown', (event: KeyboardEvent) => {
 			if (event.isComposing || event.defaultPrevented || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
@@ -89,7 +83,7 @@ export class AutomationHistorySection extends Disposable {
 		}, true));
 	}
 
-	update(runs: readonly IAutomationRun[], state: AutomationCatalogueState, titles: ReadonlyMap<string, string>, approvals: ReadonlyMap<string, { session: ISession; threadId: string }>): void {
+	update(runs: readonly IAutomationRun[], state: AutomationCatalogueState, titles: ReadonlyMap<string, string>, approvals: ReadonlyMap<string, { session: ISession; threadId: string; }>): void {
 		this.approvals = approvals;
 		this.titles = titles;
 		const message = state === 'error'
@@ -104,17 +98,25 @@ export class AutomationHistorySection extends Disposable {
 		this.render();
 	}
 
-	private render(): void {
+	private render(additionalRuns = 0): void {
 		const focused = [...this.groups.values()].find(group => group.list.element === this.element.ownerDocument.activeElement)?.list.getFocusedSession();
-		if (focused) {
-			const index = this.runs.findIndex(run => run.id === focused.id);
-			this.visibleCount = Math.max(this.visibleCount, index + 1);
+		const displayed: IAutomationRun[] = [];
+		let firstAdded: IAutomationRun | undefined;
+		// Active and focused runs stay visible without expanding the intervening history.
+		for (const [index, run] of this.runs.entries()) {
+			if (index >= this.pageEnd && isTerminalAutomationRun(run) && run.id !== focused?.id) {
+				if (!additionalRuns) continue;
+				firstAdded ??= run;
+				this.pageEnd = index + 1;
+				additionalRuns--;
+			}
+			displayed.push(run);
 		}
-		const remaining = Math.max(0, this.runs.length - this.visibleCount);
+		const remaining = this.runs.length - displayed.length;
 		if (!remaining && this.showMore.element === this.element.ownerDocument.activeElement) this.element.focus();
 		this.showMore.element.hidden = !remaining;
 		this.showMore.element.ariaLabel = localize('automations.showMoreHistoryLabel', 'Show more run history, {0} remaining', remaining);
-		const buckets = groupRunsByDate(this.runs.slice(0, this.visibleCount));
+		const buckets = groupRunsByDate(displayed);
 		const previousIndex = this.rows.findIndex(row => row.run === focused);
 		this.rows.length = 0;
 		for (const [label, group] of this.groups) {
@@ -131,11 +133,14 @@ export class AutomationHistorySection extends Disposable {
 				this.groups.set(label, group);
 			}
 			for (const item of items) this.rows.push({ run: item, list: group.list });
-			group.list.setSessions(items);
 			const position = this.history.children.item(index++);
 			if (position !== group.element) this.history.insertBefore(group.element, position);
+			group.list.setSessions(items);
 		}
-		if (focused && previousIndex >= 0) {
+		if (firstAdded) {
+			const target = this.rows.find(row => row.run === firstAdded);
+			target?.list.focusSession(firstAdded, true);
+		} else if (focused && previousIndex >= 0) {
 			const target = this.rows.find(row => row.run.id === focused.id) ?? this.rows[Math.min(previousIndex, this.rows.length - 1)];
 			if (target) target.list.focusSession(target.run);
 			else this.element.focus();
@@ -147,6 +152,7 @@ export class AutomationHistorySection extends Disposable {
 		const element = h(document, 'div', {}, h(document, 'h4', {}, label));
 		const list = new SessionsFlatList<IAutomationRun>(element, {
 			ariaLabel: label,
+			revealKeyboardFocusInParent: true,
 			details: {
 				instantiation: this.instantiation,
 				target: run => {

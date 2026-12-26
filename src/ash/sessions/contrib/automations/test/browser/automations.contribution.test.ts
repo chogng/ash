@@ -577,15 +577,33 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		assert.equal(browserEnvironment.window.document.activeElement, yesterdayList);
 		press(yesterdayList, 'ArrowUp');
 		assert.equal(browserEnvironment.window.document.activeElement, history.querySelector('[aria-label="Today"]'));
-		host.setHistory(Array.from({ length: 32 }, (_, index) => row('history-' + index, 32 - index)));
+		const completed = Array.from({ length: 32 }, (_, index) => row('history-' + index, 64 - 2 * index));
+		const live = { ...row('live', 0), status: 'running' as const, finishedAt: null };
+		host.setHistory([...completed, live]);
 		await host.store.refresh();
-		assert.equal(history.querySelectorAll('[data-run-id]').length, 10);
+		const list = history.querySelector<HTMLElement>('[role="listbox"]')!;
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 11);
+		assert.ok(list.querySelector('[data-status="running"]'));
+		press(list, 'End');
+		const last = list.querySelector('.focused [data-run-id]')!;
+		assert.equal(last.getAttribute('data-status'), 'running');
+		host.setHistory([...completed, row('live', 0)]);
+		await host.store.refresh();
+		assert.equal(list.querySelector('.focused [data-run-id]'), last);
+		assert.equal(last.getAttribute('data-status'), 'completed');
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 11);
+		press(list, 'Home');
+		host.setHistory([{ ...live, id: 'waiting', scheduledAt: 45, status: 'needsInput' }, ...completed]);
+		await host.store.refresh();
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 11);
+		assert.equal(history.querySelectorAll('[data-run-id]')[10]?.getAttribute('data-status'), 'needsInput');
 		const more = widget.element.querySelector<HTMLButtonElement>('[aria-label="Show more run history, 22 remaining"]')!;
 		more.click();
-		assert.equal(history.querySelectorAll('[data-run-id]').length, 30);
-		assert.equal(history.querySelector('.focused [data-run-id]'), history.querySelectorAll('[data-run-id]')[10]);
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 31);
+		assert.equal(more.ariaLabel, 'Show more run history, 2 remaining');
+		assert.equal(history.querySelector('.focused [data-run-id]'), history.querySelectorAll('[data-run-id]')[11]);
 		more.click();
-		assert.equal(history.querySelectorAll('[data-run-id]').length, 32);
+		assert.equal(history.querySelectorAll('[data-run-id]').length, 33);
 		assert.ok(more.hidden);
 		value.services.registerInstance(ILayoutService, { activeContainer: widget.element } as ILayoutService);
 		using accessible = registerAutomationsAccessibility();
@@ -966,6 +984,47 @@ suite('automations browser component', () => {
 		expect(expected).not.toBe('rgba(0, 0, 0, 0)');
 		await expect(dot).toHaveCSS('background-color', expected);
 	}
+
+	test('Run history expands each date group to its content and scrolls the page with the wheel and keyboard', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 800, height: 420 });
+		await page.goto('/automations.html?longHistory');
+		await page.getByRole('button', { name: 'Scheduled review', exact: true }).click();
+		const history = page.locator('.ash-automation-detail-history');
+		const outer = page.locator('.ash-catalog-scroll > .ash-scrollbar-viewport');
+		const today = history.getByRole('listbox', { name: 'Today' });
+		const groups = history.locator('.ash-list-scrollable > .ash-scrollbar-viewport');
+		await expect(today.getByRole('option')).toHaveCount(10);
+		await expect(groups).toHaveCount(1);
+		await expect(today.getByRole('option').last()).toHaveAttribute('aria-posinset', '10');
+		await today.getByRole('option').first().hover();
+		const before = await outer.evaluate(element => element.scrollTop);
+		await page.mouse.wheel(0, 160);
+		await expect.poll(() => outer.evaluate(element => element.scrollTop)).toBeGreaterThan(before);
+		expect(await groups.first().evaluate(element => element.scrollTop)).toBe(0);
+		await page.mouse.move(0, 0);
+
+		const more = page.getByRole('button', { name: 'Show more run history, 22 remaining' });
+		await more.click();
+		const yesterday = history.getByRole('listbox', { name: 'Yesterday' });
+		const rows = yesterday.getByRole('option');
+		await expect(groups).toHaveCount(2);
+		await expect(rows).toHaveCount(20);
+		await expect(yesterday).toBeFocused();
+		await expect(rows.first()).toBeInViewport({ ratio: 1 });
+		await expect(yesterday).toHaveAttribute('aria-activedescendant', (await rows.first().getAttribute('id'))!);
+		await page.keyboard.press('ArrowUp');
+		await expect(today).toBeFocused();
+		await expect(today.getByRole('option').last()).toBeInViewport({ ratio: 1 });
+		await page.keyboard.press('ArrowDown');
+		await expect(yesterday).toBeFocused();
+		await expect(rows.last()).not.toBeInViewport();
+		await page.keyboard.press('End');
+		await expect(rows.last()).toBeInViewport({ ratio: 1 });
+		await page.keyboard.press('Home');
+		await expect(rows.first()).toBeInViewport({ ratio: 1 });
+		expect(await groups.evaluateAll(elements => elements.every(element => element.clientHeight === element.scrollHeight && !element.scrollTop))).toBe(true);
+	});
 
 	test('Run card can show and hide its automation session in the Sessions list', async () => {
 		const { page } = browserTests;

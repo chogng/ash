@@ -273,7 +273,18 @@ const backend: IAutomationBackendService = {
 	},
 	runs: async id => {
 		if (historyUnavailable) throw new Error('History unavailable');
-		return id === run.automationId ? [run] : [];
+		if (id !== run.automationId) return [];
+		if (parameters.has('longHistory')) {
+			const now = new Date();
+			return Array.from({ length: 32 }, (_, index) => {
+				const time = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (index < 10 ? 0 : 1), 12, 0, -index).getTime();
+				return {
+					...run, id: 'history-' + index, status: 'completed' as const, sessionId: null, threadId: null, turnId: null,
+					scheduledAt: time, startedAt: time, finishedAt: time,
+				};
+			});
+		}
+		return [run];
 	},
 	getRun: async id => {
 		if (id !== run.id) throw new Error('Run unavailable');

@@ -35,10 +35,6 @@
 	max-height: calc(8 * var(--ash-spacing-size400));
 }
 
-.ash-blocked-results .ash-list-row > div {
-	display: flow-root;
-}
-
 .ash-blocked-row {
 	min-height: var(--ash-spacing-size400);
 	border-radius: var(--ash-cornerRadius-medium);

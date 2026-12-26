@@ -77,7 +77,6 @@ export function showBlockedSessionsList(
 	const ignore = localize('sessions.blocked.ignore', 'Ignore this alert');
 	const list = lifetime.add(new SessionsFlatList<Row>(panel, {
 		ariaLabel: label,
-		managedRowHeight: 40,
 		details: {
 			instantiation, showSessionHover: true,
 			target: item => ({ session: item.session, threadId: item.threadId, needsInput: item.reason === BlockedSessionReason.NeedsInput }),

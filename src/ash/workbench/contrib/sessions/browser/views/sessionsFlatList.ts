@@ -18,6 +18,9 @@ import { ChatTerminalToolConfirmationSubPart } from '../../../chat/browser/widge
 import type { AgentResponse } from '../../../../services/chat/common/chatService.js';
 import '../media/sessionsFlatList.css';
 
+// Both presentations start at --ash-spacing-size400 and grow with their content.
+const defaultRowHeight = 40;
+
 interface FlatItem<T> {
 	readonly id: string;
 	value: T;
@@ -35,8 +38,8 @@ interface FlatRow<T> {
 
 interface FlatListOptions<T> {
 	readonly ariaLabel: string;
-	/** Use a virtualized viewport with this initial row height. Omit for groups in a scrolling parent. */
-	readonly managedRowHeight?: number;
+	/** Reveal keyboard navigation in the page when the list expands to its full content height. */
+	readonly revealKeyboardFocusInParent?: boolean;
 	readonly details?: {
 		readonly instantiation: IInstantiationService;
 		readonly showSessionHover?: boolean;
@@ -57,14 +60,13 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 	constructor(container: HTMLElement, private readonly options: FlatListOptions<T>) {
 		super();
 		const rows = new Map<HTMLDivElement, FlatRow<T>>();
-		const rowHeight = options.managedRowHeight;
-		const virtual = rowHeight !== undefined && !!container.ownerDocument.defaultView?.ResizeObserver;
+		const virtual = !!container.ownerDocument.defaultView?.ResizeObserver;
 		const remeasure = virtual ? this._register(new AnimationFrameScheduler(getWindow(container), () => this.list.updateElementHeights())) : undefined;
 		const list = this.list = this._register(new List<FlatItem<T>>(container, {
 			ariaLabel: options.ariaLabel,
-			scrolling: rowHeight === undefined ? 'external' : 'managed',
+			scrolling: 'managed',
 			sizing: 'fit-content',
-			getHeight: virtual ? item => item.height ?? rowHeight : undefined,
+			getHeight: virtual ? item => item.height ?? defaultRowHeight : undefined,
 			domFocusable: true,
 			keyboardNavigation: true,
 			loopNavigation: false,
@@ -78,7 +80,7 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 				if (remeasure) {
 					// The list positions the outer row. Measure the natural content, including live approvals.
 					row.store.add(observeElementSize(row.container, ({ height }) => {
-						if (height <= 0 || height === (item.height ?? rowHeight)) return;
+						if (height <= 0 || height === (item.height ?? defaultRowHeight)) return;
 						item.height = height;
 						remeasure.schedule();
 					}));
@@ -95,6 +97,11 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 		this.element = list.element;
 		// Keep attached controls across catalog updates, but release offscreen approval subscriptions.
 		this._register(list.onDidRenderRows(() => list.clearRetainedRows()));
+		if (options.revealKeyboardFocusInParent) {
+			this._register(list.onDidChangeActive(({ browserEvent, index }) => {
+				if (browserEvent?.type === 'keydown') this.revealInParent(index);
+			}));
+		}
 		this._register(list.onDidAccept(({ item, browserEvent }) => options.onOpen(item.value, !!browserEvent?.altKey)));
 		this._register(addDisposableListener(list.element, 'keydown', (event: KeyboardEvent) => {
 			if (event.target !== list.element || event.isComposing || event.defaultPrevented) return;
@@ -118,9 +125,9 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 			return item;
 		});
 		this.list.splice(0, this.list.items.length, entries);
-		if (this.options.managedRowHeight === undefined || !active || !entries.length || this.element.ownerDocument.activeElement !== this.element) return;
+		if (!active || !entries.length || this.element.ownerDocument.activeElement !== this.element) return;
 		if (active !== this.list.activeItem || index !== this.list.activeIndex) {
-			// Ignoring an alert should leave keyboard focus on its nearest surviving neighbor.
+			// Keep focus on the nearest surviving neighbor when the active row disappears.
 			if (active !== this.list.activeItem) this.list.setActiveIndex(Math.min(index, entries.length - 1), undefined, { reveal: false });
 			this.list.reveal(this.list.activeIndex);
 		}
@@ -132,7 +139,10 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 		const element = this.options.createRow(document, store, () => item.value);
 		const details = this.options.details;
 		const container = details ? document.createElement('div') : element;
-		if (container !== element) container.append(element);
+		if (container !== element) {
+			container.className = 'ash-flat-session-content';
+			container.append(element);
+		}
 		if (details?.showSessionHover) {
 			const summaries = details.instantiation.get(ISessionSummaryHoverService);
 			store.add(details.instantiation.get(IHoverService).setupHover({
@@ -200,18 +210,20 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 	isFirstFocused(): boolean { return this.list.activeIndex === 0; }
 	getFocusedSession(): T | undefined { return this.list.activeItem?.value; }
 	focus(): void {
-		if (this.options.managedRowHeight !== undefined) {
-			this.element.focus({ preventScroll: true });
-			this.list.reveal(this.list.activeIndex);
-		} else this.list.domFocus();
+		this.element.focus({ preventScroll: true });
+		this.list.reveal(this.list.activeIndex);
 	}
 	accept(event: KeyboardEvent): void { this.list.acceptActive(event); }
 
 	focusSession(item: T, revealInParent = false): void {
 		const index = this.list.indexOfId(this.options.getId(item));
 		if (index < 0) return;
-		this.list.setActiveIndex(index);
+		this.list.setActiveIndex(index, undefined, { reveal: false });
 		this.focus();
-		if (revealInParent) this.list.row(index)?.scrollIntoView?.({ block: 'nearest' });
+		if (revealInParent) this.revealInParent(index);
+	}
+
+	private revealInParent(index: number): void {
+		this.list.row(index)?.scrollIntoView?.({ block: 'nearest' });
 	}
 }
