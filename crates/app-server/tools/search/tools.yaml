@@ -5,8 +5,10 @@ tools:
       Searches file contents with a regular expression.
 
       - Full regex support, e.g. "fn\\s+resolve" or "TODO|FIXME".
-      - Results are file:line:content, capped at 100 matches; narrow with `glob`
-        or `path` if truncated.
+      - Set `output_mode` to `content` for up to 100 matching lines as file:line:content.
+      - Use `files_with_matches` for paths or `count` for matching line counts per file.
+        Both return up to 100 files. Counts cover all matching lines in the files shown.
+      - Narrow with `glob` or `path` if truncated.
       - Literal braces or dots must be escaped: use "foo\\.bar" to match "foo.bar".
       - Always use this tool instead of invoking grep or rg through shell.
   glob:

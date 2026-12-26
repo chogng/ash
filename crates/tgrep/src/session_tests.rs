@@ -2924,3 +2924,36 @@ fn glob_rechecks_external_timestamp_changes_without_a_native_watcher() {
         std::thread::sleep(Duration::from_millis(25));
     }
 }
+
+#[test]
+fn shared_index_applies_file_limits_after_counting_all_lines() {
+    let (root, _index, session) = fixture();
+    let token = CancellationSource::new().token();
+    for name in ["a.rs", "b.rs"] {
+        fs::write(root.path().join(name), "needle needle\n".repeat(120)).unwrap();
+    }
+    session.paths_changed(&[session.root.join("a.rs"), session.root.join("b.rs")]);
+    let query = Query {
+        pattern: "needle",
+        scope: Path::new(""),
+        case_insensitive: false,
+        include: &[],
+        max_results: 1,
+        current: false,
+        exclude: &[],
+    };
+    for mode in [SummaryMode::Count, SummaryMode::Files] {
+        let result = session
+            .search_files(&query, mode, true, &token)
+            .unwrap()
+            .unwrap();
+        assert!(result.limit_hit);
+        assert_eq!(
+            result.files,
+            [FileSummary {
+                path: "a.rs".into(),
+                lines: (mode == SummaryMode::Count).then_some(120)
+            }]
+        );
+    }
+}

@@ -741,7 +741,7 @@ fn bound_tool_activity_keeps_the_actual_file_search_and_command_inputs() {
         ),
         (
             "grep",
-            json!({"pattern":"start_daemon","path":null}),
+            json!({"pattern":"start_daemon","path":null,"glob":null,"case_insensitive":false,"output_mode":"content"}),
             ToolActivity::FileSearch {
                 pattern: "start_daemon".into(),
                 path: Dir::open_local(dir.path())
@@ -2211,7 +2211,7 @@ impl core_api::ModelService for DocumentWorkflowModel {
                 ),
                 1 => (
                     "grep",
-                    json!({"pattern":"unsaved", "path":self.path.parent().unwrap(), "glob":"*.txt", "case_insensitive":false}),
+                    json!({"pattern":"unsaved", "path":self.path.parent().unwrap(), "glob":"*.txt", "case_insensitive":false, "output_mode":"content"}),
                 ),
                 2 => (
                     "edit",
@@ -2495,4 +2495,205 @@ async fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_do
     assert_eq!(fs::read_to_string(&path).unwrap(), "renamed\r\n");
     server.close_connection(origin).await;
     server.close_connection(other).await;
+}
+
+struct SearchEditor(Vec<ash_file_system::TextDocumentContent>);
+
+impl TextDocumentEditor for SearchEditor {
+    fn open_documents<'a>(
+        &'a self,
+        _: &'a Path,
+        _: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Vec<ash_file_system::TextDocumentContent>> {
+        Box::pin(async move { Ok(self.0.clone()) })
+    }
+    fn read_with_policy<'a>(
+        &'a self,
+        _: &'a Path,
+        _: &'a PathAccessPolicy,
+        _: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, Option<TextDocumentSnapshot>> {
+        unreachable!()
+    }
+    fn apply_with_policy<'a>(
+        &'a self,
+        _: Vec<TextDocumentChange>,
+        _: &'a PathAccessPolicy,
+        _: &'a CancellationToken,
+    ) -> ash_file_system::DocumentFuture<'a, ()> {
+        unreachable!()
+    }
+    fn release(&self, _: Vec<String>) {}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grep_projects_authorized_files_and_counts_without_a_content_cap() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path().canonicalize().unwrap();
+    fs::write(root.join("a.rs"), "needle needle\n".repeat(125)).unwrap();
+    fs::write(root.join("b.rs"), "old").unwrap();
+    fs::write(root.join(".env"), "needle").unwrap();
+    let editor = SearchEditor(vec![ash_file_system::TextDocumentContent {
+        path: root.join("b.rs"),
+        text: "needle\nneedle".into(),
+    }]);
+    let suite = text_edit_suite(&root);
+    let token = ash_async_utils::CancellationSource::new().token();
+    for (mode, expected) in [
+        (
+            "count",
+            format!(
+                "{0}/a.rs:125\n{0}/b.rs:2\nTotal: 127 matching lines in 2 files",
+                root.display()
+            ),
+        ),
+        (
+            "files_with_matches",
+            format!("{0}/a.rs\n{0}/b.rs", root.display()),
+        ),
+    ] {
+        let call = tool_call(
+            "grep",
+            json!({"pattern":"needle","path":null,"glob":"*","case_insensitive":false,"output_mode":mode}),
+        );
+        let result = suite
+            .grep(&call, &token, None, None, Some(&editor))
+            .await
+            .unwrap();
+        let ToolExecutionOutput::Success(output) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(output.replace('\\', "/"), expected.replace('\\', "/"));
+    }
+}
+
+#[tokio::test]
+async fn grep_requires_an_explicit_output_mode() {
+    let temporary = tempfile::tempdir().unwrap();
+    let suite = text_edit_suite(temporary.path());
+    let token = ash_async_utils::CancellationSource::new().token();
+    for mode in [
+        None,
+        Some(Value::Null),
+        Some(json!(false)),
+        Some(json!("unsupported")),
+    ] {
+        let mut args = json!({"pattern":"needle","path":null,"glob":null,"case_insensitive":false});
+        if let Some(mode) = mode {
+            args["output_mode"] = mode;
+        }
+        let call = tool_call("grep", args);
+        assert!(matches!(
+            suite.grep(&call, &token, None, None, None).await,
+            Err(CoreError::Execution(message)) if message.contains("output_mode")
+        ));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "manual agent grep comparison, with and without unrelated unsaved text"]
+async fn agent_grep_pipeline_benchmark() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    for i in 0..32 {
+        let folder = root.join(format!("src/d{i:02}"));
+        fs::create_dir_all(&folder).unwrap();
+        for j in 0..64 {
+            let mut text = format!("pub fn op_{i:02}_{j:02}() {{}}\n").repeat(64);
+            if i == 31 && j == 63 {
+                text.push_str("fn rare_text_qxv(){}\n");
+            }
+            fs::write(folder.join(format!("f{j:02}.rs")), text).unwrap();
+        }
+    }
+    fs::write(root.join("notes.md"), "old").unwrap();
+    let dirty = SearchEditor(vec![ash_file_system::TextDocumentContent {
+        path: root.join("notes.md"),
+        text: "editing notes".into(),
+    }]);
+    let clean = SearchEditor(vec![]);
+    let mut suite = text_edit_suite(&root);
+    suite.search = Arc::new(search::Service::installed(search::Backend::Tgrep, None).unwrap());
+    let token = ash_async_utils::CancellationSource::new().token();
+    let q = search::Query {
+        query: "rare_text_qxv".into(),
+        pattern: search::Pattern::Regex,
+        case_sensitivity: search::CaseSensitivity::Sensitive,
+        scope: "src".into(),
+        include_patterns: vec![],
+        exclude_patterns: vec![],
+        max_results: 100,
+        mode: search::TextSearchMode::WaitForIndex,
+    };
+    let warm = suite
+        .search
+        .text(suite.authorization.dir(), &q, &[], &token)
+        .unwrap();
+    assert_eq!(warm.freshness, search::Freshness::Indexed);
+    for pattern in ["op_", "rare_text_qxv", "never_seen_qxv"] {
+        let call = tool_call(
+            "grep",
+            json!({"pattern":pattern,"path":"src","glob":null,"case_insensitive":false,"output_mode":"content"}),
+        );
+        let mut timings = [Vec::new(), Vec::new()];
+        for round in 0..34 {
+            for side in [round % 2, 1 - round % 2] {
+                let editor = if side == 0 { &clean } else { &dirty };
+                let start = Instant::now();
+                let result = suite
+                    .grep(&call, &token, None, None, Some(editor))
+                    .await
+                    .unwrap();
+                let elapsed = start.elapsed().as_micros();
+                let ToolExecutionOutput::Success(output) = result else {
+                    panic!("{result:?}")
+                };
+                match pattern {
+                    "op_" => {
+                        assert!(output.contains("showing first 100"));
+                        assert!(output.contains("f01.rs:36:"));
+                    }
+                    "rare_text_qxv" => assert!(output.contains("f63.rs:65:fn rare_text_qxv")),
+                    _ => assert!(output.starts_with("no matches")),
+                }
+                if round >= 4 {
+                    timings[side].push(elapsed);
+                }
+            }
+        }
+        for (dirty, samples) in timings.iter().enumerate() {
+            eprintln!("agent {pattern} dirty={dirty} us={samples:?}");
+        }
+    }
+
+    for mode in ["files_with_matches", "count"] {
+        let call = tool_call(
+            "grep",
+            json!({"pattern":"op_","path":"src","glob":null,"case_insensitive":false,"output_mode":mode}),
+        );
+        let mut timings = Vec::new();
+        for round in 0..34 {
+            let start = Instant::now();
+            let result = suite
+                .grep(&call, &token, None, None, Some(&dirty))
+                .await
+                .unwrap();
+            let elapsed = start.elapsed().as_micros();
+            let ToolExecutionOutput::Success(output) = result else {
+                panic!("{result:?}")
+            };
+            assert!(output.contains("file limit reached"), "{output}");
+            assert!(output.contains("d01/f35.rs"));
+            if mode == "count" {
+                assert!(
+                    output.contains("Subtotal: 6400 matching lines in 100 files"),
+                    "{output}"
+                );
+            }
+            if round >= 4 {
+                timings.push(elapsed);
+            }
+        }
+        eprintln!("agent {mode} dirty=1 us={timings:?}");
+    }
 }

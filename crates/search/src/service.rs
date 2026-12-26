@@ -2,6 +2,8 @@ use crate::Backend;
 use crate::CaseSensitivity;
 use crate::DocumentContent;
 use crate::Error;
+use crate::FileSummaries;
+use crate::FileSummary;
 use crate::Freshness;
 use crate::FuzzyFileMatches;
 use crate::IndexStatus;
@@ -11,6 +13,7 @@ use crate::Pattern;
 use crate::Query;
 use crate::Search;
 use crate::SearchResult;
+use crate::SummaryMode;
 use crate::TextSearchMode;
 use crate::index_store::ClearOutcome;
 use crate::index_store::DirIndexLease;
@@ -22,6 +25,7 @@ use ash_install_context::InstallContext;
 use ash_shell_command::RipgrepExecutable;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Condvar;
@@ -827,6 +831,72 @@ impl Search for Service {
     ) -> Result<SearchResult, Error> {
         self.text(dir, query, &[], cancellation)
     }
+
+    fn search_stream(
+        &self,
+        dir: &Dir,
+        query: &Query,
+        cancellation: &CancellationToken,
+        progress: crate::SearchProgress,
+    ) -> Result<SearchResult, Error> {
+        cancelled(cancellation)?;
+        let regex = validate(query)?;
+        self.search_disk(dir, query, &regex, cancellation, Some(progress))
+    }
+}
+
+struct Overlay<'a> {
+    disk: Query,
+    documents: Vec<(&'a Path, &'a str)>,
+    replaced_scope: bool,
+}
+
+impl<'a> Overlay<'a> {
+    fn prepare(
+        dir: &Dir,
+        query: &Query,
+        documents: &'a [DocumentContent],
+        cancellation: &CancellationToken,
+    ) -> Result<Self, Error> {
+        let mut overlay = Self {
+            disk: query.clone(),
+            documents: Vec::new(),
+            replaced_scope: false,
+        };
+        if documents.is_empty() {
+            return Ok(overlay);
+        }
+        let includes = document_globs(&query.include_patterns)?;
+        let excludes = document_globs(&query.exclude_patterns)?;
+        for document in documents {
+            cancelled(cancellation)?;
+            let relative = dir
+                .strip_canonical_prefix(&document.path)
+                .map_err(|e| Error::InvalidInput(e.to_string()))?;
+            dir.resolve_for_write(relative)
+                .map_err(|e| Error::InvalidInput(e.to_string()))?;
+            if !relative.starts_with(&query.scope) {
+                continue;
+            }
+            // A named file bypasses engine globs. Never search its stale disk copy.
+            overlay.replaced_scope |= relative == query.scope;
+            let path = relative.to_string_lossy().replace('\\', "/");
+            if (!query.include_patterns.is_empty() && !includes.is_match(&path))
+                || excludes.is_match(&path)
+            {
+                continue;
+            }
+            // Anchor even a root-level basename so nested files with the same
+            // name remain eligible. Exclude before the engine applies its cap.
+            overlay
+                .disk
+                .exclude_patterns
+                .push(format!("/{}", globset::escape(&path)));
+            overlay.documents.push((relative, document.text.as_str()));
+        }
+        overlay.documents.sort_by_key(|(path, _)| *path);
+        Ok(overlay)
+    }
 }
 
 impl Service {
@@ -842,38 +912,16 @@ impl Service {
         cancelled(cancellation)?;
         let regex = validate(query)?;
         if documents.is_empty() {
-            return self.search_disk(dir, query, &regex, cancellation);
+            return self.search_disk(dir, query, &regex, cancellation, None);
         }
-        let includes = document_globs(&query.include_patterns)?;
-        let excludes = document_globs(&query.exclude_patterns)?;
-        let mut disk_query = query.clone();
-        disk_query.mode = TextSearchMode::Current;
+        let overlay = Overlay::prepare(dir, query, documents, cancellation)?;
+        if overlay.documents.is_empty() && !overlay.replaced_scope {
+            return self.search_disk(dir, query, &regex, cancellation, None);
+        }
         let mut matches: Vec<Match> = Vec::new();
         let mut limit_hit = false;
-        let mut replaced_scope = false;
-        let mut documents = documents.iter().collect::<Vec<_>>();
-        documents.sort_by(|left, right| left.path.cmp(&right.path));
-        for document in documents {
-            cancellation
-                .check()
-                .map_err(|s| Error::Cancelled(s.reason().to_string()))?;
-            let relative = dir
-                .strip_canonical_prefix(&document.path)
-                .map_err(|e| Error::InvalidInput(e.to_string()))?;
-            dir.resolve_for_write(relative)
-                .map_err(|e| Error::InvalidInput(e.to_string()))?;
-            if !relative.starts_with(&query.scope) {
-                continue;
-            }
-            replaced_scope |= relative == query.scope;
-            let path = relative.to_string_lossy().replace('\\', "/");
-            disk_query.exclude_patterns.push(globset::escape(&path));
-            if (!query.include_patterns.is_empty() && !includes.is_match(&path))
-                || excludes.is_match(&path)
-            {
-                continue;
-            }
-            let text = &document.text;
+        for (relative, text) in overlay.documents {
+            cancelled(cancellation)?;
             let starts: Vec<usize> = std::iter::once(0)
                 .chain(text.match_indices('\n').map(|(index, _)| index + 1))
                 .collect();
@@ -915,24 +963,95 @@ impl Service {
                 });
             }
         }
-        // Engines search an explicitly named file even when a glob excludes it.
-        // A scope supplied by the editor has no disk contribution, including no matches.
-        if !replaced_scope {
-            let disk = self.search_disk(dir, &disk_query, &regex, cancellation)?;
-            limit_hit |= disk.limit_hit;
-            matches.extend(disk.matches);
-        }
-        matches.sort_by(|left, right| {
+        let mut result = if overlay.replaced_scope {
+            SearchResult {
+                matches: Vec::new(),
+                limit_hit: false,
+                freshness: Freshness::Current,
+                index_stats: None,
+            }
+        } else {
+            self.search_disk(dir, &overlay.disk, &regex, cancellation, None)?
+        };
+        result.matches.extend(matches);
+        result.matches.sort_by(|left, right| {
             (&left.path, left.line_number).cmp(&(&right.path, right.line_number))
         });
-        limit_hit |= matches.len() > query.max_results;
-        matches.truncate(query.max_results);
-        Ok(SearchResult {
-            matches,
-            limit_hit,
-            freshness: Freshness::Current,
-            index_stats: None,
-        })
+        result.limit_hit |= limit_hit || result.matches.len() > query.max_results;
+        result.matches.truncate(query.max_results);
+        Ok(result)
+    }
+
+    /// Project one row per file. The limit applies to files, never to lines counted within them.
+    pub fn summaries(
+        &self,
+        dir: &Dir,
+        query: &Query,
+        documents: &[DocumentContent],
+        mode: SummaryMode,
+        cancellation: &CancellationToken,
+    ) -> Result<(FileSummaries, Freshness), Error> {
+        cancelled(cancellation)?;
+        let regex = validate(query)?;
+        let overlay = Overlay::prepare(dir, query, documents, cancellation)?;
+        let (mut result, freshness) = if overlay.replaced_scope {
+            (
+                FileSummaries {
+                    files: Vec::new(),
+                    limit_hit: false,
+                },
+                Freshness::Current,
+            )
+        } else {
+            self.with_disk(
+                dir,
+                &overlay.disk,
+                &regex,
+                cancellation,
+                || {
+                    self.disk
+                        .summaries(dir, &overlay.disk, regex.as_str(), mode, cancellation)
+                        .map(|result| (result, Freshness::Current))
+                },
+                |index, request, wait| {
+                    index
+                        .search_files(request, mode, wait, cancellation)
+                        .map(|result| result.map(|files| (files, Freshness::Indexed)))
+                },
+            )?
+        };
+        if overlay.documents.is_empty() {
+            return Ok((result, freshness));
+        }
+        for (path, text) in overlay.documents {
+            cancelled(cancellation)?;
+            let mut lines = 0;
+            let mut next_line = 0;
+            for hit in regex.find_iter(text) {
+                if hit.is_empty() || hit.start() < next_line {
+                    continue;
+                }
+                lines += 1;
+                if mode == SummaryMode::Files {
+                    break;
+                }
+                cancelled(cancellation)?;
+                let Some(end) = text[hit.start()..].find('\n') else {
+                    break;
+                };
+                next_line = hit.start() + end + 1;
+            }
+            if lines != 0 {
+                result.files.push(FileSummary {
+                    path: path.to_owned(),
+                    lines: (mode == SummaryMode::Count).then_some(lines),
+                });
+            }
+        }
+        result.files.sort_by(|a, b| a.path.cmp(&b.path));
+        result.limit_hit |= result.files.len() > query.max_results;
+        result.files.truncate(query.max_results);
+        Ok((result, freshness))
     }
 
     fn search_disk(
@@ -941,67 +1060,26 @@ impl Service {
         query: &Query,
         regex: &regex::Regex,
         cancellation: &CancellationToken,
+        progress: Option<crate::SearchProgress>,
     ) -> Result<SearchResult, Error> {
-        let scope = if query.scope.as_os_str().is_empty() {
-            dir.canonical_path().to_path_buf()
-        } else {
-            dir.resolve_existing(&query.scope)
-                .map_err(|e| Error::InvalidInput(e.to_string()))?
-        };
-        if dir.strip_canonical_prefix(&scope).is_err() {
-            return Err(Error::InvalidInput(
-                "search scope escapes its directory".into(),
-            ));
-        }
-        let _directory = self.admit_scan(dir)?;
-        // Current and explicit-file reads must not start watchers or wait for index preparation.
-        let scan = || self.disk.search(dir, query, regex.as_str(), cancellation);
-        if scope.is_file() {
-            return scan();
-        }
-        let wait_for_index = match query.mode {
-            TextSearchMode::Current => return scan(),
-            TextSearchMode::PreferIndexed => false,
-            TextSearchMode::WaitForIndex => true,
-        };
-        match self.index_for(dir, cancellation)? {
-            None => scan(),
-            Some(index) => {
-                let request = tgrep::Query {
-                    pattern: regex.as_str(),
-                    scope: &query.scope,
-                    case_insensitive: false,
-                    include: &query
-                        .include_patterns
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>(),
-                    exclude: &query
-                        .exclude_patterns
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>(),
-                    max_results: query.max_results,
-                    current: false,
-                };
-                let result = if wait_for_index {
-                    index
-                        .index
-                        .search
-                        .search(&request, cancellation)
-                        .map_err(index_error)?
-                } else {
-                    let Some(result) = index
-                        .index
-                        .search
-                        .search_if_ready(&request, cancellation)
-                        .map_err(index_error)?
-                    else {
-                        return scan();
-                    };
+        self.with_disk(
+            dir,
+            query,
+            regex,
+            cancellation,
+            || {
+                self.disk
+                    .search(dir, query, regex.as_str(), cancellation, progress)
+            },
+            |index, request, wait| {
+                let result = if wait {
+                    index.search(request, cancellation)?
+                } else if let Some(result) = index.search_if_ready(request, cancellation)? {
                     result
+                } else {
+                    return Ok(None);
                 };
-                Ok(SearchResult {
+                Ok(Some(SearchResult {
                     matches: result
                         .matches
                         .into_iter()
@@ -1035,7 +1113,70 @@ impl Service {
                     } else {
                         Freshness::Current
                     },
-                })
+                }))
+            },
+        )
+    }
+
+    // Content and summaries must make the same scope, admission and fallback decisions.
+    fn with_disk<T>(
+        &self,
+        dir: &Dir,
+        query: &Query,
+        regex: &regex::Regex,
+        cancellation: &CancellationToken,
+        scan: impl FnOnce() -> Result<T, Error>,
+        indexed: impl FnOnce(
+            &tgrep::Session,
+            &tgrep::Query<'_>,
+            bool,
+        ) -> Result<Option<T>, tgrep::Error>,
+    ) -> Result<T, Error> {
+        let scope = if query.scope.as_os_str().is_empty() {
+            dir.canonical_path().to_path_buf()
+        } else {
+            dir.resolve_existing(&query.scope)
+                .map_err(|e| Error::InvalidInput(e.to_string()))?
+        };
+        if dir.strip_canonical_prefix(&scope).is_err() {
+            return Err(Error::InvalidInput(
+                "search scope escapes its directory".into(),
+            ));
+        }
+        let _directory = self.admit_scan(dir)?;
+        // Current and explicit-file reads must not start watchers or wait for index preparation.
+        if scope.is_file() {
+            return scan();
+        }
+        let wait_for_index = match query.mode {
+            TextSearchMode::Current => return scan(),
+            TextSearchMode::PreferIndexed => false,
+            TextSearchMode::WaitForIndex => true,
+        };
+        match self.index_for(dir, cancellation)? {
+            None => scan(),
+            Some(index) => {
+                let request = tgrep::Query {
+                    pattern: regex.as_str(),
+                    scope: &query.scope,
+                    case_insensitive: false,
+                    include: &query
+                        .include_patterns
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>(),
+                    exclude: &query
+                        .exclude_patterns
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>(),
+                    max_results: query.max_results,
+                    current: false,
+                };
+                match indexed(&index.index.search, &request, wait_for_index).map_err(index_error)? {
+                    Some(result) => Ok(result),
+                    None => scan(),
+                }
             }
         }
     }

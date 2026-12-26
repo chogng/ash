@@ -264,7 +264,7 @@ fn preferred_index_uses_ready_content_but_never_masks_unsaved_text() {
         text: "unsaved".into(),
     };
     let edited = service.text(&root, &request, &[document], &token).unwrap();
-    assert_eq!(edited.freshness, Freshness::Current);
+    assert_eq!(edited.freshness, Freshness::Indexed);
     assert!(edited.matches.is_empty());
     assert_eq!(
         service.search(&root, &request, &token).unwrap().matches,
@@ -616,19 +616,20 @@ fn jobs_page_more_than_agent_limit_and_enforce_ownership() {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let page = jobs.read(Owner::new(1), &id, 0, 100).unwrap();
-        if !page.matches.is_empty() {
-            assert!(
-                !page.completed,
-                "unread pages must remain available to clients"
-            );
-            assert_eq!(page.error, None);
-            assert_eq!(page.matches.len(), 100);
-            assert!(page.limit_hit);
-            assert_eq!(page.freshness, Some(Freshness::Current));
+        assert_eq!(page.error, None);
+        assert!(
+            !page.completed,
+            "unread pages must remain available to clients"
+        );
+        if page.matches.len() == 100 {
             let last = jobs.read(Owner::new(1), &id, page.next_match, 100).unwrap();
-            assert_eq!(last.matches.len(), 50);
-            assert!(last.completed);
-            break;
+            if last.completed {
+                assert_eq!(last.error, None);
+                assert_eq!(last.matches.len(), 50);
+                assert!(last.limit_hit);
+                assert_eq!(last.freshness, Some(Freshness::Current));
+                break;
+            }
         }
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(10));
@@ -776,12 +777,26 @@ fn cancelling_one_owner_does_not_cancel_another_owners_running_query() {
         release: Mutex<mpsc::Receiver<()>>,
     }
     impl Search for ControlledSearch {
-        fn search(
+        fn search(&self, _: &Dir, _: &Query, _: &CancellationToken) -> Result<SearchResult, Error> {
+            unreachable!("jobs should subscribe to progress")
+        }
+        fn search_stream(
             &self,
             _: &Dir,
             query: &Query,
             cancellation: &CancellationToken,
+            mut progress: crate::SearchProgress,
         ) -> Result<SearchResult, Error> {
+            let row = Match {
+                path: "source.rs".into(),
+                line_number: 1,
+                content: query.query.clone(),
+                ranges: vec![MatchRange {
+                    start: 0,
+                    end: query.query.len(),
+                }],
+            };
+            progress(vec![row.clone()])?;
             self.started.send(query.query.clone()).unwrap();
             if query.query == "cancel-me" {
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -806,13 +821,8 @@ fn cancelling_one_owner_does_not_cancel_another_owners_running_query() {
             );
             Ok(SearchResult {
                 matches: vec![Match {
-                    path: "source.rs".into(),
-                    line_number: 1,
-                    content: query.query.clone(),
-                    ranges: vec![MatchRange {
-                        start: 0,
-                        end: query.query.len(),
-                    }],
+                    line_number: 2,
+                    ..row
                 }],
                 limit_hit: false,
                 freshness: Freshness::Current,
@@ -853,14 +863,22 @@ fn cancelling_one_owner_does_not_cancel_another_owners_running_query() {
         jobs.read(Owner::new(1), &first, 0, 100),
         Err(JobError::NotFound)
     );
-    assert!(!jobs.read(Owner::new(2), &second, 0, 100).unwrap().completed);
+    let first_page = jobs.read(Owner::new(2), &second, 0, 100).unwrap();
+    assert!(!first_page.completed);
+    assert_eq!(first_page.freshness, None);
+    assert_eq!(first_page.matches.len(), 1);
+    assert_eq!(first_page.matches[0].line_number, 1);
+    assert_eq!(first_page.matches[0].content, "keep-me");
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let page = jobs.read(Owner::new(2), &second, 0, 100).unwrap();
+        let page = jobs
+            .read(Owner::new(2), &second, first_page.next_match, 100)
+            .unwrap();
         if page.completed {
             assert_eq!(page.error, None);
             assert_eq!(page.matches.len(), 1);
+            assert_eq!(page.matches[0].line_number, 2);
             assert_eq!(page.matches[0].content, "keep-me");
             break;
         }
@@ -1424,4 +1442,166 @@ fn glob_catalog_matches_the_live_walk_and_falls_back_for_pruned_directories() {
     compare(&query, false);
     service.configure(Backend::Ripgrep).unwrap();
     compare(&query, false);
+}
+
+#[test]
+fn unrelated_editor_documents_keep_the_index_and_do_not_expose_ignored_files() {
+    let (_temporary, dir) = fixture();
+    let root = dir.canonical_path();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join(".gitignore"), "ignored.rs\n").unwrap();
+    for file in [
+        "src/visible.rs",
+        "src/ignored.rs",
+        "src/.hidden.rs",
+        "notes.rs",
+        "src/notes.md",
+    ] {
+        fs::write(root.join(file), "needle").unwrap();
+    }
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    let token = CancellationSource::new().token();
+    let mut q = query("needle");
+    q.scope = "src".into();
+    q.include_patterns.push("*.rs".into());
+    let clean = service.search(&dir, &q, &token).unwrap();
+    assert_eq!(clean.freshness, Freshness::Indexed);
+    assert_eq!(clean.matches.len(), 1);
+    q.mode = TextSearchMode::PreferIndexed;
+    let docs = ["notes.rs", "src/notes.md"].map(|name| DocumentContent {
+        path: root.join(name),
+        text: "needle".into(),
+    });
+    let edited = service.text(&dir, &q, &docs, &token).unwrap();
+    assert_eq!(edited.matches, clean.matches);
+    assert_eq!(edited.freshness, Freshness::Indexed);
+    let (files, freshness) = service
+        .summaries(&dir, &q, &docs, SummaryMode::Files, &token)
+        .unwrap();
+    assert_eq!(freshness, Freshness::Indexed);
+    assert_eq!(
+        files.files,
+        [FileSummary {
+            path: "src/visible.rs".into(),
+            lines: None
+        }]
+    );
+}
+
+#[test]
+fn projected_results_count_lines_before_limiting_files_and_shadow_only_the_named_path() {
+    let (_temporary, dir) = fixture();
+    let root = dir.canonical_path();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("a.rs"), "needle stale\n").unwrap();
+    fs::write(root.join("src/a.rs"), "needle needle\n".repeat(135)).unwrap();
+    fs::write(root.join("src/b.rs"), "needle\n").unwrap();
+    let token = CancellationSource::new().token();
+    let docs = [
+        DocumentContent {
+            path: root.join("a.rs"),
+            text: "edited".into(),
+        },
+        DocumentContent {
+            path: root.join("src/b.rs"),
+            text: "needle needle\nneedle\n".into(),
+        },
+    ];
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    for (mode, expected) in [
+        (TextSearchMode::WaitForIndex, Freshness::Indexed),
+        (TextSearchMode::Current, Freshness::Current),
+    ] {
+        let mut q = query("needle");
+        q.mode = mode;
+        q.max_results = 1;
+        let (counts, freshness) = service
+            .summaries(&dir, &q, &docs, SummaryMode::Count, &token)
+            .unwrap();
+        assert_eq!(freshness, expected);
+        assert!(counts.limit_hit);
+        assert_eq!(
+            counts.files,
+            [FileSummary {
+                path: "src/a.rs".into(),
+                lines: Some(135)
+            }]
+        );
+        q.max_results = 2;
+        let (counts, _) = service
+            .summaries(&dir, &q, &docs, SummaryMode::Count, &token)
+            .unwrap();
+        assert!(!counts.limit_hit);
+        assert_eq!(
+            counts.files[1],
+            FileSummary {
+                path: "src/b.rs".into(),
+                lines: Some(2)
+            }
+        );
+        let (paths, _) = service
+            .summaries(&dir, &q, &docs, SummaryMode::Files, &token)
+            .unwrap();
+        assert!(!paths.limit_hit);
+        assert_eq!(
+            paths
+                .files
+                .iter()
+                .map(|f| f.path.as_path())
+                .collect::<Vec<_>>(),
+            [Path::new("src/a.rs"), Path::new("src/b.rs")]
+        );
+        q.scope = "src/b.rs".into();
+        let (counts, freshness) = service
+            .summaries(&dir, &q, &docs, SummaryMode::Count, &token)
+            .unwrap();
+        assert_eq!(freshness, Freshness::Current);
+        assert_eq!(counts.files[0].lines, Some(2));
+    }
+}
+
+#[test]
+fn streamed_rows_are_ordered_complete_and_never_repeated_in_the_tail() {
+    let (_temporary, dir) = fixture();
+    for name in ["a.rs", "b.rs"] {
+        fs::write(
+            dir.canonical_path().join(name),
+            "needle needle\r\n".repeat(101),
+        )
+        .unwrap();
+    }
+    let token = CancellationSource::new().token();
+    let q = Query {
+        max_results: 151,
+        mode: TextSearchMode::Current,
+        ..query("needle")
+    };
+    for engine in [
+        crate::ripgrep::Engine::Automatic(ripgrep()),
+        crate::ripgrep::Engine::External(ripgrep()),
+    ] {
+        let regex = validate(&q).unwrap();
+        let expected = engine
+            .search(&dir, &q, regex.as_str(), &token, None)
+            .unwrap();
+        let (send, recv) = std::sync::mpsc::channel();
+        let tail = engine
+            .search(
+                &dir,
+                &q,
+                regex.as_str(),
+                &token,
+                Some(Box::new(move |batch| {
+                    send.send(batch).unwrap();
+                    Ok(())
+                })),
+            )
+            .unwrap();
+        let mut rows = recv.into_iter().flatten().collect::<Vec<_>>();
+        assert_eq!(rows.len(), 100);
+        assert!(tail.limit_hit);
+        rows.extend(tail.matches);
+        assert_eq!(rows, expected.matches);
+        assert!(rows.iter().all(|row| row.ranges.len() == 2));
+    }
 }

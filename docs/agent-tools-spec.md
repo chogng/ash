@@ -363,7 +363,7 @@ Finds files by glob pattern, sorted by most recently modified.
 |      |                                                                             |
 | ---- | --------------------------------------------------------------------------- |
 | 状态 | `LocalToolSuite` 通过[内容搜索](search.md#内容搜索)查询文本并格式化模型结果 |
-| 限幅 | 100 条命中；单行 > 500 字符截断                                             |
+| 限幅 | 正文最多 100 条，每行最多 500 字符。路径和计数最多 100 个文件               |
 
 **description：**
 
@@ -371,8 +371,10 @@ Finds files by glob pattern, sorted by most recently modified.
 Searches file contents with a regular expression.
 
 - Full regex support, e.g. "fn\\s+resolve" or "TODO|FIXME".
-- Results are file:line:content, capped at 100 matches; narrow with `glob`
-  or `path` if truncated.
+- Set `output_mode` to `content` for up to 100 matching lines as file:line:content.
+- Use `files_with_matches` for paths or `count` for matching line counts per file.
+  Both return up to 100 files. Counts cover all matching lines in the files shown.
+- Narrow with `glob` or `path` if truncated.
 - Literal braces or dots must be escaped: use "foo\\.bar" to match "foo.bar".
 - Always use this tool instead of invoking grep or rg through shell.
 ```
@@ -398,14 +400,21 @@ Searches file contents with a regular expression.
     "case_insensitive": {
       "type": ["boolean", "null"],
       "description": "Case-insensitive search. Defaults to false."
+    },
+    "output_mode": {
+      "type": "string",
+      "enum": ["content", "files_with_matches", "count"],
+      "description": "Choose matching lines, paths, or matching line counts per file."
     }
   },
-  "required": ["pattern", "path", "glob", "case_insensitive"],
+  "required": ["pattern", "path", "glob", "case_insensitive", "output_mode"],
   "additionalProperties": false
 }
 ```
 
-正则表达式非法时，工具返回查询错误。无命中时，磁盘查询返回 `no matches`，索引查询返回 `no matches in indexed files (filesystem updates are applied asynchronously)`。两者都是正常结果。
+`output_mode` 必填。省略、传入 `null` 或使用未列出的值时，工具拒绝执行。需要正文的调用方显式传入 `content`，结果格式为 `文件:行号:正文`。`files_with_matches` 每个文件只返回一行路径。`count` 返回 `文件:命中行数`，同一行内的多次命中只计一次。未截断时显示合计 `Total`，无命中时为 0。截断时显示已返回文件的小计 `Subtotal`。
+
+正则表达式非法时，工具返回查询错误。正文或路径模式无命中时，磁盘查询返回 `no matches`，索引查询返回 `no matches in indexed files (filesystem updates are applied asynchronously)`。两者都是正常结果。
 
 ## 9. update_plan
 

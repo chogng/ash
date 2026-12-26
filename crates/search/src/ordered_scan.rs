@@ -1,5 +1,6 @@
 use crate::Error;
 use crate::Query;
+use crate::SearchProgress;
 use crate::SearchResult;
 use crate::ripgrep;
 use ash_async_utils::CancellationToken;
@@ -49,15 +50,16 @@ pub(super) fn search(
     query: &Query,
     pattern: &str,
     cancellation: &CancellationToken,
+    progress: Option<SearchProgress>,
 ) -> Result<SearchResult, Error> {
     let max = thread::available_parallelism()
         .map_or(1, usize::from)
         .min(MAX_WORKERS);
     let Some(workers) = WorkerSlots::reserve(&EXTRA_WORKERS, max) else {
         // Under concurrent load, use the single-threaded engine instead of adding workers.
-        return ripgrep::search_cli(executable, dir, query, pattern, cancellation);
+        return ripgrep::search_cli(executable, dir, query, pattern, cancellation, progress);
     };
-    scan(dir, query, pattern, cancellation, workers)
+    scan(dir, query, pattern, cancellation, workers, progress)
 }
 
 fn scan(
@@ -66,6 +68,7 @@ fn scan(
     pattern: &str,
     cancellation: &CancellationToken,
     mut workers: WorkerSlots<'_>,
+    progress: Option<SearchProgress>,
 ) -> Result<SearchResult, Error> {
     let deadline = Instant::now() + ripgrep::TIMEOUT;
     let stop = AtomicBool::new(false);
@@ -144,12 +147,12 @@ fn scan(
         // A small ordered prefix can satisfy the entire request. Expand to all
         // workers only after the collector has consumed that batch.
         stream.fill(FIRST_BATCH_FILES)?;
-        stream.collect(query.max_results, &new_scanner)
+        stream.collect(query.max_results, &new_scanner, progress)
     });
     control.check()?;
     let result = result?;
     dir.directory().ensure_current().map_err(failed)?;
-    ripgrep::validate_paths(dir, query, &result)?;
+    ripgrep::validate_paths(dir, &query.scope, &result.matches)?;
     Ok(result)
 }
 
@@ -710,8 +713,9 @@ impl OrderedOutput<'_, '_> {
         &mut self,
         limit: usize,
         new_scanner: &impl Fn() -> Scanner<'a>,
+        progress: Option<SearchProgress>,
     ) -> Result<SearchResult, Error> {
-        let mut matches = ripgrep::Matches::new(limit);
+        let mut matches = ripgrep::Matches::new(limit, progress);
         let mut consumed = 0;
         let mut error = None;
         let too_large = || Error::Failed("grep output exceeded 64 MiB".into());
@@ -732,6 +736,7 @@ impl OrderedOutput<'_, '_> {
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    matches.flush_boundary()?;
                     let (worker, _) = self.pending.pop_front().expect("front batch");
                     self.senders.push_back(worker);
                     if self.exhausted {

@@ -66,3 +66,28 @@ fn rejects_invalid_byte_ranges_and_line_numbers() {
         assert!(parse(event.to_string().as_bytes(), 10).is_err());
     }
 }
+
+#[test]
+fn summaries_parse_delimited_paths_and_reject_incomplete_counts() {
+    use crate::SummaryMode;
+    let files = super::parse_summaries(&b"./a:b\nx.rs\0"[..], 2, SummaryMode::Files).unwrap();
+    assert_eq!(files.files[0].path, Path::new("a:b\nx.rs"));
+    let counts = super::parse_summaries(
+        &b"a:b\nx.rs\0\x31\x32\nb.rs\0\x31\n"[..],
+        1,
+        SummaryMode::Count,
+    )
+    .unwrap();
+    assert_eq!(counts.files[0].path, files.files[0].path);
+    assert_eq!(counts.files[0].lines, Some(12));
+    assert!(counts.limit_hit);
+    for invalid in [
+        "unfinished",
+        "path\0",
+        "path\0n\n",
+        "path\0\x30\n",
+        "path\0\x32",
+    ] {
+        assert!(super::parse_summaries(invalid.as_bytes(), 1, SummaryMode::Count).is_err());
+    }
+}

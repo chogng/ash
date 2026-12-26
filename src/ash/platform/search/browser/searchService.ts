@@ -9,7 +9,8 @@ import type { URI } from '../../../base/common/uri.js';
 
 const DEFAULT_MAX_RESULTS = 2_000;
 const RESULT_BATCH_SIZE = 100;
-const IDLE_POLL_MILLIS = 20;
+const FIRST_POLL_MILLIS = 2;
+const MAX_IDLE_POLL_MILLIS = 20;
 
 /** Searches only resources granted to the browser file provider, without a process or a server path. */
 export class FileContentSearchService implements IContentSearchService {
@@ -114,6 +115,7 @@ export class BrowserContentSearchService implements IContentSearchService {
 			throw error;
 		}
 		let cursor = 0;
+		let delay = FIRST_POLL_MILLIS;
 		try {
 			while (true) {
 				throwIfAborted(options.signal);
@@ -126,6 +128,7 @@ export class BrowserContentSearchService implements IContentSearchService {
 				const snapshot = await (options.signal ? raceCancellationError(read, options.signal) : read);
 				throwIfAborted(options.signal);
 				if (snapshot.matches.length > 0) {
+					delay = FIRST_POLL_MILLIS;
 					cursor = snapshot.nextMatch;
 					options.onProgress?.(snapshot.matches.map((match) => ({
 						...match,
@@ -140,7 +143,12 @@ export class BrowserContentSearchService implements IContentSearchService {
 						error: snapshot.error ?? undefined,
 					};
 				}
-				await waitForNextPoll(options.signal);
+				// Drain published pages immediately. Only an empty, unfinished
+				// read needs a delay before polling the producer again.
+				if (!snapshot.matches.length) {
+					await waitForNextPoll(delay, options.signal);
+					delay = Math.min(delay + FIRST_POLL_MILLIS, MAX_IDLE_POLL_MILLIS);
+				}
 			}
 		} catch (error) {
 			throwIfAborted(options.signal);
@@ -160,7 +168,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 	if (signal?.aborted) throw abortError();
 }
 
-function waitForNextPoll(signal: AbortSignal | undefined): Promise<void> {
+function waitForNextPoll(delay: number, signal: AbortSignal | undefined): Promise<void> {
 	return new Promise((resolve, reject) => {
 		if (signal?.aborted) {
 			reject(abortError());
@@ -173,7 +181,7 @@ function waitForNextPoll(signal: AbortSignal | undefined): Promise<void> {
 		const timeout = setTimeout(() => {
 			signal?.removeEventListener('abort', onAbort);
 			resolve();
-		}, IDLE_POLL_MILLIS);
+		}, delay);
 		signal?.addEventListener('abort', onAbort, { once: true });
 	});
 }

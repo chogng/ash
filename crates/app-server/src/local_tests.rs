@@ -5352,13 +5352,33 @@ async fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
                 let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
                 let chat = request.url().ends_with("/chat/completions");
                 let tools = body["tools"].as_array().unwrap();
-                for name in ["call_mcp_tool", "web_search", "read_file"] {
+                for name in ["call_mcp_tool", "web_search", "read_file", "grep"] {
                     let tool = tools
                         .iter()
                         .map(|tool| if chat { &tool["function"] } else { tool })
                         .find(|tool| tool["name"] == name)
                         .unwrap_or_else(|| panic!("missing {name}"));
-                    assert_eq!(tool["strict"], name == "read_file", "{name}");
+                    assert_eq!(
+                        tool["strict"],
+                        matches!(name, "read_file" | "grep"),
+                        "{name}"
+                    );
+                    if name == "grep" {
+                        let params = &tool["parameters"];
+                        assert!(
+                            params["required"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .any(|key| key == "output_mode")
+                        );
+                        let mode = &params["properties"]["output_mode"];
+                        assert_eq!(mode["type"], "string");
+                        assert_eq!(
+                            mode["enum"],
+                            serde_json::json!(["content", "files_with_matches", "count"])
+                        );
+                    }
                 }
                 let response = if chat {
                     serde_json::json!({"id":"test","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]})

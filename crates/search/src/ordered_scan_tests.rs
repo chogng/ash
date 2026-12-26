@@ -30,6 +30,7 @@ fn scan(
         pattern,
         token,
         WorkerSlots::reserve(&used, workers).unwrap(),
+        None,
     )
 }
 
@@ -147,7 +148,7 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         };
         let regex = crate::service::validate(&query).unwrap();
         let expected =
-            ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
+            ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &cancellation, None).unwrap();
         let actual = scan(&dir, &query, regex.as_str(), &cancellation, 4).unwrap();
         assert_eq!(
             actual, expected,
@@ -175,7 +176,8 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         mode: TextSearchMode::Current,
     };
     let regex = crate::service::validate(&query).unwrap();
-    let expected = ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
+    let expected =
+        ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &cancellation, None).unwrap();
     assert_eq!(
         scan(&dir, &query, regex.as_str(), &cancellation, 4).unwrap(),
         expected
@@ -213,7 +215,8 @@ fn parallel_tail_matches_sorted_rg_for_sparse_hits_and_ordered_retries() {
             mode: TextSearchMode::Current,
         };
         let regex = crate::service::validate(&query).unwrap();
-        let expected = ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &token).unwrap();
+        let expected =
+            ripgrep::search_cli(&rg, &dir, &query, regex.as_str(), &token, None).unwrap();
         let actual = scan(&dir, &query, regex.as_str(), &token, 4).unwrap();
         assert_eq!(actual, expected);
         actual

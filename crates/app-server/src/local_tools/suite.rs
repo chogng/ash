@@ -99,7 +99,7 @@ pub(crate) fn suite_file_permission(name: &str) -> Option<DirPermission> {
 const READ_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path to the file to read."},"offset":{"type":["integer","null"],"description":"1-based line number to start from. Defaults to 1."},"limit":{"type":["integer","null"],"description":"Maximum lines to return. Defaults to 2000."}},"required":["path","offset","limit"],"additionalProperties":false}"#;
 const WRITE_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the file to write."},"content":{"type":"string","description":"Full content to write. The previous content is replaced entirely."}},"required":["path","content"],"additionalProperties":false}"#;
 const EDIT_SCHEMA: &str = r#"{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the file to modify."},"old_string":{"type":"string","description":"Exact text to replace. Must be unique in the file unless replace_all is true."},"new_string":{"type":"string","description":"Replacement text. Must differ from old_string."},"replace_all":{"type":["boolean","null"],"description":"Replace every occurrence. Defaults to false."}},"required":["path","old_string","new_string","replace_all"],"additionalProperties":false}"#;
-const GREP_SCHEMA: &str = r#"{"type":"object","properties":{"pattern":{"type":"string","description":"Regular expression to search for."},"path":{"type":["string","null"],"description":"File or directory to search. Defaults to the selected directory."},"glob":{"type":["string","null"],"description":"Restrict to files matching this glob, e.g. \"*.rs\"."},"case_insensitive":{"type":["boolean","null"],"description":"Case-insensitive search. Defaults to false."}},"required":["pattern","path","glob","case_insensitive"],"additionalProperties":false}"#;
+const GREP_SCHEMA: &str = r#"{"type":"object","properties":{"pattern":{"type":"string","description":"Regular expression to search for."},"path":{"type":["string","null"],"description":"File or directory to search. Defaults to the selected directory."},"glob":{"type":["string","null"],"description":"Restrict to files matching this glob, e.g. \"*.rs\"."},"case_insensitive":{"type":["boolean","null"],"description":"Case-insensitive search. Defaults to false."},"output_mode":{"type":"string","enum":["content","files_with_matches","count"],"description":"Choose matching lines, paths, or matching line counts per file."}},"required":["pattern","path","glob","case_insensitive","output_mode"],"additionalProperties":false}"#;
 const GLOB_SCHEMA: &str = r#"{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern to match file paths against."},"path":{"type":["string","null"],"description":"Directory to search in. Defaults to the selected directory."}},"required":["pattern","path"],"additionalProperties":false}"#;
 const SHELL_SESSION_SCHEMA: &str = r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","read","wait","write","close_input","interrupt","resize","terminate"]},"session_id":{"type":["string","null"]},"program":{"type":["string","null"]},"arguments":{"type":["array","null"],"items":{"type":"string"}},"working_directory":{"type":["string","null"]},"input":{"type":["string","null"]},"stdout_cursor":{"type":["integer","null"],"minimum":0},"stderr_cursor":{"type":["integer","null"],"minimum":0},"timeout_ms":{"type":["integer","null"],"minimum":1,"maximum":43200000},"wait_ms":{"type":["integer","null"],"minimum":0,"maximum":43200000},"terminal_rows":{"type":["integer","null"],"minimum":1,"maximum":1000},"terminal_cols":{"type":["integer","null"],"minimum":1,"maximum":1000}},"required":["action","session_id","program","arguments","working_directory","input","stdout_cursor","stderr_cursor","timeout_ms","wait_ms","terminal_rows","terminal_cols"],"additionalProperties":false}"#;
 const MAX_READ_FILE_BYTES: u64 = 10 * 1024 * 1024;
@@ -1230,6 +1230,18 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         thread_id: Option<&ThreadId>,
         editor: Option<&dyn TextDocumentEditor>,
     ) -> Result<ToolExecutionOutput, CoreError> {
+        use super::grep_output::OutputMode;
+
+        let mode = match call.arguments.get("output_mode").and_then(Value::as_str) {
+            Some("content") => OutputMode::Content,
+            Some("files_with_matches") => OutputMode::Summary(search::SummaryMode::Files),
+            Some("count") => OutputMode::Summary(search::SummaryMode::Count),
+            _ => {
+                return Err(CoreError::Execution(
+                    "grep output_mode must be content, files_with_matches, or count".into(),
+                ));
+            }
+        };
         let pattern = string_arg(&call.arguments, "pattern")?;
         let path = nullable_string(&call.arguments, "path")?.unwrap_or_else(|| {
             self.authorization
@@ -1249,7 +1261,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             .await
             .map_err(CoreError::Execution)?;
         let glob = nullable_string(&call.arguments, "glob")?;
-        let insensitive = nullable_bool(&call.arguments, "case_insensitive")?.unwrap_or(false);
+        let case_insensitive = nullable_bool(&call.arguments, "case_insensitive")?.unwrap_or(false);
         let documents = match editor.filter(|_| resolved.source == PathSource::DirectoryGrant) {
             Some(editor) => {
                 let documents = editor
@@ -1272,10 +1284,13 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             super::grep_output::execute(
                 self.search.as_ref(),
                 documents.as_deref(),
-                pattern,
                 &resolved,
-                glob,
-                insensitive,
+                super::grep_output::Options {
+                    pattern,
+                    glob,
+                    case_insensitive,
+                    mode,
+                },
                 cancellation,
             )
         })

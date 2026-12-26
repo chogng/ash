@@ -124,6 +124,10 @@ pub struct IndexStats {
     pub total_files: usize,
 }
 
+/// Receives an ordered prefix of completed rows. Once a batch is accepted
+/// those rows are omitted from the final result, which holds only the tail.
+pub type SearchProgress = Box<dyn FnMut(Vec<Match>) -> Result<(), Error> + Send>;
+
 /// Consumer-facing search capability. Implementations own engine execution and honor
 /// scope, limits, cancellation and freshness; callers own authorization and presentation.
 pub trait Search: Send + Sync {
@@ -133,6 +137,17 @@ pub trait Search: Send + Sync {
         query: &Query,
         cancellation: &CancellationToken,
     ) -> Result<SearchResult, Error>;
+
+    /// Engines without a stable prefix return all their rows at completion.
+    fn search_stream(
+        &self,
+        dir: &Dir,
+        query: &Query,
+        cancellation: &CancellationToken,
+        _progress: SearchProgress,
+    ) -> Result<SearchResult, Error> {
+        self.search(dir, query, cancellation)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

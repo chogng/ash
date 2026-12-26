@@ -237,6 +237,26 @@ pub struct Match {
     pub line_number: usize,
     pub content: String,
 }
+/// One record per matching path. Counts are matching lines, not occurrences.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SummaryMode {
+    Files,
+    Count,
+}
+
+#[derive(Debug, Deserialize, Eq, PartialEq)]
+pub struct FileSummary {
+    #[serde(rename = "file")]
+    pub path: PathBuf,
+    pub lines: Option<usize>,
+}
+
+#[derive(Debug)]
+pub struct FileSummaries {
+    pub files: Vec<FileSummary>,
+    pub limit_hit: bool,
+}
+
 pub struct SearchResult {
     pub matches: Vec<Match>,
     pub limit_hit: bool,
@@ -765,7 +785,11 @@ impl Session {
         query: &Query<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Option<SearchResult>, Error> {
-        match self.search_with_admission(query, cancellation, SearchAdmission::ReadyOnly) {
+        Self::if_ready(self.search_with_admission(query, cancellation, SearchAdmission::ReadyOnly))
+    }
+
+    fn if_ready<T>(result: Result<T, Error>) -> Result<Option<T>, Error> {
+        match result {
             Ok(result) => Ok(Some(result)),
             Err(Error::NotReady(_)) => Ok(None),
             Err(Error::Management(error)) if error.is_preparation_contention() => Ok(None),
@@ -773,13 +797,12 @@ impl Session {
         }
     }
 
-    fn search_with_admission(
+    fn query_scope(
         &self,
         query: &Query<'_>,
         cancellation: &CancellationToken,
-        admission: SearchAdmission,
-    ) -> Result<SearchResult, Error> {
-        let deadline = Instant::now() + TIMEOUT;
+        deadline: Instant,
+    ) -> Result<PathBuf, Error> {
         let limit = query.max_results;
         if limit == 0 || limit > 5000 {
             return Err(failed("invalid result limit"));
@@ -795,12 +818,66 @@ impl Session {
         if !canonical.starts_with(&self.root) {
             return Err(failed("search scope escapes its workspace"));
         }
-        // Current searches and explicit files may include ignored files.
+        Ok(scope)
+    }
+
+    /// Read path-only or per-file line counts without materializing match previews.
+    pub fn search_files(
+        &self,
+        query: &Query<'_>,
+        mode: SummaryMode,
+        wait_for_index: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<FileSummaries>, Error> {
+        let deadline = Instant::now() + TIMEOUT;
+        let scope = self.query_scope(query, cancellation, deadline)?;
         if query.current || scope.is_file() {
-            let mut result = self.scan(query, &[scope], cancellation, deadline)?;
-            result.matches.truncate(limit);
-            return Ok(result);
+            return Ok(None);
         }
+        let admission = if wait_for_index {
+            SearchAdmission::Wait
+        } else {
+            SearchAdmission::ReadyOnly
+        };
+        let result = self.index_rows(query, cancellation, admission, Some(mode), deadline);
+        let (rows, _) = if wait_for_index {
+            result?
+        } else {
+            let Some(result) = Self::if_ready(result)? else {
+                return Ok(None);
+            };
+            result
+        };
+        let expected = match mode {
+            SummaryMode::Files => "match",
+            SummaryMode::Count => "count",
+        };
+        let mut files = Vec::with_capacity(rows.len());
+        for row in rows {
+            if row["type"] != expected {
+                return Err(failed("unexpected tgrep file result"));
+            }
+            let file: FileSummary = serde_json::from_value(row)?;
+            self.validate_result_path(&file.path, query.scope)?;
+            if file.lines.is_some() != (mode == SummaryMode::Count) || file.lines == Some(0) {
+                return Err(failed("invalid tgrep line count"));
+            }
+            files.push(file);
+        }
+        let limit_hit = files.len() > query.max_results;
+        files.truncate(query.max_results);
+        Ok(Some(FileSummaries { files, limit_hit }))
+    }
+
+    fn index_rows(
+        &self,
+        query: &Query<'_>,
+        cancellation: &CancellationToken,
+        admission: SearchAdmission,
+        mode: Option<SummaryMode>,
+        deadline: Instant,
+    ) -> Result<(Vec<Value>, Option<IndexStats>), Error> {
+        let limit = query.max_results;
         // Cold directory indexes can have full coverage before the first reconciliation.
         // Once that barrier has passed the search RPC itself checks current readiness.
         let warm = self.initial_content_ready.load(Ordering::Relaxed);
@@ -851,8 +928,9 @@ impl Session {
         globs.extend(query.exclude.iter().map(|g| format!("!{g}")));
         let params = json!({
             "pattern":query.pattern,"case_insensitive":query.case_insensitive,
-            "scope":portable(query.scope)?,"glob":globs,"files_only":false,
-            "ash_max_results":limit+1,"detail":false,"positions":false,"stats":true
+            "scope":portable(query.scope)?,"glob":globs,"files_only":mode==Some(SummaryMode::Files),
+            "count":mode==Some(SummaryMode::Count),
+            "ash_max_results":limit+1,"detail":false,"positions":false,"stats":mode.is_none()
         });
         // Wait for the engine to catch up without forcing a full rebuild on invalidation.
         let mut result = loop {
@@ -865,7 +943,10 @@ impl Session {
                 Err(error) => return Err(error),
             }
         };
-        let index_stats = IndexStats::deserialize(&result["index_stats"])?;
+        let index_stats = mode
+            .is_none()
+            .then(|| IndexStats::deserialize(&result["index_stats"]))
+            .transpose()?;
         let Some(Value::Array(rows)) = result.as_object_mut().and_then(|v| v.remove("matches"))
         else {
             return Err(failed("invalid tgrep search response"));
@@ -873,6 +954,26 @@ impl Session {
         if rows.len() > limit + 1 {
             return Err(failed("tgrep exceeded the requested result limit"));
         }
+        Ok((rows, index_stats))
+    }
+
+    fn search_with_admission(
+        &self,
+        query: &Query<'_>,
+        cancellation: &CancellationToken,
+        admission: SearchAdmission,
+    ) -> Result<SearchResult, Error> {
+        let deadline = Instant::now() + TIMEOUT;
+        let limit = query.max_results;
+        let scope = self.query_scope(query, cancellation, deadline)?;
+        // Current searches and explicit files may include ignored files.
+        if query.current || scope.is_file() {
+            let mut result = self.scan(query, &[scope], cancellation, deadline)?;
+            result.matches.truncate(limit);
+            return Ok(result);
+        }
+        let (rows, index_stats) =
+            self.index_rows(query, cancellation, admission, None, deadline)?;
         let mut matches = Vec::with_capacity(rows.len());
         for value in rows {
             if value.get("type").and_then(Value::as_str) != Some("match") {
@@ -898,7 +999,7 @@ impl Session {
             matches,
             limit_hit,
             indexed: true,
-            index_stats: Some(index_stats),
+            index_stats,
         })
     }
 

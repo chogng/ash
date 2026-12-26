@@ -259,8 +259,20 @@ fn run_search(
 ) {
     let token = cancellation.token();
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let progress = Arc::clone(&state);
     let worker = thread::spawn(move || {
-        let _ = sender.send(search.search(&dir, &query, &token));
+        let batch_token = token.clone();
+        let publish = Box::new(move |batch: Vec<Match>| {
+            batch_token
+                .check()
+                .map_err(|signal| crate::Error::Cancelled(signal.reason().to_string()))?;
+            let mut state = progress
+                .lock()
+                .map_err(|_| crate::Error::Failed("search job unavailable".into()))?;
+            state.matches.extend(batch);
+            Ok(())
+        });
+        let _ = sender.send(search.search_stream(&dir, &query, &token, publish));
     });
     let result = loop {
         if authorization
@@ -289,7 +301,7 @@ fn run_search(
     if let Ok(mut state) = state.lock() {
         match result {
             Ok(result) => {
-                state.matches = result.matches;
+                state.matches.extend(result.matches);
                 state.limit_hit = result.limit_hit;
                 state.freshness = Some(result.freshness);
                 state.index_stats = result.index_stats;

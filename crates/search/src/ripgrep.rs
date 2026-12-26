@@ -2,13 +2,17 @@
 mod ordered_scan;
 
 use crate::Error;
+use crate::FileSummaries;
+use crate::FileSummary;
 use crate::Freshness;
 use crate::GlobQuery;
 use crate::GlobResult;
 use crate::Match;
 use crate::MatchRange;
 use crate::Query;
+use crate::SearchProgress;
 use crate::SearchResult;
+use crate::SummaryMode;
 use crate::files::path_error;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
@@ -34,6 +38,7 @@ use std::time::Instant;
 
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+const STREAM_BATCH_ROWS: usize = 100;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Process(Child);
@@ -123,39 +128,124 @@ impl Engine {
         query: &Query,
         pattern: &str,
         cancellation: &CancellationToken,
+        progress: Option<SearchProgress>,
     ) -> Result<SearchResult, Error> {
+        // The prefix is observable before the final result. Check its root and
+        // paths here too, including when the producer is an external rg.
+        let progress = progress.map(|mut send| {
+            let dir = dir.clone();
+            let scope = query.scope.clone();
+            Box::new(move |batch: Vec<Match>| {
+                dir.directory()
+                    .ensure_current()
+                    .map_err(|e| Error::Failed(e.to_string()))?;
+                validate_paths(&dir, &scope, &batch)?;
+                send(batch)
+            }) as SearchProgress
+        });
         match self {
             Self::Automatic(rg)
                 if std::fs::symlink_metadata(dir.canonical_path().join(&query.scope))
                     .is_ok_and(|meta| meta.is_dir()) =>
             {
-                ordered_scan::search(rg, dir, query, pattern, cancellation)
+                ordered_scan::search(rg, dir, query, pattern, cancellation, progress)
             }
             Self::Automatic(rg) | Self::External(rg) => {
-                search_cli(rg, dir, query, pattern, cancellation)
+                search_cli(rg, dir, query, pattern, cancellation, progress)
             }
         }
     }
+    pub(super) fn summaries(
+        &self,
+        dir: &Dir,
+        query: &Query,
+        pattern: &str,
+        mode: SummaryMode,
+        cancellation: &CancellationToken,
+    ) -> Result<FileSummaries, Error> {
+        let (Self::Automatic(rg) | Self::External(rg)) = self;
+        let command = search_command(rg, dir, query, pattern, Some(mode));
+        let limit = query.max_results;
+        let result = run(command, cancellation, move |stdout| {
+            let result = parse_summaries(BufReader::new(stdout), limit, mode)?;
+            let stop = result.limit_hit;
+            Ok((result, stop))
+        })?;
+        for file in &result.files {
+            validate_path(dir, &query.scope, &file.path)?;
+        }
+        Ok(result)
+    }
 }
 
-fn search_cli(
+// --null separates even paths containing colons and newlines from their counts.
+fn parse_summaries(
+    mut input: impl BufRead,
+    limit: usize,
+    mode: SummaryMode,
+) -> Result<FileSummaries, Error> {
+    let mut files = Vec::new();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if input.by_ref().take(65537).read_until(0, &mut bytes)? == 0 {
+            break;
+        }
+        if bytes.pop() != Some(0) || bytes.is_empty() {
+            return Err(invalid_match());
+        }
+        let path = Path::new(std::str::from_utf8(&bytes).map_err(|_| invalid_match())?);
+        let path = path.strip_prefix(".").unwrap_or(path).to_owned();
+        let lines = if mode == SummaryMode::Count {
+            bytes.clear();
+            input.by_ref().take(24).read_until(b'\n', &mut bytes)?;
+            if bytes.pop() != Some(b'\n') {
+                return Err(invalid_match());
+            }
+            let count = std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|s| s.trim_end_matches('\r').parse::<usize>().ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(invalid_match)?;
+            Some(count)
+        } else {
+            None
+        };
+        if files.len() == limit {
+            return Ok(FileSummaries {
+                files,
+                limit_hit: true,
+            });
+        }
+        files.push(FileSummary { path, lines });
+    }
+    Ok(FileSummaries {
+        files,
+        limit_hit: false,
+    })
+}
+
+fn search_command(
     executable: &RipgrepExecutable,
     dir: &Dir,
     query: &Query,
     pattern: &str,
-    cancellation: &CancellationToken,
-) -> Result<SearchResult, Error> {
+    mode: Option<SummaryMode>,
+) -> Command {
     let mut command = Command::new(executable.path());
     command.current_dir(dir.canonical_path()).args([
         "--no-config",
-        "--json",
-        "--line-number",
         "--color=never",
         "--no-require-git",
         "--max-filesize=64M",
         "--sort=path",
         "--multiline",
     ]);
+    match mode {
+        None => command.args(["--json", "--line-number"]),
+        Some(SummaryMode::Files) => command.args(["--files-with-matches", "--null"]),
+        Some(SummaryMode::Count) => command.args(["--count", "--null", "--with-filename"]),
+    };
     for glob in globs(query) {
         command.arg("--glob").arg(glob.as_ref());
     }
@@ -167,13 +257,25 @@ fn search_cli(
         } else {
             &query.scope
         });
+    command
+}
+
+fn search_cli(
+    executable: &RipgrepExecutable,
+    dir: &Dir,
+    query: &Query,
+    pattern: &str,
+    cancellation: &CancellationToken,
+    progress: Option<SearchProgress>,
+) -> Result<SearchResult, Error> {
+    let command = search_command(executable, dir, query, pattern, None);
     let max_results = query.max_results;
     let result = run(command, cancellation, move |stdout| {
-        let result = parse(stdout, max_results)?;
+        let result = parse_buffered(BufReader::new(stdout), max_results, progress)?;
         let stop = result.limit_hit;
         Ok((result, stop))
     })?;
-    validate_paths(dir, query, &result)?;
+    validate_paths(dir, &query.scope, &result.matches)?;
     Ok(result)
 }
 
@@ -263,30 +365,33 @@ fn globs(query: &Query) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
         )
 }
 
-fn validate_paths(dir: &Dir, query: &Query, result: &SearchResult) -> Result<(), Error> {
+fn validate_paths(dir: &Dir, scope: &Path, rows: &[Match]) -> Result<(), Error> {
     // Both scanners emit all rows for a file together. Scope validation is per
     // distinct spelling and lasts for this response only.
     let mut previous = None;
-    for m in &result.matches {
+    for m in rows {
         if previous == Some(m.path.as_os_str()) {
             continue;
         }
         previous = Some(m.path.as_os_str());
-        if !m.path.starts_with(&query.scope)
-            || !m
-                .path
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)))
-            || dir.resolve_existing(&m.path).is_err()
-        {
-            return Err(Error::Failed("grep returned an out-of-scope path".into()));
-        }
+        validate_path(dir, scope, &m.path)?;
     }
     Ok(())
 }
 
+fn validate_path(dir: &Dir, scope: &Path, path: &Path) -> Result<(), Error> {
+    if !path.starts_with(scope)
+        || !path.components().all(|c| matches!(c, Component::Normal(_)))
+        || dir.resolve_existing(path).is_err()
+    {
+        return Err(Error::Failed("grep returned an out-of-scope path".into()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 fn parse(stdout: impl Read, max_results: usize) -> Result<SearchResult, Error> {
-    parse_buffered(BufReader::new(stdout), max_results)
+    parse_buffered(BufReader::new(stdout), max_results, None)
 }
 
 // Ignore auxiliary events and avoid decoding submatch text, offsets and statistics.
@@ -321,8 +426,12 @@ struct Span {
     pub end: usize,
 }
 
-fn parse_buffered(mut reader: impl BufRead, max_results: usize) -> Result<SearchResult, Error> {
-    let mut matches = Matches::new(max_results);
+fn parse_buffered(
+    mut reader: impl BufRead,
+    max_results: usize,
+    progress: Option<SearchProgress>,
+) -> Result<SearchResult, Error> {
+    let mut matches = Matches::new(max_results, progress);
     let mut consumed = 0usize;
     let mut line = String::new();
     loop {
@@ -340,6 +449,9 @@ fn parse_buffered(mut reader: impl BufRead, max_results: usize) -> Result<Search
         }
         let record: Event<'_> =
             serde_json::from_str(&line).map_err(|e| Error::Failed(e.to_string()))?;
+        if record.kind == "end" {
+            matches.flush_boundary()?;
+        }
         if record.kind != "match" {
             continue;
         }
@@ -367,14 +479,38 @@ fn invalid_match() -> Error {
 struct Matches {
     rows: Vec<Match>,
     limit: usize,
+    progress: Option<SearchProgress>,
+    published: bool,
 }
 
 impl Matches {
-    pub fn new(limit: usize) -> Self {
+    pub fn new(limit: usize, progress: Option<SearchProgress>) -> Self {
         Self {
             rows: Vec::new(),
             limit,
+            progress,
+            published: false,
         }
+    }
+
+    // At a file or scan-batch boundary the last row can no longer acquire
+    // more ranges. Send the first sparse result early, then amortize delivery.
+    fn flush_boundary(&mut self) -> Result<(), Error> {
+        if !self.published || self.rows.len() >= STREAM_BATCH_ROWS {
+            self.publish()?;
+        }
+        Ok(())
+    }
+
+    fn publish(&mut self) -> Result<(), Error> {
+        if !self.rows.is_empty()
+            && let Some(send) = &mut self.progress
+        {
+            self.limit -= self.rows.len();
+            send(std::mem::take(&mut self.rows))?;
+            self.published = true;
+        }
+        Ok(())
     }
 
     pub fn full(&self) -> bool {
@@ -450,6 +586,10 @@ impl Matches {
             }
             if self.full() {
                 return Ok(true);
+            }
+            // A distinct row closes the previous one, even inside one multiline block.
+            if self.rows.len() >= STREAM_BATCH_ROWS && self.progress.is_some() {
+                self.publish()?;
             }
             self.rows.push(Match {
                 path: path.to_owned(),

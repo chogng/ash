@@ -157,6 +157,22 @@ fn managed_search_keeps_filenames_and_acknowledged_edits_on_one_registration() {
         1
     );
     assert_eq!(search(&session, "latest_marker").matches.len(), 2);
+    let request = Query {
+        pattern: "latest_marker",
+        scope: Path::new(""),
+        case_insensitive: false,
+        include: &[],
+        max_results: 100,
+        current: false,
+        exclude: &[],
+    };
+    let files = session
+        .search_files(&request, crate::SummaryMode::Count, false, &token)
+        .unwrap()
+        .unwrap();
+    assert!(!files.limit_hit);
+    assert_eq!(files.files.len(), 2);
+    assert!(files.files.iter().all(|row| row.lines == Some(1)));
     assert!(search(&session, "before_marker").matches.is_empty());
     for pattern in [r"\b", r"\s|\<"] {
         assert_eq!(search(&session, pattern).matches.len(), 2);

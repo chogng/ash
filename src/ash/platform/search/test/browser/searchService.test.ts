@@ -77,6 +77,31 @@ test('browser file search returns complete multiline blocks and respects Unicode
 	assert.deepEqual(words[0]!.ranges, [{ start: 8, end: 14 }]);
 });
 
+test('content search drains available pages in the same turn and releases the job once', async () => {
+	const cursors: number[] = [];
+	let released = 0;
+	const service = new BrowserContentSearchService({
+		async start() { return { searchId: 'ready' }; },
+		async read({ afterMatch }) {
+			cursors.push(afterMatch);
+			return {
+				searchId: 'ready',
+				matches: [{ path: 'main.rs', lineNumber: afterMatch + 1, preview: 'needle', ranges: [] }],
+				nextMatch: afterMatch + 1, completed: afterMatch === 2,
+				limitHit: false, error: null, freshness: 'current',
+			};
+		},
+		async cancel() { released++; },
+	});
+	const pending = service.search(folder, query);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const immediate = cursors.slice();
+	const result = await pending;
+	assert.deepEqual(immediate, [0, 1, 2]);
+	assert.equal(result.resultCount, 3);
+	assert.equal(released, 1);
+});
+
 test('content search forwards freshness and reads all result pages before releasing the job', async () => {
 	for (const freshness of [undefined, 'indexed'] as const) {
 		let requested: ContentSearchFreshness | undefined;

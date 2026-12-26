@@ -39,7 +39,7 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 | Agent 的 `grep`           | `PreferIndexed` | 优先查就绪索引，索引准备期间或遇到可重试的准备冲突时扫描磁盘 |
 | 显式指定 `indexed` 的 RPC | `WaitForIndex`  | 启用索引时等待内容索引就绪                                   |
 
-[`Service::text`](../crates/search/src/service.rs) 统一处理以上请求。单文件查询和关闭索引后的查询直接读取磁盘。索引查询的包含模式只筛选符合忽略规则的非隐藏文件，磁盘查询可以显式纳入被忽略的文件。引擎故障、超时或取消会返回错误。
+[内容搜索服务](../crates/search/src/service.rs) 为以上请求选择引擎。单文件查询和关闭索引后的查询直接读取磁盘。索引查询的包含模式只筛选符合忽略规则的非隐藏文件，磁盘查询可以显式纳入被忽略的文件。引擎故障、超时或取消会返回错误。
 
 [`ash-search` 的磁盘搜索模块](../crates/search/src/ripgrep.rs)默认在进程内使用 ripgrep 的 Rust 库。单文件查询、显式指定 `rg` 可执行文件或没有可用扫描线程时，服务启动 `rg --json --sort=path`。两条路径按相同规则合并每行的命中区间，发现额外记录后标记截断。
 
@@ -54,7 +54,14 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 编辑器内容优先于同一路径的磁盘内容。即使编辑器中没有命中，也要丢弃磁盘上的旧结果。例如，删除文件中唯一的 `TODO` 后，再次搜索就不会命中它，无需先保存。
 
 - Workbench 先搜索所选根目录内的编辑器模型，再逐个目录读盘。`extraFileResources` 可指定已经打开的工作区外文件或未命名草稿，只查询现有模型。
-- `Service::text` 收到非空文档列表时，整次查询使用 `Current`。编辑器文本覆盖对应文件，其余文件从磁盘读取。未保存的文本不会写入共享索引。
+- Agent 的正文和文件汇总查询先校验文档路径，再按搜索范围和 glob 筛选。目录外或被过滤的文档不改变引擎选择。匹配范围内的编辑器文本只覆盖对应文件。搜索引擎在截断前排除这些路径，其余文件沿用请求的查询模式。未保存的文本不会写入共享索引。
+- 混合结果的 `freshness` 反映未被覆盖的文件来源。只查一个已由编辑器覆盖的文件时，结果为 `Current`，即使编辑器文本没有命中也不会回读磁盘。
+
+### Agent 的 grep 输出
+
+调用方必须指定 [`output_mode`](agent-tools-spec.md#8-grep)。需要正文时传 `content`。只需路径时可用 `files_with_matches`，需要各文件命中行数时可用 `count`。两种汇总都按文件截断，最多返回 100 个文件。计数按命中行去重，截断后仅汇总已返回的文件。
+
+索引就绪时，tgrep 直接返回路径或行数。实时汇总调用 `rg --files-with-matches` 或 `rg --count`，使用 NUL 分隔路径。两种引擎都无需先生成正文预览。
 
 ### 结果计数与替换
 
@@ -70,7 +77,9 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 [`search::Jobs`](../crates/search/src/jobs.rs) 为单个目录管理内容查询。只有启动任务的 `Owner` 能读取或取消任务。`Jobs::new_authorized` 在 `SearchFiles` 授权撤销后取消查询并拒绝后续读取。使用 `Jobs::new` 时，宿主自行管理授权。
 
-[单目录客户端](../src/ash/platform/search/browser/searchService.ts) 通过创建任务的连接执行以下操作。协议字段和错误码见 [Directory 搜索](app-server-api.md#directory-搜索)。
+实时扫描按路径顺序分批发布已确定的行。首批命中可以在扫描完成前读取，尚需排序的并行结果会等顺序确定后再发布。索引查询在完成时交付。客户端以末页的 `limitHit`、`freshness` 和 `error` 为准。
+
+[单目录客户端](../src/ash/platform/search/browser/searchService.ts) 收到非空页后立即读取下一页。连续收到未完成的空页时，等待时间从 2 毫秒逐步增加到 20 毫秒。客户端通过创建任务的连接执行以下操作。协议字段和错误码见 [Directory 搜索](app-server-api.md#directory-搜索)。
 
 1. `grep/search/start` 返回 `searchId`。创建期间取消时，客户端立即停止等待，收到迟到的 ID 后只释放一次，不再读取。
 2. `grep/search/read` 每页最多读取 200 条。`afterMatch` 从 0 开始，后续使用上页的 `nextMatch`。任务仍在执行时可能返回空页，客户端需检查 `error` 和 `completed`。`completed` 表示已读到末尾，`limitHit` 表示结果被截断，两者可以同时为真。
@@ -225,6 +234,7 @@ Windows 的[长路径测试](../crates/tgrep/src/managed_tests.rs)检查缓存�
 
 - 在 Ash 仓库根目录运行 `ASH_BENCH_ROOT="$PWD" ASH_BENCH_LAST=tsfmt.json ASH_BENCH_LINE=19 just test ash-search current_tree_benchmark -- --ignored --nocapture`，只读测量无匹配和末尾命中。测试读取指定行作为查询文本，检查唯一命中的路径和行号。其他目录可以只设置 `ASH_BENCH_ROOT` 测量无匹配。
 - `just test ash-search current_search_benchmark -- --ignored --nocapture` 测量 1,024 个文件的密集命中、末尾命中和无匹配查询。
+- `just test ash-app-server-runtime --lib -- agent_grep_pipeline_benchmark --ignored --nocapture` 对比有无范围外未保存文档时的 Agent 正文查询，并测量路径和计数输出。
 - `just test ash-tgrep bounded_content_search_benchmark -- --ignored --nocapture` 对比 2,048 个文件的单目录和共享索引查询，校验结果顺序和截断位置。
 - `just test ash-tgrep managed_cold_benchmark -- --ignored --nocapture` 测量 1 万个文件的首次查询、内容就绪时间，以及状态读取、重复查询和轮换查询的延迟分位数。
 - `just test ash-tgrep managed_collection_benchmark -- --ignored --nocapture` 将单轮回收上限收紧到 8 MiB，触发大文件分段回收。测试记录回收轮次、校验页数、校验字节数和回收字节数，并检查其他工作树仍可查询。

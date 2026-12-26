@@ -1260,6 +1260,7 @@ async fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
             "path": null,
             "glob": null,
             "case_insensitive": false,
+            "output_mode": "content",
         }),
     };
     assert!(matches!(
