@@ -18,6 +18,11 @@
   "scripts": {
     "precomponent-explorer": "pnpm run prepare:generated",
     "component-explorer": "node test/componentFixtures/run.ts --explore",
+    "precomponent-explorer:build": "pnpm run prepare:generated",
+    "component-explorer:find": "node test/componentFixtures/find.mts",
+    "component-explorer:perf": "node test/componentFixtures/performance.mts",
+    "component-explorer:build": "node test/componentFixtures/build.mts",
+    "component-explorer:preview": "node test/componentFixtures/build.mts --serve",
     "pretest:component-fixtures": "pnpm run prepare:generated",
     "test:component-fixtures": "bun check -p test/componentFixtures/playwright/tsconfig.json --all && node test/componentFixtures/run.ts",
     "test:component-fixtures:prepared": "bun check -p test/componentFixtures/playwright/tsconfig.json --all && node test/componentFixtures/run.ts",

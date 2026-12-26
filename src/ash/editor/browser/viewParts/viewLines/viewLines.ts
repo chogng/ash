@@ -64,11 +64,13 @@ export class ViewLines extends ViewPart implements IViewLines {
 	private renderedDecorations: readonly ViewModelDecoration[] = [];
 	private _maxLineWidth = 0;
 	private contentRevision = 0;
-	private horizontalRevealRequest: { readonly range: Range; readonly minimalReveal: boolean; readonly scrollType: ScrollType; readonly originScrollTop: number; readonly targetScrollTop: number; } | undefined;
+	private readonly isInputPending: () => boolean;
+	private horizontalRevealRequest: { readonly range: Range; readonly minimalReveal: boolean; readonly typing: boolean; readonly scrollType: ScrollType; readonly originScrollTop: number; readonly targetScrollTop: number; } | undefined;
 
 	constructor(context: ViewContext, options: ViewLinesOptions) {
 		super(context);
 		this.model = options.model;
+		this.isInputPending = options.isInputPending;
 		this.readVisualProjection = options.readVisualProjection;
 		this.semanticTokenSource = options.semanticTokenSource;
 		this.semanticHighlightingEnabled = options.semanticHighlightingEnabled;
@@ -175,7 +177,8 @@ export class ViewLines extends ViewPart implements IViewLines {
 		this.renderText(context.viewportData);
 	}
 
-	public override onConfigurationChanged(_event?: ViewConfigurationChangedEvent): boolean {
+	public override onConfigurationChanged(event?: ViewConfigurationChangedEvent): boolean {
+		if (event?.hasChanged(EditorOption.scrollBeyondLastColumn)) this.publishLineWidth();
 		return this._onOptionsMaybeChanged(this._context.configuration, this._context.theme.type);
 	}
 
@@ -206,8 +209,13 @@ export class ViewLines extends ViewPart implements IViewLines {
 		this._maxLineWidth = 0;
 		this.contentRevision += 1;
 		const start = event.fromLineNumber - 1;
-		for (const [index, line] of this._visibleLines.renderedLines) {
-			if (index >= start && index < start + event.count) line.onContentChanged();
+		const rows = this._visibleLines.renderedLines;
+		if (event.count <= rows.size) {
+			for (let i = start; i < start + event.count; i++) rows.get(i)?.onContentChanged();
+		} else {
+			for (const [index, line] of rows) {
+				if (index >= start && index < start + event.count) line.onContentChanged();
+			}
 		}
 		return this._visibleLines.renderedLines.size > 0;
 	}
@@ -271,6 +279,7 @@ export class ViewLines extends ViewPart implements IViewLines {
 			}
 			this.horizontalRevealRequest = {
 				range, minimalReveal: event.minimalReveal, scrollType: event.scrollType,
+				typing: !event.minimalReveal && range.isEmpty() && this.isInputPending(),
 				originScrollTop: layout.getCurrentScrollTop(), targetScrollTop: next.scrollTop,
 			};
 		} else {
@@ -371,14 +380,22 @@ export class ViewLines extends ViewPart implements IViewLines {
 
 	private publishLineWidth(): void {
 		const options = this._context.configuration.options;
+		const layout = options.get(EditorOption.layoutInfo);
+		// Scroll dimensions include the fixed gutter and minimap. The caret
+		// can only use the text area, even on the longest line in the model.
 		const width = options.get(EditorOption.wrappingInfo).wrappingColumn > 0 ? 0 : Math.ceil(
-			options.get(EditorOption.layoutInfo).contentLeft
+			layout.width - layout.contentWidth + layout.verticalScrollbarWidth
 			+ Math.max(this.lineWidths.maximumLineWidth, this._maxLineWidth)
-			+ this.textMeasurer.horizontalPadding,
+			+ this.textMeasurer.horizontalPadding + this.extraHorizontalSpace(),
 		);
 		// The bounded model scan estimates unseen rows. Rendered widths include
 		// injected text and styled spans and must survive later estimate updates.
 		this._context.viewLayout.setMaxLineWidth(width);
+	}
+
+	private extraHorizontalSpace(): number {
+		const options = this._context.configuration.options;
+		return options.get(EditorOption.scrollBeyondLastColumn) * options.get(EditorOption.fontInfo).typicalHalfwidthCharacterWidth;
 	}
 
 	public linesVisibleRangesForRange(range: Range, includeNewLines: boolean): LineVisibleRanges[] | null {
@@ -560,7 +577,15 @@ export class ViewLines extends ViewPart implements IViewLines {
 		const viewportEnd = viewport.left + Math.max(0, layout.contentWidth - layout.verticalScrollbarWidth - this.textMeasurer.contentLeftPadding);
 		let scrollLeft = viewport.left;
 		if (boxStart < viewport.left) scrollLeft = boxStart;
-		else if (boxEnd > viewportEnd) scrollLeft = boxEnd - (viewportEnd - viewport.left);
+		else if (boxEnd > viewportEnd) {
+			const width = viewportEnd - viewport.left;
+			scrollLeft = boxEnd - width;
+			// Leave some room for the next characters instead of moving every
+			// visible row for each keystroke. Never scroll past the caret's left padding.
+			if (request.typing && boxStart > scrollLeft) {
+				scrollLeft = Math.min(boxStart, scrollLeft + Math.min(this.extraHorizontalSpace(), Math.floor(width / 5)));
+			}
+		}
 		this._context.viewLayout.setScrollPosition({ scrollLeft }, request.scrollType);
 	}
 }
@@ -736,6 +761,13 @@ export class LineWidthIndex extends Disposable {
 
 	applyModelChange(change: TextModelChange): void {
 		const previousMaximum = this.maximumWidth;
+		const edit = change.changes.length === 1 ? change.changes[0] : undefined;
+		if (edit && edit.range.startLineNumber === edit.range.endLineNumber && !edit.text.includes('\n')
+			&& this.scanVersion + 1 === change.version && change.version === this.model.version) {
+			this.updateMeasuredLine(edit.range.startLineNumber - 1);
+			this.finishChange(previousMaximum);
+			return;
+		}
 		const groups = groupAffectedLines(change);
 		if (this.initialMeasurement && (!this.complete || this.observedWidths.size)) {
 			// Keep the scheduled scan and already measured rows while typing.
@@ -745,15 +777,7 @@ export class LineWidthIndex extends Disposable {
 				this.startInitialMeasurement();
 				return;
 			}
-			for (const { oldStartLineIndex: index } of groups) {
-				const oldWidth = index < this.nextLineIndex ? this.widths[index] : this.observedWidths.get(index);
-				if (oldWidth === undefined) continue;
-				const width = this.measure(index);
-				if (index < this.nextLineIndex) this.widths[index] = width;
-				else this.observedWidths.set(index, width);
-				this.removeWidth(oldWidth);
-				this.addWidth(width);
-			}
+			for (const group of groups) this.updateMeasuredLine(group.oldStartLineIndex);
 			this.finishChange(previousMaximum);
 			return;
 		}
@@ -793,6 +817,16 @@ export class LineWidthIndex extends Disposable {
 		}
 		this.nextLineIndex = this.model.lineCount;
 		this.finishChange(previousMaximum);
+	}
+
+	private updateMeasuredLine(index: number): void {
+		const oldWidth = index < this.nextLineIndex ? this.widths[index] : this.observedWidths.get(index);
+		if (oldWidth === undefined) return;
+		const width = this.measure(index);
+		if (index < this.nextLineIndex) this.widths[index] = width;
+		else this.observedWidths.set(index, width);
+		this.removeWidth(oldWidth);
+		this.addWidth(width);
 	}
 
 	private finishChange(previousMaximum: number): void {

@@ -332,10 +332,10 @@ test('in-process statement queries match whole documents and leave uncertain edi
 			}
 		}
 		assert.ok(local.length >= 2);
-		if (source.startsWith('var n')) assert.deepEqual(engines, ['tree-sitter', 'rust', 'tree-sitter', 'tree-sitter']);
-		if (source.trimStart().startsWith('/*')) assert.deepEqual(engines.slice(0, 2), ['tree-sitter', 'rust']);
-		if (source.startsWith('const net0')) assert.deepEqual(engines, ['tree-sitter', 'rust', 'tree-sitter', 'tree-sitter']);
-		if (source.startsWith('function total')) assert.deepEqual(engines, ['tree-sitter', 'rust', 'tree-sitter', 'rust']);
+		if (source.startsWith('var n')) assert.deepEqual(engines, ['rust', 'rust', 'tree-sitter', 'tree-sitter']);
+		if (source.trimStart().startsWith('/*')) assert.deepEqual(engines.slice(0, 2), ['rust', 'rust']);
+		if (source.startsWith('const net0')) assert.deepEqual(engines, ['rust', 'rust', 'tree-sitter', 'tree-sitter']);
+		if (source.startsWith('function total')) assert.deepEqual(engines, ['rust', 'rust', 'tree-sitter', 'rust']);
 		if (source.startsWith('const answer') || source.startsWith('let name')) assert.equal(engines[1], 'rust', source);
 		model.applyOperations([{ range: new Range(1, 1, 1, 1), text: '/* open\nclose */' }]);
 		assert.equal(backend.hasAccurateTokensForLine(1), false);

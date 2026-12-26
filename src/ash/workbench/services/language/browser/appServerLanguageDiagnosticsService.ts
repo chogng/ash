@@ -7,6 +7,7 @@ import { type URI } from '../../../../base/common/uri.js';
 import { Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { LanguageDiagnosticSeverity, type LanguageDiagnostic, type LanguageDiagnosticsPublisher, type LanguageLocationRequest } from '../../../../editor/common/languages.js';
+import type { ITextModel } from '../../../../editor/common/model.js';
 import type { TextModelChange } from '../../../../editor/common/core/textChange.js';
 import { type TextModel } from '../../../../editor/common/model/textModel.js';
 import { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
@@ -296,6 +297,13 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 
 	getPendingDocumentClose(resource: URI): Promise<void> | undefined {
 		return this.pendingCloses.get(resource.toString());
+	}
+
+	isAwaitingServerDiagnostics(model: ITextModel, revision: number): boolean {
+		const key = model.uri.toString();
+		const entry = this.entries.get(key);
+		return this.languageAllowed && !!entry && entry.references > 0 && entry.model === model
+			&& entry.acknowledgedRevision === revision && this.serverSnapshots.get(key)?.revision !== revision;
 	}
 
 	isDocumentSynchronized(request: LanguageLocationRequest): boolean {

@@ -2,6 +2,7 @@ import './toggle.css';
 import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
 import { addDisposableListener, h, text as createText } from '../../dom.js';
+import { setAriaAttribute } from '../aria/aria.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 
@@ -19,7 +20,8 @@ export interface ICheckboxStyles {
 
 export interface ToggleOptions extends Partial<IToggleStyles & ICheckboxStyles> {
 	readonly checked?: boolean;
-	readonly disabled?: boolean;
+	readonly enabled?: boolean;
+	readonly busy?: boolean;
 	readonly ariaLabel?: string;
 	readonly content?: Node;
 	readonly label?: string;
@@ -34,7 +36,7 @@ export class Toggle extends Disposable {
 	protected readonly contentElement: HTMLSpanElement | undefined;
 	private readonly _onDidChange = this._register(new Emitter<boolean>());
 	private enabledState: boolean;
-	private busyState = false;
+	private busyState: boolean;
 	readonly onDidChange: Event<boolean> = this._onDidChange.event;
 
 	constructor(container: HTMLElement, options: ToggleOptions) {
@@ -62,8 +64,8 @@ export class Toggle extends Disposable {
 		this.input = input;
 		input.type = 'checkbox';
 		input.checked = options.checked ?? false;
-		this.enabledState = options.disabled !== true;
-		input.disabled = !this.enabledState;
+		this.enabledState = options.enabled ?? true;
+		this.busyState = options.busy ?? false;
 		if (options.ariaLabel) input.setAttribute('aria-label', options.ariaLabel);
 		element.append(input);
 		const content = options.content ?? (options.label ? createText(ownerDocument, options.label) : undefined);
@@ -129,8 +131,7 @@ export class Toggle extends Disposable {
 		this.element.classList.toggle('checked', this.input.checked);
 		this.element.classList.toggle('disabled', !this.enabledState);
 		this.element.classList.toggle('busy', this.busyState);
-		if (this.busyState) this.input.setAttribute('aria-busy', 'true');
-		else this.input.removeAttribute('aria-busy');
+		setAriaAttribute(this.input, 'busy', this.busyState || undefined);
 	}
 }
 

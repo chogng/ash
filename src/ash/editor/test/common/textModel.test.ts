@@ -4,6 +4,7 @@ import { createTextModelFeatures } from '../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { test } from 'mocha';
 import { Position } from '../../common/core/position.js';
 import { Range } from '../../common/core/range.js';
@@ -25,6 +26,70 @@ const range = (
 	position(startLine, startColumn),
 	position(endLine, endColumn),
 );
+
+test('nested edits capture the last content event and restore the enclosing scope on failure', () => {
+	using model = new TextModel('abc');
+	const seen: number[] = [];
+	using listener = model.onDidChangeContent(event => seen.push(event.version));
+	const insert = () => model.applyOperations([{ range: range(0, 0, 0, 0), text: 'x' }]);
+	const outer = model.captureContentChange(() => {
+		insert();
+		assert.equal(model.captureContentChange(() => {}).change, undefined);
+		assert.throws(() => model.captureContentChange(() => { throw new Error('failed edit'); }), /failed edit/);
+		const inner = model.captureContentChange(insert);
+		assert.equal(inner.change?.version, 3);
+		return 42;
+	});
+	assert.deepEqual(seen, [2, 3]);
+	assert.equal(outer.value, 42);
+	assert.equal(outer.change?.version, 3);
+	assert.equal(model.captureContentChange(() => {}).change, undefined);
+});
+
+test('passive scans see the last revision of a burst without delaying content notifications', () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using model = new TextModel('abc');
+		const changes: number[] = [];
+		const scans: string[] = [];
+		using delta = model.onDidChangeContent(change => changes.push(change.version));
+		using scan = model.onDidChangeContentSettled(() => scans.push(model.getText()));
+		const insert = () => model.applyOperations([{ range: range(0, 0, 0, 0), text: 'x' }]);
+		insert();
+		mock.timers.tick(200);
+		insert();
+		assert.deepEqual(changes, [2, 3]);
+		mock.timers.tick(200);
+		assert.deepEqual(scans, []);
+		mock.timers.tick(50);
+		assert.deepEqual(scans, ['xxabc']);
+		insert();
+		model.dispose();
+		mock.timers.tick(500);
+		assert.deepEqual(scans, ['xxabc']);
+	} finally { mock.timers.reset(); }
+});
+
+test('decoration updates run once per outer edit after synchronous content and selection changes', () => {
+	using model = new TextModel('abc');
+	let column = 1;
+	const log: string[] = [];
+	const update = () => log.push(model.getLineContent(1) + '@' + column);
+	using listener = model.onDidChangeContent(() => {
+		log.push('content');
+		model.updateAfterEdit(update);
+	});
+	model.captureContentChange(() => {
+		model.captureContentChange(() => model.applyOperations([{ range: range(0, 0, 0, 0), text: 'x' }]));
+		assert.deepEqual(log, ['content']);
+		column++;
+		model.updateAfterEdit(update);
+	});
+	assert.deepEqual(log, ['content', 'xabc@2']);
+	column++;
+	model.updateAfterEdit(update);
+	assert.deepEqual(log, ['content', 'xabc@2', 'xabc@3']);
+});
 
 test('TextModel normalizes line endings and maps UTF-16 positions', () => {
 	using model = new TextModel('A😀\r\nbeta\rgamma\u2028');

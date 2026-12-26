@@ -6,6 +6,7 @@
 }
 
 .ash-input-box-field {
+	--ash-input-box-text-inset: var(--ash-spacing-size80, 8px);
 	min-height: 30px;
 	box-sizing: border-box;
 	border: var(--ash-strokeThickness) solid
@@ -25,7 +26,8 @@
 .ash-input-box-field input,
 .ash-input-box-field textarea {
 	min-height: 28px;
-	padding: 4px 8px;
+	padding-block: var(--ash-spacing-size40, 4px);
+	padding-inline: var(--ash-input-box-text-inset);
 	border: 0;
 	outline: none;
 	color: inherit;
@@ -39,7 +41,7 @@
 .ash-input-box-field.ash-input-box-compact input,
 .ash-input-box-field.ash-input-box-compact textarea {
 	min-height: calc(24px - 2 * var(--ash-strokeThickness));
-	padding: 0 8px;
+	padding-block: 0;
 }
 
 .ash-input-box-with-leading-icon {
@@ -54,6 +56,9 @@
 
 .ash-input-box-with-leading-icon > input {
 	align-self: stretch;
+}
+
+.ash-input-box-with-leading-icon > :is(input, .ash-input-box-message) {
 	padding-inline-start: var(--ash-spacing-size320);
 }
 
@@ -100,7 +105,15 @@
 }
 
 .ash-input-box-message {
-	margin-top: 4px;
+	margin-block-start: var(--ash-spacing-size40, 4px);
+	overflow-wrap: anywhere;
+}
+
+.ash-input-box-field > :where(.ash-input-box-message) {
+	padding-inline: var(--ash-input-box-text-inset);
+	padding-block-end: var(--ash-spacing-size40, 4px);
+	color: var(--ash-error-foreground);
+	font-size: var(--ash-fontSize-label1);
 }
 
 .ash-input-box-multiline > textarea {
@@ -159,11 +172,12 @@
 }
 
 .ash-input-box-form {
+	--ash-input-box-text-inset: var(--ash-spacing-size120);
 	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-input-box-form :is(input, textarea) {
-	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size60);
 	line-height: 1.5;
 }
 
@@ -209,7 +223,7 @@
 	}
 
 	& > .ash-input-box-message {
-		grid-column: 1 / -1;
+		grid-area: 2 / 2;
 	}
 
 	& > .ash-action-bar > .ash-action-view-item {

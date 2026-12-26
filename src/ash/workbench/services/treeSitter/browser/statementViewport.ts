@@ -59,16 +59,22 @@ export class StatementViewport {
 				if (classify(neighbor) !== Statement.Declaration) return;
 				guard = '\n' + neighbor;
 			}
-			// Verify the entry context against every capture of the authoritative
-			// row when taking over. Subsequent edits have an exact predecessor.
-			if (!known) {
-				const baseline = this.parse(before, guard, old, prefix);
-				if (!baseline || !sameCaptures(baseline, tokens)) return;
-			}
 			const binding = parsed.length > 1 ? decodeStatement(source, parsed, this.wasm.Capture, prefix.length) : undefined;
-			// Verify each production against the loaded query on entry. No
-			// prior offsets are used to produce this revision's captures.
-			if (binding && known && last?.verified === binding.shape) {
+			let verifiedShape = known ? last?.verified : undefined;
+			if (!known) {
+				// The native query already ran on the previous revision. If the
+				// bounded parser reproduces every capture, that row witnesses its
+				// shape just like a local query. Recovery still needs a tree.
+				const prior = binding && old === next && old !== Statement.RecoveredAssignment
+					? decodeStatement(before, this.wasm.parse_statement(prefix + before + guard), this.wasm.Capture, prefix.length) : undefined;
+				if (prior && sameCaptures(prior.tokens, tokens)) {
+					verifiedShape = prior.shape;
+				} else {
+					const baseline = this.parse(before, guard, old, prefix);
+					if (!baseline || !sameCaptures(baseline, tokens)) return;
+				}
+			}
+			if (binding && verifiedShape === binding.shape) {
 				last = { version: change.version, line, text: source, verified: binding.shape };
 				return { tokens: binding.tokens, parser: 'rust' };
 			}

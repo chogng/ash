@@ -1,4 +1,5 @@
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { registerEditorContribution } from '../../../browser/editorFeatureRegistration.js';
@@ -25,7 +26,7 @@ export class LinkedEditingContribution extends Disposable {
 	private readonly ranges = this._register(new DisposableStore());
 	private trackedRanges: readonly TrackedRange[] = [];
 	private isActive = false;
-	private isActivationScheduled = false;
+	private readonly activation = this._register(new RunOnceScheduler(() => void this.activate(), 50));
 	private request: CancellationTokenSource | undefined;
 	private wordPattern: RegExp | undefined;
 	private syncToken = 0;
@@ -54,13 +55,15 @@ export class LinkedEditingContribution extends Disposable {
 		}, true));
 		this._register(viewport.textModel.onDidChangeContent(change => this.onDidChangeContent(change)));
 		this._register(editor.onDidChangeCursorPosition(() => this.scheduleActivation()));
-		this._register(providers.onDidChange(() => this.scheduleActivation()));
+		this._register(providers.onDidChange(() => this.scheduleActivation(0)));
+		this._register(viewport.textModel.onDidChangeLanguage(() => this.scheduleActivation(0)));
 		this._register(toDisposable(() => this.clear()));
-		this.scheduleActivation();
+		this.scheduleActivation(0);
 	}
 
 	private async activate(): Promise<void> {
 		if (this.isDisposed) return;
+		this.activation.cancel();
 		this.request?.dispose(true);
 		const request = this.request = new CancellationTokenSource();
 		try {
@@ -152,16 +155,22 @@ export class LinkedEditingContribution extends Disposable {
 		}
 	}
 
-	private scheduleActivation(): void {
-		if (this.isActivationScheduled || this.isDisposed) return;
-		this.isActivationScheduled = true;
-		queueMicrotask(() => {
-			this.isActivationScheduled = false;
-			if (!this.isDisposed) void this.activate();
-		});
+	private scheduleActivation(delay?: number): void {
+		if (this.isDisposed) return;
+		this.request?.dispose(true);
+		this.request = undefined;
+		if (!this.providers.has(this.viewport.textModel)) {
+			this.activation.cancel();
+			if (this.isActive) this.clear();
+			return;
+		}
+		// Cancel stale requests immediately. Only discovery at an inactive caret
+		// waits for navigation to settle. Linked range edits still run in the edit turn.
+		this.activation.schedule(this.isActive ? 0 : delay);
 	}
 
 	private clear(): void {
+		this.activation.cancel();
 		this.syncToken += 1;
 		this.request?.dispose(true);
 		this.request = undefined;

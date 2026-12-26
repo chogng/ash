@@ -1,6 +1,6 @@
 import { Position } from '../core/position.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Range } from '../core/range.js';
 import { TextModel } from './textModel.js';
 import { type IModelDecorationOptions, TrackedRangeStickiness } from '../model.js';
@@ -57,13 +57,13 @@ export class TextDecorationCollection<TMetadata> extends Disposable {
 	private readonly entries =
 		new Map<TextDecorationId, DecorationEntry<TMetadata>>();
 	private readonly ownerId = 0;
+	private readonly rangeListener = this._register(new MutableDisposable<IDisposable>());
 
 	readonly onDidChange: Event<TextDecorationChange<TMetadata>> =
 		this.changeEmitter.event;
 
 	constructor(private readonly model: TextModel) {
 		super();
-		this._register(model.onDidChangeContent(() => this.acceptModelChange()));
 		this._register(toDisposable(() => {
 			if (!this.model.isDisposed() && this.entries.size > 0) {
 				this.model.deltaDecorations([...this.entries.values()].map(entry => entry.modelDecorationId), [], this.ownerId);
@@ -221,6 +221,12 @@ export class TextDecorationCollection<TMetadata> extends Disposable {
 	}
 
 	private emitChange(reason: TextDecorationChangeReason): void {
+		if (this.entries.size === 0) {
+			this.rangeListener.clear();
+		} else if (!this.rangeListener.value) {
+			this.rangeListener.value = this.model.onDidChangeContent(() => this.acceptModelChange());
+		}
+		if (!this.changeEmitter.hasListeners()) return;
 		this.changeEmitter.fire(Object.freeze({
 			reason,
 			modelVersion: this.model.version,

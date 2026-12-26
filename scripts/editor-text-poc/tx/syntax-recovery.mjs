@@ -346,6 +346,7 @@ async function check(launchElectron, backend) {
 		}, n) : undefined;
 		let version = await page.evaluate(() => model.version);
 		const samples = [];
+		const domSamples = [];
 		const paths = { wasm: 0, native: 0, reuse: 0 };
 		for (let round = 0; round < rounds; round++) {
 			const previous = version;
@@ -482,6 +483,7 @@ async function check(launchElectron, backend) {
 			if (oracle) row.oracle = await page.evaluate(coldComparison, version);
 			console.log(JSON.stringify({ backend, scenario, n, round, renderer: measured.renderer, ...row }));
 			samples.push(row.recoveryMs);
+			if (tracePaint) domSamples.push(row.paint.domMs);
 			paths[row.local ? 'wasm' : row.reuse ? 'reuse' : 'native']++;
 		}
 		samples.sort((a, b) => a - b);
@@ -532,7 +534,15 @@ async function check(launchElectron, backend) {
 			return { version, recoveryMs, operation, startupPaint: window.startupPaint };
 		});
 		if (tracePaint) assert.deepEqual(initialInput.startupPaint.map(sample => sample.version), [initialInput.version, initialInput.version + 1]);
-		console.log(JSON.stringify({ backend, scenario, n, rounds, keys, structureAudit, caret, overlap, initialInput, paths, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
+		let dom;
+		if (tracePaint && keys === 1) {
+			const all = [...initialInput.startupPaint.map(sample => sample.domMs), ...domSamples];
+			assert.ok(all.every(Number.isFinite));
+			const p95 = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
+			dom = { keys: all.length, firstMs: all[0], first13P95: all.length >= 13 ? p95(all.slice(0, 13)) : undefined,
+				allP95: p95(all), steadyP95: p95(domSamples) };
+		}
+		console.log(JSON.stringify({ backend, scenario, n, rounds, keys, structureAudit, caret, overlap, initialInput, dom, paths, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
 	}
 }
 

@@ -57,18 +57,21 @@ const forms = defineThemedFixtureGroup({ path: 'forms/' }, {
 	Textarea: definePlayground({
 		source: ui + 'inputbox/inputbox.ts', description: 'A multiline InputBox can grow as text wraps or keep a fixed height.',
 		keyboard: 'Enter inserts a line break. Tab leaves the field.',
-		controls: { sizing: ['auto', 'fixed'], readOnly: false },
-		create: ({ sizing, readOnly }) => ({
+		controls: { sizing: ['auto', 'fixed'], readOnly: false, disabled: false },
+		create: ({ sizing, readOnly, disabled }) => ({
 			example: `store.add(new InputBox(container, {
 	inputBoxStyles: defaultInputBoxStyles,
 	ariaLabel: 'Instructions',
+	presentation: 'form',
+	enabled: ${!disabled},
 	flexibleHeight: true,
 	multiline: { sizing: '${sizing}' },
 	readOnly: ${readOnly},
 }));`,
 			mount: ({ container, disposableStore }) => {
 				const input = disposableStore.add(new InputBox(container, {
-					inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Instructions', flexibleHeight: true, multiline: { sizing }, readOnly,
+					inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Instructions', presentation: 'form', enabled: !disabled,
+					flexibleHeight: true, multiline: { sizing }, readOnly,
 				}));
 				input.value = 'Review the changes.\nRun the affected tests.';
 			},

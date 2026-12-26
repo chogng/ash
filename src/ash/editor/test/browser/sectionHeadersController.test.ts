@@ -60,7 +60,8 @@ test('minimap scans discard an edited revision before publishing headers', async
 	using model = new TextModel('// #region Old\n' + 'x\n'.repeat(50_000) + '// #region Tail');
 	model.setLanguage('javascript');
 	using configurations = createTestLanguageConfigurationService();
-	const view = { textModel: model, domNode: { domNode: document.createElement('div') }, onDidChangeLayout: Event.None } as unknown as View;
+	using layout = new Emitter<void>();
+	const view = { textModel: model, domNode: { domNode: document.createElement('div') }, onDidChangeLayout: layout.event } as unknown as View;
 	const published: string[][] = [];
 	let complete!: () => void;
 	const ready = new Promise<void>(resolve => complete = resolve);
@@ -84,7 +85,20 @@ test('minimap scans discard an edited revision before publishing headers', async
 		}
 		return read(line);
 	};
-	using controller = new SectionHeadersController(view, model, editor, configurations, () => ({ findRegionSectionHeaders: true, findMarkSectionHeaders: false, markSectionHeaderRegex: '' }));
+	let reads = 0;
+	// An earlier listener can publish tokens or reflow the viewport before
+	// the header contribution receives the corresponding content event.
+	using early = model.onDidChangeContent(() => {
+		model.tokenization.setSemanticTokens(null, false);
+		layout.fire();
+	});
+	using controller = new SectionHeadersController(view, model, editor, configurations, () => {
+		reads++;
+		return { findRegionSectionHeaders: true, findMarkSectionHeaders: false, markSectionHeaderRegex: '' };
+	});
 	await ready;
 	assert.deepEqual(published, [['New', 'Tail']]);
+	reads = 0;
+	model.applyOperations([{ range: new Range(1, 12, 1, 15), text: 'Next' }]);
+	assert.equal(reads, 0, 'the new revision does not start a scan inside the edit');
 });

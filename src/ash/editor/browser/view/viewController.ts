@@ -430,15 +430,9 @@ export class ViewController extends Disposable {
 	}
 
 	private runViewModelEdit(inputType: string, insertedText: string | undefined, edit: () => void, emitDidEdit = true): TextModelChange | undefined {
-		let change: TextModelChange | undefined;
-		const capture = this.viewport.textModel.onDidChangeContent(event => { change = event; });
-		try {
-			// Queue projection before microtasks posted by content listeners.
-			this.viewport.scheduleInputRender();
-			edit();
-		} finally {
-			capture.dispose();
-		}
+		// Queue projection before microtasks posted by content listeners.
+		this.viewport.scheduleInputRender();
+		const { change } = this.viewport.textModel.captureContentChange(edit);
 		if (change && emitDidEdit) this.didEditEmitter.fire(Object.freeze({ inputType, insertedText, change }));
 		return change;
 	}

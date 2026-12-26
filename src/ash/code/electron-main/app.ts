@@ -1853,7 +1853,7 @@ export class AshApplication extends Disposable {
 			workspace: workspaceContext.getWorkspace(),
 			state: windowState,
 			titleBarStyle,
-			webPreferences: this.createSandboxWebPreferences(true),
+			webPreferences: this.createSandboxWebPreferences(),
 			title: AshWorkbenchName,
 			tabbingIdentifier: process.platform === 'darwin' ? 'ash-workbench' : undefined,
 			icon: this.windowIconPath,
@@ -2820,13 +2820,7 @@ export class AshApplication extends Disposable {
 		};
 	}
 
-	private createSandboxWebPreferences(workbench = false) {
-		const additionalArguments = app.isPackaged ? ['--ash-is-built'] : [];
-		// A keystroke runs many short editor callbacks just once each. Let
-		// the workbench renderer collect call-site feedback on first use.
-		if (workbench && !app.commandLine.hasSwitch('js-flags')) {
-			additionalArguments.push('--js-flags=--invocation-count-for-feedback-allocation=0');
-		}
+	private createSandboxWebPreferences() {
 		return {
 			contextIsolation: true,
 			nodeIntegration: false,
@@ -2834,7 +2828,7 @@ export class AshApplication extends Disposable {
 			preload: app.isPackaged
 				? join(app.getAppPath(), 'dist/preload/src/ash/base/parts/sandbox/electron-browser/preload.cjs')
 				: developmentArtifactsPath(app.getAppPath(), 'preload', 'src/ash/base/parts/sandbox/electron-browser/preload.cjs'),
-			additionalArguments,
+			additionalArguments: app.isPackaged ? ['--ash-is-built'] : [],
 		};
 	}
 

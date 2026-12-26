@@ -2054,9 +2054,7 @@ class SessionListItem extends AbstractDisposable {
 	}
 
 	renderCurrent(selected: boolean): void {
-		this.domNode.classList.toggle('selected', selected);
-		const current = selected ? 'page' : 'false';
-		if (this.button.getAttribute('aria-current') !== current) this.button.setAttribute('aria-current', current);
+		this.row.current = selected;
 	}
 
 	updatePullRequests(icon: ThemeIcon | undefined, description: string): void {

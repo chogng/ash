@@ -1016,7 +1016,7 @@
 		.ash-input-box-search,
 		.ash-toolbar-search-field
 	).ash-input-box-with-leading-icon
-	> input {
+	> :is(input, .ash-input-box-message) {
 	padding-inline-start: calc(
 		var(--ash-icon-font-size) + 2 * var(--ash-spacing-size80)
 	);
@@ -1085,7 +1085,10 @@
 		outline-offset: var(--ash-spacing-size20);
 	}
 
-	&.ash-input-box:not(.ash-input-box-with-leading-icon) :is(input, textarea),
+	&.ash-input-box:not(.ash-input-box-with-leading-icon) {
+		--ash-input-box-text-inset: var(--ash-spacing-size120);
+	}
+
 	&:is(input, textarea) {
 		padding-inline: var(--ash-spacing-size120);
 	}
@@ -1097,11 +1100,11 @@
 				2
 		);
 
-		&:has(> .ash-input-box-leading) > input {
+		&:has(> .ash-input-box-leading) > :is(input, .ash-input-box-message) {
 			padding-inline-start: var(--ash-spacing-size40);
 		}
 
-		&:has(> .ash-input-box-trailing) > input {
+		&:has(> .ash-input-box-trailing) > :is(input, .ash-input-box-message) {
 			padding-inline-end: var(--ash-spacing-size40);
 		}
 

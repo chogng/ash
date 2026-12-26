@@ -28,6 +28,25 @@ suiteTeardown(() => {
 });
 ensureNoDisposablesAreLeakedInTestSuite();
 
+test('SelectBox respects initial availability across option changes and popup dismissal', async () => {
+	const { SelectBox } = await import('../../browser/ui/selectbox/selectbox.js');
+	using select = new SelectBox(dom.window.document.body, {
+		options: [{ value: 'local', label: 'Local' }], enabled: false, ariaLabel: 'Environment',
+	});
+	const trigger = select.element.querySelector('button')!;
+	select.setOptions([{ value: 'local', label: 'Local' }, { value: 'cloud', label: 'Cloud', disabled: true }]);
+	select.show();
+	assert.equal(select.enabled, false);
+	assert.equal(trigger.disabled, true);
+	assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+	select.enabled = true;
+	select.show();
+	assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+	select.enabled = false;
+	assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+	assert.equal(select.value, 'local');
+});
+
 test('SelectBox uses the default chevron trigger and trailing selected check inside a themed ContextView', async () => {
 	const [{ ContextView }, { appendIcon }, { SelectBox }, { Lxicon }] = await Promise.all([
 		import('../../browser/ui/contextview/contextview.js'),

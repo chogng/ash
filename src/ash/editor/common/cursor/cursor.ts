@@ -18,6 +18,7 @@ import { CursorConfiguration, CursorState, EditOperationResult, EditOperationTyp
 import { type ICoordinatesConverter } from '../coordinatesConverter.js';
 import { CursorStateChangedEvent, ViewModelEventsCollector } from '../viewModelEventDispatcher.js';
 import { VerticalRevealType, ViewCursorStateChangedEvent, ViewRevealRangeRequestEvent } from '../viewEvents.js';
+import { ReplaceCommand } from '../commands/replaceCommand.js';
 import { DeleteOperations } from './cursorDeleteOperations.js';
 import { BaseTypeWithAutoClosingCommand } from './cursorTypeEditOperations.js';
 import { CompositionOutcome, TypeOperations } from './cursorTypeOperations.js';
@@ -69,6 +70,15 @@ export class CommandExecutor {
 		editReason: TextModelEditSource = EditSources.unknown({ name: 'executeCommands' }),
 		historyGroup?: UndoRedoGroup,
 	): Selection[] | null {
+		// One replacement cannot overlap a sibling or require a fallback
+		// marker. Keep the same model transaction, edit reason and undo group.
+		if (selectionsBefore.length === 1 && commands.length === 1 && commands[0] instanceof ReplaceCommand) {
+			const edit = commands[0].getSingleEdit();
+			if (edit) {
+				return model.pushEditOperations(selectionsBefore, [edit], inverse =>
+					[Selection.fromPositions(inverse[0]!.range.getEndPosition())], historyGroup, editReason);
+			}
+		}
 		const tracked = new Map<string, TrackedCommandSelection>();
 		const fallbackSelections = selectionsBefore.map(selection => ({
 			rangeId: model._setTrackedRange(null, selection, trackedSelectionStickiness(model, selection, undefined)),
@@ -540,18 +550,17 @@ export class CursorsController extends Disposable {
 		this.assertNotDisposed();
 		if (edits.length === 0) return;
 		const before = this.getSelections();
-		let change: TextModelChange | undefined;
-		const capture = this.model.onDidChangeContent(event => { change = event; });
+		const parentVersion = this.commandVersion;
 		this.commandVersion = this.model.version;
 		try {
-			const after = this.model.pushEditOperations(before, edits, cursorStateComputer, undefined, reason);
+			const { value: after, change } = this.model.captureContentChange(() =>
+				this.model.pushEditOperations(before, edits, cursorStateComputer, undefined, reason));
 			if (after) this.setStates(eventsCollector, source, CursorChangeReason.NotSet, CursorState.fromModelSelections(after), before);
 			// Formatting may extend the typing transaction while moving its tracked cursors.
 			// Redo must restore those final positions rather than the pre-format typing result.
 			if (change) this.rememberSelectionHistory(change.transactionId, { before, after: this.getSelections() });
 		} finally {
-			this.commandVersion = undefined;
-			capture.dispose();
+			this.commandVersion = parentVersion;
 		}
 	}
 
@@ -922,11 +931,11 @@ export class CursorsController extends Disposable {
 			this.model.pushStackElement();
 		}
 		const before = this.getSelections();
-		let change: TextModelChange | undefined;
-		const capture = this.model.onDidChangeContent(event => { change = event; });
+		const parentVersion = this.commandVersion;
 		this.commandVersion = this.model.version;
 		try {
-			const after = CommandExecutor.executeCommands(this.model, before, operation.commands, reason, this.activeComposition?.historyGroup);
+			const { value: after, change } = this.model.captureContentChange(() =>
+				CommandExecutor.executeCommands(this.model, before, operation.commands, reason, this.activeComposition?.historyGroup));
 			if (after) {
 				this.setStates(eventsCollector, source, cursorChangeReason, CursorState.fromModelSelections(after), before);
 				const closers: Range[] = [];
@@ -942,8 +951,7 @@ export class CursorsController extends Disposable {
 				if (change) this.rememberSelectionHistory(change.transactionId, { before, after: this.getSelections() });
 			}
 		} finally {
-			this.commandVersion = undefined;
-			capture.dispose();
+			this.commandVersion = parentVersion;
 		}
 		if (operation.shouldPushStackElementAfter && !compositionOwnsHistory) {
 			this.model.pushStackElement();

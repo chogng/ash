@@ -45,8 +45,10 @@ export class SelectionHighlighter extends Disposable {
 		this.model = validateSelectionHighlighter(editor, decorations, options);
 		this.languageId = options.languageId;
 		this.languageFeaturesService = options.languageFeaturesService;
-		this._register(editor.onDidChangeCursorSelection(() => this.update()));
-		this._register(this.model.onDidChangeContent(() => this.update()));
+		const project = () => { if (!this.isDisposed) this.update(); };
+		const invalidate = () => this.model.updateAfterEdit(project);
+		this._register(editor.onDidChangeCursorSelection(invalidate));
+		this._register(this.model.onDidChangeContent(invalidate));
 		this._register(editor.onDidChangeConfiguration(event => {
 			if (event.hasChanged(EditorOption.selectionHighlight)
 				|| event.hasChanged(EditorOption.selectionHighlightMultiline)

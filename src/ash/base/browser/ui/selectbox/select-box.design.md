@@ -5,9 +5,12 @@ isDraft: true
 component:
   implementation: "src/ash/base/browser/ui/selectbox/selectbox.ts"
   fixtures:
+    - "forms/SelectBox/ash-light"
     - "shared/SelectAndList/ash-light"
   api:
+    - "SelectBoxOptions.presentation"
     - "SelectBoxOptions.selectedValue"
+    - "SelectBox.enabled"
     - "SelectBox.setOptions"
     - "SelectBox.value"
     - "SelectBox.onDidSelect"

@@ -32,9 +32,11 @@ export class BracketMatchingController extends Disposable {
 			if (editor.getModel()?.bracketPairs !== bracketPairs || editor.getModel() !== decorations.textModel) {
 				throw new TypeError('Stanza bracket matching dependencies must share one text model');
 			}
-			this._register(editor.onDidChangeCursorSelection(() => this.update()));
-			this._register(decorations.textModel.onDidChangeContent(() => this.update()));
-			this._register(bracketPairs.onDidChange(() => this.update()));
+			const project = () => { if (!this.isDisposed) this.update(); };
+			const invalidate = () => decorations.textModel.updateAfterEdit(project);
+			this._register(editor.onDidChangeCursorSelection(invalidate));
+			this._register(decorations.textModel.onDidChangeContent(invalidate));
+			this._register(bracketPairs.onDidChange(invalidate));
 			this.update();
 		} catch (error) {
 			this.dispose();

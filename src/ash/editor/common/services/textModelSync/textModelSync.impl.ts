@@ -1,4 +1,5 @@
 import { withAbortSignal, CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { MutableDisposable, toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { isNonNegativeSafeInteger, isPositiveSafeInteger } from '../../../../base/common/numbers.js';
 import { type TextModelChange, type TextSnapshot } from '../../core/textChange.js';
@@ -89,6 +90,8 @@ export class WorkerTextModelSyncClient<TLane extends string, TPayload, TResult> 
 	private readonly transport: IWebWorkerClient<object>;
 	private readonly results: WorkerTextModelResultStore<TLane, TResult> | undefined;
 	private mirroredVersion: number | undefined;
+	private pendingChange: TextModelChange | undefined;
+	private readonly sync = this._register(new RunOnceScheduler(() => this.flushChange(), 0));
 	public readonly onDidFail;
 
 	constructor(port: WebWorkerClientPort | IWebWorkerClient<object>, private readonly codec: WorkerTextModelCodec<TLane, TPayload, TResult>) {
@@ -97,6 +100,8 @@ export class WorkerTextModelSyncClient<TLane extends string, TPayload, TResult> 
 		this.results = codec.createResultStore?.();
 		this.onDidFail = this.transport.onDidFail;
 		const clear = (): void => {
+			this.sync.cancel();
+			this.pendingChange = undefined;
 			this.mirroredVersion = undefined;
 			this.results?.clear();
 		};
@@ -114,6 +119,7 @@ export class WorkerTextModelSyncClient<TLane extends string, TPayload, TResult> 
 			throw new RangeError(`Unsupported worker lane '${request.lane}'`);
 		}
 		signal.throwIfAborted();
+		this.sync.flush();
 		const base = this.results?.get(request.lane);
 		const encoded = encodeRequestMessage(request, this.codec, this.mirroredVersion, base?.requestId);
 		const pending = this.transport.request(request.requestId, encoded.message, signal);
@@ -137,6 +143,9 @@ export class WorkerTextModelSyncClient<TLane extends string, TPayload, TResult> 
 
 	public synchronizeModel(change: TextModelChange): void {
 		this.transport.ensureAvailable();
+		// Retain at most one committed delta. A following edit or request
+		// must see its predecessor on the wire before referencing the mirror.
+		this.sync.flush();
 		if (this.mirroredVersion === undefined) {
 			return;
 		}
@@ -144,9 +153,16 @@ export class WorkerTextModelSyncClient<TLane extends string, TPayload, TResult> 
 			this.mirroredVersion = undefined;
 			return;
 		}
-		const message = encodeSyncMessage(change);
+		this.pendingChange = change;
+		this.sync.schedule();
+	}
+
+	private flushChange(): void {
+		const change = this.pendingChange;
+		if (!change) return;
+		this.pendingChange = undefined;
 		try {
-			this.transport.send('sync', message);
+			this.transport.send('sync', encodeSyncMessage(change));
 			this.mirroredVersion = change.version;
 		} catch {
 			this.mirroredVersion = undefined;

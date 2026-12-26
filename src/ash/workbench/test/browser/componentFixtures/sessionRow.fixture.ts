@@ -1,12 +1,17 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import { createLoadingSpinner } from '../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableValue } from '../../../../base/common/observable.js';
+import { AccessibilityService } from '../../../../platform/accessibility/browser/accessibilityService.js';
+import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { InMemoryConfigurationService } from '../../../../platform/configuration/common/inMemoryConfigurationService.js';
+import { ContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { DomWidget } from '../../../../platform/domWidget/browser/domWidget.js';
+import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createChatPillButton, chatPillsRowClassName } from '../../../browser/chatPills.js';
+import { SessionLeadingIcon } from '../../../contrib/sessions/browser/ui/sessionLeadingIcon.js';
 import { SessionListRowRenderer } from '../../../contrib/sessions/browser/views/sessionsListRenderers.js';
 import { defineComponentFixture, defineThemedFixtureGroup } from './fixtureUtils.js';
 
@@ -25,31 +30,35 @@ class SessionSwitcher extends DomWidget {
 
 	constructor(doc: Document, model: PreviewSessions) {
 		super();
-		const list = h(doc, 'div', { className: 'ash-sessions-list' });
+		const list = h(doc, 'div', { className: 'ash-sessions-list', attributes: { 'data-mode': 'chat' } });
 		const composer = h(doc, 'div');
 		const actions = h(doc, 'div', { className: chatPillsRowClassName });
 		this.element = h(doc, 'div', {}, list, composer, actions);
 		Object.assign(this.element.style, { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--ash-spacing-size80)' });
 		Object.assign(actions.style, { display: 'flex', gap: 'var(--ash-spacing-size40)' });
 		this._register(toDisposable(() => this.element.remove()));
+		const contextKeyService = this._register(new ContextKeyService());
+		const configurationService = this._register(new InMemoryConfigurationService());
+		const services = this._register(new InstantiationService());
+		services.registerSingleton(IAccessibilityService, () => new AccessibilityService({ root: this.element, contextKeyService, configurationService }));
 		for (const session of model.rows) {
-			const spinner = createLoadingSpinner(doc);
-			const row = this._register(new SessionListRowRenderer(doc, spinner));
+			const leading = this._register(services.createInstance(SessionLeadingIcon, doc, session.title, undefined));
+			const row = this._register(new SessionListRowRenderer(doc, leading.element));
 			list.append(row.element);
 			row.setTitle(session.title, session.title);
 			this._register(addDisposableListener(row.button, 'click', () => model.selected.set(session)));
 			this._register(autorun(reader => {
-				const selected = model.selected.read(reader) === session;
-				row.button.setAttribute('aria-pressed', String(selected));
-				row.element.classList.toggle('selected', selected);
+				row.current = model.selected.read(reader) === session;
 			}));
 			this._register(autorun(reader => {
-				spinner.hidden = !session.running.read(reader);
-				row.button.setAttribute('aria-label', session.title + (spinner.hidden ? ' · Stopped' : ' · Running'));
+				const running = session.running.read(reader);
+				const label = running ? 'Running' : 'Stopped';
+				leading.setStatus(running ? { kind: 'inProgress', icon: Lxicon.play, label } : { kind: 'static', icon: Lxicon.stop, label });
+				row.button.setAttribute('aria-label', session.title + ' · ' + label);
 			}));
 		}
 		this.input = this._register(new InputBox(composer, {
-			inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Message', placeholder: 'Write a follow-up', flexibleHeight: true, multiline: { sizing: 'auto' },
+			inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Message', placeholder: 'Write a follow-up', presentation: 'form', flexibleHeight: true, multiline: { sizing: 'auto' },
 		}));
 		this._register(this.input.onDidChange(text => { model.selected.get().draft = text; }));
 		this._register(autorun(reader => { this.input.value = model.selected.read(reader).draft; }));

@@ -2,6 +2,7 @@ import { GeneratedIds, type LineIds } from './lineIds.js';
 import { TextModelFeatureHost, type TextModelTokenizationOptions } from './textModelFeatures.js';
 import * as languages from '../languages.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
+import { RunOnceScheduler } from '../../../base/common/async.js';
 import { BugIndicatingError, onUnexpectedError } from '../../../base/common/errors.js';
 import { StringSHA1 } from '../../../base/common/hash.js';
 import { Disposable, DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
@@ -171,7 +172,11 @@ export class TextModel implements ITextModel {
 	private disposed = false;
 	private disposing = false;
 	private readonly willDisposeEmitter = this._register(new Emitter<void>());
+	private contentCapture: { change?: TextModelChange } | undefined;
+	private pendingProjections: Set<() => void> | undefined;
 	private readonly changeEmitter = this._register(new Emitter<TextModelChange>());
+	private readonly settledEmitter = this._register(new Emitter<void>());
+	private readonly settledScheduler = this._register(new RunOnceScheduler(() => this.settledEmitter.fire(), 250));
 	private readonly languageEmitter = this._register(new Emitter<IModelLanguageChangedEvent>());
 	private readonly optionsEmitter = this._register(new Emitter<IModelOptionsChangedEvent>());
 	private readonly decorationsEmitter = this._register(new Emitter<IModelDecorationsChangedEvent>());
@@ -227,6 +232,9 @@ export class TextModel implements ITextModel {
 	get editingPolicy() { return this.features.editingPolicy; }
 
 	readonly onDidChangeContent: Event<TextModelChange> = this.changeEmitter.event;
+	/** Shared trailing edge for document scans. Read the current model here.
+	 * Delta consumers and cancellation of stale requests stay on onDidChangeContent. */
+	readonly onDidChangeContentSettled: Event<void> = this.settledEmitter.event;
 	readonly onDidChangeLanguage: Event<IModelLanguageChangedEvent> = this.languageEmitter.event;
 	readonly onDidChangeLanguageConfiguration: Event<IModelLanguageConfigurationChangedEvent> = this.languageConfigurationEmitter.event;
 	readonly onDidChangeTokens: Event<IModelTokensChangedEvent> = this.tokensEmitter.event;
@@ -1394,6 +1402,35 @@ export class TextModel implements ITextModel {
 		this.emitDecorationsChanged(changed.flatMap(pair => [pair.previous, pair.current].filter((entry): entry is ModelDecorationEntry => !!entry)));
 	}
 
+	/** Observe the last synchronous edit without changing the content listener
+	 * snapshot. Nested commands contribute to the enclosing input as well. */
+	captureContentChange<T>(edit: () => T): { value: T; change: TextModelChange | undefined; } {
+		const parent = this.contentCapture;
+		const capture: { change?: TextModelChange } = {};
+		this.contentCapture = capture;
+		try {
+			const value = edit();
+			return { value, change: capture.change };
+		} finally {
+			this.contentCapture = parent;
+			if (parent && capture.change) parent.change = capture.change;
+			if (!parent && this.pendingProjections) {
+				const pending = this.pendingProjections;
+				this.pendingProjections = undefined;
+				for (const project of pending) {
+					try { project(); } catch (error) { onUnexpectedError(error); }
+				}
+			}
+		}
+	}
+
+	/** A cursor edit can invalidate the same decorations through tokens, content
+	 * and selections. Read their final values once before returning to the caller. */
+	updateAfterEdit(project: () => void): void {
+		if (!this.contentCapture) project();
+		else (this.pendingProjections ??= new Set()).add(project);
+	}
+
 	protected publishTextChange(change: TextModelChange): void {
 		const event = toInternalModelContentChangedEvent(change);
 		// Views and token listeners may query brackets while processing this change.
@@ -1405,6 +1442,8 @@ export class TextModel implements ITextModel {
 				onUnexpectedError(error);
 			}
 		}
+		if (this.contentCapture) this.contentCapture.change = change;
+		if (this.settledEmitter.hasListeners()) this.settledScheduler.schedule();
 		this.changeEmitter.fire(change);
 		for (const viewModel of [...this.viewModels]) {
 			try {

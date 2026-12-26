@@ -727,8 +727,8 @@ class SegmentedSettingWidget extends AbstractSettingWidget<ISelectSetting, strin
 		const value = String(state.value);
 		const known = this.descriptor.options.some(option => String(option.value) === value);
 		this.control.setSelection(known ? value : undefined);
-		this.control.setBusy(state.isPending);
-		this.control.setEnabled(!this.hasPolicyValue);
+		this.control.busy = state.isPending;
+		this.control.enabled = !this.hasPolicyValue;
 	}
 }
 

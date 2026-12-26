@@ -36,6 +36,14 @@ test('Playground keeps the preview, URL and copied example in sync', async ({ pa
 	await expect(sample).toContainText("presentation: 'primary'");
 	await expect(page).not.toHaveURL(/invalid|disabled/);
 	const root = await frame.locator('[data-fixture-target]').elementHandle();
+	await page.getByRole('checkbox', { name: 'busy' }).check();
+	await expect(button).toHaveAttribute('aria-busy', 'true');
+	await expect(sample).toContainText('busy: true');
+	const pendingFill = await button.evaluate(element => getComputedStyle(element).backgroundColor);
+	await button.hover();
+	await expect(button).toHaveCSS('background-color', pendingFill);
+	await button.press('Enter');
+	await expect(button).toBeFocused();
 	await page.getByRole('combobox', { name: 'presentation' }).selectOption('danger');
 	await page.getByRole('combobox', { name: 'content' }).selectOption('Icon only');
 	await page.getByRole('checkbox', { name: 'disabled' }).check();
@@ -60,7 +68,8 @@ test('Playground keeps the preview, URL and copied example in sync', async ({ pa
 	await page.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
 	await expect(button).toBeEnabled();
 	await expect(button).toHaveAccessibleName('New session');
-	await expect(page).not.toHaveURL(/presentation|disabled|content=/);
+	await expect(button).not.toHaveAttribute('aria-busy');
+	await expect(page).not.toHaveURL(/presentation|disabled|busy|content=/);
 	await expect(page.getByRole('combobox', { name: 'presentation' })).toBeFocused();
 });
 
@@ -102,6 +111,39 @@ test('Production controls retain native input, popup and keyboard behavior', asy
 	await navigation.getByRole('link', { name: 'Badge' }).click();
 	await expect(frame.getByText('Preview')).toBeVisible();
 	await expect(page).toHaveURL(/ash-dark/);
+});
+
+test('Disabled control examples preserve their public enabled option and native state', async ({ page }) => {
+	const frame = page.frameLocator('#preview');
+	for (const [path, selector] of [
+		['actions/Button', 'button'],
+		['forms/Checkbox', 'input'],
+		['forms/Switch', 'input'],
+		['forms/SelectBox', 'button'],
+		['forms/SearchBox', 'input'],
+		['forms/Textarea', 'textarea'],
+		['navigation/SegmentedControl', 'button'],
+	]) {
+		await page.goto(`/componentExplorer.html?fixture=${path}/ash-dark&disabled=true`);
+		await expect(page.locator('#example')).toContainText('enabled: false');
+		const targets = frame.locator(selector);
+		await expect(targets.first()).toBeDisabled();
+		await expect(targets.last()).toBeDisabled();
+		await page.getByRole('button', { name: 'Reset', exact: true }).click();
+		await expect(targets.first()).toBeEnabled();
+		await expect(targets.last()).toBeEnabled();
+	}
+});
+
+test('Only Agent Window previews resolve the window palette', async ({ page }) => {
+	await page.goto('/componentExplorer.html?fixture=foundations/Colors/ash-dark');
+	const frame = page.frameLocator('#preview');
+	const foreground = frame.locator('.fixture-token').filter({ hasText: '--ash-foreground' }).first();
+	await expect(foreground.locator('.fixture-swatch')).toHaveCSS('background-color', 'rgb(236, 236, 235)');
+	await expect(foreground).toContainText('#ececeb');
+	await page.getByRole('combobox', { name: 'Host' }).selectOption('shared');
+	await expect(foreground.locator('.fixture-swatch')).toHaveCSS('background-color', 'rgb(204, 204, 204)');
+	await expect(foreground).toContainText('#cccccc');
 });
 
 test('Foundation examples follow theme changes and keep token names selectable', async ({ page }) => {

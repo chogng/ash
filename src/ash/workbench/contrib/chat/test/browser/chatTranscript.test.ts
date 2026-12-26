@@ -155,6 +155,55 @@ suite('chatTranscript browser component', () => {
 		await expect.poll(height).toBe(280);
 	});
 
+	test('streaming outside the virtual window preserves reading position and skips the composer', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions');
+		await page.evaluate(() => {
+			const api = window.ashChatTranscriptIntegration;
+			api.showLongCodeHistory(80, true, true, true);
+			api.appendChatItem({ id: 'live-reply', type: 'agentMessage', transient: true, text: 'Started' });
+		});
+		const viewport = page.locator('#app-chat .ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		const reply = viewport.locator('[data-item-id="live-reply"]');
+		await expect(reply).toBeInViewport();
+		const draft = page.locator('#app-chat .ash-chat-input-part .stanza-editor-input');
+		await draft.focus();
+		await page.keyboard.insertText('Keep this draft');
+		const append = (text: string) => page.evaluate(text => {
+			const api = window.ashChatTranscriptIntegration;
+			const before = api.presentationStats();
+			const observer = new MutationObserver(() => { });
+			observer.observe(document.querySelector('#app-chat .ash-chat-input-part')!, { attributes: true, childList: true, subtree: true, characterData: true });
+			for (let i = 0; i < 16; i++) api.appendResponseText(' ' + text + i);
+			const after = api.presentationStats();
+			const writes = observer.takeRecords().length;
+			observer.disconnect();
+			return { inputReads: after.inputReads - before.inputReads, itemReads: after.itemReads - before.itemReads, writes };
+		}, text);
+		const live = await append('live');
+		await expect(reply).toContainText('live15');
+		// A remount must also see the latest text when no new delta arrives offscreen.
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+		await expect(reply).toHaveCount(0);
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+		await expect(reply).toContainText('live15');
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+		await expect(reply).toHaveCount(0);
+		const top = await viewport.evaluate(node => node.scrollTop);
+		const away = await append('away');
+		await expect(reply).toHaveCount(0);
+		expect(await viewport.evaluate(node => node.scrollTop)).toBeCloseTo(top, 0);
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+		await expect(reply).toContainText('away15');
+		await expect(reply).toBeInViewport();
+		await expect(draft).toBeFocused();
+		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.chatDraft())).toBe('Keep this draft');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.closeChatApp());
+		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.presentationStats().listeners)).toBe(0);
+		expect(away).toEqual({ inputReads: 0, itemReads: 0, writes: 0 });
+		expect(live).toEqual(away);
+	});
+
 	test('virtual history keeps its reading anchor and bottom when chat content width changes', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');
@@ -2083,6 +2132,15 @@ suite('chatTranscript browser component', () => {
 				await row.getByRole('button', { name: locale === 'zh-CN' ? '复制消息' : 'Copy message', exact: true }).click();
 				await page.evaluate(() => window.ashChatTranscriptIntegration.releaseClipboard());
 				await expect(row.locator('.ash-chat-message-copy-status')).toContainText(locale === 'zh-CN' ? '无法复制消息' : 'Could not copy message');
+				await expect(button).not.toHaveAttribute('aria-busy');
+				await page.evaluate(() => window.ashChatTranscriptIntegration.holdClipboard());
+				await button.press('Enter');
+				await expect(row.locator('.ash-chat-message-copy-status')).toBeEmpty();
+				await expect(button).toHaveAttribute('aria-busy', 'true');
+				await page.evaluate(() => window.ashChatTranscriptIntegration.releaseClipboard());
+				await expect(button.locator('[data-ash-icon-id="check"]')).toBeVisible();
+				await expect(button).not.toHaveAttribute('aria-busy');
+				await expect(button).toBeFocused();
 				await page.evaluate(() => window.ashChatTranscriptIntegration.clearCopiedMessage());
 				await expect(row).toHaveCount(0);
 			});

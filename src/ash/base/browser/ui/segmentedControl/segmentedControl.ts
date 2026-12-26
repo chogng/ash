@@ -4,6 +4,7 @@ import { observeResize } from '../../observer.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
 import { generateUuid } from '../../../common/uuid.js';
 import type { Icon } from '../../../common/icon.js';
+import { setAriaAttribute } from '../aria/aria.js';
 import { getHoverDelegate, type IHoverDelegate } from '../hover/hoverDelegate.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 
@@ -17,6 +18,9 @@ export interface SegmentedControlItem<T extends string> {
 	readonly disabled?: boolean;
 }
 
+export type SegmentedControlPresentation = 'label' | 'icon';
+export type SegmentedControlSizing = 'equal' | 'content';
+
 export interface SegmentedControlOptions<T extends string> {
 	readonly ariaLabel: string;
 	readonly ariaControls?: string;
@@ -24,8 +28,10 @@ export interface SegmentedControlOptions<T extends string> {
 	readonly inToolbar?: boolean;
 	readonly items: readonly SegmentedControlItem<T>[];
 	readonly selectedId: T | undefined;
-	readonly presentation?: 'label' | 'icon';
-	readonly sizing?: 'equal' | 'content';
+	readonly enabled?: boolean;
+	readonly busy?: boolean;
+	readonly presentation?: SegmentedControlPresentation;
+	readonly sizing?: SegmentedControlSizing;
 	readonly hoverDelegate?: IHoverDelegate;
 	/** Requests activation, including reactivation of the current item. Does not commit selection. */
 	readonly onActivate: (id: T) => void;
@@ -40,12 +46,12 @@ export class SegmentedControl<T extends string> extends Disposable {
 	readonly domNode: HTMLDivElement;
 	private readonly buttons: readonly HTMLButtonElement[];
 	private readonly items: readonly SegmentedControlItem<T>[];
-	private readonly sizing: 'equal' | 'content';
+	private readonly sizing: SegmentedControlSizing;
 	private selectedIndex: number;
 	private tabStop = -1;
 	private tabbable = true;
-	private enabled = true;
-	private busy = false;
+	private enabledState: boolean;
+	private busyState = false;
 	private measured = false;
 
 	constructor(container: HTMLElement, options: SegmentedControlOptions<T>) {
@@ -68,6 +74,8 @@ export class SegmentedControl<T extends string> extends Disposable {
 		this.selectedIndex = selectedIndex;
 		const group = h(container.ownerDocument, 'div');
 		this.domNode = group;
+		this.enabledState = options.enabled ?? true;
+		this.busy = options.busy ?? false;
 		group.className = `ash-segmented-control ash-segmented-control-${presentation}`;
 		if (sizing === 'content') group.classList.add('ash-segmented-control-content');
 		group.setAttribute('role', options.inToolbar ? 'group' : 'toolbar');
@@ -84,7 +92,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 			const button = h(container.ownerDocument, 'button');
 			button.className = 'ash-segmented-control-option';
 			button.type = 'button';
-			button.disabled = item.disabled === true;
+			button.disabled = !this.enabled || item.disabled === true;
 			button.setAttribute('aria-label', item.label);
 			if (options.ariaControls) button.setAttribute('aria-controls', options.ariaControls);
 			if (item.icon) appendIcon(item.icon, button);
@@ -128,22 +136,25 @@ export class SegmentedControl<T extends string> extends Disposable {
 		if (this.sizing === 'content') this.syncContentIndicator(false);
 	}
 
+	get enabled(): boolean { return this.enabledState; }
+
 	/** Enables or disables the control while preserving per-item disabled flags. */
-	setEnabled(enabled: boolean): void {
-		if (this.enabled === enabled) return;
-		this.enabled = enabled;
+	set enabled(enabled: boolean) {
+		if (this.enabledState === enabled) return;
+		this.enabledState = enabled;
 		this.buttons.forEach((button, index) => {
 			button.disabled = !enabled || this.items[index]!.disabled === true;
 		});
 		this.applySelection(false);
 	}
 
+	get busy(): boolean { return this.busyState; }
+
 	/** Blocks activation during an in-flight save without flashing disabled styling or blurring focus. */
-	setBusy(busy: boolean): void {
-		if (this.busy === busy) return;
-		this.busy = busy;
-		if (busy) this.domNode.setAttribute('aria-busy', 'true');
-		else this.domNode.removeAttribute('aria-busy');
+	set busy(busy: boolean) {
+		if (this.busyState === busy) return;
+		this.busyState = busy;
+		setAriaAttribute(this.domNode, 'busy', busy || undefined);
 	}
 
 	/** Focuses the active or first enabled segment. */

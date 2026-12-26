@@ -66,6 +66,7 @@ import type { Turn } from '../../../../services/chat/common/chatService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import { suite, suiteSetup, test } from 'mocha';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { constObservable } from '../../../../../base/common/observable.js';
 import { createCodeEditorServices, createTestCodeEditor, registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
 import { createTestEditorServices } from '../../../../test/common/testEditorServices.js';
 import { BrowserLayoutService, ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
@@ -481,6 +482,29 @@ test('tool evidence is Turn-scoped and keeps result-before-call and orphan outpu
 	const stopped = chatTranscriptListItems([call('second'), { type: 'turnError', entryId: 'error', turnId: 'second', error: { code: 'connectionFailed', message: 'lost', retryable: true } }]);
 	assert.equal(stopped[0].toolInvocation?.stopped, true);
 	assert.equal(stopped[0].transient, false);
+});
+
+test('virtual replies notify Find on append and defer stale or structural updates to a full render', () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	using widget = services.createInstance(ChatListWidget, document.createElement('main'), { virtualizeHistoryFrom: constObservable(1) });
+	const reply: IChatListItem = { id: 'reply', type: 'agentMessage', text: 'First', transient: true };
+	const items = [reply, ...Array.from({ length: 100 }, (_, index) => ({ ...reply, id: String(index), transient: false }))];
+	widget.render(items);
+	assert.equal(widget.getRowElement(reply.id), undefined);
+	const changes: string[] = [];
+	using listener = widget.onDidChangeFindableContent(() => changes.push(widget.getItems()[0].text));
+	const appended = { ...reply, text: 'First response' };
+	assert.equal(widget.tryQueueStreamingResponse({ previousText: reply.text, item: appended }), true);
+	assert.deepEqual(changes, [appended.text]);
+	assert.equal(items[0], reply);
+	assert.equal(widget.getRowElement(reply.id), undefined);
+	const next = { ...appended, text: 'First response continued' };
+	assert.equal(widget.tryQueueStreamingResponse({ previousText: reply.text, item: next }), false);
+	assert.equal(widget.tryQueueStreamingResponse({ previousText: appended.text, item: { ...next, transient: false } }), false);
+	assert.equal(widget.tryQueueStreamingResponse({ previousText: appended.text, item: { ...next, canForkAfterResponse: true } }), false);
+	assert.equal(widget.getItems()[0], appended);
+	assert.deepEqual(changes, [appended.text]);
 });
 
 test('accessible transcript reads current retained messages in display order after updates and removals', () => {

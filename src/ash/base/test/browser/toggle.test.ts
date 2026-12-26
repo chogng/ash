@@ -6,6 +6,23 @@ import { JSDOM } from 'jsdom';
 import { Checkbox, Switch, Toggle } from '../../browser/ui/toggle/toggle.js';
 import { h } from '../../browser/dom.js';
 
+test('Toggle availability survives pending changes', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	for (const Control of [Checkbox, Switch]) {
+		using toggle = new Control(dom.window.document.body, { enabled: false, busy: true, checked: true });
+		assert.equal(toggle.enabled, false);
+		assert.equal(toggle.input.getAttribute('aria-busy'), 'true');
+		toggle.busy = false;
+		toggle.input.click();
+		assert.equal(toggle.input.disabled, true);
+		assert.equal(toggle.checked, true);
+		toggle.enabled = true;
+		toggle.input.click();
+		assert.equal(toggle.checked, false);
+	}
+	dom.window.close();
+});
+
 test('Toggle and Checkbox expose shared native boolean state', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const changes: boolean[] = [];

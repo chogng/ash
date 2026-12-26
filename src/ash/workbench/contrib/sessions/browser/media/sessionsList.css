@@ -345,6 +345,12 @@
 	background: var(--sessions-row-background);
 }
 
+.ash-high-contrast
+	.ash-sessions-list[data-mode="chat"]:not(.ash-chat-navigation)
+	.ash-sessions-list-row.selected {
+	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
+}
+
 .ash-sessions-list-item:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
@@ -496,11 +502,17 @@
 .ash-sessions-list-row:hover,
 .ash-sessions-list-row:focus-within,
 .ash-sessions-list-row.ash-context-menu-target {
-	--sessions-row-background: var(--ash-sidebar-hover-background);
+	--sessions-row-background: var(
+		--ash-sidebar-hover-background,
+		var(--ash-list-hoverBackground)
+	);
 }
 
 .ash-sessions-list-row.selected {
-	--sessions-row-background: var(--ash-sidebar-selection-background);
+	--sessions-row-background: var(
+		--ash-sidebar-selection-background,
+		var(--ash-list-inactiveSelectionBackground)
+	);
 }
 
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)

@@ -13,7 +13,6 @@ export interface CopyActionOperation {
 
 /** Shows copy feedback on the existing button after the clipboard write succeeds. */
 export class CopyActionViewItem extends ButtonActionViewItem {
-	private copying = false;
 	private readonly clearFeedback = this._register(new RunOnceScheduler(() => this.setCopied(false), 1200));
 
 	constructor(
@@ -34,12 +33,11 @@ export class CopyActionViewItem extends ButtonActionViewItem {
 	}
 
 	protected override async runAction(): Promise<void> {
-		if (this.copying) return;
+		if (this.button.busy) return;
 		const operation = this.getCopyOperation();
 		if (!operation || operation.isCurrent?.() === false) return;
 
-		this.copying = true;
-		this.button.element.setAttribute('aria-busy', 'true');
+		this.button.busy = true;
 		this.clearFeedback.cancel();
 		this.setCopied(false);
 		try {
@@ -51,8 +49,7 @@ export class CopyActionViewItem extends ButtonActionViewItem {
 		} catch (error) {
 			if (!this.isDisposed && operation.isCurrent?.() !== false) operation.onError(error);
 		} finally {
-			this.copying = false;
-			if (!this.isDisposed) this.button.element.removeAttribute('aria-busy');
+			this.button.busy = false;
 		}
 	}
 

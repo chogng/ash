@@ -93,7 +93,9 @@ export class LanguageFeatureRegistry<T> extends Disposable {
 	}
 
 	has(model: ITextModel): boolean {
-		return this.all(model).length > 0;
+		if (!model || !this._entries.length) return false;
+		this._updateScores(model, false);
+		return this._entries.some(entry => entry._score > 0);
 	}
 
 	all(model: ITextModel): T[] {

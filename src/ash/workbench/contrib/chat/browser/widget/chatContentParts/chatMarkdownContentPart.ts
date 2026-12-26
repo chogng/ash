@@ -85,6 +85,15 @@ function retainsRichParts(previous: ChatMarkdownRichContent | undefined, next: C
 		&& previous.parts.length <= next.parts.length && previous.parts.every((part, index) => equals(part, next.parts[index]));
 }
 
+// Single-dollar math cannot span lines. A lone price on each row can keep its
+// checkpoint. Recheck each snapshot so a second dollar (including $$) or a
+// backslash delimiter immediately puts the math tokenizer back in charge.
+const possibleMath = /\\|`{3}|~{3}|\$[^$\r\n]*\$/u;
+
+function canPatchSyntax(source: string): boolean {
+	return !possibleMath.test(source) && !/[<>]|!\[/u.test(source);
+}
+
 // Streaming lists and pipe-led tables can start reusing rows as soon as
 // rendering moves to the frame queue. Paragraphs keep the larger threshold.
 function canPatchTail(source: string, allowEarlyList: boolean): boolean {
@@ -285,7 +294,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		const allowEarlyList = fillInIncompleteTokens || previousTail?.tail?.checkpoint?.kind === 'list';
 		const ordinaryTail = sameOptions && canPatchTail(tail, allowEarlyList) && markdown.value.length <= markdownSizeLimit
 			&& !markdown.richContent && !markdown.supportHtml && !this.options.markedExtensions?.length
-			&& !/[$\\<>\r]|!\[|`{3}|~{3}|\]:/u.test(markdown.value)
+			&& canPatchSyntax(markdown.value) && !/\r|\]:/u.test(markdown.value)
 			&& previousTail?.element.childElementCount === 1
 			&& previousTail.element.firstElementChild!.matches(`p, ul, ol, .${chatMarkdownTableScrollClass}`);
 		// An ordinary tail without a new blank line can go directly to the renderer.
@@ -302,7 +311,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			// With no possible math opener, no extension scan or recursive math-token
 			// walk is needed. A later delimiter still selects the full math path.
 			const lexer = richContent ? new Marked(chatMarkdownRichContentExtension(richContent))
-				: /[$\\]|`{3}|~{3}/u.test(tail) ? this.lexer : this.plainLexer;
+				: possibleMath.test(tail) ? this.lexer : this.plainLexer;
 			const options = { ...lexer.defaults, gfm: true, breaks: true, ...this.options.markedOptions };
 			const checkpoint = ordinaryTail && append ? previousTail?.tail?.checkpoint : undefined;
 			const resumed = checkpoint?.children && previousTail && tail.startsWith(previousTail.source)
@@ -776,7 +785,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 
 	/** Reuse sanitized children only within a fragment rendered with the same Markdown metadata and options. */
 	private renderTail(markdown: IMarkdownString, options: MarkdownRenderOptions, element: HTMLElement, previous: MarkdownFragment | undefined, resumeEnd: number | undefined): { tail: MarkdownTail; patch?: MarkdownTailPatch; } | undefined {
-		if (markdown.supportHtml || /[$\\<>]|!\[|`{3}|~{3}/u.test(markdown.value)
+		if (markdown.supportHtml || !canPatchSyntax(markdown.value)
 			|| options.transformUri || options.markedExtensions?.length
 			|| options.sanitizerConfig?.allowedTags || options.sanitizerConfig?.allowedAttributes) {
 			return undefined;

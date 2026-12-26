@@ -12,6 +12,34 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
 suite('Button deferred content', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	test('busy prevents duplicate submission while retaining focus, label and independent availability', () => {
+		const dom = new JSDOM('<!doctype html><body><form></form></body>');
+		using cleanup = { [Symbol.dispose]: () => dom.window.close() };
+		const form = dom.window.document.querySelector('form')!;
+		let clicks = 0;
+		let submits = 0;
+		form.onsubmit = event => { event.preventDefault(); submits++; };
+		using button = new Button(form, { label: 'Save', type: 'submit', busy: true, onClick: () => clicks++ });
+		button.focus();
+		button.element.click();
+		assert.equal(button.element.getAttribute('aria-busy'), 'true');
+		assert.equal(button.enabled, true);
+		assert.equal(button.hasFocus(), true);
+		assert.equal(button.label, 'Save');
+		assert.deepEqual([clicks, submits], [0, 0]);
+		button.enabled = false;
+		button.busy = false;
+		assert.equal(button.element.hasAttribute('aria-busy'), false);
+		assert.equal(button.element.disabled, true);
+		button.enabled = true;
+		button.focus();
+		button.element.click();
+		button.busy = true;
+		button.element.click();
+		assert.equal(button.hasFocus(), true);
+		assert.deepEqual([clicks, submits], [1, 1]);
+	});
+
 	test('host content stays intact while labels and icons are created and released on demand', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		using cleanup = { [Symbol.dispose]: () => dom.window.close() };
@@ -152,6 +180,17 @@ suite('ButtonWithDropdown', () => {
 		assert.equal(button.dropdownButton.element.hasAttribute('aria-pressed'), false);
 		menu!.getActions()[0]!.run();
 		assert.equal(runs, 1);
+		button.busy = true;
+		assert.equal(menu!.cancellationToken!.isCancellationRequested, true);
+		button.primaryButton.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+		button.dropdownButton.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+		button.dropdownButton.element.click();
+		button.primaryButton.element.click();
+		assert.equal(button.dropdownButton.element.getAttribute('aria-expanded'), 'false');
+		assert.equal(runs, 1);
+		button.busy = false;
+		button.dropdownButton.element.click();
+		assert.equal(button.dropdownButton.element.getAttribute('aria-expanded'), 'true');
 	});
 
 	test('owns dynamic menus, cancellation, enabled state and stale hide callbacks', () => {

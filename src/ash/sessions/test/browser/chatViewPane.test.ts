@@ -16,6 +16,7 @@ import { AccessibilitySupport, IAccessibilityService } from '../../../platform/a
 import { BrowserLayoutService, ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ILocalGitService } from '../../../platform/git/common/localGitService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { ISessionDraftsService, SessionDraftsService } from '../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { IChatEntitlementService } from '../../../workbench/services/chat/common/chatEntitlementService.js';
 import { IAgentConnection } from '../../../platform/agentHost/common/agentService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
@@ -131,6 +132,7 @@ import { IMenuService, MenuId } from '../../../platform/actions/common/actions.j
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
+import { BrowserContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
 import { IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import { IAgentSessionActionsService, IAgentSessionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -282,6 +284,13 @@ type SessionChatViewPaneTestArguments = ConstructorParameters<typeof SessionChat
 	? [...Head, IAuxiliaryWindowService, IContextKeyService, IEditorGroupsService, opener?: IOpenerService, editor?: IEditorService]
 	: never;
 
+function registerTestChatHistory(services: InstantiationService): void {
+	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
+	services.registerSingleton(ISessionDraftsService, () => services.createInstance(SessionDraftsService, undefined, constObservable(false)));
+	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
+	services.registerSingleton(IAgentSessionsService, () => services.createInstance(descriptor));
+}
+
 function registerTestChatWindowService(services: InstantiationService, root: HTMLElement, windows: IAuxiliaryWindowService): void {
 	services.registerInstance(IAuxiliaryWindowService, windows);
 	registerTestChatWindowParts(inputResources, services, root, windows);
@@ -312,9 +321,7 @@ function createSessionChatViewPane(...args: SessionChatViewPaneTestArguments): I
 	if (args[20]) services.registerInstance(IEditorService, args[20]);
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
-	services.registerSingleton(IAgentSessionsService, () => services.createInstance(descriptor));
-	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
+	registerTestChatHistory(services);
 	const mount = registerTestChatViewHost(inputResources, services, args[8]);
 	return mount(services.createInstance(SessionChatViewPane, args[0], args[1]));
 }
@@ -820,9 +827,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	services.registerInstance(IPreferencesService, preferences);
 	services.registerInstance(IChatService, chat);
 	services.registerInstance(ISessionsManagementService, sessions);
-	const historyDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
-	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-	services.registerSingleton(IAgentSessionsService, () => services.createInstance(historyDescriptor));
+	registerTestChatHistory(services);
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	services.registerInstance(ILanguageModelsService, modelsFor(chat));
 	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
@@ -2598,9 +2603,7 @@ test('Chat history selects an active Thread through Quick Pick', async () => {
 	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
-	const historyDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
-	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-	services.registerSingleton(IAgentSessionsService, () => services.createInstance(historyDescriptor));
+	registerTestChatHistory(services);
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(IViewsService, {
@@ -2684,9 +2687,7 @@ for (const [locale, wording] of [['en', 'archive'], ['en', 'done'], ['zh-CN', 'a
 			const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 			services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 			services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
-			const historyDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
-			services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-			services.registerSingleton(IAgentSessionsService, () => services.createInstance(historyDescriptor));
+			registerTestChatHistory(services);
 			services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 			services.registerInstance(IConfigurationService, configuration);
 			services.registerInstance(IStorageService, storage);
@@ -4299,7 +4300,8 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const rootModel = { provider: 'provider', model: 'root-a' };
 		const childModel = { provider: 'provider', model: 'child-b' };
 		const defaultModel = { provider: 'provider', model: 'default-c' };
-		const durable = copySession(session('session-1', 'thread-1'), { model: rootModel,
+		const durable = copySession(session('session-1', 'thread-1'), {
+			model: rootModel,
 			chats: [...session('session-1', 'thread-1').chats.get(), { threadId: 'child', origin: { type: 'fork' as const, parentThreadId: 'thread-1', parentSequence: 4 }, status: 'active' as const }],
 		});
 		const root = thread('Root answer');
@@ -6406,8 +6408,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	viewServices.registerInstance(IChatService, chat);
 	commandServices.registerInstance(IChatService, chat);
 	viewServices.registerInstance(ISessionsManagementService, sessions);
-	viewServices.registerSingleton(ISessionsListModelService, () => viewServices.createInstance(SessionsListModelService));
-	viewServices.registerSingleton(IAgentSessionsService, () => viewServices.createInstance(getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1]));
+	registerTestChatHistory(viewServices);
 	viewServices.registerInstance(ICommandService, commands);
 	viewServices.registerInstance(IWorkbenchLayoutService, layout);
 	viewServices.registerInstance(IFileService, configurationFiles ?? configuration.fileService);
@@ -7082,6 +7083,8 @@ for (const locale of ['en', 'zh-CN']) {
 			await nextTask();
 			const draft = f.sessions.createNewSession().composer!;
 			const title = chatTitleContent(f.pane);
+			const document = f.dom.window.document;
+			document.body.append(title);
 			const labels = title.querySelectorAll<HTMLButtonElement>('.ash-tab-label');
 			let menu: IContextMenuDelegate | undefined;
 			f.contextMenus.showContextMenu = value => { menu = value as IContextMenuDelegate; };
@@ -7108,13 +7111,22 @@ for (const locale of ['en', 'zh-CN']) {
 				{ id: 'sessions.list.togglePin', args: ['session-1'] },
 				{ id: 'workbench.action.chat.openSettings', args: [] },
 			]);
-			labels[1]!.focus();
-			labels[1]!.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+			// The menu service restores focus to a visible tab. JSDOM has no layout.
+			const tab = labels[1]!;
+			Object.defineProperty(tab, 'getClientRects', { value: () => [new f.dom.window.DOMRect(0, 0, 100, 20)] });
+			Object.defineProperty(f.dom.window.Element.prototype, 'scrollTo', { value: () => { } });
+			using menus = f.inputServices.createInstance(BrowserContextMenuService);
+			f.contextMenus.showContextMenu = value => {
+				menu = value as IContextMenuDelegate;
+				menus.showContextMenu(value);
+			};
+			tab.focus();
+			tab.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
 			assert.equal(menu.getActions().find(action => action.id === ForkConversationActionId)?.enabled, false);
 			assert.equal(menu.getActions().find(action => action.id === 'chat.closeTabsToRight')?.enabled, false);
-			labels[1]!.blur();
-			menu.onHide?.(true);
-			assert.equal(f.dom.window.document.activeElement, labels[1]);
+			assert.equal(document.activeElement?.getAttribute('role'), 'menu');
+			document.activeElement!.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			assert.equal(document.activeElement, tab);
 			assert.equal(f.sessions.active?.threadId, 'thread-1');
 			assert.equal(f.fake.turnStartRequests.length, 0);
 		} finally { resetNlsResolver(); }

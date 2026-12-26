@@ -61,6 +61,7 @@ export class ParameterHintsModel extends Disposable {
 	}
 
 	cancel(): void {
+		if (!this.isActive) return;
 		this.scheduler.cancel();
 		this.pending = undefined;
 		this.request?.controller.dispose(true);
@@ -103,13 +104,15 @@ export class ParameterHintsModel extends Disposable {
 		const isRetrigger = !!this.request || !!this.currentHints || !!pending?.isRetrigger;
 		const activeSignatureHelp = this.currentHints ?? pending?.activeSignatureHelp ?? this.request?.activeSignatureHelp;
 		this.cancel();
-		if (change.reason !== TextModelChangeReason.Edit || !this.canRequest()) return;
+		if (change.reason !== TextModelChangeReason.Edit) return;
 		const inserted = change.changes.length === 1 ? change.changes[0]!.text : '';
 		const providers = this.languageFeaturesService.signatureHelpProvider.ordered(this.textModel);
+		if (!providers.length) return;
 		const triggerCharacter = [...inserted].reverse().find(character => providers.some(provider =>
 			provider.signatureHelpTriggerCharacters?.includes(character)
 			|| (isRetrigger && provider.signatureHelpRetriggerCharacters?.includes(character)),
 		));
+		if ((!active && triggerCharacter === undefined) || !this.canRequest()) return;
 		if (triggerCharacter !== undefined) {
 			this.pending = { triggerKind: SignatureHelpTriggerKind.TriggerCharacter, triggerCharacter, isRetrigger, activeSignatureHelp };
 		} else if (active) {

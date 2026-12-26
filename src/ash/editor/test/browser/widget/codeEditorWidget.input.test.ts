@@ -144,6 +144,13 @@ test('typing projects the changed row before the frame and preserves it during h
 	assert.equal(rows()[1]!.firstChild, second);
 	assert.ok(editor.getContentWidth() > width);
 	assert.ok(editor.getScrollLeft() > 0);
+	const expanded = editor.getContentWidth();
+	editor.updateOptions({ scrollBeyondLastColumn: 0 });
+	editor.view.render(true, false);
+	assert.ok(editor.getContentWidth() < expanded);
+	editor.updateOptions({ scrollBeyondLastColumn: 4 });
+	editor.view.render(true, false);
+	assert.equal(editor.getContentWidth(), expanded);
 });
 
 test('keyboard edits reveal the cursor after adding rows beyond the viewport', () => {

@@ -278,9 +278,10 @@ export class View extends ViewEventHandler {
 		this.viewport = viewport;
 		this.onDidChangeLayout = viewport.onDidChange;
 		this._register(viewport.onDidChange(event => {
-			// Scroll-dependent Parts invalidate themselves through view events.
-			// Other geometry changes must still reach every geometry consumer.
-			if (event.reason !== EditorViewportChangeReason.Scroll) {
+			// Scroll offsets and horizontal extent already reach the interested
+			// parts through ViewScrollChangedEvent. A growing line does not
+			// invalidate every widget, gutter and visible text row.
+			if (event.reason !== EditorViewportChangeReason.Scroll && event.reason !== EditorViewportChangeReason.ContentWidth) {
 				for (const part of this.viewParts) part.forceShouldRender();
 			}
 			this.scheduleProjection();
@@ -1027,7 +1028,7 @@ export class View extends ViewEventHandler {
 		const startLineNumber = layout.visibleLines.startLineIndex + 1;
 		const endLineNumber = layout.visibleLines.endLineIndexExclusive;
 		if (startLineNumber <= endLineNumber) {
-			this.viewModel.setViewport(startLineNumber, endLineNumber, Math.floor((startLineNumber + endLineNumber) / 2));
+			// Publish the exact ranges once, excluding folded gaps.
 			this.viewModel.visibleLinesStabilized();
 		}
 		const viewportData = this.createViewportData();
@@ -1041,6 +1042,7 @@ export class View extends ViewEventHandler {
 		}
 		let context: RenderingContext;
 		let parts: ViewPart[];
+		let projectedLayout = layout;
 		return {
 			owner: this,
 			renderText: () => {
@@ -1063,6 +1065,11 @@ export class View extends ViewEventHandler {
 				}
 				this.viewLines.applyHorizontalReveal(viewportData, this.viewLinesGpu);
 				const textLayout = this.viewport.layout;
+				// The pass below consumes the width and horizontal reveal produced
+				// by text measurement. A vertical move still needs fresh viewport data.
+				if (textLayout.scrollPosition.top === layout.scrollPosition.top
+					&& textLayout.viewportSize === layout.viewportSize
+					&& textLayout.contentSize.height === layout.contentSize.height) projectedLayout = textLayout;
 				this.domNode.domNode.classList.toggle('horizontally-scrollable', textLayout.maximumScrollPosition.left > 0);
 				this.domNode.domNode.classList.toggle('vertically-scrollable', textLayout.maximumScrollPosition.top > 0);
 				this.contentNode.setWidth(textLayout.contentSize.width - contentOffsetLeft);
@@ -1081,7 +1088,7 @@ export class View extends ViewEventHandler {
 					part.onDidRender();
 				}
 				this.projectScrollPosition(this.viewport.layout);
-				this.renderedLayout = layout;
+				this.renderedLayout = projectedLayout;
 				this.onDidRender();
 			},
 		};

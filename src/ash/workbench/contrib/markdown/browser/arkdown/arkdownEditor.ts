@@ -1565,7 +1565,7 @@ export class ArkdownEditor extends Disposable {
 		const text = (node: ArkdownNode): string => node.kind === 'list' ? '' : node.text ?? node.children.map(text).join('');
 		const name = node.children.map(text).join('').trim();
 		const checkbox = lifetime.add(new Checkbox(item, {
-			checked: !!marker.checked, disabled: this.readOnly,
+			checked: !!marker.checked, enabled: !this.readOnly,
 			ariaLabel: name ? localize({ bundle: 'ash.arkdown', key: 'taskCheckbox' }, 'Task: {0}', name) : localize({ bundle: 'ash.arkdown', key: 'emptyTask' }, 'Empty task'),
 		}));
 		checkbox.element.classList.add('ash-arkdown-task-checkbox');

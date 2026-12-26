@@ -554,6 +554,7 @@ class RecordingLanguageDiagnosticsService implements ILanguageDiagnosticsService
 	getDiagnostics(): LanguageDiagnosticSnapshot | undefined { return undefined; }
 	getAllDiagnostics(): readonly LanguageDiagnosticSnapshot[] { return []; }
 	getPendingDocumentClose(): undefined { return undefined; }
+	isAwaitingServerDiagnostics(): boolean { return false; }
 	isDocumentSynchronized(): boolean { return false; }
 }
 

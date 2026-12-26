@@ -24,7 +24,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	let ready = false;
 	let failure: unknown;
 	let pending: { previousRevision: number; revision: number; edit: StringEdit; } | undefined;
-	let queued = false;
+	let queued: ReturnType<typeof setTimeout> | undefined;
 	let facts: { revision: number; tabSize: number; value: TreeSitterFacts; } | undefined;
 	const revision = model.version;
 	const language = syntaxLanguageForEditorLanguage(model.getLanguageId())!;
@@ -94,6 +94,10 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	// server is busy, but still pipeline the query for the update just sent.
 	let updating: Promise<void> | undefined;
 	function flush(): void {
+		if (queued !== undefined) {
+			clearTimeout(queued);
+			queued = undefined;
+		}
 		if (updating) return;
 		const batch = pending;
 		pending = undefined;
@@ -138,12 +142,9 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 				flush();
 				return;
 			}
-			// Typing interceptors can commit several model versions in one input.
-			// Parse their combined change once, without delaying the next UI task.
-			if (!queued) {
-				queued = true;
-				queueMicrotask(() => { queued = false; flush(); });
-			}
+			// Local highlights already cover the edit. Move transport off the
+			// input task. A real query or undo flushes the pending batch first.
+			if (!updating && queued === undefined) queued = setTimeout(flush, 0);
 		},
 		request: async (operation, data, token): Promise<TreeSitterSyntaxResult> => {
 			const revision = model.version, queuedAt = performance.now();
@@ -205,6 +206,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 		dispose: () => {
 			if (disposed) return;
 			disposed = true;
+			if (queued !== undefined) clearTimeout(queued);
 			prefixController?.abort();
 			pending = undefined;
 			facts = undefined;

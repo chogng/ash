@@ -55,6 +55,25 @@ function createDiagnosticsService(api: FakeLanguageApi, events: FakeServerEvents
 	return service;
 }
 
+test('only server diagnostics settle the synchronized revision for background work', async () => {
+	const events = new FakeServerEvents();
+	const api = new FakeLanguageApi();
+	api.pullSupported = false;
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
+	using service = createDiagnosticsService(api, events, workspace);
+	const resource = URI.file('/project/main.rs');
+	using model = new TextModel('fn main() {}', { resource, languageId: 'rust' });
+	using other = new TextModel('', { resource, languageId: 'rust' });
+	using acquisition = service.acquire(resource, 'rust', model);
+	await tick();
+	using publisher = service.createPublisher(resource);
+	publisher.update(model.version, []);
+	assert.equal(service.isAwaitingServerDiagnostics(other, model.version), false);
+	assert.equal(service.isAwaitingServerDiagnostics(model, model.version), true);
+	events.fire({ method: 'language/diagnostics', params: { path: 'main.rs', revision: model.version, diagnostics: [] } });
+	assert.equal(service.isAwaitingServerDiagnostics(model, model.version), false);
+});
+
 test('App Server diagnostics service synchronizes, filters revisions, and closes once', async () => {
 	const events = new FakeServerEvents();
 	const api = new FakeLanguageApi();

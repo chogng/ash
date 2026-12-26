@@ -22,6 +22,7 @@ export class UnusualLineTerminatorsController extends Disposable {
 	private update(change?: TextModelChange): void {
 		if (this.lastVersion === this.model.version) return;
 		this.lastVersion = this.model.version;
+		if (change && !this.decorations.size && !change.changes.some(edit => /[\u0085\u2028\u2029]/u.test(edit.text))) return;
 		// The model already moved the old marks. Check those characters and the
 		// inserted text only; ordinary input never needs another document scan.
 		const ranges = change ? this.decorations.decorations.map(value => value.range).filter(range => /^[\u0085\u2028\u2029]$/u.test(this.model.getValueInRange(range))) : [...findUnusualLineTerminators(this.model)];

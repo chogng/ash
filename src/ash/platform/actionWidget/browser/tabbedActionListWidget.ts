@@ -315,7 +315,7 @@ export class TabbedActionListWidget extends Disposable {
 		this.showPopup({
 			anchor: options.anchor,
 			content: root,
-			isTargetWithin: target => sidePanel?.contains(target) ?? false,
+			isTargetWithin: target => list.contains(target) || sidePanel?.contains(target) === true,
 			onHide: () => options.delegate.onHide(),
 		}, lifetime, () => {
 			if (options.isBodyCollapsed?.()) { options.focusFooter?.(); }

@@ -129,7 +129,7 @@ class WordHighlighter extends Disposable {
 
 	clearHighlights(): void {
 		this.cancelRequest();
-		this.replaceHighlights(Object.freeze([]));
+		if (this.lastDecorationKey) this.replaceHighlights([]);
 	}
 
 	createTarget(): DocumentHighlightTarget {
@@ -151,13 +151,11 @@ class WordHighlighter extends Disposable {
 
 	private handleSelectionChange(change: ICursorSelectionChangedEvent): void {
 		if (this.changingSelection) return;
-		this.cancelRequest();
 		this.coordinator.clear();
 		if (change.reason === CursorChangeReason.Explicit) this.schedule();
 	}
 
 	private handleModelChange(): void {
-		this.cancelRequest();
 		this.coordinator.clear();
 	}
 

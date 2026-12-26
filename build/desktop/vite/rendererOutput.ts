@@ -1,8 +1,25 @@
 import type { Rolldown } from 'vite';
 
+// Limit eager compilation to the chunks containing the synchronous editing path.
+// Match source modules so content hashes and chunk ordering can change freely.
+const inputModules = new Set([
+	'editor/common/cursor/cursor.ts',
+	'editor/common/model/textModel.ts',
+	'editor/common/model/tokens/treeSitter/treeSitterSyntaxTokenBackend.ts',
+	'workbench/services/treeSitter/browser/statementViewport.ts',
+]);
+
+function isInputModule(id: string): boolean {
+	const path = id.replaceAll('\\', '/');
+	const index = path.lastIndexOf('/src/ash/');
+	return index >= 0 && inputModules.has(path.slice(index + '/src/ash/'.length));
+}
+
 export const rendererOutput: Rolldown.OutputOptions = {
 	// Contributions register through module side effects; splitting must retain import execution order.
 	strictExecutionOrder: true,
+	// This V8 directive must survive minification at the start of the script.
+	postBanner: chunk => chunk.moduleIds.some(isInputModule) ? '//# allFunctionsCalledOnLoad' : '',
 	codeSplitting: {
 		groups: [{
 			name: id => `localization-messages-${id.replaceAll('\\', '/').split('/').at(-1)!.slice('localizationMessages.'.length, -3)}`,

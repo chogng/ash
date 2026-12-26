@@ -38,7 +38,7 @@ resources.add(new Checkbox(document.querySelector('#disabled')!, {
 	...defaultCheckboxStyles,
 	label: 'Disabled branch',
 	checked: true,
-	disabled: true,
+	enabled: false,
 }));
 resources.add(new Switch(document.querySelector('#switch')!, { label: 'Automatic fetch', checked: true }));
 window.ashToggleIntegration = {

@@ -692,6 +692,8 @@ test('Rust session composes an input burst and pipelines highlighting without wa
 	await session.request('highlight', {}, CancellationToken.None);
 	calls.length = 0;
 	for (let index = 0; index < 10; index++) model.applyOperations([{ range: new Range(1, 14, 1, 14), text: 'x' }]);
+	await Promise.resolve();
+	assert.deepEqual(calls, [], 'typing alone leaves transport outside the input task');
 	await session.request('highlight', {}, CancellationToken.None);
 	assert.deepEqual(calls, ['update-11', 'query-11']);
 	for (let index = 0; index < 80; index++) {

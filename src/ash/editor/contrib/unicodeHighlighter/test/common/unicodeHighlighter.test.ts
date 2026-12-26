@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { findUnicodeHighlights } from '../../common/unicodeHighlights.js';
 import { TextModel } from '../../../../common/model/textModel.js';
+import { Range } from '../../../../common/core/range.js';
+import { mock } from 'node:test';
 
 test('Unicode highlighter finds invisible, bidi, and mixed-script confusable characters', () => {
 	using model = new TextModel('const a = 1;\u200b\nconst а = 2;\u202e');
@@ -76,6 +78,41 @@ test('Unicode controller dispatches the latest synchronous version after attach 
 	await timeout(20);
 	assert.equal(versions.length, 1);
 	assert.deepEqual(errors, []);
+});
+
+test('typing coalesces Unicode scans and ignores a result from an earlier revision', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using model = new TextModel('a\u200b');
+		using decorations = new TextDecorationCollection<UnicodeHighlight>(model);
+		const versions: number[] = [];
+		const worker: IVersionedEditorWorkerClient = {
+			dispose() { },
+			[Symbol.dispose]() { this.dispose(); },
+			textualSuggest: async () => undefined,
+			computeMoreMinimalEdits: async () => undefined,
+			navigateValueSet: async () => undefined,
+			computeUnicodeHighlights: async () => {
+				versions.push(model.version);
+				return findUnicodeHighlights(model);
+			},
+		};
+		const errors: unknown[] = [];
+		using controller = new UnicodeHighlighterController(model, decorations, worker, error => errors.push(error));
+		mock.timers.tick(1);
+		for (const text of ['x', 'y']) {
+			model.applyEdits([{ range: new Range(1, 1, 1, 1), text }]);
+			mock.timers.tick(100);
+			await Promise.resolve();
+		}
+		assert.deepEqual(versions, [1]);
+		assert.equal(decorations.size, 0);
+		mock.timers.tick(150);
+		await Promise.resolve();
+		assert.deepEqual(versions, [1, 3]);
+		assert.equal(decorations.decorations[0]?.range.startColumn, 4);
+		assert.deepEqual(errors, []);
+	} finally { mock.timers.reset(); }
 });
 
 const codeFeatures = registerTestCodeEditorFeatures();

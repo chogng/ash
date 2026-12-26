@@ -16,6 +16,20 @@ const range = (
 	position(0, endColumn),
 );
 
+test('a cleared decoration collection tracks its new ranges on the next edit', () => {
+	using model = new TextModel('abc');
+	using decorations = new TextDecorationCollection<void>(model);
+	const spec = { range: range(1, 2), stickiness: TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges, metadata: undefined };
+	decorations.add(spec);
+	decorations.clear();
+	model.applyOperations([{ range: range(0, 0), text: 'x' }]);
+	decorations.add(spec);
+	const observed: Range[] = [];
+	using listener = decorations.onDidChange(event => observed.push(event.decorations[0]!.range));
+	model.applyOperations([{ range: range(0, 0), text: 'y' }]);
+	assert.deepEqual(observed, [range(2, 3)]);
+});
+
 test('TextDecorationCollection owns stable IDs and opaque metadata', () => {
 	using model = new TextModel('abcdef');
 	using decorations =

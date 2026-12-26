@@ -90,7 +90,11 @@ if (!fixture) {
 	document.body.replaceChildren(error);
 	document.body.dataset.error = 'true';
 } else {
-	const theme = resources.add(new TestThemeService(fixture.theme));
+	const preview = params.has('preview');
+	const agent = document.body.dataset.mode === 'fixture' && preview && params.get('host') !== 'shared'
+		? (await import('./agentWindowPreview.js')).createAgentWindowPreview(document.body, fixture.theme)
+		: undefined;
+	const theme = resources.add(new TestThemeService(agent?.theme ?? fixture.theme));
 	resources.add(bindTestColorTheme(theme, document.documentElement));
 	if (document.body.dataset.mode === 'fixture') {
 		const container = document.createElement('section');
@@ -98,11 +102,8 @@ if (!fixture) {
 		container.style.width = width ? `${width}px` : '420px';
 		if (width) container.style.boxSizing = 'border-box';
 		container.style.padding = '8px';
-		const preview = params.has('preview');
 		// Keep the raw screenshot and CSS-order fixtures independent of the window skin.
-		const host = preview && params.get('host') !== 'shared'
-			? (await import('./agentWindowPreview.js')).createAgentWindowPreview(document.body, fixture.theme)
-			: document.body;
+		const host = agent?.host ?? document.body;
 		host.append(container);
 		resources.add(toDisposable(() => container.remove()));
 		if (preview) {
@@ -115,7 +116,7 @@ if (!fixture) {
 			}
 		}
 		const disposableStore = resources.add(new DisposableStore());
-		const context = { container, disposableStore, theme: fixture.theme };
+		const context = { container, disposableStore, theme: theme.getColorTheme() };
 		await fixture.render({ ...context, parameters: params });
 		await document.fonts.ready;
 		const styles = resources.add(new MutableDisposable<StylesheetOrder>());

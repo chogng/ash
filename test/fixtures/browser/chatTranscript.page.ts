@@ -1,3 +1,4 @@
+import { streamingPriceList } from '../chatStreamingMarkdown.js';
 import { BaseSecretStorageService, ISecretStorageService } from '../../../src/ash/platform/secrets/common/secrets.js';
 import { IProjectService } from '../../../src/ash/platform/projects/common/projectService.js';
 import { IProgressService } from '../../../src/ash/platform/progress/common/progress.js';
@@ -593,7 +594,12 @@ const lifecycleRequests: { readonly operation: string; readonly sessionId: strin
 const lifecycleOpened: string[] = [];
 const appChatMessages: unknown[] = [];
 const composerChanges = resources.add(new Emitter<void>());
-const chatChanges = resources.add(new Emitter<void>());
+const appInputOwner = resources.add(new DisposableStore());
+const presentationStats = { listeners: 0, inputReads: 0, itemReads: 0 };
+const chatChanges = resources.add(new Emitter<ChatStreamingResponseUpdate | void>({
+	onDidAddListener: () => presentationStats.listeners++,
+	onWillRemoveListener: () => presentationStats.listeners--,
+}));
 const voiceChanges = resources.add(new Emitter<void>());
 const voiceTasks = resources.add(new Emitter<AgentVoiceTaskRequest>());
 let voiceSession: AgentVoiceSessionState | undefined;
@@ -714,8 +720,10 @@ let toolEntries: ThreadTranscriptEntry[] = [];
 let text = 'Reply with `inline`.\n\n```typescript\nconst code = "<safe>";\nsecond line\n```';
 list.render([{ id: 'reply', type: 'agentMessage', text, transient: false }]);
 
-type MarkdownWorkload = 'prose' | 'mixed' | 'fence' | 'largeFence' | 'largeParagraph' | 'hugeParagraph' | 'mathCandidates' | 'largeList' | 'largeTable';
+type MarkdownWorkload = 'prose' | 'mixed' | 'fence' | 'largeFence' | 'largeParagraph' | 'hugeParagraph' | 'mathCandidates' | 'largeList' | 'priceList' | 'listAfterCode' | 'largeTable';
 function markdownWorkload(kind: MarkdownWorkload): string {
+	if (kind === 'priceList') return streamingPriceList();
+	if (kind === 'listAfterCode') return '```typescript\nconst items = await loadItems();\n```\n\n' + markdownWorkload('largeList');
 	const prose = 'Streaming **Markdown** with [a link](https://example.com) and `inline code`. 中文内容保持完整。 '.repeat(6);
 	if (kind === 'hugeParagraph') return prose.repeat(64) + '\n\nFinal visible marker.';
 	if (kind === 'mathCandidates') return String.raw`Incomplete \( candidate **bold** [link](https://example.com) and price $5. `.repeat(64) + ' Complete $x+1$.\n\nFinal visible marker.';
@@ -806,6 +814,8 @@ declare global {
 			updateRequestCheckpoint(): void;
 			runChatCommand(id: string): Promise<unknown>;
 			appendChatItem(item: IChatListItem): void;
+			appendResponseText(delta: string): void;
+			presentationStats(): typeof presentationStats;
 			setConversationChanges(visible: boolean): void;
 			setResponseWorking(working: boolean, status?: 'running' | 'waitingForApproval' | 'waitingForUserInput', boundArtifactKind?: ChatArtifactActivity): void;
 			dotUrl(activity: ChatDotActivity): string;
@@ -1052,6 +1062,16 @@ window.ashChatTranscriptIntegration = {
 	},
 	runChatCommand: id => composerServices!.get(ICommandService).executeCommand(id),
 	appendChatItem: item => { appItems = [...appItems, item]; chatChanges.fire(); },
+	appendResponseText: delta => {
+		const previous = appItems.at(-1);
+		if (!previous?.transient || previous.type !== 'agentMessage') throw new Error('Expected a live reply');
+		const item = { ...previous, text: previous.text + delta };
+		const next = appItems.slice();
+		next[next.length - 1] = item;
+		appItems = next;
+		chatChanges.fire({ previousText: previous.text, item });
+	},
+	presentationStats: () => ({ ...presentationStats }),
 	setConversationChanges: visible => { hasConversationChanges = visible; chatChanges.fire(); },
 	setResponseWorking: (working, status = 'running', boundArtifactKind) => {
 		responseWorking = working;
@@ -1402,6 +1422,7 @@ window.ashChatTranscriptIntegration = {
 	appState: () => ({ messages: appMessages, views: [...webviews.webviews].length }),
 	showChatApp: (voice = false, cowork = false, withMedia = false, virtualizeHistory = false) => {
 		appChat?.dispose();
+		appInputOwner.clear();
 		window.ashChatTranscriptIntegration.showApp('read', false, withMedia);
 		root.hidden = true;
 		const chatServices = resources.add(services.createChild());
@@ -1469,7 +1490,9 @@ window.ashChatTranscriptIntegration = {
 		const model: IChatWidgetModel = {
 			get thread() { return responseThread; },
 			get boundArtifactKind() { return responseBoundArtifactKind; },
-			onDidChange: chatChanges.event, onDidChangeComposer: composerChanges.event, get composerGeneration() { return appChatGeneration; }, sessionId: 'app-session', get threadId() { return appChatThread; }, untitledSessionId: undefined, goal: undefined, get items() { return appItems; },
+			onDidChange: Event.map(chatChanges.event, () => undefined), onDidChangePresentation: chatChanges.event,
+			onDidChangeComposer: composerChanges.event, get composerGeneration() { return appChatGeneration; }, sessionId: 'app-session', get threadId() { return appChatThread; }, untitledSessionId: undefined, goal: undefined,
+			get items() { presentationStats.itemReads++; return appItems; },
 			get historyStatus() { return historyFailure; },
 			get olderHistory() { return olderHistoryState; },
 			loadOlderHistory: async () => {
@@ -1487,6 +1510,7 @@ window.ashChatTranscriptIntegration = {
 				chatChanges.fire();
 			},
 			get inputState() {
+				presentationStats.inputReads++;
 				const aiDisabled = services.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId);
 				return { queuedMessages: 0, approvalMode: 'manual' as const, phase: historyFailure ? 'error' as const : 'ready' as const, inputBlocked: !!historyFailure || aiDisabled, aiDisabled, canInterrupt: responseWorking, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false, ...(hasConversationChanges ? conversationChanges : {}) };
 			},
@@ -1497,7 +1521,7 @@ window.ashChatTranscriptIntegration = {
 		const container = document.createElement('main');
 		container.style.cssText = 'height:700px;width:800px;background:var(--ash-editor-background);color:var(--ash-foreground);font-family:system-ui';
 		document.body.append(container);
-		appChat = cowork ? resources.add(chatServices.createInstance(NativeChatWidget, container, 'app-chat', model, () => { }, (host: HTMLElement, delegate: ChatInputDelegate) => chatServices.createInstance(ReplyChatInputFactory).createSessionInput(host, delegate, model, resources))) : resources.add(chatServices.createInstance(ChatWidget, container, 'app-chat', model, () => { }, contextMenus, contextView, chatServices.get(ICommandService), accessibleView, chatServices.get(INotificationService), chatServices.get(IOpenerService), undefined, undefined, undefined, {
+		appChat = cowork ? resources.add(chatServices.createInstance(NativeChatWidget, container, 'app-chat', model, () => { }, (host: HTMLElement, delegate: ChatInputDelegate) => chatServices.createInstance(ReplyChatInputFactory).createSessionInput(host, delegate, model, appInputOwner))) : resources.add(chatServices.createInstance(ChatWidget, container, 'app-chat', model, () => { }, contextMenus, contextView, chatServices.get(ICommandService), accessibleView, chatServices.get(INotificationService), chatServices.get(IOpenerService), undefined, undefined, undefined, {
 			messageActionSurface: new URLSearchParams(location.search).has('sessions') ? 'code' : undefined,
 			openWebLink: new URLSearchParams(location.search).has('hostWebLinks')
 				? async (resource: URI) => { openedAppLinks.push({ uri: resource.toString(), options: { inChat: true } }); }
@@ -1554,6 +1578,7 @@ window.ashChatTranscriptIntegration = {
 	historyPageLoads: () => olderHistoryLoads,
 	prepareHistoryBenchmark: (turns, textBytes) => {
 		appChat?.dispose();
+		appInputOwner.clear();
 		root.hidden = false;
 		const usage = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
 		for (const bounded of [false, true]) {
@@ -1772,6 +1797,7 @@ window.ashChatTranscriptIntegration = {
 		const host = appChat.domNode.parentElement!;
 		resources.delete(appChat);
 		appChat.dispose();
+		appInputOwner.clear();
 		appChat = undefined;
 		if (composerServices) {
 			resources.delete(composerServices);

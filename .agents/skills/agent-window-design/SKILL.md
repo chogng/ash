@@ -23,6 +23,8 @@ Prioritize mistakes that could lose work or block progress, then steps that make
 
 Before reusing a control, compare how it handles input, changes state, and moves focus in an existing screen. If those behaviors fit, prefer an existing visual variant. When adjacent actions have distinct effects, compose controls that keep their familiar keyboard behavior.
 
+Use the [component explorer](../../../test/componentFixtures/README.md#static-website-and-index) to find a production control and its example. Compare the Agent Window and shared hosts at narrow widths and across themes. Check the result in the actual window where the user performs the task.
+
 **Decide where a change belongs** by considering whether people would expect the same behavior on a different page or in another window.
 
 - **Shared controls** own interactions intrinsic to the control, including keyboard navigation and focus restoration. Fix gaps where that behavior is managed.

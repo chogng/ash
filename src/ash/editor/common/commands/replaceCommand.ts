@@ -3,7 +3,7 @@ import { Range } from '../core/range.js';
 import { Selection, SelectionDirection } from '../core/selection.js';
 import { getTextGraphemeBoundaries } from '../core/textSegmentation.js';
 import { ICommand, ICursorStateComputerData, IEditOperationBuilder } from '../editorCommon.js';
-import { ITextModel } from '../model.js';
+import type { IIdentifiedSingleEditOperation, ITextModel } from '../model.js';
 
 export class ReplaceCommand implements ICommand {
 
@@ -15,6 +15,15 @@ export class ReplaceCommand implements ICommand {
 		this._range = range;
 		this._text = text;
 		this.insertsAutoWhitespace = insertsAutoWhitespace;
+	}
+
+	/** Only a plain replacement can derive its final cursor directly from the inverse. */
+	public getSingleEdit(): IIdentifiedSingleEditOperation | undefined {
+		if (this.constructor !== ReplaceCommand || !this._text) return undefined;
+		return {
+			identifier: { major: 0, minor: 0 }, range: this._range, text: this._text,
+			forceMoveMarkers: false, isAutoWhitespaceEdit: this.insertsAutoWhitespace, _isTracked: true,
+		};
 	}
 
 	public getEditOperations(model: ITextModel, builder: IEditOperationBuilder): void {

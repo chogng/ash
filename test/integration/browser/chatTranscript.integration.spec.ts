@@ -300,6 +300,16 @@ test('streamed CJK Markdown matches a full render after append, completion and c
 	await expect(body).toContainText('https://example.net。下一句。');
 });
 
+type RendererCounters = { metrics: { name: string; value: number }[] };
+
+function rendererCost(before: RendererCounters, after: RendererCounters) {
+	const change = (name: string) => after.metrics.find(metric => metric.name === name)!.value - before.metrics.find(metric => metric.name === name)!.value;
+	return {
+		taskMs: change('TaskDuration') * 1000, layoutCount: change('LayoutCount'),
+		layoutMs: change('LayoutDuration') * 1000, styleMs: change('RecalcStyleDuration') * 1000
+	};
+}
+
 test('streaming Markdown controlled rendering comparison', async ({ page }, testInfo) => {
 	test.setTimeout(180_000);
 	const errors: string[] = [];
@@ -318,8 +328,7 @@ test('streaming Markdown controlled rendering comparison', async ({ page }, test
 				const after = await cdp.send('Performance.getMetrics');
 				expect(result.finalVisible).toBe(true);
 				expect(result.codeBlocks).toBe(kind === 'prose' ? 0 : kind === 'mixed' ? 12 : 1);
-				const taskMs = (after.metrics.find(metric => metric.name === 'TaskDuration')!.value - before.metrics.find(metric => metric.name === 'TaskDuration')!.value) * 1000;
-				samples.push({ kind, repetition, ...result, taskMs });
+				samples.push({ kind, repetition, ...result, ...rendererCost(before, after) });
 			}
 		}
 		await testInfo.attach('markdown-stream-comparison.json', {
@@ -332,7 +341,7 @@ test('streaming Markdown controlled rendering comparison', async ({ page }, test
 	} finally { await cdp.detach(); }
 });
 
-for (const kind of ['hugeParagraph', 'mathCandidates', 'largeList', 'largeTable'] as const) {
+for (const kind of ['hugeParagraph', 'mathCandidates', 'largeList', 'priceList', 'listAfterCode', 'largeTable'] as const) {
 	test(`streaming Markdown large tail delivery costs: ${kind}`, async ({ page }, testInfo) => {
 		test.setTimeout(180_000);
 		await page.goto('/chatTranscript.html');
@@ -355,10 +364,10 @@ for (const kind of ['hugeParagraph', 'mathCandidates', 'largeList', 'largeTable'
 				const result = await page.evaluate(kind => window.ashChatTranscriptIntegration.runMarkdownBenchmark(kind), kind);
 				const after = await cdp.send('Performance.getMetrics');
 				expect(result.finalVisible).toBe(true);
-				expect(result.codeBlocks).toBe(0);
+				expect(result.codeBlocks).toBe(kind === 'listAfterCode' ? 1 : 0);
+				expect(result.codeTextMatches).toBe(true);
 				expect(result.updateSamplesMs).toHaveLength(128);
-				const taskMs = (after.metrics.find(metric => metric.name === 'TaskDuration')!.value - before.metrics.find(metric => metric.name === 'TaskDuration')!.value) * 1000;
-				samples.push({ kind, repetition, ...result, taskMs });
+				samples.push({ kind, repetition, ...result, ...rendererCost(before, after) });
 			}
 			// Check the complete body outside the measured interval, including all
 			// list/table rows and literal incomplete formulas, not only the end marker.

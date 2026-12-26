@@ -34,6 +34,7 @@ test('Editor worker client synchronizes model versions across the structured-clo
 
 	const first = await client.navigateValueSet(Range.fromPositions(new Position((0) + 1, (14) + 1)), true, /[A-Za-z]+/g);
 	model.applyEdits([{ range: Range.fromPositions(new Position((0) + 1, (14) + 1), new Position((0) + 1, (18) + 1)), text: 'false' }]);
+	assert.deepEqual(clientPort.sentMessages.map(message => message.kind), ['request']);
 	const second = await client.navigateValueSet(Range.fromPositions(new Position((0) + 1, (14) + 1)), true, /[A-Za-z]+/g);
 
 	assert.equal(first?.value, 'false');
@@ -136,6 +137,31 @@ test('editor worker transport rejects invalid edit coordinates and EOL before ex
 
 const codeFeatures = registerTestCodeEditorFeatures();
 afterCodeFeatures(() => codeFeatures.dispose());
+
+test('the editor worker sends contiguous edits in order and drops a queued edit on disposal', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const [port, peer] = createPortPair();
+		using server = new WorkerTextModelSyncServer(peer, editorWorkerWireCodec, new EditorWorker());
+		using model = new TextModel('true');
+		using client = new VersionedEditorWorkerClient(model, () => new WorkerTextModelSyncClient(port, editorWorkerWireCodec));
+		const run = () => client.navigateValueSet(Range.fromPositions(new Position(1, 1)), true, /[A-Za-z]+/g);
+		const replace = (text: string) => model.applyEdits([{ range: model.getFullModelRange(), text }]);
+		const sent = () => port.sentMessages.map(message => message.kind);
+		assert.equal((await run())?.value, 'false');
+		replace('false');
+		replace('true');
+		assert.deepEqual(sent(), ['request', 'sync']);
+		mock.timers.tick(1);
+		assert.deepEqual(sent(), ['request', 'sync', 'sync']);
+		assert.equal((await run())?.value, 'false');
+		assert.equal(port.sentMessages[3]!.snapshot?.kind, 'reference');
+		replace('false');
+		client.dispose();
+		mock.timers.tick(1);
+		assert.deepEqual(sent(), ['request', 'sync', 'sync', 'request']);
+	} finally { mock.timers.reset(); }
+});
 
 test('an idle editor worker releases its mirror and resumes from the current full model', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });

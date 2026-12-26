@@ -37,7 +37,16 @@ export class ColorDetector extends Disposable {
 		this.decorations = this._register(new TextDecorationCollection<ColorData>(model));
 		this.dynamicCssRules = this._register(new DynamicCssRules(editor));
 		this.colorDecorationClassRefs = this._register(new DisposableStore());
-		this._register(model.onDidChangeContent(() => this.scheduleRefresh(250)));
+		this._register(model.onDidChangeContent(() => {
+			this.refreshTimer.clear();
+			this.request?.dispose(true);
+			this.request = undefined;
+			this.limitReporter.update(0, false);
+		}));
+		this._register(model.onDidChangeContentSettled(() => {
+			// A provider or configuration change may already have refreshed this version.
+			if (!this.request && !this.refreshTimer.value) this.refresh();
+		}));
 		const refreshProviders = () => {
 			this.decorations.clear();
 			this.colorDecorationClassRefs.clear();

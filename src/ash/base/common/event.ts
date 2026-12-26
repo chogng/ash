@@ -100,19 +100,34 @@ export function createEventDeliveryQueue(): EventDeliveryQueue {
 	return new EventDeliveryQueueImpl();
 }
 
+function deliverListeners<T>(listeners: readonly ListenerRegistration<T>[], event: T, options: EmitterOptions): void {
+	for (const registration of listeners) {
+		if (!registration.isActive) continue;
+		try {
+			registration.listener.call(registration.thisArgs, event);
+		} catch (error) {
+			try {
+				(options.onListenerError ?? onUnexpectedError)(error);
+			} catch (reportingError) {
+				console.error('Unexpected error while reporting an event listener error', error, reportingError);
+			}
+		}
+	}
+}
+
 class EventDeliveryQueueImpl implements EventDeliveryQueue {
 	readonly _isEventDeliveryQueue = true;
 	private readonly deliveries: BufferedEventDelivery[] = [];
 	private isDelivering = false;
 
-	enqueue(delivery: BufferedEventDelivery): void {
+	dispatch<T>(listeners: readonly ListenerRegistration<T>[], event: T, options: EmitterOptions): void {
 		if (this.isDelivering) {
-			this.deliveries.push(delivery);
+			this.deliveries.push({ deliver: () => deliverListeners(listeners, event, options) });
 			return;
 		}
 		this.isDelivering = true;
 		try {
-			delivery.deliver();
+			deliverListeners(listeners, event, options);
 			for (let index = 0; index < this.deliveries.length; index += 1) {
 				this.deliveries[index]!.deliver();
 			}
@@ -207,14 +222,11 @@ export class Emitter<T> extends AbstractDisposable {
 		// Queue one whole emission. Reentrant fires run after its remaining
 		// listeners, including when emitters share the same delivery queue.
 		const listeners = this.snapshot ??= [...this.listeners];
-		const delivery = { deliver: () => {
-			for (const registration of listeners) this.deliver(registration, event);
-		} };
 		if (activeEventBuffer) {
-			activeEventBuffer.push({ deliver: () => this.deliveryQueue.enqueue(delivery) });
+			activeEventBuffer.push({ deliver: () => this.deliveryQueue.dispatch(listeners, event, this.options) });
 			return;
 		}
-		this.deliveryQueue.enqueue(delivery);
+		this.deliveryQueue.dispatch(listeners, event, this.options);
 	}
 
 	public hasListeners(): boolean {
@@ -243,23 +255,6 @@ export class Emitter<T> extends AbstractDisposable {
 		this.snapshot = undefined;
 		if (this.listeners.size === 0) {
 			this.options.onDidRemoveLastListener?.(this);
-		}
-	}
-
-	private deliver(registration: ListenerRegistration<T>, event: T): void {
-		if (!registration.isActive) return;
-		try {
-			registration.listener.call(registration.thisArgs, event);
-		} catch (error) {
-			this.reportListenerError(error);
-		}
-	}
-
-	private reportListenerError(error: unknown): void {
-		try {
-			(this.options.onListenerError ?? onUnexpectedError)(error);
-		} catch (reportingError) {
-			console.error('Unexpected error while reporting an event listener error', error, reportingError);
 		}
 	}
 }

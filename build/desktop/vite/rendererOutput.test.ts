@@ -92,3 +92,23 @@ test('keeps generated localization message modules separate when a single langua
 	assert.ok(messages.every(chunk => Object.keys(chunk.modules).length === 1));
 	assert.ok(chunks.every(chunk => Buffer.byteLength(chunk.code) < 500_000));
 });
+
+test('keeps the V8 compile hint at the start of minified input chunks only', async () => {
+	const input = 'fixture/src/ash/editor/common/cursor/cursor.ts';
+	const other = 'fixture/src/ash/editor/common/cursor/other.ts';
+	const result = await build({
+		configFile: false,
+		logLevel: 'silent',
+		plugins: [{
+			name: 'fixture',
+			resolveId(id) { return id === input || id === other ? '\0/' + id : undefined; },
+			load(id) { return `globalThis.fixture = ${JSON.stringify(id)};`; },
+		}],
+		build: { write: false, minify: true, rolldownOptions: { input: { input, other }, output: rendererOutput } },
+	});
+	assert.ok(!Array.isArray(result) && 'output' in result);
+	const chunks = result.output.filter(output => output.type === 'chunk');
+	const hinted = chunks.filter(chunk => chunk.code.startsWith('//# allFunctionsCalledOnLoad\n'));
+	assert.deepEqual(hinted.map(chunk => chunk.name), ['input']);
+	assert.ok(chunks.some(chunk => chunk.name === 'other'));
+});

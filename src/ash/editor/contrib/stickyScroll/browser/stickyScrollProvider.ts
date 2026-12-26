@@ -122,10 +122,11 @@ export class StickyLineCandidateProvider extends Disposable implements IStickyLi
 
 	private schedule(clear = false): void {
 		this.request?.dispose(true);
-		if (clear || !this.options.enabled || this.model?.version !== this.editor.getModel()?.getVersionId()) {
+		if (this.model && (clear || !this.options.enabled || this.model.version !== this.editor.getModel()?.getVersionId())) {
 			this.model = null;
 			this.changeEmitter.fire();
 		}
-		this.scheduler.schedule();
+		if (this.options.enabled) this.scheduler.schedule();
+		else this.scheduler.cancel();
 	}
 }

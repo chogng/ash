@@ -170,6 +170,65 @@ test('large symbol requests share pending work and cancel independently', async 
 	assert.equal(calls, 2);
 });
 
+test('large background queries yield to diagnostics without blocking definition or sending obsolete symbols', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
+	const api = new FakeLanguageApi();
+	const waiting = new DeferredPromise<void>();
+	using changes = new Emitter<URI>({ onDidAddFirstListener: () => { void waiting.complete(); } });
+	using providers = createProviders(languages, api, workspace, {
+		diagnosticChanges: changes.event,
+		isAwaitingServerDiagnostics: () => true,
+		isDocumentSynchronized: () => true,
+	});
+	const resource = URI.file('/project/main.rs');
+	using model = new TextModel('value\n'.repeat(180_000), { resource, languageId: 'rust' });
+	await tick();
+	let calls = 0;
+	api.documentSymbols = async ({ document }) => {
+		calls++;
+		return { revision: document.revision, symbols: [] };
+	};
+	const symbols = languages.documentSymbolProvider.ordered(model)[0]!.provideDocumentSymbols(model, CancellationToken.None);
+	await waiting.p;
+	changes.fire(URI.file('/project/other.rs'));
+	await languages.definitionProvider.ordered(model)[0]!.provideDefinition(model, new Position(1, 2), CancellationToken.None);
+	assert.equal(api.locationRequests[0]?.useSynchronizedDocument, true);
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+	assert.deepEqual(await symbols, []);
+	assert.equal(calls, 0);
+	assert.equal(changes.hasListeners(), false);
+});
+
+test('large background providers share one live document only for the same model revision', async () => {
+	using languages = new LanguageFeaturesService();
+	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
+	const api = new FakeLanguageApi();
+	const documents: Parameters<ILanguageApi['codeLenses']>[0]['document'][] = [];
+	api.documentSymbols = async ({ document }) => {
+		documents.push(document);
+		return { revision: document.revision, symbols: [] };
+	};
+	api.codeLenses = async ({ document }) => {
+		documents.push(document);
+		return { revision: document.revision, lenses: [] };
+	};
+	using providers = createProviders(languages, api, workspace);
+	using model = new TextModel('value\n'.repeat(180_000), { resource: URI.file('/project/main.rs'), languageId: 'rust' });
+	await tick();
+	const symbols = languages.documentSymbolProvider.ordered(model)[0]!;
+	const lenses = languages.codeLensProvider.ordered(model)[0]!;
+	await Promise.all([symbols.provideDocumentSymbols(model, CancellationToken.None), lenses.provideCodeLenses(model, CancellationToken.None)]);
+	assert.equal(documents.length, 2);
+	assert.equal(documents[0], documents[1]);
+	assert.ok(Object.isFrozen(documents[0]));
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+	await lenses.provideCodeLenses(model, CancellationToken.None);
+	assert.notEqual(documents[2], documents[0]);
+	assert.equal(documents[2]!.text, model.getValue());
+	assert.equal(documents[0]!.text[0], 'v');
+});
+
 test('large background requests discard stale revisions before sending full text', async () => {
 	using languages = new LanguageFeaturesService();
 	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/one') });
@@ -325,6 +384,8 @@ function createProviders(languages: LanguageFeaturesService, api: FakeLanguageAp
 	workspaceTrust?: IWorkspaceTrustManagementService;
 	events?: FakeServerEvents;
 	getPendingDocumentClose?: ILanguageDiagnosticsService['getPendingDocumentClose'];
+	diagnosticChanges?: Event<URI>;
+	isAwaitingServerDiagnostics?: ILanguageDiagnosticsService['isAwaitingServerDiagnostics'];
 	isDocumentSynchronized?: ILanguageDiagnosticsService['isDocumentSynchronized'];
 } = {}): AppServerLanguageProviders {
 	using services = new InstantiationService();
@@ -334,7 +395,8 @@ function createProviders(languages: LanguageFeaturesService, api: FakeLanguageAp
 	services.registerInstance(IConfigurationService, workspace);
 	services.registerInstance(ILanguageServerLifecycleService, { start() { }, withActivity: (_document, _signal, operation) => operation() });
 	services.registerInstance(ILanguageDiagnosticsService, {
-		onDidChangeDiagnostics: Event.None,
+		onDidChangeDiagnostics: options.diagnosticChanges ?? Event.None,
+		isAwaitingServerDiagnostics: options.isAwaitingServerDiagnostics ?? (() => false),
 		getDiagnostics: () => undefined,
 		getAllDiagnostics: () => [],
 		getPendingDocumentClose: options.getPendingDocumentClose ?? (() => undefined),

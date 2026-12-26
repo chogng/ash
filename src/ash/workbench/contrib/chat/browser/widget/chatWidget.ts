@@ -137,6 +137,10 @@ export interface IChatWidgetModel extends IDisposable {
 	retryFailedTurn?(turnId: string): Promise<void>;
 }
 
+function isTranscriptBlocked(state: ChatInputState): boolean {
+	return state.inputBlocked === true || state.aiDisabled === true;
+}
+
 /** Owns the content and interaction state for one local or durable Chat tab. */
 export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> extends Disposable implements IChatWidget {
 	private readonly agentPickerHidden: IContextKey<boolean> | undefined;
@@ -232,11 +236,12 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		if (!createInputPart) this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
 		ChatContextKeys.messageActionSurface.bindTo(context).set(viewOptions?.messageActionSurface);
 		const activeRequest = ChatContextKeys.hasActiveRequest.bindTo(context);
-		activeRequest.set(model.inputState.canInterrupt);
-		this._register(model.onDidChange(() => activeRequest.set(model.inputState.canInterrupt)));
 		const transcriptProgress = ChatContextKeys.transcriptProgressActive.bindTo(context);
-		transcriptProgress.set(this.isTranscriptProgressActive);
-		this._register(model.onDidChange(() => transcriptProgress.set(this.isTranscriptProgressActive)));
+		const updateRequestContext = (state: ChatInputState) => context.bufferChangeEvents(() => {
+			activeRequest.set(state.canInterrupt);
+			transcriptProgress.set(isTranscriptBlocked(state));
+		});
+		updateRequestContext(model.inputState);
 		ChatContextKeys.findSupported.bindTo(context).set(true);
 		this.findVisible = ChatContextKeys.findWidgetVisible.bindTo(context);
 		// Detached Markdown fragments still inherit this conversation's command scope.
@@ -522,8 +527,11 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			this.findController.clear();
 		}));
 		this._register((this.model.onDidChangePresentation ?? this.model.onDidChange)(update => {
-			if (this.model.inputState.aiDisabled && voiceClient?.hasRequest) void this.runVoice(() => voiceClient.disconnect());
-			if (!update || !this.listWidget.tryQueueStreamingResponse(update)) this.render();
+			if (update && this.listWidget.tryQueueStreamingResponse(update)) return;
+			const state = model.inputState;
+			updateRequestContext(state);
+			if (state.aiDisabled && voiceClient?.hasRequest) void this.runVoice(() => voiceClient.disconnect());
+			this.render(state);
 		}));
 		this._register(onDidChangeLanguage(() => this.render()));
 		if (voiceClient) this._register(voiceClient.onDidChange(() => { if (!this.isDisposed) this.render(); }));
@@ -590,7 +598,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	public reveal(item: IChatListItem): void { this.listWidget.reveal(item); }
 	get visible(): boolean { return !this.element.hidden; }
 	get inputEditor() { return this.input.inputEditor; }
-	get isTranscriptProgressActive(): boolean { return this.model.inputState.inputBlocked === true || this.model.inputState.aiDisabled === true; }
+	get isTranscriptProgressActive(): boolean { return isTranscriptBlocked(this.model.inputState); }
 	get onDidChangeViewModel(): Event<void> { return this.model.onDidChangeComposer; }
 
 	setTabId(tabId: string | undefined): void {
@@ -808,10 +816,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		});
 	}
 
-	private render(): void {
+	private render(inputState = this.model.inputState): void {
 		this.syncRecapPresence();
-		this.updateBackgroundShells();
-		const conversationId = this.model.threadId ?? this.model.inputState.draftIdentity?.id;
+		this.updateBackgroundShells(inputState);
+		const conversationId = this.model.threadId ?? inputState.draftIdentity?.id;
 		if (this.displayedConversationId !== conversationId) {
 			this.displayedConversationId = conversationId;
 			this.submittedMessage = false;
@@ -840,13 +848,12 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		this.renderHistoryStatus();
 		this.renderOlderHistory();
 		const items = this.model.items;
-		const working = this.responseWorking;
-		this.updateConversationState(items.length > 0 || working);
+		const working = this.responseWorking(inputState);
+		this.updateConversationState(inputState, items.length > 0 || working);
 		if (this.model.draft) {
-			const { phase } = this.model.inputState;
+			const { phase } = inputState;
 			this.listWidget.setBusy(phase === 'loading' || phase === 'submitting');
 		}
-		const inputState = this.model.inputState;
 		const turn = inputState.canInterrupt ? this.model.thread?.turns.at(-1) : undefined;
 		this.workingProgress = working ? chatWorkingProgress(this.workingProgress, this.model.composerGeneration, turn, items, Date.now(), this.model.boundArtifactKind) : undefined;
 		this.listWidget.render(this.presentationItems(items), this.workingProgress);
@@ -865,15 +872,14 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		return this.model.presentTranscript?.(items) ?? items;
 	}
 
-	private updateBackgroundShells(): void {
+	private updateBackgroundShells(state?: ChatInputState): void {
 		if (!this.backgroundShells) return;
-		const { inputState } = this.model;
+		const inputState = state ?? this.model.inputState;
 		const source = this.visible && !inputState.aiDisabled ? this.model.backgroundShellSource : undefined;
 		this.backgroundShells.setSource(source, !!source && inputState.canInterrupt);
 	}
 
-	private get responseWorking(): boolean {
-		const { phase, canInterrupt, aiDisabled, inputBlocked, error, status } = this.model.inputState;
+	private responseWorking({ phase, canInterrupt, aiDisabled, inputBlocked, error, status }: ChatInputState): boolean {
 		return !aiDisabled && !inputBlocked && !error && status === undefined
 			&& (phase === 'submitting' || phase === 'ready' && canInterrupt);
 	}
@@ -962,11 +968,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		}
 	}
 
-	private updateConversationState(hasTranscript = this.model.items.length > 0 || this.responseWorking): void {
+	private updateConversationState(input = this.model.inputState, hasTranscript = this.model.items.length > 0 || this.responseWorking(input)): void {
 		const hasConversation = this.submittedMessage || hasTranscript;
 		this.element.classList.toggle('empty', !hasConversation);
 		this.element.classList.toggle('has-conversation', hasConversation);
-		const input = this.model.inputState;
 		const welcomeTitle = this.viewOptions?.welcomeTitle?.get();
 		const showWelcome = this.viewOptions?.showWelcome !== false && !hasConversation && !input.aiDisabled && !this.model.readOnlyNotice
 			&& (welcomeTitle === undefined ? this.model.untitledSessionId !== undefined && !input.inputBlocked : !!welcomeTitle)

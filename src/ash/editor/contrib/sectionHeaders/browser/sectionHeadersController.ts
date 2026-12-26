@@ -15,10 +15,10 @@ import { RunOnceScheduler } from '../../../../base/common/async.js';
 export class SectionHeadersController extends Disposable {
 	private decorationKey = '';
 	private readonly decorations: IEditorDecorationsCollection;
-	private readonly refresh = this._register(new RunOnceScheduler(() => this.update(), 250));
+	private readonly refresh = this._register(new RunOnceScheduler(() => this.update(), 0));
 	private scan: Generator<void, SectionHeader[]> | undefined;
 	private readonly resume = this._register(new RunOnceScheduler(() => this.advanceScan(), 0));
-	private cached: { version: number; windows: string; rules: FindSectionHeaderOptions['foldingRules']; headers: readonly SectionHeader[]; } | undefined;
+	private cached: { version: number; windows: string; headers: readonly SectionHeader[]; } | undefined;
 	constructor(
 		private readonly viewport: View,
 		private readonly model: TextModel,
@@ -38,40 +38,56 @@ export class SectionHeadersController extends Disposable {
 			}
 		}));
 		this._register(viewport.onDidChangeLayout(() => {
-			if (!this.scan && !this.refresh.isScheduled()) this.update();
+			this.refreshPresentation();
 		}));
 		this._register(model.onDidChangeContent(() => {
-			// Full-document map headers are coalesced away from the typing path.
-			if (editor.getOption(EditorOption.minimap).enabled) this.scheduleRefresh();
-			else this.update();
+			// A partially scanned document cannot be resumed across versions.
+			this.cancelRefresh();
+			if (!editor.getOption(EditorOption.minimap).enabled) this.update();
+		}));
+		this._register(model.onDidChangeContentSettled(() => {
+			if (editor.getOption(EditorOption.minimap).enabled && !this.scan && this.cached?.version !== model.version) this.update();
 		}));
 		this._register(model.onDidChangeTokens(() => {
-			if (!this.scan && !this.refresh.isScheduled()) this.update();
+			this.refreshPresentation();
 		}));
 		this._register(editor.onDidChangeConfiguration(event => {
 			if (event.hasChanged(EditorOption.minimap)) {
 				this.cached = undefined;
-				this.scheduleRefresh(0);
+				this.scheduleRefresh();
 			}
 		}));
 		this._register(model.onDidChangeLanguage(() => {
 			this.cached = undefined;
-			this.scheduleRefresh(0);
+			this.scheduleRefresh();
 		}));
 		this._register(configurations.onDidChange(event => {
 			if (event.affects(model.getLanguageId())) {
 				this.cached = undefined;
-				this.scheduleRefresh(0);
+				this.scheduleRefresh();
 			}
 		}));
-		if (editor.getOption(EditorOption.minimap).enabled) this.scheduleRefresh(0);
+		if (editor.getOption(EditorOption.minimap).enabled) this.scheduleRefresh();
 		else this.update();
 	}
 
-	private scheduleRefresh(delay = 250): void {
+	private refreshPresentation(): void {
+		if (this.scan || this.refresh.isScheduled()) return;
+		// A synchronous token update can precede the content notification.
+		// Only the latter should start a document scan for a new revision.
+		if (this.cached?.version !== this.model.version && this.editor.getOption(EditorOption.minimap).enabled) return;
+		this.update();
+	}
+
+	private cancelRefresh(): void {
+		this.refresh.cancel();
 		this.resume.cancel();
 		this.scan = undefined;
-		this.refresh.schedule(delay);
+	}
+
+	private scheduleRefresh(): void {
+		this.cancelRefresh();
+		this.refresh.schedule();
 	}
 
 	private advanceScan(): void {
@@ -84,7 +100,6 @@ export class SectionHeadersController extends Disposable {
 				this.scan = undefined;
 				this.cached = {
 					version: this.model.version, windows: `0:${this.model.getLineCount()}`,
-					rules: this.configurations.getLanguageConfiguration(this.model.getLanguageId()).foldingRules,
 					headers: result.value,
 				};
 				this.update();
@@ -100,7 +115,6 @@ export class SectionHeadersController extends Disposable {
 	}
 
 	private update(): void {
-		const configuration = this.configurations.getLanguageConfiguration(this.model.getLanguageId());
 		const lines = [...this.viewport.domNode.domNode.querySelectorAll<HTMLElement>('.view-line')];
 		const minimap = this.editor.getOption(EditorOption.minimap);
 		const options = this.readOptions();
@@ -126,7 +140,10 @@ export class SectionHeadersController extends Disposable {
 		// markers. Without a map, retain the bounded visible-chunk scan.
 		if (minimap.enabled) windows.splice(0, windows.length, { start: 0, end: this.model.getLineCount() });
 		const key = windows.map(window => `${window.start}:${window.end}`).join(',');
-		if (!this.cached || this.cached.version !== this.model.version || this.cached.windows !== key || this.cached.rules !== configuration.foldingRules) {
+		// Language/configuration events invalidate the cache. Reading the rules
+		// can return a fresh object even for an unchanged configuration.
+		if (!this.cached || this.cached.version !== this.model.version || this.cached.windows !== key) {
+			const configuration = this.configurations.getLanguageConfiguration(this.model.getLanguageId());
 			if (minimap.enabled) {
 				this.scan = scanSectionHeaders(this.model, { ...options, foldingRules: configuration.foldingRules });
 				this.advanceScan();
@@ -138,7 +155,7 @@ export class SectionHeadersController extends Disposable {
 			}, { ...options, foldingRules: configuration.foldingRules }).map(header => ({
 				...header, range: { ...header.range, startLineNumber: header.range.startLineNumber + start, endLineNumber: header.range.endLineNumber + start },
 			})));
-			this.cached = { version: this.model.version, windows: key, rules: configuration.foldingRules, headers };
+			this.cached = { version: this.model.version, windows: key, headers };
 		}
 		// Tokens can change whether a candidate is a comment; they do not change
 		// the candidate text. Layout/token notifications never rescan the file.

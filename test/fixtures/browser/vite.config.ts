@@ -12,16 +12,21 @@ import { webUpdatePlugin } from '../../../build/desktop/vite/webUpdatePlugin.js'
 // baseline without copying fixtures or mutating either checkout's sources.
 function fixtureBaselineSources(): Plugin {
 	const sourceRoot = normalizePath(resolve(import.meta.dirname, '../../../src/ash'));
-	const baseline = process.env.ASH_COMPONENT_FIXTURE_SOURCE_ROOT;
+	const override = process.env.ASH_COMPONENT_FIXTURE_SOURCE_ROOT;
+	const baseline = override && normalizePath(resolve(override));
 	return {
 		name: 'fixture-baseline-sources', enforce: 'pre',
 		async resolveId(source, importer) {
 			if (!baseline) return;
+			// Git worktrees omit generated protocol, localization and WebAssembly modules.
+			if (importer?.startsWith(baseline + '/') && source.includes('/.build/')) {
+				return this.resolve(source, sourceRoot + importer.slice(baseline.length), { skipSelf: true });
+			}
 			const resolved = await this.resolve(source, importer, { skipSelf: true });
 			if (!resolved || !resolved.id.startsWith(`${sourceRoot}/`)) return;
 			const path = resolved.id.slice(sourceRoot.length + 1);
 			if (path.startsWith('test/') || path.includes('/test/')) return;
-			return { ...resolved, id: `${normalizePath(baseline)}/${path}` };
+			return { ...resolved, id: `${baseline}/${path}` };
 		},
 	};
 }

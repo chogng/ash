@@ -21,8 +21,9 @@ const actions = defineThemedFixtureGroup({ path: 'actions/' }, {
 			size: ['standard', 'small'],
 			content: ['Text and icon', 'Text', 'Icon only'],
 			disabled: false,
+			busy: false,
 		},
-		create: ({ presentation, size, content, disabled }) => {
+		create: ({ presentation, size, content, disabled, busy }) => {
 			const label = presentation === 'danger' ? 'Delete' : 'New session';
 			const icon = content === 'Text' ? undefined : presentation === 'danger' ? 'trash' : 'add';
 			const iconOnly = content === 'Icon only';
@@ -31,11 +32,11 @@ const actions = defineThemedFixtureGroup({ path: 'actions/' }, {
 	...defaultButtonStyles,
 	label: '${label}',${icon ? `\n\ticon: Lxicon.${icon},` : ''}${iconOnly ? '\n\ticonOnly: true,' : ''}
 	presentation: '${presentation}',
-	size: '${size}',${disabled ? '\n\tenabled: false,' : ''}
+	size: '${size}',${disabled ? '\n\tenabled: false,' : ''}${busy ? '\n\tbusy: true,' : ''}
 }));`,
 				mount: ({ container, disposableStore }) => {
 					disposableStore.add(new Button(container, {
-						...defaultButtonStyles, label, icon: icon && Lxicon[icon], iconOnly, presentation, size, enabled: !disabled,
+						...defaultButtonStyles, label, icon: icon && Lxicon[icon], iconOnly, presentation, size, enabled: !disabled, busy,
 					}));
 				},
 			};
@@ -51,16 +52,17 @@ function toggle(kind: 'Checkbox' | 'Switch') {
 		source: ui + 'toggle/toggle.ts',
 		description: kind === 'Checkbox' ? 'Include or exclude an option in a form.' : 'Turn a setting on or off immediately.',
 		keyboard: 'Space toggles the focused control. The checked parameter sets the initial value.',
-		controls: { checked: true, disabled: false },
-		create: ({ checked, disabled }) => ({
+		controls: { checked: true, disabled: false, busy: false },
+		create: ({ checked, disabled, busy }) => ({
 			example: `store.add(new ${kind}(container, {
 	...default${kind === 'Checkbox' ? 'Checkbox' : 'Toggle'}Styles,
 	label: '${label}',
 	checked: ${checked},
-	disabled: ${disabled},
+	enabled: ${!disabled},
+	busy: ${busy},
 }));`,
 			mount: ({ container, disposableStore }) => {
-				disposableStore.add(new Widget(container, { ...styles, label, checked, disabled }));
+				disposableStore.add(new Widget(container, { ...styles, label, checked, enabled: !disabled, busy }));
 			},
 		}),
 	});
@@ -100,13 +102,15 @@ input.value = '${value}';`,
 		source: 'src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts',
 		description: 'Use SessionsSearchBox for a persistent search field, an embedded filter or an expanded toolbar search.',
 		keyboard: 'Tab focuses the search field. The placeholder and accessible name share the same label by default.',
-		controls: { variant: ['standalone', 'embedded', 'expandable'] },
-		create: ({ variant }) => ({
+		controls: { variant: ['standalone', 'embedded', 'expandable'], disabled: false, readOnly: false },
+		create: ({ variant, disabled, readOnly }) => ({
 			example: `store.add(new SessionsSearchBox(container, 'Search sessions', {
 	variant: '${variant}',
+	enabled: ${!disabled},
+	readOnly: ${readOnly},
 }));`,
 			mount: ({ container, disposableStore }) => {
-				disposableStore.add(new SessionsSearchBox(container, 'Search sessions', { variant }));
+				disposableStore.add(new SessionsSearchBox(container, 'Search sessions', { variant, enabled: !disabled, readOnly }));
 			},
 		}),
 	}),
@@ -114,8 +118,8 @@ input.value = '${value}';`,
 		source: ui + 'selectbox/selectbox.ts',
 		description: 'Pick one item from a compact list of choices.',
 		keyboard: 'Open the list with Enter. Arrow keys move past unavailable options. Escape closes the list.',
-		controls: { presentation: ['field', 'default'], compactIndicator: false },
-		create: ({ presentation, compactIndicator }) => {
+		controls: { presentation: ['field', 'default'], compactIndicator: false, disabled: false },
+		create: ({ presentation, compactIndicator, disabled }) => {
 			const options = [
 				{ value: 'local', label: 'Local workspace' },
 				{ value: 'cloud', label: 'Cloud', disabled: true },
@@ -126,12 +130,13 @@ input.value = '${value}';`,
 	ariaLabel: 'Environment',
 	presentation: '${presentation}',
 	compactIndicator: ${compactIndicator},
+	enabled: ${!disabled},
 	options: [
 ${options.map(option => '\t\t' + JSON.stringify(option) + ',').join('\n')}
 	],
 }, defaultSelectBoxStyles));`,
 				mount: ({ container, disposableStore }) => {
-					disposableStore.add(new SelectBox(container, { ariaLabel: 'Environment', presentation, compactIndicator, options }, defaultSelectBoxStyles));
+					disposableStore.add(new SelectBox(container, { ariaLabel: 'Environment', presentation, compactIndicator, enabled: !disabled, options }, defaultSelectBoxStyles));
 				},
 			};
 		},
@@ -143,8 +148,8 @@ const navigation = defineThemedFixtureGroup({ path: 'navigation/' }, {
 		source: ui + 'segmentedControl/segmentedControl.ts',
 		description: 'Switch between related views. The host commits a selection after activation.',
 		keyboard: 'Arrow keys move focus. Enter or Space selects the focused view.',
-		controls: { sizing: ['equal', 'content'], selectedId: ['all', 'active', 'archived'] },
-		create: ({ sizing, selectedId }) => {
+		controls: { sizing: ['equal', 'content'], selectedId: ['all', 'active', 'archived'], disabled: false, busy: false },
+		create: ({ sizing, selectedId, disabled, busy }) => {
 			const items = [{ id: 'all', label: 'All' }, { id: 'active', label: 'Active' }, { id: 'archived', label: 'Archived' }];
 			return {
 				example: `const views: SegmentedControl<string> = store.add(new SegmentedControl<string>(container, {
@@ -154,11 +159,13 @@ ${items.map(item => '\t\t' + JSON.stringify(item) + ',').join('\n')}
 	],
 	sizing: '${sizing}',
 	selectedId: '${selectedId}',
+	enabled: ${!disabled},
+	busy: ${busy},
 	onActivate: id => views.setSelection(id),
 }));`,
 				mount: ({ container, disposableStore }) => {
 					const views: SegmentedControl<string> = disposableStore.add(new SegmentedControl<string>(container, {
-						ariaLabel: 'Sessions', items, sizing, selectedId, onActivate: id => views.setSelection(id),
+						ariaLabel: 'Sessions', items, sizing, selectedId, enabled: !disabled, busy, onActivate: id => views.setSelection(id),
 					}));
 				},
 			};

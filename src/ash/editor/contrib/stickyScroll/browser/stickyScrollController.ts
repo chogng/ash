@@ -400,6 +400,7 @@ export class StickyScrollController extends Disposable {
 			return;
 		}
 		if (!preserveDefinition) this.clearDefinitionLink();
+		if (!this.widget.getCurrentLines().length && this.candidateProvider.getVersionId() === undefined) return;
 		const state = this.findScrollWidgetState();
 		if (this.hoveredLine !== null && !state.startLineNumbers.includes(this.hoveredLine)) {
 			this.hoveredLine = null;

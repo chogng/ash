@@ -575,7 +575,7 @@ function upgradeMarkdownCheckboxes(
 		const detachedHost = h(ownerDocument, 'span');
 		const checkbox = owner.add(new Checkbox(detachedHost, {
 			checked: input.checked,
-			disabled: true,
+			enabled: false,
 			ariaLabel: input.closest('li')?.textContent?.trim() || localize('markdown.task', 'Task'),
 		}));
 		checkbox.element.classList.add('ash-markdown-checkbox');

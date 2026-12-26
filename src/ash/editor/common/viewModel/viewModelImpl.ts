@@ -728,7 +728,7 @@ export class ViewModel extends Disposable implements IViewModel {
 
 	private connectLayout(): void {
 		this._register(this.viewLayout.onDidScroll(event => {
-			this.publishVisibleLines(false);
+			if (event.scrollTopChanged || event.scrollHeightChanged || event.heightChanged) this.publishVisibleLines(false);
 			this.events.emitSingleViewEvent(new viewEvents.ViewScrollChangedEvent(event));
 			this.events.emitOutgoingEvent(new ScrollChangedEvent(
 				event.oldScrollWidth, event.oldScrollLeft, event.oldScrollHeight, event.oldScrollTop,

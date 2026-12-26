@@ -4,10 +4,10 @@ Run from the repository root:
 
 ```sh
 pnpm component-explorer
-node test/componentFixtures/build.mts
-node test/componentFixtures/build.mts --serve
-node test/componentFixtures/find.mts ToolCall
-node test/componentFixtures/performance.mts
+pnpm component-explorer:build
+pnpm component-explorer:preview
+pnpm component-explorer:find ToolCall
+pnpm component-explorer:perf
 pnpm test:component-fixtures
 pnpm test:component-fixtures:unit
 pnpm test:component-fixtures:ci
@@ -23,13 +23,13 @@ The explorer command prints a local URL. Stop the server with Ctrl+C after use. 
 
 The [Pages workflow](../../.github/workflows/pages.yml) rebuilds the [public site](https://chogng.github.io/ash/ui/) on pushes to `main` that touch the component sources, examples, assets or build inputs. A failed build leaves the previous site online. To rebuild manually, run `gh workflow run pages.yml --ref main`. The old `gh-pages` snapshot is no longer used. Only use public sample data in fixtures.
 
-Run `node test/componentFixtures/build.mts` to produce `.build/component-fixtures/site/`. The build uses the repository's Playwright Chromium installation to check the default preview and export `catalog.json`. Run `node test/componentFixtures/build.mts --serve` to serve that directory on loopback. For an internal site, serve the entire directory at one HTTP(S) origin with its relative paths intact. It contains bundled product code, local sample data and repo-relative paths. The website needs no live workspace, model provider or app server. A fresh build replaces the previous output.
+Run `pnpm component-explorer:build` to produce `.build/component-fixtures/site/`. The build uses the repository's Playwright Chromium installation to check the default preview and export `catalog.json`. Run `pnpm component-explorer:preview` to serve that directory on loopback. For an internal site, serve the entire directory at one HTTP(S) origin with its relative paths intact. It contains bundled product code, local sample data and repo-relative paths. The website needs no live workspace, model provider or app server. A fresh build replaces the previous output.
 
-`node test/componentFixtures/find.mts SearchBox` queries the built catalog by name, description, implementation path, example path or control option. Results group theme variants and prefer light mode unless a themed ID was supplied. Open the relative `preview` URL on the printed server. Read `source` for implementation and `exampleSource` for composition. Native HTML examples can omit `source`. Rebuild after editing fixtures. In development the browser catalog updates with the source.
+`pnpm component-explorer:find SearchBox` queries the built catalog by name, description, implementation path, example path or control option. For example, `source` points to [SessionsSearchBox](../../src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts) and `exampleSource` shows [how to use it](../../src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts). Native HTML examples can omit `source`. Results group themes and prefer light mode unless a themed ID was supplied. Open the relative `preview` URL on the printed server. Rebuild after editing fixtures. In development the browser catalog updates with the source.
 
 ## Browse and reproduce a component
 
-The sidebar groups scenarios by purpose, with one entry per scenario across all four themes. Search by component name, fixture ID, description or source path. A full themed ID selects that theme when the matching entry opens. The default page is Button. **Host** defaults to Agent Window, using the production window styles, default fonts and desktop selectors. Shared controls removes that window context for comparison. Neither option starts a full app or reads the user's settings. Direct screenshot fixtures without the preview flag keep the original isolated environment.
+The sidebar groups scenarios by purpose, with one entry per scenario across all four themes. Search by component name, fixture ID, description or source path. A full themed ID selects that theme when the matching entry opens. The default page is Button. **Host** defaults to Agent Window, using the production window styles, warm palette, default fonts and desktop selectors. Shared controls uses the base theme for comparison. Neither option starts a full app or reads the user's settings. Direct screenshot fixtures without the preview flag keep the original isolated environment.
 
 - **Foundations** shows registered base colors, font sizes, spacing, corner radii and a selection of product icons.
 - **Actions, Forms, Navigation and Display** use production controls. Properties sets their initial options. Changing a property disposes the current control and mounts a fresh instance in the same preview. Typing into a field or toggling a checkbox affects only that instance. Reset restores default properties.
@@ -64,7 +64,9 @@ node test/componentFixtures/performance.mts --source-ref HEAD --out .build/compo
 node test/componentFixtures/performance.mts --baseline .build/component-fixtures/performance/before.json
 ```
 
-The CLI starts an isolated local fixture server. It uses the actual browser transcript and chat composer. One warm-up page precedes three fresh measured pages by default. Each page runs the same 128-chunk prose and mixed Markdown workloads, 128 updates while hidden, 100 history turns with tools and code, and typing during 90 appended messages. A missing final marker, changed code, hidden DOM mutation, lost input or unbounded history fails the run. Raw samples and the median of per-run metrics go under `.build/component-fixtures/performance/`.
+The CLI starts an isolated local fixture server with the browser transcript and chat composer. One warm-up page precedes three fresh measured pages by default. Each page runs the same 128-chunk prose and mixed Markdown workloads, 128 updates while hidden, 100 history turns with tools and code, and typing during 90 appended messages. A missing final marker, changed code, hidden DOM mutation, lost input or unbounded history fails the run. Raw samples and the median of per-run metrics go under `.build/component-fixtures/performance/`.
+
+The same page then appends 128 text deltas to a visible reply and 128 more while the reader is halfway up the transcript and the reply is unmounted. `visibleAppendMs` and `offscreenAppendMs` sum synchronous processing for 16 batches of eight deltas each. They exclude the waits between frames and deferred Markdown rendering. Each sample records model getter reads, synchronous composer mutation records and presentation listener counts under `stream`. The run checks the reading position, latest text after remount and listener disposal. Record a new baseline when the workload version changes.
 
 Keydown to the second animation frame approximates a rendering opportunity. It cannot establish physical display latency. Mounted history rows include overscan. Heap samples are post-GC JavaScript heap sizes before mounting, during chat and after widget disposal, including retained fixture services and browser caches. They do not measure process memory. This runner excludes Electron startup, Rust, IPC and provider latency.
 
@@ -138,7 +140,7 @@ pnpm test:component-fixtures:compare --baseline-ref HEAD --out .build/component-
 
 Capture writes `.build/component-fixtures/screenshots/current/manifest.json` and content-addressed PNGs. Screenshots include the union of real roots, preserving popup position and overlap. Computed state must remain stable and repeated PNGs must match byte for byte. Manifests record platform, Chromium version, labels, hashes, and errors. Rendering failures and exhausted budgets remain explicit and make screenshot commands fail.
 
-`component-explorer-diff.json` selects sessions through `compare.current` and `compare.baseline`; the baseline owns `source.worktree.ref`. `--baseline-ref` overrides it. The runner resolves a commit and creates a detached worktree under `.build/`. Both sides use the current fixture harness and installed dependencies; the baseline Vite resolver loads production modules and CSS from that worktree. This tests older product code even when it predates fixture infrastructure. It compares current scenarios against older product behavior, rather than historical fixture definitions or dependency versions.
+`component-explorer-diff.json` selects sessions through `compare.current` and `compare.baseline`. The baseline sets `source.worktree.ref`, which `--baseline-ref` can override. The runner resolves a commit and creates a detached worktree under `.build/`. Vite loads baseline production modules and CSS from that worktree. Both sides use the current fixtures, installed dependencies and generated inputs such as protocol bindings, localization catalogs and WebAssembly modules. Choose a revision compatible with those inputs.
 
 Comparison requires isolated launched servers; attach-only configs cannot switch production sources. The current session clears the baseline override. Cleanup checks the exact owned worktree path and removes it without `--force`, preserving unexpected edits. Existing user worktrees and both source checkouts are preserved.
 

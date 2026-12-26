@@ -588,6 +588,8 @@ export class InlineCompletionsController extends Disposable {
 	}
 
 	public hide(): void {
+		// Content, selection and typing can all invalidate the same completion.
+		if (!this.source && !this.suggestion && !this.scheduler.isScheduled() && !this.renameRequest) return;
 		const source = this.source;
 		this.source = undefined;
 		this.suggestion?.item.lifetime.pause();

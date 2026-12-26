@@ -34,8 +34,7 @@ const feedback = defineThemedFixtureGroup({ path: 'feedback/' }, {
 			container.append(actions);
 			store.add(new Button(actions, { ...defaultButtonStyles, label: 'Save', presentation: 'primary', onClick: validate }));
 			store.add(new Button(actions, { ...defaultButtonStyles, label: 'Save', presentation: 'secondary', enabled: false }));
-			const busy = store.add(new Button(actions, { ...defaultButtonStyles, label: 'Saving', presentation: 'secondary', enabled: false }));
-			busy.element.setAttribute('aria-busy', 'true');
+			const busy = store.add(new Button(actions, { ...defaultButtonStyles, label: 'Saving', presentation: 'secondary', busy: true }));
 			busy.element.prepend(createLoadingSpinner(doc));
 			return [container];
 		},

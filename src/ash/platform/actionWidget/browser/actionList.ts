@@ -236,7 +236,7 @@ export class ActionList<T> extends Disposable {
 	private filterText = '';
 	private readonly filterHost: HTMLElement | undefined;
 	private readonly preview: Button | undefined;
-	private readonly help = this._register(new MutableDisposable<DisposableStore>());
+	private readonly help = this._register(new MutableDisposable<DisposableStore & { readonly dialog: Dialog }>());
 	private readonly layoutRequested = this._register(new Emitter<void>());
 	public readonly onDidRequestLayout = this.layoutRequested.event;
 	private focusedEntry: IActionListItem<T> | undefined;
@@ -412,9 +412,9 @@ export class ActionList<T> extends Disposable {
 					disableDefaultAction: true,
 					detail: provider.provideContent(),
 				}));
-				this.help.value = lifetime;
+				this.help.value = Object.assign(lifetime, { dialog });
 				void dialog.show().finally(() => {
-					if (this.help.value === lifetime) {
+					if (this.help.value?.dialog === dialog) {
 						this.help.clear();
 					}
 				});
@@ -731,7 +731,7 @@ export class ActionList<T> extends Disposable {
 	}
 
 	public contains(target: Node): boolean {
-		return this.domNode.contains(target) || this.menu?.contains(target) === true;
+		return this.domNode.contains(target) || this.menu?.contains(target) === true || this.help.value?.dialog.domNode.contains(target) === true;
 	}
 
 	public focus(focusItem = true): void {

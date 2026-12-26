@@ -97,6 +97,10 @@
 	cursor: default;
 }
 
+.ash-button.busy:enabled {
+	cursor: progress;
+}
+
 .ash-button-small {
 	min-height: 24px;
 	padding: 2px 8px;
@@ -115,14 +119,14 @@
 	);
 }
 
-.ash-button-primary:not(:disabled):hover {
+.ash-button-primary:not(:disabled, .busy):hover {
 	background: var(
 		--ash-button-style-hover-background,
 		var(--ash-button-primaryHoverBackground)
 	);
 }
 
-.ash-button-primary:not(:disabled):active {
+.ash-button-primary:not(:disabled, .busy):active {
 	background: var(--ash-button-background);
 }
 
@@ -141,14 +145,14 @@
 	);
 }
 
-.ash-button-secondary:not(:disabled):hover {
+.ash-button-secondary:not(:disabled, .busy):hover {
 	background: var(
 		--ash-button-style-secondary-hover-background,
 		var(--ash-button-hoverBackground)
 	);
 }
 
-.ash-button-secondary:not(:disabled):active {
+.ash-button-secondary:not(:disabled, .busy):active {
 	background: var(--ash-button-activeBackground);
 }
 
@@ -158,7 +162,7 @@
 	background: var(--ash-button-danger-background, transparent);
 }
 
-.ash-button-danger:not(:disabled):hover {
+.ash-button-danger:not(:disabled, .busy):hover {
 	background: color-mix(
 		in srgb,
 		var(--ash-error-foreground) var(--ash-button-danger-hover-opacity, 12%),
@@ -166,7 +170,7 @@
 	);
 }
 
-.ash-button-danger:not(:disabled):active {
+.ash-button-danger:not(:disabled, .busy):active {
 	background: color-mix(
 		in srgb,
 		var(--ash-error-foreground) 20%,

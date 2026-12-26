@@ -61,8 +61,12 @@ test('linked editing cancels stale and disposed provider requests', async () => 
 	await waitFor(() => tokens.length === 1);
 
 	fixture.selections.setSelections([Selection.fromPositions(new Position(1, 3))]);
-	await waitFor(() => tokens.length === 2);
 	assert.equal(tokens[0]!.isCancellationRequested, true);
+	await Promise.resolve();
+	fixture.selections.setSelections([Selection.fromPositions(new Position(1, 4))]);
+	await Promise.resolve();
+	assert.equal(tokens.length, 1);
+	await waitFor(() => tokens.length === 2);
 
 	fixture[Symbol.dispose]();
 	assert.equal(tokens[1]!.isCancellationRequested, true);
@@ -155,7 +159,7 @@ function beforeInputEvent(targetWindow: typeof browserEnvironment.window, data: 
 }
 
 async function waitFor(predicate: () => boolean): Promise<void> {
-	for (let attempt = 0; attempt < 20; attempt += 1) {
+	for (let attempt = 0; attempt < 200; attempt += 1) {
 		if (predicate()) return;
 		await new Promise<void>(resolve => setTimeout(resolve, 0));
 	}

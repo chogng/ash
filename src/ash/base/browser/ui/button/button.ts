@@ -51,6 +51,8 @@ export interface IButtonOptions extends Partial<IButtonStyles> {
 	hoverGroupId?: string;
 	hoverAnchorPosition?: AnchorPosition;
 	enabled?: boolean;
+	/** Prevent repeat activation during a pending operation without moving focus. */
+	busy?: boolean;
 	checked?: boolean;
 	onClick?: (event: DOMEventMap['click']) => void;
 }
@@ -77,6 +79,7 @@ export class Button extends Disposable {
 	private readonly usesLabelAsAriaLabel: boolean;
 	private currentIcon: Icon | undefined;
 	private currentPresentation: ButtonPresentation;
+	private busyBlocker?: MutableDisposable<IDisposable>;
 	readonly onDidClick: Event<DOMEventMap['click']>;
 
 	constructor(container: HTMLElement, options: IButtonOptions) {
@@ -105,6 +108,7 @@ export class Button extends Disposable {
 		].filter(value => value !== false).join(' '));
 		this.root = root;
 		this.element = root.domNode;
+		if (options.busy) this.busy = true;
 		const properties = {
 			'--ash-button-style-foreground': options.buttonForeground,
 			'--ash-button-style-background': options.buttonBackground,
@@ -147,6 +151,20 @@ export class Button extends Disposable {
 
 	set enabled(value: boolean) { this.element.disabled = !value; }
 	get enabled(): boolean { return !this.element.disabled; }
+
+	get busy(): boolean { return !!this.busyBlocker?.value; }
+	set busy(value: boolean) {
+		if (this.isDisposed || this.busy === value) return;
+		this.element.classList.toggle('busy', value);
+		setAriaAttribute(this.element, 'busy', value || undefined);
+		if (value) {
+			// Capture clicks before action listeners and the native submit/reset default.
+			const blocker = this.busyBlocker ??= this._register(new MutableDisposable<IDisposable>());
+			blocker.value = addDisposableListener(this.element, 'click', event => stopEvent(event, { immediate: true }), true);
+		} else {
+			this.busyBlocker?.clear();
+		}
+	}
 
 	focus(): void { this.element.focus(); }
 
@@ -306,6 +324,12 @@ export class ButtonWithDropdown extends Disposable {
 	focus(): void { this.primaryButton.focus(); }
 
 	get enabled(): boolean { return this.primaryButton.enabled; }
+	get busy(): boolean { return this.primaryButton.busy; }
+	set busy(value: boolean) {
+		this.primaryButton.busy = value;
+		this.dropdownButton.busy = value;
+		if (value) this.menu.hide();
+	}
 	get label(): string { return this.primaryButton.label; }
 	set label(value: string) { this.primaryButton.label = value; }
 	set enabled(value: boolean) {
@@ -322,7 +346,7 @@ export class ButtonWithDropdown extends Disposable {
 			return [];
 		}
 		const primary: IAction = {
-			id: 'button.primary', label: this.primaryButton.label, tooltip: '', enabled: this.primaryButton.enabled,
+			id: 'button.primary', label: this.primaryButton.label, tooltip: '', enabled: this.primaryButton.enabled && !this.primaryButton.busy,
 			run: () => this.primaryButton.element.click(),
 		};
 		return this.options.addPrimaryActionToDropdown === false ? actions : [primary, new Separator(), ...actions];

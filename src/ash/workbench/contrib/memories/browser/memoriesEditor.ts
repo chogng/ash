@@ -823,7 +823,7 @@ class MemoriesEditor extends Disposable {
 	}
 	private switchRow(container: HTMLElement, title: string, description: string): Switch {
 		const row = this.row(container, title, description, true);
-		const toggle = this._register(new Switch(row, { ...defaultToggleStyles, ariaLabel: title, disabled: true }));
+		const toggle = this._register(new Switch(row, { ...defaultToggleStyles, ariaLabel: title, enabled: false }));
 		const hint = row.querySelector('.ash-configuration-setting-description')!;
 		hint.id = `memory-description-${generateUuid()}`;
 		toggle.input.setAttribute('aria-describedby', hint.id);

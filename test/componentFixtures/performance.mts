@@ -103,11 +103,61 @@ async function measure(page: Page, url: string) {
 	};
 	const [{ frameMs, inputMs, text }] = await Promise.all([sampling, type()]);
 	if (text !== draft || inputMs.length !== draft.length) throw new Error('Typing was interrupted or missed samples: ' + JSON.stringify({ text, samples: inputMs.length }));
-	await page.evaluate(() => window.ashChatTranscriptIntegration.closeChatApp());
+	const stream = await page.evaluate(async () => {
+		const api = window.ashChatTranscriptIntegration;
+		const frame = () => new Promise<void>(done => requestAnimationFrame(() => done()));
+		const viewport = document.querySelector<HTMLElement>('#app-chat .ash-chat-transcript-viewport > .ash-scrollbar-viewport')!;
+		const composer = document.querySelector<HTMLElement>('#app-chat .ash-chat-input-part')!;
+		const reply = () => viewport.querySelector('[data-item-id="live-reply"]');
+		const settle = async (ready: () => boolean) => {
+			for (let i = 0; i < 60; i++) {
+				await frame();
+				if (ready()) return;
+			}
+			throw new Error('Virtual transcript did not settle');
+		};
+		const append = async (label: string) => {
+			const before = api.presentationStats();
+			const observer = new MutationObserver(() => { });
+			observer.observe(composer, { subtree: true, childList: true, attributes: true, characterData: true });
+			const batchesMs: number[] = [];
+			let composerMutations = 0;
+			for (let batch = 0; batch < 16; batch++) {
+				const start = performance.now();
+				for (let offset = 0; offset < 8; offset++) api.appendResponseText(' ' + label + (8 * batch + offset));
+				batchesMs.push(performance.now() - start);
+				composerMutations += observer.takeRecords().length;
+				await frame();
+			}
+			observer.disconnect();
+			const after = api.presentationStats();
+			return {
+				batchesMs, composerMutations, updateMs: batchesMs.reduce((a, b) => a + b, 0),
+				inputReads: after.inputReads - before.inputReads, itemReads: after.itemReads - before.itemReads
+			};
+		};
+		api.appendChatItem({ id: 'live-reply', type: 'agentMessage', transient: true, text: 'Progress' });
+		await settle(() => !!reply());
+		const visible = await append('visible');
+		await settle(() => !!reply()?.textContent?.includes('visible127'));
+		viewport.scrollTop = viewport.scrollHeight / 2;
+		await settle(() => !reply());
+		await frame();
+		const top = viewport.scrollTop;
+		const offscreen = await append('away');
+		if (reply() || Math.abs(viewport.scrollTop - top) > 1) throw new Error('Reading position changed during streaming');
+		viewport.scrollTop = viewport.scrollHeight;
+		await settle(() => !!reply()?.textContent?.includes('away127'));
+		const listeners = api.presentationStats().listeners;
+		api.closeChatApp();
+		const retained = api.presentationStats().listeners;
+		if (retained) throw new Error('Detached chat still observes presentation updates');
+		return { visible, offscreen, listeners, retained };
+	});
 	if (await page.locator('.ash-chat-input-editor').count()) throw new Error('Chat input retained after disposal');
 	const closedBytes = await heap();
 	if (errors.length) throw new Error(errors.join('\n'));
-	return { prose, mixed, hidden, mountedRows, beforeBytes, activeBytes, closedBytes, frameMs, inputMs };
+	return { prose, mixed, hidden, stream, mountedRows, beforeBytes, activeBytes, closedBytes, frameMs, inputMs };
 }
 
 type Sample = Awaited<ReturnType<typeof measure>>;
@@ -117,6 +167,8 @@ function summarize(samples: Sample[]) {
 		proseUpdateP95Ms: median(sample => percentile(sample.prose.updateSamplesMs, 0.95)),
 		mixedUpdateP95Ms: median(sample => percentile(sample.mixed.updateSamplesMs, 0.95)),
 		mixedWallMs: median(sample => sample.mixed.wallMs),
+		visibleAppendMs: median(sample => sample.stream.visible.updateMs),
+		offscreenAppendMs: median(sample => sample.stream.offscreen.updateMs),
 		frameP95Ms: median(sample => percentile(sample.frameMs, 0.95)),
 		keyToSecondFrameP95Ms: median(sample => percentile(sample.inputMs, 0.95)),
 		mountedRows: median(sample => sample.mountedRows),
@@ -153,7 +205,7 @@ try {
 		abort.signal.addEventListener('abort', () => { void browser.close(); });
 		try {
 			const viewport = { width: 1280, height: 900 };
-			const environment = { version: 1, browser: browser.version(), host: hostname(), platform: platform(), arch: arch(), cpu: cpus()[0]?.model, viewport, runs };
+			const environment = { version: 2, browser: browser.version(), host: hostname(), platform: platform(), arch: arch(), cpu: cpus()[0]?.model, viewport, runs };
 			const baseline = values.baseline ? JSON.parse(await readFile(values.baseline, 'utf8')) : undefined;
 			if (baseline && JSON.stringify(baseline.environment) !== JSON.stringify(environment)) throw new Error('Different machine, runtime or workload. Record a matching baseline.');
 			const samples: Sample[] = [];

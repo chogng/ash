@@ -2,7 +2,7 @@ import { observeGreetingName } from '../../common/profile.js';
 import { observeSessionsChatInputExpanded } from '../../../../services/sessions/common/configuration.js';
 import type { ActionViewItemProvider } from '../../../../../base/browser/ui/actionbar/actionbar.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
-import { status as announceStatus } from '../../../../../base/browser/ui/aria/aria.js';
+import { setAriaAttribute, status as announceStatus } from '../../../../../base/browser/ui/aria/aria.js';
 import { type DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun, observableSignalFromEvent } from '../../../../../base/common/observable.js';
 import { onDidChangeLanguage, localize } from '../../../../../nls.js';
@@ -145,13 +145,14 @@ export class ReplyChatInputFactory {
 		this.bindDraft(input, model, identity => identity);
 		const update = () => {
 			const hasConversation = submitted || model.items.length > 0;
-			parent.setAttribute('aria-busy', String(model.inputState.phase === 'loading'));
+			setAriaAttribute(parent, 'busy', model.inputState.phase === 'loading');
 			parent.classList.toggle('has-conversation', hasConversation);
-			heading.hidden = hasConversation;
+			if (heading.hidden !== hasConversation) heading.hidden = hasConversation;
 			tips.update();
 		};
 		owner.add(model.onDidChangeComposer(() => { submitted = false; }));
-		owner.add(model.onDidChange(update));
+		// An append to an existing response cannot change the welcome state or tips.
+		owner.add((model.onDidChangePresentation ?? model.onDidChange)(append => { if (!append) update(); }));
 		owner.add(this.configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.TipsEnabled)) tips.update();
 		}));

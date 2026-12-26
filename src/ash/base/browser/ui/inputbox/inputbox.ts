@@ -28,6 +28,8 @@ export interface IInputBoxStyles {
 	readonly inputBorder: string | undefined;
 }
 
+export type InputBoxPresentation = 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter';
+
 export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly inputBoxStyles?: IInputBoxStyles;
 	readonly flexibleHeight?: Flexible;
@@ -43,7 +45,7 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
 	/** Form fields have additional room for text. Filters share their containing surface and keep a boundary only in high contrast. */
-	readonly presentation?: 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter';
+	readonly presentation?: InputBoxPresentation;
 	readonly readOnly?: boolean;
 	readonly enabled?: boolean;
 	/** Select the entire value when focus enters; subsequent clicks retain native caret placement. Defaults to false. */

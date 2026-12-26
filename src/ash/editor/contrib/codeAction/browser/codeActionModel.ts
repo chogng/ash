@@ -53,7 +53,10 @@ export class CodeActionModel extends Disposable {
 		this._register(diagnostics.textModel.onDidChangeLanguage(invalidate));
 		this._register(diagnostics.textModel.onWillDispose(() => this.reset()));
 		this._register(editor.onDidChangeModel(invalidate));
-		this._register(editor.onDidChangeCursorSelection(invalidate));
+		this._register(editor.onDidChangeCursorSelection(event => {
+			// The content listener already reset this revision. The timer reads the final selection.
+			if (event.modelVersionId === event.oldModelVersionId || this.current !== CodeActionsState.Empty) invalidate();
+		}));
 		this._register(editor.onDidBlurEditorWidget(() => {
 			this.automatic.cancel();
 			// Manual actions hand focus to ActionWidget; that menu owns dismissal and cancellation.

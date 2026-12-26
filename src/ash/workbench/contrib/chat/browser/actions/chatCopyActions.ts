@@ -1,8 +1,6 @@
 import { localize, localize2 } from '../../../../../nls.js';
 import { getActiveDocument, h } from '../../../../../base/browser/dom.js';
-import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
-import type { Button } from '../../../../../base/browser/ui/button/button.js';
-import { RunOnceScheduler } from '../../../../../base/common/async.js';
+import type { ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
@@ -21,49 +19,14 @@ import { getCompletedChatResponseSource, type IChatListItem } from '../../common
 import { ChatContextMenuActionContext, ChatMessageActionContext, IChatWidgetService, unwrapChatResponseActionContext } from '../chat.js';
 import { renderChatClipboardHtml, toPortableMarkdown } from '../widget/chatClipboard.js';
 import { expandChatRichContentForCopy } from '../widget/chatMarkdownRichContent.js';
+import { CopyActionViewItem, type CopyActionOperation } from '../widget/copyActionViewItem.js';
 
 // Single-host owners retain the established local address namespace.
 const connectionAuthority = 'local';
 export const CopyItemActionId = 'workbench.action.chat.copyItem';
 
-const copyFeedbackDuration = 1200;
-
-class ChatCopyFeedback extends Disposable {
-	readonly status: HTMLElement;
-	private readonly clear = this._register(new RunOnceScheduler(() => { this.button.icon = Lxicon.copy; }, copyFeedbackDuration));
-	private copying = false;
-
-	constructor(private readonly button: Button, container: HTMLElement, private readonly accessibility: IAccessibilityService) {
-		super();
-		this.status = h(container.ownerDocument, 'span', { className: 'ash-chat-message-copy-status', attributes: { role: 'status' } });
-		container.append(this.status);
-		this._register(toDisposable(() => this.status.remove()));
-	}
-
-	async copy(run: () => unknown, isCurrent: () => boolean): Promise<void> {
-		if (this.copying || !isCurrent()) return;
-		this.copying = true;
-		this.button.element.setAttribute('aria-busy', 'true');
-		this.clear.cancel();
-		this.button.icon = Lxicon.copy;
-		this.status.textContent = '';
-		try {
-			await run();
-			if (this.isDisposed || !isCurrent()) return;
-			this.button.icon = Lxicon.check;
-			this.clear.schedule();
-			this.accessibility.status(localize('chat.message.copied', 'Message copied.'));
-		} catch (error) {
-			if (!this.isDisposed && isCurrent()) this.status.textContent = localize('chat.message.copyFailed', 'Could not copy message: {0}', String(error));
-		} finally {
-			this.copying = false;
-			this.button.element.removeAttribute('aria-busy');
-		}
-	}
-}
-
-class ChatCopyActionViewItem extends ButtonActionViewItem {
-	private feedback: ChatCopyFeedback | undefined;
+class ChatCopyActionViewItem extends CopyActionViewItem {
+	private status: HTMLElement | undefined;
 
 	constructor(action: MenuItemAction, options: ActionViewItemOptions, @IAccessibilityService private readonly accessibility: IAccessibilityService) {
 		super(action, options);
@@ -72,21 +35,32 @@ class ChatCopyActionViewItem extends ButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
 		const row = this.actionContext;
-		this.feedback = this._register(new ChatCopyFeedback(this.button, row instanceof ChatMessageActionContext ? row.actions : container, this.accessibility));
+		const status = this.status = h(container.ownerDocument, 'span', { className: 'ash-chat-message-copy-status', attributes: { role: 'status' } });
+		(row instanceof ChatMessageActionContext ? row.actions : container).append(status);
+		this._register(toDisposable(() => status.remove()));
 	}
 
 	override setActionContext(context: unknown): void {
 		super.setActionContext(context);
-		if (this.feedback && context instanceof ChatMessageActionContext && this.feedback.status.parentElement !== context.actions) {
-			context.actions.append(this.feedback.status);
+		if (this.status && context instanceof ChatMessageActionContext && this.status.parentElement !== context.actions) {
+			context.actions.append(this.status);
 		}
 	}
 
-	protected override async runAction(): Promise<void> {
+	protected override getCopyOperation(): CopyActionOperation | undefined {
 		const row = this.actionContext;
-		if (!(row instanceof ChatMessageActionContext) || !row.visible) return;
+		const status = this.status;
+		if (!(row instanceof ChatMessageActionContext) || !status) return undefined;
 		const item = row.item;
-		await this.feedback?.copy(() => this.action.run(item), () => row.visible && row.item === item && !!item.text);
+		return {
+			isCurrent: () => this.actionContext === row && row.visible && row.item === item && !!item.text,
+			run: () => {
+				status.textContent = '';
+				return this.action.run(item);
+			},
+			onSuccess: () => this.accessibility.status(localize('chat.message.copied', 'Message copied.')),
+			onError: error => { status.textContent = localize('chat.message.copyFailed', 'Could not copy message: {0}', String(error)); },
+		};
 	}
 }
 

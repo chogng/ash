@@ -26,6 +26,7 @@ export class FormatOnType extends Disposable {
 		super();
 		this._register(editor.onDidType(text => {
 			this.cancel();
+			if (!text || !this.editor.getOption(EditorOption.formatOnType) || this.editor.getOption(EditorOption.readOnly)) return;
 			void this.trigger(text).catch(error => { if (!this.isDisposed) this.onError(error); });
 		}));
 		this._register(editor.onDidChangeConfiguration(() => this.cancel()));
@@ -44,8 +45,7 @@ export class FormatOnType extends Disposable {
 	private async trigger(text: string): Promise<void> {
 		const model = this.editor.getModel();
 		const selections = this.editor.getSelections();
-		if (!model || !text || !this.editor.getOption(EditorOption.formatOnType) || this.editor.getOption(EditorOption.readOnly)
-			|| !selections?.length || selections.some(selection => !selection.isEmpty())) return;
+		if (!model || !selections?.length || selections.some(selection => !selection.isEmpty())) return;
 		const source = new CancellationTokenSource();
 		this.pending = source;
 		try {

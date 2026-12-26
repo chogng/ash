@@ -45,6 +45,7 @@ export class CodeLensContribution extends Disposable {
 			this.scheduleRefresh();
 		}));
 		this._register(viewport.textModel.onDidChangeContent(() => {
+			if (!this.request && !this.cachedModel && this.currentModel === CodeLensModel.Empty && !this.providers.has(viewport.textModel)) return;
 			this.setModel(CodeLensModel.Empty);
 			this.clearWidgets();
 			this.scheduleRefresh();

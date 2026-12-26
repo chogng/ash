@@ -32,7 +32,7 @@ export class InlayHintsController extends Disposable {
 	private visible = false;
 	private request: CancellationTokenSource | undefined;
 	private readonly debounce: IFeatureDebounceInformation;
-	private readonly session = this._register(new DisposableStore());
+	private session: DisposableStore | undefined;
 	private readonly resolvers = new Map<InlayHint, () => Promise<InlayHint>>();
 	private readonly scheduler: RunOnceScheduler;
 	private readonly modifierKeys: ModifierKeyEmitter;
@@ -98,6 +98,8 @@ export class InlayHintsController extends Disposable {
 		const model = this.viewport.textModel;
 		if (this.isDisposed || model.isDisposed()) return;
 		const controller = this.request = new CancellationTokenSource();
+		const session = this.session = new DisposableStore();
+		let resolution: CancellationTokenSource | undefined;
 		const request = {
 			...createLanguageFeatureRequest(model, model.getLanguageId(), controller.token),
 			resource: model.uri,
@@ -109,20 +111,26 @@ export class InlayHintsController extends Disposable {
 			for (const provider of this.languageFeaturesService.inlayHintsProvider.ordered(model)) {
 				if (!isLanguageFeatureRequestCurrent(request)) return;
 				try {
-					if (provider.onDidChangeInlayHints) this.session.add(provider.onDidChangeInlayHints(() => this.schedule()));
+					if (provider.onDidChangeInlayHints) session.add(provider.onDidChangeInlayHints(() => this.schedule()));
 					const result = await provider.provideInlayHints(request.model, request.range, controller.token);
 					if (!result) continue;
 					if (!isLanguageFeatureRequestCurrent(request)) {
 						result.dispose();
 						return;
 					}
-					this.session.add(toDisposable(() => result.dispose()));
+					session.add(toDisposable(() => result.dispose()));
 					for (const original of result.hints) {
 						const hint = normalizeLanguageInlayHint(original);
 						hints.push(hint);
 						if (provider.resolveInlayHint) {
 							let pending: Promise<InlayHint> | undefined;
-							this.resolvers.set(hint, () => pending ??= (async () => await provider.resolveInlayHint!(original, controller.token) ?? original)());
+							this.resolvers.set(hint, () => pending ??= (async () => {
+								if (!resolution) {
+									resolution = new CancellationTokenSource();
+									session.add(toDisposable(() => resolution?.dispose(true)));
+								}
+								return await provider.resolveInlayHint!(original, resolution.token) ?? original;
+							})());
 						}
 					}
 				} catch (error) {
@@ -139,6 +147,13 @@ export class InlayHintsController extends Disposable {
 			if (isLanguageFeatureRequestCurrent(request)) {
 				this.clear();
 				this.onError(error);
+			}
+		} finally {
+			// A completed provider call owns no pending work. The result and
+			// any lazy resolution outlive it until the next invalidation.
+			if (this.request === controller) {
+				this.request = undefined;
+				controller.dispose();
 			}
 		}
 	}
@@ -165,10 +180,13 @@ export class InlayHintsController extends Disposable {
 
 	private clear(): void {
 		this.scheduler.cancel();
+		if (!this.session) return;
+		const session = this.session;
+		this.session = undefined;
 		this.request?.dispose(true);
 		this.request = undefined;
 		this.resolvers.clear();
-		this.session.clear();
+		session.dispose();
 		this.hints = [];
 		this.rendered = undefined;
 		this.decorations.clear();

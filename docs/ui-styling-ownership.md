@@ -24,6 +24,18 @@ A host supplies semantic state through the control's public API. The control kee
 
 Choose an existing presentation when the same interaction needs a different appearance. Add a named variant at the owning control when the distinction is reusable. A separate action view is justified by a different interaction, DOM structure, accessibility model or lifetime. Keep one-off placement on the host.
 
+| Public API              | Meaning                                                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `presentation`          | Selects a visual treatment. A search `variant` bundles the presentation and icon for its host. Use `size` for a button size and `sizing` for a layout strategy.                                          |
+| `enabled`               | Defaults to true. Set it on construction or on the live control. Individual options keep their own `disabled` flags when the control is re-enabled.                                                      |
+| `readOnly`              | Keeps an enabled text field focusable and selectable while preventing edits.                                                                                                                             |
+| `busy`                  | Blocks repeat activation during an operation without overwriting `enabled`. Buttons and segments retain focus. Checkboxes and switches temporarily disable their native input to prevent a value change. |
+| `checked` and `current` | A boolean field or pressed command uses `checked`. A session row uses `current` to mark the open destination independently of hover and keyboard focus.                                                  |
+
+The feature owns validation rules, timing and the lifetime of async operations. The field presents the current error and associates it with the input. When an operation ends, clear `busy` and respect the latest `enabled` value, including changes made while the request was running.
+
+When several states depend on the same model event, read one snapshot and update them together. Text appended to an existing chat response leaves the composer state unchanged. The [chat widget](../src/ash/workbench/contrib/chat/browser/widget/chatWidget.ts) sends that update directly to the list.
+
 ## Composition boundaries
 
 ### Commands and navigation

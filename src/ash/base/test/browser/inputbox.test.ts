@@ -43,6 +43,27 @@ suite('InputBox focus selection in the browser', () => {
 		await expect(input).toHaveValue('ABCDEF');
 	});
 
+	test('long validation messages wrap within the field and align with editable text', async () => {
+		const fields = browser.page.locator('section .ash-input-box-field');
+		await expect(fields).toHaveCount(3);
+		for (const field of await fields.all()) {
+			const bounds = await field.evaluate(box => {
+				const input = box.querySelector('input')!;
+				const range = document.createRange();
+				range.selectNodeContents(box.querySelector('[role="alert"]')!);
+				return {
+					input: input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingInlineStart),
+					message: range.getBoundingClientRect().left,
+					lines: range.getClientRects().length,
+					overflow: box.scrollWidth - box.clientWidth,
+				};
+			});
+			expect(bounds.message).toBeCloseTo(bounds.input, 0);
+			expect(bounds.lines).toBeGreaterThan(1);
+			expect(bounds.overflow).toBe(0);
+		}
+	});
+
 	test('multiline sizing is independent of the field variant', async () => {
 		const { page } = browser;
 		for (const variant of ['default', 'instructions']) {

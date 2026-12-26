@@ -131,6 +131,14 @@ export class SessionListRowRenderer extends Disposable {
 		return this.fullTitle;
 	}
 
+	/** Navigation is independent of keyboard focus and temporary menu targets. */
+	set current(value: boolean) {
+		this.element.classList.toggle('selected', value);
+		setAriaAttribute(this.button, 'current', value ? 'page' : false);
+	}
+
+	get current(): boolean { return this.button.getAttribute('aria-current') === 'page'; }
+
 	setTitle(title: string, label: string): void {
 		this.fullTitle = title;
 		this.label.setTitle(label);

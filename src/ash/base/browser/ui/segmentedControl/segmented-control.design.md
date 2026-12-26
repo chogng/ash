@@ -4,11 +4,16 @@ kind: "component"
 isDraft: true
 component:
   implementation: "src/ash/base/browser/ui/segmentedControl/segmentedControl.ts"
+  fixtures:
+    - "navigation/SegmentedControl/ash-light"
   api:
+    - "SegmentedControlOptions.presentation"
+    - "SegmentedControlOptions.sizing"
     - "SegmentedControlOptions.onActivate"
     - "SegmentedControlOptions.inToolbar"
     - "SegmentedControl.setSelection"
-    - "SegmentedControl.setBusy"
+    - "SegmentedControl.enabled"
+    - "SegmentedControl.busy"
 ---
 
 # Segmented control

@@ -364,6 +364,39 @@ suite('Shared chat Markdown rendering', () => {
 		});
 	}
 
+	test('streaming Markdown keeps price rows until a later dollar closes an inline formula', async () => {
+		using scope = services();
+		using renderer = scope.createInstance(ChatContentMarkdownRenderer);
+		using part = scope.createInstance(ChatMarkdownContentPart, { ownerDocument: document });
+		const render = async (value: string, incomplete = true) => {
+			part.tryIncrementalUpdate({ value }, incomplete);
+			const frame = new DeferredPromise<void>();
+			using scheduled = scheduleAtNextAnimationFrame(getWindow(part.domNode), () => frame.complete());
+			await frame.p;
+		};
+		const prices = Array.from({ length: 128 }, (_, i) => `- Item ${i}: **$${i + 1}.00** [source](https://example.org)`).join('\n');
+		await render(prices);
+		const first = part.domNode.querySelector('a');
+		assert.ok(first);
+		const open = prices + '\n- Formula $x+1';
+		const lexer = mock.method(Lexer, 'lex');
+		try {
+			await render(open);
+			const lengths = lexer.mock.calls.map(call => call.arguments[0].length);
+			assert.ok(lengths.length && lengths.every(length => length < 512), `Lexed source lengths: ${lengths.join(', ')}`);
+		} finally {
+			lexer.mock.restore();
+		}
+		assert.equal(part.domNode.querySelector('a'), first);
+		assert.equal(part.domNode.querySelector('[data-latex]'), null);
+		await render(open + '$');
+		assert.deepEqual([...part.domNode.querySelectorAll('[data-latex]')].map(node => node.getAttribute('data-latex')), ['x+1']);
+		const corrected = prices + '\n- Total **$500**.\n\nDone.';
+		await render(corrected, false);
+		using expected = renderer.render({ value: corrected });
+		assert.equal(fragmentContents(part.domNode), expected.element.innerHTML);
+	});
+
 	test('streaming Markdown list markers retain the checkpoint until the last item is filled', async () => {
 		using scope = services();
 		using renderer = scope.createInstance(ChatContentMarkdownRenderer);

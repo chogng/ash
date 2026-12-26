@@ -250,16 +250,19 @@ export class ChatListItemRenderer extends Disposable {
 		return 'updated';
 	}
 
+	/** An unmounted row must use the same eligibility checks as a visible response. */
+	static isPlainResponseUpdate(previous: IChatListItem, item: IChatListItem): boolean {
+		return item.type === 'agentMessage' && previous.transient && item.transient && !!previous.text && previous.text !== item.text
+			&& previous.timestamp === item.timestamp && equals(previous.citations, item.citations)
+			&& !previous.content?.some(part => part.type !== 'text') && !item.content?.some(part => part.type !== 'text')
+			&& sameItemPresentation(previous, item);
+	}
+
 	/** Queues an ongoing response whose row controls and attachments are stable. */
 	public tryQueuePlainResponse(item: IChatListItem): boolean {
-		const previous = this.item;
-		// Keep controls and attachments on the synchronous path when their inputs change.
-		if (!this.markdownPart || item.type !== 'agentMessage' || !previous.transient || !item.transient || !previous.text || previous.text === item.text
-			|| this.responseActionContext?.isReading
-			|| !equals(previous.citations, item.citations)
-			|| previous.content?.some(part => part.type !== 'text') || item.content?.some(part => part.type !== 'text')
+		if (!this.markdownPart || this.responseActionContext?.isReading
 			|| this.options.onDidRequestMemoryReference && (this.memoryReferences.size || item.text.includes('memory:'))
-			|| previous.timestamp !== item.timestamp || !sameItemPresentation(previous, item)) return false;
+			|| !ChatListItemRenderer.isPlainResponseUpdate(this.item, item)) return false;
 		if (!this.markdownPart.tryQueueIncrementalUpdate(responseMarkdown(item), item.transient)) return false;
 		this.item = item;
 		return true;

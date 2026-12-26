@@ -138,7 +138,6 @@ export class ChatModelsWidget extends Disposable {
 	private loaded = false;
 	private count = 0;
 	private reportedCount = -1;
-	private readonly pendingOperations = new Set<Button>();
 	private readonly completions: HTMLElement;
 	private completionValues: string[] = [];
 	private completionIndex = -1;
@@ -456,17 +455,12 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	private async runOperation(button: Button, operation: () => Promise<void>, failureMessage = localize('models.catalog.savePreferencesFailed', 'Could not save model preferences.')): Promise<void> {
-		if (this.pendingOperations.has(button)) { return; }
-		// Keep focus and the rest of the catalog usable while this control saves.
-		this.pendingOperations.add(button);
-		button.element.setAttribute('aria-busy', 'true');
+		if (button.busy) return;
+		button.busy = true;
 		if (!this.status.hidden) { this.status.hidden = true; }
 		try { await operation(); }
 		catch { if (!this.isDisposed) { this.reportWriteError(failureMessage); } }
-		finally {
-			this.pendingOperations.delete(button);
-			button.element.removeAttribute('aria-busy');
-		}
+		finally { button.busy = false; }
 	}
 
 	private hideCompletions(): void {

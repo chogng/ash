@@ -1,15 +1,115 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { Locator } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
+import { streamingPriceList } from '../../../fixtures/chatStreamingMarkdown.js';
 import { Editor } from '../../../automation/editor.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
+// Opt in to the same isolated provider and real submission path, with recording disabled.
+// The default smoke scenario still covers selections, corrections and media.
+const benchmark = process.env.ASH_CHAT_STREAM_BENCHMARK === '1';
+
+async function measureDesktopStream(chat: Locator, input: Editor, emit: (fragment: string) => void) {
+	const page = chat.page();
+	const viewport = chat.locator('.ash-chat-list-widget .ash-scrollbar-viewport').first();
+	const source = streamingPriceList();
+	const draft = 'preserve my unsent draft while the long response is still streaming';
+	await input.waitForEditorFocus();
+	await viewport.hover();
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send('Performance.enable');
+	const timing = await chat.evaluateHandle(element => {
+		const frameMs: number[] = [];
+		const inputMs: number[] = [];
+		const keys: number[] = [];
+		const lineUpdates: number[] = [];
+		const composer = element.querySelector('.ash-chat-input-part')!;
+		const keydown = (event: KeyboardEvent) => {
+			if (!event.isTrusted || event.key.length !== 1) return;
+			keys.push(event.timeStamp);
+			requestAnimationFrame(() => requestAnimationFrame(() => inputMs.push(performance.now() - event.timeStamp)));
+		};
+		document.addEventListener('keydown', keydown, true);
+		const lines = new MutationObserver(() => {
+			const length = Array.from(composer.querySelectorAll('.stanza-editor-line-text'), node => node.textContent).join('').length;
+			for (let i = lineUpdates.length; i < Math.min(length, keys.length); i++) lineUpdates.push(performance.now() - keys[i]);
+		});
+		lines.observe(composer.querySelector('.view-lines')!, { childList: true, characterData: true, subtree: true });
+		const sample = { frameMs, keys, inputMs, lineUpdates, width: innerWidth, height: innerHeight, runtime: navigator.userAgent, markerAt: 0 };
+		const paragraphs = element.getElementsByTagName('p');
+		let last = performance.now();
+		let frame: number;
+		const tick = () => {
+			const now = performance.now();
+			frameMs.push(now - last);
+			if (!sample.markerAt && Array.from(paragraphs).some(p => p.textContent === 'Final visible marker.')) sample.markerAt = performance.timeOrigin + now;
+			last = now;
+			frame = requestAnimationFrame(tick);
+		};
+		frame = requestAnimationFrame(tick);
+		return {
+			stop() {
+				document.removeEventListener('keydown', keydown, true);
+				lines.disconnect();
+				cancelAnimationFrame(frame);
+			},
+			sample,
+		};
+	});
+	try {
+		const before = await cdp.send('Performance.getMetrics');
+		const sentMs: number[] = [];
+		const start = performance.now();
+		const stream = async () => {
+			for (let i = 0; i < 128; i++) {
+				sentMs.push(performance.now() - start);
+				emit(source.slice(Math.ceil(source.length * i / 128), Math.ceil(source.length * (i + 1) / 128)));
+				await new Promise(resolve => setTimeout(resolve, 16));
+			}
+		};
+		const scroll = async () => {
+			await new Promise(resolve => setTimeout(resolve, 850));
+			const top = await viewport.evaluate(view => view.scrollTop);
+			await page.mouse.wheel(0, -1500);
+			await expect.poll(() => viewport.evaluate(view => view.scrollTop)).toBeLessThan(top - 500);
+			return top;
+		};
+		const [, , scrollFrom] = await Promise.all([stream(), page.keyboard.type(draft, { delay: 24 }), scroll()]);
+		const body = chat.locator('.ash-chat-markdown-part').filter({ hasText: 'Final visible marker.' });
+		await expect(body).toBeAttached();
+		await chat.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+		const after = await cdp.send('Performance.getMetrics');
+		const elapsedMs = performance.now() - start;
+		const sample = await timing.evaluate(t => { t.stop(); return t.sample; });
+		const change = (name: string) => after.metrics.find(metric => metric.name === name)!.value - before.metrics.find(metric => metric.name === name)!.value;
+		await expect(input.input).toBeFocused();
+		await input.waitForEditorContents(text => text === draft);
+		await expect(body.locator('li')).toHaveCount(512);
+		expect(scrollFrom).toBeGreaterThan(500);
+		const distance = await viewport.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop);
+		expect(distance).toBeGreaterThan(500);
+		expect(sample.inputMs).toHaveLength(draft.length);
+		expect(sample.lineUpdates).toHaveLength(draft.length);
+		const markerMs = sample.markerAt - (performance.timeOrigin + start + sentMs.at(-1)!);
+		expect(markerMs).toBeGreaterThanOrEqual(0);
+		return {
+			...sample, bytes: Buffer.byteLength(source), sentMs, elapsedMs, markerMs, scrollFrom, distance,
+			taskMs: change('TaskDuration') * 1000, layoutCount: change('LayoutCount'), layoutMs: change('LayoutDuration') * 1000,
+			styleMs: change('RecalcStyleDuration') * 1000,
+		};
+	} finally {
+		await timing.evaluate(t => t.stop());
+		await timing.dispose();
+		await cdp.detach();
+	}
+}
+
 // The provider HTTP stream is controlled; profile daemon, Core, durable Thread,
 // transport and response widgets are the same ones used by the product.
-test.use({ video: 'on' });
+test.use({ video: benchmark ? 'off' : 'on' });
 
-test('Real streamed Chat responses retain code selection, focus and reading position through media and corrections', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
+test(benchmark ? 'Desktop latency during a streamed Markdown price list' : 'Real streamed Chat responses retain code selection, focus and reading position through media and corrections', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
 	const provider = 'custom-chat-response-fixture';
 	const model = { provider, model: 'chat-response-model' };
@@ -76,6 +176,25 @@ test('Real streamed Chat responses retain code selection, focus and reading posi
 		await expect.poll(() => requests.length).toBe(1);
 		await testInfo.attach('send-to-provider-latency.json', { body: JSON.stringify({ ...await submission.jsonValue(), modelRequestAt }, null, 2), contentType: 'application/json' });
 		await submission.dispose();
+		if (benchmark) {
+			const intro = message(0, 'The following prices are in USD.');
+			send({ type: 'response.output_item.added', output_index: 0, item: message(0, '') });
+			delta(0, intro.content[0].text);
+			send({ type: 'response.output_item.done', output_index: 0, item: intro });
+			await expect(chat).toContainText(intro.content[0].text);
+			send({ type: 'response.output_item.added', output_index: 1, item: message(1, '') });
+			const metrics = await measureDesktopStream(chat, input, fragment => delta(1, fragment));
+			const reply = message(1, streamingPriceList());
+			send({ type: 'response.output_item.done', output_index: 1, item: reply });
+			send({ type: 'response.completed', response: { id: 'response-fixture', status: 'completed', output: [intro, reply], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } });
+			stream!.end();
+			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
+			const saved = (await read()).turns.at(-1)!.items.filter(item => item.type === 'agentMessage');
+			expect(saved.map(item => item.text)).toEqual([intro.content[0].text, streamingPriceList()]);
+			await expect(chat.locator('.ash-chat-markdown-part li')).toHaveCount(512);
+			await testInfo.attach('desktop-stream.json', { body: JSON.stringify(metrics, null, 2), contentType: 'application/json' });
+			return;
+		}
 		const workingLogo = chat.locator('.ash-chat-working-logo');
 		await expect(workingLogo).toBeVisible();
 		await expect(workingLogo).toHaveClass(/atlas/);

@@ -4,6 +4,9 @@ kind: "component"
 isDraft: true
 component:
   implementation: "src/ash/base/browser/ui/toggle/toggle.ts"
+  fixtures:
+    - "forms/Checkbox/ash-light"
+    - "forms/Switch/ash-light"
   api:
     - "Toggle.checked"
     - "Toggle.enabled"

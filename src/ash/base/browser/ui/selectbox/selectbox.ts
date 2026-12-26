@@ -32,6 +32,7 @@ export interface ISelectBoxStyles {
 
 export interface SelectBoxOptions {
 	readonly options: readonly SelectOption[];
+	readonly enabled?: boolean;
 	readonly selectedValue?: string;
 	readonly ariaLabel?: string;
 	readonly presentation?: SelectBoxPresentation;
@@ -59,10 +60,11 @@ export class SelectBox extends Disposable {
 	private currentSelection = -1;
 	private readonly _onDidSelect = this._register(new Emitter<SelectBoxSelection>());
 	readonly onDidSelect = this._onDidSelect.event;
-	private _enabled = true;
+	private _enabled: boolean;
 
 	constructor(container: HTMLElement, options: SelectBoxOptions, private readonly styles?: ISelectBoxStyles) {
 		super();
+		this._enabled = options.enabled ?? true;
 		const dropdown = this._register(new Dropdown(container, {
 			label: '',
 			content: () => this.createPopup(),

@@ -681,21 +681,27 @@ export class ChatListWidget extends DomWidget {
 			this.pendingItems = this.items;
 			return;
 		}
-		this.reconcile(items);
+		// The virtual window must remount from the same snapshots that receive appends.
+		this.reconcile(this.items);
 	}
 
 	/** Updates the one existing row identified by a text-only model notification. */
 	public tryQueueStreamingResponse({ item, previousText }: ChatStreamingResponseUpdate): boolean {
-		const index = findLastIdx(this.items, candidate => candidate.id === item.id);
-		if (index < 0 || this.items[index].text !== previousText) return false;
-		if (this.visible) {
-			const row = this.renderedItems.get(item.id);
-			if (row?.item.text !== previousText || !row.tryQueuePlainResponse(item)) return false;
-		} else {
+		const rows = this.visible ? this.virtualRows : undefined;
+		const index = rows ? rows.indexOf(item.id) : findLastIdx(this.items, candidate => candidate.id === item.id);
+		if (index === undefined || index < 0 || this.items[index].text !== previousText) return false;
+		const row = this.renderedItems.get(item.id);
+		if (!this.visible) {
 			// Hidden rows catch up once on show, including appends received while detached.
 			this.pendingItems = this.items;
+		} else if (row) {
+			if (row.item.text !== previousText || !row.tryQueuePlainResponse(item)) return false;
+		} else if (!rows || !ChatListItemRenderer.isPlainResponseUpdate(this.items[index], item)) {
+			return false;
 		}
 		this.items[index] = item;
+		// Find indexes virtual content too. Leave geometry alone until the row is measured.
+		if (rows && !row) this._onDidChangeContent.fire();
 		return true;
 	}
 

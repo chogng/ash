@@ -12,6 +12,28 @@ import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 suite('SegmentedControl contract', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('pending and disabled states retain the selection and each segment’s availability', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		using control = new SegmentedControl(dom.window.document.body, {
+			ariaLabel: 'View', selectedId: 'list', enabled: false, busy: true,
+			items: [{ id: 'list', label: 'List' }, { id: 'grid', label: 'Grid', disabled: true }],
+			onActivate: () => assert.fail('Pending selection must not reactivate'),
+		});
+		const buttons = [...control.domNode.querySelectorAll('button')];
+		assert.equal(control.enabled, false);
+		assert.equal(control.busy, true);
+		assert.ok(buttons.every(button => button.disabled && button.tabIndex === -1));
+		control.enabled = true;
+		assert.deepEqual(buttons.map(button => button.disabled), [false, true]);
+		control.focus();
+		buttons[0]!.click();
+		control.busy = false;
+		assert.equal(dom.window.document.activeElement, buttons[0]);
+		assert.equal(buttons[0]!.getAttribute('aria-pressed'), 'true');
+		assert.equal(control.domNode.hasAttribute('aria-busy'), false);
+		dom.window.close();
+	});
+
 	test('invalid items and selection fail without creating DOM or owned resources', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		const options = { ariaLabel: 'View', selectedId: 'list', onActivate: () => { } };
@@ -112,18 +134,18 @@ suite('SegmentedControl contract', () => {
 		control.setSelection('wide');
 		assert.ok(!control.domNode.classList.contains('ash-segmented-control-unselected'));
 		assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true']);
-		control.setEnabled(false);
+		control.enabled = false;
 		assert.deepEqual(buttons.map(button => button.disabled), [true, true, true]);
 		buttons[0]!.click();
 		assert.deepEqual(activations, []);
-		control.setEnabled(true);
+		control.enabled = true;
 		assert.deepEqual(buttons.map(button => button.disabled), [false, true, false]);
-		control.setBusy(true);
+		control.busy = true;
 		assert.equal(control.domNode.getAttribute('aria-busy'), 'true');
 		assert.deepEqual(buttons.map(button => button.disabled), [false, true, false]);
 		buttons[0]!.click();
 		assert.deepEqual(activations, []);
-		control.setBusy(false);
+		control.busy = false;
 		assert.equal(control.domNode.hasAttribute('aria-busy'), false);
 		buttons[0]!.click();
 		assert.deepEqual(activations, ['narrow']);

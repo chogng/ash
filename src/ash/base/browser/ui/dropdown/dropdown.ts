@@ -216,8 +216,13 @@ export class DropdownMenu extends Disposable {
 		else this.show(autoSelectFirstItem);
 	}
 
+	private get triggerUnavailable(): boolean {
+		// A busy trigger can still receive focus and arrow keys.
+		return this.button.matches(':disabled, [aria-busy="true"]');
+	}
+
 	show(autoSelectFirstItem = false): void {
-		if (this.isDisposed || this.button.matches(':disabled') || this.request.value) return;
+		if (this.isDisposed || this.triggerUnavailable || this.request.value) return;
 		const options = this.getOptions?.();
 		const request = this.request.value = new CancellationTokenSource();
 		const close = () => {
@@ -227,7 +232,7 @@ export class DropdownMenu extends Disposable {
 		};
 		const present = (actions: readonly IAction[]) => {
 			if (this.request.value !== request) return;
-			if (!actions.length || this.button.matches(':disabled') || this.button.hidden) return close();
+			if (!actions.length || this.triggerUnavailable || this.button.hidden) return close();
 			this.setVisible(true);
 			if (this.request.value !== request) return;
 			if (request.token.isCancellationRequested) return close();
@@ -262,7 +267,7 @@ export class DropdownMenu extends Disposable {
 		if (!request) return;
 		request.cancel();
 		// A visible menu owns its close notification. Pending actions have no host yet.
-		if (this.request.value === request && (!this.visible || this.button.matches(':disabled') || this.isDisposed)) {
+		if (this.request.value === request && (!this.visible || this.triggerUnavailable || this.isDisposed)) {
 			this.request.clear();
 			this.setVisible(false);
 		}
