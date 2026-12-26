@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "runtime": "tgrep",
-  "version": "1.3.4-ash.c29abae.3",
+  "version": "1.3.4-ash.c29abae.4",
   "source": {
     "repository": "https://github.com/microsoft/tgrep",
     "commit": "c29abaed8b4db560db7642f06156e996034defff",
@@ -10,7 +10,7 @@
   },
   "patch": {
     "file": "ash-runtime.patch",
-    "sha256": "ed06d209ea74dd54745d748b019a0f744f083ea0dcd83124dfa1a85e01459b6f"
+    "sha256": "aaa2c47ff73043df0443fd5a492cdbb0ff985515e2fdcf8fcfe076ca84bc2324"
   },
   "targets": [
     "aarch64-apple-darwin",

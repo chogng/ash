@@ -4216,7 +4216,7 @@ index c3e917a..b468189 100644
      /// error; they are never repaired/replaced while another reader could map them.
      pub fn open(&self, key: &GenerationKey) -> Result<Arc<Generation>> {
 diff --git a/tgrep-core/src/managed/catalog.rs b/tgrep-core/src/managed/catalog.rs
-index 8bcb590..de42397 100644
+index 8bcb590..1de57b3 100644
 --- a/tgrep-core/src/managed/catalog.rs
 +++ b/tgrep-core/src/managed/catalog.rs
 @@ -239,6 +239,7 @@ pub struct Namespace {
@@ -4227,7 +4227,23 @@ index 8bcb590..de42397 100644
      pub(super) cursors: Mutex<HashMap<Id, CursorLifetime>>,
      pub(super) inventories: super::inventory::Inventories,
      pub(super) observations: Mutex<super::diagnostics::Observations>,
-@@ -479,6 +480,7 @@ impl Namespace {
+@@ -453,8 +454,13 @@ impl Namespace {
+             catalog_identity: directory.observe_file("catalog.sqlite")?.identity,
+         };
+         let mut connection = connect(&directory, false)?;
+-        Self::configure_database(&connection)?;
+-        let transaction = super::catalog_io::begin_initial(&mut connection, &directory, &policy)?;
++        Self::configure_database(&connection, &header.catalog_identity)?;
++        let transaction = super::catalog_io::begin_initial(
++            &mut connection,
++            &directory,
++            &header.catalog_identity,
++            &policy,
++        )?;
+         transaction.execute_batch(SCHEMA)?;
+         super::accounting::install_counters(&transaction)?;
+         transaction.execute(
+@@ -479,6 +485,7 @@ impl Namespace {
              header,
              instance: Id::new()?,
              database: Mutex::new(connection),
@@ -4235,7 +4251,26 @@ index 8bcb590..de42397 100644
              cursors: Mutex::new(HashMap::new()),
              inventories: Mutex::new(HashMap::new()),
              observations: Mutex::new(super::diagnostics::Observations::default()),
-@@ -565,6 +567,7 @@ impl Namespace {
+@@ -499,7 +506,8 @@ impl Namespace {
+         }))
+     }
+
+-    fn configure_database(connection: &Connection) -> Result<()> {
++    fn configure_database(connection: &Connection, identity: &FileIdentity) -> Result<()> {
++        let _writer = super::catalog_io::Writer::acquire(identity);
+         connection.pragma_update(None, "journal_mode", "WAL")?;
+         connection.pragma_update(None, "synchronous", "FULL")?;
+         connection.pragma_update(None, "fullfsync", true)?;
+@@ -540,7 +548,7 @@ impl Namespace {
+         if directory.observe_file("catalog.sqlite")?.identity != header.catalog_identity {
+             return Err(Error::corrupt("namespace catalog was replaced"));
+         }
+-        Self::configure_database(&connection)?;
++        Self::configure_database(&connection, &header.catalog_identity)?;
+         let (namespace, schema, authentication): (String, u32, u32) = connection.query_row(
+             "SELECT namespace,schema,authentication FROM state WHERE singleton=1",
+             [],
+@@ -565,6 +573,7 @@ impl Namespace {
              header,
              instance: Id::new()?,
              database: Mutex::new(connection),
@@ -4243,7 +4278,7 @@ index 8bcb590..de42397 100644
              cursors: Mutex::new(HashMap::new()),
              inventories: Mutex::new(HashMap::new()),
              observations: Mutex::new(super::diagnostics::Observations::default()),
-@@ -610,6 +613,53 @@ impl Namespace {
+@@ -610,6 +619,53 @@ impl Namespace {
          Ok(result)
      }
 
@@ -4297,7 +4332,47 @@ index 8bcb590..de42397 100644
      pub(crate) fn transaction<T>(
          &self,
          action: impl FnOnce(&Transaction<'_>) -> Result<T>,
-@@ -1833,6 +1883,30 @@ mod tests {
+@@ -628,14 +684,18 @@ impl Namespace {
+             .database
+             .lock()
+             .map_err(|_| Error::corrupt("catalog lock poisoned"))?;
+-        let (transaction, mut budget) =
+-            match super::catalog_io::begin(&mut connection, &self.directory, change.as_ref()) {
+-                Ok(result) => result,
+-                Err(error) => {
+-                    self.observe_catalog_error(&error)?;
+-                    return Err(error);
+-                }
+-            };
++        let (transaction, mut budget) = match super::catalog_io::begin(
++            &mut connection,
++            &self.directory,
++            &self.header.catalog_identity,
++            change.as_ref(),
++        ) {
++            Ok(result) => result,
++            Err(error) => {
++                self.observe_catalog_error(&error)?;
++                return Err(error);
++            }
++        };
+         self.observe_catalog_write(&budget)?;
+         let changes_before = transaction.total_changes();
+         let result = action(&transaction)?;
+@@ -677,7 +737,11 @@ impl Namespace {
+             .database
+             .lock()
+             .map_err(|_| Error::corrupt("catalog lock poisoned"))?;
+-        let checkpoint = super::catalog_io::truncate_wal(&connection, &self.directory)?;
++        let checkpoint = super::catalog_io::truncate_wal(
++            &connection,
++            &self.directory,
++            &self.header.catalog_identity,
++        )?;
+         self.directory.verify()?;
+         Ok(checkpoint.is_some_and(|checkpoint| !checkpoint.busy))
+     }
+@@ -1833,6 +1897,30 @@ mod tests {
          (temp, namespace)
      }
 
@@ -4328,7 +4403,7 @@ index 8bcb590..de42397 100644
      #[test]
      fn unreserved_verifier_admission_does_not_hold_the_catalog_before_memory() {
          use crate::managed::faults::{Action, Point, Specification, Stage};
-@@ -2637,6 +2711,38 @@ mod tests {
+@@ -2637,6 +2725,38 @@ mod tests {
              .unwrap();
      }
 
@@ -4368,10 +4443,97 @@ index 8bcb590..de42397 100644
      fn catalog_pages_preserve_old_object_versions() {
          let (_temp, namespace) = namespace();
 diff --git a/tgrep-core/src/managed/catalog_io.rs b/tgrep-core/src/managed/catalog_io.rs
-index 20e75fa..c5d9e53 100644
+index 20e75fa..25f7a26 100644
 --- a/tgrep-core/src/managed/catalog_io.rs
 +++ b/tgrep-core/src/managed/catalog_io.rs
-@@ -75,7 +75,7 @@ pub(super) fn file_bytes(directory: &Directory, name: &str) -> Result<u64> {
+@@ -1,10 +1,13 @@
+ // Copyright (c) Microsoft Corporation. All rights reserved.
+
+ use super::catalog::{VersionedPolicy, sql_integer, unsigned};
+-use super::storage::Directory;
++use super::storage::{Directory, FileIdentity};
+ use super::{Error, ErrorCategory, Measurement, Policy, Result};
+ use rusqlite::{Connection, Transaction, TransactionBehavior};
+ use serde::Serialize;
++use std::collections::HashMap;
++use std::ops::Deref;
++use std::sync::{Arc, Condvar, LazyLock, Mutex};
+ use std::time::Duration;
+
+ const WRITER_WAIT: Duration = Duration::from_millis(250);
+@@ -21,6 +24,71 @@ const NAMESPACE_HEADER_BYTES: u64 = 64 * 1024;
+ /// could let the WAL reach gigabytes before its first checkpoint.
+ const WAL_CHECKPOINT_BYTES: u64 = 64 * 1024 * 1024;
+
++// Independent root, generation and owner guards can write the same catalog
++// as the namespace. Only active writers occupy this table. Its mutex never
++// spans SQLite calls, filesystem operations or the wait for another catalog.
++type CatalogId = (u64, u64);
++type ActiveWriters = HashMap<CatalogId, Option<Arc<Condvar>>>;
++static WRITERS: LazyLock<Mutex<ActiveWriters>> = LazyLock::new(Mutex::default);
++
++pub(super) struct Writer(CatalogId);
++
++impl Writer {
++    pub(super) fn acquire(identity: &FileIdentity) -> Self {
++        let key = (identity.volume, identity.file);
++        let mut active = WRITERS.lock().unwrap_or_else(|e| e.into_inner());
++        while let Some(waiters) = active.get_mut(&key) {
++            let wake = Arc::clone(waiters.get_or_insert_with(Default::default));
++            active = wake.wait(active).unwrap_or_else(|e| e.into_inner());
++        }
++        active.insert(key, None);
++        Self(key)
++    }
++
++    fn try_acquire(identity: &FileIdentity) -> Option<Self> {
++        let key = (identity.volume, identity.file);
++        let mut active = WRITERS.lock().unwrap_or_else(|e| e.into_inner());
++        if active.contains_key(&key) {
++            return None;
++        }
++        active.insert(key, None);
++        Some(Self(key))
++    }
++}
++
++impl Drop for Writer {
++    fn drop(&mut self) {
++        let waiting = WRITERS
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .remove(&self.0);
++        if let Some(Some(wake)) = waiting {
++            wake.notify_all();
++        }
++    }
++}
++
++// Drop the SQLite transaction (including implicit rollback on error) before
++// releasing the local writer. SQLite still arbitrates across processes.
++pub(super) struct CatalogWrite<'a> {
++    transaction: Transaction<'a>,
++    _writer: Writer,
++}
++
++impl<'a> Deref for CatalogWrite<'a> {
++    type Target = Transaction<'a>;
++
++    fn deref(&self) -> &Self::Target {
++        &self.transaction
++    }
++}
++
++impl CatalogWrite<'_> {
++    pub(super) fn commit(self) -> rusqlite::Result<()> {
++        self.transaction.commit()
++    }
++}
++
+ #[derive(Clone, Debug, Serialize)]
+ pub(super) struct Checkpoint {
+     pub busy: bool,
+@@ -75,7 +143,7 @@ pub(super) fn file_bytes(directory: &Directory, name: &str) -> Result<u64> {
      }
  }
 
@@ -4380,6 +4542,113 @@ index 20e75fa..c5d9e53 100644
      let (version, encoded): (u64, String) = connection.query_row(
          "SELECT policy_version,policy FROM state WHERE singleton=1",
          [],
+@@ -112,7 +180,12 @@ fn checkpoint_threshold(metadata_bytes: u64) -> u64 {
+ pub(super) fn truncate_wal(
+     connection: &Connection,
+     directory: &Directory,
++    identity: &FileIdentity,
+ ) -> Result<Option<Checkpoint>> {
++    // Explicit WAL maintenance must remain nonblocking.
++    let Some(_writer) = Writer::try_acquire(identity) else {
++        return Ok(None);
++    };
+     checkpoint(connection, directory, 1)
+ }
+
+@@ -289,8 +362,10 @@ fn admit(
+ pub(super) fn begin<'a>(
+     connection: &'a mut Connection,
+     directory: &Directory,
++    identity: &FileIdentity,
+     change: Option<&VersionedPolicy>,
+-) -> Result<(Transaction<'a>, WriteBudget)> {
++) -> Result<(CatalogWrite<'a>, WriteBudget)> {
++    let writer = Writer::acquire(identity);
+     let previous = policy(connection)?;
+     let metadata = change.map_or(previous.policy.work.metadata_bytes, |change| {
+         previous
+@@ -300,7 +375,10 @@ pub(super) fn begin<'a>(
+             .min(change.policy.work.metadata_bytes)
+     });
+     let checkpoint = checkpoint(connection, directory, checkpoint_threshold(metadata))?;
+-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
++    let transaction = CatalogWrite {
++        transaction: connection.transaction_with_behavior(TransactionBehavior::Immediate)?,
++        _writer: writer,
++    };
+     // Policy, physical lengths and page ceiling are read after acquiring the actual
+     // SQLite writer lock. Independent protected readers cannot spend stale headroom.
+     let previous = policy(&transaction)?;
+@@ -321,9 +399,14 @@ pub(super) fn begin<'a>(
+ pub(super) fn begin_initial<'a>(
+     connection: &'a mut Connection,
+     directory: &Directory,
++    identity: &FileIdentity,
+     policy: &Policy,
+-) -> Result<Transaction<'a>> {
+-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
++) -> Result<CatalogWrite<'a>> {
++    let writer = Writer::acquire(identity);
++    let transaction = CatalogWrite {
++        transaction: connection.transaction_with_behavior(TransactionBehavior::Immediate)?,
++        _writer: writer,
++    };
+     admit(&transaction, directory, policy, None)?;
+     Ok(transaction)
+ }
+@@ -333,6 +416,52 @@ mod tests {
+     use super::super::catalog::connect;
+     use super::*;
+
++    #[test]
++    fn catalog_writers_are_scoped_and_rollback_releases_the_lock() {
++        let temp = tempfile::tempdir().unwrap();
++        let open = |repository: &str| {
++            super::super::Namespace::initialize_identity(
++                repository,
++                temp.path(),
++                super::super::policy::fixture_policy(),
++            )
++            .unwrap()
++        };
++        let first = open(&"a".repeat(64));
++        let other = open(&"b".repeat(64));
++        let directory = Directory::open(first.path()).unwrap();
++        let mut connection = connect(&directory, false).unwrap();
++        let (write, _) = begin(
++            &mut connection,
++            &directory,
++            &first.header().catalog_identity,
++            None,
++        )
++        .unwrap();
++        write
++            .execute("UPDATE state SET revision=revision+1", [])
++            .unwrap();
++        assert!(Writer::try_acquire(&first.header().catalog_identity).is_none());
++        assert!(Writer::try_acquire(&other.header().catalog_identity).is_some());
++        assert!(!first.truncate_catalog_wal().unwrap());
++        let committed = first
++            .read_view(|db| {
++                Ok(db.query_row("SELECT revision FROM state", [], |row| unsigned(row, 0))?)
++            })
++            .unwrap();
++        drop(write);
++        assert!(Writer::try_acquire(&first.header().catalog_identity).is_some());
++        first
++            .transaction(|tx| {
++                assert_eq!(
++                    tx.query_row("SELECT revision FROM state", [], |row| unsigned(row, 0))?,
++                    committed
++                );
++                Ok(())
++            })
++            .unwrap();
++    }
++
+     #[test]
+     fn full_sync_without_powersafe_overwrite_pads_beyond_the_database_page_count() {
+         let temp = tempfile::Builder::new()
 diff --git a/tgrep-core/src/managed/collection.rs b/tgrep-core/src/managed/collection.rs
 index 4d95d31..f8e2230 100644
 --- a/tgrep-core/src/managed/collection.rs
@@ -4424,6 +4693,20 @@ index 4d95d31..f8e2230 100644
                  return Err(Error::pressure(
                      "collection-byte-bound-below-authentication-block",
                  ));
+diff --git a/tgrep-core/src/managed/generations.rs b/tgrep-core/src/managed/generations.rs
+index 03f3ab9..582d509 100644
+--- a/tgrep-core/src/managed/generations.rs
++++ b/tgrep-core/src/managed/generations.rs
+@@ -144,7 +144,8 @@ pub fn open_generation(namespace: &Path, incarnation: &Id) -> Result<Arc<Generat
+             "reader catalog belongs to another namespace",
+         ));
+     }
+-    let (transaction, _) = super::catalog_io::begin(&mut connection, &directory, None)?;
++    let (transaction, _) =
++        super::catalog_io::begin(&mut connection, &directory, &header.catalog_identity, None)?;
+     ensure_admission(&transaction)?;
+     let object = object_row(&transaction, incarnation)?;
+     if object.state != ObjectState::Published || object.kind != ObjectKind::Generation {
 diff --git a/tgrep-core/src/managed/housekeeping.rs b/tgrep-core/src/managed/housekeeping.rs
 index 311aa4f..86686b2 100644
 --- a/tgrep-core/src/managed/housekeeping.rs
@@ -4532,6 +4815,20 @@ index 311aa4f..86686b2 100644
                  )? as u32))?;
              }
              5 => {
+diff --git a/tgrep-core/src/managed/lifetime.rs b/tgrep-core/src/managed/lifetime.rs
+index 01ed1be..8a41260 100644
+--- a/tgrep-core/src/managed/lifetime.rs
++++ b/tgrep-core/src/managed/lifetime.rs
+@@ -151,7 +151,8 @@ impl OwnerGuard {
+             ));
+         }
+         let mut connection = super::catalog::connect(&namespace, false)?;
+-        let (transaction, _) = super::catalog_io::begin(&mut connection, &namespace, None)?;
++        let (transaction, _) =
++            super::catalog_io::begin(&mut connection, &namespace, &header.catalog_identity, None)?;
+         let service: Option<String> = transaction
+             .query_row(
+                 "SELECT record FROM records WHERE kind='service' AND id='current'",
 diff --git a/tgrep-core/src/managed/maintenance.rs b/tgrep-core/src/managed/maintenance.rs
 index 2903f59..3637a8c 100644
 --- a/tgrep-core/src/managed/maintenance.rs
@@ -4601,6 +4898,51 @@ index 47434fa..f0bb957 100644
              })
          }
          #[cfg(windows)]
+diff --git a/tgrep-core/src/managed/roots.rs b/tgrep-core/src/managed/roots.rs
+index a0e4943..dc9142f 100644
+--- a/tgrep-core/src/managed/roots.rs
++++ b/tgrep-core/src/managed/roots.rs
+@@ -107,7 +107,8 @@ impl RootProtection {
+                 .to_hex()
+                 .to_string();
+         let mut connection = connect(directory, false)?;
+-        let (transaction, _) = super::catalog_io::begin(&mut connection, directory, None)?;
++        let (transaction, _) =
++            super::catalog_io::begin(&mut connection, directory, &header.catalog_identity, None)?;
+         super::work::ensure_admission(&transaction)?;
+         let previous: Option<String> = transaction
+             .query_row(
+@@ -325,6 +326,30 @@ mod tests {
+         (temp, namespace, anchor)
+     }
+
++    #[test]
++    fn root_registration_waits_for_a_local_catalog_writer_past_the_sqlite_timeout() {
++        let (temp, namespace, anchor) = released_root();
++        let path = temp.path().join("worktree");
++        let directory = Directory::open(namespace.path()).unwrap();
++        let root = RootedDir::open(&path).unwrap();
++        std::thread::scope(|scope| {
++            let worker = namespace
++                .transaction(|_| {
++                    let (started, ready) = std::sync::mpsc::sync_channel(0);
++                    let worker = scope.spawn(move || {
++                        started.send(()).unwrap();
++                        RootProtection::in_namespace(&directory, &root, &path)
++                    });
++                    ready.recv_timeout(Duration::from_secs(5)).unwrap();
++                    // A slow maintenance commit used to exhaust SQLite's 250ms busy wait.
++                    std::thread::sleep(Duration::from_millis(390));
++                    Ok(worker)
++                })
++                .unwrap();
++            assert_eq!(worker.join().unwrap().unwrap().anchor, anchor);
++        });
++    }
++
+     fn retirement_race(retiring: bool) {
+         let (_temp, namespace, anchor) = released_root();
+         let fault = namespace
 diff --git a/tgrep-core/src/managed/storage.rs b/tgrep-core/src/managed/storage.rs
 index c055592..db6563f 100644
 --- a/tgrep-core/src/managed/storage.rs
@@ -4816,6 +5158,26 @@ index 334f987..c449b03 100644
          }
          self.validate()
      }
+diff --git a/tgrep-core/src/managed/work.rs b/tgrep-core/src/managed/work.rs
+index 206a104..e5895a1 100644
+--- a/tgrep-core/src/managed/work.rs
++++ b/tgrep-core/src/managed/work.rs
+@@ -1883,8 +1883,13 @@ pub(crate) mod tests {
+         permit.check_now().unwrap();
+         let revision = namespace.work_revision.load(Ordering::Acquire);
+         let mut connection = super::super::catalog::connect(&namespace.directory, false).unwrap();
+-        let (transaction, _) =
+-            super::super::catalog_io::begin(&mut connection, &namespace.directory, None).unwrap();
++        let (transaction, _) = super::super::catalog_io::begin(
++            &mut connection,
++            &namespace.directory,
++            &namespace.header().catalog_identity,
++            None,
++        )
++        .unwrap();
+         transaction.execute(
+             "UPDATE operations SET record=json_set(record,'$.cancelled',json('true')) WHERE id=?1",
+             [permit.operation_id().as_str()],
 diff --git a/tgrep-core/src/meta.rs b/tgrep-core/src/meta.rs
 index 1f0e950..1dac55a 100644
 --- a/tgrep-core/src/meta.rs
