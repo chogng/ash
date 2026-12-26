@@ -6,9 +6,12 @@ Ash 将自己的 Kimi Code 登录与本机 Kimi Desktop、Kimi Code CLI 的连�
 
 `kimi-subscription`：用户从 `/config → Providers → Kimi` 发起设备码登录。Ash 展示授权地址和一次性代码；登录成功后，`ash-kimi` 把凭据保存在 Ash profile SecretStore，并负责续期和登出。账户接口只返回可展示的状态，不返回 access token 或 refresh token。
 
-模型请求使用固定的 `https://api.kimi.com/coding/v1/chat/completions`。Kimi Code 订阅与 Kimi 开发者 API 使用不同的凭据和请求目标；一次订阅请求失败不会改用 API 密钥。接口和凭据细节见 [`ash-kimi` README](../../crates/kimi/README.md)。
+模型请求使用固定的 `https://api.kimi.com/coding/v1/chat/completions`。Kimi Code 订阅与 Kimi 开发者 API 使用不同的凭据和请求目标；一次订阅请求失败不会改用 API 密钥。[`ash-kimi`](../../crates/kimi/src/lib.rs) 使用 Ash 的客户端标识、版本、平台和随机设备 ID，设备授权参考
+[Kimi CLI](https://github.com/MoonshotAI/kimi-cli/blob/main/src/kimi_cli/auth/oauth.py) 与 [Kimi 适配器](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/auth/kimi/kimi.go)。
+账户 ID 为设备 ID 的 SHA-256 摘要，续期不变，重新登录则更换。额度、刷新和登出必须使用 `account/read` 返回的当前 ID。
+令牌轮换时整体替换 `provider/kimi/current/oauth`，设备 ID 和令牌不进入 RPC、日志或历史。
 
-`kimi-desktop`：本机安装并登录 Kimi Desktop 后，Ash 只读使用它写入的 Kimi Code 运行配置。每次模型请求都重新读取当前凭据，请求目标是 `https://agent-gw.kimi.com/coding/v1`。Kimi Desktop 负责维护凭据和登出。Desktop 网关的 `/models` 决定可用型号，与 Ash 模型目录同 ID 的条目共用模型描述。可以用 `/model kimi-desktop/k2d8-preview` 选择 Desktop 网关返回的该型号。
+`kimi-desktop`：本机安装并登录 Kimi Desktop 后，Ash 只读使用 `daimon-share/daimon/runtime/kimi-code/config.toml` 中的 `daimon-kimi-code` 凭据。每次模型请求都重新读取当前凭据，请求目标是 `https://agent-gw.kimi.com/coding/v1`。Kimi Desktop 负责维护凭据和登出。Desktop 网关的 `/models` 决定可用型号，与 Ash 模型目录同 ID 的条目共用模型描述。可以用 `/model kimi-desktop/k2d8-preview` 选择 Desktop 网关返回的该型号。
 
 Desktop 网关的 `context_length` 可能包含 XL 档上限，即使当前账号只能使用标准档。Ash 的普通请求使用标准档，窗口取网关声明值和 262,144 token 中的较小值。Ash 不会自动启用额外计费的 XL 档。
 
@@ -21,6 +24,10 @@ Ash Code 的 `/model` 与 Ash Desktop 模型选择器从后台读取当前凭证
 ## 套餐与额度
 
 Agent Window 复用 Kimi Desktop 时，模型列表和订阅页都显示“Kimi”。在“设置 → 订阅 → Kimi”下展开“订阅额度”，可查看 Kimi 返回的套餐名称、月度共享额度的剩余和已用比例，以及本期结束时间。Kimi Code 用量计入同一份额度。仅当会员接口未提供月度用量时，Ash 才查询桌面端网关的总额度和重置时间。
+
+会员请求使用 `daimon/config.json` 的 `credentials.kimiWeb`，先核对同文件中的 `kimiCode` 与运行配置，
+再检查会员令牌主体和用户身份。`GetSubscription` 返回套餐，`GetSubscriptionStats` 返回月度用量，缺失时查询网关 `/usages`。
+开启续期后，查询时仅在令牌过期或剩余不足 60 秒时串行刷新，写回前核验主体、有效期和当前登录。会员令牌不参与模型请求。
 
 默认由 Kimi Desktop 维护会员登录。会员登录过期后，打开 Kimi 桌面端，再重新打开 Ash 的“订阅”。若仍未恢复，请在桌面端重新登录。会员登录过期不影响仍然有效的模型连接。
 

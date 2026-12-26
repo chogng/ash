@@ -13,7 +13,7 @@
 > - API 协议层：[`model-api.md`](model-api.md)
 > - Operation client：[`model-client.md`](model-client.md)
 > - 底层网络：[`ash-http-client` README](../crates/http-client/README.md)
-> - WebSocket transport：[`ash-websocket-client` README](../crates/websocket-client/README.md)
+> - WebSocket transport：[握手与消息传输](model-api.md#46-端点归属与-websocket-实现)
 > - Secret persistence：[`secrets.md`](secrets.md)
 > - Interactive login control plane：[`login.md`](login.md)
 > - 订阅接入方式：[`subscriptions.md`](subscriptions.md)

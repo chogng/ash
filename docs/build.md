@@ -500,11 +500,23 @@ Desktop Host 用 Node 监听源码、生成协议、本地化、项目配置和�
 
 组包器复制 `resources/product-services/`，检查 schema v2 来源列表、名称唯一性、官方固定值，以及各信任根文件的大小、路径边界和普通文件类型。运行时负责端点、发布者策略和 TUF 验证。
 
+### Linux 沙箱程序
+
+[`ash-bwrap` 的构建脚本](../crates/bwrap/build.rs) 编译 [Bubblewrap 源码](../crates/vendor/bubblewrap/README.md)，
+将上游 `main` 重命名为 `bwrap_main`。Rust 入口只传递进程参数，
+[MXC](../crates/mxc-sandbox/README.md) 决定策略并通过 `--version` 探测版本。
+构建和打包共用 `ash-source.json`。升级 0.13.0 时须复核 `network.c` 的两处指定字段初始化修正、
+`safe_openat.c`、`chroot_realpath.c`、`COPYING` 和 `COPYING.LIB`，同步来源元数据、工具链及组包测试。
+
+2026-10-11 在 WSL2 Linux x64 上，`just verify ash-bwrap` 通过。上游沙箱测试 68 项通过，
+1 项因用户命名空间不支持 mqueue 跳过。Ash PTY 6 项通过，文件、取消与互操作隔离 3 项在 Linux 临时目录
+和 Windows 挂载目录分别通过。macOS 仅交叉编译了相关 Rust 测试目标。
+
 ### 桌面端 Agent 工具
 
 Desktop 在计算运行时身份前调用 [stage_agent_tools](../build/lib/agent_tools.py)。Desktop 和 App Server 按[产品清单](../crates/package-store/src/tool-releases.json)固定的 [Release](https://github.com/chogng/ash-agent-tools/releases) 标签选择 `ash-<runtime>-<target>.zip`，核对长度和 SHA-256，构建缓存位于 `.build/agent-tools/inputs/`。构建和修复使用公开下载地址，无需 GitHub 凭据。独立 App Server 和 Remote 各自交付。
 
-维护者在 [ash-agent-tools](https://github.com/chogng/ash-agent-tools) 更新依赖、许可证和转换器。发布后执行 `scripts/.venv/bin/python -m build.lib.agent_tools <新标签>`，通过 GitHub CLI 对照发布元数据验证清单和所有附件后替换产品清单。审阅差异并运行[运行时测试](../crates/package-store/README.md)。
+维护者在 [ash-agent-tools](https://github.com/chogng/ash-agent-tools) 更新依赖、许可证和转换器。发布后执行 `scripts/.venv/bin/python -m build.lib.agent_tools <新标签>`，通过 GitHub CLI 对照发布元数据验证清单和所有附件后替换产品清单。审阅差异并运行[运行时测试](design/agent-tool-runtimes.md#验证)。
 
 ### 可选 MarkItDown 运行时
 
@@ -527,7 +539,13 @@ just test-search-package --package-dir /absolute/path/to/package \
 
 `build/prepare.py` 先检查后端源码、构建设置、资源和运行时锁的指纹。命中时直接复用最新清单选中的包，跳过 Cargo 和归档解析。仅修改 CLI、终端 crate 或 Code 签名助手不会使 Electron 后端包失效。未命中时使用 `dev-small` 增量编译，复用已验证的解压文件，再按实际程序和资源计算第二次指纹。输入未变仍复用原包。
 
-新包通过全文件验证后发布到 `.build/runtime/dev/store-v1/<target>/<javascript-runtime>/dev-small/packages/<version>/<build-id>`，并生成不可变的编号清单。包存储保留选中包、回滚包和仍有进程租约的包。
+新包通过全文件验证后发布到 `.build/runtime/dev/store-v1/<target>/<javascript-runtime>/dev-small/packages/<version>/<build-id>`，并生成不可变的编号清单。[包存储](../crates/package-store/src/lib.rs) 只按最新有效编号清单选择包。
+`validate_package_identity` 可单独复核 `buildId`，不会发布或切换版本。宿主在运行期间持有共享 `.lease`，
+启动 daemon 的父进程等子进程接管才释放。清理保留当前包和一个回滚包，取得独占租约后才删除旧包、孤立包和未提交清单。
+修改摘要、清单或布局要同步各端读取逻辑，运行 `just test ash-package-store`、`pnpm --dir build test` 和 `python -B scripts/test-python.py`。
+
+启用 `installation` 后，`install_executable` 在锁内下载指定的 HTTPS 发布件，检查压缩大小及 SHA-256，
+限量解压 gzip 或仅含目标文件的 ZIP。相同发布可离线复用，失败保留原选择，调用方持有 `InstalledExecutable` 直到子进程退出。
 
 `build/desktop/develop.py --prepare` 与 Rust 监听器共用构建锁和 Cargo 缓存。监听期间只增量编译后端，复用选定资源包。资源或工具锁变化后需重新准备。每个开发版本通过同一文件系统内的硬链接复用未变化的程序对象和 `ash-path/`，单独复制 `ash-resources/`，满足扩展和 Skill 文件只能有一个硬链接的要求。删除准备包后仍可运行。`ash-development.json` 的版本参与身份计算，资源发布契约变化会生成新版本，开发版本不能用于发布安装。
 
@@ -553,6 +571,10 @@ CI 从仓库变量 `ASH_UPDATE_PUBLIC_KEY` 和密钥 `ASH_UPDATE_SIGNING_KEY` �
 [Desktop 运行时验收](../.github/workflows/desktop-runtime-acceptance.yml)由前端 CI 调用，也可手动触发。Windows 和 macOS 使用未签名 Desktop 包与紧凑开发后端，验证启动退出、终端和文件操作、TUI 复用与重启、崩溃恢复、绑定升级回滚、版本不兼容和 Electron 缺失。真实 Electron LSP 与扩展窗口测试覆盖初始化、请求、退出和进程归属。发布优化、签名和公证由发布工作流验证。
 
 ## 发布调试符号与离线崩溃解析
+
+[`BuildInfo`](../crates/build-info/src/lib.rs) 的默认构建 ID 来自提交与目标的 SHA-256，无法标识未提交修改。
+只有构建身份库在编译时读取 Git。源码包未注入身份且缺少 Git 元数据时，提交和构建 ID 为空。
+宿主向诊断服务传入构建身份，可通过 `ash doctor --json` 核对。
 
 第一阶段已接入 Cargo 发布组包、符号归档和离线工具。符号接入时，release 仅增加 `line-tables-only`、`split-debuginfo = off`、`strip = false`；macOS 发布入口覆盖为 `packed`，当时未调整优化、LTO、codegen units、开发和测试 profile。后续 Windows x64 组包优化见[历史测量](#rust-与产品构建)。[宿主工具验收](#发布符号工具验收)覆盖 macOS arm64 的真实 release 程序、内联源码行、离线 Mach-O core 加载及栈展开；Linux/Windows 与正式签名、上传流程须由发布 CI 验证。统一 panic 采集、Electron 和 JavaScript 符号属于后续阶段。
 

@@ -1,6 +1,6 @@
 # Agent 指令组合、模型专化与评测
 
-Agent 指令组合共同规则、任务命令、Role 与模型指导。模型适配的效果通过独立评测衡量。执行和委托行为见 [任务命令](../../task-command-templates/README.md)。
+Agent 指令组合共同规则、任务命令、Role 与模型指导。模型适配的效果通过独立评测衡量。执行和委托行为见 [任务命令](../../../docs/slash-commands.md#任务命令)。
 
 [Agent 定义](../../../docs/agents.md)维护角色契约，[Agent 委托与运行树](../../../docs/core-multi-agent.md)维护委托生命周期。[2026-09-09 接入与性能记录](../benchmarks/agent-instructions-2026-09-09.md)保留实现验证和两批原始样本。
 
@@ -12,7 +12,7 @@ Core 按独立来源组装指令。工具、目录和外部服务的授权由对
 | ------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | 基础提示词                | 保留无关修改、核验交付、如实报告、遵守宿主授权        | `models/<provider>.json` 按模型选择指导；未登记模型用 Prompts 的 base_prompt.md            |
 | 窗口提示词                | IDE 或 Agents Window 发起本轮对话时，选用该窗口的正文 | [窗口提示词](../templates/surfaces/)                                                       |
-| 任务命令                  | 当前 Turn 的任务处理方式，作为独立指令资产保存        | [内置任务命令模板](../../task-command-templates/README.md#指令模板)                        |
+| 任务命令                  | 当前 Turn 的任务处理方式，作为独立指令资产保存        | [内置任务命令模板](../../../docs/slash-commands.md#指令模板)                               |
 | 模型差异                  | 系统、压缩、审查和工具等场景各自使用的模型指导        | [模型提示词](../../model-provider-info/README.md#模型提示词)，由 Models Manager 选择并冻结 |
 | Role                      | 协调、实现、审查等当前职责和交付要求                  | Agent Roles                                                                                |
 | 工具与运行信息            | 实际可调用工具、环境、父子关系和取消状态              | 各执行领域；Core 组装                                                                      |
@@ -27,21 +27,39 @@ Core 按独立来源组装指令。工具、目录和外部服务的授权由对
 - Core 保留来源、层级与顺序，由供应商 adapter 映射到对应请求格式。不能把模型、Role、用户输入混成无法追溯的单个字符串。
 - 角色选择、模板选择和实际授权分开保存。恢复角色快照不能恢复已撤销权限，缓存也不能代替授权检查。
 
+## 共享提示词与插值
+
+[共享模板](../templates/)随 `BUILD.bazel` 中的 `templates/**` 一起编译。
+Core 根据运行状态选择模板，`PromptArtifact` 和 `RenderedPrompt` 保留正文、来源、版本和渲染结果。
+未登记模型使用[默认基础正文](../templates/agent/base_prompt.md)。
+[IDE](../templates/surfaces/ide.md) 与 [Agents Window](../templates/surfaces/agents-window.md) 的窗口说明随 Turn 冻结。
+`permissions_instructions` 读取已保存的 `approval_mode`，按 Ash 的逐次动作授权生成，不注入其他产品的沙箱参数。
+
+[上下文压缩](../../../docs/core-context.md#两种自动压缩方式)分别使用 `COMPACTION_PROMPT`、`checkpoint_prompt`
+和 `HANDOFF_PROMPT`。摘要正文与 ID 做标记转义，预算包含编码正文、续接说明和包装开销。
+审查目标和退出模板只说明目标与实际状态，职责归[审查角色](../../agent-roles/assets/code-review.md)，结果保留在原消息中。
+设计理由与未采用的正文分别见[提示词设计依据](prompt-design.md)和[草案](../drafts/)。
+
+[`Template::parse`](../../utils/template/src/lib.rs) 解析 `{{ name }}`，用 `{{{{` 和 `}}}}` 表达字面分隔符。
+空、嵌套或未闭合的占位符会失败。`render` 拒绝缺失、重复或未声明的变量，
+按原文插入变量值，不自动转义或递归解析。修改语法后运行 `just test ash-utils-template` 和
+`bazel test //crates/utils/template:template-unit-tests`，修改资产后运行 `just test ash-prompts` 和 `just test ash-core`。
+
 ## 共享模板与 Codex 的对应关系
 
 本次按本地 Codex 提交 `73a1148c9c775c2a4616ce5096291740a00ed68a` 的 `codex-rs/prompts` 逐项核对，并按 Ash 已有执行入口补齐。下表维护采用范围，不以目录或文件数相同作为完成标准。
 
-| Codex 资产/模块                                        | Ash 对应入口                                                                            | 当前差异与接线                                                                                        |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 任务命令模板与 Core 执行上下文                         | [`ash-task-command-templates`](../../task-command-templates/README.md)、`TaskExecution` | Core 分别保存任务命令提示词、共同规则和 Role                                                          |
-| `permissions_instructions` 与 `templates/permissions`  | [`permissions_instructions`](../src/permissions.rs)                                     | 共同动作授权说明 + AskPermissions/AutoReview/BypassPermissions；Core 每次组装根据 Turn 的授权策略选择 |
-| 沙箱 read-only/workspace-write/full-access             | `templates/permissions/actions.md`                                                      | Ash 按 Tool Call 解析文件、网络和沙箱授权；不从可访问目录推断写权限，不描述不存在的全局沙箱状态       |
-| approval never/on-request/unless-trusted、扩展权限工具 | `templates/permissions/approval/*`                                                      | 使用 Ash 的三种真实批准模式；不引入 Codex 专用参数和工具                                              |
-| compact prompt / summary prefix                        | [`compact.rs`](../src/compact.rs)                                                       | 原生成模板继续使用；补上 `checkpoint_prompt`，保留 ID/来源摘要并转义摘要内容                          |
-| review rubric / review request                         | [角色正文](../../agent-roles/assets/code-review.md)、[目标渲染](../src/review.rs)       | App Server 从角色目录冻结审查职责；Git 比较仍经授权工具执行，prompt crate 只渲染目标                  |
-| review exit success / interrupted                      | `review_exit_prompt`                                                                    | 按已保存的结果选择 completed/interrupted/failed，结果正文保留在原 Assistant 消息，不重复复制          |
-| 普通 Turn 中断说明                                     | `TURN_INTERRUPTED_PROMPT`                                                               | 将 Core 中的共享文案收归 prompts，不假定中断一定由用户主动发起                                        |
-| realtime start / end / backend                         | 尚未接入                                                                                | Ash 没有实时语音会话、转写来源与转发执行链路；不放入声称这些能力已存在的模板                          |
+| Codex 资产/模块                                        | Ash 对应入口                                                                              | 当前差异与接线                                                                                        |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 任务命令模板与 Core 执行上下文                         | [`ash-task-command-templates`](../../../docs/slash-commands.md#任务命令)、`TaskExecution` | Core 分别保存任务命令提示词、共同规则和 Role                                                          |
+| `permissions_instructions` 与 `templates/permissions`  | [`permissions_instructions`](../src/permissions.rs)                                       | 共同动作授权说明 + AskPermissions/AutoReview/BypassPermissions；Core 每次组装根据 Turn 的授权策略选择 |
+| 沙箱 read-only/workspace-write/full-access             | `templates/permissions/actions.md`                                                        | Ash 按 Tool Call 解析文件、网络和沙箱授权；不从可访问目录推断写权限，不描述不存在的全局沙箱状态       |
+| approval never/on-request/unless-trusted、扩展权限工具 | `templates/permissions/approval/*`                                                        | 使用 Ash 的三种真实批准模式；不引入 Codex 专用参数和工具                                              |
+| compact prompt / summary prefix                        | [`compact.rs`](../src/compact.rs)                                                         | 原生成模板继续使用；补上 `checkpoint_prompt`，保留 ID/来源摘要并转义摘要内容                          |
+| review rubric / review request                         | [角色正文](../../agent-roles/assets/code-review.md)、[目标渲染](../src/review.rs)         | App Server 从角色目录冻结审查职责；Git 比较仍经授权工具执行，prompt crate 只渲染目标                  |
+| review exit success / interrupted                      | `review_exit_prompt`                                                                      | 按已保存的结果选择 completed/interrupted/failed，结果正文保留在原 Assistant 消息，不重复复制          |
+| 普通 Turn 中断说明                                     | `TURN_INTERRUPTED_PROMPT`                                                                 | 将 Core 中的共享文案收归 prompts，不假定中断一定由用户主动发起                                        |
+| realtime start / end / backend                         | 尚未接入                                                                                  | Ash 没有实时语音会话、转写来源与转发执行链路；不放入声称这些能力已存在的模板                          |
 
 参考源码：[模块与导出](https://github.com/openai/codex/blob/73a1148c9c775c2a4616ce5096291740a00ed68a/codex-rs/prompts/src/lib.rs)、[权限组装](https://github.com/openai/codex/blob/73a1148c9c775c2a4616ce5096291740a00ed68a/codex-rs/prompts/src/permissions_instructions.rs)、[审查结束](https://github.com/openai/codex/blob/73a1148c9c775c2a4616ce5096291740a00ed68a/codex-rs/prompts/src/review_exit.rs)、[实时语音资产入口](https://github.com/openai/codex/blob/73a1148c9c775c2a4616ce5096291740a00ed68a/codex-rs/prompts/src/realtime.rs)。
 
@@ -281,14 +299,14 @@ OpenAI 的官方指导强调稳定前缀与显式变量；Anthropic 的缓存包
 
 ### 资料分工
 
-| 资料                                               | 维护内容                                                 |
-| -------------------------------------------------- | -------------------------------------------------------- |
-| 本文                                               | 组合和适配设计、外部取舍、评测方法、已接受决定与证据入口 |
-| [任务命令](../../task-command-templates/README.md) | 任务命令的执行、持久化与委托规则                         |
-| `docs/agents.md`                                   | Role 选择、定义及启动契约；当前实现单独标注              |
-| 所属 crate README                                  | 当前职责、真实入口和已实现状态；不提前写成已迁移         |
-| 模板源码                                           | 唯一可执行正文、revision 与对应测试；文档不复制整篇正文  |
-| 实验记录                                           | 固定输入、运行配置、原始结果、评分规则、统计和接受决定   |
+| 资料                                                 | 维护内容                                                 |
+| ---------------------------------------------------- | -------------------------------------------------------- |
+| 本文                                                 | 组合和适配设计、外部取舍、评测方法、已接受决定与证据入口 |
+| [任务命令](../../../docs/slash-commands.md#任务命令) | 任务命令的执行、持久化与委托规则                         |
+| `docs/agents.md`                                     | Role 选择、定义及启动契约；当前实现单独标注              |
+| 所属 crate README                                    | 当前职责、真实入口和已实现状态；不提前写成已迁移         |
+| 模板源码                                             | 唯一可执行正文、revision 与对应测试；文档不复制整篇正文  |
+| 实验记录                                             | 固定输入、运行配置、原始结果、评分规则、统计和接受决定   |
 
 提示词 benchmark 的可审阅摘要与已提交样本放在 [`crates/prompts/benchmarks/`](../benchmarks/)，在产生结果后记录。大体积 trace 与原始数据放在仓库既有或明确配置的实验产物位置，摘要必须记录可访问地址、内容摘要和保存期限；临时目录不能成为长期证据入口。
 

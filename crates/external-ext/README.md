@@ -9,7 +9,7 @@
 > [`Rust 作者 SDK`](../../sdk/rust/README.md) 已被 GitHub 认证的独立程序复用；产品 Rust launcher 已接通，通用第三方 Rust 安装与隔离仍待完成。
 > 共享 wire 定义属于 `ash-external-ext-protocol`。跨 Extensions/legacy Plugin、Workspace、App Server 和 Workbench 的产品语义由
 > [`docs/editor-extensions.md`](../../docs/editor-extensions.md) 维护；统一远端 package 身份由
-> [`crates/core-plugins/README.md`](../core-plugins/README.md) 维护。
+> [包验证与发布](../docs/core-plugins.md#包验证与发布) 维护。
 
 `ash-external-ext` 监管一个已经由上层解析和授权的扩展程序。每个
 `ExtensionHostSupervisor` 最多拥有一个扩展的一个活动进程 incarnation，通过有界 JSONL Host RPC v1

@@ -283,7 +283,7 @@ Windows 本地工具使用 `HostAclChanges::ScopedWithTraversal`：在范围内 
 本地 Shell 配置中出现网络目标、网络动作或 `network` capability selector 时启用受管网络；未配置时仍断网，
 `rg` 保持只读断网。代理在 DNS 和连接前调用最终 action policy，`Deny`、`RequireApproval`
 与显式允许规则都作用于真实目标。具体配置格式及平台支持见
-[`network-proxy`](../crates/network-proxy/README.md)。
+[`network-proxy`](../crates/docs/network-proxy.md#命令的网络规则)。
 
 运行中的网络审批绑定当前执行、请求序号、目标和策略版本，复用现有持久审批协议。
 批准只继续该请求，Shell 及文件系统限制继续有效；拒绝或取消关闭请求，不重跑已经开始的命令。
@@ -409,5 +409,44 @@ Windows 本地工具使用 `HostAclChanges::ScopedWithTraversal`：在范围内 
 - [ ] 新 UI 选项是否在协议和 Core 中有唯一、明确的权威语义；
 - [ ] 当前实现与计划设计是否仍清楚分离。
 
-确定性规则语言见 [`ash-execpolicy` README](../crates/execpolicy/README.md)；最终决策顺序与 grant
-binding 见 [`ash-action-policy` README](../crates/action-policy/README.md)。
+## 执行规则与策略快照
+
+`ash-execpolicy` 合并宿主、组织、用户与目录规则，只检查宿主提供的结构化动作。
+[动作策略](../crates/action-policy/README.md)负责最终执行决定和授权绑定。
+
+### 规则匹配
+
+[ash-execpolicy-rules](../crates/execpolicy-rules/src/lib.rs) 在内存中匹配规则，不读取配置文件。
+[命令前缀规则](../crates/execpolicy-rules/src/rule.rs)负责校验程序名和参数选项，支持逐参数的 Unicode 规范化与大小写折叠。
+[`Policy`](../crates/execpolicy-rules/src/policy.rs) 负责合并规则、验证正反例和求值。它优先匹配完整程序名，
+仅在未命中且显式启用[宿主路径匹配](../crates/execpolicy-rules/src/policy/host_executable.rs)时尝试文件名，最后才调用兜底判断。
+多条命令取最严格的决定，保留每条命令的匹配记录。[受管规则检查](../crates/execpolicy-rules/src/policy/requirements.rs)验证叠加后的策略是否仍满足原有限制。
+
+Ash 的 `ExecPolicySelector` 复用该库的参数模型和网络目标规范化，并保留以下约束。
+
+- `command_prefix` 按 argv 逐项精确匹配。`one_of` 可用于任意位置，包括程序名。
+  配置中的 `git` 不会自动匹配 `GIT` 或 `/other/git`。只有宿主确认可用前缀授权且同一条规则覆盖
+  所有子命令时，组合命令才能获得前缀授权。任一子命令命中限制就会触发该限制。
+- 网络规则支持 `http`、`https`、`socks5_tcp` 和 `socks5_udp`。`https_connect` 和
+  `http-connect` 归入 `https`。DNS 后缀按标签边界匹配。主机可以包含端口或使用带方括号的 IPv6。
+  显式端口与主机内的端口必须一致。通配符、URL、无效端口和未知协议会使快照构造失败。
+- 在所有命中的规则中，优先级从高到低为 `Deny`、`RequireSandbox`、`RequireApproval`、
+  `AllowUnsandboxed`、`Continue`。更低信任层无法覆盖更严格的限制。没有匹配时，
+  快照默认值只允许 `Continue` 或 `Deny`。
+
+### 配置与执行
+
+1. [ash-config](../crates/config/src/exec_policy.rs) 将用户 `config.toml`、目录 `.ash/config.toml`
+   与宿主和组织规则组合为 `ExecPolicyLayer`。目录规则不能授予无沙箱执行权限。
+2. `ExecPolicySnapshot::new` 规范化并验证规则，按层排序后计算 `ExecPolicyRevision`。
+   App Server 在运行时安全点更新快照。策略版本参与动作授权绑定。
+3. `ExecPolicySnapshot::evaluate` 对 `ExecPolicySubject` 求值，返回最终效果、来源和全部命中记录。
+   `ash-action-policy` 根据求值结果、沙箱能力和审批策略作出执行决定。
+4. `ExecPolicyAmendment::apply` 只在预期版本一致时修改 User 层并生成新快照。配置服务负责持久化。
+
+### 规则验证
+
+```sh
+just verify ash-execpolicy-rules
+just verify ash-execpolicy
+```

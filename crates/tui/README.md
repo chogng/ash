@@ -26,7 +26,7 @@ ash-cli → crates/tui → ash-app-server-client → shared App Server crates
 | 要修改什么                                       | 从哪里开始                                                                                                                                                                     |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 启动、事件循环与请求调度                         | [app](src/app)、[dispatch.rs](src/app/dispatch.rs)                                                                                                                             |
-| 输入、历史、附件、补全与排队                     | [composer](src/thread/composer)、[共享输入历史](../message-history/README.md)                                                                                                  |
+| 输入、历史、附件、补全与排队                     | [composer](src/thread/composer)、[共享输入历史](../../docs/chat-input-history.md#归属与调用链)                                                                                 |
 | 审批与提问                                       | [interaction](src/thread/interaction)                                                                                                                                          |
 | 正文、流式显示、缓存与执行输出                   | [transcript](src/thread/transcript)、[render](src/render)                                                                                                                      |
 | 本轮运行状态行、spinner verbs、耗时和中断提示    | [progress.rs](src/thread/progress.rs)、[聊天布局](src/app/chat_view.rs)                                                                                                        |
@@ -36,7 +36,7 @@ ash-cli → crates/tui → ash-app-server-client → shared App Server crates
 | 扩展、Connector 与目录授权                       | 对应功能模块；目录授权见 [dirs.rs](src/dirs.rs)                                                                                                                                |
 | 上下文、会话状态、账户额度与内存诊断             | [context.rs](src/context.rs)、[status](src/status)、[usage.rs](src/usage.rs)、[memory.rs](src/memory.rs)                                                                       |
 | 听写                                             | [state.rs](src/app/state.rs)、[请求调度](src/app/driver/command.rs)；App Server 的 [realtime-voice](../realtime-voice/README.md) 负责识别与模型安装，`ash-voice-host` 负责音频 |
-| 终端、ANSI 转换与 Mermaid 排版                   | [终端检测](../terminal-detection/README.md)、[ansi-escape](../ansi-escape/README.md)、[mermaid](../mermaid/README.md)                                                          |
+| 终端、ANSI 转换与 Mermaid 排版                   | [终端检测](../../docs/terminal.md#ash-code-的宿主终端)、[ansi-escape](../ansi-escape/README.md)、[mermaid](../../docs/terminal.md#ash-code-的宿主终端)                         |
 
 功能模块维护自己的状态、交互与请求。跨功能命令经 `dispatch.rs` 调用功能接口，App 只做调度；共享 `widgets` 提供通用控件。公开接口与参数以 [lib.rs](src/lib.rs) 为准。
 
@@ -133,7 +133,7 @@ TUI 不扫描 Skill 正文；完整 `SKILL.md` 由后端在接受任务后按需
 
 输入框中的 Shift+↓ / Shift+↑ 在当前模型支持的档位内降档或升档，到边界后停住。未设置时从模型默认档开始；模型也无默认档时，首次调整选择第一档。状态栏显示当前档位。可在 `/shortcuts` 重绑，在 `/help` 查看。未明确选择模型或模型不支持推理档位时显示对应说明。选择、升降、边界判断及配置更新共用 [reasoning_effort.rs](src/models/reasoning_effort.rs)。
 
-以 `/swarm <任务>` 提交显式并行请求。`/ask <问题>`、`/plan <任务>`、`/debug <问题>` 同样直接提交。输入 `/` 查看命令。[Swarm 行为](../task-command-templates/README.md#swarm-的执行边界)
+以 `/swarm <任务>` 提交显式并行请求。`/ask <问题>`、`/plan <任务>`、`/debug <问题>` 同样直接提交。输入 `/` 查看命令。[Swarm 行为](../../docs/slash-commands.md#swarm-的执行边界)
 
 ## 面板怎样接入后端
 

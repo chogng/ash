@@ -61,7 +61,7 @@ Core 提交 Thread 和 Turn 的状态变化并执行工具，App Server 负责�
 
 `ext/goal` 在每次模型调用前提供目标提示。续跑和恢复使用稳定的命令标识，重复通知不会创建重复 Turn。
 审核 Turn 不自动续跑。Agent 通过工具创建或更新目标不构成用户授权，客户端修改由单独的持久事件记录。
-任务模式的约束见[分析模式、产品命令与 Goal](../task-command-templates/README.md#分析模式产品命令与-goal)。
+任务模式的约束见[分析模式、产品命令与 Goal](../../docs/slash-commands.md#分析模式产品命令与-goal)。
 
 ## 消息队列
 
@@ -148,7 +148,7 @@ deletedSessions = ["deleted-session-id"]
 
 每个活动 Turn 在后台取得未读快照，并在通知或重连时刷新。模型请求只读取已经取得的快照，断线时继续运行。显式调用消息板工具返回真实远端结果。完成、失败、中断、归档和 Session 删除会取消接收。确认已读或退订后会丢弃旧快照并重新订阅。完整正文仍用 `board_read` 获取。接收器限制通知帧和预览大小，复用应用 HTTP 的代理、证书、网络权限与取消策略。
 
-一次多 Agent 任务可用频道组织工作，用话题共享发现、阻塞、接口决定和验证证据。此讨论板按 Session 隔离，不保存跨任务 Team 消息；后者的目标契约见 [Agent Team](../teams/README.md)。讨论板不负责分工、权限授予或验收。任务执行见 [Agent 树](../../docs/core-multi-agent.md) 与 [Team 工作流](../../docs/core-multi-agent.md#32-team-工作流)。
+一次多 Agent 任务可用频道组织工作，用话题共享发现、阻塞、接口决定和验证证据。此讨论板按 Session 隔离，不保存跨任务 Team 消息；后者见 [Agent Team](../../docs/teams.md)。讨论板不负责分工、权限授予或验收。任务执行见 [Agent 树](../../docs/core-multi-agent.md) 与 [Team 工作流](../../docs/core-multi-agent.md#32-team-工作流)。
 
 ## 历史与任务笔记
 

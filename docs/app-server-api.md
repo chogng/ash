@@ -125,7 +125,7 @@ App Server 收到确认后才切换原 Turn 的连接绑定和交互分配。它
 
 Chat 和 Code 共用本地项目。模型按会话归属获取活跃项目的指令和文本资料，合计最多 16 KiB。文件和目录引用不触发文件读取。
 
-Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。目标 Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](../crates/teams/README.md)。
+Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](teams.md)。
 
 Memory 是独立 profile 持久化领域。同一项目的记忆保留来源命名空间和各自的读写授权。它不属于 Thread transcript，也不因 Session 关闭而删除；Profile、Project 和 Dir 作用域使用各自稳定身份，Dir 作用域不保存路径。
 
@@ -158,6 +158,14 @@ In-process client 使用 protocol-owned typed request/event channel，可以省�
 编解码，但必须经过相同 initialize gate、method dispatcher、result/error envelope 与
 notification contract，不能拥有隐藏业务接口。JSONL/stdio、WebSocket 等外部 transport 才在
 边界执行 wire encoding。
+
+### 本地连接的存活与关闭
+
+[传输层](../crates/app-server-transport/src/lib.rs) 对每条回环 WebSocket 连接单独验证能力令牌，
+限制消息和双向队列。空闲 20 秒发送 Ping，10 秒内收到对应 Pong 或其他有效消息即恢复空闲计时，
+否则断开。背压暂停读取时不判定探测超时，交付待处理帧后重新计时。
+本地套接字接入和客户端初始化前都要核对系统用户和提权上下文。
+`LocalStream` 读到 EOF 或错误时唤醒写端，避免客户端停止读取后留下挂起的线程。有限 stdio 输入另按[关闭流程](app-server-client.md#8-正确关闭)处理。
 
 ## 4. 初始化
 
@@ -464,7 +472,18 @@ Connector account 是 GitHub、Slack 等外部产品账号，不是第 11 节的
 
 同一 Session 的 Agent 协作只通过 Thread tree、委托消息、等待和取消接口表达；Project 不建立第二套执行状态或跨 Session 工作关系。
 
+[`ProjectCoordinator`](../crates/projects/src/lib.rs) 将项目与命令回执一起提交。
+资料只保存名称、文件或文件夹类型及规范化绝对路径。旧记录缺少 `materials` 时按空列表加载，更新时省略保留原值，传空列表清空。
+`primaryFolder` 指向已有文件夹，旧项目先取第一个文件夹资料，再取第一个目录根。
+调整主要文件夹和资料共用一次版本检查，只有新建 Code 会话采用新目录。
+`createdAtMs` 固定，`updatedAtMs` 不随时钟回拨，重试沿用原回执时间。
+归档后可以恢复，删除则留下墓碑并清除根、资料和 Session 引用，保留实际文件和会话。
+
 ### Memory
+
+[`ash-memories`](../crates/memories/src/lib.rs) 校验作用域和引用。`read_context_citation` 返回片段，
+`read_context_memory` 核对任务范围、授权、版本和 UTF-8 字节边界后才读取完整正文。
+SQLite 在同一个读事务中核对授权和内容，显式管理使用独立的 `read_citation`。
 
 `initialize.capabilities.memories` 表示当前 App Server 安装了 Memory 后端。所有 `memory/*` 方法只接受服务端授予的产品 host 连接；协议对端不能通过 initialize 参数提升权限。活跃项目可使用 `{type: "project", projectId}` 和 `{type: "chatProject", projectId}` 两种记忆作用域。后者的管理接口和变更通知只开放给本地 Agent Window 的 profile 连接。记忆引用保留原命名空间。
 
@@ -1605,6 +1624,10 @@ TUI 在“配置 → 通用 → 顾问”中分别设置启用开关和顾问模
 这些改变包含发送端口、接纳身份及输出快照的破坏性变化，protocol major 已升为 10，同时校验生成 schemaHash；旧后端包需要更新，不能回退到旧 TS DAP owner。领域所有权与剩余迁移范围见 [调试系统](debugging.md)。
 
 ## 素材入库与确切版本读取
+
+素材保留原始字节，解码只用于检查格式、内存限制及显示尺寸，不沿用模型输入的缩放和转码策略。
+相同内容只存一份，新增版本不会改变已选版本、收藏和集合归属。目录与集合同一事务读取，
+目录显示最新版本，迁移前未知的添加时间记为 0。删除集合只解除关联。上传暂停超过十分钟后由下一次上传操作清理。
 
 `crates/assets` 拥有 PNG、JPEG、WebP 原件校验、正式元数据和不可变版本；`ash-state::SqliteAssetStore` 将原件与版本在同一事务中保存。该存储属于 Profile，独立于 Thread、窗口与 connection。初始化的 `contracts.assets.version = 1` 表示接口可用。
 

@@ -1,6 +1,6 @@
 # 调试系统
 
-> 状态：已确认的 Rust Debug 领域迁移和 Workbench 职责拆分已接入生产。Rust 拥有 DAP client、初始化／执行状态、断点绑定、检查编排、工作区定义与 SQLite 持久化、实时异常选择、父子会话和结构化输出。TS 保留配置／编辑器／Tasks／Terminal 接入、v1/v2 Memento 单向迁移和窗口 UI。SSH 资源绑定执行 Environment。真实环境验收按实际记录区分，不以源码接通代替。具体实现见 [client](../crates/debug-client/README.md)、[manager](../crates/debug-manager/README.md)、[transport](../crates/debug-adapter/README.md) 和 [Workbench](../src/ash/workbench/contrib/debug/README.md)。
+> 状态：已确认的 Rust Debug 领域迁移和 Workbench 职责拆分已接入生产。Rust 拥有 DAP client、初始化／执行状态、断点绑定、检查编排、工作区定义与 SQLite 持久化、实时异常选择、父子会话和结构化输出。TS 保留配置／编辑器／Tasks／Terminal 接入、v1/v2 Memento 单向迁移和窗口 UI。SSH 资源绑定执行 Environment。真实环境验收按实际记录区分，不以源码接通代替。具体实现见 [DAP 传输与请求配对](#dap-传输与请求配对)、[manager](../crates/debug-manager/README.md) 和 [Workbench](../src/ash/workbench/contrib/debug/README.md)。
 
 ## Agent 调试截图与用户截图
 
@@ -73,7 +73,7 @@ Rust 同时使在途 stackTrace/scopes/variables/setVariable 在恢复执行、�
 
 会话断点运行意图和绑定已迁入 `breakpoints.rs`：前端只提交带编辑版本的 source/function/data/instruction 意图；Rust 决定能力过滤、源文件分组、整组替换顺序和旧源清空，只有仍匹配当前意图的回复才能建立绑定。适配器主动的 new/changed/removed 也更新同一份绑定。前端的 protocolBreakpoints、syncedBreakpointSources 和 breakpointSync 队列已退出生产链。未支持的条件不会被降级为无条件断点，跨会话的变量/指令地址不会发送或覆盖验证状态。
 
-`inspection.rs` 已拥有 threads → stack、scopes → variables、子变量和批量 Watch 求值。每次查询携带显式线程/帧及 inspectionRevision，Rust 在发送前拒绝旧暂停代次，并使迟到的中间步骤和终态失效。帧检查默认只加载首个非昂贵作用域，其余通过 `variablesLoaded` 区分未加载与空结果，Variables 展开后再读取；复制状态和添加 Chat 上下文显式读取全部作用域。Watch 单个表达式、scope 单个变量请求失败不会抹掉其他结果；任务数量、期限与结果内存都有界，终态只消费一次。Variables、Watch 和 Call Stack 独立注册并分别请求领域结果；DebugService 选择默认暂停帧并打开源码，Call Stack 提交显式线程／帧选择，不再依赖视图创建。前端不再编排这些 DAP 请求链。共享 [debug-contract](../crates/debug-contract/README.md) 定义领域值，RPC/生成 decoder 仍归 App Server protocol。
+`inspection.rs` 已拥有 threads → stack、scopes → variables、子变量和批量 Watch 求值。每次查询携带显式线程/帧及 inspectionRevision，Rust 在发送前拒绝旧暂停代次，并使迟到的中间步骤和终态失效。帧检查默认只加载首个非昂贵作用域，其余通过 `variablesLoaded` 区分未加载与空结果，Variables 展开后再读取；复制状态和添加 Chat 上下文显式读取全部作用域。Watch 单个表达式、scope 单个变量请求失败不会抹掉其他结果；任务数量、期限与结果内存都有界，终态只消费一次。Variables、Watch 和 Call Stack 独立注册并分别请求领域结果；DebugService 选择默认暂停帧并打开源码，Call Stack 提交显式线程／帧选择，不再依赖视图创建。前端不再编排这些 DAP 请求链。共享 [debug-contract](../crates/debug-contract/src/lib.rs) 定义领域值，RPC/生成 decoder 仍归 App Server protocol。
 
 工作区定义/持久化、实时异常过滤器、父子关系和结构化输出现均由 Rust 拥有。Workbench 的 REPL 模型只保留会话选择、标签和带修订的只读快照；过滤和输入历史归 UI，补全经领域会话调用 Rust 的请求 owner。`rawDebugSession.ts` 保留领域调用、inline IO 桥接和释放确认。协议端口见 [App Server DAP 会话](app-server-api.md#dap-会话与请求调度)。
 
@@ -82,6 +82,24 @@ Rust 同时使在途 stackTrace/scopes/variables/setVariable 在恢复执行、�
 `DebugSessions` 是连接隔离、跨目录共享的注册表。配置回调前先接纳稳定身份，descriptor 回调前提交已解析的 noDebug；Rust 决定继承、控制台合并和父级托管的停止/重启目标。父会话结束即撤销准备中及运行中子树，并关闭其进程/网络资源；Workbench 按返回身份取消回调和 Tasks，释放 inline/tracker/editor 对象。编辑器保存、配置提供者、变量交互、Tasks 和 Terminal 仍由原 owner 执行。
 
 Rust 输出日志按控制台统一排序，最多 512 条和 128,000 字节，另保留最多 20 个已结束控制台。条目保留类别、分组/折叠、对象引用、JSON data、源码和位置；分组栈按输出会话隔离。截断修复悬空父引用，清空由后端执行。对象条目携带产生时的检查代次，旧暂停对象在发送 DAP 前被拒绝。输出和会话图不持久化。
+
+## DAP 传输与请求配对
+
+[适配器服务](../crates/debug-adapter/src/lib.rs) 要求同一根目录上的加载配置和执行进程权限，
+最多管理 8 个适配器进程。启动时清空继承环境，再应用去除宿主认证和 Electron 启动控制项的环境副本。
+显式覆盖不得重新引入宿主认证变量，`null` 删除子进程变量。工作目录解析后须位于授权根下。
+TCP 和命名管道连接限时 10 秒，与 stdio 共用 `Content-Length` 分帧。
+最多保留 8,192 条消息或 4 MiB，按本地序号分页，出现 `output_gap` 时必须终止会话。
+关闭确认前回收子进程、等待读取任务退出并关闭写端。
+
+[`DebugClient`](../crates/debug-client/src/lib.rs) 先登记等待者再发出消息。普通请求与反向响应共用出站序号，
+允许适配器从 0 开始编号，按 `request_seq` 和原命令配对。区分省略字段与显式 `null`。
+接收和读取时都用单调时钟检查期限，超时后不能用迟到结果覆盖。请求及其结果合计最多 128 个，
+反向请求另限 128 个。结果只能消费一次，关闭使等待失败且不重放请求。
+
+[共享领域值](../crates/debug-contract/src/lib.rs) 覆盖断点意图与绑定、检查选择与失效状态、异常、会话关系和控制台条目。
+工作区定义排除运行期验证结果、求值结果和会话地址。对象输出绑定检查代次，Watch 按表达式报告错误。
+适配器、请求和领域契约分别由 `ash-debug-adapter`、`ash-debug-client`、`ash-debug-contract` 的测试覆盖。
 
 ## 目标分层
 

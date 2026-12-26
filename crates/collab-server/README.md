@@ -2,8 +2,8 @@
 
 - Hosts durable document collaboration, channel spaces and membership, and call membership APIs.
 - Owns bearer authentication, browser-origin policy, HTTP framing, connection limits and SQLite lifecycle.
-- Delegates document ordering to [`ash-collab`](../collab/README.md) and call authority to [`call`](../call/README.md).
-- Manages configured LiveKit rooms through [`livekit-api`](../livekit-api/README.md).
+- Delegates document ordering to [`ash-collab`](../collab/README.md) and call authority to [`call`](../docs/design/collaboration-media.md#通话授权与重入).
+- Manages configured LiveKit rooms through [`livekit-api`](../docs/design/collaboration-media.md#通话授权与重入).
 - Retries durable pending media operations every second, including after restart; pending rooms reject joins until recovery completes.
 - Has no App Server, workspace, tool, terminal or model execution authority.
 

@@ -10,7 +10,7 @@
 > Canonical Thread/Turn/Item contract：[`protocol.md`](protocol.md)
 > [扩展注册与生命周期](../crates/docs/extensions.md#注册与生命周期)
 > 多 Agent context inheritance：[`core-multi-agent.md`](core-multi-agent.md)
-> 共享提示词资产契约：[`ash-prompts`](../crates/prompts/README.md)
+> 共享提示词资产契约：[`ash-prompts`](../crates/prompts/docs/agent-instructions.md#共享提示词与插值)
 > 预算与 token 计量实现：[`ash-context-engine`](../crates/context-engine/README.md)
 
 ## 快速理解
@@ -276,7 +276,7 @@ ContextManager/Planner 完成。
 
 ### 5.5 提示词所有权与组装
 
-提示词按功能归属：`model-provider-info/models/<provider>.json` 保存模型规格，并通过 `model_messages` 声明[模型提示词](../crates/model-provider-info/README.md#模型提示词)，`ash-models-manager` 按准确身份选择并冻结；未登记模型的基础正文来自 `prompts/templates/agent/base_prompt.md`。Goal 提示归 `ext/goal`，动态上下文由对应贡献者提供，`ash-guardian-reviewer` 拥有与动作授权 response schema 绑定的审查提示词，Skill、扩展和工具描述由各能力 crate 拥有。[`ash-prompts`](../crates/prompts/README.md) 提供共享资产与冻结契约，并拥有 context compaction、审查目标与续接模板；代码审查与 Advisor 的角色正文归 `ash-agent-roles`。
+提示词按功能归属：`model-provider-info/models/<provider>.json` 保存模型规格，并通过 `model_messages` 声明[模型提示词](../crates/model-provider-info/README.md#模型提示词)，`ash-models-manager` 按准确身份选择并冻结；未登记模型的基础正文来自 `prompts/templates/agent/base_prompt.md`。Goal 提示归 `ext/goal`，动态上下文由对应贡献者提供，`ash-guardian-reviewer` 拥有与动作授权 response schema 绑定的审查提示词，Skill、扩展和工具描述由各能力 crate 拥有。[`ash-prompts`](../crates/prompts/docs/agent-instructions.md#共享提示词与插值) 提供共享资产与冻结契约，并拥有 context compaction、审查目标与续接模板；代码审查与 Advisor 的角色正文归 `ash-agent-roles`。
 
 App Server 在接受普通 Turn 前把 `ash-models-manager` 的基础 instructions 冻结为 durable `TurnInstructions`，review Turn 则冻结 `agent-roles/assets/reviewer.md` 的正文与定义摘要 并标记 `TurnKind::Review`。`$create-instructions` 使用通用 Skill 激活流程创建指令文件。Core 不在 invocation 时重新读取模型配置；它把 Turn 快照连同 User、Directory、Goal、Skill 与扩展 fragment 按 instruction layer、放置顺序、budget 和 provenance 组装成最终 request。User Instructions 位于 Directory 之前，两者作为 user-role 指令进入首条输入消息，不进入 system body。Core 从本 Turn 成功的 `read_file` / `read_instruction` 调用提供路径，App Server 确认目录归属后做 Contextual 匹配，并按准确指令文件读取路径加载 OnDemand 正文。写入工具提交后，由 host 在执行前校验目标路径的规则；缺少规则以工具错误返回模型，不能用同一批调用中新读到的规则直接执行写入。Review Turn 跳过 active Goal 注入与 Goal continuation。历史旧 Turn 可以读取为缺少快照，但不能以临时查询或默认文本继续执行。
 
@@ -384,6 +384,22 @@ accounted value。
 
 不得使用一个含义不明的 `max_tokens: Option<u32>` 同时表达 context window、output limit 和缺省。
 这些值使用独立 newtype/enum。
+
+### 图片和音频附件
+
+[附件服务](../crates/attachments/src/lib.rs) 接收本地字节、分块上传和工具返回的媒体。
+远程导入限图片，每次解析地址和重定向都要检查实际目标，拒绝私网、URL 凭据与 HTTPS 降级。
+图片核对声明格式后规范化。[音频校验](../crates/utils/audio/src/lib.rs) 接受 WAV、MP3、M4A、WebM 和 Ogg，
+要求单音轨、非空、可测量且不超过一小时。按包时间戳估算每秒 10 个 token，向上取整，仅用于上下文规划。
+`tests/fixtures/tone.*` 是由一秒 440 Hz 单声道、16 kHz PCM 测试音转码的容器样本。
+
+[附件存储](../crates/attachment-store/src/lib.rs) 在事件提交前发布不可变对象，每个最多 16 MiB。
+文件路径为 `attachments/sha256/<前两位>/<摘要>`。同目录临时文件同步后以不覆盖方式发布，重复内容复用，
+Unix 还同步目录。读取拒绝符号链接并重新检查摘要、长度、类型和尺寸或时长。
+会话只保存引用，尚无孤立对象回收。清理前须确认所有持久会话都已解除引用。
+
+模型请求只把副本中的引用转成 data URL，按模型限制缩放图片，音频保留原编码。
+内联数据直接校验，计量和调用不新增存储对象。上传协议见[图片与音频附件](../crates/app-server-protocol/README.md#图片与音频附件)。
 
 ### 7.2 预算顺序
 

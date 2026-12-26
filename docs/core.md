@@ -89,6 +89,14 @@ Environment 是执行位置；`cwd`、dirs 与 grants 是该位置内的有效�
 
 创建 Turn 时，影响重放语义的选择必须冻结到 Turn 事实中。后续配置变化只能影响新的 Turn。
 
+### 助手文本流
+
+[流式解析器](../crates/utils/stream-parser/src/lib.rs) 跨分块保留 UTF-8 字符和标签状态。
+结束时须调用 `finish`。已打开的隐藏段落保持隐藏，只有标签前缀的普通文本恢复显示。
+普通消息在 `ThreadUpdate` 和最终正文中都去除 `<oai-mem-citation>`。
+计划解析只识别独占一行的 `<proposed_plan>`，正式计划状态由 `update_plan` 更新。
+改动后运行 `cargo test -p ash-utils-stream-parser` 及 Core 的流式测试。
+
 ## 6. 多 Agent
 
 子 Agent 是新的 Thread，不是 Session 内的轻量消息对象。持久子 Thread 通常继承父 Thread 的 `session_id`，并分别记录 `parent_thread_id` 与 `forked_from_id`。
@@ -115,7 +123,8 @@ Thread owner 和当前执行器，不创建第二份状态，也不增加进程�
 `ash-core-api` 还定义模型调用、Hooks、策略评估、浏览器操作、执行观察、写租约、工作树绑定、
 消息 checkpoint 和 Thread 更新契约，以及跨接口使用的 `CoreError`。能力实现直接导入
 `core_api`，Core 不提供旧路径转发。策略接口仅提供版本、权威决策与可选自动审查能力。Core 的 `decide_turn_action`
-统一检查 Turn 冻结版本并应用批准模式；能力实现不能覆盖这些执行规则。
+统一检查 Turn 冻结版本并应用批准模式。准备用户 Hook 时，`ActionPolicyService::revision_for`
+取得动作来源的策略版本，普通 Turn 检查完整组合版本。准备与裁决之间若发生重载，版本不符时拒绝执行。能力实现不能覆盖这些执行规则。
 
 详细诊断通过 `core-api::ExecutionDiagnostics` 可选观察模型和 Hook 边界，调用账目提交后提供真实回执。Core 不持有具体 Recorder，也不计算 Trace 关系图。App Server 组合 rollout-trace 的采集器和只读 `TraceReader`，后者经 `ThreadHistoryReader` 读取同一权威历史；观察失败不改变业务结果，Changes 的 fail-closed 观察边界继续独立。详见 [Trace 架构](../crates/rollout-trace/docs/trace.md)。
 `turn_policy.rs` 中的 `TurnActionPolicy` 组合宿主策略、Code Mode 隔离控制策略和自动审查能力；
@@ -125,7 +134,7 @@ Thread owner 和当前执行器，不创建第二份状态，也不增加进程�
 执行事实继续留在 Core，避免为了拆 crate 而公开原本受限的授权构造方法。
 `protocol` 定义领域值，`thread-store` 和 `usage-store` 分别定义会话历史和 Profile 用量的存储接口。
 会话回放恢复上下文估算基数。Profile 用量按真实调用独立入账，归档和删除会话保留记录，清除用量也不会改动会话。
-产品客户端通过 App Server 接入。契约清单见 [`ash-core-api`](../crates/core-api/README.md)。
+产品客户端通过 App Server 接入。接口定义见 [`ash-core-api`](../crates/core-api/src/lib.rs)。
 
 `just dependencies` 检查契约 crate 的间接依赖，并检查 Agent 请求、会话、队列、自动化、
 角色选择与交互计时模块的 Core 实现访问。装配和工具适配代码遵循各自职责。

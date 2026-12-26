@@ -2,7 +2,7 @@
 
 Trace 是内置、可选的诊断能力：共享运行时继续拥有业务事实，Rust 组件按需采集和读取证据，TypeScript 工作台按需呈现，评测工具独立运行。后续根据实际 SDK 需求和收益决定哪些分析或界面适合发布为扩展。
 
-已实现后端采集、真实调用与账目关联、Chat Debug 按需加载，以及独立的评测审阅与实验比较。使用方式见 [Agent Debug Logs](../../../docs/chat-session-inspector.md#agent-debug-logs)、[配置](../../../docs/config.md#agent-调试日志的详细记录)、[rollout-trace](../README.md) 和[任务评测](../../../test/agent-eval/README.md)。未完成与未验证的范围集中在[第 9 节](#9-未完成与未验证的范围)，设计原因见 [提示词设计依据](../../prompts/docs/prompt-design.md#trace-的可选性和扩展边界)。
+已实现后端采集、真实调用与账目关联、Chat Debug 按需加载，以及独立的评测审阅与实验比较。使用方式见 [Agent Debug Logs](../../../docs/chat-session-inspector.md#agent-debug-logs)、[配置](../../../docs/config.md#agent-调试日志的详细记录) 和[任务评测](../../../test/agent-eval/README.md)。未完成与未验证的范围集中在[第 9 节](#9-未完成与未验证的范围)，设计原因见 [提示词设计依据](../../prompts/docs/prompt-design.md#trace-的可选性和扩展边界)。
 
 本文记录已实现的边界、设计依据与后续验收。具体契约以对应 owner 的源码为准；标明后续的能力不作为已可调用的 API。
 
@@ -127,6 +127,11 @@ App Server 停止时以明确 deadline 排空已接纳记录；不能无限等�
 采集 owner 管理保留和回收。删除 Session 后停止其采集、释放 writer，并异步清理归它的诊断记录；独立导出的用户文件仍由文件 owner 管理。清理失败留下可重试记录，不复活 Session，不撤销已完成删除。全局容量与保留期限由配置 owner 定义，不靠前端删除未知目录。
 
 ## 6. 证据关联与格式
+
+[`capture_session_trace`](../src/lib.rs) 按根事件中的 `session_id` 组合 Thread，导出所有被引用的历史前缀。
+源 Thread 删除后仍可读保留的前缀，文件对象不嵌入捕获。`overview` 以捕获游标和事件数为界去重，
+界面筛选不改变统计。`performance` 的时长以十进制微秒字符串保存，后端把正文速率舍入到 0.1 token/s。
+未开启详细录制时，持久事件 `ModelResponseEvaluated` 仍保留循环决定、停止原因、消息阶段和工具数。
 
 证据关联由下列 owner 提供，具体字段以所属契约为准：
 

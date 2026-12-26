@@ -65,6 +65,18 @@ Native host
 边界；Rust 编辑器内部组合它，Desktop Stanza 通过 App Server 的语法边界复用它。grammar/query 的资源归各语言扩展包所有。
 tree-sitter 的输出是 concrete syntax facts，不是统一 AST，也不是 compiler/LSP semantic facts。
 
+## 语言识别与折叠规则
+
+[`ash-language`](../crates/language/src/lib.rs) 从扩展的 `package.json` 生成内置语言关联。
+`LanguageId::parse` 保留合法的外部 ID。`detect_language` 只接收路径和可选首行，
+按编辑器相同的文件名、glob、后缀和首行顺序匹配。`tree-sitter/grammars.json` 关联历史语法 ID，
+能否解析由 `SyntaxLanguage::for_language` 另行决定。
+
+语言配置中的 `folding.markers` 和 `folding.offSide` 同时生成 Rust 规则与 `languageFolding.generated.ts`。
+未声明标记时不推断区域语法。缩进敏感语言包含末尾空行，其他语言在最后一条非空行结束，结构化折叠优先。
+修改声明后运行 `pnpm language:generate`、`pnpm language:generate --check` 和 `just verify ash-language`。
+两端共享[文件关联](../test/fixtures/languages/associations.json)与[折叠](../test/fixtures/languages/folding.json)用例。
+
 ## Desktop Stanza
 
 Stanza 对外暴露编辑器与 versioned language-provider contract。内置语言默认通过下文的共用后台语法树运行；旧 TextMate grammar 声明保留为兼容元数据，不再加载或启动分词器。`AppServerSyntaxProviders` 仅为未使用共享树的模型注册独立分析路径，避免为同一模型保留两份解析状态。TextModel 是文本、selection、undo/redo 和版本的唯一依据；后台结果通过 model-version gate 后应用。解析不参与同步编辑 transaction。

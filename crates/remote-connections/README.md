@@ -221,7 +221,7 @@ OpenSSH spawn failure、输出关闭、错误 JSONL 和无法配对的 response 
 
 发布频道发现、publisher 签名验证、协议不兼容升级策略、不可变对象垃圾回收和产品级
 Tunnel/recovery policy 都属于本 crate 上层；共享的本机 Tunnel 生命周期协调位于
-[`ash-remote-host`](../remote-host/README.md)。`app` 已通过 Native picker/manager 消费命名目录；Desktop 通过本机
+[`ash-remote-host`](../../docs/remote-development.md#ssh-目标与转发进程)。`app` 已通过 Native picker/manager 消费命名目录；Desktop 通过本机
 `ash remote connections` adapter 提供命令面板 saved-host picker/manager，并通过重启进入选中的 authority。
 `app` 同时通过前台 CLI 与 Remote 窗口 Native manager 消费 Tunnel primitive。Desktop Browser
 与 Browser Automation 通过 Electron Main 的 Remote navigation adapter 自动为 loopback 顶层导航持有

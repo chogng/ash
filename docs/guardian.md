@@ -287,6 +287,9 @@ flowchart TD
 
 ## 7. 上下文、信任与隐私
 
+Core 确认历史范围与来源，[`ash-guardian-context`](../crates/guardian-context/src/lib.rs) 按原顺序保留用户指令、
+Agent 发言与工具记录，使用[共享证据类型](../crates/protocol/src/guardian.rs)标注信任类别。
+
 风险审查器需要理解用户意图，但“更多上下文”并不天然更安全。Ash 使用证据代理，而不是复制
 完整对话记录：
 

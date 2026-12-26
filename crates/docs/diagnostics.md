@@ -1,17 +1,36 @@
-# Diagnostics
+# 运行诊断与反馈
 
-- 有界诊断快照、构建身份、固定活动分类、结果和耗时；不读取聊天、文件、环境变量或凭据。
-- 通过 `diagnostics/read` 读取快照；本 crate 不上传数据。
-- `responses` 保留最近 64 次模型相关调用的诊断证据，首次失败与认证恢复后的结果分别保存；字段与边界见 [response-debug-context](../response-debug-context/README.md)。
-- 验证：`just test ash-diagnostics`。
+`diagnostics/read` 返回当前后端的[诊断快照](../diagnostics/src/lib.rs)。它包含宿主提供的构建身份、
+最近 256 条调用记录、累计指标和最近 64 次模型相关请求的响应证据。
+快照不采集聊天正文、文件、环境变量或凭据。单独的[使用计数](../analytics/src/lib.rs)只统计固定事件，
+默认关闭，关闭时清空。进程内存增长的排查见[内存诊断](memory-diagnostics.md)。
 
-诊断快照接收产品宿主提供的 `BuildInfo`；诊断库不读取 Git，也不持有编译提交号。
+## 调用记录与业务指标
 
-生产业务指标由 `Metrics` 的 OpenTelemetry SDK 聚合，与诊断服务共享实例生命周期。
-MCP、Skill 和 Guardian 通过宿主注入相同 meter；目录、连接和模型重建不会清空读数。
-`DiagnosticSnapshot.metrics` 是累计快照，counter 的 count/total 为累计值，histogram 的 count/total 为采样数和总和，kind 区分两种聚合；distribution 保留直方图的分桶及最小/最大值。
-动态标签仅含选定的业务元数据，统一清洗为最多 256 字节 ASCII；每个 instrument 最多 128 组标签，超出后累计到 SDK overflow 时间序列。
-`diagnostics/read` 和用户审阅的反馈快照均包含这些指标；不自动上传。Windows 沙箱服务使用独立 meter，通过已有认证管道的 `metrics` 请求读取。
+[OpenTelemetry](../otel/src/lib.rs) 记录 RPC、模型和 HTTP 调用的类别、结果与耗时。
+可取消的模型工作线程和 Core 队列逐任务传递父上下文，只在同步作用域附着上下文。
+`TelemetrySpan::finish` 记录结果，提前退出按失败处理。默认只导出到本机，
+实时查看可接入[本地 Trace 查看器](../otel-trace-websocket/README.md)。
+
+MCP、Skill 和 Guardian 共用后端的 `SdkMeterProvider`。目录、连接或模型重建不清空读数。
+计数器累计次数和总值，直方图另保留分桶和极值。Guardian 还记录供应商返回的 token 用量和流式首 token 耗时。
+动态标签只允许指定的业务元数据，清洗为最多 256 字节的 ASCII，排除参数、错误正文、路径和凭据。
+每项指标最多保留 128 组标签，超出部分合并到 overflow。Windows 沙箱服务有独立的指标实例，
+通过认证管道的 `metrics` 请求读取。
+
+## 响应证据与反馈
+
+[响应诊断](../response-debug-context/src/lib.rs) 在 HTTP 或 SSE 操作返回、错误转换前采集请求 ID、边缘链路 ID
+和认证错误码。拒绝重复、过长或含非标识符文本的值。只记录认证头名称，不能据此断言服务端已收到请求。
+范围包括模型生成、兼容目录、连接探测和远端输入计数，排除 WebSocket 握手和 OAuth 令牌端点。
+
+`attempts` 统计调用方提交的操作，包含认证恢复后的调用，不逐次展开底层重试。
+恢复只更新 `latest`，保留 `firstFailure` 和 `firstUnauthorized`。
+`credentialsRecovered` 表示已取得可重试凭据，最终结果看 `outcome`。
+
+[反馈服务](../feedback/src/lib.rs) 在 `feedback/prepare` 时刷新遥测并冻结快照，摘要同时绑定内容和 HTTPS 地址。
+每个包有效 15 分钟，最多保留 16 份。仅在用户审阅确认后上传，失败不自动重试，连接关闭释放未提交的包。
+使用 `just test ash-app-server local_provider_diagnostics_reach_the_reviewed_feedback_bundle` 检查响应证据和反馈包是否一致。
 
 ## Turn 耗时
 

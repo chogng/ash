@@ -464,4 +464,4 @@ ChatGPT 订阅剩余兼容工作见 [ChatGPT 验证范围](models/chatgpt.md#验
 - [`core-context.md`](core-context.md) — ContextPlan / checkpoint 机制
 - [工具系统](tools/tools.md) — 工具三层契约与 registry snapshot
 - [`skills.md`](skills.md) / [`slash-commands` crate](../crates/slash-commands) — 扩展来源
-- [`ash-prompts` README](../crates/prompts/README.md) — 共享提示词资产契约与分域 ownership
+- [共享提示词与插值](../crates/prompts/docs/agent-instructions.md#共享提示词与插值)

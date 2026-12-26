@@ -1,6 +1,6 @@
-# Ash 受管网络代理规划
+# Ash 受管网络代理
 
-本文规划沙箱内命令的出站网络能力，所有者是 `crates/network-proxy`。参考的是本机 `../codex` 仓库提交 `872fc22f9c41c3ba7f9fcc5dd8630b880ee713b8` 中的 `codex-rs/network-proxy`，按 Ash 已有的执行、审批和沙箱边界选择能力，不逐文件移植。
+[`ash-network-proxy`](../network-proxy/src/lib.rs) 管理沙箱命令的出站网络。参考的是本机 `../codex` 仓库提交 `872fc22f9c41c3ba7f9fcc5dd8630b880ee713b8` 中的 `codex-rs/network-proxy`，按 Ash 已有的执行、审批和沙箱边界选择能力，不逐文件移植。
 
 产品模型 API key 由受信任的 App Server 通过 `ash-model-provider` 和 profile SecretStore 管理，模型 HTTP 与 WebSocket 请求由模型调用链发送；[凭据边界](../../docs/secrets.md#12-模型-api-key-的进程边界)记录了这项选择。网络代理只处理沙箱内命令的流量。代理支持 WebSocket 不能算作 Responses WebSocket、Realtime 或 Live 模型调用的验收。
 
@@ -16,7 +16,43 @@
 | 命令凭据         | 不替换子进程环境或请求中的密钥                                                                            | 凭据代理把子进程环境中的真实值换为占位值，再按目标绑定注入请求        | 作为独立需求设计；代理只持有执行期间的受限绑定，不持久保存凭据，也不自动取得模型 API key |
 | 平台             | macOS 与 Linux 有受管执行路径；Windows 严格受管网络明确拒绝                                               | 有远端执行配置及 Windows 代理入口处理                                 | 本轮只规划并验证 macOS；Linux、Windows 保留单独的实机门槛                                |
 
-Ash 当前行为以[代理 README](../network-proxy/README.md)和实现为准。Codex 的凭据代理从受信任的父进程环境发现凭据，在子进程环境中放入占位值；Ash 若加入工具凭据替换，也必须由凭据所属领域批准具体用途，不能让命令代理读取产品模型 key。
+Codex 的凭据代理从受信任的父进程环境发现凭据，在子进程环境中放入占位值；Ash 若加入工具凭据替换，也必须由凭据所属领域批准具体用途，不能让命令代理读取产品模型 key。
+
+## 命令的网络规则
+
+本地工具配置中存在 `Network`、`ActionKind::NetworkRequest` 或 `network` capability selector 时，Shell
+使用 `NetworkAccess::Managed`。没有网络规则时继续使用禁止网络策略；`rg` 保持断网。
+嵌套 `All` selector 同样参与判断。规则由现有 `execPolicy/rule/upsert` 或 User Config 保存。
+
+下例要求每次连接指定的 HTTPS 目标都经过审批。
+
+```json
+{
+  "id": "ask-api",
+  "selector": {
+    "type": "network",
+    "protocol": "https_connect",
+    "host": { "type": "exact", "value": "api.example.com" },
+    "port": 443
+  },
+  "effect": { "type": "requireApproval" }
+}
+```
+
+代理观察协议名为 `http`、`https_connect` 和 `socks5_tcp`。CONNECT 表示隧道，不保证隧道内使用 TLS。未匹配的网络请求按本地
+策略默认拒绝。`AllowUnsandboxed` 命中网络请求时仅批准该连接，保持命令的文件与进程限制。
+命令自身获准扩大文件权限时，已配置的受管网络限制仍然生效。
+网络动作不携带命令前缀匹配输入，命令前缀规则不会自动批准连接。
+
+Core 复用既有 `AgentRequest::Approval` / `AgentResponse::Approval` 协议，批准绑定执行、
+请求序号、协议、目标、端口、HTTP 方法和策略版本。批准后继续等待中的请求；不重跑 Shell，
+不把一次批准保存为域名长期许可。
+本地策略与审查协议版本已更新，恢复中的旧 Turn 不会沿用旧版本自动取得新的网络能力。
+
+代理拒绝解析到非公网地址的域名。显式 IP 和 `localhost` 也需单独授权。
+每次执行使用一个独立端口处理三种协议，不读取宿主的代理环境作上游，以免循环转发。
+macOS 使用 Seatbelt，Linux 使用 Bubblewrap、slirp4netns、util-linux 和 iptables。
+无法实施限制时拒绝执行。当前不支持 SOCKS5 UDP、TLS 解密、证书签发、凭据替换和上游代理链。
 
 ## 职责与依赖方向
 
@@ -30,6 +66,19 @@ Ash 当前行为以[代理 README](../network-proxy/README.md)和实现为准。
 | `model-provider`、`ash-api`         | 产品模型协议、模型 API key 鉴权与请求；不经由命令代理来取得工具网络审批                                               |
 
 `ash-network-proxy` 已用 `server` feature 隔离监听依赖。本方案不为代理再建同义 crate。将来加入 TLS 检查时，若会让只使用授权接口的 crate 编译 TLS 和证书栈，再按能力与依赖隔离拆出具体实现；先有调用契约，再决定 crate 边界。
+
+## 当前实现的验证
+
+```sh
+just check ash-network-proxy --features server
+just test ash-network-proxy --features server
+just test ash-tool-executor managed_command_can_reach_only_its_authorized_proxy_destinations
+just test ash-app-server managed_network_approval_resumes_the_same_shell_process_through_rpc
+```
+
+后两项需要真实 macOS。平台不可用不计为强制执行验收通过。
+Linux 的受管网络场景位于 `mxc-sandbox/tests/linux.rs`，Windows 账户场景位于 `windows-sandbox/tests/windows.rs`；两者另用 `tests/network_matrix.rs` 验证 IPv4/IPv6、域名授权、TCP/UDP A/AAAA DNS、后代与监听边界。
+`ASH_PUBLIC_IPV6_HTTP_ENDPOINT` 可添加公网 IPv6 目标，普通进程必须先收到实际 HTTP 响应，再验证受限执行的直连与代理拒绝。DNS fixture 为 TCP 与 UDP 独立分配端口，避免 Windows 的运输协议保留范围影响对照。
 
 ## 实施顺序
 

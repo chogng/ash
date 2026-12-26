@@ -231,6 +231,11 @@ classifier hook；hook 只能返回 retry decision 和低敏感 evidence，不�
 - cancellation 立即中止 backoff 并传递给活跃 transport attempt；
 - 测试使用 fake clock，不真实 sleep。
 
+[`ash-client`](../crates/ash-client/src/lib.rs) 保留底层错误类型。参数、配置、网络权限、证书验证器初始化、
+响应或重定向超限均不重试。绑定凭据的目标拒绝重定向，发送前检查来源、用途和请求头冲突。
+流消费者拒绝数据时只取消该次尝试，Reqwest 关闭活跃 I/O，不取消调用方或其他操作。
+`operation_tests.rs` 使用本地 HTTPS 服务检查连接关闭和取消范围，`target_tests.rs` 检查目标绑定与脱敏。
+
 ## 5. SSE 与 NDJSON
 
 ### 5.1 SSE 分帧

@@ -1,6 +1,6 @@
 # ash-utils-absolute-path
 
-本包负责本机绝对路径的表示和解析。目录范围检查、路径比较与原子写入由 [`ash-utils-path`](../path-utils/README.md) 负责。跨主机文件位置使用 [`ash-utils-path-uri`](../path-uri/README.md)，工作区授权由 [`ash-file-access`](../../file-access/README.md) 负责。
+本包负责本机绝对路径的表示和解析。目录范围检查、路径比较与原子写入由 [`ash-utils-path`](../path-utils/README.md) 负责。跨主机文件位置使用 [`ash-utils-path-uri`](../path-uri/README.md)，工作区授权由 [`ash-file-access`](../../../docs/environment-access.md#3-permissiongrant-与单次决定) 负责。
 
 `ash-utils-absolute-path` 做三件事：
 
@@ -73,7 +73,7 @@ Deserialize
 
 ## 集成与测试
 
-- [`ash-file-access`](../../file-access/README.md) 用本类型保存宿主给出的目录写法，[`ash-agent-environment`](../../agent-environment/README.md) 用它保存 cwd 与可访问目录。
+- [`ash-file-access`](../../../docs/environment-access.md#3-permissiongrant-与单次决定) 用本类型保存宿主给出的目录写法，[`ash-agent-environment`](../../../docs/environment-access.md#2-路径目录与-cwd) 用它保存 cwd 与可访问目录。
 - [`ash-utils-path-uri`](../path-uri/README.md) 只在当前宿主的 `PathUri` 转换边界接收和返回本类型；跨宿主文件身份使用 `PathUri`，Workspace 内 RPC 继续使用由 Rust 权限边界约束的相对 `PathBuf`。
 - 持有 `AbsolutePathBuf` 不代表获得读写授权，调用方仍须验证 Workspace 或能力边界。
 

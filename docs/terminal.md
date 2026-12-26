@@ -18,6 +18,17 @@
 
 Agent 执行、审批与终端呈现的详细边界以 [Platform Terminal 的前后端职责](../src/ash/platform/terminal/README.md#前后端职责)为准。前端的命令标记、环境来源可信度和屏幕文字不授予执行权限。
 
+## Ash Code 的宿主终端
+
+[宿主探测](../crates/terminal-detection/src/lib.rs)在进程内缓存终端类型、多路复用器和颜色级别。
+先读 `TERM_PROGRAM`，再看终端专用变量和 `TERM`，tmux 与 Zellij 不覆盖底层终端及版本。
+Ghostty 还可通过资源目录或 `xterm-ghostty` 识别。背景按 OSC 11、`COLORFGBG`、深色默认值依次判断，
+保留证据来源。只有 TUI 独占输入时才能发起探测，探测不启动辅助程序。
+
+TUI 使用[字符图排版](../crates/mermaid/src/lib.rs)按终端宽度呈现流程图、状态图和时序图。
+流程图支持四个方向、分支和回环，状态图支持起止点和转移标签，时序图支持返回与自调用。
+超出输入、节点、面积或宽度限制，或遇到复合状态和歧义连线时保留源码。围栏、主题和流式缓存由 TUI 管理。
+
 ## 进程接入
 
 新建终端的入口为命令 → `ITerminalService.createTerminal(ICreateTerminalOptions)` → TerminalService 的目录/profile 与位置解析 → TerminalInstanceService。面板只在首次显示且没有实例时发起一次创建；独立终端窗口和分屏不依赖 View 创建方法。
@@ -31,6 +42,24 @@ Agent 执行、审批与终端呈现的详细边界以 [Platform Terminal 的前
 后端资源由 `terminalId` 与创建时的 `dirId` 共同定位；保留的多根工作区终端继续使用原目录路由。前端实例身份独立于 PID，重启 Shell 可以更换 PID。终端编辑器资源包含实例 incarnation，失效资源显示不可用，不根据旧身份自动启动新 Shell。
 
 宿主输出 PTY 和扩展自供 PTY 经共享服务契约接入同一个窗口实例集合。前者为只读输出，后者按 provider 实际提供的输入与尺寸能力接线；其创建通知和回调生命周期见[宿主服务与快照](../src/ash/workbench/services/terminal/README.md)。
+
+### 进程与伪终端的生命周期
+
+[管道进程](../crates/utils/process/src/lib.rs)的 `background_command` 在 Windows 隐藏控制台。
+启用 `process-tree` 后，`OwnedChild` 持有 Unix 会话或 Windows Job。
+采样器按 PID 观察，清理使用保留的进程身份。调用方先完成协议关闭和输出读取，再执行 `close`。
+Unix 先清理会话再回收主进程，宿主意外退出时可由守护进程清理。
+Windows 在恢复主线程前加入 Job，失败则不运行用户代码。正常退出后 `preserve_descendants` 可保留后代并禁止新增进程。
+`windows-security` 共享 SID、内存和私有桌面句柄，各沙箱自行决定策略。
+
+[`spawn_pty_process`](../crates/utils/pty/src/lib.rs) 返回会话、合并输出和退出通知。
+退出后仍须读到通道关闭，不得取消阻塞等待任务。Unix 中断针对当前前台进程组，
+关闭清理整个受管会话。关闭输入发送换行和当前 VEOF，原始模式不支持管道式半关闭。
+Windows 正常退出可保留脱离的后代，显式终止则清理整个 Job。旧版 ConPTY 退出时释放终端句柄以传递 EOF，
+支持客户端生命周期的系统等待最后一个控制台客户端退出。来源与许可见 [portable-pty 声明](../crates/utils/pty/NOTICE)。
+
+修改进程树后运行 `just verify ash-utils-process --features process-tree,windows-security`。
+`just verify ash-utils-pty` 使用宿主 Python 和系统 Shell 验证尺寸、中断、后代清理和输出结束。
 
 ## 启动配置与扩展
 

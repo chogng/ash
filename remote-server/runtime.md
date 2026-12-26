@@ -61,7 +61,7 @@ These operations are implemented and tested across real connector/backend proces
 substitute. Desktop connection acquisition does not yet invoke them automatically, and existing
 user profiles are not migrated just by running or building the product.
 
-`ASH_WORKSPACE_ROOT` must be absolute. [`ash-utils-home-dir`](../crates/utils/home-dir/README.md) resolves `ASH_HOME`
+`ASH_WORKSPACE_ROOT` must be absolute. [`ash-utils-home-dir`](../docs/config.md#用户数据目录与迁移) resolves `ASH_HOME`
 on the remote machine, defaulting to that user's `~/.ash`. An invalid override fails startup.
 The retired `ASH_PROFILE_ROOT` variable must be renamed. If a former platform-specific
 `remote-server` data directory exists, startup requires an explicit `ASH_HOME` selection before

@@ -397,7 +397,7 @@ bazel test //crates/git:git-unit-tests
 恢复旧快照处理错误；进程中断或 I/O 失败可能留下部分安装，由事务 journal 保留恢复证据。
 
 这两个接口只处理对象。Session/Thread/Turn 归属、选择版本、提交记录与进度由
-[`git-turn-changes`](../git-turn-changes/README.md) 持有；条件发布与恢复由提交事务持有。
+[`git-turn-changes`](../../docs/chat-session-inspector.md#选择文件预览和提交) 持有；条件发布与恢复由提交事务持有。
 详细能力边界见 [Git 能力划分方案](../../docs/git-capabilities.md)。
 
 ## 条件提交与恢复

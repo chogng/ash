@@ -209,6 +209,10 @@ Instruction/Agent authority。在跨 authority prepare/publish 可用前，对�
 
 ## 6. 运行时只消费冻结快照
 
+[`ash-home`](../crates/ash-home/src/lib.rs) 在每次模型调用前刷新用户指令目录。
+它只从所选 `ASH_HOME` 读取 `AGENTS.md`、`ASH.md` 和 `instructions/*.md`，沿用 `ash-instructions` 的校验和诊断。
+读取不会创建目录，也不会自动导入 `CLAUDE.md`。App Server 仅注入全局指令和已命中文件的条件指令。
+
 ```text
 原生与已导入来源
 → 各 artifact authority 发现、校验、解析

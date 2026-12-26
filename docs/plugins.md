@@ -12,14 +12,9 @@
 > `crates/ext/connectors` 负责服务目录、连接状态持久化和通用认证流程。
 > App Server 已能从注入的 activation 自动接线 Connector 与 MCP，通用 OAuth
 > PKCE/device 状态机、App Server control plane、Desktop/TUI 产品入口与 GitHub providers 已实现；
-> PL4 的可执行 Editor Extension 本地安装/授权声明已实现，Host runtime 不由本 crate 拥有
-> crate 实现契约：[`ash-plugin`](../crates/plugin/README.md)、[`ash-plugin-materialization`](../crates/plugin-materialization/README.md)、[`ash-core-plugins`](../crates/core-plugins/README.md)
-> 跨 package family 的 Extensions source、共享验证与领域投影：[`core-plugins.md`](../crates/docs/core-plugins.md)
-> Connector account/lifecycle：[`connectors.md`](connectors.md)
-> MCP runtime：[`mcp.md`](mcp.md)
-> Skill runtime：[`skills.md`](skills.md)
-> Config authority 与 runtime snapshot 接入：[`config.md`](config.md)
-> 两类扩展、共享核心与客户端的目标边界和当前实现：[`editor-extensions.md`](editor-extensions.md)
+> 可执行编辑器扩展的本地安装与授权声明见[编辑器扩展](editor-extensions.md)。
+> 安装与来源信任见[包验证与发布](../crates/docs/core-plugins.md#包验证与发布)。
+> [配置](config.md)确定生效范围，[连接器](connectors.md)、[MCP](mcp.md) 和 [Skill](skills.md) 分别管理运行时。
 > 可执行 Host runtime 实现：[`crates/external-ext/README.md`](../crates/external-ext/README.md)
 
 ## 快速理解
@@ -274,6 +269,10 @@ App Server 不再解析插件技能声明或自行拼接其身份。
   lock、transaction journal 或 signature library type。
 
 ## 5. 本地插件格式
+
+[目录发现](../crates/utils/plugins/src/lib.rs) 只检查来源根和直接子目录。
+[清单校验](../crates/plugin/src/manifest/validation.rs) 要求激活条件不超过声明的能力范围。
+`api: ash` 的 Node 包须单独授权，授权后能以用户身份执行 I/O。旧 `vscode` 与缺失 API 的清单只用于管理历史记录。
 
 ### 5.1 [Agent Plugins 1.1.0](https://agent-plugins.org/specification)
 

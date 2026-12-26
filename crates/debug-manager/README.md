@@ -100,7 +100,7 @@ all jobs and releases its client/transport. No separate cancellation RPC is expo
 
 Runtime intent input is bounded to 512 points and one MiB; binding snapshots share
 a two-MiB bound. The one outstanding replacement is independent of view reads and
-trackers. [Domain values](../debug-contract/README.md) contain no transport owners.
+trackers. [Domain values](../../docs/debugging.md#dap-传输与请求配对) contain no transport owners.
 
 `workspace.rs` applies identity-based edits to the `debug_workspaces` table in the
 profile database. Workspace ID is independent of directory, Project and live session

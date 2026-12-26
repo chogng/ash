@@ -2,7 +2,7 @@
 
 > 本文拥有 Git 跨进程 ownership、用户可见语义和演进状态。`ash-git` 的命令、解析、
 > timeout 与失败细节以 [`crates/git/README.md`](../crates/git/README.md) 为准；
-> worktree 切换目标与 Codex 兼容归属以 [`crates/worktree/README.md`](../crates/worktree/README.md) 为准；
+> 目录绑定和清理见[受管工作目录与恢复](#受管工作目录与恢复)。
 > 能力划分与 Session 文件选择提交见 [`git-capabilities.md`](git-capabilities.md)；
 > external wire shape 以 [`app-server-api.md`](app-server-api.md) 为准。
 
@@ -375,6 +375,22 @@ Git RPC 调用方通过 `error.data.kind` 区分失败原因。窗口没有 Git 
 `GitNotRepository` 表示目录不是 Git 工作树，`GitOperationFailed` 表示 Git 操作失败，`GitIndexChanged` 表示部分暂存内容已变化。
 缺少受管工作树服务时仍返回 `GitUnavailable`。工作树查询的调试日志标明仓库解析、目录授权或工作树读取阶段。内部 executable、
 stderr 和非 UTF-8 path 不进入 Renderer；工作树的绝对目录路径是供用户选择的显式数据。
+
+## 受管工作目录与恢复
+
+[`WorktreeManager`](../crates/worktree/src/lib.rs) 按 Thread、来源 `DirId`、目标和摘要固定目录绑定，
+Git 目录额外核对仓库身份。非 Git 副本先确认解析后的受管根在源目录之外，再分块复制到临时目录。
+复制和绑定都成功才发布，失败移除临时副本。归档时保留非 Git 副本，只在明确舍弃或工作流终止后清理。
+若工作流直接绑定项目目录，清理只移除绑定记录，项目目录不参与 Turn 归属和文件检查点恢复。
+
+非 Git 检查点按摘要去重，保留内容、空目录、链接与权限。原副本删除后仍能物化新目录，缓存暂未自动回收。
+同一 Thread 撤销或重做保留根目录身份。`DirectoryRestoration` 准备文件和备份，App Server 写入恢复意图后安装，
+Core 提交历史游标后确认文件事务。提交前失败回滚，中断后按回执和文件恢复。发现额外修改时保留现场，
+阻止该 Thread 的新请求与历史移动，其他会话不受影响。
+
+工作流用 `prepare_directory` 在指定绝对根下准备直接子目录，初始化后用 `adopt_directory` 接管。
+版本 7 绑定的 `prepared_root` 保存实际根，恢复和删除都重新检查路径及归属。脚本结束后清理须再次拒绝链接与越界路径。
+App Server 确认 Turn 已停止才授予 `WorkflowTerminal` 清理资格。部分提交后的清理条件见[变更账本](chat-session-inspector.md#选择文件预览和提交)。
 
 ## 当前限制
 

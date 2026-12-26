@@ -178,7 +178,7 @@ commands do not fetch it.
 To publish a notice without releasing new binaries, edit the root
 [announcement list](../announcement_tip.toml) and publish the change to `main`.
 The checked-in list is empty until there is a real notice. Rules and limits are
-documented by [product-update](../crates/product-update/README.md). Fullscreen and
+documented by [product-update](../docs/product-updates.md#共享领域契约). Fullscreen and
 inline show the localized notice as wrapped plain text above the page; it stays
 visible during the launch and does not replace the current draft or steal focus.
 Very short terminals reserve at least four rows for the page and may clip the

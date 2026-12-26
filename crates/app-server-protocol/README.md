@@ -189,7 +189,7 @@ owner 的版本迁移规则。无效会话、获准来源的读取失败或配�
 
 ## Agent 任务命令
 
-在 `session/request.startTurn` 或 `queue/enqueue` 的用户文本中提交 `/ask`、`/plan`、`/debug`、`/swarm`。App Server 在受理时解析任务命令，冻结 `TurnInstructions.taskCommand` 和对应指令。命令占用新的 Turn。见 [Agent 任务命令](../task-command-templates/README.md)。
+在 `session/request.startTurn` 或 `queue/enqueue` 的用户文本中提交 `/ask`、`/plan`、`/debug`、`/swarm`。App Server 在受理时解析任务命令，冻结 `TurnInstructions.taskCommand` 和对应指令。命令占用新的 Turn。见 [Agent 任务命令](../../docs/slash-commands.md#任务命令)。
 
 `queue/edit` 替换消息时可提供 `commandInterpretation`。App Server 在同一修订中更新解释规则、任务命令和消息内容。省略该字段时沿用已保存的解释规则。
 

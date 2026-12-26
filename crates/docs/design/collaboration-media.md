@@ -45,6 +45,10 @@ UI 入口：Workbench 命令面板的 `Open Collaboration`；Sessions Activity B
 
 ### 频道笔记与通话绑定
 
+[协作文本](../../collab-text/src/lib.rs)由各端共用 `markdown` 根并分配唯一客户端 ID。
+仅初始化一次，空副本应用初始更新后用状态向量交换 Yjs v1 增量，远端编辑不进入本地撤销栈。
+`prepare_edits` 按同一 UTF-16 版本拒绝重叠和非法边界，返回升序字节范围，替换时从后向前应用。
+
 - **资源身份与凭据**：App Server 的 `channels/notes`、`channels/call` 使用已保存空间身份换取当前成员的单资源凭据。稳定 ID 分别为 `channel-notes-md-<channelId>`、`channel-call-<channelId>`；凭据不进入编辑器 URI、普通设置或通话快照。SQLite 保存绑定与凭据摘要，客户端断开不删除笔记。删除频道保留不可访问的绑定，避免旧凭据重新创建资源。
 - **笔记**：服务端用空白 Arkdown 副本创建房间，按频道成员身份授权。管理员和编辑者可写，查看者只读。客户端通过 `BufferCollabSession` 交换增量，服务端把更新和检查点写入 SQLite。工作副本仅在服务器确认当前修改后清除未保存状态。权限变更会停止同步，未确认的内容可另存为 Markdown。
 - **通话**：`CallStore` 在同一数据库事务中读取频道成员；owner/editor/viewer 分别映射 owner/speaker/listener。并发发起收敛到同一通话；结束后可重新发起并增加媒体代次。通话快照中的成员是已授权媒体状态的派生记录，权限来源始终是频道。成员移除或角色改变触发旧媒体房间清理、换代和重新入房；失败时暂停授权并由服务端恢复。频道通话不开放独立邀请或角色修改，统一从空间成员管理操作。
@@ -259,6 +263,18 @@ LiveKit 官方支持本地启动，但跨平台随产品分发、签名、升级
 - 长期 UI 订阅按 renderer connection 绑定；关闭一个窗口只释放其资源，不中断其他窗口或成员。
 - Main 保持透明转发；生成类型与解码器由 [App Server 协议](../../app-server-protocol/src/protocol/collaboration.rs) 的既有机制扩展。
 
+### 通话授权与重入
+
+[通话契约](../../call-contract/src/lib.rs)定义成员和控制状态，[通话服务](../../call/src/lib.rs)只持久化成员凭据的摘要。
+[LiveKit 服务接口](../../livekit-api/src/lib.rs) 签发的入房票据有效 60 秒，限定房间、参与者、音轨来源和订阅范围，
+不含管理和数据发布权限。服务端密钥与票据使用可清零存储，SDK 内部副本由 SDK 管理。
+同一成员只有选中的设备可发言。切换设备时更换房间，其他设备保持收听。
+
+控制服务暂时不可用时先暂停音频，有限次重试并重新授权，权限拒绝则结束。
+离开时取消重入与重试，等待媒体和设备清理。通话关联的文档只保存地址、房间、格式和标题，
+打开时单独验证文档邀请。解除关联或离开通话不影响文档权限及已打开的工作副本。
+运行 `just test ash-call --features runtime` 和 `just test ash-livekit-api` 检查授权与生命周期。
+
 ### 自建服务的撤销语义
 
 LiveKit 自建部署不能把“踢出参与者”当作“旧 token 立即失效”；连接中的 token 还可能被自动刷新。只缩短最初票据的有效期不足以证明权限已彻底收回。[票据生命周期](https://docs.livekit.io/frontends/reference/tokens-grants/)
@@ -309,6 +325,13 @@ LiveKit Agents 的默认会话通常关联一名参与者，不能据此认定�
 
 ### 停止、离开与上下文
 
+[语音桥接](../../voice-agent/src/lib.rs) 将已授权人类成员的音频混音送入 `VoiceModelSession`，
+重采样后把模型输出发布为 AI 音轨。每个工作线程只服务一个媒体代次，断线即结束。
+停止播放时清空缓冲并拒绝迟到音频，当前模型事件没有响应代次，恢复播报需要新建模型会话。
+停止时先退出房间，再等待最终结算，清理错误不覆盖首个运行错误。
+运行 `just test ash-voice-agent` 检查本地逻辑。设置 `ASH_TEST_LIVEKIT_SERVER` 为服务程序的绝对路径后，
+`just test ash-voice-agent --test bridge -- --ignored` 使用真实房间与本地模型模拟服务，无法验证实际计费和语音质量。
+
 - “停止说话”停止发布当前 AI 音频，通知客户端清除该 AI 的旧播放代次；它不承诺远端模型已停止生成。
 - “取消任务”通过已有 `turn/interrupt` 等执行接口处理；停止播放不隐式撤销开发任务。
 - 移除 AI 会结束房间参与和模型会话；已经接受的任务仍由 Core 管理，并在原任务界面显示结果。
@@ -334,6 +357,16 @@ GPT-Live 当前支持文本和音频，不支持图像或视频输入。人类�
 - 切换设备、静音、停止共享和重连都会使相关旧帧失效；音视频资源关闭后不得继续向 UI 或设备发送事件。
 - 记录端到端延迟、队列时长、丢帧、欠载、重连原因和音频处理耗时；诊断日志不记录 token 或原始音频。
 - 视频走媒体帧通道与 WebRTC，JSON 只传资源句柄和控制状态；不要把视频帧编码成业务通知。
+
+### 屏幕采集
+
+仅所有者和发言者可以主动共享屏幕。停止、采集失败、重连或离开都会清除共享状态，重连后不会自动恢复采集。
+[采集模块](../../screen-capture/src/screen_capture.rs) 枚举显示器与窗口、检查系统权限，输出带单调时间戳和尺寸的像素帧。
+Windows Graphics Capture 保留系统边框。来源关闭时停止，缩放时更新帧池，停止或释放流会等待采集线程退出。
+
+普通测试使用模拟帧。Windows 交互桌面上的
+`just test ash-screen-capture --lib window_frames_resize_stop_and_close_release_capture -- --ignored`
+创建专用窗口，检查连续帧、缩放、重复启动和关闭清理。
 
 ## 9. 实施顺序与退场范围
 

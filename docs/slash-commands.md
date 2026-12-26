@@ -89,14 +89,52 @@ model。`origin`、Workbench `actionId` 和 TUI dispatcher identity 都是与 en
 Server-advertised Slash Command 必须有真实执行语义，不能仅凭 origin 猜测统一分发。当前内置
 `/compact` 由 Desktop 直接调用 `SessionRequest::CompactContext`，以独立 Turn 执行并把成功或失败留在
 当前对话；它不会把 `/compact` 文本发给模型。其他 server prompt command 继续把 unchanged invocation
-作为普通 `StartTurn.input`。`/team` 通过 `StartTurn.input` 提交，App Server 将其交给 [Team 工作流](core-multi-agent.md#32-team-工作流) 管理一次协作任务。`/team status` 只读取进度。委托与取消见 [Agent 树](core-multi-agent.md)，持久成员组织见 [Agent Team](../crates/teams/README.md)。Local command 必须存在真实 client execution path，否则不能进入 catalog。
+作为普通 `StartTurn.input`。`/team` 通过 `StartTurn.input` 提交，App Server 将其交给 [Team 工作流](core-multi-agent.md#32-team-工作流) 管理一次协作任务。`/team status` 只读取进度。委托与取消见 [Agent 树](core-multi-agent.md)，持久成员组织见 [Agent Team](teams.md)。Local command 必须存在真实 client execution path，否则不能进入 catalog。
 
-`/ask`、`/plan`、`/debug`、`/swarm` 通过普通消息和队列提交，保留附件。App Server 受理时解析任务命令，队列保存命令身份，Core 在 Turn 中冻结指令和权限约束。只读请求不能通过追加消息转为执行。见 [Agent 任务命令](../crates/task-command-templates/README.md)。
-活跃回合中的 `/compact` 保留草稿，等回合结束后可重新提交。
-Ash TUI 的 `/theme` 是设备本地设置。无参数时打开由 `theme` 拥有的固定 Ash Code
-Theme picker，带 ID 时静默直接切换；Theme picker 不启用搜索，通用 `ListSelection` 则以显式
-的上下焦点移动进入 SearchBox。其他 built-ins 属于 TUI coordination。任意 local/server 同名都拒绝
-整份合并结果，不按客户端优先级静默覆盖。Skill 与命令使用不同前缀；同名 Skill 仍因来源歧义不进入无来源限定的 `$name` 候选，但不会覆盖或屏蔽 `/name` 命令。
+活跃回合中的 `/compact` 会保留草稿，回合结束后可以重新提交。
+TUI 的 `/theme` 只调整本机设置。不带参数时打开固定的主题选择器，指定 ID 时直接切换。
+主题选择器不启用搜索，通用 `ListSelection` 用上下键将焦点移入搜索框。
+本地与服务端命令同名时拒绝合并整份目录。Skill 和命令使用不同前缀，同名 Skill 不会覆盖 `/name`。
+多个来源提供同名 Skill 时，须指定来源，不能用未限定的 `$name` 选择。
+
+## 任务命令
+
+App Server 从请求开头解析任务命令，Core 在受理时冻结指令和权限约束。只读请求不能通过追加消息转为执行。
+共同规则、角色和模型指导见[指令组合](../crates/prompts/docs/agent-instructions.md)。
+
+### 指令模板
+
+| 指令模板                                                     | 入口     | 任务行为                           |
+| ------------------------------------------------------------ | -------- | ---------------------------------- |
+| [Agent](../crates/task-command-templates/templates/agent.md) | 普通消息 | 按授权完成并验证任务，按需委托     |
+| [Ask](../crates/task-command-templates/templates/ask.md)     | `/ask`   | 只读调查并回答问题                 |
+| [Plan](../crates/task-command-templates/templates/plan.md)   | `/plan`  | 只读调查，交付计划、依赖和验收条件 |
+| [Debug](../crates/task-command-templates/templates/debug.md) | `/debug` | 复现与诊断问题，修复并验证         |
+| [Swarm](../crates/task-command-templates/templates/swarm.md) | `/swarm` | 委托独立工作，整合并验证结果       |
+
+### 分析模式、产品命令与 Goal
+
+Core 在审批前拒绝 Ask 和 Plan 的文件及外部状态修改。调查进程使用只读、禁网沙箱，委托继承只读约束。计划交付后，用户发送新请求开始实施。见[权限系统](permissions.md#快速理解)。
+
+Ask 和 Plan 将参数中的工作流命令当作调查对象，完成后等待用户。执行请求可使用 `/team` 和 Goal。Goal 续跑复用已冻结的指令与执行约束。见 [目标续跑](../crates/docs/extensions.md#agent-与目标续跑)。
+
+### Turn、切换与排队
+
+任务命令通过普通消息提交，保留附件、队列与草稿。运行中的请求收到另一条任务命令时，命令在新 Turn 中执行。排队保留原始请求，提交后以冻结的 `TurnInstructions.taskCommand` 和指令正文恢复、重试和验证。见 [App Server 协议](../crates/app-server-protocol/README.md#agent-任务命令)。
+
+### Swarm 的执行边界
+
+协调者识别依赖、委托独立工作、等待并验收结果。依赖步骤等待前置结果，同一工作区按文件或任务分工。小任务可直接完成。隔离、并发上限、超时、取消和恢复见[委托契约](core-multi-agent.md)。
+
+`/swarm` 独立于模型推理档位。持久 [Team](teams.md#产品入口与已有命令) 管理成员和跨任务协作关系。
+
+### 任务命令的维护与验证
+
+模板变化同步更新[版本](../crates/task-command-templates/src/lib.rs)和行为测试。直接请求和队列用 `just test ash-app-server-runtime --lib task_command` 验证，只读约束用 `just test ash-core --lib read_only_commands` 验证，终端用 `just test-tui-unit task_command` 验证。模型质量按[行为评测方法](../crates/prompts/docs/agent-instructions.md#benchmark-与行为评测方法)单独测量。
+
+### Cursor 参考记录
+
+2026-09-30 核对 Cursor 3.22.12（`3a92974361033b2051526321308c2740fe5912c0`）。普通 Agent 也可并行委托，子任务拥有独立上下文，前台和后台任务有各自的等待方式。Multitask、Queue、Interrupt 是独立动作。Plan 可将独立步骤交给 Build in Parallel。[Cursor 子 Agent](https://cursor.com/docs/subagents) · [Multitask 支持说明](https://forum.cursor.com/t/multitask-qui-ne-fonctionne-plus/170340/5) · [多 Agent 帮助](https://cursor.com/help/ai-features/multi-agent) · [3.2 发布说明](https://cursor.com/changelog/04-24-26)
 
 ## 参数模式与行内虚提示
 

@@ -7,8 +7,7 @@
 > Localization
 > 和可选 executable Editor Extension 都从同一个 ExtensionPackageManager artifact/installation 入口进入各自领域；
 > 旧 Plugin/Language 专用远端分发与安装链路均已删除。
-> Embedded/stdio client 的发行配置发现细节见
-> [`ash-app-server-client` README](../app-server-client/README.md)。
+> 客户端的连接与关闭流程见 [App Server 客户端](../../docs/app-server-client.md)。
 
 ## CLI 插件
 
@@ -282,6 +281,18 @@ get/install/update 只访问 ID 指定的来源，并核对返回的名称和精
 旧安装状态没有来源名。首次打开时仅在配置了原来的单个来源时写入完整 ID，并重新生成安装和 capability
 引用；包内容继续复用。存在旧记录且同时配置多个来源时，打开失败并要求先用原来源完成一次迁移；不会猜测
 来源或改写文件。完成迁移后可以添加来源。现有独立 `plugin.json` 配置请求仍使用 `PluginPackageId`。
+
+## 包验证与发布
+
+[包物化](../plugin-materialization/src/lib.rs)在同一次扫描中读取本地清单并计算摘要。
+源文件变化时，只在 ID 和版本不变的前提下使用新暂存目录重试。本地包使用 `ash-plugin-package-v1` 摘要域，
+市场包使用 `marketplace-package-v1`。两者共用文件顺序和大小限制，发布与复用前都要复核内容。
+移除时先解除无引用对象的绑定，再清理文件。
+
+`Manager::acquire_local_source` 只锁定已验证的文件。运行时按包、能力和宿主权限版本另查启用状态与执行许可，
+撤销回调后才确认策略变更。已退役的包只保留列举、停用和卸载能力。
+公开源不接收账户凭据。[独立签名校验](../plugin-archive-verification/src/archive_verification.rs)
+先于 ZIP 解压与缓存，[签名密钥缓存](../plugin-archive-verification/src/archive_signing_keys.rs)按来源隔离并跨目录刷新保留。
 
 ## 配置与启动
 

@@ -137,6 +137,18 @@ success/failure 与 redacted account snapshot。
 workspace selection 和 consent semantics 不能由一个宽泛 DTO 正确覆盖。新增 Provider 时先定义其
 正式能力和专用 adapter，再决定是否能复用此控制面。
 
+### 登录事件与后台观察
+
+[`LoginService`](../crates/login/src/lib.rs) 只取消仍活跃的准确 `LoginId`。
+完成时先发布 `login_completed`，成功后再发布 `account_updated`。登出只交给匹配的驱动。
+各供应商独立维护读取版本，期间发生登录、登出或更新会使该供应商的旧结果失效，不影响其他供应商。
+`AccountMetadataRefresher` 在读取远端资料前核对账户，完成后重新读取脱敏快照，只有变化才通知客户端。
+
+[共享观察器](../crates/subscriptions/src/lib.rs) 每 60 秒检查本机身份，每 5 分钟刷新远端目录。
+外部凭据只提供脱敏的范围标识，不创建登录账户。范围变化或消失时先退役旧目录，
+刷新后再次核验身份。同范围失败保留有效缓存，等待下一周期，窗口无需独立轮询。
+App Server 将 `ModelsUpdate` 和 `ExternalModelsUpdate` 转成通知。
+
 ## 5. 依赖方向
 
 ```text

@@ -114,6 +114,9 @@ model provider 负责“如何用已选模型执行一次调用”
 
 ## 3. 职责与非职责
 
+[`ash-ollama`](../crates/ollama/src/lib.rs) 查询服务状态、版本和已安装模型。
+下载时按 NDJSON 读取进度，并把取消传给共享 HTTP 执行器。模型缓存和选择仍由目录与产品管理。
+
 ### 3.1 Manager 拥有
 
 - provider catalog scope 的稳定识别；

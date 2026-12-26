@@ -46,6 +46,12 @@ Turn overrides?
 
 ## 2. 路径、目录与 cwd
 
+[`LocalFileDriver`](../crates/environment/src/lib.rs) 将执行环境绑定到承载它的进程。
+`Directory` 保留实际目录句柄、对象身份和写锁，路径指向新对象后原绑定失效。
+[`ash-agent-environment`](../crates/agent-environment/src/lib.rs) 按确定顺序渲染调用方传入的目录、平台、Shell、
+仓库摘要和[时间参照](../crates/docs/agent-wait.md)，对 `<environment_context>` 的内容做 XML 转义。
+调用方须显式加入本次 `cwd`，列出目录不授予访问权。
+
 前端的词法运算由 Base `IPath` 承担；`resolve` 使用调用方提供的绝对基准，不读取 Renderer
 工作目录或 Windows 每盘工作目录。`IPathService` 选择资源所属宿主的规则，并通过 `fileURI` /
 `getHostPath` 转换宿主路径；虚拟资源和浏览器目录句柄没有宿主路径。上一轮的服务级
@@ -117,6 +123,9 @@ type AuthorizationDecision = Result<Authorization, PermissionDenied>;
 
 `ApprovalRequest` 是缺少 Grant 时的交互。批准可以只覆盖当前动作，也可以由明确的配置入口创建
 长期规则；不能把一次批准历史模糊匹配成长期授权。
+
+[`Authorization::allows_read_path`](../crates/file-access/src/lib.rs) 用于检查 IDE 等外部观察者已有的文件内容能否分享。
+目录实现解析普通路径和 Windows verbatim 路径，同时检查请求名与链接目标。后续文件 I/O 仍须通过 `execute`。
 
 ## 4. 授权流程
 

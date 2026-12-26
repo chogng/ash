@@ -70,11 +70,39 @@ Codex 的 ASCII 白名单由其 `otel/src/metrics/validation.rs` 明确执行，
 
 ## CLI 与测试程序工具
 
+产品启动前将实际可执行路径交给 [`arg0::dispatch`](../arg0/src/lib.rs)，仅分派 MXC PTY 和一次性文件提权入口。
+后者只接收回环端口与私有凭据文件路径，认证和限定目录写入由文件系统负责。其他参数交回产品处理。
+
+[`TestBinary::test`](../test-binary-support/src/lib.rs) 选择通过独立 IPC 通信的 ignored 测试。
+`harness = false` 的测试目标则在 `main` 中先分派 `TestBinary::role`。
+调用方持有临时目录和进程，使用 `Command` 配置子进程环境与工作目录，真实宿主接线由产品集成测试覆盖。
+
 `utils/cargo-bin` 通过调用点的 `CARGO_BIN_EXE_*` 定位已声明的测试程序，通过 `find_resource!` 捕获调用方 manifest 路径；Bazel 使用目标提供的 runfile 路径及 data。可执行脚本写入与复制在 Linux 的独立子进程内完成，避免并行测试 fork 时继承尚未关闭的写入描述符。CLI/PTY 夹具已接入这套定位与资源加载。
 
 `utils/cli` 共享 Clap 的帮助、版本、参数错误退出路径，以及恢复命令的参数格式化。产品参数、执行模式与配置语义仍由 `ash-cli` 和 `config` 负责。未引入没有 Ash 调用方的 Codex 配置别名、权限枚举或恢复参数。
 
 这次补齐没有证明 `just build-code` 提速；参数库独立编译实验已撤回。构建对照与验证范围记录在 [构建文档](../../docs/build.md#历史测量与适用范围)。
+
+### 本地 HTTPS 测试服务
+
+[`ash-http-test-support`](../http-test-support/src/lib.rs) 只作为开发依赖，Bazel 目标标记为 `testonly`。
+服务在随机回环端口接收每条连接的一个带 `Content-Length` 的请求，写完响应即关闭。
+`Server::start` 接受写入回调，`Server::request` 等待请求，测试可据此控制取消和超时。
+服务负责限制等待和回收线程。测试 CA 只进入客户端配置，不修改系统信任与代理。
+证书与 LiveKit 共用，适用范围见[测试证书说明](../livekit-client/host/tests/fixtures/README.md)。
+
+`just verify ash-http-test-support` 运行 HTTP 传输、操作和后端协议三个消费方的真实 TLS 测试。
+每个消费方都必须执行并通过用例，辅助库没有独立测试。
+
+## 缓存与配置值转换
+
+[`BlockingLruCache`](../utils/cache/src/lib.rs) 在普通线程和 Tokio 中共享有容量上限的缓存。
+工厂和 `with_mut` 在同步锁内运行，禁止重入或等待异步任务。`sha1_digest` 只生成键，过期与持久化由调用方负责。
+
+[`json_to_toml`](../utils/json-to-toml/src/lib.rs) 递归保留数组和对象，将 `null` 转为空字符串，
+超出 `i64` 范围的数先尝试浮点数，无法表示时保留十进制字符串。SQLite 配置迁移直接反序列化完整文档，
+避免改变 `null` 的语义。请求级 JSON 覆盖尚未接入。修改转换规则后运行 `just test ash-utils-json-to-toml` 和
+`bazel test //crates/utils/json-to-toml:json-to-toml-unit-tests`。
 
 ## 普通会话音频
 
@@ -84,7 +112,7 @@ Codex 的 ASCII 白名单由其 `otel/src/metrics/validation.rs` 明确执行，
 - 模型调用只把请求副本中的引用转换为音频 data URL，上下文按时长估算，不按 base64 字符数计费或裁剪。
 - Chat Completions 接受用户消息中的 WAV/MP3；ChatGPT Responses 使用 `input_audio.audio_url`。其他端点或角色不支持时明确报错。
 - 客户端能够读取并展示音频记录。TUI 队列恢复和重新提交保留附件引用；这次没有新增录音或播放器界面。
-- [附件协议](../app-server-protocol/README.md#图片与音频附件)负责上传参数和结果；[附件服务](../attachments/README.md)负责媒体及引用校验；[附件存储](../attachment-store/README.md)负责文件和摘要校验。
+- [附件协议](../app-server-protocol/README.md#图片与音频附件)负责上传参数和结果；[附件服务与存储](../../docs/core-context.md#图片和音频附件)负责媒体、引用和摘要校验。
 
 ## 实现差异与验证边界
 

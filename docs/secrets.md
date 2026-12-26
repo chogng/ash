@@ -169,6 +169,13 @@ Electron 自动化默认传入 `--use-inmemory-secretstorage`：网站密码只�
 
 普通 Electron 测试不创建系统或临时钥匙串。Chromium cookie 加密绕过应用凭据服务，因此测试启动器在 macOS 另传 `--use-mock-keychain`，Linux 使用 `--password-store=basic`，测试数据仍限于隔离 profile。密码加密落盘及重启场景显式设置 `useInMemorySecretStorage: false`，验证生产编码和持久化流程，仍使用测试替身；这不代表验证了操作系统钥匙串集成。
 
+### 本机用户确认
+
+[`ash-user-verification`](../crates/user-verification/src/lib.rs) 在支持的 macOS 设备上通过 Secure Enclave
+保管 P-256 私钥，生物识别确认后签署服务端挑战。调用方只取得公钥和签名证明，签名私钥不进入通用凭据库。
+同一账号的操作使用跨进程文件锁互斥，`UserVerificationRequestGuard` 可取消等待并关闭系统提示。
+其他平台须先检查提供方的可用性。
+
 ### Electron 内置浏览器认证
 
 内置浏览器的 HTTP／代理认证由 Main 进程的 `BrowserView` 接收 Chromium `login` 事件，并通过现有 Workbench 输入对话框收集用户名和密码。`src/ash/platform/encryption/common/encryptionService.ts` 定义加密契约，`electron-main/encryptionMainService.ts` 封装 Electron `safeStorage`；Main 启动时注册唯一 `IEncryptionMainService`，浏览器通过构造注入使用它。该服务只处理加解密，不保存业务凭据，也不替代 Rust profile `SecretStore`。

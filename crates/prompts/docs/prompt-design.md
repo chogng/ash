@@ -60,7 +60,7 @@ Agents 安排日程：    core + agents-window + assistant + 当前 任务命令
 | 模型指导   | 为准确模型选择合适的完整基础正文及专用表达 | 产品身份、工具协议、用户授权            |
 | 工具与环境 | 实际可调用操作、执行位置、来源与运行限制   | 模型可以凭文字自行扩充的能力            |
 
-这些边界延续 [Agent 指令组合](agent-instructions.md)、[任务命令](../../task-command-templates/README.md) 和 [Role](../../agent-roles/README.md) 的现有契约。例如，输入 `/ask` 时，Agent 按该命令的只读约束回答。实施需要单独发出请求。
+这些边界延续 [Agent 指令组合](agent-instructions.md)、[任务命令](../../../docs/slash-commands.md#任务命令) 和 [Role](../../../docs/agents.md#8-当前实现与缺口) 的现有契约。例如，输入 `/ask` 时，Agent 按该命令的只读约束回答。实施需要单独发出请求。
 
 ## 共同核心为什么这样写
 
@@ -131,7 +131,7 @@ Ash 当前由 `models-manager` 为准确 provider/model 选择完整基础正文
 
 因此，`core.md` 首先是共同规则的写作与评测基线，不能直接再叠到所有已有完整基础正文上。首轮接入应按这份基线修订适用模型的完整正文和默认正文，保留有证据的模型表达差异；界面与任务说明的选择、归属和预算需进入真实组装链路的验证。若以后改为共同核心加精简模型指导，需要单独修改组合契约并评测，不通过文本草案暗中完成迁移。
 
-发送窗口在连接时声明自己的类型。App Server 为每个新 Turn 选取 `templates/surfaces/` 中对应的正文。排队消息保留发送窗口，已开始的 Turn 使用接受时保存的正文。其余设计草案保存在 `drafts/`。阅读入口放在 [Prompts README](../README.md)，现有架构事实继续由 [Agent Harness](../../../docs/agent-harness.md) 和 [Agent 指令组合](agent-instructions.md) 维护。
+发送窗口在连接时声明自己的类型。App Server 为每个新 Turn 选取 `templates/surfaces/` 中对应的正文。排队消息保留发送窗口，已开始的 Turn 使用接受时保存的正文。其余设计草案保存在 `drafts/`。共享资产与插值见[模板契约](agent-instructions.md#共享提示词与插值)，现有架构事实继续由 [Agent Harness](../../../docs/agent-harness.md) 和 [Agent 指令组合](agent-instructions.md) 维护。
 
 ## 参考与采用理由
 

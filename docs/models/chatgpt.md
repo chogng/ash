@@ -34,6 +34,9 @@ Ash 提供两条独立的 ChatGPT 订阅连接。同一模型厂商仍为 `opena
 
 ## 本机 Codex 登录
 
+[`ash-chatgpt`](../../crates/chatgpt/src/lib.rs) 通过 `backend-client::chatgpt` 查询额度，
+账户改变时丢弃旧结果。订阅目录按账号、套餐和观察有效期判断加速资格，独立授权不继承本机账号的权益观察。
+
 路径以运行 Ash 后端的主机为准。优先使用 `CODEX_HOME`，显式目录必须已存在并解析为规范路径；未设置时使用 `~/.codex`。不自动查找仓库中的 `.codex`，不修改 `config.toml`。
 
 按 Codex 的 `cli_auth_credentials_store` 读取既有存储：`file` 读取 `auth.json`，`keyring` 读取 `Codex Auth` 条目，`auto` 在钥匙串没有条目时读取文件。钥匙串访问失败报告错误，不能转向其他账号或旧存储。加密 secrets 后端和仅进程内认证仍明确报告不支持。

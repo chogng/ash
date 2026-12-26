@@ -106,7 +106,7 @@ Workbench 扩展启动前读取 `extensionHostEnv`，通过既有 Rust 协议启
 跨机器验收可以通过 Agent 的任务投递工具创建独立的目标 Session，携带当前 Thread 的 Git 快照和
 来源验收上下文。收到回执后目标任务由其持久队列继续执行，发送窗口可以关闭；发送端可查询进度，
 目标端可打开关联 Session 继续对话。它复用已保存的 SSH 连接和共享 App Server，契约与限制见
-[跨机器任务投递](../crates/task-delivery/README.md)。
+[跨机器任务投递](#跨机器任务投递)。
 
 Ash Desktop 的本地共享 Rust 后端通过 OpenSSH 连接目标主机的共享 App Server，并继续使用已有的 Files、Git、
 Terminal、Search 和语言协议。前端不会为每个领域复制一套 Remote provider，SSH
@@ -317,6 +317,19 @@ URL 票据只存在 fragment，需与 SSH 访问权限一同使用；票据只�
 | `platform/remote`                        | Remote URI、authority、原生连接元数据和 IPC 契约                                                                                                                                                                                                                                                    | 各领域业务状态                                                                                                                       |
 | `workbench/services/remote`              | 后端状态的只读 Workbench 投影                                                                                                                                                                                                                                                                       | 启动 SSH 或决定重连                                                                                                                  |
 | `workbench/contrib/remote`               | 状态栏、saved-host 选择/管理 Quick Pick 和 Remote 恢复协调                                                                                                                                                                                                                                          | 连接事实源、catalog 文件解析或 SSH 启动                                                                                              |
+
+### SSH 目标与转发进程
+
+[`RemoteProfile`](../crates/remote/src/lib.rs) 将一个 SSH 目标与一个运行时引用绑定。主机仅接受 OpenSSH 别名，
+拒绝用户名、口令、Shell 语法及控制字符。目录须是绝对 POSIX、Windows 盘符或 UNC 路径。
+Windows 分隔符规范化为 `/`，POSIX 路径中的反斜杠按字面保留。平台区分 Apple Silicon macOS，
+以及 aarch64、x86_64 上的 Linux GNU、musl 和 Windows MSVC。无效引用在启动进程前返回 `RemoteAddressError`。
+校验通过不保证网络可达或程序已安装。凭据与 SSH 配置由连接时的本机 OpenSSH 管理。
+
+Desktop 通过 `ash-remote-host forward <host> <remote-port> <ssh-executable>` 为每条转发启动本机助手。
+[`RemoteTunnelHost`](../crates/remote-host/src/lib.rs) 在有限窗口内退避重连，保留本机回环端口，
+通过 JSON Lines 输出状态。关闭 stdin 后助手停止 OpenSSH，等工作线程退出再结束。
+转发独立于 App Server 会话。目标解析与生命周期分别运行 `cargo test -p ash-remote` 和 `cargo test -p ash-remote-host` 验证。
 
 ## Workspace 与安全边界
 
@@ -586,6 +599,28 @@ Desktop Main 仍可通过一组 all-or-nothing 的受信环境覆盖接入单个
 `ASH_REMOTE_RUNTIME_ARCHIVE_SIZE`、`ASH_REMOTE_RUNTIME_UNPACKED_SIZE`、
 `ASH_REMOTE_RUNTIME_SHA256`，可选 `ASH_REMOTE_RUNTIME_INSTALL_ROOT`。这是显式 host override，
 不是签名或 updater；SHA-256 只证明内容身份，publisher provenance 仍须由本机发布层认证。
+
+## 跨机器任务投递
+
+用户明确委托跨机器任务后，发送端使用已保存的 SSH 目标及验证过的运行时。两端工作目录都必须是有提交的 Git 仓库根。
+接收端须支持 `taskDelivery` v1 并启用 Queue，只有执行服务的 Profile 不能接收任务。
+投递需外部写入权限，查询需外部读取权限。接收端使用自己的模型、凭据、审批与界面能力。
+需要人工审批时打开回执中的目标 Session。界面验收还需要目标机器已连接的 Ash 客户端。
+
+[投递包](../crates/task-delivery-contract/src/lib.rs) 包含任务要求、显式上下文、当前 Thread 的 HEAD 和磁盘树。
+它包括暂存、未暂存、未忽略的新文件与二进制文件，保持真实 index 不变。未保存的编辑器内容、忽略的产物、
+登录信息、模型凭据和隐藏推理不随包发送。遇到子模块或嵌套仓库直接拒绝。
+Git 包上限为 64 MiB，有共同提交时以接收端 HEAD 为前置对象发送缺失对象，否则发送完整闭包。
+接收端核对摘要、对象完整性与前置提交，再创建隔离工作树，原工作目录保持不变。
+
+[发送端](../crates/task-delivery/src/lib.rs)先将目标和完整包保存到 `state.sqlite3`。结果未知时用错误中的
+`delivery_id` 或 `remote_task_list` 找回原编号，向 `remote_task_send` 提交原编号和原参数。
+重试复用原包，换参会被拒绝。接收端先保存包，再以固定的 Thread、Session 和队列命令身份恢复中断步骤，
+队列持久接受后才确认。回执丢失时重复投递不会新建会话。关闭发送窗口或断开 SSH 不删除已接收的工作。
+
+`task/read` 返回的状态、错误和消息对应同一 Turn。`messageTruncated` 表示消息被截断，完整历史留在目标 Session。
+验证入口为 `just test ash-task-delivery --features runtime`、`just test ash-git transfer` 和
+`just test ash-app-server-runtime --lib task_delivery`。
 
 ## 当前限制
 

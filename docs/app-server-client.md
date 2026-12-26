@@ -5,7 +5,6 @@
 > Wire contract：[`app-server-api.md`](app-server-api.md)
 > Canonical 产品模型：[`protocol.md`](protocol.md)
 > Headless 与远程调度：[`exec.md`](exec.md)
-> 当前 crate contract：[`crates/app-server-client/README.md`](../crates/app-server-client/README.md)
 
 ## 快速理解
 
@@ -226,6 +225,10 @@ pub struct AppServerStartOptions {
 若 `ash-exec` 与 TUI 的 capability 不同，可以分别构造 typed
 `RequiredCapabilities`，不能用 `start(..., true, false)` 表达。
 
+`StdioAppServerCommand` 只携带进程参数和环境，目录、cwd 和能力通过正式协议传递。
+`process_id()` 返回会话持有的子进程身份。初始化收到 `-32600` 且 `data.kind = ServerShuttingDown` 时，
+客户端保留 `ClientError::ServerShuttingDown`，产品决定提示和重试期限，不从错误文本推断状态。
+
 ## 5. 请求通道与结果配对
 
 `AppServerClient` 的 typed method 将请求送入后台 connection driver：
@@ -402,8 +405,10 @@ source；client event pump 与 request driver 独立，因此空闲连接和长 
 `ash-exec` 或 TUI 必须先发送 typed `session/request` 并等待所需终态，再调用 session shutdown。Client session
 不能猜测要中断哪个 Thread/Turn。
 
-`Drop` 只能做 best-effort cancellation，不能替代显式 shutdown，因为 `Drop` 无法可靠等待
-后台任务结束。测试和正常 consumer 路径必须调用并等待 `shutdown()`。
+stdio 的 `shutdown` 与 `Drop` 都先停止并等待写线程退出，释放唯一的 stdin，再等命令和读线程结束。
+初始化失败和协议不兼容也走这条路径。服务必须在 EOF 后退出，转发程序必须等待服务结束。
+只终止转发程序可能让 Windows 上的服务继续占用 Profile 数据库。进程内会话只关闭通知通道。
+正常退出显式等待 `shutdown`，以便处理错误。
 
 需要定义以下边界情况：
 
@@ -445,6 +450,9 @@ TUI：
 5. 退出前恢复 terminal，并显式 shutdown session。
 
 TUI 不再接收一个同步 `&mut AppServerClient<T>`，也不调用 `drain_notifications()`。
+
+`export_session_trace` 把授权分页读取交给 [Trace 导出器](../crates/rollout-trace/docs/trace.md)，
+由后者汇总历史、诊断正文和关系图，产品只负责文件输出。
 
 ## 10. 当前实现审计
 
@@ -531,6 +539,9 @@ Result、Notification 与 error 的 source of truth 仍是 `ash-app-server-proto
 
 ## 12. 验证要求
 
+`stdio-lifecycle` 的回归夹具在收到 EOF、关闭文件后才写完成标记。Windows 与 Unix 都覆盖正常关闭、
+释放、协议不兼容和服务拒绝，Unix 还检查 PID 退出及 `lsof` 文件占用。服务端契约测试使用独立依赖。
+
 共享层的测试重点是完整 session 生命周期：
 
 - `start` 连接 App Server 并只在 initialize 的协议和必需能力校验成功后返回；
@@ -555,6 +566,7 @@ Result、Notification 与 error 的 source of truth 仍是 `ash-app-server-proto
 
 ```bash
 cargo test --manifest-path Cargo.toml -p ash-app-server-client
+just test ash-app-server-client-tests --lib
 ```
 
 修改 wire contract 时，还必须按

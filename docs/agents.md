@@ -1,16 +1,16 @@
 # Agent：统一定义、专化职责与启动关系
 
-> 状态：Proposed。本文件拥有 Ash Agent Role 的产品边界、统一契约、内置清单和维护规则；当前实现见 [`ash-agent-roles`](../crates/agent-roles/README.md)，委托运行与 Agent 树见 [`core-multi-agent.md`](core-multi-agent.md)，自定义对象和 `.ash` 边界见 [`agent-customizations.md`](agent-customizations.md)。
+> 状态：Proposed。本文件拥有 Ash Agent Role 的产品边界、统一契约、内置清单和维护规则；当前实现见 [角色加载与校验](../crates/agent-roles/src/lib.rs)，委托运行与 Agent 树见 [`core-multi-agent.md`](core-multi-agent.md)，自定义对象和 `.ash` 边界见 [`agent-customizations.md`](agent-customizations.md)。
 
 > 2026-09-09 设计复核：默认启动改为 `Default`，根与子 Thread 共用角色解析；共同规则、模型指导和 Role 的组合、Codex/Claude Code/VS Code 参考与性能评测统一维护在 [Agent 指令组合、模型专化与评测](../crates/prompts/docs/agent-instructions.md)。通用启动与组合已接入；本文第 8 节区分已实现能力和剩余产品契约。
 
 Ash 只有一种 Agent 定义。内置 Agent 与 `.ash/agents` 自定义 Agent 的差别是来源、可编辑性和发布周期；“根 Agent”“子 Agent”不是两种定义，只是某次运行在 Agent 树中的相对位置。代码和协议使用“会话入口运行”与“委托运行”表达关系，界面可以在树中把被委托节点简称为“子 Agent”。
 
-Agent 定义也不是持久 Team 成员。Team 成员使用已有 `AgentId` 和成员关系，角色定义只决定某次 Thread 的职责与能力；跨任务成员契约见 [Agent Team](../crates/teams/README.md)。当前内置 `team/*` 角色供一次协作工作流使用，不表示持久 Team 已实现。
+Agent 定义也不是持久 Team 成员。Team 成员使用已有 `AgentId` 和成员关系，角色定义只决定某次 Thread 的职责与能力；跨任务成员契约见 [Agent Team](teams.md)。内置 `team/*` 角色供一次协作工作流使用，持久成员由 Team 单独管理。
 
 ## 快速理解
 
-Agent 定义回答“使用什么职责、提示词、模型策略、工具和能力工作”；启动关系回答“这次运行从哪里开始、结果交给谁”。同一份定义可以在它允许的范围内作为会话入口、被其他 Agent 委托，或由确定性工作流启动。内置定义由后端打包，自定义定义从 `.ash/agents/*.md` 读取；启动范围由运行时执行。
+Agent 定义回答“使用什么职责、提示词、模型策略、工具和能力工作”；启动关系回答“这次运行从哪里开始、结果交给谁”。同一份定义可以在它允许的范围内作为会话入口、被其他 Agent 委托，或由确定性工作流启动。内置定义由后端打包，工作区和个人定义分别从 `.ash/agents/*.md` 与 Ash 用户目录下的 `agents/*.md` 读取；启动范围由运行时执行。
 
 | 常见问题 | 决定 |
 | --- | --- |
@@ -46,7 +46,6 @@ Agent 定义回答“使用什么职责、提示词、模型策略、工具和�
 ```text
 crates/agent-roles/
 ├── Cargo.toml
-├── README.md
 ├── assets/
 │   ├── advisor.md
 │   ├── issue.md
@@ -74,7 +73,7 @@ crates/agent-roles/
 
 ## 3. 统一定义契约与内置格式
 
-每个 Role 使用 Markdown 正文与 YAML frontmatter，内置资源位于 `assets/**/*.md`，自定义资源位于 `.ash/agents/*.md`，共用解析与校验。正文直接维护角色提示词，frontmatter 保存可检查的配置；完整文件作为一个版本单元发布。选择 Markdown 是因为提示词需要分段、列表和代码示例，配置字段保持简短；没有必要把长篇正文放进 TOML 字符串，再为自定义角色维护另一套格式。
+每个 Role 使用 Markdown 正文与 YAML frontmatter，内置资源位于 `assets/**/*.md`，工作区与个人资源共用解析、校验和摘要规则。正文直接维护角色提示词，frontmatter 保存可检查的配置；完整文件作为一个版本单元发布。选择 Markdown 是因为提示词需要分段、列表和代码示例，配置字段保持简短；没有必要把长篇正文放进 TOML 字符串，再为自定义角色维护另一套格式。
 
 `assets` 本身就表示随产品发布的资源，不再增加 `builtins` 层。`team` 目录提供作用域，因此文件分别命名为 `coordinator.md`、`implementer.md` 等。frontmatter 的 `name` 是本地文件名；运行时 ID 从相对路径生成，如 `team/implementer`。跨角色引用写准确 ID，来源由加载器注入；两个同名文件不会互相覆盖。
 
@@ -252,6 +251,11 @@ flowchart LR
 - **本地文档不是最终事实**：设计与实现状态必须由源码、测试和一手外部文档交叉验证；发现冲突时在文档中明确 Current 与 Proposed，不能选择更方便的一份作为事实。
 
 ## 8. 当前实现与缺口
+
+个人角色可以独立启动 Session，引用时须匹配来源和名称。
+[协作角色](../crates/agent-roles/assets/team/) 的 ID 包含相对路径，例如 `team/implementer`。
+App Server 对根和子 Thread 使用同一套来源解析，省略角色时不会根据关键词猜测。
+`host` 角色只供专用产品入口使用。Core 保存冻结的配置，按它处理委托、恢复和工具限制。
 
 | 能力 | 状态 | 证据或缺口 |
 | --- | --- | --- |

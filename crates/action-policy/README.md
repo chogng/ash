@@ -1,7 +1,7 @@
 # `ash-action-policy`
 
 > 本 README 负责最终 action authority 的 crate 契约。确定性规则语言、layer merge 和 semantic
-> revision 由 [`ash-execpolicy`](../execpolicy/README.md) 负责；端到端权限语义见
+> revision 由 [`ash-execpolicy`](../../docs/permissions.md#执行规则与策略快照) 负责；端到端权限语义见
 > [`docs/permissions.md`](../../docs/permissions.md)，Guardian 审核系统见
 > [`docs/guardian.md`](../../docs/guardian.md)。
 

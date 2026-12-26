@@ -140,7 +140,7 @@ Windows 的后台进程生命周期集成测试使用 `just test-processes ash-a
 
 - Core 执行作用域结束时释放防休眠租约，包括完成、失败、中断及让出执行的审批或能力等待；恢复执行时重新获取。
 - 工具内部的同步交互等待仍保留执行作用域，期间可能还有正在运行的命令；空闲连接和持久化的未完成任务不持有租约。
-- 防休眠能力由 [sleep-inhibitor](../utils/sleep-inhibitor/README.md) 提供；系统拒绝获取时记录警告，任务按正常执行规则继续。
+- 防休眠能力由 [sleep-inhibitor](../../docs/rust-architecture.md#执行期间防止休眠) 提供；系统拒绝获取时记录警告，任务按正常执行规则继续。
 
 - `ASH_EXEC_ENVIRONMENTS` 指定宿主配置的执行环境列表，格式见 [exec-server](../exec-server/README.md)。
 - 每个配置条目的初始装配通过 App Server 的 stderr 启动日志记录传输类型、成功或失败和耗时；计时包含凭据准备、握手及目标身份校验，完成后只记录一次，不包含工具请求的连接替换。日志不包含地址、路径、凭据或远端回复正文。当前同步装配没有取消接口。
@@ -200,7 +200,7 @@ App Server 按 profile 的 `messageBoard` 配置选择本地存储或外部消�
 持久 profile 的目录运行时安装 `remote_task_targets/send/list/read`，通过已保存的 SSH 连接把代码
 快照和验收要求交给目标机器。接收端提供 version 1 `taskDelivery` contract，以现有 Core、Queue
 和隔离工作目录创建独立 Session；状态和报告通过同一 SSH route 查询。包和回执归
-[`task-delivery`](../task-delivery/README.md)，App Server 只组合领域流程、目录权限、协议和传输。
+[`task-delivery`](../../docs/remote-development.md#跨机器任务投递)，App Server 只组合领域流程、目录权限、协议和传输。
 
 ## Ash IDE 通道与会话接续
 

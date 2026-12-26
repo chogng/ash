@@ -141,7 +141,7 @@ Chat 和 Code 共用 Scheduled 的管理界面、对话工具、profile 调度�
 
 | 入口                                                                                         | 当前职责                                                                             |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [automation crate](../automation/README.md)                                                  | SQLite 事务保存计划与运行；每秒检查到期规则；保留幂等命令结果                        |
+| [调度与存储](../automation/src/lib.rs)                                                       | SQLite 事务保存计划与运行；每秒检查到期规则；保留幂等命令结果                        |
 | [时间协议](../protocol/src/automation.rs)                                                    | 使用有界 Unix 毫秒整数；不依赖日期库                                                 |
 | [管理协议](../app-server-protocol/src/protocol/automation.rs)                                | list、write、delete、run、runs、stop 六个方法；`automation/changed` 通知             |
 | [Agent 执行接入](../app-server/src/server/automation_execution.rs)                           | 稳定命令身份查找原 Thread/Turn，使用已有执行和中断入口；结果未确认时不新建另一次执行 |

@@ -111,7 +111,7 @@
 - `transport_tests.rs` 贯穿 `chatgpt::Client / supergrok::Client → AshClient → UreqHttpClient`，验证业务路由、认证、JSON、任务创建不重发和后端错误映射。
 - 传输重定向、超时与原始响应读取由 `http-client` 验证；取消与重试执行由 `ash-client` 验证。两个下层 crate 的测试使用通用请求，不依赖后端业务类型。
 - HTTPS 测试使用独立 CA、随机回环端口和直接连接，不修改系统信任或代理环境；不访问真实账号。
-- 业务固定响应位于 [`tests/fixtures`](tests/fixtures/README.md)；HTTPS 服务和测试证书由 [`http-test-support`](../http-test-support/README.md) 提供，只通过 `dev-dependencies` 引入。Cargo 与 Bazel 使用同一份资源。
+- 业务固定响应位于 [`tests/fixtures`](tests/fixtures/README.md)；HTTPS 服务和测试证书由 [`http-test-support`](../docs/utils-alignment.md#本地-https-测试服务) 提供，只通过 `dev-dependencies` 引入。Cargo 与 Bazel 使用同一份资源。
 - 验证命令：`just check ash-backend-client`、`just test ash-backend-client`、`just rust-warnings ash-backend-client`。
 - 小数解析配置回归：`just test ash-backend-client --features serde_json/arbitrary_precision`。
 - 消费方回归：`just check ash-chatgpt -p ash-supergrok -p ash-model-provider`、`just test ash-chatgpt account::tests`、`just test ash-supergrok`、`just test ash-model-provider xai_tests`。

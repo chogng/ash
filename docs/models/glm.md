@@ -17,6 +17,9 @@ ZCode 登录保存在其用户目录的 `~/.zcode/v2/credentials.json`，Ash 每
 
 Coding Plan 自动获取 Ash 内部请求密钥时，只有一个机构或项目就直接使用；有多个时只接受名称恰好为“默认机构”或“默认项目”的唯一条目。无法明确选择时登录失败，不会按列表顺序创建密钥。
 
+[`ash-glm`](../../crates/glm/src/lib.rs) 只在登录期间使用 OAuth 轮询凭据与账户访问令牌。
+Profile 持久化账户标识、可选显示信息、凭据版本和对应的模型请求凭据。请求和额度结果发布前重新核对账户。
+
 ## Start Plan
 
 桌面端在“Manage Accounts → Add account”选择 BigModel Start Plan 或 Z.AI Start Plan；Ash Code 在 `/config → Providers` 的订阅区提供相同的两个入口。浏览器授权使用官方 ZCode CLI OAuth 流程，Start Plan 保存返回的 ZCode JWT，不创建 Coding Plan API key。

@@ -1,7 +1,7 @@
 # 配置系统
 
 > 本文拥有用户配置、目录配置、作用域合并和运行时生效点。实现见
-> [`ash-config`](../crates/config/README.md)。目录能力的长期语义见
+> [`ash-config`](../crates/config/src/lib.rs)。目录能力的长期语义见
 > [`environment-access.md`](environment-access.md)。
 
 ## 结论
@@ -33,6 +33,20 @@ Runtime snapshot
 | Secret Store    | opaque secret bytes                                                                                                                                        | 配置类型、OAuth 流程和作用域决定                                            |
 | 各领域管理器    | 实际安装、连接、激活、健康状态和生命周期                                                                                                                   | 用户配置正文                                                                |
 | App Server      | 组合不可变快照并选择生效点                                                                                                                                 | 重新拥有各领域状态                                                          |
+
+## 用户数据目录与迁移
+
+[`find_ash_home`](../crates/utils/home-dir/src/lib.rs) 优先读取 `ASH_HOME`，否则使用当前机器的 `~/.ash`。
+Rust 与 Electron 在进程启动时解析根目录，显式传给子进程。SSH 不转发本机值，远端独立解析。
+`resolve_path` 要求绝对路径，解析已有目录链接，允许尚未创建的末级目录，由数据所有者创建。
+空值、相对路径、普通文件、悬空链接、祖先不可访问或无法确定默认用户目录时都会报错。
+`profile_root` 指已选中的目录，不追加 `profiles/default`。
+
+原来使用 `~/.ash` 的用户无需迁移。将旧环境变量 `ASH_PROFILE_ROOT` 改名为 `ASH_HOME`，
+保留原绝对路径，两者同时设置会报错。远端发现旧版 `remote-server` 数据目录而未设置 `ASH_HOME` 时，
+启动错误会显示旧路径。要继续使用旧数据，在远端将该路径指定为 `ASH_HOME`。
+要迁入默认目录，先停止两处服务并备份已有数据，按各组件规则处理冲突，不能直接合并数据库、凭据或插件状态。
+验证新目录后再移除旧目录。运行 `just test ash-utils-home-dir` 检查路径与迁移规则。
 
 ## 用户配置
 
@@ -104,6 +118,25 @@ inputMode = "standard"
 
 Config 和 App Server 将 `[gui]`、`[tui]` 作为不透明键值表保存，不校验字段含义。更新任一表时，
 前端必须先读取当前值、保留自己不认识的键，再携带 `expectedRevision` 替换完整表；两个表彼此独立。
+
+### 配置校验与变更通知
+
+[文件 Schema](../crates/config/schema.json) 从 `UserConfigDocument` 生成。只有启用 `schema` 特性才加载生成依赖。
+字段或版本变化后运行 `just generate-config-schema` 和 `just test ash-config-schema`。
+跨字段与外部身份仍由运行时检查。连接在保存、导入和严格读取时都须通过 `ProviderConfigRegistry` 校验。
+损坏的外部编辑会使严格读取和命令失败，已提交快照、revision 与默认模型保持原值。
+
+`ConfigStore` 在提交时同步更新内存快照并通知订阅者。外部编辑和跨进程提交每 100 ms 检查一次，
+连续 5 秒没有变化后改为每 500 ms 检查一次。用户文件 v2 的 Issue 配置只保留 `issues.autoRefreshMinutes`。
+
+[功能开关](../crates/features/src/lib.rs)只接受登记的键，显式 `false` 优先于默认值。
+`codeMode`、`queue` 和 `chatMemories` 默认开启，`analytics` 和 Code 的 `memories` 默认关闭。
+`config/read` 返回生效值与来源，`config/update.features` 整体替换覆盖，`null` 清空覆盖。
+开关不授予操作权限，已提交命令重试时不重新解释开关。
+
+`[agent.timeContext]` 仅在 Profile 设置，`mode` 可选 `off`、`date` 或 `time`，默认 `date`，
+`timeZone` 省略时使用宿主时区，详见[时间参照](../crates/docs/agent-wait.md)。
+`[messageBoard]` 默认使用本地存储，[远端配置](../crates/docs/extensions.md#远端客户端)在所属 App Server 重启时生效。
 
 ## Agent 调试日志的详细记录
 
@@ -179,6 +212,21 @@ autoModelCandidates = [
 没有内置 API 模型的连接不生成模型 ID。保存过程不请求模型列表，也不验证远端调用权限。
 重新保存旧连接可以补齐缺失选择；目录顺序后续变化不会改写已经保存的模型。
 订阅登录使用 `EnsureProvider` 仅登记内置提供商，不按 API 模型生成默认选择；用户随后可在 `/model` 中选择订阅模型。
+
+## 默认执行权限
+
+Profile 的 `[agent.execution]` 管理普通对话和内置 Symphony 的默认权限。
+
+```toml
+[agent.execution]
+approvalMode = "manual" # manual | auto | bypassPermissions
+commandFileAccess = "directoryWrite" # readOnly | directoryWrite
+commandNetworkAccess = "denied" # denied | allowed
+```
+
+显式的 Turn 或工作流批准模式优先。已开始的 Turn 保留冻结值，重载只更新新准备的命令，
+默认值变化使旧策略版本失效。受管网络规则和目录授权仍独立生效，撤销授权不终止已运行的进程。
+模型请求和工作流 Hook 沿用各自的网络与执行策略。
 
 ## 执行卡片的活动标题
 

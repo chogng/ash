@@ -56,6 +56,10 @@ crate 用来隔离共享更新能力和依赖，不代表所有产品必须使�
 
 ## 共享领域契约
 
+[`ash-product-update`](../crates/product-update/src/lib.rs) 先核验签名的发布身份、产品和目标，
+暂存时检查声明大小和摘要。安装方显式启用 `archives` 才能限量解压 tar 或 ZIP，
+并检查路径、重复条目和文件类型。签名只供发布工具使用。[更新助手](../crates/product-update/src/bin/ash_update_host.rs) 的打包名称为 `ash-update-host`。
+
 ### 发布描述
 
 签名 payload 至少包含：
@@ -213,6 +217,17 @@ CLI 使用版本目录和稳定启动入口切换完整包；当前进程继续�
 更新成功与失败通过类型化 notice 进入 TUI 已有提示区域，不能向备用屏幕直接写 stderr。
 
 `never` 只关闭自动检查，不禁止用户显式执行手动更新。手动更新仍执行完整签名与摘要校验。
+
+## 启动公告
+
+`AnnouncementDocument` 读取[纯文本公告](../announcement_tip.toml)。公告不能触发更新或安装。
+每个 `[[announcements]]` 必须指定 `target_app` 和按语言组织的 `content`。
+`version_requirement` 使用语义版本范围，预发布版本须显式包含。
+`from_date` 和 `to_date` 为 UTC 日期，含起日、不含止日。`target_oses` 接受 `macos`、`linux`、`windows`。
+最后一条匹配的公告生效，缺少当前语言时隐藏。发布时应提供 `en`、`ja`、`zh-CN`、`fr`。
+
+文件须为最多 64 KiB 的 UTF-8 TOML。未知字段、无效筛选条件、空正文、单语言超过 1024 字符或换行以外的终端控制符
+都会使整份文档失效。请求只允许 HTTPS 或回环 HTTP，超时两秒，不跟随重定向。
 
 ## 设置与状态
 

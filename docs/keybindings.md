@@ -211,6 +211,10 @@ App 和 TUI 连接 App Server 后分别读取 `[gui].keybindings` 与 `[tui].key
 
 ## 8. 实现与回归边界
 
+[解析器](../crates/keybinding/src/parser.rs) 处理一至四段快捷键和显示标签，
+[匹配器](../crates/keybinding/src/resolver.rs) 按条件、来源、优先级和注册顺序决定执行、等待、阻止或不匹配。
+运行 `just test ash-keybinding` 检查规则、平台覆盖与跨语言一致性。
+
 TypeScript 的布局／Mapper／Resolver 与 Electron adapter、Rust App 的 `[gui].keybindings` 和 Ash Code 的 `[tui].keybindings` 均已有运行时消费者。用户编辑、录制保存和配置刷新使用同一份校验规则；坏更新保留旧规则，Chord 的 pending、超时、取消和提示由所属客户端生命周期管理，局部 component key 不上移为应用级命令。
 
 TS/Rust 共用 parser conformance 与 Resolver precedence fixtures，覆盖 Builtin/Workbench/User 来源、极值优先级、后注册覆盖、condition、blocker 与 prefix。浏览器、Electron 和各 Rust 客户端分别验证其输入 adapter，不以共享 core 测试代替宿主行为。

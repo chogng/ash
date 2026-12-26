@@ -189,6 +189,14 @@ Chat 输入框上方的文件数与增删行数由后端返回。在 New Chat �
 部分提交不能使尚有未提交文件的 Thread 自动具备清理资格。内部快照引用的空间回收限制见
 [能力方案](git-capabilities.md)。
 
+[变更账本](../crates/git-turn-changes/src/lib.rs) 从成功的 `TurnCommitRecord` 推导 `committed_paths`，
+不改写已封存的 `TurnChangeSet`。预览冻结目标 HEAD、消息和最终对象，确认只发布该对象。
+[条件发布](../crates/git/README.md#条件提交与恢复)更新引用后，若工作目录或 index 安装失败，
+`Recovering` 保留路径、错误和占用。重试使用同一提交和事务日志。
+确认日志丢失后进入 `RecoveryUnavailable`，保留已发布选择的占用，但允许删除会话。
+旧 Conflict 记录在启动时检查日志，有日志才尝试恢复。旧程序无法读取新增状态。
+运行 `just verify git-turn-changes` 检查选择与发布，并由 [Git 与 SQLite 组合测试](../crates/state/src/sqlite/git_turn_commits_tests.rs)验证恢复。
+
 ## 提交信息
 
 自动生成使用 `agent.commitMessageModel` 指定的 exact provider/model，不借用当前 Agent 模型。未配置或未对当前目录

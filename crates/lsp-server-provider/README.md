@@ -4,7 +4,7 @@
 > lifecycle 见 [`ash-lsp-manager`](../lsp-manager/README.md)，协议 contract 见
 > [`ash-lsp`](../lsp/README.md)，跨 crate 语义见 [`docs/lsp.md`](../../docs/lsp.md)。
 > TUF catalog、package materialization 与安装状态见
-> [`ash-core-plugins`](../core-plugins/README.md)。
+> [`ash-core-plugins`](../docs/core-plugins.md#包验证与发布)。
 
 `ash-lsp-server-provider` 拥有内置 server identity、用户启用意图、execution policy gate、
 冻结候选的校验与 canonicalization，以及已验证 package 到 resolved definition 的 provider

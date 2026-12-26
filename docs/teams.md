@@ -1,6 +1,6 @@
-# Agent Team：跨任务的成员组织
+# Agent Team 与跨任务协作
 
-> 状态：持久 Team 的创建、成员管理、任务快照、成员身份复用、团队讨论和 Team 记忆作用域已接入 App Server 与 Agents Window。现有 `/team` 命令仍是一次 Session 内的协作工作流。现有 Agent 树的执行事实见 [Agent 委托与运行树](../../docs/core-multi-agent.md)，Agent 定义见 [Agent](../../docs/agents.md)。
+持久 Team 的创建、成员管理、任务快照、成员身份复用、团队讨论和 Team 记忆作用域已接入 App Server 与 Agents Window。现有 `/team` 命令仍是一次 Session 内的协作工作流。现有 Agent 树的执行事实见 [Agent 委托与运行树](core-multi-agent.md)，Agent 定义见 [Agent](agents.md)。
 
 Team 回答“哪些 Agent 长期作为一组成员协作”；Team 任务记录回答“哪一组成员参与了哪次工作”；Session 的 Agent 树回答“这次工作如何执行”；并行调度回答“哪些互不依赖的工作同时运行”。这些问题分别建模。同一个 Team 可以顺序或并行执行任务；没有 Team 的 Agent 树也可以并行运行。
 
@@ -50,12 +50,12 @@ Agents 窗口首次加载团队列表时，按当前界面语言为该 profile �
 
 长期产品入口分别提供 Team 的创建、成员管理、讨论、任务启动和历史查看。Agents Window 展示 Team 列表、成员、团队讨论和关联任务；进入某次任务后继续使用现有 Agent 树视图。直接与某个成员交谈时，明确选择 Team 和成员，建立归属于该成员的新 Thread，而不修改其旧 Thread。
 
-`/team <任务>`、`/team status|resume|cancel` 管理一次有协调、实施和审查角色的协作工作流。历史 `/team` 记录保留原 Session 和委托事实。当前 Agent 直接委托并行任务的行为见 [Swarm](../task-command-templates/README.md#swarm-的执行边界)。
+`/team <任务>`、`/team status|resume|cancel` 管理一次有协调、实施和审查角色的协作工作流。历史 `/team` 记录保留原 Session 和委托事实。当前 Agent 直接委托并行任务的行为见 [Swarm](slash-commands.md#swarm-的执行边界)。
 
 ## 所有权与接口
 
 - Rust Team 领域拥有 Team、成员关系、修订、`TeamRunId` 关联与团队消息的持久化及校验；App Server 暴露带类型的创建、列表、读取、修改、启动和订阅接口。App Server 只协调 Team、Agent 身份、Session 与运行时，不保存另一份 Team 状态。
-- `agent-graph-store` 继续拥有 `AgentId` 与 Thread 的不可变绑定，并增加无 Thread 的 Agent 身份创建，使 Team 成员可先于第一次任务存在；对应持久化属于 `ash-state`。Core 扩展委托创建入口，以受验证的 Team 成员身份建立子 Thread，保留现有委托和权限收窄规则。普通 `spawn_agent` 不因名称相同就自动复用成员。
+- [团队存储](../crates/state/src/sqlite/teams.rs)将成员身份和团队记录写入同一事务。`agent-graph-store` 保存 `AgentId` 与 Thread 的不可变绑定。Core 校验成员身份后创建子 Thread，保留委托和权限收窄规则。普通 `spawn_agent` 不因名称相同就自动复用成员。
 - Team 消息由 Team 领域保存并校验成员资格；现有任务讨论板仍按 Session 隔离。Memory 领域拥有 Team 作用域的长期知识。执行、上下文和授权仍由各自系统决定。
 - 前端 Team service 消费 App Server 的 Team 契约；Agents Window 只持有选中项和布局状态。生成协议类型停留在领域适配器，不进入视图组件。
 

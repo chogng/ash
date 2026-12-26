@@ -229,42 +229,38 @@ ThreadController 只序列化一个 Thread 的执行历史。membership、lineag
 
 ## 5. 存储端口与物理存储
 
-`ash-history` 拥有模型历史中已经落地的 persisted Thread record：`StoredEvent`、exact
-`ThreadCommandReceipt`、event ID、时间戳和 schema version。它是纯数据 contract，不提供 Store，
-也不建立第二份 history authority。具体契约见
-[`history/README.md`](../crates/history/README.md)。
+### 事件、追加与恢复
 
-`ash-thread-store` 拥有 storage-neutral Thread Store trait、完整恢复/追加请求、atomic batch
-validator 与错误。Core 依赖 history 类型和该 port，不依赖本地文件实现。Store 细节见
-[`thread-store/README.md`](../crates/thread-store/README.md)。
+[`ash-history`](../crates/history/src/lib.rs) 定义带事件 ID、时间、版本和命令回执的持久记录。
+Session 按 Thread 根事件的 `session_id` 聚合。嵌套历史保存带摘要的不可变前缀，沿用原 Thread、序号和事件 ID。
+Schema 39 引入 `instructions.taskCommand` 与冻结的任务指令。自 schema 42 起，轮次、启动命令与接受事件的
+`kind` 必须匹配，缺失或不一致时拒绝重放。手动标题优先于迟到的自动命名。
+输入时间和调用时间分别冻结，恢复规则见[时间参照](../crates/docs/agent-wait.md)。
 
-[`ash-usage-store`](../crates/usage-store/README.md) 定义独立的 Profile 用量接口。
-`ash-state` 的 `SqliteUsageStore` 与 `SqliteThreadStore` 共用 `state.sqlite3`。
-主对话用量与历史事件在同一事务中写入，后台记账和 Profile 查询单独使用 `UsageStore`。
+[`ThreadStore`](../crates/thread-store/src/lib.rs) 校验追加批次、顺序和预期序号。
+[`SqliteThreadStore`](../crates/state/README.md) 用独立写连接在一个 `BEGIN IMMEDIATE` 事务里校验权限与序号，
+写入事件、历史索引、会话目录、目录绑定、Agent 关系、用量和完成通知。事件和批次身份唯一，整批提交或回滚。
+多批目录绑定也须一起提交。管理信息取自外层 `ThreadCatalogRecord.manager`。
+迁移通过 `resumable_model_providers` 筛选仍可执行的模型，旧目录缺失时由 Core 从原事件补齐。
 
-`ash-state` 提供 `SqliteThreadStore`，打开 `state.sqlite3` 并负责：
+工具事件回放按 `load_range` 分页，每页在同一个读事务中取序号和最多 500 条事件，以第一页的尾序号为界。
+`ThreadHistoryReader` 只提供目录、事件页和不可变前缀。近期工具输入查询按授权目录、时间和会话轮流取样，
+保留来源坐标，总计不超过 20,000 条和 8 MiB，供 [Guardian](guardian.md#准备项目审核环境) 提取事实。
+可见 Turn 的分页索引仅在序号与事件尾一致时可读，缺失或损坏时由 Core 用原事件重建。
 
-- `BEGIN IMMEDIATE` 下的 sequence compare-and-set；
-- batch/event identity 唯一性；
-- typed envelope JSON 与可查询 identity/sequence 列的原子提交；
-- 每个 Session 一条的列表记录，与 Thread 事件同事务更新，并在旧数据库升级时生成；
-- foreign key、WAL、`synchronous=FULL` 和 bounded busy timeout；
-- component-scoped schema version gate。
+[`LocalStateRepository`](../crates/rollout/src/lib.rs) 在一个 Profile 下组合写租约、附件和共用 `state.sqlite3` 的
+Thread 与[用量存储](../crates/docs/model-accounting.md#用量写入与清除)。`recover_threads` 从事件流恢复
+`ThreadController`。Core 按需启动工作线程，串行处理工具登记与结果提交、Agent 协调、Goal 和 Advisor 记账。
+队列容量为 32，停止等待不影响已开始事务的提交或回滚。
 
-SQLite 中的 Thread stream 是物理 authority。旧 JSONL stream、
-tail-recovery 和 rollout adapter 已退出执行路径；开发期不保留双写或自动 import。
+### SQLite 与诊断导出
 
-`ash-rollout` 中公开的 `LocalStateRepository` 组合 SQLite Thread store 与 writer lease，负责从
-一个 profile root 恢复可运行的 `ThreadController`。crate 名仍是历史命名，不能据此重新引入
-rollout 文件格式。App Server 的本地 composition root 只依赖该 repository，不重复恢复流程。
-具体打开与恢复顺序见 [`rollout/README.md`](../crates/rollout/README.md)。
+[`ash-sqlite`](../crates/sqlite/src/lib.rs) 为每个存储维护一条连接，事务独占连接。
+文件数据库启用外键、WAL 和有界锁等待，持久数据用 `FULL`，可重建数据用 `NORMAL`，Unix 文件权限为 `0600`。
+组件各自维护迁移版本，SQL、Rust 回填和 `ash_schema_migrations` 更新在同一个写事务中完成。
 
-`ash-rollout-trace` 枚举 Thread store 并按 `session_id` 生成只读、可序列化的 Session tree
-trace。它适合诊断、导出和评测，但不是 authority，也不能成为执行输入。它保留各 Thread 的
-sequence，不制造 Session 全局顺序。trace 可能携带用户输入、工具参数和结果，因此
-crate 不提供默认文件写入；持久化或上传必须由调用方显式施加脱敏、访问控制和保留期策略。
-实现与 privacy obligation 见
-[`rollout-trace/README.md`](../crates/rollout-trace/README.md)。
+[Trace 导出](../crates/rollout-trace/docs/trace.md#6-证据关联与格式)保留各 Thread 的原始顺序，
+不构造全局事件顺序。调用方负责脱敏、访问控制、写入和保留期限。恢复只读取持久事件。
 
 当前开发期只读当前 Thread SQLite schema。旧 JSONL、独立 Session event、kind/payload
 upcast 和 sidecar ledger 不进入执行路径。旧 Config DB 正文只在 component v1→v2 时一次性迁出
@@ -320,6 +316,16 @@ Registry/generator 实现见
 它不重建旧事件、不运行 reducer、不推断领域状态，也不拥有持久化模型。
 当前 dispatch、broker、resource 与 local composition 见
 [`app-server/README.md`](../crates/app-server/README.md)。
+
+[运行诊断与反馈](../crates/docs/diagnostics.md)说明本机快照、模型响应证据和 Turn 关键路径的统计口径。
+
+### 执行期间防止休眠
+
+App Server 为活动任务持有[防休眠租约](../crates/utils/sleep-inhibitor/src/lib.rs)。
+同一控制器的副本共用系统资源，最后一份租约释放时解除保护。macOS 用 IOKit，Windows 用 SystemRequired，
+Linux 保留 logind 的 `idle` 抑制文件描述符。系统拒绝时返回错误，不启动辅助进程或修改电源设置。
+`just test ash-utils-sleep-inhibitor` 在 macOS 用 `pmset -g assertions` 检查资源。
+Linux 集成测试需要 `dbus-daemon`，通过私有总线检查描述符传递、共享和释放，不触发真实休眠。
 
 ## 9. 客户端与传输
 

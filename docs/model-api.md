@@ -11,7 +11,7 @@
 > - Provider runtime：[`model-provider.md`](model-provider.md)
 > - Operation client：[`model-client.md`](model-client.md)
 > - 底层网络：[`ash-http-client` README](../crates/http-client/README.md)
-> - WebSocket transport：[`ash-websocket-client` README](../crates/websocket-client/README.md)
+> - WebSocket transport：[握手与消息传输](../crates/websocket-client/src/lib.rs)
 > - Provider credential：[`model-provider.md`](model-provider.md#6-供应商凭据边界)
 > - Secret persistence：[`secrets.md`](secrets.md)
 > - Model catalog control plane：[`models-manager.md`](models-manager.md)
@@ -261,6 +261,10 @@ Platform API key 不能访问 subscription target，ChatGPT OAuth token 也不�
 这次实现优先补足两条 WebSocket 协议调用链。其余服务差距在表中保留，新增时仍需完整的请求、响应、错误和实际调用者，不能用空端点声明“已支持”。
 
 ### 4.6 端点归属与 WebSocket 实现
+
+WebSocket 握手沿用 `OutboundNetworkSnapshot` 的代理、TLS、超时和目标策略，
+拒绝 URL 凭据、非法请求头及覆盖 `Host` 或 `Upgrade`。握手失败保留 HTTP 状态码，诊断排除凭据、
+URL 和服务端错误正文。传输层限制文本与二进制消息大小，处理 Ping、Pong 与关闭，重试由上层决定。
 
 端点的路径、协议头、字段支持和调用代码已移到同一模块。公共入口仍是 `ApiEndpoint`；不按 provider 复制通用请求头，也不新增 crate。
 

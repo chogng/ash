@@ -220,7 +220,7 @@ GPT-6 Astra 和 GPT-6.1 Sol 的 `settings.service_tiers` 声明 `ultrafast`。�
 
 每个接入的 `modelAcceleration` 按模型保存准确的选项 ID。服务等级沿用原始 ID，速度参数使用 `speed:fast`，高速型号使用 `model:<型号>`。目录中的非默认服务等级以及速度或型号声明形成可选列表；`disabledAccelerationOptions` 按模型独立禁用各档位，禁用 Fast 不会连带禁用 Ultra Fast。后端在保存、HTTP 调用、WebSocket 连接和预热前校验选项。显式请求等级或速度优先于同类参数的加速偏好，也必须通过接入限制；清除选择使用声明的请求默认等级。配置文件 schema 9 将旧 `fastModels` 一次性迁移成原声明的选项 ID，未知映射或冲突会报错并保留原文件。服务等级 ID 原样传到请求字段，只有 ChatGPT 订阅的显式 `default` 按接口约定省略。预先计数不发送等级、速度或加速 beta Header。订阅连接仍单独限制是否可加速，不能从公开 API 能力推断。
 
-Ultra Fast 是服务等级。加速档位、[模型推理档位](../model-provider/README.md#ultra-与推理档位)和 [任务命令](../task-command-templates/README.md)独立设置。
+Ultra Fast 是服务等级。加速档位、[模型推理档位](../model-provider/README.md#ultra-与推理档位)和 [任务命令](../../docs/slash-commands.md#任务命令)独立设置。
 
 前端模型设置卡读取加速选项的名称和说明，保留键盘开关、焦点和保存行为，并把说明提供给读屏。内置文案通过现有 NLS 提供英文和中文；供应商自定义文案保留原文。实际型号、实际服务等级与证据进入调用/计价记录，详情见 [模型计价](../docs/model-accounting.md#加速调用如何进入计价)。
 
@@ -247,7 +247,7 @@ Ultra Fast 是服务等级。加速档位、[模型推理档位](../model-provid
 }
 ```
 
-`tools`、`task_commands`、`multi_agent` 按工具名、[任务命令](../task-command-templates/README.md#指令模板)和身份（`root`、`subagent`）逐项覆盖。未指定的项沿用共享值。未知引用、空白正文、无效工具名或命令会使加载失败。组装后每个型号的基础正文和全部指导合计最多 64 KiB。
+`tools`、`task_commands`、`multi_agent` 按工具名、[任务命令](../../docs/slash-commands.md#指令模板)和身份（`root`、`subagent`）逐项覆盖。未指定的项沿用共享值。未知引用、空白正文、无效工具名或命令会使加载失败。组装后每个型号的基础正文和全部指导合计最多 64 KiB。
 
 `compact` 用于手动压缩、自动压缩、溢出恢复和交接，保留[摘要和交接格式](../prompts/templates/compact/)、用户指定的内容和预算。自动压缩读取当前 Turn 的指导，手动压缩单独保存所选模型的指导。`review` 由实际执行审查的模型使用，保留[审查角色](../agent-roles/assets/code-review.md)、审查目标、格式和工具范围。普通对话不加入这两段指导。旧记录中缺少这两项时沿用原模板。
 

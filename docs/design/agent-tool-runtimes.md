@@ -57,9 +57,13 @@ Ash [导入已发布清单](../../docs/build.md#桌面端-agent-工具)，在构
 
 1. [推荐动作](../../crates/hook-actions/src/lib.rs)在现有授权目录中运行。日志仅追加选定字段，Git 摘要可缺省。通知发送到执行主机，需要该主机具有可用的桌面会话。原有可编辑命令不自动转换。声明与示例见 [Hooks](../../crates/hooks/README.md)。
 2. 项目脚本只在存在时执行，优先读取 `packageManager`，再按唯一锁文件选择，最后使用 npm。冲突、未知包管理器、缺少工具分别报错。只有 lint 脚本检查失败返回拒绝。命令与日志都遵循[钩子进程策略](../../crates/hooks/docs/runtime.md)。
-3. [App Server](../../crates/app-server/src/server/agent_tools.rs)只向有权限的产品宿主开放 `agentTools/list` 和 `agentTools/update`。使用现有[包存储](../../crates/package-store/README.md)校验和发布。受管命令在[执行审核](../../crates/app-server/src/local_tools.rs)前绑定解释器绝对路径和参数，[调用状态](../../crates/app-server/src/tool_composition/executor.rs)保留租约。语言服务器的 Node 绑定、Electron 和 Code Mode 不参与选择。
+3. [App Server](../../crates/app-server/src/server/agent_tools.rs)只向有权限的产品宿主开放 `agentTools/list` 和 `agentTools/update`。使用现有[包存储](../build.md#开发包发布与回收)校验和发布。受管命令在[执行审核](../../crates/app-server/src/local_tools.rs)前绑定解释器绝对路径和参数，[调用状态](../../crates/app-server/src/tool_composition/executor.rs)保留租约。语言服务器的 Node 绑定、Electron 和 Code Mode 不参与选择。
 
 ## 客户端接入与生命周期
+
+[安装器](../../crates/package-store/src/tools.rs) 分别维护 `capabilities/agent-node` 和 `capabilities/agent-python` 的选择和停用标记。
+首次调用解开随包归档，确认重装后只下载选中的 ZIP。压缩上限为 256 MiB，解压上限为 2 GiB。
+校验失败保留原选择，修复保留停用状态。每次调用持有租约。升级 Python 次版本须同步更新 `bin/python3.13`。
 
 - 当前 [Provider 作用域](../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.ts)决定执行主机。[设置模型](../../src/ash/sessions/contrib/preferences/browser/agentToolsSettingsModel.ts)只保存当前连接的显示快照。切换 Provider、断开连接、隐藏页面后，旧确认、旧行操作和晚到的响应都不能作用于新主机。Chat 与 Code 会话、Thread 或项目切换只在改变 Provider 时切换工具来源。目录和执行权限仍按本次 Session、Thread、Turn 的工作目录授权判断。安装按执行主机的 Profile 共享，不随项目复制。
 - [客户端接口](../../src/ash/platform/agentHost/common/appServerApi.ts)和[协议适配](../../src/ash/platform/agentHost/browser/appServerApi.ts)由 [renderer 协议客户端](../../src/ash/platform/agentHost/browser/appServerProtocolClient.ts)发出请求。桌面端经 [MessagePort](../../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts)、[连接中继](../../src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts)接入[启动器](../../src/ash/platform/agentHost/electron-main/appServerProcessLauncher.ts)管理的共享 App Server。每个窗口独立连接。浏览器使用现有 WebSocket。Main 不解析业务消息，未增加 CLI、扩展进程或凭据来源。
@@ -86,7 +90,9 @@ Ash [导入已发布清单](../../docs/build.md#桌面端-agent-工具)，在构
 - [v0.1.3 发布测试](https://github.com/chogng/ash-agent-tools/actions/runs/48942274192) 在 macOS ARM64、Windows x64 和 Ubuntu x64 上从同一份 Release 草稿下载归档，运行解释器、生成图表、读写 Parquet、生成三种中文 Office 文档并检查 PDF 文字。独立的 Ubuntu ARM64 虚拟机也通过相同测试。Ubuntu x64 转换表格时第一次超时，第二次成功。
 - 四个桌面目标的资源组装均已校验，另用空缓存从正式发布地址取得 Windows x64 的两个 ZIP。工具包测试不覆盖桌面安装器签名和系统集成。
 - 2026-12-11，macOS ARM64 临时配置通过 App Server 的重装接口从公开的 v0.1.3 下载 Python 和 Node，生成并转换中文 DOCX、XLSX、PPTX，回读 PDF 核对数字和中文。该组 6 项测试共耗时约 184 秒，包含下载、校验、解包、命令执行和清理。耗时取决于网络和主机。
-- [打包测试](../../build/lib/test_agent_tools.py) 检查发布来源、导入时的附件摘要、缓存损坏和组装后的校验。真实归档的准备方法见[包存储说明](../../crates/package-store/README.md)。
+- [打包测试](../../build/lib/test_agent_tools.py) 检查发布来源、导入时的附件摘要、缓存损坏和组装后的校验。真实归档来自[随包清单](../../crates/package-store/src/tool-releases.json)。
+  桌面构建后将 `ASH_TEST_ARCHIVES` 指向当前平台的 `ash-resources/agent-tools/` 或 `.build/agent-tools/inputs/`，
+  运行 `just test ash-package-store --features installation 'tools::' -- --include-ignored` 检查首次解包和数据分析库。
 - [包存储测试](../../crates/package-store/src/tools_tests.rs) 用独立的临时配置覆盖并发首次使用、停用、校验、修复、租约、图表生成和 Parquet 往返。
 - `just test ash-app-server-runtime agent_tools --lib -- --include-ignored` 会在临时配置中通过 App Server 的重装接口联网下载，使用测试执行后端创建中文 DOCX、XLSX、PPTX，导出 PDF 并提取文字核对。`just test ash-app-server --test stdio agent_tools` 独立验证推荐钩子的产品辅助入口。
 - 完整安装器、Windows 桌面应用、SSH 及图形通知需要在对应环境验证。WebAssembly 导出适合预览和常用文件，复杂排版、专有字体、宏和数据透视表需要用代表性文档另行核对。

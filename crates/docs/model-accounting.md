@@ -328,6 +328,18 @@ pub enum ModelReferenceCost {
 
 这个金额叫“参考成本”。供应商可能还有合同折扣、赠金、税、账单舍入和未公开费用，所以参考成本不能标成“已扣费”。以后接入供应商账单 API 时，供应商返回金额以独立 `CostBasis::ProviderReported` 保存，不能覆盖本地参考成本。
 
+[`checked_record_reference_cost`](../model-accounting/src/lib.rs) 按币种累计已记录的参考成本，保留精确金额和计价完整度。
+金额无效或溢出时返回错误。Thread 状态由 Core 归约并提交，计价器不写入历史。
+
+## 用量写入与清除
+
+[`UsageStore`](../usage-store/src/lib.rs) 按 Profile 记账。主对话用量与事件一起提交，恢复时不重复计入。
+后台任务先取会话标签，再单独记录调用，缺少 token 数时仍计调用次数。
+查询按完成时间的左闭右开区间和调用时的访问范围筛选，以调用 ID 去重，保留原始价格及完整度。
+
+归档只改变标签状态。删除会话后移除会话 ID，保留标签编号、创建和删除时间，缺少标签的调用单独汇总。
+`clear_usage` 清除整个 Profile 的调用和已删除会话的标签，保留会话历史与上下文计量。
+
 ## 持久化与一致性
 
 Thread journal 中的 `ModelInvocationRecorded` 是该 Thread 调用事实的权威来源。`ash-model-accounting` 维护一个面向跨 Thread 查询的持久库，其中每行以 `ModelInvocationId` 幂等写入，并保存已经消费到的 Thread event sequence。
@@ -426,7 +438,7 @@ src/platform/modelAccounting/browser/modelAccountingAppServerAdapter.ts
 
 ### 阶段一：调用事实与计价核心
 
-- **已实现**：建立 `ash-model-accounting` crate、金额值对象、价目表 schema、唯一规则选择器、内容摘要和精确计价器；实现证据见 [`model-accounting/README.md`](../model-accounting/README.md)。
+- **已实现**：建立 `ash-model-accounting` crate、金额值对象、价目表 schema、唯一规则选择器、内容摘要和精确计价器；实现证据见 [计价实现](../model-accounting/src/lib.rs)。
 - **已实现**：内置 OpenAI Fast、Gemini Priority、xAI Priority 与 Kimi HighSpeed 的公开价目表 revision，并验证服务等级、模型 ID、长上下文和生效时间边界。
 - **已实现**：在 `ash-protocol` 固定 `ModelInvocationId`、调用事实、精确金额字符串、逐项成本与完整/部分/未计价状态。
 - **已实现**：OpenAI Responses、Chat Completions 兼容接口和 Anthropic Messages 保留响应实际模型；响应含 `service_tier` 时一并保留。
