@@ -4787,6 +4787,9 @@ suite('sessions browser component', () => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		const header = page.locator('.ash-artifact-editor-header');
+		const headerRow = page.locator('.ash-editor-group-header').filter({ has: header });
+		const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="slides"]');
+		await expect(headerRow).toHaveCSS('background-color', await workspace.evaluate(node => getComputedStyle(node).backgroundColor));
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
 		await expect(header.locator('.ash-floating-toolbar')).toHaveCount(0);
 		await expect(canvas.locator('.ash-floating-toolbar')).toHaveCount(1);
@@ -4811,8 +4814,10 @@ suite('sessions browser component', () => {
 		await view.click();
 		await expect(menu).toBeVisible();
 		await expect(menu.getByText('One slide')).toBeVisible();
-		const top = (await header.boundingBox())!;
+		const top = (await headerRow.boundingBox())!;
 		const bottom = (await canvas.boundingBox())!;
+		expect(top.x).toBeCloseTo(bottom.x, 0);
+		expect(top.width).toBeCloseTo(bottom.width, 0);
 		const clip = { x: bottom.x, y: top.y, width: bottom.width, height: bottom.y + bottom.height - top.y };
 		await page.screenshot({ clip, path: info.outputPath('slides-view.png') });
 		await menu.getByText('Grid', { exact: true }).click();
@@ -4852,9 +4857,79 @@ suite('sessions browser component', () => {
 		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(fit, 0);
 		await canvas.press('Shift+Digit0');
 		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1280, 0);
+		await canvas.press('ControlOrMeta+Equal');
+		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1408, 0);
+		await canvas.press('ControlOrMeta+Minus');
+		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1280, 0);
+		await canvas.press('ControlOrMeta+Shift+Equal');
+		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1408, 0);
 		await canvas.press('ControlOrMeta+Digit0');
 		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(fit, 0);
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
+	});
+
+	test('Slides highlights only the zoom control under the pointer or keyboard focus', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
+		const row = page.locator('.ash-slides-zoom');
+		const caption = row.getByText('Zoom', { exact: true });
+		const controls = row.getByRole('toolbar', { name: 'Zoom' });
+		const value = controls.locator('[aria-live]');
+		const zoomIn = controls.getByRole('button', { name: 'Zoom in' });
+		const zoomOut = controls.getByRole('button', { name: 'Zoom out' });
+		const modifier = process.platform === 'darwin' ? '⌘' : 'Ctrl+';
+		const highlighted = () => row.locator('button').evaluateAll(buttons => buttons
+			.filter(button => getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)')
+			.map(button => button.getAttribute('aria-label')));
+		for (const [button, symbol] of [[zoomOut, '-'], [zoomIn, '+']] as const) {
+			await button.hover();
+			const bounds = (await button.boundingBox())!;
+			expect(bounds).toMatchObject({ width: 28, height: 24 });
+			await expect(button).toHaveCSS('border-radius', '8px');
+			const icon = (await button.locator('.ash-icon').boundingBox())!;
+			expect(icon.x + icon.width / 2).toBeCloseTo(bounds.x + bounds.width / 2);
+			expect(icon.y + icon.height / 2).toBeCloseTo(bounds.y + bounds.height / 2);
+			const label = (await button.getAttribute('aria-label'))!;
+			await expect.poll(highlighted).toEqual([label]);
+			const tooltip = page.getByRole('tooltip');
+			await expect(tooltip).toContainText(label);
+			await expect(tooltip.locator('kbd')).toHaveText(modifier + symbol);
+		}
+		const fit = parseInt(await value.innerText(), 10);
+		await zoomIn.click();
+		await expect(value).toHaveText(`${fit + 10}%`);
+		await expect(row.getByRole('menuitem')).toHaveCount(0);
+		await expect(row.getByRole('button')).toHaveCount(2);
+		for (const [text, key] of [[caption, 'Enter'], [value, 'Space']] as const) {
+			await text.hover();
+			await expect.poll(highlighted).toEqual([]);
+			await expect(text).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await text.click();
+			await expect(text).not.toBeFocused();
+			await page.keyboard.press(key);
+			await expect(value).toHaveText(`${fit + 10}%`);
+		}
+		await zoomIn.hover();
+		await page.keyboard.press('Tab');
+		await expect(zoomOut).toBeFocused();
+		await expect.poll(highlighted).toEqual(['Zoom out']);
+		const initial = parseInt(await value.innerText(), 10);
+		await page.keyboard.press('Enter');
+		await expect(value).toHaveText(`${initial - 10}%`);
+		await page.keyboard.press('Tab');
+		await expect(zoomIn).toBeFocused();
+		await page.keyboard.press('Space');
+		await expect(value).toHaveText(`${initial}%`);
+		await page.keyboard.press('ArrowUp');
+		await page.keyboard.press('ArrowDown');
+		await expect(zoomOut).toBeFocused();
+		await page.keyboard.press('ArrowRight');
+		await expect(zoomIn).toBeFocused();
+		await expect(value).toHaveText(`${initial}%`);
 	});
 
 	test('Slides zooms around the pointer on trackpad pinch and pans only after leaving fit mode', async () => {
@@ -4871,6 +4946,9 @@ suite('sessions browser component', () => {
 		const bounds = async () => (await slide.boundingBox())!;
 		const viewport = canvas.locator('.ash-canvas-viewport');
 		const area = (await viewport.boundingBox())!;
+		const editor = (await canvas.boundingBox())!;
+		expect(area.x).toBeCloseTo(editor.x, 0);
+		expect(area.width).toBeCloseTo(editor.width, 0);
 		await expect.poll(async () => (await bounds()).width).toBeLessThan(area.width);
 		const fit = await bounds();
 		await viewport.dispatchEvent('wheel', { deltaX: 24 });
@@ -4886,7 +4964,13 @@ suite('sessions browser component', () => {
 		expect((x - zoomed.x) / zoomed.width).toBeCloseTo((x - fit.x) / fit.width, 3);
 		expect(await page.evaluate(() => window.visualViewport!.scale)).toBe(1);
 
-		await page.mouse.move(x, y);
+		// The slide and pointer input continue below the floating thumbnails.
+		const thumbnails = canvas.getByRole('navigation', { name: 'Slide thumbnails' });
+		const last = (await thumbnails.getByRole('button').last().boundingBox())!;
+		const below = { x: last.x + last.width / 2, y: area.y + area.height / 2 };
+		expect(below.y).toBeGreaterThan(last.y + last.height);
+		expect(zoomed.x).toBeLessThan(below.x);
+		await page.mouse.move(below.x, below.y);
 		await page.mouse.wheel(24, 0);
 		await expect.poll(async () => (await bounds()).x).toBeCloseTo(zoomed.x - 24, 0);
 		await pinch(0.5);
@@ -4962,8 +5046,9 @@ suite('sessions browser component', () => {
 		const before = await slide.boundingBox();
 		await viewport.hover();
 		await page.mouse.wheel(160, 120);
-		await viewport.dragTo(viewport, { sourcePosition: { x: 8, y: 8 }, targetPosition: { x: 90, y: 80 } });
-		await viewport.dragTo(viewport, { targetPosition: { x: 110, y: 120 } });
+		const belowThumbnails = (await rail.boundingBox())!.height + 8;
+		await viewport.dragTo(viewport, { sourcePosition: { x: 8, y: 8 }, targetPosition: { x: 90, y: belowThumbnails } });
+		await viewport.dragTo(viewport, { targetPosition: { x: 110, y: belowThumbnails } });
 		await canvas.press('ArrowRight');
 		await canvas.press('+');
 		await canvas.press('0');
@@ -5147,6 +5232,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: '视图' }).click();
 		await page.locator('.ash-slides-view-menu').getByText('幻灯片缩略图', { exact: true }).click();
 		await expect(thumbnails).toBeVisible();
+		await expect(tools).toBeInViewport({ ratio: 1 });
 		await expect.poll(() => canvas.locator('.ash-canvas-viewport').evaluate(viewport => {
 			const area = viewport.getBoundingClientRect();
 			const page = viewport.querySelector('.ash-sessions-design-shapes > svg[data-shape-id]')!.getBoundingClientRect();

@@ -1,13 +1,15 @@
-import { addDisposableListener, getActiveElement, h, stopEvent, svg } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h, svg } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
+import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { Keybinding, physicalKey, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
+import { Keybinding, logicalKey, physicalKey, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -22,6 +24,7 @@ import { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEdit
 import { SlideThumbnails } from './slideThumbnails.js';
 
 export const slidesViewMenu = new MenuId('SlidesView');
+const zoomMenu = new MenuId('SlidesZoom');
 const prefix = 'sessions.artifacts.slides.';
 const active = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
 const grid = new RawContextKey<boolean>('sessions.artifacts.slides.gridView', false);
@@ -34,6 +37,9 @@ MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: slidesViewMenu, title: localize2('sessions.artifacts.slides.view', 'View'),
 	group: 'navigation', order: -1, when: active,
 });
+MenusRegistry.appendMenuItem(slidesViewMenu, {
+	submenu: zoomMenu, title: localize2('sessions.artifacts.slides.zoom', 'Zoom'), group: '3_zoom',
+});
 
 const viewActions = [
 	{ id: 'one', title: localize2('sessions.artifacts.slides.one', 'One slide'), group: '1_mode', toggled: grid.isEqualTo(false) },
@@ -41,20 +47,29 @@ const viewActions = [
 	{ id: 'thumbnails', title: localize2('sessions.artifacts.slides.thumbnails', 'Slide thumbnails'), group: '2_show', toggled: slidesThumbnails.isEqualTo(true) },
 	{ id: 'notes', title: localize2('sessions.artifacts.slides.notes', 'Speaker notes'), group: '2_show', toggled: notes.isEqualTo(true) },
 	{ id: 'rulers', title: localize2('sessions.artifacts.slides.rulers', 'Rulers'), group: '2_show', toggled: rulers.isEqualTo(true) },
-	{ id: 'zoom', title: localize2('sessions.artifacts.slides.zoom', 'Zoom'), group: '3_zoom' },
 	{ id: 'fit', title: localize2('sessions.artifacts.slides.fit', 'Fit the slide'), group: '4_size', key: physicalKey('Digit0', { primaryKey: true }) },
 	{ id: 'actual', title: localize2('sessions.artifacts.slides.actual', '100%'), group: '4_size', key: physicalKey('Digit0', { shiftKey: true }) },
 	{ id: 'shortcuts', title: localize2('sessions.artifacts.slides.shortcuts', 'Keyboard shortcuts'), group: '5_help', key: physicalKey('Slash', { primaryKey: true }) },
 ] as const;
 
-viewActions.forEach((action, order) => registerAction2(class extends Action2 {
+const zoomActions = [
+	{ id: 'zoomOut', title: localize2('sessions.artifacts.slides.zoomOut', 'Zoom out'), icon: Lxicon.remove, direction: -1, key: logicalKey('-', { primaryKey: true }) },
+	{ id: 'zoomIn', title: localize2('sessions.artifacts.slides.zoomIn', 'Zoom in'), icon: Lxicon.add, direction: 1, key: logicalKey('+', { primaryKey: true }) },
+] as const;
+
+[...viewActions, ...zoomActions].forEach((action, order) => registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: prefix + action.id, title: action.title, precondition: active,
-			menu: { id: slidesViewMenu, group: action.group, order },
+			menu: 'group' in action ? { id: slidesViewMenu, group: action.group, order } : { id: zoomMenu, order },
+			icon: 'icon' in action ? action.icon : undefined,
 			toggled: 'toggled' in action ? action.toggled : undefined,
 			keybinding: 'key' in action ? {
 				primary: Keybinding.single(action.key), when: ContextKeyExpr.has('sessionsDesignCanvasActive'), priority: 1000,
+				secondary: action.id === 'zoomIn' ? [
+					Keybinding.single(logicalKey('+', { primaryKey: true, shiftKey: true })),
+					Keybinding.single(logicalKey('=', { primaryKey: true })),
+				] : undefined,
 			} : undefined,
 		});
 	}
@@ -66,39 +81,70 @@ viewActions.forEach((action, order) => registerAction2(class extends Action2 {
 			view = editor && views.get(editor);
 		}
 		if (!view || view.isDisposed || !view.enabled) { return; }
+		if ('direction' in action) { return view.stepZoom(action.direction); }
 		if (action.id === 'shortcuts') { return accessor.get(ICommandService).executeCommand(OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID); }
 		view.run(action.id);
 	}
 }));
 
-class ZoomItem extends MenuActionViewItem {
-	constructor(action: IAction, options: MenuActionViewItemOptions, private readonly view: SlidesView) {
-		super(action, { ...options, checkmark: 'hidden' });
+class ZoomButton extends ButtonActionViewItem {
+	constructor(action: IAction, options: ActionViewItemOptions, private readonly binding: ResolvedKeybinding | undefined) {
+		super(action, options);
 	}
-	override render(container: HTMLElement): void {
-		super.render(container);
-		container.classList.add('ash-slides-zoom');
-		const value = h(container.ownerDocument, 'span', { attributes: { 'aria-live': 'polite' } });
-		const update = () => { value.textContent = Math.round(this.view.scale * 100) + '%'; };
-		const step = (direction: number, label: string) => {
-			const button = this._register(new Button(container, {
-				label, iconOnly: true, icon: direction > 0 ? Lxicon.add : Lxicon.remove, title: label,
-				onClick: event => { stopEvent(event); this.view.stepZoom(direction); update(); },
-			}));
-			button.element.tabIndex = -1;
-		};
-		step(-1, localize('sessions.artifacts.slides.zoomOut', 'Zoom out'));
-		container.append(value);
-		step(1, localize('sessions.artifacts.slides.zoomIn', 'Zoom in'));
-		update();
-		this._register(addDisposableListener(container, 'keydown', event => {
-			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-				stopEvent(event);
-				this.view.stepZoom(event.key === 'ArrowLeft' ? -1 : 1);
-				update();
-			}
+
+	protected override setupTooltip(): void {
+		const { id, label } = this.action;
+		const chord = this.binding?.chords[0];
+		// The shared equals/plus key accepts either form. Show the zoom symbol.
+		const keybinding = id === prefix + 'zoomIn' && this.binding?.chords.length === 1 && chord &&
+			!chord.shiftKey && !chord.altKey && (chord.metaKey || chord.ctrlKey) && (chord.key === 'Equal' || chord.key === '=')
+			? new ResolvedKeybinding([{ ...chord, label: '+' }], this.binding.operatingSystem)
+			: undefined;
+		this._register(getHoverDelegate().setupHover({
+			target: this.button.element, content: label, commandId: id, keybinding,
+			groupId: prefix + 'zoom', allowInMenu: true, gap: 4, appearance: { keybindingPresentation: 'plain' },
 		}));
 	}
+}
+
+class ZoomItem extends ActionViewItem {
+	private controls!: ActionBar;
+
+	constructor(private readonly zoom: SubmenuItemAction, private readonly menuOptions: MenuActionViewItemOptions, private readonly view: SlidesView) {
+		super(zoom, menuOptions);
+	}
+
+	override render(container: HTMLElement): void {
+		container.classList.add('ash-slides-zoom', 'has-inline-actions');
+		container.append(h(container.ownerDocument, 'span', this.zoom.label));
+		const value = h(container.ownerDocument, 'span', { attributes: { 'aria-live': 'polite' } });
+		const update = () => { value.textContent = Math.round(this.view.scale * 100) + '%'; };
+		// Keep repeated zoom steps independent of the menu runner, which dismisses the popup.
+		const controls = this.controls = this._register(new ActionBar(container, {
+			ariaLabel: this.zoom.label,
+			actions: this.zoom.actions,
+			tabNavigation: 'each-action',
+			actionViewItemOptions: { iconOnly: true, buttonStyles: this.menuOptions.buttonStyles },
+			actionViewItemProvider: (action, options) => new ZoomButton(action, options, this.menuOptions.getKeyBinding?.(action)),
+		}));
+		controls.context = this.actionContext;
+		controls.getItemElement(0)!.after(value);
+		this._register(controls.onDidRun(update));
+		update();
+		this._register(addDisposableListener(controls.domNode, 'keydown', event => {
+			if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+		}));
+	}
+
+	override focus(): void {
+		if (this.controls.domNode.closest('.ash-menu.pointer-navigation')) {
+			this.controls.domNode.querySelector<HTMLButtonElement>('button:hover')?.focus();
+			return;
+		}
+		this.controls.focus(true);
+	}
+
+	override setTabbable(tabbable: boolean): void { this.controls.setFocusable(tabbable); }
 }
 
 /** All view state is per editor. Only the speaker notes belong to the document. */
@@ -164,7 +210,7 @@ export class SlidesView extends Disposable {
 	get enabled() { return !this.pages.isPresenting && this.contexts.contextMatchesRules(active); }
 	get scale() { return this.editor.pageTransform.scale; }
 	menuItem(action: IAction, options: MenuActionViewItemOptions) {
-		if (action.id === prefix + 'zoom') { return new ZoomItem(action, options, this); }
+		if (action instanceof SubmenuItemAction && action.item.submenu === zoomMenu) { return new ZoomItem(action, options, this); }
 		if (action.id === prefix + 'actual') {
 			const binding = options.getKeyBinding?.(action) ?? options.keybinding;
 			const chord = binding?.chords[0];
@@ -188,7 +234,7 @@ export class SlidesView extends Disposable {
 			case 'rulers': this.rulers.set(!this.rulers.get()); this.grid.set(false); break;
 			case 'notes': this.notes.set(!this.notes.get()); this.grid.set(false); break;
 			case 'actual': this.grid.set(false); this.editor.setPageZoom(1); break;
-			case 'zoom': case 'fit': this.grid.set(false); this.editor.setPageZoom(undefined); break;
+			case 'fit': this.grid.set(false); this.editor.setPageZoom(undefined); break;
 		}
 		this.refresh();
 	}
