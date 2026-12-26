@@ -118,7 +118,8 @@ suite('Projects toolbar', () => {
 		const recents = page.locator('.ash-projects-composer + .ash-projects-recents');
 		await expect(recents.locator('.ash-project-recent-title')).toHaveText(['Recent chat', 'Older chat']);
 		const older = recents.getByRole('button', { name: 'Older chat', exact: true });
-		await expect(older).toHaveCSS('height', '40px');
+		await expect(older).toHaveCSS('height', '36px');
+		await expect(older).toHaveCSS('border-radius', '8px');
 		await older.click({ button: 'right' });
 		await expect(page.getByRole('menu').getByText('Remove from project', { exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -136,6 +137,7 @@ suite('Projects toolbar', () => {
 		await expect(recents.locator('time')).toBeVisible();
 		await chat.hover();
 		await expect(more).toHaveCSS('opacity', '1');
+		await expect(more).toHaveCSS('border-radius', '6px');
 		await expect(recents.locator('time')).toBeHidden();
 		await more.click();
 		const menu = page.getByRole('menu');

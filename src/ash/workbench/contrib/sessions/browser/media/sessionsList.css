@@ -16,7 +16,10 @@
 }
 
 .ash-sessions-list-navigation .ash-list {
-	--ash-list-row-radius: var(--ash-cornerRadius-medium);
+	--ash-list-row-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
 	container-type: inline-size;
 }
 
@@ -231,7 +234,10 @@
 	gap: var(--ash-spacing-size120);
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size120);
 	border: 0;
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
 	color: var(--ash-foreground);
 	background: transparent;
 	cursor: default;
@@ -534,7 +540,10 @@
 .ash-sessions-list .ash-sessions-list-row {
 	display: flex;
 	align-items: center;
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
 }
 
 .ash-sessions-list .ash-sessions-list-item {

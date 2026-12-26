@@ -21,7 +21,10 @@
 	min-height: var(--ash-sessions-sidebar-row-height);
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
 	border: 0;
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
 	background: transparent;
 	color: inherit;
 	font: inherit;

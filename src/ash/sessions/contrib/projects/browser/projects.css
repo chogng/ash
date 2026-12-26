@@ -279,9 +279,9 @@
 	position: relative;
 	display: flex;
 	align-items: center;
-	height: var(--ash-spacing-size400);
+	height: var(--ash-spacing-size360);
 	margin-inline: calc(-1 * var(--ash-spacing-size80));
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-project-recent > button:first-child {
@@ -312,6 +312,7 @@
 }
 
 .ash-project-recent > .ash-button {
+	--ash-button-border-radius: var(--ash-cornerRadius-medium);
 	position: absolute;
 	inset-inline-end: var(--ash-spacing-size40);
 	opacity: 0;

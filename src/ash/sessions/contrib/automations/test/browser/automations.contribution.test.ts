@@ -995,6 +995,9 @@ suite('automations browser component', () => {
 		const today = history.getByRole('listbox', { name: 'Today' });
 		const groups = history.locator('.ash-list-scrollable > .ash-scrollbar-viewport');
 		await expect(today.getByRole('option')).toHaveCount(10);
+		const run = today.locator('.ash-automation-run').first();
+		await expect(run).toHaveCSS('height', '36px');
+		await expect(run).toHaveCSS('border-radius', '8px');
 		await expect(groups).toHaveCount(1);
 		await expect(today.getByRole('option').last()).toHaveAttribute('aria-posinset', '10');
 		await today.getByRole('option').first().hover();

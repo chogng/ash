@@ -18,8 +18,8 @@ import { ChatTerminalToolConfirmationSubPart } from '../../../chat/browser/widge
 import type { AgentResponse } from '../../../../services/chat/common/chatService.js';
 import '../media/sessionsFlatList.css';
 
-// Both presentations start at --ash-spacing-size400 and grow with their content.
-const defaultRowHeight = 40;
+// Both presentations start at --ash-spacing-size360 and grow with their content.
+const defaultRowHeight = 36;
 
 interface FlatItem<T> {
 	readonly id: string;

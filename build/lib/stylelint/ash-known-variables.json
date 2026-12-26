@@ -678,6 +678,7 @@
 		"--ash-sessions-sidebar-item-inset",
 		"--ash-sessions-sidebar-row-height",
 		"--ash-sessions-sidebar-row-inset",
+		"--ash-sessions-sidebar-row-radius",
 		"--ash-sessions-sidebar-width",
 		"--ash-sessions-soft-shadow",
 		"--ash-sessions-titlebar-height",

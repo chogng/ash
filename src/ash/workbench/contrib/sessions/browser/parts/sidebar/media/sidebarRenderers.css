@@ -1,5 +1,8 @@
 .ash-sidebar-tree.ash-tree {
-	--ash-list-row-radius: var(--ash-cornerRadius-medium);
+	--ash-list-row-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
 }
 
 .ash-sidebar-tree-container,

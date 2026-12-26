@@ -336,6 +336,7 @@
 }
 
 .ash-sessions-window .ash-workbench-sidebar {
+	--ash-sessions-sidebar-row-radius: var(--ash-cornerRadius-large);
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size40);
 }

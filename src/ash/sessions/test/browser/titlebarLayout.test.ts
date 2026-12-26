@@ -1407,6 +1407,9 @@ suite('Sessions native titlebar layout', () => {
 		const row = page.locator('.ash-blocked-row');
 		const label = row.locator(':scope > span');
 		const ignore = row.getByRole('button', { name: 'Ignore this alert' });
+		await expect(row).toHaveCSS('height', '36px');
+		await expect(row).toHaveCSS('border-radius', '8px');
+		await expect(ignore).toHaveCSS('border-radius', '6px');
 		await page.clock.install();
 		await page.clock.pauseAt(new Date());
 		await label.hover();

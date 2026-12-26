@@ -32,12 +32,13 @@
 .ash-blocked-results {
 	display: flex;
 	flex-direction: column;
-	max-height: calc(8 * var(--ash-spacing-size400));
+	max-height: calc(8 * var(--ash-spacing-size360));
 }
 
 .ash-blocked-row {
-	min-height: var(--ash-spacing-size400);
-	border-radius: var(--ash-cornerRadius-medium);
+	--ash-button-border-radius: var(--ash-cornerRadius-medium);
+	min-height: var(--ash-spacing-size360);
+	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-blocked-row > small,

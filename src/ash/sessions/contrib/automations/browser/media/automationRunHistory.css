@@ -20,13 +20,13 @@
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
-	min-height: var(--ash-spacing-size400);
+	min-height: var(--ash-spacing-size360);
 	width: 100%;
 	outline: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	padding: 0 var(--ash-spacing-size80);
 	border: none;
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: var(--ash-cornerRadius-large);
 	background: transparent;
 	color: inherit;
 	font: inherit;
