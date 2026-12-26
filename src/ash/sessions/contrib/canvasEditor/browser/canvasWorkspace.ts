@@ -5,12 +5,11 @@ import { canvasVersions } from './canvasVersions.js';
 import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
 import './canvasWorkspace.css';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
-import type { Icon } from '../../../../base/common/icon.js';
 import { Action } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { Action2, type MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey, type ContextKeyExpression, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -26,7 +25,7 @@ import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { CanvasEditorMode } from '../common/config/canvasEditorConfiguration.js';
-import type { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
+import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 import { registerArtifactWorkspace, type ArtifactWorkspaceContribution, type IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import { CanvasWorkingCopy } from './canvasWorkingCopy.js';
@@ -58,21 +57,6 @@ export function registerCanvasWorkspace(
 export const ActiveArtifactWorkspace = new RawContextKey<ArtifactWorkspaceId | undefined>('sessions.artifacts.activeCanvasWorkspace', undefined);
 export const ArtifactWorkspaceCanEdit = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceCanEdit', false);
 const CanvasWorkspaceOffersOpen = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceOffersOpen', false);
-const openDocument = {
-	id: 'sessions.artifacts.canvas.open',
-	title: localize2('sessions.artifacts.open', 'Open document'),
-	precondition: ArtifactWorkspaceCanEdit.isEqualTo(true),
-};
-
-interface ArtifactWorkspaceAction<T> {
-	readonly menu?: MenuId;
-	readonly id: string;
-	readonly title: ILocalizedString;
-	readonly icon?: Icon;
-	readonly precondition?: ContextKeyExpression;
-	readonly when?: ContextKeyExpression;
-	run(workspace: T, accessor: ServicesAccessor): unknown;
-}
 
 /** Canvas modes borrow document lifecycle and geometry; their contribution owns all mode-specific controls. */
 export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
@@ -113,49 +97,27 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		@ICanvasWorkingCopyService private readonly workingCopies: ICanvasWorkingCopyService,
 	) { super(); }
 
-	protected static registerWorkspaceActions<T extends CanvasWorkspace>(
-		this: new (...args: never[]) => T,
-		mode: ArtifactWorkspaceId,
-		actions: readonly ArtifactWorkspaceAction<T>[],
-		menuId: MenuId = Menus.ArtifactFloatingToolbar,
-	): void {
-		const workspaceType = this;
-		const when = ActiveArtifactWorkspace.isEqualTo(mode);
-		MenusRegistry.appendMenuItem(menuId, {
-			command: openDocument, group: 'file', when: ContextKeyExpr.and(when, CanvasWorkspaceOffersOpen.isEqualTo(true)),
-		});
-		actions.forEach((action, order) => {
-			const precondition = ContextKeyExpr.and(ArtifactWorkspaceCanEdit.isEqualTo(true), action.precondition);
-			const visible = ContextKeyExpr.and(when, action.when);
-			const canRun = ContextKeyExpr.and(visible, precondition);
-			registerAction2(class extends Action2 {
-				constructor() {
-					super({
-						id: `sessions.artifacts.${mode}.${action.id}`,
-						title: action.title,
-						icon: action.icon,
-						precondition,
-						menu: { id: action.menu ?? menuId, when: visible, group: 'navigation', order },
-					});
-				}
-				override run(accessor: ServicesAccessor, workspace: unknown): unknown {
-					// Menu actions forward their originating workspace, including from the overflow menu.
-					if (workspace instanceof workspaceType && !workspace.isDisposed && workspace.toolbarContext?.contextMatchesRules(canRun)) {
-						return action.run(workspace, accessor);
-					}
-				}
-			});
-		});
+	/** A forwarded action can outlive its menu, selection or editor. */
+	protected canRun(precondition: ContextKeyExpression | undefined): boolean {
+		return !this.isDisposed && this.activeWorkspace?.get() === this.document.mode && !!this.toolbarContext?.contextMatchesRules(precondition);
 	}
 
 	public static registerFileActions(): void {
-		const canRun = ContextKeyExpr.and(ContextKeyExpr.has(ActiveArtifactWorkspace.key), CanvasWorkspaceOffersOpen.isEqualTo(true), openDocument.precondition);
+		const offersOpen = ContextKeyExpr.and(ContextKeyExpr.has(ActiveArtifactWorkspace.key), CanvasWorkspaceOffersOpen.isEqualTo(true));
+		const slides = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
 		registerAction2(class extends Action2 {
-			constructor() { super(openDocument); }
+			constructor() {
+				super({
+					id: 'sessions.artifacts.canvas.open', title: localize2('sessions.artifacts.open', 'Open document'),
+					precondition: ContextKeyExpr.and(ArtifactWorkspaceCanEdit.isEqualTo(true), offersOpen),
+					menu: [
+						{ id: Menus.ArtifactEditorToolbar, group: 'file', when: ContextKeyExpr.and(offersOpen, slides) },
+						{ id: Menus.ArtifactFloatingToolbar, group: 'file', when: ContextKeyExpr.and(offersOpen, ContextKeyExpr.notEquals(ActiveArtifactWorkspace.key, ArtifactWorkspaceId.Slides)) },
+					],
+				});
+			}
 			override run(_accessor: ServicesAccessor, workspace: unknown) {
-				if (workspace instanceof CanvasWorkspace && !workspace.isDisposed && workspace.toolbarContext?.contextMatchesRules(canRun)) {
-					return workspace.document.openDocument();
-				}
+				if (workspace instanceof CanvasWorkspace && workspace.canRun(this.desc.precondition)) return workspace.document.openDocument();
 			}
 		});
 	}

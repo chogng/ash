@@ -343,6 +343,8 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 					'workbench.contrib.bulkEditPreview',
 					PerfviewContrib.ID,
 					'sessions.artifactAutoSave',
+					'sessions.data.toolbar',
+					'sessions.sheets.toolbar',
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',
 					'sessions.projectMaterialFiles',

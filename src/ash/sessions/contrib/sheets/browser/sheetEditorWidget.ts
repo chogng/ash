@@ -1,11 +1,14 @@
+import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import './sheetEditorWidget.css';
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, getWindowId, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { matchesResolvedChord } from '../../../../base/common/keybindings.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
@@ -14,7 +17,7 @@ import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSe
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
+import { type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
 import { Action2, type IAction2Options, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
@@ -59,7 +62,7 @@ import { setTableCells } from '../common/sheetCells.js';
 import { sheetBorderMenu, type BorderTool } from './sheetBorderMenu.js';
 import { pickSheetColor, SheetColorMenu } from './sheetColorMenu.js';
 import { SheetTabs } from './sheetTabs.js';
-import { tableInsertActions, tableShortcut, type TableClipboardAction } from './sheetActions.js';
+import { tableInsertActions, tableInsertCommands, tableShortcut, type TableClipboardAction } from './sheetActions.js';
 import { getSheetContextMenuItem, sheetContextActions, type SheetContextActions, type SheetLineActions } from './sheetContextMenu.js';
 import { SheetGrid } from './sheetGrid.js';
 import { editSheetRule } from './sheetRuleDialog.js';
@@ -92,19 +95,26 @@ const formats = [
 ] as const;
 const rowsMenu = new MenuId('sheet.insertRows');
 const columnsMenu = new MenuId('sheet.insertColumns');
-for (const [submenu, title, icon, group, order] of [
-	[new MenuId('sheet.align'), localize({ bundle: 'ash.artifacts', key: 'align' }, 'Align'), Lxicon.alignLeft, 'navigation_3', 0],
-	[new MenuId('sheet.textColor'), colorLabels.text, Lxicon.textColor, 'navigation_4', 0],
-	[new MenuId('sheet.fillColor'), colorLabels.fill, Lxicon.fillColor, 'navigation_4', 1],
-	[new MenuId('sheet.borders'), localize({ bundle: 'ash.artifacts', key: 'cellBorders' }, 'Borders'), Lxicon.unmergeCells, 'navigation_4', 2],
-	[new MenuId('sheet.conditionalFormat'), localize({ bundle: 'ash.artifacts', key: 'conditionalFormat' }, 'Conditional formatting'), Lxicon.conditionalFormat, 'navigation_4', 3],
-	[new MenuId('sheet.chart'), localize({ bundle: 'ash.artifacts', key: 'sheetChart' }, 'Chart'), Lxicon.chartColumn, 'navigation_4', 4],
-	[new MenuId('sheet.numberFormat'), localize({ bundle: 'ash.artifacts', key: 'sheetNumberFormat' }, 'Number format'), Lxicon.numberFormat, 'navigation_4', 5],
-	[rowsMenu, localize({ bundle: 'ash.artifacts', key: 'insertRows' }, 'Insert rows'), Lxicon.splitVertical, 'more_1', 0],
-	[columnsMenu, localize({ bundle: 'ash.artifacts', key: 'insertColumns' }, 'Insert columns'), Lxicon.splitHorizontal, 'more_1', 1],
-] as const) {
+const formatMenus = [
+	['align', localize({ bundle: 'ash.artifacts', key: 'align' }, 'Align'), Lxicon.alignLeft, 'navigation_3', 0],
+	['textColor', colorLabels.text, Lxicon.textColor, 'navigation_4', 0],
+	['fillColor', colorLabels.fill, Lxicon.fillColor, 'navigation_4', 1],
+	['borders', localize({ bundle: 'ash.artifacts', key: 'cellBorders' }, 'Borders'), Lxicon.unmergeCells, 'navigation_4', 2],
+	['conditionalFormat', localize({ bundle: 'ash.artifacts', key: 'conditionalFormat' }, 'Conditional formatting'), Lxicon.conditionalFormat, 'navigation_4', 3],
+	['chart', localize({ bundle: 'ash.artifacts', key: 'sheetChart' }, 'Chart'), Lxicon.chartColumn, 'navigation_4', 4],
+	['numberFormat', localize({ bundle: 'ash.artifacts', key: 'sheetNumberFormat' }, 'Number format'), Lxicon.numberFormat, 'navigation_4', 5],
+] as const;
+const formatItems = formatMenus.map(([name, title, icon, group, order]) => {
+	const submenu = new MenuId('sheet.' + name);
 	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: editing });
-}
+	return { name, submenu };
+});
+MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+	submenu: rowsMenu, title: localize({ bundle: 'ash.artifacts', key: 'insertRows' }, 'Insert rows'), icon: Lxicon.splitVertical, group: 'more_1', order: 0, when: editing,
+});
+MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+	submenu: columnsMenu, title: localize({ bundle: 'ash.artifacts', key: 'insertColumns' }, 'Insert columns'), icon: Lxicon.splitHorizontal, group: 'more_1', order: 1, when: editing,
+});
 
 export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget {
 	readonly domNode: HTMLElement;
@@ -123,7 +133,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private contextActions: SheetContextActions = {};
 	private textActions: readonly SheetTextAction[] = [];
 	private readonly toolbar: FloatingToolbar;
-	private formatMenus: readonly ToolBarMenu[] = [];
+	private readonly dropdown: IContextMenuProvider;
+	private formatting?: Record<typeof formatMenus[number][0], ToolBarMenu>;
 	private readonly contextMenu: ArtifactContextMenu;
 	private readonly undo: string[] = [];
 	private readonly redo: string[] = [];
@@ -141,6 +152,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IContextMenuService private readonly menus: IContextMenuService,
+		@IActionViewItemService views: IActionViewItemService,
 		@IConfigurationService private readonly config: IConfigurationService,
 		@IAgentWindowService private readonly entries: IAgentWindowService,
 		@IChatSessionNavigationService private readonly chats: IChatSessionNavigationService,
@@ -178,8 +190,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		const menuItem: typeof getSheetMenuItem = (action, options) => {
 			// The short insertion submenus use the default first-row alignment.
 			if (action instanceof SubmenuItemAction) {
-				if (action.item.submenu === rowsMenu) return new SubmenuMenuActionViewItem(this.lines.rows, options);
-				if (action.item.submenu === columnsMenu) return new SubmenuMenuActionViewItem(this.lines.columns, options);
+				if (action.actions.length) return new SubmenuMenuActionViewItem(action, options);
+				return views.lookUp(Menus.ArtifactFloatingToolbar, action.item.submenu)?.(action, { ...options, actionContext: this }, scoped, getWindowId(getWindow(this.domNode)) ?? 0);
 			}
 			return getNumberMenuItem(action, options) ?? getSheetMenuItem(action, options);
 		};
@@ -187,7 +199,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		ArtifactKindContext.bindTo(scope).set('sheet');
 		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		const menuClassName = 'ash-sheet-menu';
-		const provider = artifactDropdownProvider(this.menus, { menuClassName, getMenuActionViewItem: menuItem });
+		this.dropdown = artifactDropdownProvider(this.menus, { menuClassName, getMenuActionViewItem: menuItem });
 		this.toolbar = this._register(scoped.createInstance(FloatingToolbar, tools, {
 			menuId: Menus.ArtifactFloatingToolbar,
 			toolbarOptions: artifactFloatingToolbarOptions,
@@ -195,19 +207,15 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			moreActionsPlacement: { beforeActionId: 'sheet.ask' },
 			responsiveBehavior: {
 				overflowsLast: item => item.id === 'sheet.ask',
-				getOverflowAction: item => item.id === 'sheet.underline' ? this.textMenu(item.icon) : this.formatMenu(item) ?? item,
+				getOverflowAction: item => item.id === 'sheet.underline' ? this.textMenu(item.icon) : item,
 			},
 			actionViewItemProvider: (item, options) => {
-				const menu = this.formatMenu(item);
-				if (menu) return new DropdownMenuActionViewItem(menu, menu.actions, provider, {
-					...options, iconOnly: true, indicator: menu.options.indicator ?? 'visible', compactIndicator: true, buttonClassName: menu.options.buttonClassName,
-				});
 				if (!(item instanceof MenuItemAction)) return undefined;
 				if (item.id === 'sheet.ask') return new MenuEntryActionViewItem(item, { ...options, iconOnly: false, buttonPresentation: 'secondary' });
 				const format = formats.find(([name]) => item.id === 'sheet.' + name);
 				if (format) {
 					const primary = Object.assign(item, { keybinding: format[3] });
-					if (item.id === 'sheet.underline') return new DropdownWithPrimaryActionViewItem(primary, this.textMenu(), this.textActions, provider,
+					if (item.id === 'sheet.underline') return new DropdownWithPrimaryActionViewItem(primary, this.textMenu(), this.textActions, this.dropdown,
 						{ ...options, iconOnly: true, separateButtons: true });
 					return new MenuEntryActionViewItem(primary, { ...options, iconOnly: true });
 				}
@@ -217,7 +225,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			actionContext: this,
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'),
 			compact: true,
-			contextMenuProvider: provider,
+			contextMenuProvider: this.dropdown,
 		} satisfies IFloatingToolbarOptions));
 		this.contextMenu = this._register(scoped.createInstance(ArtifactContextMenu, {
 			getActionsContext: () => this,
@@ -917,6 +925,23 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	static registerActions(): void {
+		registerWorkbenchContribution('sessions.sheets.toolbar', WorkbenchPhase.BlockRestore, accessor => {
+			const views = accessor.get(IActionViewItemService);
+			const store = new DisposableStore();
+			for (const { name, submenu } of formatItems) {
+				store.add(views.register(Menus.ArtifactFloatingToolbar, submenu, (_action, options: MenuActionViewItemOptions) => {
+					const editor = options.actionContext;
+					if (!(editor instanceof SheetEditorWidget)) return undefined;
+					const menu = editor.formatting?.[name];
+					if (!menu) return undefined;
+					if (options.submenuOptions) return getSheetMenuItem(menu, options);
+					return new DropdownMenuActionViewItem(menu, menu.actions, editor.dropdown, {
+						...options, iconOnly: true, indicator: menu.options.indicator ?? 'visible', compactIndicator: true, buttonClassName: menu.options.buttonClassName,
+					});
+				}));
+			}
+			return store;
+		});
 		function register(desc: IAction2Options, run: (editor: SheetEditorWidget) => unknown): void {
 			registerAction2(class extends Action2 {
 				constructor() { super(desc); }
@@ -925,6 +950,14 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 					return undefined;
 				}
 			});
+		}
+		for (const [axis, id] of [['rows', rowsMenu], ['columns', columnsMenu]] as const) {
+			for (const [order, command] of tableInsertCommands[axis].entries()) {
+				register({
+					...command, menu: { id, group: 'navigation', order },
+					precondition: ContextKeyExpr.equals('sessions.' + command.id + '.enabled', true),
+				}, editor => editor.lines[axis].actions[order].run());
+			}
 		}
 		const menu = (group: string, order: number, when = editing) => ({ id: Menus.ArtifactFloatingToolbar, group, order, when });
 		register({
@@ -959,11 +992,6 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}, editor => editor.lines.deleteColumn.run());
 	}
 
-	private formatMenu(item: IAction): ToolBarMenu | undefined {
-		if (item instanceof SubmenuItemAction) return this.formatMenus.find(menu => menu.id === item.item.submenu.id);
-		return undefined;
-	}
-
 	private textMenu(icon?: Icon): ToolBarMenu {
 		return new ToolBarMenu('sheet.underline.menu', localize({ bundle: 'ash.artifacts', key: 'sheetTextFormatting' }, 'Text formatting'), this.textActions, icon);
 	}
@@ -989,6 +1017,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			inner.horizontal, inner.vertical, this.source.sheet.gridlines, this.borderTool.stroke, current, precision, !!sample, mixed, locale, timeZone, !!dropdown]);
 		const rules = this.source.sheet.conditionalFormats;
 		this.scope.bufferChangeEvents(() => {
+			for (const action of [...this.lines.rows.actions, ...this.lines.columns.actions]) {
+				this.scope.setContext('sessions.' + action.id + '.enabled', action.enabled);
+			}
 			this.scope.setContext(canDeleteRow.key, this.lines.deleteRow.enabled);
 			this.scope.setContext(canDeleteColumn.key, this.lines.deleteColumn.enabled);
 		});
@@ -1009,7 +1040,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		if (this.source.sheet.protected) {
 			this.textActions = [];
 			this.contextActions = { ask };
-			this.formatMenus = [];
+			this.formatting = undefined;
 			updateContext();
 			return;
 		}
@@ -1055,11 +1086,11 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			ask,
 			editing: { conditional, formatting: [bold, italic, underline, strikethrough], clearFormatting },
 		};
-		this.formatMenus = [
-			alignment,
-			colorMenu('text'),
-			colorMenu('fill'),
-			sheetBorderMenu({
+		this.formatting = {
+			align: alignment,
+			textColor: colorMenu('text'),
+			fillColor: colorMenu('fill'),
+			borders: sheetBorderMenu({
 				...inner, tool: this.borderTool, gridlines: this.source.sheet.gridlines !== false,
 				toggleGridlines: () => {
 					this.change(() => this.source.toggleGridlines());
@@ -1068,15 +1099,15 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 				customize: () => this.customizeBorderColor(),
 				apply: mode => this.setBorders(mode),
 			}),
-			conditional,
-			sheetChartMenu(type => this.openChart(type), canAsk ? request => this.ask(request) : undefined),
-			sheetNumberMenu({
+			conditionalFormat: conditional,
+			chart: sheetChartMenu(type => this.openChart(type), canAsk ? request => this.ask(request) : undefined),
+			numberFormat: sheetNumberMenu({
 				current, mixed, precision, hasNumbers: !!sample && !dropdown, locale, timeZone, sample: () => this.grid.numberSample(),
 				dropdown: dropdown ? dropdownCommands(this.dropdownActions()) : undefined,
 				apply: (spec, keepOpen) => this.setNumberFormat(spec, keepOpen), edit: type => this.editNumber(type),
 				ask: canAsk ? request => this.ask(request) : undefined,
 			}),
-		];
+		};
 		updateContext();
 		if (this.toolbar.actions instanceof MenuWorkbenchToolBar) this.toolbar.actions.refresh();
 	}

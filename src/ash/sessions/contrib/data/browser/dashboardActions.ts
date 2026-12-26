@@ -79,44 +79,44 @@ export function filterLabel(profile: DataProfile): string {
 
 function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInputService, patch: (change: Partial<DataQuery>) => void) {
 	const { columns } = profile;
-	const items: IAction[] = [];
+	let grain: SubmenuAction | undefined, series: SubmenuAction | undefined, comparison: SubmenuAction | undefined;
+	let sort: SubmenuAction | undefined, calculated: SubmenuAction | undefined;
 	let limit: IAction | undefined;
 	const time = query.group !== null && columns[query.group - 1].type === 'date';
 	const timeSeries = query.group !== null && (time || !!query.grain);
 	if (query.group !== null) {
-		if (timeSeries) items.push(new SubmenuAction('data.grain', labels.grain, grains.map(grain =>
-			action(grain, labels[grain], undefined, () => patch({ grain }), grain === query.grain)), Lxicon.calendar));
-		items.push(new SubmenuAction('data.series', labels.series, [
+		if (timeSeries) grain = new SubmenuAction('data.grain', labels.grain, grains.map(grain =>
+			action(grain, labels[grain], undefined, () => patch({ grain }), grain === query.grain)), Lxicon.calendar);
+		series = new SubmenuAction('data.series', labels.series, [
 			action('single', labels.off, undefined, () => patch({ series: null }), query.series === null),
 			...columns.filter(c => c.column !== query.group).map(c => action('series.' + c.column, c.name, undefined, () => patch({ series: c.column }), query.series === c.column)),
-		], Lxicon.chart));
-		items.push(new SubmenuAction('data.comparison', labels.comparison, [
+		], Lxicon.chart);
+		comparison = new SubmenuAction('data.comparison', labels.comparison, [
 			action('raw', labels.off, undefined, () => patch({ comparison: null }), !query.comparison),
 			...comparisons.filter(c => time || query.grain || c === 'share').map(comparison => action(comparison, labels[comparison], undefined,
 				() => patch({ comparison, grain: comparison === 'share' ? query.grain : query.grain ?? 'day' }), query.comparison === comparison)),
-		], Lxicon.chartColumn));
-		items.push(new SubmenuAction('data.sort', labels.sort, [
+		], Lxicon.chartColumn);
+		sort = new SubmenuAction('data.sort', labels.sort, [
 			action('default', labels.sortDefault, undefined, () => patch({ sort: null, limit: null }), !query.sort && !query.limit),
 			...sorts.map(sort => action(sort, labels[sort], undefined, () => patch({ sort }), query.sort === sort)),
-		], Lxicon.sort));
+		], Lxicon.sort);
 		limit = action('limit', labels.top, Lxicon.listOrdered, async () => {
 			const valid = (text: string) => !text.trim() || Number.isSafeInteger(Number(text)) && Number(text) > 0;
 			const value = await quick.input({ title: labels.topHint, value: String(query.limit ?? ''), validateInput: async text => valid(text) ? null : labels.positive });
 			if (value !== undefined && valid(value)) patch({ limit: Number(value) || null, sort: Number(value) ? 'descending' : query.sort });
 		});
-		items.push(limit);
 	}
 	const canCalculate = query.aggregate !== 'count' && query.aggregate !== 'distinct' && (profile.measures.length > 0 || !!query.calculation);
 	if (canCalculate) {
-		items.push(new SubmenuAction('data.calculated', labels.calculation, [
+		calculated = new SubmenuAction('data.calculated', labels.calculation, [
 			action('identity', labels.off, undefined, () => patch({ calculation: null }), query.calculation === null),
 			...operators.map(operator => new SubmenuAction('data.op.' + operator, labels[operator === 'add' ? 'plus' : operator], profile.measures.map(c =>
 				action(operator + '.' + c.column, c.name, undefined, () => patch({ calculation: { operator, operand: c.column } }),
 					query.calculation?.operator === operator && query.calculation.operand === c.column)))),
-		], Lxicon.numberFormat));
+		], Lxicon.numberFormat);
 	}
-	items.push(new SubmenuAction('data.localFilter', labels.localFilter, filterMenu(profile, query.filters, quick, filters => patch({ filters })), Lxicon.listFilter));
-	return { items, limit, timeSeries, canCalculate };
+	const localFilter = new SubmenuAction('data.localFilter', labels.localFilter, filterMenu(profile, query.filters, quick, filters => patch({ filters })), Lxicon.listFilter);
+	return { grain, series, comparison, sort, limit, calculated, localFilter };
 }
 
 export function visualActions(model: DataModel, selected: number, quick: IQuickInputService, save: (widgets: DataWidget[], queries: DataQuery[], index: number, sourceId: string) => void) {
@@ -133,8 +133,8 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 			save([...widgets, { id: generateUuid(), type, title: title ?? null, queryId: next?.id ?? null }],
 				next ? [...queries, next] : queries, widgets.length, model.current.id);
 		})), Lxicon.add);
-	const edit: ToolBarMenu[] = [];
-	const options: IAction[] = [];
+	let type: ToolBarMenu | undefined, group: ToolBarMenu | undefined, field: ToolBarMenu | undefined, aggregate: ToolBarMenu | undefined;
+	let sourceForItem: SubmenuAction | undefined;
 	let queryMenu: ReturnType<typeof queryOptions> | undefined;
 	let rename: IAction | undefined, up: IAction | undefined, down: IAction | undefined, remove: IAction | undefined;
 	if (widget) {
@@ -148,37 +148,36 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 				const next = { ...query, ...change, id: shared ? generateUuid() : query.id };
 				changeWidget({ ...widget, type, queryId: next.id }, shared ? [...queries, next] : queries.map(q => q === query ? next : q));
 			};
-			edit.push(new ToolBarMenu('data.type', labels.type, visualTypes.filter(t => t !== 'text').map(type =>
+			type = new ToolBarMenu('data.type', labels.type, visualTypes.filter(t => t !== 'text').map(type =>
 				action('type.' + type, labels[type], icons[type], () => {
 					if (widget.type === type) return;
 					if (type === 'metric' || widget.type === 'metric') {
 						const defaults = baseQuery(sourceId, profile, type === 'metric');
 						patch({ group: defaults.group, series: null, grain: defaults.grain, comparison: null, sort: null, limit: null }, type);
 					} else changeWidget({ ...widget, type });
-				}, widget.type === type)), icons[widget.type]));
-			if (widget.type !== 'metric') edit.push(new ToolBarMenu('data.group', labels.group, columns.map(c =>
+				}, widget.type === type)), icons[widget.type]);
+			if (widget.type !== 'metric') group = new ToolBarMenu('data.group', labels.group, columns.map(c =>
 				action('group.' + c.column, c.name, undefined, () => patch({
 					group: c.column, grain: c.type === 'date' ? 'day' : null,
 					series: c.column === query.series ? null : query.series, comparison: query.comparison === 'share' ? 'share' : null
-				}), query.group === c.column)), Lxicon.listUnordered));
-			edit.push(new ToolBarMenu('data.field', labels.field, columns.map(c =>
+				}), query.group === c.column)), Lxicon.listUnordered);
+			field = new ToolBarMenu('data.field', labels.field, columns.map(c =>
 				action('field.' + c.column, c.name, undefined, () => patch({
 					field: c.column, aggregate: c.type !== 'number' ? 'distinct' : query.aggregate === 'count' ? 'sum' : query.aggregate,
 					calculation: c.type === 'number' ? query.calculation : null,
 				}),
-					query.aggregate !== 'count' && query.field === c.column)), Lxicon.splitHorizontal));
-			edit.push(new ToolBarMenu('data.aggregate', labels.aggregate, aggregations.map(aggregate =>
+					query.aggregate !== 'count' && query.field === c.column)), Lxicon.splitHorizontal);
+			aggregate = new ToolBarMenu('data.aggregate', labels.aggregate, aggregations.map(aggregate =>
 				action(aggregate, labels[aggregate], undefined, () => {
 					const counting = aggregate === 'distinct' || aggregate === 'count';
 					const field = !counting && columns[query.field - 1].type !== 'number' ? profile.field.column : query.field;
 					patch({ aggregate, field, calculation: counting ? null : query.calculation });
-				}, query.aggregate === aggregate)), Lxicon.listOrdered));
-			if (model.datasets.length > 1) options.push(new SubmenuAction('data.sourceForItem', labels.sourceForItem, model.datasets.map(dataset =>
+				}, query.aggregate === aggregate)), Lxicon.listOrdered);
+			if (model.datasets.length > 1) sourceForItem = new SubmenuAction('data.sourceForItem', labels.sourceForItem, model.datasets.map(dataset =>
 				action('bind.' + dataset.id, dataset.source?.name ?? labels.manual, undefined, () => {
 					if (sourceId !== dataset.id) patch(baseQuery(dataset.id, model.profileFor(dataset.id), widget.type === 'metric'));
-				}, sourceId === dataset.id)), Lxicon.database));
+				}, sourceId === dataset.id)), Lxicon.database);
 			queryMenu = queryOptions(profile, query, quick, patch);
-			options.push(...queryMenu.items);
 		}
 		rename = action('rename', widget.type === 'text' ? labels.editText : labels.rename, Lxicon.edit, async () => {
 			const title = await quick.input({ title: widget.type === 'text' ? labels.editText : labels.rename, value: widget.title ?? visualTitle(model, widget) });
@@ -199,7 +198,10 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 	}
 	const reset = model.datasets.find(item => item.id === sourceId)?.automatic ? undefined
 		: action('reset', labels.reset, Lxicon.refresh, () => model.resetLayout(sourceId));
-	const submenus = [add, ...edit, ...options.filter(item => item instanceof SubmenuAction)];
-	const menu = Separator.join(edit, options, [rename, up, down, remove, reset].filter((item): item is IAction => !!item));
-	return { menu, submenus, query, queryMenu, rename, up, down, remove, reset };
+	const menu = Separator.join(
+		[type, group, field, aggregate].filter(item => !!item),
+		[sourceForItem, ...Object.values(queryMenu ?? {})].filter(item => !!item),
+		[rename, up, down, remove, reset].filter(item => !!item),
+	);
+	return { menu, add, type, group, field, aggregate, sourceForItem, ...queryMenu, query, rename, up, down, remove, reset };
 }

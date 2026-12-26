@@ -1,13 +1,14 @@
-import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { SitesPropertiesViewPane } from './sitesPropertiesView.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasFrameNavigator, CanvasPageActionViewItem } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import { documentFromShapes } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -19,12 +20,39 @@ class SitesWorkspace extends CanvasWorkspace {
 	editorToolbarOptions: IArtifactWorkspace['editorToolbarOptions'];
 	private pages!: CanvasFrameNavigator;
 	public static registerToolbarActions(): void {
-		this.registerWorkspaceActions(ArtifactWorkspaceId.Sites, [
-			{ id: 'pages', menu: Menus.ArtifactEditorToolbar, title: localize2('sessions.artifacts.pages', 'Pages'), precondition: HasSitePages.isEqualTo(true), run: workspace => workspace.pages.selectDomNode.focus() },
-			{ id: 'page', title: localize2('sessions.artifacts.sites.addPage', 'Add web page'), run: workspace => workspace.pages.select(workspace.addFrame(1440, 900)) },
-			{ id: 'preview', title: localize2('sessions.artifacts.sites.preview', 'Preview pages'), precondition: HasSitePages.isEqualTo(true), run: workspace => workspace.pages.showPreview(true) },
-			{ id: 'export', title: localize2('sessions.artifacts.sites.export', 'Export website'), precondition: HasSitePages.isEqualTo(true), run: workspace => workspace.exportWebsite() },
-		]);
+		const when = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Sites);
+		const menu = { id: Menus.ArtifactFloatingToolbar, group: 'navigation', when };
+		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
+		const hasPages = ContextKeyExpr.and(editable, HasSitePages.isEqualTo(true));
+		for (const { run, ...desc } of [
+			{
+				id: 'sessions.artifacts.sites.pages', title: localize2('sessions.artifacts.pages', 'Pages'),
+				precondition: hasPages, menu: { id: Menus.ArtifactEditorToolbar, group: 'navigation', when, order: 0 },
+				run: (workspace: SitesWorkspace) => workspace.pages.selectDomNode.focus(),
+			},
+			{
+				id: 'sessions.artifacts.sites.page', title: localize2('sessions.artifacts.sites.addPage', 'Add web page'),
+				precondition: editable, menu: { ...menu, order: 1 },
+				run: (workspace: SitesWorkspace) => workspace.pages.select(workspace.addFrame(1440, 900)),
+			},
+			{
+				id: 'sessions.artifacts.sites.preview', title: localize2('sessions.artifacts.sites.preview', 'Preview pages'),
+				precondition: hasPages, menu: { ...menu, order: 2 },
+				run: (workspace: SitesWorkspace) => workspace.pages.showPreview(true),
+			},
+			{
+				id: 'sessions.artifacts.sites.export', title: localize2('sessions.artifacts.sites.export', 'Export website'),
+				precondition: hasPages, menu: { ...menu, order: 3 },
+				run: (workspace: SitesWorkspace) => workspace.exportWebsite(),
+			},
+		]) {
+			registerAction2(class extends Action2 {
+				constructor() { super(desc); }
+				override run(_accessor: ServicesAccessor, workspace: unknown) {
+					if (workspace instanceof SitesWorkspace && workspace.canRun(desc.precondition)) return run(workspace);
+				}
+			});
+		}
 	}
 	protected override createModeContent(instantiation: IInstantiationService): void {
 		this.pages = this._register(new CanvasFrameNavigator(this.contentDomNode, this.document, id => this.editor.revealShape(id)));

@@ -2255,6 +2255,39 @@ test('Data dashboard filters all visuals, edits fields and persists the layout w
 	expect(await editor.locator('.ash-data-dashboard').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test('Data toolbar submenus follow the selected card across sources', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const tools = editor.locator('.ash-floating-toolbar');
+	const more = tools.getByRole('button', { name: 'More Actions', exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const cards = editor.locator('[data-visual="metric"]');
+	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Team,Cost\nEast,50\nWest,14'));
+	await header.getByRole('button', { name: 'Source options' }).click();
+	await item('Add file as new source').click();
+	await expect(cards).toHaveCount(5);
+
+	for (const [index, field, absent] of [[4, 'Team', 'Day'], [0, 'Day', 'Team']] as const) {
+		await cards.nth(index).focus();
+		await more.click();
+		await item('Filter this item').press('ArrowRight');
+		await expect(item(field)).toBeVisible();
+		await expect(item(absent)).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+	}
+
+	await header.evaluate(element => { element.style.maxWidth = '240px'; });
+	await header.getByRole('button', { name: 'More Actions', exact: true }).click();
+	await item('sample.csv').press('ArrowRight');
+	await page.getByRole('menuitemcheckbox', { name: 'Manual entry', exact: true }).click();
+	await header.evaluate(element => { element.style.removeProperty('max-width'); });
+	await expect(header.getByRole('button', { name: 'Manual entry', exact: true })).toBeVisible();
+	await expect(header.getByRole('button', { name: 'Refresh data', exact: true })).toHaveCount(0);
+});
+
 test('Data pastes a replacement table, toggles headers and restores automatic layout', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
@@ -2596,15 +2629,22 @@ test('Artifact details share the conversation and dock their views in the editor
 			return color;
 		}).not.toBe('');
 		await card.click();
-		const titleIcon = header.locator(`[data-artifact-kind="${kind}"] .ash-artifact-kind-icon`);
-		await expect(titleIcon).toBeVisible();
-		await expect(titleIcon).toHaveAttribute('data-ash-icon-id', kind);
-		await expect(titleIcon).toHaveCSS('color', color);
+		if (kind === 'slides') {
+			await expect(header.locator('.ash-artifact-title')).toBeHidden();
+			await expect(header.getByRole('button', { name: 'View', exact: true })).toBeVisible();
+			await expect(header.getByRole('button', { name: 'Add slide', exact: true })).toBeVisible();
+		} else {
+			const titleIcon = header.locator(`[data-artifact-kind="${kind}"] .ash-artifact-kind-icon`);
+			await expect(titleIcon).toBeVisible();
+			await expect(titleIcon).toHaveAttribute('data-ash-icon-id', kind);
+			await expect(titleIcon).toHaveCSS('color', color);
+			await expect(header.getByRole('heading')).toBeVisible();
+		}
 		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}"]`);
+		await expect(tabIcon).toBeVisible();
 		await expect(tabIcon).toHaveCSS('color', color);
 		await expect(conversation).toBeVisible();
 		await expect(editor).toBeVisible();
-		await expect(header.getByRole('heading')).toBeVisible();
 		await expect.poll(async () => Math.abs((await row.boundingBox())!.x - (await editor.boundingBox())!.x)).toBeLessThan(1);
 		const windowRow = (await titlebar.boundingBox())!;
 		const artifactRow = (await row.boundingBox())!;
@@ -2704,14 +2744,17 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	const slides = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides');
 	await home.click();
 	await slides.click();
-	await expect(header.getByRole('heading')).toBeVisible();
+	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { name: '工作室发布', selected: true, exact: true });
+	const view = header.getByRole('button', { name: '视图', exact: true });
+	await expect(view).toBeVisible();
+	await expect(header.getByRole('button', { name: '添加幻灯片', exact: true })).toBeVisible();
 	const title = header.getByRole('button', { name: '作品菜单' });
 	await expect(header.getByRole('button', { name: '显示画布属性' })).toBeVisible();
-	const icon = header.locator('[data-artifact-kind="slides"] [data-ash-icon-id="slides"]');
+	const icon = activeTab.locator('[data-ash-icon-id="slides"]');
 	await expect(icon).toBeVisible();
-	await expect(icon).not.toHaveCSS('color', await header.getByRole('heading').evaluate(node => getComputedStyle(node).color));
-	await expect(header.getByRole('heading', { name: '工作室发布' })).toHaveCSS('font-weight', '400');
-	await expect(title.locator('[data-ash-icon-id="toolbar-more"]')).toBeVisible();
+	await expect(icon).not.toHaveCSS('color', await activeTab.evaluate(node => getComputedStyle(node).color));
+	await expect(header.locator('.ash-artifact-title')).toBeHidden();
+	await expect(title.locator('[data-ash-icon-id="artifacts"]')).toBeVisible();
 	await expect(title.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 	await title.press('Shift+F10');
 	const actions = page.getByRole('menu').getByRole('menuitem');
@@ -2740,7 +2783,7 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	const split = (await conversation.boundingBox())!;
 	const artifact = (await editor.boundingBox())!;
 	await expect.poll(async () => Math.abs((await row.boundingBox())!.x - artifact.x)).toBeLessThan(1);
-	expect((await header.getByRole('heading').boundingBox())!.x).toBeLessThan((await title.boundingBox())!.x);
+	expect((await view.boundingBox())!.x).toBeLessThan((await title.boundingBox())!.x);
 	expect((await title.boundingBox())!.y).toBeGreaterThan((await maximize.boundingBox())!.y);
 	expect((await maximize.boundingBox())!.x).toBeLessThan((await sidePanel.boundingBox())!.x);
 
@@ -2769,7 +2812,8 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await sidePanel.press('Enter');
 	await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 	await expect(maximize).toBeVisible();
-	await expect(header.getByRole('heading', { name: '工作室发布' })).toBeVisible();
+	await expect(activeTab).toBeVisible();
+	await expect(view).toBeVisible();
 	await expect.poll(() => conversation.boundingBox()).toEqual(split);
 	await home.click();
 	await expect(sidePanel).toHaveCount(0);
@@ -2781,7 +2825,7 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 test('Saved artifact title actions keep the same document across link, pin, rename, pop out and delete', { tag: '@artifact-examples' }, async ({ page, context }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	const header = page.locator('.ash-artifact-editor-header:visible');
-	const title = header.getByRole('heading');
+	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 	const menu = header.getByRole('button', { name: 'Artifact menu' });
 	const sidebar = page.locator('.ash-sessions-activity-content');
 	const home = sidebar.getByRole('button', { name: 'Artifacts', exact: true });
@@ -2791,7 +2835,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	};
 	await home.click();
 	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides').click();
-	await expect(title).toHaveText('Studio launch');
+	await expect(activeTab).toHaveAccessibleName('Studio launch');
 	await chooseAction('Copy link');
 	const link = await page.evaluate(() => navigator.clipboard.readText());
 	expect(link).toMatch(/^ash:\/\/artifact\/open\/canvas\//u);
@@ -2802,34 +2846,35 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await expect(rename).toBeFocused();
 	await rename.press('Escape');
 	await expect(menu).toBeFocused();
-	await title.dblclick();
+	await expect(activeTab).toHaveAccessibleName('Studio launch');
+	await chooseAction('Rename');
 	await expect(rename).toBeFocused();
 	await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeHidden();
 	await rename.fill('Release deck');
 	await rename.press('Enter');
-	await expect(title).toHaveText('Release deck');
+	await expect(activeTab).toHaveAccessibleName('Release deck');
 	const pin = sidebar.getByRole('button', { name: 'Release deck', exact: true });
 	await expect(pin).toBeVisible();
-	await expect(pin.locator('.ash-icon-slides')).toHaveCSS('color', await header.locator('.ash-icon-slides').evaluate(icon => getComputedStyle(icon).color));
+	await expect(pin.locator('.ash-icon-slides')).toHaveCSS('color', await activeTab.locator('[data-ash-icon-id="slides"]').evaluate(icon => getComputedStyle(icon).color));
 	await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 	const composer = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 	await composer.focus();
 	await page.keyboard.insertText(link);
 	const linkText = page.locator('[data-part="sessions"] .stanza-editor').getByText('ash://artifact/open/', { exact: false });
 	await linkText.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
-	await expect(title).toHaveText('Release deck');
+	await expect(activeTab).toHaveAccessibleName('Release deck');
 	const workspace = page.locator('[data-artifact-mode="slides"]:visible');
-	const pages = workspace.getByRole('combobox', { name: 'Pages' }).getByRole('option');
+	const pages = workspace.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	await expect(pages).toHaveCount(2);
-	await expect(workspace.getByText('Studio launch', { exact: true }).first()).toBeVisible();
+	await expect(pages.first()).toHaveAccessibleName('Slide 1 · Studio launch');
 	const popupOpening = page.waitForEvent('popup');
 	await chooseAction('Open in new window');
 	const popup = await popupOpening;
 	await expect(page.getByRole('button', { name: 'Artifact is open in another window' })).toBeVisible();
 	const popupWorkspace = popup.locator('[data-artifact-mode="slides"]:visible');
-	const popupPages = popupWorkspace.getByRole('combobox', { name: 'Pages' }).getByRole('option');
+	const popupPages = popupWorkspace.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	const popupCanvas = popupWorkspace.getByRole('region', { name: 'Design canvas', exact: true });
-	await popupWorkspace.getByRole('button', { name: 'Add slide', exact: true }).click();
+	await popup.locator('.ash-artifact-popout-header').getByRole('button', { name: 'Add slide', exact: true }).click();
 	await expect(popupPages).toHaveCount(3);
 	await popupCanvas.press('ControlOrMeta+z');
 	await expect(popupPages).toHaveCount(2);
@@ -2840,7 +2885,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await chooseAction('Delete…');
 	const confirmation = page.getByRole('dialog').filter({ hasText: 'Delete artifact “Release deck”?' });
 	await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
-	await expect(title).toHaveText('Release deck');
+	await expect(activeTab).toHaveAccessibleName('Release deck');
 	await chooseAction('Delete…');
 	await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(page.locator('.ash-artifacts-home')).toBeVisible();

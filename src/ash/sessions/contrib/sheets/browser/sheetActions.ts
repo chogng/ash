@@ -27,6 +27,17 @@ export interface TableInsertActions {
 	readonly columns: SubmenuAction;
 }
 
+export const tableInsertCommands = {
+	rows: [
+		{ id: 'sheet.insertRowAbove', title: localize({ bundle: 'ash.artifacts', key: 'insertRowAbove' }, 'Row above'), icon: Lxicon.insertRowAbove },
+		{ id: 'sheet.insertRowBelow', title: localize({ bundle: 'ash.artifacts', key: 'insertRowBelow' }, 'Row below'), icon: Lxicon.insertRowBelow },
+	],
+	columns: [
+		{ id: 'sheet.insertColumnLeft', title: localize({ bundle: 'ash.artifacts', key: 'insertColumnLeft' }, 'Column left'), icon: Lxicon.insertColumnLeft },
+		{ id: 'sheet.insertColumnRight', title: localize({ bundle: 'ash.artifacts', key: 'insertColumnRight' }, 'Column right'), icon: Lxicon.insertColumnRight },
+	],
+} as const;
+
 export function tableInsertActions(
 	source: { canInsertLine(axis: keyof CellAddress, index: number, active?: CellAddress): boolean; },
 	active: () => CellAddress,
@@ -34,7 +45,7 @@ export function tableInsertActions(
 	range?: () => { top: number; left: number; bottom: number; right: number; },
 ): TableInsertActions {
 	// Retained toolbar actions must resolve the current selection at invocation time.
-	const insert = (id: string, axis: keyof CellAddress, position: () => number, label: string, icon: Icon): IAction => ({
+	const insert = ({ id, title: label, icon }: { id: string; title: string; icon: Icon; }, axis: keyof CellAddress, position: () => number): IAction => ({
 		id, label, icon, tooltip: '',
 		get enabled() { return source.canInsertLine(axis, position(), active()); },
 		run: () => {
@@ -44,12 +55,12 @@ export function tableInsertActions(
 	});
 	return {
 		rows: new ToolBarMenu('sheet.insertRows', localize({ bundle: 'ash.artifacts', key: 'insertRows' }, 'Insert rows'), [
-			insert('sheet.insertRowAbove', 'row', () => range?.().top ?? active().row, localize({ bundle: 'ash.artifacts', key: 'insertRowAbove' }, 'Row above'), Lxicon.insertRowAbove),
-			insert('sheet.insertRowBelow', 'row', () => (range?.().bottom ?? active().row) + 1, localize({ bundle: 'ash.artifacts', key: 'insertRowBelow' }, 'Row below'), Lxicon.insertRowBelow),
+			insert(tableInsertCommands.rows[0], 'row', () => range?.().top ?? active().row),
+			insert(tableInsertCommands.rows[1], 'row', () => (range?.().bottom ?? active().row) + 1),
 		], Lxicon.splitVertical),
 		columns: new ToolBarMenu('sheet.insertColumns', localize({ bundle: 'ash.artifacts', key: 'insertColumns' }, 'Insert columns'), [
-			insert('sheet.insertColumnLeft', 'column', () => range?.().left ?? active().column, localize({ bundle: 'ash.artifacts', key: 'insertColumnLeft' }, 'Column left'), Lxicon.insertColumnLeft),
-			insert('sheet.insertColumnRight', 'column', () => (range?.().right ?? active().column) + 1, localize({ bundle: 'ash.artifacts', key: 'insertColumnRight' }, 'Column right'), Lxicon.insertColumnRight),
+			insert(tableInsertCommands.columns[0], 'column', () => range?.().left ?? active().column),
+			insert(tableInsertCommands.columns[1], 'column', () => (range?.().right ?? active().column) + 1),
 		], Lxicon.splitHorizontal),
 	};
 }

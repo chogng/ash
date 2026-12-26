@@ -89,6 +89,8 @@ export class SessionsBrowserMain extends Disposable {
 				contributionIds: [
 					'workbench.contrib.bulkEditPreview',
 					'sessions.artifactAutoSave',
+					'sessions.data.toolbar',
+					'sessions.sheets.toolbar',
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',
 					'sessions.chat.copyActionRendering',

@@ -15,9 +15,11 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { ArtifactEditorToolbar, type ArtifactEditorToolbarProvider } from './artifactEditorToolbar.js';
+import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
+import { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPinService } from './artifactPinService.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { draftCodec, IArtifactDraftService, type ArtifactDraft } from '../common/artifactDraftService.js';
 import './widget/artifactSurface.css';
@@ -27,7 +29,6 @@ const panes = new WeakMap<Element, ArtifactDraftEditor>();
 export interface ArtifactDraftWidget extends IDisposable {
 	readonly domNode: HTMLElement;
 	readonly source: ArtifactDraft;
-	readonly editorToolbar?: ArtifactEditorToolbarProvider;
 	layout?(width: number): void;
 	hideMenus(): void;
 	setTitle(title: string): void;
@@ -38,13 +39,13 @@ export interface ArtifactDraftWidget extends IDisposable {
 
 /** Opens a registered draft through the normal editor lifecycle. */
 export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = ArtifactDraftWidget> extends EditorPane {
-	protected readonly responsiveToolbar: boolean = false;
+	protected readonly editorToolbarOptions?: IArtifactWorkspace['editorToolbarOptions'];
 	protected abstract readonly kind: ArtifactDraft['kind'];
 	protected abstract readonly exportFormat: { readonly name: string; readonly label: string; readonly extension: string; };
 	protected abstract createWidget(document: Document, title: string, source: ArtifactDraft): W;
 	protected abstract versions(source: ArtifactDraft): ArtifactVersionTarget;
 	private body!: HTMLElement;
-	private artifactEditorToolbar!: ArtifactEditorToolbar;
+	protected artifactEditorToolbar!: ArtifactEditorToolbar;
 	private readonly widget = this._register(new MutableDisposable<W>());
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: ArtifactDraft | undefined;
@@ -69,7 +70,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		parent.append(this.body);
 		super.create(this.body);
 		this.artifactEditorToolbar = this._register(this.instantiation.createInstance(ArtifactEditorToolbar, parent.ownerDocument, {
-			kind: this.kind, responsive: this.responsiveToolbar, ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
+			kind: this.kind, toolbarOptions: this.editorToolbarOptions, ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'),
 		}));
 		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.body);
 		panes.set(this.body, this);
@@ -119,7 +120,8 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		const title = this.getDocumentTitle(source);
 		const widget = this.widget.value = this.createWidget(document, title, source);
 		this.body.append(widget.domNode);
-		this.artifactEditorToolbar.setProvider(widget.editorToolbar);
+		this.artifactEditorToolbar.toolbar.context = widget;
+		this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, source.kind);
 		widget.layout?.(this.body.clientWidth - 48);
 		this.titleObserver.value = autorun(reader => {
 			source.title.read(reader);
@@ -131,8 +133,11 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	}
 
 	override clearInput(): void {
-		this.artifactEditorToolbar?.resetTitleInteraction();
-		this.artifactEditorToolbar?.setProvider(undefined);
+		if (this.artifactEditorToolbar) {
+			this.artifactEditorToolbar.resetTitleInteraction();
+			this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, undefined);
+			this.artifactEditorToolbar.toolbar.context = undefined;
+		}
 		this.titleObserver.clear();
 		this.widget.clear();
 		this.source = undefined;

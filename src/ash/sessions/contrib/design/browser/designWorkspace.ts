@@ -1,3 +1,6 @@
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import './designWorkspace.css';
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -7,7 +10,7 @@ import { localize, localize2, onDidChangeLanguage } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
-import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import { generateDesignCode } from './code/designCodeGenerator.js';
@@ -26,10 +29,31 @@ export class DesignWorkspace extends CanvasWorkspace {
 	private previewVisible = false;
 
 	public static registerToolbarActions(): void {
-		this.registerWorkspaceActions(ArtifactWorkspaceId.Design, [
-			{ id: 'agent', title: localize2('sessions.design.buildWithAgent', 'Build with Agent'), run: (workspace, accessor) => workspace.buildWithAgent(accessor.get(ICommandService)) },
-			{ id: 'previewHtml', title: localize2('sessions.design.previewHtml', 'Preview HTML'), run: workspace => workspace.togglePreview() },
-		]);
+		const when = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Design);
+		const menu = { id: Menus.ArtifactFloatingToolbar, group: 'navigation', when };
+		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
+		registerAction2(class extends Action2 {
+			constructor() {
+				super({
+					id: 'sessions.artifacts.design.agent', title: localize2('sessions.design.buildWithAgent', 'Build with Agent'),
+					precondition: editable, menu: { ...menu, order: 0 },
+				});
+			}
+			override run(accessor: ServicesAccessor, workspace: unknown) {
+				if (workspace instanceof DesignWorkspace && workspace.canRun(this.desc.precondition)) return workspace.buildWithAgent(accessor.get(ICommandService));
+			}
+		});
+		registerAction2(class extends Action2 {
+			constructor() {
+				super({
+					id: 'sessions.artifacts.design.previewHtml', title: localize2('sessions.design.previewHtml', 'Preview HTML'),
+					precondition: editable, menu: { ...menu, order: 1 },
+				});
+			}
+			override run(_accessor: ServicesAccessor, workspace: unknown) {
+				if (workspace instanceof DesignWorkspace && workspace.canRun(this.desc.precondition)) return workspace.togglePreview();
+			}
+		});
 	}
 
 	protected override createModeContent(): void {

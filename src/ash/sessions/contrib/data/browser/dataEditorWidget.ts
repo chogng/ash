@@ -1,14 +1,16 @@
+import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import './dataEditorWidget.css';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { Emitter } from '../../../../base/common/event.js';
+import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
+import { type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
 import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { MenuWorkbenchToolBar, ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import type { ArtifactEditorToolbarProvider } from '../../artifact/browser/artifactEditorToolbar.js';
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, getWindowId, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
@@ -31,7 +33,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactContextMenu, artifactDropdownProvider, artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { parseTableText } from '../../../common/delimitedText.js';
 import type { DataModel } from '../common/dataModel.js';
@@ -47,18 +49,17 @@ import { dataVersions } from './dataVersions.js';
 type View = 'dashboard' | 'source';
 
 const data = ArtifactKindContext.isEqualTo('data');
-const ready = new RawContextKey<boolean>('sessions.data.ready', false);
 const preview = new RawContextKey<boolean>('sessions.data.preview', false);
 const showSources = new RawContextKey<boolean>('sessions.data.showSources', false);
 const linked = new RawContextKey<boolean>('sessions.data.linked', false);
 const refreshing = new RawContextKey<boolean>('sessions.data.refreshing', false);
-const header = ContextKeyExpr.and(data, ready.isEqualTo(true));
-const viewMenu = new MenuId('data.view');
-const sourcesMenu = new MenuId('data.sources');
-const sourceOptions = new MenuId('data.sourceOptions');
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: 0, when: header });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: 1, when: ContextKeyExpr.and(header, showSources.isEqualTo(true)) });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsis, group: 'navigation', order: 3, when: header });
+const firstRowHeaders = new RawContextKey<boolean>('sessions.data.firstRowHeaders', false);
+export const viewMenu = new MenuId('data.view');
+export const sourcesMenu = new MenuId('data.sources');
+export const sourceOptions = new MenuId('data.sourceOptions');
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: 0, when: data });
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: 1, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsis, group: 'navigation', order: 3, when: data });
 
 const selectedType = new RawContextKey<string>('sessions.data.selectedType', '');
 const hasCard = ContextKeyExpr.has(selectedType.key);
@@ -72,7 +73,7 @@ const canMoveDown = new RawContextKey<boolean>('sessions.data.canMoveDown', fals
 const canReset = new RawContextKey<boolean>('sessions.data.canReset', false);
 const query = hasQuery.isEqualTo(true);
 const group = grouped.isEqualTo(true);
-for (const [name, title, icon, section, order, condition] of [
+const visualMenus = [
 	['add', labels.add, Lxicon.add, 'navigation_1', 0, undefined],
 	['type', labels.type, Lxicon.chart, 'navigation_2', 0, query],
 	['group', labels.group, Lxicon.listUnordered, 'navigation_2', 1, ContextKeyExpr.and(query, ContextKeyExpr.notEquals(selectedType.key, 'metric'))],
@@ -85,13 +86,14 @@ for (const [name, title, icon, section, order, condition] of [
 	['sort', labels.sort, Lxicon.sort, 'more_1', 4, group],
 	['calculated', labels.calculation, Lxicon.numberFormat, 'more_1', 6, canCalculate.isEqualTo(true)],
 	['localFilter', labels.localFilter, Lxicon.listFilter, 'more_1', 7, query],
-] as const) {
-	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
-		submenu: new MenuId('data.' + name), title, icon, group: section, order, when: ContextKeyExpr.and(data, condition),
-	});
-}
+] as const;
+const visualItems = visualMenus.map(([name, title, icon, group, order, condition]) => {
+	const submenu = new MenuId('data.' + name);
+	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: ContextKeyExpr.and(data, condition) });
+	return { name, submenu };
+});
 
-class DataViewItem extends ActionViewItem {
+export class DataViewItem extends ActionViewItem {
 	private control!: SegmentedControl<View>;
 
 	constructor(private readonly menu: SubmenuItemAction) { super(menu); }
@@ -120,40 +122,12 @@ class DataSourceMenu extends ToolBarMenu {
 
 export class DataEditorWidget extends Disposable {
 	public readonly domNode: HTMLElement;
-	private readonly editorActionsChanged = this._register(new Emitter<void>());
 	private refreshing = false;
-	readonly editorToolbar: ArtifactEditorToolbarProvider = {
-		actionContext: this,
-		bindContext: (scope, refresh) => {
-			const update = () => scope.bufferChangeEvents(() => {
-				const link = this.source.current.source;
-				scope.setContext(ready.key, true);
-				scope.setContext(preview.key, !!this.preview.value);
-				scope.setContext(showSources.key, !!link || this.source.datasets.length > 1);
-				scope.setContext(linked.key, !!link?.uri);
-				scope.setContext(refreshing.key, this.refreshing);
-			});
-			update();
-			const listener = this.editorActionsChanged.event(() => { update(); refresh(); });
-			return toDisposable(() => {
-				listener.dispose();
-				scope.setContext(ready.key, false);
-			});
-		},
-		getOverflowAction: item => this.sourceMenu(item) ?? item,
-		actionViewItemProvider: (item, options) => {
-			if (item instanceof SubmenuItemAction && item.item.submenu === viewMenu) return new DataViewItem(item);
-			const menu = this.sourceMenu(item);
-			if (menu) return new DropdownMenuActionViewItem(menu, menu.actions, {
-				showContextMenu: delegate => this.headerMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
-			}, { ...options, iconOnly: !(menu instanceof DataSourceMenu), buttonClassName: menu.options.buttonClassName, indicator: 'visible' });
-			return undefined;
-		},
-	};
 	private readonly dashboard: HTMLElement;
 	private readonly preview = this._register(new MutableDisposable<DataSourcePreview>());
 	private readonly content = this._register(new DisposableStore());
 	private readonly toolbar: FloatingToolbar;
+	private readonly dropdown: IContextMenuProvider;
 	private readonly scope: IContextKeyService;
 	private visuals?: ReturnType<typeof visualActions>;
 	private readonly menu: ArtifactContextMenu;
@@ -162,6 +136,7 @@ export class DataEditorWidget extends Disposable {
 
 	constructor(
 		private readonly doc: Document, title: string, public readonly source: DataModel,
+		private readonly editorToolbar: ArtifactEditorToolbar,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IClipboardService private readonly clipboard: IClipboardService,
@@ -171,7 +146,8 @@ export class DataEditorWidget extends Disposable {
 		@INotificationService private readonly notifications: INotificationService,
 		@IArtifactDraftService private readonly store: IArtifactDraftService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
-		@IContextMenuService private readonly headerMenus: IContextMenuService,
+		@IContextMenuService contextMenus: IContextMenuService,
+		@IActionViewItemService views: IActionViewItemService,
 	) {
 		super();
 		this.domNode = h(doc, 'section', { className: 'ash-data-workspace', attributes: { 'data-artifact-mode': 'data', 'aria-label': title } });
@@ -181,31 +157,22 @@ export class DataEditorWidget extends Disposable {
 		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		this.menu = this._register(scoped.createInstance(ArtifactContextMenu, { getActionsContext: () => this }));
 		this.dashboard = h(doc, 'div', { className: 'ash-data-dashboard', attributes: { 'aria-label': labels.dashboard, role: 'region' } });
-		const provider = artifactDropdownProvider(this.headerMenus, {
+		this.dropdown = artifactDropdownProvider(contextMenus, {
 			getMenuActionViewItem: (item, options) => {
-				const menu = this.visualMenu(item);
-				return menu ? new SubmenuMenuActionViewItem(menu, options) : undefined;
+				if (!(item instanceof SubmenuItemAction)) return undefined;
+				return views.lookUp(Menus.ArtifactFloatingToolbar, item.item.submenu)?.(item, { ...options, actionContext: this }, scoped, getWindowId(getWindow(this.domNode)) ?? 0);
 			},
 		});
 		this.toolbar = this._register(scoped.createInstance(FloatingToolbar, this.domNode, {
 			menuId: Menus.ArtifactFloatingToolbar,
 			toolbarOptions: artifactFloatingToolbarOptions,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
-			actionViewItemProvider: (item, options) => {
-				const menu = this.visualMenu(item);
-				return menu && new DropdownMenuActionViewItem(menu, menu.actions, provider, {
-					...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
-				});
-			},
-			responsiveBehavior: {
-				overflowsLast: item => !!this.visualMenu(item),
-				getOverflowAction: item => this.visualMenu(item) ?? item,
-			},
+			responsiveBehavior: { overflowsLast: item => item instanceof SubmenuItemAction },
 			horizontalInset: 16,
 			actionContext: this,
 			ariaLabel: labels.visuals,
 			compact: true,
-			contextMenuProvider: provider,
+			contextMenuProvider: this.dropdown,
 		} satisfies IFloatingToolbarOptions));
 		this.domNode.append(this.dashboard, this.toolbar.element);
 		this._register(addDisposableListener(this.domNode, 'paste', event => {
@@ -217,7 +184,7 @@ export class DataEditorWidget extends Disposable {
 		}));
 		this._register(autorun(reader => {
 			source.version.read(reader);
-			this.editorActionsChanged.fire();
+			this.updateEditorToolbar();
 			this.menu.hide();
 			this.toolbar.actions.hideDropdown();
 			this.pages.clear();
@@ -225,7 +192,40 @@ export class DataEditorWidget extends Disposable {
 		}));
 	}
 
+	private updateEditorToolbar(): void {
+		const { scope, toolbar } = this.editorToolbar;
+		const link = this.source.current.source;
+		toolbar.hideDropdown();
+		scope.bufferChangeEvents(() => {
+			scope.setContext(preview.key, !!this.preview.value);
+			scope.setContext(showSources.key, !!link || this.source.datasets.length > 1);
+			scope.setContext(multipleSources.key, this.source.datasets.length > 1);
+			scope.setContext(firstRowHeaders.key, this.source.analysis.header);
+			scope.setContext(linked.key, !!link?.uri);
+			scope.setContext(refreshing.key, this.refreshing);
+		});
+		// Renaming a source can change the picker label without changing any context key.
+		toolbar.refresh();
+	}
+
 	static registerActions(): void {
+		registerWorkbenchContribution('sessions.data.toolbar', WorkbenchPhase.BlockRestore, accessor => {
+			const views = accessor.get(IActionViewItemService);
+			const store = new DisposableStore();
+			for (const { name, submenu } of visualItems) {
+				store.add(views.register(Menus.ArtifactFloatingToolbar, submenu, (_action, options: MenuActionViewItemOptions) => {
+					const widget = options.actionContext;
+					if (!(widget instanceof DataEditorWidget)) return undefined;
+					const menu = widget.visuals?.[name];
+					if (!menu) return undefined;
+					if (options.submenuOptions) return new SubmenuMenuActionViewItem(menu, options);
+					return new DropdownMenuActionViewItem(menu, menu.actions, widget.dropdown, {
+						...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
+					});
+				}));
+			}
+			return store;
+		});
 		function register(desc: IAction2Options, run: (widget: DataEditorWidget) => unknown): void {
 			registerAction2(class extends Action2 {
 				constructor() { super(desc); }
@@ -246,13 +246,32 @@ export class DataEditorWidget extends Disposable {
 		for (const busy of [false, true]) {
 			MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 				command: { ...refresh, tooltip: busy ? labels.loading : labels.refresh }, group: 'navigation', order: 2,
-				when: ContextKeyExpr.and(header, linked.isEqualTo(true), refreshing.isEqualTo(busy)),
+				when: ContextKeyExpr.and(data, linked.isEqualTo(true), refreshing.isEqualTo(busy)),
 			});
 		}
+		const addSource = (order: number) => [sourcesMenu, sourceOptions].map(id => ({ id, group: '1_add', order }));
+		register({ id: 'data.addFile', title: labels.addFile, icon: Lxicon.add, menu: addSource(0) }, widget => widget.importData('file', undefined, 'add'));
+		register({ id: 'data.addClipboard', title: labels.addClipboard, icon: Lxicon.paste, menu: addSource(1) }, widget => widget.importData('clipboard', undefined, 'add'));
+		const options = { id: sourceOptions, group: '2_edit' };
+		register({ id: 'data.renameSource', title: labels.renameSource, icon: Lxicon.edit, menu: { ...options, order: 0 } }, widget => widget.renameSource());
+		register({ id: 'data.relink', title: labels.relink, icon: Lxicon.link, menu: { ...options, order: 1 } }, widget => widget.importData('file', undefined, 'relink'));
+		register({ id: 'data.detach', title: labels.detach, icon: Lxicon.close, menu: { ...options, when: linked.isEqualTo(true), order: 2 } }, widget => {
+			const link = widget.source.current.source;
+			if (link?.uri) widget.source.updateSource({ name: link.name, kind: 'snapshot', updatedAt: link.updatedAt });
+		});
+		register({ id: 'data.headers', title: labels.header, icon: Lxicon.layoutGrid, toggled: firstRowHeaders.isEqualTo(true), menu: { ...options, order: 3 } },
+			widget => widget.source.setHeader(!widget.source.analysis.header));
+		register({ id: 'data.import', title: labels.import, icon: Lxicon.folderOpened, menu: { id: sourceOptions, group: '3_import', order: 0 } }, widget => widget.importData('file'));
+		register({ id: 'data.paste', title: labels.paste, icon: Lxicon.paste, menu: { id: sourceOptions, group: '3_import', order: 1 } }, widget => widget.importData('clipboard'));
+		register({
+			id: 'data.removeSource', title: labels.removeSource, icon: Lxicon.trash, destructive: true,
+			menu: { id: sourceOptions, group: '4_remove', when: multipleSources.isEqualTo(true) }
+		}, widget => widget.removeSource());
+
 		const placement = (condition: ContextKeyExpression | undefined, order: number, group = 'more_2') => ({
 			id: Menus.ArtifactFloatingToolbar, group, order, when: ContextKeyExpr.and(data, condition),
 		});
-		register({ id: 'data.limit', title: labels.top, icon: Lxicon.listOrdered, menu: placement(group, 5, 'more_1') }, widget => widget.visuals?.queryMenu?.limit?.run());
+		register({ id: 'data.limit', title: labels.top, icon: Lxicon.listOrdered, menu: placement(group, 5, 'more_1') }, widget => widget.visuals?.limit?.run());
 		register({ id: 'data.rename', title: labels.rename, icon: Lxicon.edit, menu: placement(ContextKeyExpr.and(hasCard, ContextKeyExpr.notEquals(selectedType.key, 'text')), 0) }, widget => widget.visuals?.rename?.run());
 		register({ id: 'data.editText', title: labels.editText, icon: Lxicon.edit, menu: placement(selectedType.isEqualTo('text'), 0) }, widget => widget.visuals?.rename?.run());
 		register({ id: 'data.up', title: labels.up, icon: Lxicon.arrowUp, menu: placement(canMoveUp.isEqualTo(true), 1) }, widget => widget.visuals?.up?.run());
@@ -261,21 +280,13 @@ export class DataEditorWidget extends Disposable {
 		register({ id: 'data.reset', title: labels.reset, icon: Lxicon.refresh, menu: placement(canReset.isEqualTo(true), 4) }, widget => widget.visuals?.reset?.run());
 	}
 
-	private visualMenu(item: IAction) {
-		if (item instanceof SubmenuItemAction) return this.visuals?.submenus.find(menu => menu.id === item.item.submenu.id);
-		return undefined;
-	}
-
-	private sourceMenu(item: IAction): ToolBarMenu | undefined {
-		if (!(item instanceof SubmenuItemAction)) return undefined;
-		if (item.item.submenu === sourceOptions) return new ToolBarMenu(sourceOptions.id, labels.settings, this.sourceActions(), Lxicon.ellipsis);
-		if (item.item.submenu !== sourcesMenu) return undefined;
+	sourcePicker(addActions: readonly IAction[]): ToolBarMenu {
 		const { source } = this;
 		const link = source.current.source;
 		return new DataSourceMenu(link?.name ?? labels.manual, Separator.join(
 			source.datasets.map(({ id, source: item }, index) => action('source.' + index, item?.name ?? labels.manual, Lxicon.database, () => {
 				if (source.current.id !== id) source.selectSource(id);
-			}, id === source.current.id)), this.addSourceActions()), link?.updatedAt);
+			}, id === source.current.id)), [...addActions]), link?.updatedAt);
 	}
 
 	private switchTo(view: View): void {
@@ -293,7 +304,7 @@ export class DataEditorWidget extends Disposable {
 			this.preview.clear();
 			this.render();
 		}
-		this.editorActionsChanged.fire();
+		this.updateEditorToolbar();
 	}
 
 	private openMenu(owner: HTMLElement, actions: readonly IAction[], event?: MouseEvent): void {
@@ -304,33 +315,12 @@ export class DataEditorWidget extends Disposable {
 		});
 	}
 
-	private addSourceActions(): IAction[] {
-		return [
-			action('addFile', labels.addFile, Lxicon.add, () => this.importData('file', undefined, 'add')),
-			action('addClipboard', labels.addClipboard, Lxicon.paste, () => this.importData('clipboard', undefined, 'add')),
-		];
-	}
-
-	private sourceActions(): IAction[] {
+	private async renameSource(): Promise<void> {
 		const { source } = this;
 		const link = source.current.source;
-		return Separator.join(this.addSourceActions(), [
-			action('renameSource', labels.renameSource, Lxicon.edit, async () => {
-				const version = source.version.get();
-				const name = (await this.quickInput.input({ title: labels.renameSource, value: link?.name ?? labels.manual }))?.trim();
-				if (name && !this.isDisposed && version === source.version.get()) source.updateSource({ kind: 'manual', ...link, name });
-			}),
-			action('relink', labels.relink, Lxicon.link, () => this.importData('file', undefined, 'relink')),
-			...(link?.uri ? [action('detach', labels.detach, Lxicon.close, () => {
-				source.updateSource({ name: link.name, kind: 'snapshot', updatedAt: link.updatedAt });
-			})] : []),
-			action('headers', labels.header, Lxicon.layoutGrid, () => source.setHeader(!source.analysis.header), source.analysis.header),
-		], [
-			action('import', labels.import, Lxicon.folderOpened, () => this.importData('file')),
-			action('paste', labels.paste, Lxicon.paste, () => this.importData('clipboard')),
-		], source.datasets.length > 1 ? [{
-			...action('removeSource', labels.removeSource, Lxicon.trash, () => this.removeSource()), destructive: true,
-		}] : []);
+		const version = source.version.get();
+		const name = (await this.quickInput.input({ title: labels.renameSource, value: link?.name ?? labels.manual }))?.trim();
+		if (name && !this.isDisposed && version === source.version.get()) source.updateSource({ kind: 'manual', ...link, name });
 	}
 
 	private async checkpoint(version: number): Promise<void> {
@@ -358,7 +348,7 @@ export class DataEditorWidget extends Disposable {
 		if (this.refreshing) return;
 		const version = this.source.version.get();
 		this.refreshing = true;
-		this.editorActionsChanged.fire();
+		this.updateEditorToolbar();
 		try {
 			const dataset = await refreshData(this.source, this.files, this.dialogs, false);
 			if (!dataset || this.isDisposed) return;
@@ -371,7 +361,7 @@ export class DataEditorWidget extends Disposable {
 		finally {
 			if (!this.isDisposed) {
 				this.refreshing = false;
-				this.editorActionsChanged.fire();
+				this.updateEditorToolbar();
 			}
 		}
 	}
@@ -548,9 +538,9 @@ export class DataEditorWidget extends Disposable {
 			this.scope.setContext(selectedType.key, this.source.dashboard.widgets[index]?.type ?? '');
 			this.scope.setContext(hasQuery.key, !!visuals.query);
 			this.scope.setContext(grouped.key, visuals.query?.group != null);
-			this.scope.setContext(timeSeries.key, !!visuals.queryMenu?.timeSeries);
+			this.scope.setContext(timeSeries.key, !!visuals.grain);
 			this.scope.setContext(multipleSources.key, this.source.datasets.length > 1);
-			this.scope.setContext(canCalculate.key, !!visuals.queryMenu?.canCalculate);
+			this.scope.setContext(canCalculate.key, !!visuals.calculated);
 			this.scope.setContext(canMoveUp.key, !!visuals.up);
 			this.scope.setContext(canMoveDown.key, !!visuals.down);
 			this.scope.setContext(canReset.key, !!visuals.reset);

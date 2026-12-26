@@ -1,10 +1,13 @@
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { BrandPropertiesViewPane } from './brandPropertiesView.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 
@@ -12,12 +15,36 @@ const HasSelectedBrandFrame = new RawContextKey<boolean>('sessions.artifacts.bra
 
 class BrandWorkspace extends CanvasWorkspace {
 	public static registerToolbarActions(): void {
-		this.registerWorkspaceActions(ArtifactWorkspaceId.Brand, [
-			{ id: 'square', title: localize2('sessions.artifacts.brand.square', 'Square asset'), run: workspace => workspace.addFrame(1080, 1080) },
-			{ id: 'portrait', title: localize2('sessions.artifacts.brand.portrait', 'Portrait asset'), run: workspace => workspace.addFrame(1080, 1920) },
-			{ id: 'landscape', title: localize2('sessions.artifacts.brand.landscape', 'Landscape asset'), run: workspace => workspace.addFrame(1200, 628) },
-			{ id: 'variants', title: localize2('sessions.artifacts.brand.variants', 'Create size variants'), precondition: HasSelectedBrandFrame.isEqualTo(true), run: workspace => workspace.createVariants() },
-		]);
+		const when = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Brand);
+		const menu = { id: Menus.ArtifactFloatingToolbar, group: 'navigation', when };
+		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
+		for (const [order, [id, title, width, height]] of ([
+			['square', localize2('sessions.artifacts.brand.square', 'Square asset'), 1080, 1080],
+			['portrait', localize2('sessions.artifacts.brand.portrait', 'Portrait asset'), 1080, 1920],
+			['landscape', localize2('sessions.artifacts.brand.landscape', 'Landscape asset'), 1200, 628],
+		] as const).entries()) {
+			registerAction2(class extends Action2 {
+				constructor() {
+					super({
+						id: 'sessions.artifacts.brand.' + id, title, precondition: editable, menu: { ...menu, order },
+					});
+				}
+				override run(_accessor: ServicesAccessor, workspace: unknown) {
+					if (workspace instanceof BrandWorkspace && workspace.canRun(this.desc.precondition)) return workspace.addFrame(width, height);
+				}
+			});
+		}
+		registerAction2(class extends Action2 {
+			constructor() {
+				super({
+					id: 'sessions.artifacts.brand.variants', title: localize2('sessions.artifacts.brand.variants', 'Create size variants'),
+					precondition: ContextKeyExpr.and(editable, HasSelectedBrandFrame.isEqualTo(true)), menu: { ...menu, order: 3 },
+				});
+			}
+			override run(_accessor: ServicesAccessor, workspace: unknown) {
+				if (workspace instanceof BrandWorkspace && workspace.canRun(this.desc.precondition)) return workspace.createVariants();
+			}
+		});
 	}
 
 	private get selectedFrame(): CanvasShape | undefined {

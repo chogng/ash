@@ -1,12 +1,15 @@
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
-import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import { connectionSelection, connectShapes } from './whiteboardConnections.js';
 import { WhiteboardPropertiesViewPane } from './whiteboardPropertiesView.js';
@@ -16,11 +19,33 @@ const CanConnectSelection = new RawContextKey<boolean>('sessions.artifacts.white
 
 class WhiteboardWorkspace extends CanvasWorkspace {
 	public static registerToolbarActions(): void {
-		this.registerWorkspaceActions(ArtifactWorkspaceId.Whiteboard, [
-			{ id: 'note', icon: Lxicon.note, title: localize2('sessions.artifacts.whiteboard.addNote', 'Add note'), run: workspace => workspace.addNote() },
-			{ id: 'fit', icon: Lxicon.screenFull, title: localize2('sessions.artifacts.whiteboard.fit', 'Fit board to view'), run: workspace => workspace.editor.fitContent() },
-			{ id: 'connect', icon: Lxicon.arrowRight, title: localize2('sessions.artifacts.whiteboard.connect', 'Connect selection'), precondition: CanConnectSelection.isEqualTo(true), run: workspace => workspace.connect() },
-		]);
+		const when = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Whiteboard);
+		const menu = { id: Menus.ArtifactFloatingToolbar, group: 'navigation', when };
+		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
+		for (const { run, ...desc } of [
+			{
+				id: 'sessions.artifacts.whiteboard.note', title: localize2('sessions.artifacts.whiteboard.addNote', 'Add note'), icon: Lxicon.note,
+				precondition: editable, menu: { ...menu, order: 0 },
+				run: (workspace: WhiteboardWorkspace) => workspace.addNote(),
+			},
+			{
+				id: 'sessions.artifacts.whiteboard.fit', title: localize2('sessions.artifacts.whiteboard.fit', 'Fit board to view'), icon: Lxicon.screenFull,
+				precondition: editable, menu: { ...menu, order: 1 },
+				run: (workspace: WhiteboardWorkspace) => workspace.editor.fitContent(),
+			},
+			{
+				id: 'sessions.artifacts.whiteboard.connect', title: localize2('sessions.artifacts.whiteboard.connect', 'Connect selection'), icon: Lxicon.arrowRight,
+				precondition: ContextKeyExpr.and(editable, CanConnectSelection.isEqualTo(true)), menu: { ...menu, order: 2 },
+				run: (workspace: WhiteboardWorkspace) => workspace.connect(),
+			},
+		]) {
+			registerAction2(class extends Action2 {
+				constructor() { super(desc); }
+				override run(_accessor: ServicesAccessor, workspace: unknown) {
+					if (workspace instanceof WhiteboardWorkspace && workspace.canRun(desc.precondition)) return run(workspace);
+				}
+			});
+		}
 	}
 
 	protected override createModeContent(): void {

@@ -5,11 +5,11 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuItemAction, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -21,7 +21,7 @@ import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvas
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
 import { CanvasFrameNavigator, CanvasPageActionViewItem } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
-import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
 import { SlidesView, slidesThumbnails, slidesViewMenu } from './slidesView.js';
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
@@ -38,14 +38,45 @@ class SlidesWorkspace extends CanvasWorkspace {
 	tools!: SlidesTools;
 	private pages!: CanvasFrameNavigator;
 	public static registerToolbarActions(): void {
-		this.registerWorkspaceActions(ArtifactWorkspaceId.Slides, [
-			{ id: 'add', icon: Lxicon.add, title: localize2('sessions.artifacts.slides.add', 'Add slide'), run: workspace => workspace.addSlide() },
+		const when = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
+		const menu = { id: Menus.ArtifactEditorToolbar, group: 'navigation', when };
+		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
+		const showPages = ContextKeyExpr.and(when, slidesThumbnails.isEqualTo(false));
+		for (const { run, ...desc } of [
+			{
+				id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.add,
+				precondition: editable, menu: { ...menu, order: 0 },
+				run: (workspace: SlidesWorkspace) => workspace.addSlide(),
+			},
 			// The overflow menu opens the grid when the inline page picker cannot fit.
-			{ id: 'pages', title: localize2('sessions.artifacts.pages', 'Pages'), when: slidesThumbnails.isEqualTo(false), precondition: HasSlides.isEqualTo(true), run: workspace => workspace.view.run('grid') },
-			{ id: 'earlier', icon: Lxicon.arrowLeft, title: localize2('sessions.artifacts.slides.earlier', 'Move slide earlier'), precondition: CanMoveSlideEarlier.isEqualTo(true), run: workspace => workspace.reorder(-1) },
-			{ id: 'later', icon: Lxicon.arrowRight, title: localize2('sessions.artifacts.slides.later', 'Move slide later'), precondition: CanMoveSlideLater.isEqualTo(true), run: workspace => workspace.reorder(1) },
-			{ id: 'present', icon: Lxicon.play, title: localize2('sessions.artifacts.slides.present', 'Present'), precondition: HasSlides.isEqualTo(true), run: workspace => workspace.pages.showPreview(true) },
-		], Menus.ArtifactEditorToolbar);
+			{
+				id: 'sessions.artifacts.slides.pages', title: localize2('sessions.artifacts.pages', 'Pages'),
+				precondition: ContextKeyExpr.and(editable, showPages, HasSlides.isEqualTo(true)), menu: { ...menu, when: showPages, order: 1 },
+				run: (workspace: SlidesWorkspace) => workspace.view.run('grid'),
+			},
+			{
+				id: 'sessions.artifacts.slides.earlier', title: localize2('sessions.artifacts.slides.earlier', 'Move slide earlier'), icon: Lxicon.arrowLeft,
+				precondition: ContextKeyExpr.and(editable, CanMoveSlideEarlier.isEqualTo(true)), menu: { ...menu, order: 2 },
+				run: (workspace: SlidesWorkspace) => workspace.reorder(-1),
+			},
+			{
+				id: 'sessions.artifacts.slides.later', title: localize2('sessions.artifacts.slides.later', 'Move slide later'), icon: Lxicon.arrowRight,
+				precondition: ContextKeyExpr.and(editable, CanMoveSlideLater.isEqualTo(true)), menu: { ...menu, order: 3 },
+				run: (workspace: SlidesWorkspace) => workspace.reorder(1),
+			},
+			{
+				id: 'sessions.artifacts.slides.present', title: localize2('sessions.artifacts.slides.present', 'Present'), icon: Lxicon.play,
+				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, order: 4 },
+				run: (workspace: SlidesWorkspace) => workspace.pages.showPreview(true),
+			},
+		]) {
+			registerAction2(class extends Action2 {
+				constructor() { super(desc); }
+				override run(_accessor: ServicesAccessor, workspace: unknown) {
+					if (workspace instanceof SlidesWorkspace && workspace.canRun(desc.precondition)) return run(workspace);
+				}
+			});
+		}
 	}
 	protected override createModeContent(instantiation: IInstantiationService): void {
 		const menus = instantiation.get(IContextMenuService);
