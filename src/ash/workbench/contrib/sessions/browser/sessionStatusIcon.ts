@@ -6,7 +6,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 
-export type ISessionStatusIcon = { readonly label: string; readonly priority?: number; } & (
+export type ISessionStatusIcon = { readonly label: string; readonly priority?: number; readonly preferArtifactIcon?: boolean; } & (
 	| { readonly kind: 'inProgress' | 'static'; readonly icon: Icon; }
 	| { render(container: HTMLElement, reducedMotion: boolean): IDisposable | void; }
 );
@@ -26,6 +26,7 @@ export class SessionStatusIcon extends Disposable {
 	private current: IconLayer | undefined;
 	private status: ISessionStatusIcon | undefined;
 	private restingIcon: Icon | undefined;
+	private restingSource: 'default' | 'artifact' = 'default';
 
 	constructor(private readonly container: HTMLElement,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
@@ -39,10 +40,11 @@ export class SessionStatusIcon extends Disposable {
 		}));
 	}
 
-	setRestingIcon(icon: Icon | undefined): void {
-		if (this.restingIcon?.id === icon?.id) { return; }
+	setRestingIcon(icon: Icon | undefined, source: 'default' | 'artifact' = 'default'): void {
+		if (this.restingIcon?.id === icon?.id && this.restingSource === source) { return; }
 		this.restingIcon = icon;
-		if (!this.status) { this.render(true); }
+		this.restingSource = source;
+		if (!this.status || this.status.preferArtifactIcon) { this.render(true); }
 	}
 
 	setStatus(status: ISessionStatusIcon | undefined): void {
@@ -53,8 +55,9 @@ export class SessionStatusIcon extends Disposable {
 
 	private render(animate: boolean, motionChanged = false): void {
 		const reducedMotion = this.accessibility.isMotionReduced();
-		const custom = this.status && 'render' in this.status ? this.status.render : undefined;
-		const statusIcon = this.status && 'kind' in this.status ? this.status : undefined;
+		const status = this.restingSource === 'artifact' && this.status?.preferArtifactIcon ? undefined : this.status;
+		const custom = status && 'render' in status ? status.render : undefined;
+		const statusIcon = status && 'kind' in status ? status : undefined;
 		const icon = statusIcon?.icon ?? this.restingIcon;
 		const key = custom ?? (statusIcon?.kind === 'inProgress' && !reducedMotion ? spinner : icon?.id);
 		const previous = this.current;

@@ -10,7 +10,7 @@ export function getSessionListStatus(management: SessionManagementInfo | undefin
 	switch (management?.status) {
 		case 'needsInput': return { label, kind: 'static', icon: Lxicon.question, priority: 4 };
 		case 'failed': return { label, kind: 'static', icon: Lxicon.error, priority: 3 };
-		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 };
+		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2, preferArtifactIcon: true };
 		case 'working': return { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 };
 		default: return undefined;
 	}

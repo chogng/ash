@@ -803,7 +803,8 @@ export class SessionItemTemplate extends AbstractDisposable {
 				const counts = new Map<typeof bindings[number]['kind'], number>();
 				for (const { kind } of bindings) counts.set(kind, (counts.get(kind) ?? 0) + 1);
 				const description = [...counts].map(([kind, count]) => `${getArtifactTitle(kind)} × ${count}`).join(' · ');
-				this.leadingIcon.setRestingIcon(counts.size === 1 ? getArtifactIcon(bindings[0].kind) : Lxicon.artifacts, description);
+				const icon = counts.size === 1 ? getArtifactIcon(bindings[0].kind) : Lxicon.artifacts;
+				this.leadingIcon.setRestingIcon(icon, { source: 'artifact', description });
 				return;
 			}
 		} else {

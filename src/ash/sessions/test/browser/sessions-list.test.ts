@@ -44,7 +44,7 @@ import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { formatNlsMessage, setNlsMessages, setNlsResolver, resetNlsResolver } from '../../../nls.js';
-import { sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
+import { getSessionListStatus, sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
@@ -709,7 +709,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, false);
 });
 
-test('Chat sidebar groups artifacts by type and restores the icon after status changes', async () => {
+test('Chat sidebar groups artifacts by type and shows them when ready for review', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-icons', flushInterval: 0 });
@@ -722,7 +722,12 @@ test('Chat sidebar groups artifacts by type and restores the icon after status c
 		sections: [{ key: 'recent', rows: [entry], projects: [] }],
 		loading: false,
 	});
-	const snapshot = observableValue('artifactIcons', catalog(row));
+	const withStatus = (status: 'readyForReview' | 'needsInput' | 'failed' | 'working') => {
+		const management = { status, statusChangedAtUnixMs: 1 };
+		return { ...row, status: getSessionListStatus(management, sessionManagementLabel(management)) };
+	};
+	const review = withStatus('readyForReview');
+	const snapshot = observableValue('artifactIcons', catalog(review));
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/first.csv') });
 	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
 	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
@@ -734,17 +739,29 @@ test('Chat sidebar groups artifacts by type and restores the icon after status c
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
 	const icon = () => list.domNode.querySelector('.ash-session-status-icon-layer [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
 	assert.equal(icon(), Lxicon.sheet.id);
+	assert.match(list.domNode.querySelector('.ash-sessions-list-item')!.getAttribute('aria-label')!, /Ready for review/);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/second.csv') });
 	assert.equal(icon(), Lxicon.sheet.id);
 	const doc = URI.file('/report.docx');
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'docs', resource: doc });
 	assert.equal(icon(), Lxicon.artifacts.id);
 	assert.match(list.domNode.querySelector('.ash-session-leading-icon button')!.getAttribute('aria-label')!, /Sheets × 2 · Docs × 1/);
-	snapshot.set(catalog({ ...row, status: { kind: 'static', label: 'Question', icon: Lxicon.question } }), undefined);
+	snapshot.set(catalog(withStatus('needsInput')), undefined);
 	removeArtifactSessionBindings(storage, owner.sessionId, new Set([doc.toString()]));
 	assert.equal(icon(), Lxicon.question.id);
-	snapshot.set(catalog(row), undefined);
+	snapshot.set(catalog(review), undefined);
 	assert.equal(icon(), Lxicon.sheet.id);
+	removeArtifactSessionBindings(storage, owner.sessionId);
+	assert.equal(icon(), Lxicon.codeReview.id);
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
+	assert.equal(icon(), Lxicon.slides.id);
+	snapshot.set(catalog(withStatus('failed')), undefined);
+	assert.equal(icon(), Lxicon.error.id);
+	snapshot.set(catalog(withStatus('working')), undefined);
+	assert.equal(icon(), Lxicon.sync.id);
+	snapshot.set(catalog(review), undefined);
+	assert.equal(icon(), Lxicon.slides.id);
+	snapshot.set(catalog(row), undefined);
 	removeArtifactSessionBindings(storage, owner.sessionId);
 	assert.equal(icon(), Lxicon.chatSession.id);
 	registerUntitledArtifact(storage, doc, () => true);

@@ -86,8 +86,9 @@ export class SessionLeadingIcon extends Disposable {
 		this.updateButton();
 	}
 
-	setRestingIcon(icon: Icon | undefined, description?: string): void {
-		this.statusIcon.setRestingIcon(icon);
+	setRestingIcon(icon: Icon | undefined, options?: { readonly source: 'artifact'; readonly description: string; }): void {
+		this.statusIcon.setRestingIcon(icon, options?.source);
+		const description = options?.description;
 		if (this.restingDescription === description) return;
 		this.restingDescription = description;
 		this.updateButton();
