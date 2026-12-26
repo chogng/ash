@@ -1,0 +1,7 @@
+.ash-inbox-advance {
+	display: grid;
+	gap: var(--ash-spacing-size80);
+	width: min(280px, 80vw);
+	padding: var(--ash-spacing-size120);
+	overflow-wrap: anywhere;
+}

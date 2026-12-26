@@ -1003,10 +1003,20 @@ globalThis.ashWebWorkbenchHost = {
 	},
 };
 if (new URL(location.href).searchParams.has('automations')) {
+	const sendAt = Date.now() + 3600000;
+	const scheduled = new URL(location.href).searchParams.has('scheduledMessage');
 	globalThis.ashWebWorkbenchHost = {
 		api: {
 			...globalThis.ashWebWorkbenchHost!.api, automation: {
-				onDidChange: Event.None, list: async () => [], runs: async () => [],
+				onDidChange: Event.None,
+				list: async () => scheduled ? [{
+					id: 'scheduled-reply', revision: 1, status: 'enabled', createdAt: 1, updatedAt: 1, nextRunAt: sendAt,
+					definition: {
+						title: 'Reply', prompt: 'Check the pending build', directory: '/tmp',
+						session: { type: 'continue', sessionId: 'same', threadId: 'same' }, schedule: { type: 'once', at: sendAt },
+					},
+				}] : [],
+				runs: async () => [],
 				getRun: async () => { throw new Error('Unexpected automation run lookup'); },
 				preview: async () => [], readResult: async () => ({ output: '', files: [] }),
 				save: async () => { throw new Error('Unexpected automation save'); },

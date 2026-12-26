@@ -1,3 +1,5 @@
+import { IAutomationService } from '../../../../services/automation/common/automationService.js';
+import { scheduledMessages, SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
 import { SessionsListNotification } from './sessionsListNotification.js';
 import { updateSessionIndent } from './sessionsListIndentGuides.js';
 import { SessionsListNotice } from './sessionsListNotice.js';
@@ -134,6 +136,8 @@ export class SessionsList extends DomWidget {
 	private readonly stateStorage: SessionsListStateStorage;
 	private readonly filterAction: Action;
 	private readonly createProjectAction: Action | undefined;
+	private readonly automations: IAutomationService | undefined;
+	private readonly scheduledCards = this._register(new DisposableMap<SessionListItem, SessionScheduledRequestsCard>());
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
 	private readonly contributedSessions = new Map<string, ISessionsListRecentItem>();
@@ -217,6 +221,11 @@ export class SessionsList extends DomWidget {
 		super();
 		assertDefined(instantiation, 'Sessions list instantiation service');
 		this.instantiation = instantiation;
+		this.automations = instantiation.getOptional(IAutomationService);
+		if (this.automations && this.hoverService) this._register(autorun(reader => {
+			this.automations!.automations.read(reader);
+			this.updateScheduledCards();
+		}));
 		this.repositoryGroups = this._register(new SessionRepositoryGroups(sessionService, providerScopes));
 		const contributed = typeof presentation !== 'string' && 'catalog' in presentation ? presentation : undefined;
 		this.catalog = contributed?.catalog;
@@ -338,8 +347,21 @@ export class SessionsList extends DomWidget {
 		}));
 		this.listToolbar.element.classList.add('ash-sessions-list-more');
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
+		if (!this.entry) this._register(listModel.undoService.registerPresenter({
+			visible: () => this.domNode.isConnected && this.domNode.getClientRects().length > 0,
+			show: (message, undo, closed) => this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.notifications, () => this.focus(), closed),
+		}));
 		if (!this.entry) this._register(listModel.registerTree(mode, {
 			read: () => this.tree.readTree(),
+			revealSession: sessionId => {
+				for (const node of this.tree.model.visibleNodes) {
+					const row = this.items.get(node.id);
+					if (row?.target?.sessionId !== sessionId) continue;
+					this.tree.reveal(node.id);
+					return row.button;
+				}
+				return undefined;
+			},
 			navigate: target => this.navigateSession(target),
 		}));
 		const activeContext = this.entry?.activeContext ?? (mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key);
@@ -559,7 +581,7 @@ export class SessionsList extends DomWidget {
 				const restoreScope = !this.entry ? scope.reset() : undefined;
 				const restore = model.resetFilters(this.mode);
 				if (!restore && !restoreScope) return;
-				this.showUndo(localize('sessions.list.filtersReset', 'Session list filters reset.'), () => {
+				this.showUndo('filters', localize('sessions.list.filtersReset', 'Session list filters reset.'), () => {
 					restore?.();
 					restoreScope?.();
 				});
@@ -891,7 +913,7 @@ export class SessionsList extends DomWidget {
 				id: 'sessions.list.deleteGroup', destructive: true, label: localize('sessions.list.deleteGroup', 'Delete Group'), tooltip: '', enabled: true,
 				run: async () => {
 					const restore = await this.groups.deleteGroup(group.sectionId);
-					if (restore && !this.isDisposed) this.showUndo(localize('sessions.list.groupDeleted', 'Deleted group {0}.', group.name), restore);
+					if (restore && !this.isDisposed) this.showUndo('group', localize('sessions.list.groupDeleted', 'Deleted group {0}.', group.name), restore);
 				},
 			});
 		}
@@ -905,8 +927,11 @@ export class SessionsList extends DomWidget {
 		}
 	}
 
-	private showUndo(message: string, undo: () => void | Promise<void>): void {
-		this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.notifications, () => this.focus());
+	private showUndo(kind: 'filters' | 'group', message: string, undo: () => void | Promise<void>): void {
+		if (!this.listModel.undoService.show(kind, [undo], count => kind === 'group' && count > 1
+			? localize('sessions.list.groupsDeleted', 'Deleted {0} groups.', count) : message)) {
+			this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.notifications, () => this.focus());
+		}
 	}
 
 	private getLocalProjectActions(title: string, project: ProjectSummary, row: SessionListSection, anchor: ContextMenuAnchor): IAction[] {
@@ -1166,6 +1191,24 @@ export class SessionsList extends DomWidget {
 			this.items.get(recentRowKey(SessionsListTree.id(row.domNode)))?.setActive(true);
 		}
 		this.tree.syncSelection();
+	}
+
+	private updateScheduledCards(): void {
+		if (this.automations && this.hoverService) {
+			const messages = scheduledMessages(this.automations.automations.get());
+			for (const item of this.scheduledCards.keys()) if (item.isDisposed) this.scheduledCards.deleteAndDispose(item);
+			if (messages.size || this.scheduledCards.size) {
+				for (const [, item] of this.items) {
+					const plans = item.target && messages.get(JSON.stringify([item.target.sessionId, item.target.threadId]));
+					const card = this.scheduledCards.get(item);
+					if (!plans) {
+						if (card) this.scheduledCards.deleteAndDispose(item);
+					} else if (!card || plans.length !== card.plans.length || plans.some((plan, index) => plan !== card.plans[index])) {
+						this.scheduledCards.set(item, new SessionScheduledRequestsCard(plans, item.domNode, this.hoverService, this.automations, this.instantiation, this.notifications));
+					}
+				}
+			}
+		}
 	}
 
 	private render(): void {
@@ -1714,6 +1757,7 @@ export class SessionsList extends DomWidget {
 		};
 		const branches = ordered.map(element => project(element));
 		for (const key of this.items.keys()) if (!present.has(key)) this.items.deleteAndDispose(key);
+		this.updateScheduledCards();
 		for (const key of this.sections.keys()) if (!activeSections.has(key)) this.sections.deleteAndDispose(key);
 		this.selectedNativeRow = selectedNativeRow;
 		this.tree.updateChildren(branches);

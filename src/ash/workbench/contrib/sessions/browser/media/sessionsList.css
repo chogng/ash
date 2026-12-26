@@ -745,3 +745,30 @@
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size40);
 }
+
+.ash-session-scheduled-indicator {
+	flex: none;
+}
+
+.ash-sessions-list-row:has(> .ash-session-scheduled-indicator) > .ash-sessions-list-actions {
+	margin-inline-end: 28px;
+}
+
+.ash-session-scheduled-card {
+	display: grid;
+	gap: var(--ash-spacing-size80);
+	max-width: min(360px, 80vw);
+	max-height: 55vh;
+	overflow: auto;
+}
+
+.ash-session-scheduled-prompt {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.ash-session-scheduled-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40);
+}

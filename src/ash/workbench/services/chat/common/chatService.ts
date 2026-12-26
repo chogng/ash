@@ -317,6 +317,7 @@ export interface IChatService {
 	renameThread(sessionId: SessionId, threadId: ThreadId, title: string): Promise<void>;
 	/** Only accepted local submissions establish window activity; broadcasts never establish ownership. */
 	readonly onDidSubmitRequest: Event<IChatRequestSubmittedEvent>;
+	readonly onDidApproveRequest?: Event<Pick<IChatRequestSubmittedEvent, 'sessionId' | 'threadId'>>;
 	/** Current connection delivery authority; committed history does not grant this lease. */
 	getInteractionOffer(sessionId: SessionId, threadId: ThreadId): AgentInteractionOffer | undefined;
 	readonly onDidChangeInteractionOffer: Event<ChatInteractionOfferChange>;

@@ -1,3 +1,4 @@
+import { SessionsListUndoService } from './sessionsListUndoService.js';
 import { SessionsWindowScopeController } from './views/sessionsWindowScopeController.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -21,6 +22,7 @@ export type AutomationSessionsListMode = 'always' | 'afterReply' | 'never';
 export type SessionsListMode = 'chat' | 'code';
 export type SessionListTarget = 'previous' | 'next' | 'last' | number;
 interface ISessionsListTree {
+	revealSession(sessionId: string): HTMLElement | undefined;
 	read(): readonly ISessionsListTreeNode[];
 	navigate(target: SessionListTarget): void;
 }
@@ -67,6 +69,7 @@ export interface ISessionsListModelService {
 	readonly windowScope: SessionsWindowScopeController;
 	readonly recentItems: SessionsListRecentSource;
 	registerRecentItems(items: SessionsListRecentSource): IDisposable;
+	readonly undoService: SessionsListUndoService;
 	readonly notices: IObservable<readonly ISessionsListNotice[]>;
 	showNotice(notice: ISessionsListNotice): IDisposable;
 	readonly onDidChange: Event<void>;
@@ -97,6 +100,7 @@ export interface ISessionsListModelService {
 	getRowIcon(rowId: string, scope?: 'catalog'): string | undefined;
 	setRowIcon(rowId: string, iconId: string | undefined, scope?: 'catalog'): void;
 	registerTree(mode: SessionsListMode, tree: ISessionsListTree): IDisposable;
+	revealSession(mode: SessionsListMode, sessionId: string): HTMLElement | undefined;
 	readTree(mode: SessionsListMode): readonly ISessionsListTreeNode[] | undefined;
 	navigateSession(mode: SessionsListMode, target: SessionListTarget): void;
 }
@@ -132,6 +136,7 @@ export class SessionsListModelService implements ISessionsListModelService {
 
 	readonly onDidChange: Event<void>;
 	private readonly activeNotices = observableValue<readonly ISessionsListNotice[]>(this, []);
+	readonly undoService = new SessionsListUndoService();
 	readonly notices = this.activeNotices;
 
 	showNotice(notice: ISessionsListNotice): IDisposable {
@@ -142,6 +147,10 @@ export class SessionsListModelService implements ISessionsListModelService {
 	}
 
 	private readonly trees = new Map<SessionsListMode, ISessionsListTree>();
+
+	revealSession(mode: SessionsListMode, sessionId: string): HTMLElement | undefined {
+		return this.trees.get(mode)?.revealSession(sessionId);
+	}
 
 	registerTree(mode: SessionsListMode, tree: ISessionsListTree): IDisposable {
 		this.trees.set(mode, tree);

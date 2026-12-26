@@ -320,6 +320,14 @@ impl AutomationStore {
             }
             insert_run(&mut transaction, &run).await?;
             plan.next_run_at = if once {
+                // Consuming a scheduled message must invalidate a concurrent "Send Now"
+                // or cancellation based on the pending occurrence.
+                if plan.definition.condition.is_none()
+                    && matches!(plan.definition.session, AutomationSession::Continue { .. })
+                {
+                    plan.revision += 1;
+                    plan.updated_at = now;
+                }
                 None
             } else {
                 UnixMillis::new(now.get().saturating_add(1))

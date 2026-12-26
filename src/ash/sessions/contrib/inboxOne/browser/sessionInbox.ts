@@ -1,7 +1,12 @@
+import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
+import { NEW_SESSION_ACTION_ID } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
+import { InboxAutoAdvanceSpotlight } from '../../../../workbench/contrib/sessions/browser/views/inboxAutoAdvanceSpotlight.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
-import { SESSIONS_LIST_INBOX_PRIORITIES_HINT_SETTING, SESSIONS_LIST_INBOX_PRIORITIES_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
+import { SESSIONS_LIST_INBOX_AUTO_ADVANCE_SETTING, SESSIONS_LIST_INBOX_PRIORITIES_HINT_SETTING, SESSIONS_LIST_INBOX_PRIORITIES_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { EDIT_INBOX_PRIORITIES_COMMAND_ID, getInboxDecisionReason, ISessionInboxDecisionsService } from '../../../../workbench/contrib/sessions/common/sessionInboxDecisions.js';
 import { sidebarFooterActions } from '../../../browser/parts/sidebarFooter.js';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
@@ -55,8 +60,10 @@ export const ISessionInbox = createDecorator<ISessionInbox>('sessionInbox');
 export class SessionInbox extends Disposable implements ISessionInbox {
 	private button: Button | undefined;
 	private readonly mode: IObservable<'chat' | 'code'>;
+	private readonly advancing = this._register(new MutableDisposable<DisposableStore>());
 	private readonly opening = this._register(new MutableDisposable());
 	private panel: HTMLElement | undefined;
+	private readonly spotlight: InboxAutoAdvanceSpotlight;
 	private readonly view = observableValue<InboxView>(this, 'attention');
 	private readonly hintEnabled: IObservable<boolean>;
 	private renderedItems: readonly IInboxNotificationItem[] = [];
@@ -74,8 +81,12 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		@IContextViewService private readonly contextViews: IContextViewService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IStorageService private readonly storage: IStorageService,
+		@IChatService private readonly chat: IChatService,
+		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
+		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
 		super();
+		this.spotlight = new InboxAutoAdvanceSpotlight(contextViews, commands, storage);
 		this.hintEnabled = observableConfigValue<boolean>(SESSIONS_LIST_INBOX_PRIORITIES_HINT_SETTING, false, configuration);
 		const sidebarVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sidebar'));
 		const modeKey = new Set([AgentWindowModeContext.key]);
@@ -106,9 +117,9 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		this._register(autorun(reader => {
 			mode.read(reader);
 			sidebarVisible.read(reader);
-			if (this.panel) this.contextViews.hide();
+			if (this.panel || this.spotlight.visible) this.contextViews.hide();
 		}));
-		this._register(toDisposable(() => { if (this.panel) this.contextViews.hide(); }));
+		this._register(toDisposable(() => { if (this.panel || this.spotlight.visible) this.contextViews.hide(); }));
 	}
 
 	showInbox(): void {
@@ -122,7 +133,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 	}
 
 	private attachButton(button: Button): IDisposable {
-		if (this.panel) this.contextViews.hide();
+		if (this.panel || this.spotlight.visible) this.contextViews.hide();
 		this.button = button;
 		const store = new DisposableStore();
 		const element = button.element;
@@ -133,7 +144,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		dot.setAttribute('aria-hidden', 'true');
 		element.append(dot);
 		store.add(button.onDidClick(() => {
-			if (this.panel) this.contextViews.hide();
+			if (this.panel || this.spotlight.visible) this.contextViews.hide();
 			else this.show();
 		}));
 		store.add(addDisposableListener(element, 'contextmenu', event => this.showOptions(event, element)));
@@ -153,7 +164,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		store.add(toDisposable(() => {
 			// Menu refresh can mount the replacement before disposing the previous view.
 			if (this.button !== button) return;
-			if (this.panel) this.contextViews.hide();
+			if (this.panel || this.spotlight.visible) this.contextViews.hide();
 			this.button = undefined;
 		}));
 		return store;
@@ -161,7 +172,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 
 	private show(view: InboxView = 'attention', focusId?: string): void {
 		const trigger = this.button;
-		if (this.panel) this.contextViews.hide();
+		if (this.panel || this.spotlight.visible) this.contextViews.hide();
 		// Show Inbox remains available from the command palette when its button is hidden.
 		const button = trigger?.element;
 		const footer = button?.closest('.ash-sessions-sidebar-footer') ?? this.layout.mainContainer.querySelector('[data-part="sidebar"]');
@@ -304,24 +315,81 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		}).sort((a, b) => a.rank - b.rank).map(entry => entry.item);
 	}
 
-	private async open(item: IInboxNotificationItem, view: InboxView): Promise<void> {
-		if (!item.chatResource || !this.getItems(view).some(entry => entry.id === item.id)) return;
+	private async open(item: IInboxNotificationItem, view: InboxView, returning = false): Promise<boolean> {
+		const items = this.getItems(view);
+		const index = items.findIndex(entry => entry.id === item.id);
+		if (!item.chatResource || (!returning && index < 0)) return false;
 		const projection = this.agentSessions.getSession(item.chatResource);
 		const target = projection?.target;
-		if (!projection || !target || !('sessionId' in target) || !target.threadId || projection.isArchived()) return;
+		if (!projection || !target || !('sessionId' in target) || !target.threadId || projection.isArchived()) return false;
 		const chatMode = this.mode.get() === 'chat';
 		const chatEntry = chatMode ? findLast(this.chatCatalog.sources.flatMap(source => source.snapshot.get().entries),
 			entry => entry.sessionId === target.sessionId) : undefined;
-		if (chatMode && !chatEntry) return;
-		if (this.panel) this.contextViews.hide();
+		if (chatMode && !chatEntry) return false;
+		this.advancing.clear();
+		if (this.panel || this.spotlight.visible) this.contextViews.hide();
 		const controller = new AbortController();
 		const opening = this.opening.value = toDisposable(() => controller.abort());
 		try {
 			if (chatEntry) await chatEntry.open(controller.signal, target.threadId);
 			else await this.sessions.openSession(target.sessionId, target.threadId, { reveal: 'code' });
+			if (controller.signal.aborted || this.isDisposed) return false;
+			if (view === 'attention' && !returning) {
+				const candidates = [...items.slice(index + 1), ...items.slice(0, index).reverse()];
+				this.watchReply(item, candidates, target.sessionId, target.threadId, chatMode);
+			}
+			return true;
 		} finally {
 			if (this.opening.value === opening) this.opening.clear();
 		}
+	}
+
+	private watchReply(item: IInboxNotificationItem, candidates: readonly IInboxNotificationItem[], sessionId: string, threadId: string, chatMode: boolean): void {
+		const store = this.advancing.value = new DisposableStore();
+		const current = (reader?: IReader) => {
+			if ((this.mode.read(reader) === 'chat') !== chatMode) return false;
+			if (chatMode) return this.chatCatalog.sources.some(source => source.snapshot.read(reader).entries.some(entry =>
+				entry.sessionId === sessionId && entry.selectedThreadId === threadId));
+			const selection = this.sessions.codeHost.selection.read(reader);
+			return selection?.kind === 'session' && selection.active.session.sessionId === sessionId && selection.active.threadId === threadId;
+		};
+		if (!current()) { this.advancing.clear(); return; }
+		store.add(autorun(reader => {
+			if (!current(reader)) this.advancing.clear();
+		}));
+		let queued = false;
+		const accepted = (event: { sessionId: string; threadId: string }) => {
+			if (queued || event.sessionId !== sessionId || event.threadId !== threadId) return;
+			queued = true;
+			store.add(scheduleAtNextAnimationFrame(getWindow(this.layout.mainContainer), () => {
+				this.advancing.clear();
+				if (!current() || this.panel || !this.layout.isPartVisible('sidebar')) return;
+				const mode = this.configuration.getValue<string>(SESSIONS_LIST_INBOX_AUTO_ADVANCE_SETTING) ?? 'auto';
+				if (mode === 'off' || (mode === 'auto' && this.accessibility.isScreenReaderOptimized())) return;
+				if (mode === 'newSession') {
+					void this.commands.executeCommand(NEW_SESSION_ACTION_ID).catch(onUnexpectedError);
+					return;
+				}
+				void this.advance(item, candidates, sessionId).catch(onUnexpectedError);
+			}));
+		};
+		store.add(this.chat.onDidSubmitRequest(accepted));
+		if (this.chat.onDidApproveRequest) store.add(this.chat.onDidApproveRequest(accepted));
+	}
+
+	private async advance(item: IInboxNotificationItem, candidates: readonly IInboxNotificationItem[], sessionId: string): Promise<void> {
+		const remaining = new Map(this.getItems('attention').map(entry => [entry.id, entry]));
+		const next = candidates.map(candidate => remaining.get(candidate.id)).find(entry => {
+			if (!entry?.chatResource || entry.sessionResource?.toString() === item.sessionResource?.toString()) return false;
+			const session = this.agentSessions.getSession(entry.chatResource);
+			return session?.target && !session.isArchived();
+		});
+		if (next && !await this.open(next, 'attention')) return;
+		const inbox = this.button?.element;
+		if (!inbox?.isConnected || this.panel || this.isDisposed) return;
+		if (!next) inbox.focus();
+		this.spotlight.show(inbox, item.title, !!next, () => this.listModel.revealSession(this.mode.get(), sessionId),
+			() => this.open(item, 'attention', true));
 	}
 
 	private showOptions(event: MouseEvent | KeyboardEvent, anchor: HTMLElement): void {

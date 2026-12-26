@@ -1,3 +1,8 @@
+import { SessionsListUndoService } from '../../../workbench/contrib/sessions/browser/sessionsListUndoService.js';
+import { scheduledMessages, manageScheduledMessage, SessionScheduledRequestsCard } from '../../../workbench/contrib/sessions/browser/views/sessionScheduledRequestsCard.js';
+import type { IAutomationDescriptor } from '../../../workbench/services/automation/common/automation.js';
+import type { IAutomationService } from '../../../workbench/services/automation/common/automationService.js';
+import { IAutomationRunner } from '../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { mock } from 'node:test';
 import { SessionsListNotification } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotification.js';
 import { SessionsListNotice } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotice.js';
@@ -2000,4 +2005,96 @@ test('Obsolete shared preferences are removed without changing per-mode settings
 	assert.equal(reopened.getGrouping('code'), 'status');
 	assert.deepEqual(reopened.getSort('chat'), { field: 'name', direction: 'ascending' });
 	assert.deepEqual(reopened.getSort('code'), { field: 'updated', direction: 'descending' });
+});
+
+test('list Undo merges batches, retries only remaining changes and forgets dismissed operations', async () => {
+	const undo = new SessionsListUndoService();
+	let invoke!: () => void | Promise<void>;
+	let dismiss!: () => void;
+	let visible = true;
+	const labels: string[] = [];
+	using presenter = undo.registerPresenter({
+		visible: () => visible,
+		show: (message, run, closed) => {
+			labels.push(message);
+			invoke = run;
+			dismiss = closed;
+			return toDisposable(closed);
+		},
+	});
+	const calls: number[] = [];
+	let fail = true;
+	const change = (id: number) => async () => {
+		calls.push(id);
+		if (fail && id === 2) throw new Error('retry');
+	};
+	undo.show('archive', [change(1)], String);
+	undo.show('archive', [change(2), change(3)], String);
+	await assert.rejects(async () => invoke(), /retry/);
+	fail = false;
+	await invoke();
+	assert.deepEqual(calls, [3, 2, 2, 1]);
+	dismiss();
+	undo.show('archive', [change(4)], String);
+	undo.show('delete', [change(5)], String);
+	dismiss();
+	undo.show('delete', [change(6)], String);
+	await invoke();
+	assert.deepEqual(calls, [3, 2, 2, 1, 6]);
+	assert.deepEqual(labels, ['1', '3', '1', '1', '1']);
+	visible = false;
+	assert.equal(undo.show('archive', [change(7)], String), false);
+});
+
+test('scheduled cards isolate provider threads, retire one-time delivery before sending and reject stale actions', async () => {
+	const at = Date.now() + 60000;
+	const plan: IAutomationDescriptor = {
+		id: 'once', name: 'Reply', prompt: 'Check results', createdAt: 0, updatedAt: 0, revision: 1, enabled: true,
+		target: { directory: '/', providerId: 'remote', session: { type: 'continue', sessionId: 's', threadId: 't' } },
+		schedule: { type: 'once', at }, nextRunAt: at,
+	};
+	const messages = scheduledMessages([plan, { ...plan, id: 'first', nextRunAt: at - 1 }, { ...plan, enabled: false },
+		{ ...plan, nextRunAt: null }, { ...plan, kind: 'pullRequestFollowUp' }, { ...plan, target: { ...plan.target, session: { type: 'new' } } }]);
+	const key = JSON.stringify(['s', 't'].map(id => sessionIdentity('remote', id, 'local-agent-host')));
+	assert.deepEqual(messages.get(key)?.map(item => item.id), ['first', 'once']);
+	assert.equal(messages.size, 1);
+	let current = plan;
+	const calls: string[] = [];
+	const service = {
+		getAutomation: () => current, canRunAutomation: () => true, canUpdateAutomation: () => true,
+		updateAutomationIfUnchanged: async (id: string, patch: { enabled: boolean }, expected: IAutomationDescriptor) => {
+			assert.equal(id, plan.id);
+			assert.equal(expected, current);
+			calls.push(patch.enabled ? 'resume' : 'pause');
+			current = { ...current, ...patch, revision: current.revision + 1, nextRunAt: patch.enabled ? at : null };
+			return { kind: 'updated', automation: current };
+		},
+	} as unknown as IAutomationService;
+	using services = new InstantiationService();
+	services.registerInstance(IAutomationRunner, {
+		runOnce(automation) {
+			assert.equal(automation.enabled, false);
+			calls.push('send');
+			return { whenDispatched: Promise.resolve({ kind: 'accepted' }), whenCompleted: Promise.resolve() };
+		},
+	});
+	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+	using lifetime = toDisposable(() => dom.window.close());
+	const row = dom.window.document.body;
+	let card!: HTMLElement;
+	const hover = {
+		setupHover({ content }: HoverSetupOptions) {
+			if (typeof content === 'function') card = content(CancellationToken.None) as HTMLElement;
+			return toDisposable(() => {});
+		},
+	} as unknown as IHoverService;
+	using indicator = new SessionScheduledRequestsCard([plan], row, hover, service, services, listNotifications);
+	assert.ok(row.querySelector('.ash-session-scheduled-indicator'));
+	assert.ok(card.textContent.includes(plan.prompt));
+	assert.equal(card.querySelectorAll('button').length, 3);
+	await manageScheduledMessage(plan, 'send', service, services);
+	await assert.rejects(manageScheduledMessage(plan, 'send', service, services));
+	current = plan;
+	await manageScheduledMessage(plan, 'cancel', service, services);
+	assert.deepEqual(calls, ['pause', 'send', 'pause']);
 });

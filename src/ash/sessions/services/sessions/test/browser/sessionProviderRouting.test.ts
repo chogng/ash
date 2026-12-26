@@ -150,6 +150,26 @@ test('Thread goal events qualify both thread coordinates and retire with their p
 	assert.equal(observed.length, 1);
 });
 
+test('Inbox receives only accepted approvals from the current provider with qualified coordinates', async () => {
+	using context = fixture();
+	using chat = new SessionsChatService(context.scopes);
+	const approvals: unknown[] = [];
+	using listener = chat.onDidApproveRequest(event => approvals.push(event));
+	const target = { sessionId: context.sessionId, threadId: context.threadId };
+	const request = { ...target, requestId: 'request', turnId: 'turn', expectedSequence: 1 };
+	const approve = { ...request, response: { type: 'approval', response: { decision: 'approveOnce' } } } as const;
+	context.remoteChat.resolveInteraction = async options => {
+		assert.equal(options.sessionId, 'same');
+		assert.equal(options.threadId, 'thread');
+	};
+	await chat.resolveInteraction({ ...request, response: { type: 'approval', response: { decision: 'decline' } } });
+	await chat.resolveInteraction(approve);
+	const pending = chat.resolveInteraction(approve);
+	context.registration.dispose();
+	await assert.rejects(pending, isCancellationError);
+	assert.deepEqual(approvals, [target]);
+});
+
 test('Chat send unwraps the source address and never sends a removed remote Session to primary', async () => {
 	using context = fixture();
 	const calls: unknown[] = [];

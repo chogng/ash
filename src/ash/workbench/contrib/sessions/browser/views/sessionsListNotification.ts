@@ -13,7 +13,7 @@ import '../media/sessionsListNotification.css';
 
 /** A reversible list change stays available for ten visible seconds. */
 export class SessionsListNotification extends Disposable {
-	constructor(container: HTMLElement, message: string, undo: () => void | Promise<void>, notifications: INotificationService, restoreFocus: () => void) {
+	constructor(container: HTMLElement, message: string, undo: () => void | Promise<void>, notifications: INotificationService, restoreFocus: () => void, closed?: () => void) {
 		super();
 		const document = container.ownerDocument;
 		const region = h(document, 'div', { className: 'ash-sessions-list-notification', attributes: { role: 'group', 'aria-label': message } },
@@ -21,6 +21,7 @@ export class SessionsListNotification extends Disposable {
 		this._register(toDisposable(() => {
 			if (region.contains(document.activeElement)) restoreFocus();
 			region.remove();
+			closed?.();
 		}));
 		const timer = this._register(new RunOnceScheduler(() => this.dispose(), 10000));
 		let remaining = 10000;

@@ -269,6 +269,31 @@ async fn active_runs_remain_visible_after_skipped_runs_fill_the_history_page() {
 }
 
 #[tokio::test]
+async fn scheduled_message_delivery_fences_a_stale_send_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db"))
+        .await
+        .unwrap();
+    let mut request = request(dir.path());
+    request.definition.schedule = AutomationSchedule::Once { at: time(60_000) };
+    request.definition.session = AutomationSession::Continue {
+        session_id: ash_protocol::SessionId::new("session").unwrap(),
+        thread_id: ash_protocol::ThreadId::new("thread").unwrap(),
+    };
+    let pending = store.write(&request, time(0)).await.unwrap();
+    store.poll(time(0), time(60_000)).await.unwrap();
+    request.command_id = "pause-before-send".into();
+    request.expected_revision = pending.revision;
+    request.status = AutomationStatus::Paused;
+    assert!(matches!(
+        store.write(&request, time(60_001)).await,
+        Err(AutomationError::Conflict)
+    ));
+    assert_eq!(store.runs("daily", 100).await.unwrap().len(), 1);
+    assert_eq!(store.list().await.unwrap()[0].next_run_at, None);
+}
+
+#[tokio::test]
 async fn overdue_once_runs_after_restart_and_does_not_repeat() {
     let dir = tempfile::tempdir().unwrap();
     let store = AutomationStore::open(&dir.path().join("state.db"))

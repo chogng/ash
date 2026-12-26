@@ -3730,6 +3730,44 @@ suite('sessions browser component', () => {
 	}
 
 
+	test('Scheduled messages open from the matching session row only', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&automations&scheduledMessage&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const list = page.locator('.ash-sessions-list:visible');
+		const indicator = list.getByRole('button', { name: '定时消息 (1)' });
+		await expect(indicator).toHaveCount(1);
+		await expect(indicator.locator('..')).toContainText('Task from Host A');
+		await indicator.press('Enter');
+		const card = page.locator('.ash-session-scheduled-card');
+		await expect(card).toContainText('Check the pending build');
+		await expect(card.getByRole('button', { name: '立即发送' })).toBeEnabled();
+		await page.keyboard.press('Escape');
+		await expect(card).toBeHidden();
+	});
+
+	test('Inbox advances after a reply and offers a return to the original session', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&inbox&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const inbox = page.getByRole('button', { name: /^收件箱/u });
+		await inbox.click();
+		await page.getByRole('button', { name: 'Task from Host A 未读回复' }).click();
+		const input = page.locator('.ash-sessions-chat-slot.active form.ash-chat-input-container').getByRole('textbox');
+		await expect(input).toBeFocused();
+		const editor = new Editor(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-part'));
+		await editor.waitForTypeInEditor('Continue');
+		await editor.input.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([{ host: 'Host A', text: 'Continue' }]);
+		const prompt = page.getByRole('dialog', { name: '会话位置' });
+		await expect(prompt).toContainText('收件箱已打开下一个会话。可返回“Task from Host A”。');
+		await prompt.getByRole('button', { name: '返回会话' }).click();
+		await expect(prompt).toBeHidden();
+		await expect(input).toBeFocused();
+	});
+
 	test('Inbox follows the workspace mode and keeps unanswered requests after opening them', async function () {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?multiHost&inbox&locale=zh-CN');
