@@ -15,6 +15,7 @@ import { defineComponentFixture, defineThemedFixtureGroup } from './fixtureUtils
 
 export default defineThemedFixtureGroup({ path: 'shared/' }, {
 	ButtonsAndMenu: defineComponentFixture({
+		source: 'src/ash/base/browser/ui/menu/menu.ts',
 		labels: ['blocks-ci'],
 		render: ({ container, disposableStore }) => {
 			for (const presentation of ['primary', 'secondary', 'quiet'] as const) {
@@ -30,6 +31,7 @@ export default defineThemedFixtureGroup({ path: 'shared/' }, {
 		},
 	}),
 	SelectAndList: defineComponentFixture({
+		source: 'src/ash/base/browser/ui/list/listWidget.ts',
 		labels: ['blocks-ci'],
 		render: ({ container, disposableStore }) => {
 			const select = disposableStore.add(new SelectBox(container, {
@@ -52,6 +54,7 @@ export default defineThemedFixtureGroup({ path: 'shared/' }, {
 		},
 	}),
 	TreeAndInput: defineComponentFixture({
+		source: 'src/ash/base/browser/ui/tree/objectTree.ts',
 		labels: ['blocks-ci'],
 		render: ({ container, disposableStore }) => {
 			disposableStore.add(new InputBox(container, { ariaLabel: 'Fixture input', presentation: 'field', inputBoxStyles: defaultInputBoxStyles }));

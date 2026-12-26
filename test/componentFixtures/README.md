@@ -4,6 +4,10 @@ Run from the repository root:
 
 ```sh
 pnpm component-explorer
+node test/componentFixtures/build.mts
+node test/componentFixtures/build.mts --serve
+node test/componentFixtures/find.mts ToolCall
+node test/componentFixtures/performance.mts
 pnpm test:component-fixtures
 pnpm test:component-fixtures:unit
 pnpm test:component-fixtures:ci
@@ -13,7 +17,58 @@ node test/componentFixtures/cssOrderScan.mts
 node test/componentFixtures/cssOrderBisect.mts --fixture-id-regex '^shared/SelectAndList/ash-dark$'
 ```
 
-The explorer command prints its local URL. Open it to filter fixtures, preview a theme, inspect the actual CSS source order, reverse that order, and reset it. Stop the server with Ctrl+C. The test command reuses the browser integration runner's process lifecycle and Playwright selection. It checks the explorer and scanner with deliberate faults, then executes the real scan and bisection commands. For direct Node commands on a fresh checkout, run `pnpm prepare:generated` first.
+The explorer command prints a local URL. Stop the server with Ctrl+C after use. For direct Node commands on a fresh checkout, run `pnpm prepare:generated` first.
+
+## Static website and index
+
+The [Pages workflow](../../.github/workflows/pages.yml) rebuilds the [public site](https://chogng.github.io/ash/ui/) on pushes to `main` that touch the component sources, examples, assets or build inputs. A failed build leaves the previous site online. To rebuild manually, run `gh workflow run pages.yml --ref main`. The old `gh-pages` snapshot is no longer used. Only use public sample data in fixtures.
+
+Run `node test/componentFixtures/build.mts` to produce `.build/component-fixtures/site/`. The build uses the repository's Playwright Chromium installation to check the default preview and export `catalog.json`. Run `node test/componentFixtures/build.mts --serve` to serve that directory on loopback. For an internal site, serve the entire directory at one HTTP(S) origin with its relative paths intact. It contains bundled product code, local sample data and repo-relative paths. The website needs no live workspace, model provider or app server. A fresh build replaces the previous output.
+
+`node test/componentFixtures/find.mts SearchBox` queries the built catalog by name, description, implementation path, example path or control option. Results group theme variants and prefer light mode unless a themed ID was supplied. Open the relative `preview` URL on the printed server. Read `source` for implementation and `exampleSource` for composition. Native HTML examples can omit `source`. Rebuild after editing fixtures. In development the browser catalog updates with the source.
+
+## Browse and reproduce a component
+
+The sidebar groups scenarios by purpose, with one entry per scenario across all four themes. Search by component name, fixture ID, description or source path. A full themed ID selects that theme when the matching entry opens. The default page is Button. **Host** defaults to Agent Window, using the production window styles, default fonts and desktop selectors. Shared controls removes that window context for comparison. Neither option starts a full app or reads the user's settings. Direct screenshot fixtures without the preview flag keep the original isolated environment.
+
+- **Foundations** shows registered base colors, font sizes, spacing, corner radii and a selection of product icons.
+- **Actions, Forms, Navigation and Display** use production controls. Properties sets their initial options. Changing a property disposes the current control and mounts a fresh instance in the same preview. Typing into a field or toggling a checkbox affects only that instance. Reset restores default properties.
+- **Layout, Overlays and Feedback** include a 1,000-row managed list, a real notification, form validation, a dialog and anchored popups.
+- **Agent** includes drafts and local attachments, recovery, tool state and groups, a Markdown replay, plan, approval and a unified diff source view. The fixtures use local data. Approving a command does not execute it.
+- **Performance** exercises a foreground binding under synthetic background updates.
+- **Shared examples and Editor** retain the composed fixtures, including open popups and list navigation.
+
+Theme changes both the explorer and its preview. Width sets the fixture container to 320 or 768 CSS pixels. Default keeps the screenshot harness width, constrained by the preview panel. Copy link preserves scenario, theme, width and non-default properties on the current server. Copy code copies the example with those properties. Examples assume an owning `DisposableStore` named `store`, a host `container` and the referenced imports.
+
+The footer exposes the exact fixture ID. The development server also exposes the source order and controls to reverse and reset it. A static build bundles CSS and has no per-file order diagnostics. The browser console exposes `window.componentExplorer.catalog` with one record per themed fixture, including any declared controls and production source. Screenshot and CSS order commands visit isolated fixtures with default properties.
+
+## Component examples
+
+Follow [Adding fixtures](#adding-fixtures). Choose `definePlayground` for bounded controls and copyable examples, or `defineComponentFixture` for composed interactions. Expose the real source path and describe the keyboard behavior. Use local data and isolated services. Keep the initial frame deterministic. Put listeners, timers and controls in the provided disposal scope.
+
+| Example    | Contract                                                                          | Browser check                                                  |
+| ---------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Button     | `new Button(container, options)` with an accessible label even in icon-only mode  | Change presentation, disable, reset and copy                   |
+| SearchBox  | `SessionsSearchBox` with the variant appropriate to its host                      | Search by source, focus, type and switch variants              |
+| SessionRow | `SessionListRowRenderer` and `InputBox` composed in a `DomWidget`                 | Select two sessions, attach a file and restore a draft         |
+| ToolCall   | `ChatToolProgressSubPart.render(invocation)` with the shared disclosure listeners | Change execution state, expand, collapse and release the group |
+
+The [session example](../../src/ash/workbench/test/browser/componentFixtures/sessionRow.fixture.ts) keeps the model outside the view. The host places the root returned by `createObservable` and transfers focus and selection on replacement. The view owns listeners and subscriptions. The [chat examples](../../src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts) scope nested work to expanded groups and cancel timers on teardown. Browser assertions live in [explorer.spec.ts](playwright/tests/explorer.spec.ts) and [composition.spec.ts](playwright/tests/composition.spec.ts).
+
+## Performance
+
+The website's StreamingLab runs on demand. It changes 32 background observable values and one foreground value over 120 frames. It counts foreground updates and keeps the input editable. Timing varies with display cadence and background tab throttling.
+
+```sh
+node test/componentFixtures/performance.mts --source-ref HEAD --out .build/component-fixtures/performance/before.json
+node test/componentFixtures/performance.mts --baseline .build/component-fixtures/performance/before.json
+```
+
+The CLI starts an isolated local fixture server. It uses the actual browser transcript and chat composer. One warm-up page precedes three fresh measured pages by default. Each page runs the same 128-chunk prose and mixed Markdown workloads, 128 updates while hidden, 100 history turns with tools and code, and typing during 90 appended messages. A missing final marker, changed code, hidden DOM mutation, lost input or unbounded history fails the run. Raw samples and the median of per-run metrics go under `.build/component-fixtures/performance/`.
+
+Keydown to the second animation frame approximates a rendering opportunity. It cannot establish physical display latency. Mounted history rows include overscan. Heap samples are post-GC JavaScript heap sizes before mounting, during chat and after widget disposal, including retained fixture services and browser caches. They do not measure process memory. This runner excludes Electron startup, Rust, IPC and provider latency.
+
+Compare reports from the same machine, Chromium version, viewport and run count. Use `--source-ref <commit>` to load the production modules from a temporary Git archive. The driver, generated protocol, extensions and installed dependencies stay on the current checkout. Use compatible revisions and run `pnpm prepare:generated` first. Omit the flag to measure the working tree. Keep the machine idle. A positive percentage indicates an increase. Only pass `--max-regression <percent>` with `--baseline` after repeated measurements establish the noise range. Without a threshold the comparison is informational. Inspect the raw samples when the median is near the browser clock resolution.
 
 ## Files and entry points
 
@@ -101,7 +156,7 @@ CI uses the same prepared runner commands on Windows with lockfile-pinned full C
 
 ## Adding fixtures
 
-The explorer discovers `src/**/*.fixture.ts`. Keep shared workbench fixtures in `src/ash/workbench/test/browser/componentFixtures/`; import helpers from its `fixtureUtils.ts`. Each file default-exports `defineThemedFixtureGroup({ path: 'feature/' }, scenarios)`. It expands each scenario into Ash Light, Dark, High Contrast Dark, and High Contrast Light. Fixture IDs must be unique.
+The explorer discovers `src/**/*.fixture.ts`. Keep shared workbench fixtures in `src/ash/workbench/test/browser/componentFixtures/`; import helpers from its `fixtureUtils.ts`. Each file default-exports an array of themed fixtures. Use `defineThemedFixtureGroup({ path: 'feature/' }, scenarios)` to expand each scenario into Ash Light, Dark, High Contrast Dark, and High Contrast Light. Fixture IDs must be unique.
 
 ```ts
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -122,6 +177,10 @@ Render the actual production component and register its resources in `disposable
 
 Fixtures have separate iframe documents. They share the eagerly discovered fixture modules' CSS, allowing interactions between shared base styles and component styles to be exercised. They do not use shadow DOM, a synthetic copy of the component, or a separate service registration framework. Add domain services only when a real fixture needs them, following the existing test service owners.
 
+### Adding a playground
+
+Use [controls.fixture.ts](../../src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts) as the example for single controls. Declare the public source path, a short description, keyboard behavior and controls in `definePlayground`. A boolean supplies its own default. An array lists allowed strings with the default first. The helper validates URL values before calling `create` in the explorer and the preview. Keep `create` pure and use the same values for the example and the live control. Register resources in `mount` with the provided store. Use `defineComponentFixture` for asynchronous setup or separately sampled popup roots.
+
 ## What the scanner verifies
 
 The scanner runs against the Vite development server so each source CSS document has real `data-vite-dev-id` metadata. It moves those existing stylesheet nodes between fixed comment slots; it does not append a second, reparsed copy of a stylesheet. Dynamic theme styles keep their slots. Changes to the source CSS during a scan invalidate the run.
@@ -140,4 +199,4 @@ Statuses are explicit:
 
 Rendering errors make either command exit with status 1 after diagnostics are saved. Findings and incomplete coverage remain in the reports and add annotations in the browser tests; this is an exploratory scanner, so findings alone do not fail it. The existing explorer test also gates SelectBox/List geometry, disabled options and keyboard focus across all four themes with List CSS loaded last. Keep other targeted behavioral regressions in the component owner's `.test.ts`, such as the ActionWidget control geometry checks. Bisection without an explicit fixture filter, or with a filter matching several fixtures, fails with an actionable error.
 
-Current coverage is three real component groups × four themes: Buttons/Menu, SelectBox/List (including its popup), and ObjectTree/InputBox/find input. A clean reversal is evidence for these rendered states, not proof that every permutation, interaction state, production bundle, or component in the repository is independent of CSS order. One confirmed pair does not enumerate every conflict in a fixture.
+A clean reversal covers only the sampled states. It cannot establish CSS order independence across every permutation, interaction state or production bundle. One confirmed pair does not enumerate every conflict in a fixture.

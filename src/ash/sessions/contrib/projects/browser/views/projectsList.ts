@@ -237,17 +237,20 @@ export class ProjectsList extends ProjectCatalog {
 	}
 
 	private renderLoading(): void {
-		const document = this.feedback.ownerDocument;
-		const placeholder = (className: string) =>
-			h(document, 'span', { className: `ash-projects-placeholder ${className}` });
-		const skeleton = h(document, 'div', {
-			className: 'ash-projects-skeleton ash-projects-grid',
-			attributes: { 'aria-hidden': 'true' },
-		});
-		for (let index = 0; index < 6; index++) {
-			skeleton.append(h(document, 'div', { className: 'ash-project-card ash-projects-skeleton-card' },
-				placeholder('ash-project-card-icon'), placeholder('ash-projects-skeleton-name')));
-		}
-		this.feedback.append(skeleton);
+		this.feedback.append(createProjectSkeleton(this.feedback.ownerDocument));
 	}
+}
+
+export function createProjectSkeleton(document: Document): HTMLElement {
+	const placeholder = (className: string) =>
+		h(document, 'span', { className: `ash-projects-placeholder ${className}` });
+	const skeleton = h(document, 'div', {
+		className: 'ash-projects-skeleton ash-projects-grid',
+		attributes: { 'aria-hidden': 'true' },
+	});
+	for (let index = 0; index < 6; index++) {
+		skeleton.append(h(document, 'div', { className: 'ash-project-card ash-projects-skeleton-card' },
+			placeholder('ash-project-card-icon'), placeholder('ash-projects-skeleton-name')));
+	}
+	return skeleton;
 }

@@ -3,6 +3,28 @@
 	<head>
 		<meta charset="UTF-8" />
 		<title>Ash component fixture</title>
+		<style>
+			:is(body, main).in-explorer {
+				overflow: auto;
+			}
+			:is(body, main).centered-preview,
+			:is(body, main).playground-preview {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr);
+				place-items: safe center;
+				background: transparent;
+			}
+			html:has(.playground-preview),
+			body.ash-workbench:has(.playground-preview) {
+				background: transparent;
+			}
+			.playground-preview .ash-component-fixture {
+				text-align: center;
+			}
+			.playground-preview .ash-component-fixture > * {
+				text-align: initial;
+			}
+		</style>
 	</head>
 	<body data-mode="fixture">
 		<script type="module" src="./componentExplorer.ts"></script>

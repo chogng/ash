@@ -29,6 +29,12 @@
 	--ash-menu-contrast-shadow: none;
 }
 
+/* Menu shares the ActionBar root but owns its row layout in either import order. */
+.ash-action-bar.ash-menu {
+	display: grid;
+	gap: 0;
+}
+
 .ash-menu {
 	--ash-menu-divider-color: var(
 		--ash-menu-style-separator-color,
@@ -42,8 +48,6 @@
 		--ash-menu-item-padding-inline,
 		var(--ash-spacing-size80)
 	);
-	display: grid;
-	gap: 0;
 	box-sizing: border-box;
 	max-height: calc(
 		var(--ash-context-view-viewport-height, 100vh) -

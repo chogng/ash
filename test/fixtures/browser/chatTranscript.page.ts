@@ -863,6 +863,7 @@ declare global {
 			proposeVoiceTask(): void;
 			delayAppResources(): void;
 			appLogs(): readonly LogEntry[];
+			closeChatApp(): void;
 			retireChat(): void;
 			setChatVisible(visible: boolean): void;
 			chatDraft(): Promise<string | undefined>;
@@ -1766,6 +1767,21 @@ window.ashChatTranscriptIntegration = {
 	chatDraftContexts: async () => (await appChat?.captureDraft())?.draft.contexts,
 	chatDraftContextNames: async () => (await appChat?.captureDraft())?.draft.contexts.map(context => context.name) ?? [],
 	setChatVisible: visible => appChat?.setVisible(visible),
+	closeChatApp: () => {
+		if (!appChat) return;
+		const host = appChat.domNode.parentElement!;
+		resources.delete(appChat);
+		appChat.dispose();
+		appChat = undefined;
+		if (composerServices) {
+			resources.delete(composerServices);
+			composerServices.dispose();
+			composerServices = undefined;
+		}
+		appItems = [];
+		host.remove();
+		root.hidden = false;
+	},
 	retireChat: () => { appChatGeneration++; composerChanges.fire(); appChatThread = 'replacement-thread'; chatChanges.fire(); },
 	voiceState: () => voiceControls,
 	showVoiceIntroduction: () => { composerServices!.invokeFunction(CommandsRegistry.getCommand('agentsVoice.showIntroduction')!); },

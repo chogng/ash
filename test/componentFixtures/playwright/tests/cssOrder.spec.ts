@@ -25,7 +25,8 @@ async function imageRecorder(testInfo: TestInfo, id: string) {
 }
 
 test('component explorer discovers themed fixtures and exposes real CSS source order', async ({ page }) => {
-	await page.goto('/componentExplorer.html');
+	// Exercise the shared list cursor rules without the Agent Window desktop cursor override.
+	await page.goto('/componentExplorer.html?host=shared');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
 	const catalog = await page.evaluate(() => window.componentExplorer.catalog);
 	expect(catalog.length).toBeGreaterThanOrEqual(12);
@@ -195,4 +196,59 @@ test('scan command records every skipped batch when its budget expires', async (
 	expect(report.results.length).toBeGreaterThanOrEqual(12);
 	expect(report.results.every(result => result.status === 'not-scanned')).toBe(true);
 	expect(report.results.every(result => result.reason === 'Scan time budget exceeded')).toBe(true);
+});
+
+test('Agent recovery previews retain their theme and width on reload', async ({ page }) => {
+	await page.goto('/componentExplorer.html?fixture=agent/ChatRecovery/ConnectionLost/ash-dark');
+	const frame = page.frameLocator('#preview');
+	await frame.getByRole('button', { name: 'Retry' }).press('Enter');
+	await expect(frame.getByRole('status')).toContainText('Retry');
+	await page.getByRole('link', { name: 'ChatRecovery / UsageLimit', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('ash-light');
+	await page.getByRole('combobox', { name: 'Width', exact: true }).selectOption('320');
+	await page.reload();
+	await expect(page.getByRole('status')).toHaveText('agent/ChatRecovery/UsageLimit/ash-light');
+	await expect(frame.locator('html')).toHaveAttribute('data-color-theme', 'ash-light');
+	const host = frame.locator('.ash-component-fixture');
+	await expect(host).toHaveCSS('width', '320px');
+	expect(await host.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+	await frame.getByRole('button', { name: 'Open model settings' }).press('Enter');
+	await expect(frame.getByRole('status')).toContainText('Open model settings');
+});
+
+test('Menu owns row layout and keeps focus when action bar styles load last', async ({ page }) => {
+	for (const theme of ['ash-dark', 'ash-light', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+		await page.goto('/componentFixture.html?fixture=shared/ButtonsAndMenu/' + theme);
+		const menu = page.getByRole('menu');
+		const item = menu.getByRole('menuitem', { name: 'Open item' });
+		await item.focus();
+		const height = await menu.evaluate(element => element.getBoundingClientRect().height);
+		await page.evaluate(() => {
+			const api = window.componentFixture;
+			api.setOrder([...api.order()].reverse());
+		});
+		await expect(menu).toHaveCSS('display', 'grid');
+		await expect(menu).toHaveCSS('row-gap', '0px');
+		expect(await menu.evaluate(element => element.getBoundingClientRect().height)).toBe(height);
+		await expect(item).toBeFocused();
+		await item.press('ArrowDown');
+		await expect(item).toBeFocused();
+	}
+});
+
+test('Toolbars and changed file buttons keep their alignment in either stylesheet order', async ({ page }) => {
+	for (const [path, selector, property, expected] of [
+		['actions/ToolBar', '.ash-toolbar', 'align-items', 'center'],
+		['feedback/Toast', '.ash-toolbar', 'align-items', 'center'],
+		['agent/Diff', '.ash-chat-changed-file', 'justify-content', 'space-between'],
+	]) {
+		await page.goto('/componentFixture.html?fixture=' + path + '/ash-light');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await expect(page.locator(selector)).toHaveCSS(property, expected);
+		await page.evaluate(() => {
+			const api = window.componentFixture;
+			api.setOrder([...api.order()].reverse());
+		});
+		await expect(page.locator(selector)).toHaveCSS(property, expected);
+	}
 });

@@ -8,12 +8,6 @@
 	list-style: none;
 }
 
-.ash-chat-changed-file {
-	display: flex;
-	justify-content: space-between;
-	inline-size: 100%;
-}
-
 .ash-chat-changed-file-list .ash-changes-stats {
 	flex-shrink: 0;
 }
@@ -24,6 +18,9 @@
 }
 
 .ash-chat-edit-file-actions > .ash-chat-changed-file {
+	display: flex;
+	justify-content: space-between;
+	inline-size: 100%;
 	flex: 1;
 	min-inline-size: 0;
 }

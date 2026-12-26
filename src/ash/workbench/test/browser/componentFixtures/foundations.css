@@ -1,0 +1,32 @@
+.ash-component-fixture .fixture-token,
+.ash-component-fixture .fixture-icons > div {
+	display: grid;
+	align-items: center;
+	min-height: var(--ash-spacing-size400);
+	gap: var(--ash-spacing-size80);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+	user-select: text;
+}
+.ash-component-fixture .fixture-token {
+	grid-template-columns: var(--ash-spacing-size400) 1fr auto;
+}
+.ash-component-fixture .fixture-swatch:empty {
+	width: var(--ash-spacing-size280);
+	height: var(--ash-spacing-size240);
+	border-radius: var(--ash-cornerRadius-small);
+	background: var(--ash-accent-background);
+	outline: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	outline-offset: -1px;
+}
+.ash-component-fixture .fixture-icons {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+	gap: 0 var(--ash-spacing-size160);
+}
+.ash-component-fixture .fixture-icons > div {
+	grid-template-columns: auto 1fr;
+}
+.ash-component-fixture :is(.fixture-token, .fixture-icons) code {
+	font: var(--ash-fontSize-label1) var(--ash-font-family-monospace);
+	overflow-wrap: anywhere;
+}

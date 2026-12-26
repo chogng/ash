@@ -192,10 +192,8 @@ The [Pages workflow](../.github/workflows/pages.yml) publishes both installers u
 `/cli/` from the latest stable release after platform publication, on an installer change,
 or on manual dispatch. Until the first stable release, the workflow keeps the previously
 published scripts. Installation requires matching packages on GitHub Releases.
-The same deployment serves [Component Explorer](https://chogng.github.io/ash/ui/)
-from the `ui/` directory of the `gh-pages` branch. To refresh the site, replace that
-directory with the contents of `.build/component-fixtures/site/`, push the updated
-branch, and run `gh workflow run pages.yml --ref main` from the repository.
+The same deployment builds [Component Explorer](https://chogng.github.io/ash/ui/)
+from `main`. See the [component publishing guide](../test/componentFixtures/README.md#static-website-and-index).
 
 On macOS, Linux, and WSL, ensure `~/.local/bin` is on `PATH` to invoke `ash` after installation.
 

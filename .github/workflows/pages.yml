@@ -4,8 +4,22 @@ on:
   push:
     branches: [main]
     paths:
-      - build/code/install.sh
-      - build/code/install.ps1
+      - src/**
+      - resources/**
+      - test/componentFixtures/**
+      - test/fixtures/browser/**
+      - build/**
+      - crates/editor-view/**
+      - crates/app-server-protocol/**
+      - scripts/cargo.py
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .nvmrc
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/actions/setup-playwright/**
       - .github/workflows/pages.yml
   workflow_dispatch:
   workflow_run:
@@ -20,20 +34,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024
+        with:
+          install: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.11"
+      - uses: ./.github/actions/setup-ubuntu-apt
+      - name: Install frontend dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libx11-dev libxkbfile-dev libcap-dev libssl-dev pkg-config
+          pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-playwright
+        with:
+          install-args: --with-deps chromium
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          workspaces: ". -> .build/cargo"
+          shared-key: component-pages
+          cache-workspace-crates: true
+          cache-on-failure: true
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          path: |
+            .build/tools/arkdown
+            .build/editor-view
+          key: pages-wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/editor-view/**', 'build/browser_wasm.py') }}
+      - name: Build and smoke test Component Explorer
+        run: |
+          pnpm protocol:generate
+          python -B -c 'from build.browser_wasm import EDITOR_VIEW, prepare; prepare(EDITOR_VIEW)'
+          node test/componentFixtures/build.mts
+
       # Installers may require commands introduced by their matching CLI release.
       # Never publish a main-branch installer ahead of the available binaries.
       - name: Resolve the released installer revision
@@ -57,19 +103,11 @@ jobs:
         with:
           ref: ${{ steps.release.outputs.ref }}
           persist-credentials: false
+          path: released
           sparse-checkout: build/code
 
-      - name: Check out the static Component Explorer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/heads/gh-pages
-          path: explorer
-          persist-credentials: false
-
-      - name: Configure Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
       - name: Stage installation scripts
+        working-directory: released
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/ash-pages/cli"
@@ -83,12 +121,13 @@ jobs:
         shell: bash
         run: |
           site="$RUNNER_TEMP/ash-pages"
-          test -z "$(find explorer/ui -type l -print -quit)"
+          explorer=.build/component-fixtures/site
+          test -z "$(find "$explorer" -type l -print -quit)"
           for file in index.html componentFixture.html componentExplorer.html catalog.json; do
-            test -s "explorer/ui/$file"
+            test -s "$explorer/$file"
           done
-          jq -e 'type == "array" and length > 0' explorer/ui/catalog.json > /dev/null
-          cp -R explorer/ui "$site/ui"
+          jq -e 'type == "array" and length > 0' "$explorer/catalog.json" > /dev/null
+          cp -R "$explorer" "$site/ui"
           cat > "$site/index.html" <<'HTML'
           <!doctype html>
           <html lang="en">
@@ -105,6 +144,20 @@ jobs:
           path: ${{ runner.temp }}/ash-pages
           include-hidden-files: true
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Deploy Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

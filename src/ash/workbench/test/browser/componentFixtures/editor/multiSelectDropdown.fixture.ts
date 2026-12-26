@@ -16,8 +16,9 @@ const sections: readonly IMultiSelectDropdownSection[] = [
 
 function fixture(searchable: boolean): ReturnType<typeof defineComponentFixture> {
 	return defineComponentFixture({
+		source: 'src/ash/platform/actionWidget/browser/multiSelectDropdown.ts',
 		render: async ({ container, disposableStore }) => {
-			container.style.width = '340px';
+			container.style.maxWidth = 'min(340px, 100%)';
 			container.style.height = '360px';
 			const services = disposableStore.add(new InstantiationService());
 			services.registerInstance(IContextViewService, disposableStore.add(new BrowserContextViewService(container)));

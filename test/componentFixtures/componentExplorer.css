@@ -1,58 +1,360 @@
 .ash-component-explorer {
+	--surface: color-mix(
+		in srgb,
+		var(--ash-foreground) 4%,
+		var(--ash-editor-background)
+	);
 	display: grid;
-	grid-template-columns: 280px minmax(0, 1fr);
-	height: 100vh;
-	gap: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size80);
+	grid-template-columns: 248px minmax(0, 1fr);
+	height: 100%;
+	background: var(--ash-editor-background);
+	font-family: "Ash Sans", var(--ash-font-family);
+	line-height: 1.5;
 }
-.ash-component-explorer aside,
-.ash-component-explorer section {
-	min-width: 0;
-	overflow: auto;
+
+.ash-component-explorer [hidden] {
+	display: none;
 }
-.ash-component-explorer section {
+
+.ash-component-explorer :is(a, button, input, select, summary):focus-visible {
+	outline: 2px solid var(--ash-focusBorder);
+	outline-offset: 2px;
+}
+
+.ash-component-explorer aside {
 	display: flex;
 	flex-direction: column;
+	min-height: 0;
+	border-right: 1px solid var(--ash-border);
+	background: var(--surface);
 }
-.ash-component-explorer h1 {
-	font-size: var(--ash-fontSize-heading2);
-}
-.ash-component-explorer label,
-.ash-component-explorer input {
-	display: block;
-	width: 100%;
-}
-.ash-component-explorer ul {
-	list-style: none;
-	padding: 0;
-}
-.ash-component-explorer a {
-	display: block;
-	padding: var(--ash-spacing-size40);
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-.ash-component-explorer a[aria-current="page"] {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-.ash-component-explorer-actions {
+
+.ash-component-explorer .brand,
+.ash-component-explorer .search,
+.ash-component-explorer .toolbar,
+.ash-component-explorer .toolbar-actions,
+.ash-component-explorer .content header,
+.ash-component-explorer .diagnostics {
 	display: flex;
-	gap: var(--ash-spacing-size80);
 	align-items: center;
-	padding-bottom: var(--ash-spacing-size80);
+	gap: 12px;
 }
-.ash-component-explorer iframe {
+
+.ash-component-explorer .brand {
+	padding: 20px 24px;
+	font-weight: 600;
+	font-size: 18px;
+	letter-spacing: -0.03em;
+}
+
+#brand-icon {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-foreground);
+	color: var(--ash-editor-background);
+}
+
+.ash-component-explorer .search {
+	gap: 8px;
+	margin: 0 16px 8px;
+	padding: 6px 10px;
+	border: 1px solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-input-background);
+	color: var(--ash-description-foreground);
+}
+
+.ash-component-explorer .search:focus-within {
+	outline: 2px solid var(--ash-focusBorder);
+}
+
+.ash-component-explorer .search input {
+	border: 0;
+	padding: 0;
+	min-width: 0;
 	width: 100%;
-	min-height: 360px;
-	flex: 1;
-	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	color: var(--ash-input-foreground);
+	background: transparent;
+	outline: none;
 }
-.ash-component-explorer details {
-	max-height: 240px;
+
+.ash-component-explorer .search input::placeholder {
+	color: var(--ash-description-foreground);
+}
+
+#fixtures {
+	overflow: auto;
+	padding: 0 12px 24px;
+	scroll-padding: 12px;
+}
+
+#fixtures h2,
+.ash-component-explorer #section {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ash-description-foreground);
+}
+
+#fixtures h2 {
+	margin: 20px 12px 6px;
+}
+
+#fixtures a:not([hidden]) {
+	display: block;
+	padding: 6px 12px;
+	border-radius: var(--ash-cornerRadius-medium);
+	text-decoration: none;
+	color: var(--ash-foreground);
+	overflow-wrap: anywhere;
+}
+
+#fixtures a:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+#fixtures a[aria-current]:not(:focus-visible) {
+	color: var(--ash-accent-foreground);
+	font-weight: 600;
+	background: color-mix(
+		in srgb,
+		var(--ash-accent-foreground) 9%,
+		transparent
+	);
+	outline: 1px solid var(--ash-contrastBorder);
+}
+
+#no-results {
+	margin: 12px 24px;
+}
+
+.ash-component-explorer > section {
+	min-width: 0;
+	overflow: auto;
+	scrollbar-gutter: stable;
+}
+
+.ash-component-explorer .toolbar {
+	justify-content: space-between;
+	border-bottom: 1px solid var(--ash-border);
+	padding: 16px 32px;
+	flex-wrap: wrap;
+}
+
+.ash-component-explorer .toolbar-actions,
+.ash-component-explorer .diagnostics {
+	flex-wrap: wrap;
+}
+
+.ash-component-explorer .toolbar label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--ash-description-foreground);
+}
+
+.ash-component-explorer :is(button, select) {
+	border: 1px solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-medium);
+	padding: 4px 8px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--ash-foreground);
+	background-color: var(--ash-editor-background);
+	cursor: pointer;
+	min-height: 30px;
+}
+
+.ash-component-explorer :is(button, select):enabled:hover {
+	background-color: var(--ash-list-hoverBackground);
+}
+
+.ash-component-explorer button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.ash-component-explorer .content {
+	max-width: 1000px;
+	margin: 0 auto;
+	padding: 32px;
+	user-select: text;
+}
+
+.ash-component-explorer h1 {
+	font-size: var(--ash-fontSize-heading1);
+	font-weight: 600;
+	letter-spacing: -0.025em;
+	line-height: 1.25;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-component-explorer h2 {
+	font-weight: 600;
+	font-size: 14px;
+	margin: 0;
+}
+
+.ash-component-explorer p {
+	margin: 8px 0 0;
+	color: var(--ash-description-foreground);
+}
+
+#description {
+	font-size: 14px;
+	max-width: 68ch;
+}
+
+.ash-component-explorer .playground {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	margin-top: 24px;
+	border-radius: var(--ash-cornerRadius-large);
+	border: 1px solid var(--ash-widget-border);
+	overflow: hidden;
+}
+
+.ash-component-explorer .stage {
+	display: flex;
+	min-height: 260px;
+	background-color: var(--ash-editor-background);
+}
+
+.ash-component-explorer .stage:has(.tall) {
+	min-height: 400px;
+}
+
+.ash-component-explorer .playground:has(#controls:not([hidden])) .stage {
+	min-height: 240px;
+	background-image: radial-gradient(
+		color-mix(in srgb, var(--ash-foreground) 14%, transparent) 0.8px,
+		transparent 0.9px
+	);
+	background-position: center;
+	background-size: 16px 16px;
+}
+
+.ash-component-explorer iframe {
+	flex: 1;
+	min-width: 0;
+	width: 100%;
+	border: 0;
+}
+
+#controls {
+	background: var(--surface);
+	width: 258px;
+	padding: 16px 20px 20px;
+	border-left: 1px solid var(--ash-border);
+}
+
+.ash-component-explorer .content header,
+#fields label {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+#fields label {
+	margin-top: 16px;
+	font-size: 12px;
+}
+
+#fields select {
+	width: 118px;
+}
+
+#fields input {
+	accent-color: var(--ash-accent-background);
+	width: 16px;
+	height: 16px;
+	margin: 0;
+}
+
+.ash-component-explorer :is(#usage, #keyboard, #source, footer) {
+	margin-top: 24px;
+}
+
+.ash-component-explorer :is(pre, code) {
+	font:
+		12px/1.65 "Ash Mono",
+		var(--ash-font-family-monospace);
+	overflow-wrap: anywhere;
+	tab-size: 2;
+}
+
+.ash-component-explorer pre {
+	margin: 8px 0 0;
+	border-radius: var(--ash-cornerRadius-large);
+	border: 1px solid var(--ash-border);
+	background-color: var(--surface);
+	padding: 16px 20px;
 	overflow: auto;
 }
-.ash-component-explorer code {
-	overflow-wrap: anywhere;
+
+#source code {
+	display: block;
+	margin-top: 8px;
+	color: var(--ash-description-foreground);
+}
+
+.ash-component-explorer footer {
+	border-top: 1px solid var(--ash-border);
+	padding-top: 16px;
+	color: var(--ash-description-foreground);
+}
+
+#status {
+	margin-right: auto;
+}
+
+.ash-component-explorer summary {
+	margin-top: 12px;
+	cursor: pointer;
+}
+
+@media (max-width: 980px) {
+	.ash-component-explorer {
+		grid-template-columns: 210px minmax(0, 1fr);
+	}
+	.ash-component-explorer :is(.toolbar, .content) {
+		padding: 20px;
+	}
+	.ash-component-explorer .playground {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	#controls {
+		width: auto;
+		border-left: 0;
+		border-top: 1px solid var(--ash-border);
+	}
+	#fields {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+		column-gap: 24px;
+	}
+}
+
+@media (max-width: 680px) {
+	.ash-component-explorer {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(148px, 30vh) minmax(0, 1fr);
+	}
+	.ash-component-explorer aside {
+		border: 0;
+		border-bottom: 1px solid var(--ash-border);
+	}
+	.ash-component-explorer .brand {
+		padding: 8px 16px;
+	}
+	.ash-component-explorer .toolbar-actions {
+		gap: 8px;
+	}
 }
