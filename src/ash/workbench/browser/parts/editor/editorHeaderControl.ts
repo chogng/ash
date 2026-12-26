@@ -321,7 +321,11 @@ export class EditorHeaderControl extends Disposable {
 		this.symbolListeners.add(model.onDidChangeContent(invalidate));
 		this.symbolListeners.add(model.onDidChangeLanguage(invalidate));
 		this.symbolListeners.add(this.languageFeatures!.documentSymbolProvider.onDidChange(invalidate));
-		this.symbolListeners.add(control.onDidChangeCursorSelection(() => this.updateCurrentSymbol(control.getPosition?.() ?? null)));
+		this.symbolListeners.add(control.onDidChangeCursorSelection(() => {
+			// Invalidation already removed the symbol path. Until the new
+			// outline arrives, moving the caret cannot change the breadcrumbs.
+			if (this.outline) this.updateCurrentSymbol(control.getPosition?.() ?? null);
+		}));
 		void this.loadSymbols(model, control);
 	}
 

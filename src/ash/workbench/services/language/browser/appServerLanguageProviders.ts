@@ -1,5 +1,5 @@
 import { exceedsLanguageDocumentBudget, languageDocumentDelay, largeDocumentLength } from './languageDocumentBudget.js';
-import { raceCancellationError, timeout } from '../../../../base/common/async.js';
+import { raceCancellation, raceCancellationError, timeout } from '../../../../base/common/async.js';
 import { throwIfCancelled, CancellationTokenSource, withAbortSignal, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { MarkdownString, MarkdownStringTextNewlineStyle } from '../../../../base/common/htmlContent.js';
 import { noneDisposable, Disposable, MutableDisposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -55,7 +55,10 @@ async function backgroundRevisionReady(model: ITextModel, token: CancellationTok
 			await timeout(16);
 		});
 	}
-	await raceCancellationError(ready, token);
+	// Several providers can be waiting on the same revision. Wake them on
+	// cancellation, but build their errors outside the synchronous edit stack.
+	await raceCancellation(ready, token);
+	throwIfCancelled(token);
 	return !model.isDisposed() && model.getVersionId() === version;
 }
 

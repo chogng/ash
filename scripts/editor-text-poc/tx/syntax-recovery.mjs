@@ -155,13 +155,13 @@ async function check(launchElectron, backend) {
 		if (message.type() === 'error' || message.type() === 'warning') console.error(message.text().slice(0, 250));
 	});
 	await driver.workbench.openExplorer();
-	await page.evaluate(async ({ chunk, visibleLines, traceCpu, compareMicrotask }) => {
+	await page.evaluate(async ({ chunk, visibleLines, traceCpu, tracePaint, compareMicrotask }) => {
 		const prototype = (await import(new URL('../../assets/' + chunk, location.href))).TextModel.prototype;
 		const register = prototype.registerViewModel;
 		prototype.registerViewModel = function (...args) {
 			if (this.uri.path.endsWith('/' + window.fixture) && window.model !== this) {
 				window.model = this;
-				if (traceCpu) window.probeViewModel = args[0];
+				if (traceCpu || tracePaint) window.probeViewModel = args[0];
 				// VS Code samples after the edit stack unwinds. Record that
 				// checkpoint separately from Ash's synchronous readiness event.
 				if (compareMicrotask) {
@@ -218,7 +218,7 @@ async function check(launchElectron, backend) {
 				window.microtaskReady = window.commonReady = window.firstLine = window.recovery = undefined;
 			}
 		}, true);
-	}, { chunk, visibleLines, traceCpu, compareMicrotask });
+	}, { chunk, visibleLines, traceCpu, tracePaint, compareMicrotask });
 	for (const n of sizes) {
 		const name = 'test' + n + '.js';
 		await page.evaluate(name => { window.fixture = name; window.model = window.initialInput = undefined; }, name);
@@ -289,9 +289,9 @@ async function check(launchElectron, backend) {
 				if (current === session) return;
 				current = session;
 				const { update, request, parseLocal } = session;
-				if (parseLocal) session.parseLocal = function (change, tokens) {
+				if (parseLocal) session.parseLocal = function (change, tokens, previousLine) {
 					performance.mark('ash.syntaxProbe.localStart.' + change.version);
-					try { return parseLocal.call(this, change, tokens); }
+					try { return parseLocal.call(this, change, tokens, previousLine); }
 					finally { performance.mark('ash.syntaxProbe.localEnd.' + change.version); }
 				};
 				session.update = function (change) {
@@ -459,7 +459,9 @@ async function check(launchElectron, backend) {
 			} else {
 				assert.equal((row.reuse ?? row.query)?.execution, 'rust');
 			}
-			if (scenario === 'commentFar') assert.equal(row.query?.execution, 'rust', 'Unproven comment boundary must fall back');
+			if (n === sizes.at(-1) && (scenario === 'commentFar' || scenario === 'commentLong')) {
+				assert.ok(row.local, 'Expected a local parse inside the verified block comment at version ' + version);
+			}
 			if (requireLocal) assert.ok(row.local, 'Expected a fresh in-process parse for ' + backend + ' version ' + version);
 			if (traceCpu && row.query) assert.ok(measured.renderer.phases.request && measured.renderer.phases.reply);
 			assert.ok(row.inputAt <= row.observedAt && row.inputAt <= row.contentEventAt);
@@ -480,6 +482,21 @@ async function check(launchElectron, backend) {
 		}
 		samples.sort((a, b) => a - b);
 		if (tracePaint) await page.evaluate(() => window.textObserver.disconnect());
+		// Check the frame after the last edit, outside the timing loop. A row
+		// mutation alone does not guarantee that the caret followed the edit.
+		const caret = tracePaint && audit ? await page.evaluate(async () => {
+			await new Promise(requestAnimationFrame);
+			const vm = window.probeViewModel;
+			const view = vm.events._eventHandlers.find(h => h.prepareRenderPass);
+			const cursor = view.viewCursors.getLastRenderData()[0];
+			if (!cursor?.position.equals(vm.getPrimaryCursorState().viewState.position)) throw new Error('Stale cursor');
+			const box = cursor.domNode.getBoundingClientRect();
+			const bounds = view.domNode.domNode.getBoundingClientRect();
+			if (!box.height || box.right < bounds.left || box.left > bounds.right || box.bottom < bounds.top || box.top > bounds.bottom) {
+				throw new Error('Cursor outside editor ' + JSON.stringify({ box, bounds }));
+			}
+			return { ...cursor.position, scrollLeft: view.currentLayout.scrollPosition.left };
+		}) : undefined;
 		// Include late cancellations, after all timed samples. A pair of consumers
 		// must join the last version, even if that version is still in flight.
 		const structureAudit = audit ? await page.evaluate(async version => {
@@ -510,7 +527,7 @@ async function check(launchElectron, backend) {
 					detail.model === model.uri.path && detail.version === version && detail.completed));
 			return { version, recoveryMs, operation };
 		});
-		console.log(JSON.stringify({ backend, scenario, n, rounds, keys, structureAudit, overlap, initialInput, paths, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
+		console.log(JSON.stringify({ backend, scenario, n, rounds, keys, structureAudit, caret, overlap, initialInput, paths, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
 	}
 }
 

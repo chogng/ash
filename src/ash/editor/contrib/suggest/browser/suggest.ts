@@ -115,9 +115,14 @@ export class LanguageCompletionService extends Disposable implements languages.L
 		return this.catalog;
 	}
 
+	get providerCatalogReady(): boolean {
+		return this.catalogSource.providerCatalogReady;
+	}
+
 	supportsTriggerCharacter(languageId: string, triggerCharacter: string): boolean {
 		const context = languages.createLanguageCompletionTriggerCharacterContext(triggerCharacter);
-		return this.catalog.providers.some(provider => languages.languageCompletionProviderMatches(provider, languageId, context));
+		return this.catalog.providers.some(provider => provider.triggerCharacters.includes(triggerCharacter)
+			&& languages.languageCompletionProviderMatches(provider, languageId, context));
 	}
 
 	async requestTriggerCharacter(languageId: string, position: Position, triggerCharacter: string, options: LanguageRequestOptions = {}): Promise<LanguageRequestOutcome | undefined> {

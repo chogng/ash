@@ -121,8 +121,8 @@ impl<'a> Parser<'a> {
         self.space();
         let start = self.offset();
         if let Some(body) = self.rest.strip_prefix(b"/*") {
-            // The caller supplies the exact slice through the original
-            // terminator. An earlier close must not absorb the next token.
+            // A verified continuation may use a synthetic closing line.
+            // Reject an earlier close in either form of the fragment.
             let end = body.windows(2).position(|pair| pair == b"*/")?;
             if !body[..end].contains(&b'\n') {
                 return None;

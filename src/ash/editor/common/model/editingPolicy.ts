@@ -387,7 +387,7 @@ class AutoClosingOvertypeWithInterceptorsOperation {
 	}
 }
 function canOvertypeAutoClosedCharacter(config: CursorConfiguration, model: ITextModel, selections: Selection[], autoClosedCharacters: Range[], text: string): boolean {
-	if (text.length === 0 || text.includes('\n') || config.autoClosingOvertype === 'never') return false;
+	if (!autoClosedCharacters.length || text.length === 0 || text.includes('\n') || config.autoClosingOvertype === 'never') return false;
 	const graphemeCount = getTextGraphemeBoundaries(text).length - 1;
 	return selections.every(selection => {
 		if (!selection.isEmpty()) return false;

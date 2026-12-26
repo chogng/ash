@@ -40,6 +40,25 @@ test('Explicit invocation requests providers through the completion service', as
 	assert.equal(fixture.suggest.widget.visible, true);
 });
 
+test('Ordinary typing skips a catalog request until a registered trigger is typed', async () => {
+	using fixture = createFixture({
+		id: 'member',
+		languageIds: ['typescript'],
+		triggerCharacters: ['.'],
+		provideCompletionItems: () => ({ suggestions: [] }),
+	}, 'ob');
+	const requested: string[] = [];
+	const request = fixture.service.requestTriggerCharacter.bind(fixture.service);
+	fixture.service.requestTriggerCharacter = (...args) => {
+		requested.push(args[2]);
+		return request(...args);
+	};
+	fixture.input.element.dispatchEvent(beforeInputEvent(fixture.dom.window, 'j'));
+	fixture.input.element.dispatchEvent(beforeInputEvent(fixture.dom.window, '.'));
+	assert.equal(fixture.model.getText(), 'obj.');
+	assert.deepEqual(requested, ['.']);
+});
+
 test('A registered trigger character requests after the text transaction', async () => {
 	const requests: LanguageCompletionProviderRequest[] = [];
 	using fixture = createFixture({

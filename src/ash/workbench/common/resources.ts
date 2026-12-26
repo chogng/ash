@@ -17,6 +17,7 @@ interface RuleSet {
 /** Keeps synchronous resource matching current with workspace and configuration changes. */
 export class ResourceGlobMatcher extends Disposable {
 	private readonly rules = new Map<string | undefined, RuleSet>();
+	private lastMatch: { resource: URI; result: boolean } | undefined;
 	private readonly expressionChanged = this._register(new Emitter<void>());
 	public readonly onExpressionChange = this.expressionChanged.event;
 
@@ -43,6 +44,9 @@ export class ResourceGlobMatcher extends Disposable {
 
 	public matches(resource: URI, hasSibling?: (name: string) => boolean): boolean {
 		this.assertNotDisposed();
+		// History checks the active editor on both content and cursor events.
+		// Sibling predicates can change independently of the rules.
+		if (!hasSibling && this.lastMatch?.resource === resource) return this.lastMatch.result;
 		const folder = this.workspace.getWorkspaceFolder(resource);
 		const rules = this.rules.get(folder ? extUriBiasedIgnorePathCase.getComparisonKey(folder.uri) : undefined) ?? this.rules.get(undefined);
 		if (!rules) {
@@ -51,10 +55,13 @@ export class ResourceGlobMatcher extends Disposable {
 		const absolute = normalizePath(resource.scheme === Schemas.file ? resource.fsPath : resource.path);
 		// Use the workspace owner's containment decision, including nested roots and path casing.
 		const relative = folder ? resource.path.slice(folder.uri.path.replace(/\/$/, '').length).replace(/^\//, '') : absolute;
-		return rules.matches(relative, undefined, hasSibling) !== null || rules.hasAbsolutePath && relative !== absolute && rules.matches(absolute, undefined, hasSibling) !== null;
+		const result = rules.matches(relative, undefined, hasSibling) !== null || rules.hasAbsolutePath && relative !== absolute && rules.matches(absolute, undefined, hasSibling) !== null;
+		if (!hasSibling) this.lastMatch = { resource, result };
+		return result;
 	}
 
 	private refresh(): boolean {
+		this.lastMatch = undefined;
 		const next = new Map<string | undefined, RuleSet>();
 		let changed = false;
 		for (const folder of [undefined, ...this.workspace.getWorkspace().folders.map(folder => folder.uri)]) {

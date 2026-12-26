@@ -325,7 +325,6 @@ export function projectStanzaSemanticTokenLine(
 		]), (tokens.at(-1)?.endColumn ?? 0) < visibleText.length])
 		: undefined;
 	const ownerDocument = element.ownerDocument;
-	const fragment = createFragment(ownerDocument);
 	// View ranges can span wrapped rows. Only the first and last row use the range's endpoint columns.
 	const lineDecorations = inlineDecorations
 		.filter(decoration => decoration.range.startLineNumber <= lineNumber && decoration.range.endLineNumber >= lineNumber)
@@ -338,9 +337,26 @@ export function projectStanzaSemanticTokenLine(
 		}))
 		.filter(decoration => decoration.range.startColumn - 1 <= visibleText.length);
 	const boundary = (column: number) => Math.max(0, Math.min(visibleText.length, column));
-	const boundaries = [...new Set([0, visibleText.length, ...tokens.flatMap(token => [boundary(token.startColumn), boundary(token.endColumn)]), ...lineDecorations.flatMap(decoration => [boundary(decoration.range.startColumn - 1), boundary(decoration.range.endColumn - 1)])])].sort((left, right) => left - right);
+	// Validated tokens are sorted and disjoint. Only decorations can insert
+	// arbitrary boundaries between them.
+	let boundaries = [0];
+	for (const token of tokens) {
+		if (token.startColumn >= visibleText.length) break;
+		if (token.startColumn > boundaries.at(-1)!) boundaries.push(token.startColumn);
+		boundaries.push(boundary(token.endColumn));
+	}
+	if (boundaries.at(-1)! < visibleText.length) boundaries.push(visibleText.length);
+	if (lineDecorations.length) {
+		const stops = new Set(boundaries);
+		for (const { range } of lineDecorations) {
+			stops.add(boundary(range.startColumn - 1));
+			stops.add(boundary(range.endColumn - 1));
+		}
+		boundaries = [...stops].sort((a, b) => a - b);
+	}
 	const patchText = spanStyles !== undefined && previous?.spanStyles === spanStyles && element.childNodes.length === boundaries.length - 1
 		&& Array.from(element.childNodes).every(span => span.childNodes.length === 1 && span.firstChild?.nodeType === 3);
+	const fragment = createFragment(ownerDocument);
 	// Decoration updates on dense lines often touch just two brackets. Keep
 	// unchanged spans when every segment still maps to the same DOM child.
 	const segments = boundaries.length > 64 && !lineDecorations.some(d => d.type === InlineDecorationType.WidthOnly)
@@ -372,15 +388,6 @@ export function projectStanzaSemanticTokenLine(
 	for (let index = 0; index + 1 < boundaries.length; index += 1) {
 		const startColumn = boundaries[index]!;
 		const endColumn = boundaries[index + 1]!;
-		for (const decoration of lineDecorations) {
-			if (decoration.type !== InlineDecorationType.WidthOnly || decoration.range.startColumn - 1 !== startColumn) continue;
-			const injectedElement = h(ownerDocument, 'span');
-			injectedElement.className = decoration.inlineClassName;
-			fragment.append(injectedElement);
-		}
-		while (tokenIndex < tokens.length && tokens[tokenIndex]!.endColumn <= startColumn) tokenIndex++;
-		const token = tokenIndex < tokens.length && tokens[tokenIndex]!.startColumn <= startColumn ? tokens[tokenIndex] : undefined;
-		const decorations = lineDecorations.filter(decoration => decoration.type !== InlineDecorationType.WidthOnly && decoration.range.startColumn - 1 <= startColumn && decoration.range.endColumn - 1 >= endColumn);
 		for (let offset = startColumn; offset < endColumn; offset += 1) {
 			characterMapping.setColumnInfo(offset + 1, index, offset - startColumn, visibleColumn);
 			visibleColumn += visibleText.charCodeAt(offset) === 9 ? tabSize - visibleColumn % tabSize : 1;
@@ -392,6 +399,15 @@ export function projectStanzaSemanticTokenLine(
 			if (node.data !== text) node.data = text;
 			continue;
 		}
+		for (const decoration of lineDecorations) {
+			if (decoration.type !== InlineDecorationType.WidthOnly || decoration.range.startColumn - 1 !== startColumn) continue;
+			const injectedElement = h(ownerDocument, 'span');
+			injectedElement.className = decoration.inlineClassName;
+			fragment.append(injectedElement);
+		}
+		while (tokenIndex < tokens.length && tokens[tokenIndex]!.endColumn <= startColumn) tokenIndex++;
+		const token = tokenIndex < tokens.length && tokens[tokenIndex]!.startColumn <= startColumn ? tokens[tokenIndex] : undefined;
+		const decorations = lineDecorations.filter(decoration => decoration.type !== InlineDecorationType.WidthOnly && decoration.range.startColumn - 1 <= startColumn && decoration.range.endColumn - 1 >= endColumn);
 		if (decorations.length) segments?.decorated.add(index);
 		else if (reuse && !reuse.decorated.has(index)) continue;
 		const tokenElement = h(ownerDocument, 'span');

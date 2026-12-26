@@ -1,6 +1,8 @@
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Range } from '../../core/range.js';
+import { TextModelChangeReason } from '../../core/textChange.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { LanguageFeatureRegistry } from '../../languageFeatureRegistry.js';
 import { LanguageRequestCoordinator, type LanguageRequestOptions, type LanguageRequestOutcome, type LanguageWorker, type LanguageWorkerRequest } from '../languageRequestCoordinator.js';
@@ -24,6 +26,8 @@ export class SemanticTokensTextModelPart extends Disposable implements SemanticT
 	private readonly index: LanguageTokenLineIndex;
 	private readonly coordinator: LanguageRequestCoordinator<SemanticTokensLane, SemanticTokensPayload, LanguageTokenResult>;
 	private requestGeneration = 0;
+	private activeGeneration: number | undefined;
+	private readonly afterTyping = this._register(new RunOnceScheduler(() => this.schedule(), 100));
 
 	readonly onDidChange: LanguageTokenLineIndex['onDidChange'];
 	readonly onDidEncounterError: Event<unknown> = this.errorEmitter.event;
@@ -37,7 +41,17 @@ export class SemanticTokensTextModelPart extends Disposable implements SemanticT
 			textModel,
 			() => new SemanticTokensProviderWorker(textModel, providers),
 		));
-		this._register(textModel.onDidChangeContent(() => this.schedule()));
+		this._register(textModel.onDidChangeContent(change => {
+			// The coordinator cancels obsolete work synchronously. If edits
+			// outpace the provider, restart once after the burst instead of
+			// creating another full-document request for every revision.
+			if (change.reason === TextModelChangeReason.Edit && (this.activeGeneration !== undefined || this.afterTyping.isScheduled())) {
+				this.requestGeneration++;
+				this.afterTyping.schedule();
+			} else {
+				this.schedule();
+			}
+		}));
 		const listeners = this._register(new DisposableStore());
 		const refresh = () => {
 			listeners.clear();
@@ -62,6 +76,7 @@ export class SemanticTokensTextModelPart extends Disposable implements SemanticT
 	}
 
 	requestTokens(languageId: string, options: LanguageRequestOptions = {}): Promise<LanguageRequestOutcome> {
+		this.afterTyping.cancel();
 		return this.coordinator.runLatest(SEMANTIC_TOKENS_LANE, Object.freeze({ languageId }), result => {
 			const acceptance = this.tokens.accept(result);
 			if (acceptance !== LanguageResultAcceptance.Applied) throw new Error(`Semantic-token result store rejected current result as '${acceptance}'`);
@@ -69,6 +84,7 @@ export class SemanticTokensTextModelPart extends Disposable implements SemanticT
 	}
 
 	private schedule(): void {
+		this.afterTyping.cancel();
 		const generation = ++this.requestGeneration;
 		if (this.textModel.largeFile.tooLargeForTokenization || this.textModel.largeFile.tooLargeForSynchronization || !this.providers.has(this.textModel)) return;
 		const languageId = this.textModel.getLanguageId();
@@ -78,10 +94,13 @@ export class SemanticTokensTextModelPart extends Disposable implements SemanticT
 	private async request(generation: number, languageId: string): Promise<void> {
 		try {
 			if (this.isDisposed || generation !== this.requestGeneration || languageId !== this.textModel.getLanguageId()) return;
+			this.activeGeneration = generation;
 			await this.requestTokens(languageId);
 		} catch (error) {
 			if (this.isDisposed || generation !== this.requestGeneration || isCancellation(error)) return;
 			this.errorEmitter.fire(error);
+		} finally {
+			if (this.activeGeneration === generation) this.activeGeneration = undefined;
 		}
 	}
 }

@@ -30,6 +30,8 @@ export class StatementViewport {
 			const { Statement, classify } = this.wasm;
 			let prefix = '', guard = '';
 			if (tokens.length === 1 && tokens[0]!.name === 'comment') {
+				// ECMAScript also treats LS and PS as line terminators for ASI.
+				if (/[\u2028\u2029]/.test(edit.text) || /[\u2028\u2029]/.test(before.slice(offset, offset + edit.rangeLength))) return;
 				const unit = commentUnit(model, line, offset, before, source, tokens[0]!, previousLine);
 				if (!unit) return;
 				prefix = unit.prefix;
@@ -118,42 +120,54 @@ function sameCaptures(a: readonly RelativeToken[], b: readonly RelativeToken[]):
 	return a.length === b.length && a.every((t, i) => t.start === b[i]!.start && t.end === b[i]!.end && t.name === b[i]!.name);
 }
 
-// Only the edited line can change. Require a witnessed opener, then cut the
-// unchanged suffix at its first close. Code beyond it stays on its original
-// line and at its original column. Rust rejects an earlier close in either input.
+// ECMAScript block comments neither nest nor escape a close. Once the
+// predecessor proves the entry state, a newline followed by a close tests
+// the exit state of this row independently of the distance to the real close.
+// Both the old and new fragments must parse as one complete comment.
 function commentUnit(model: TextModel, line: number, offset: number, before: string, source: string, token: RelativeToken,
 	previousLine: ((line: number) => readonly RelativeToken[] | undefined) | undefined) {
-	if (!source || token.end !== before.length) return;
-	let prefix = '', suffix = '';
-	let start = line;
-	let text = before;
-	let remaining = 1024 - Math.max(before.length, source.length);
-	for (;;) {
-		// A column-zero capture below BOF can be a continuation. Look back
-		// through certified comment rows only, never through arbitrary text.
-		if ((start === 1 || token.start > 0) && text.startsWith('/*', token.start)) {
-			if (start === line && offset < token.start + 2) return;
-			break;
+	if (!source || token.end !== before.length || line === model.getLineCount()) return;
+	let prefix = '';
+	if ((line === 1 || token.start > 0) && before.startsWith('/*', token.start)) {
+		if (offset < token.start + 2) return;
+	} else {
+		if (token.start || line === 1) return;
+		// A full-row capture can also be a line comment. If its start
+		// is ambiguous, look back through certified rows within the old
+		// budget. Plain continuation text itself proves block context.
+		let remaining = 1024;
+		for (let i = line - 1; ; i--) {
+			if (i < 1 || line - i > 14) return;
+			const previous = previousLine?.(i);
+			if (previous?.length !== 1 || previous[0]!.languageId || previous[0]!.name !== 'comment') return;
+			const prior = previous[0]!;
+			remaining -= prior.end + 1;
+			if (remaining < 0 || prior.end !== model.getLineLength(i)) return;
+			const text = model.getLineContent(i).slice(prior.start);
+			if (text.includes('*/')) return;
+			if (text.startsWith('/*') || /^[ *\t\p{L}\p{N}]/u.test(text)) break;
+			if (prior.start) return;
 		}
-		if (token.start || start === 1 || line - start >= 14) return;
-		start--;
-		const row = previousLine?.(start);
-		if (row?.length !== 1 || row[0]!.languageId || row[0]!.name !== 'comment') return;
-		token = row[0]!;
-		remaining -= model.getLineLength(start) + 1;
-		if (remaining < 0) return;
-		text = model.getLineContent(start);
-		if (token.end !== text.length) return;
-		prefix = text + '\n' + prefix;
+		prefix = '/*\n';
 	}
-	const last = Math.min(start + 15, model.getLineCount());
+	const next = previousLine?.(line + 1);
+	if (next) {
+		const first = next[0];
+		if (first && (first.start !== 0 || first.name !== 'comment' || first.languageId)) return;
+		if (!first && model.getLineLength(line + 1) !== 0) return;
+		return { prefix, suffix: '\n*/' };
+	}
+	// At the viewport edge the next capture may be unavailable. Keep the
+	// bounded source check for short comments without an accurate next row.
+	let suffix = '';
+	const last = Math.min(line + 15, model.getLineCount());
+	const remaining = 1024 - prefix.length - Math.max(before.length, source.length);
 	for (let i = line + 1; i <= last; i++) {
-		remaining -= model.getLineLength(i) + 1;
-		if (remaining < 0) return;
-		const next = model.getLineContent(i);
-		const close = next.indexOf('*/');
-		if (close >= 0) return { prefix, suffix: suffix + '\n' + next.slice(0, close + 2) };
-		suffix += '\n' + next;
+		if (suffix.length + model.getLineLength(i) + 1 > remaining) return;
+		const text = model.getLineContent(i);
+		const close = text.indexOf('*/');
+		if (close >= 0) return { prefix, suffix: suffix + '\n' + text.slice(0, close + 2) };
+		suffix += '\n' + text;
 	}
 	return;
 }

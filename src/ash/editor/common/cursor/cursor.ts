@@ -612,10 +612,9 @@ export class CursorsController extends Disposable {
 			this.previousEditOperationType = EditOperationType.TypingOther;
 			return;
 		}
-		const configuration = this.context.cursorConfig.languageConfigurationService.getLanguageConfiguration(this.model.getLanguageIdAtPosition(this.getPosition().lineNumber, this.getPosition().column));
-		const typedUnits = source === 'keyboard' && !configuration.characterPair.getAutoClosingPairs().some(pair => pair.open === text)
-			? this.typingUnits(text)
-			: [text];
+		// A single code unit cannot split. Keep the language interceptors
+		// below, but don't enumerate every pair and electric character first.
+		const typedUnits = source === 'keyboard' && text.length !== 1 ? this.typingUnits(text) : [text];
 		for (const character of typedUnits) {
 			const operation = source === 'keyboard'
 				? TypeOperations.typeWithInterceptors(Boolean(this.activeComposition), this.previousEditOperationType, this.context.cursorConfig, this.model, this.getSelections(), [...this.getAutoClosedCharacters()], character)
@@ -625,6 +624,13 @@ export class CursorsController extends Disposable {
 	}
 
 	private *typingUnits(text: string): IterableIterator<string> {
+		const position = this.getPosition();
+		const languageId = this.model.getLanguageIdAtPosition(position.lineNumber, position.column);
+		const configuration = this.context.cursorConfig.languageConfigurationService.getLanguageConfiguration(languageId);
+		if (configuration.characterPair.getAutoClosingPairs().some(pair => pair.open === text)) {
+			yield text;
+			return;
+		}
 		if (this.context.cursorConfig.inputMode === 'overtype') {
 			// One visible character replaces one following grapheme, including
 			// combining marks and joined emoji received in a single input event.
@@ -669,7 +675,7 @@ export class CursorsController extends Disposable {
 	}
 
 	private canOvertypeAutoClosedText(text: string): boolean {
-		if (!text || text.includes('\n')) return false;
+		if (!this.autoClosedActions.length || !text || text.includes('\n')) return false;
 		const owned = this.getAutoClosedCharacters();
 		return this.getSelections().every(selection => selection.isEmpty() && owned.some(range => (
 			Position.equals(range.getStartPosition(), selection.getPosition())

@@ -1,3 +1,4 @@
+import { Range } from '../../../../common/core/range.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../../../common/model/textModelFeatures.js';
@@ -30,6 +31,42 @@ test('TextModel semantic-token owner publishes only current model results', asyn
 	pending[1]!({ data: new Uint32Array([0, 0, 6, 0, 0]) });
 	await waitFor(() => semanticTokens.lines.length === 1);
 	assert.equal(semanticTokens.getLineTokens(0)[0]!.range.endColumn, 7);
+});
+
+test('Typing faster than a semantic provider cancels the old request and refreshes only the final revision', async () => {
+	using providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
+	const started = new DeferredPromise<void>();
+	const cancelled = new DeferredPromise<void>();
+	const applied = new DeferredPromise<void>();
+	const requests: number[] = [];
+	using registration = providers.register('burst', {
+		...providerDefaults,
+		async provideDocumentSemanticTokens(document, _previous, token) {
+			requests.push(document.getVersionId());
+			if (requests.length === 1) {
+				using listener = token.onCancellationRequested(() => void cancelled.complete());
+				await started.complete();
+				await cancelled.p;
+				return null;
+			}
+			return { data: new Uint32Array([0, 0, document.getLineLength(1), 0, 0]) };
+		},
+	});
+	using model = new TextModel('a', { languageId: 'burst', tokenization: { documentSemanticTokensProvider: providers } });
+	const semantic = model.tokenization.semanticTokens!;
+	using listener = semantic.onDidChange(() => {
+		if (semantic.getLineTokens(0).length) void applied.complete();
+	});
+	await started.p;
+	for (const text of ['b', 'c', 'd']) {
+		model.applyOperations([{ range: new Range(1, 1, 1, 1), text }]);
+		assert.ok(cancelled.isResolved);
+		await Promise.resolve();
+		assert.deepEqual(requests, [1]);
+	}
+	await applied.p;
+	assert.deepEqual(requests, [1, model.version]);
+	assert.equal(semantic.getLineTokens(0)[0]!.range.endColumn, 5);
 });
 
 test('TextModel renders semantic token names and modifiers', async () => {

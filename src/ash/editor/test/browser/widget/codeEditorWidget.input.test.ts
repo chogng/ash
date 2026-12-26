@@ -119,6 +119,33 @@ test('keyboard edits request the final cursor once and share a pending render', 
 	assert.equal(model.getLineCount(), 3);
 });
 
+test('typing projects the changed row before the frame and preserves it during horizontal reveal', async () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	// JSDOM does not measure text ranges. Give the caret a fixed advance.
+	Object.defineProperty(dom.window.Range.prototype, 'getClientRects', {
+		value(this: globalThis.Range) { return [new dom.window.DOMRect(this.startOffset * 7, 0, 0, 20)]; },
+	});
+	using model = new TextModel('abc\nuntouched');
+	using editor = createTestCodeEditor({ container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20 });
+	editor.layout({ width: 320, height: 80 });
+	editor.view.render(true, false);
+	const rows = () => editor.getDomNode().querySelectorAll('.view-line .stanza-editor-line-text');
+	const second = rows()[1]!.firstChild;
+	const width = editor.getContentWidth();
+	const inserted = 'x'.repeat(100);
+	editor.controller.type(inserted);
+	await Promise.resolve();
+	assert.equal(rows()[0]!.textContent, inserted + 'abc');
+	assert.equal(rows()[1]!.firstChild, second);
+	const first = rows()[0]!.firstChild;
+	editor.view.render(true, false);
+	assert.equal(rows()[0]!.firstChild, first);
+	assert.equal(rows()[1]!.firstChild, second);
+	assert.ok(editor.getContentWidth() > width);
+	assert.ok(editor.getScrollLeft() > 0);
+});
+
 test('keyboard edits reveal the cursor after adding rows beyond the viewport', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;

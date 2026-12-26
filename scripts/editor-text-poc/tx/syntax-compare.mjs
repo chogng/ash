@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const args = process.argv.slice(2);
 const [directory = '.build/editor-perf/syntax-crate', factsDirectory] = args.filter(arg => !arg.startsWith('--'));
 const selected = args.filter(arg => arg.startsWith('--')).map(arg => arg.slice(2));
-assert.ok(selected.every(s => ['function', 'prefix', 'expression', 'literal', 'comment', 'commentCode', 'commentBody', 'commentFar', 'toggle', 'identifier', 'append'].includes(s)));
+assert.ok(selected.every(s => ['function', 'prefix', 'expression', 'literal', 'comment', 'commentCode', 'commentBody', 'commentFar', 'commentLong', 'toggle', 'identifier', 'append'].includes(s)));
 const scenarios = selected.length ? selected : ['toggle', 'identifier'];
 function rows(product, scenario, source = directory) {
 	const file = join(source, product + '-' + scenario + '.jsonl');

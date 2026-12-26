@@ -518,7 +518,7 @@ export class NativeEditContext extends AbstractEditContext {
 		const selection = this._context.viewModel.getSelections()[0]!;
 		this.lastRenderPosition = selection.getPosition();
 		const selectionStart = model.getOffsetAt(selection.getStartPosition());
-		const selectionEnd = model.getOffsetAt(selection.getEndPosition());
+		const selectionEnd = selection.isEmpty() ? selectionStart : model.getOffsetAt(selection.getEndPosition());
 		const version = model.getVersionId();
 		// Only a browser edit can change the native text independently of this
 		// adapter. Read Blink's string once when reconciling such an edit.

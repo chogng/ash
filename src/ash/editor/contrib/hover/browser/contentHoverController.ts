@@ -206,12 +206,13 @@ export class ContentHoverController extends Disposable implements IContentWidget
 	}
 
 	public hide(): void {
+		this.hideTimer.clear();
+		if (!this.anchor && !this.request && !this.hoverPosition) return;
 		this.hoverPosition = undefined;
 		this.focusPending = false;
 		this.anchor = undefined;
 		this.cancelRequest();
 		this.timer.clear();
-		this.hideTimer.clear();
 		this.element.hidden = true;
 		this.renderedParts.clear();
 		this.renderedAsyncParts.clear();

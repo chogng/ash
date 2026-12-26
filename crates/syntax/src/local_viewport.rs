@@ -51,6 +51,47 @@ fn supported_token(kind: &str, value: RopeSlice<'_>) -> bool {
     }
 }
 
+// A complete JS/TS block comment has no escapes or nesting. An earlier close
+// must intersect the replacement or straddle one of its seams (including a
+// deletion). Check just that interval, even for a multi-megabyte comment.
+fn preserves_block_comment(
+    token: Node<'_>,
+    old: &Rope,
+    base: &Range<usize>,
+    new: &Rope,
+    current: &Range<usize>,
+) -> bool {
+    let body = token.start_byte() + 2;
+    let end = token.end_byte();
+    if base.start < body
+        || base.end + 2 > end
+        || old.byte_slice(token.start_byte()..body) != "/*"
+        || old.byte(end - 2) != b'*'
+        || old.byte(end - 1) != b'/'
+    {
+        return false;
+    }
+    // Preserve line terminators for automatic semicolon insertion.
+    let changes_line = |slice: RopeSlice<'_>| {
+        slice
+            .chars()
+            .any(|ch| matches!(ch, '\r' | '\n' | '\u{2028}' | '\u{2029}'))
+    };
+    let inserted = new.byte_slice(current.clone());
+    if changes_line(old.byte_slice(base.clone())) || changes_line(inserted) {
+        return false;
+    }
+    // The '*' in the opening delimiter cannot also start a close.
+    let mut star = current.start > body && new.byte(current.start - 1) == b'*';
+    for byte in inserted.bytes().chain([new.byte(current.end)]) {
+        if byte == 0 || (star && byte == b'/') {
+            return false;
+        }
+        star = byte == b'*';
+    }
+    true
+}
+
 impl SyntaxDocument {
     pub(crate) fn commit_checked_statement(&mut self, checked: Self, edits: &[SyntaxEdit]) {
         // This is the same edited tree that would be passed to the full
@@ -79,6 +120,7 @@ impl SyntaxDocument {
         ) || self.configuration.injections.is_some()
             || self.tree.root_node().has_error()
             || base.start != current.start
+            || base.len() > MAX_STATEMENT_BYTES
             || current.len() > MAX_STATEMENT_BYTES
             || (base.len() == current.len()
                 && self.text.byte_slice(base.clone()) == text.byte_slice(current.clone()))
@@ -99,27 +141,9 @@ impl SyntaxDocument {
         if token.child_count() != 0 || token.start_byte() > anchor || token.end_byte() < base.end {
             return Ok(None);
         }
-        // A block comment is a complete lexical unit even if code follows
-        // its terminator on the same row. Preserve both delimiters and every
-        // line terminator (ASI). The local parse below must still yield one
-        // comment with exactly the shifted bounds, ruling out early closes.
         let comment = token.kind() == "comment";
         let statement = if comment {
-            let changes_line = |slice: RopeSlice<'_>| {
-                slice
-                    .chars()
-                    .any(|ch| matches!(ch, '\r' | '\n' | '\u{2028}' | '\u{2029}'))
-            };
-            if token.byte_range().len() > MAX_STATEMENT_BYTES
-                || base.start < token.start_byte() + 2
-                || base.end + 2 > token.end_byte()
-                || self
-                    .text
-                    .byte_slice(token.start_byte()..token.start_byte() + 2)
-                    != "/*"
-                || changes_line(self.text.byte_slice(base.clone()))
-                || changes_line(text.byte_slice(current.clone()))
-            {
+            if !preserves_block_comment(token, &self.text, &base, text, &current) {
                 return Ok(None);
             }
             token
@@ -133,10 +157,11 @@ impl SyntaxDocument {
         let end = statement.end_byte() - base.len() + current.len();
         // Keep statement entry stable, including the first token of an
         // expression statement following automatic semicolon insertion.
-        if statement.byte_range().len() > MAX_STATEMENT_BYTES
-            || end - start > MAX_STATEMENT_BYTES
-            || (!comment
-                && (token.start_byte() <= start || !supported_statement(statement, &self.text)))
+        if !comment
+            && (statement.byte_range().len() > MAX_STATEMENT_BYTES
+                || end - start > MAX_STATEMENT_BYTES
+                || token.start_byte() <= start
+                || !supported_statement(statement, &self.text))
         {
             return Ok(None);
         }
@@ -148,8 +173,6 @@ impl SyntaxDocument {
             return Ok(None);
         }
 
-        // Reparse from a complete statement boundary, including the function
-        // signature, its nested scopes and closing delimiter when applicable.
         let mut parser = Parser::new();
         parser
             .set_language(&self.tree.language())
@@ -157,12 +180,6 @@ impl SyntaxDocument {
                 language: self.language,
                 source,
             })?;
-        let fragment: Rope = text.byte_slice(start..end).into();
-        let local = parse_cancellable(&mut parser, &fragment, None, cancelled)?;
-        let root = local.root_node();
-        if root.has_error() || root.child_count() != 1 {
-            return Ok(None);
-        }
         if cancelled() {
             return Err(SyntaxError::ParseCancelled);
         }
@@ -179,10 +196,23 @@ impl SyntaxDocument {
         let Some(shifted) = tree.root_node().descendant_for_byte_range(start, end) else {
             return Ok(None);
         };
-        if shifted.kind() != statement.kind()
-            || !same_statement(shifted, root.child(0).unwrap(), start)
-        {
+        if shifted.kind() != statement.kind() || shifted.byte_range() != (start..end) {
             return Ok(None);
+        }
+        if !comment {
+            // Reparse the entire statement, including any enclosing signature.
+            let fragment: Rope = text.byte_slice(start..end).into();
+            let local = parse_cancellable(&mut parser, &fragment, None, cancelled)?;
+            let root = local.root_node();
+            if root.has_error()
+                || root.child_count() != 1
+                || !same_statement(shifted, root.child(0).unwrap(), start)
+            {
+                return Ok(None);
+            }
+        }
+        if cancelled() {
+            return Err(SyntaxError::ParseCancelled);
         }
         Ok(Some(Self {
             language: self.language,

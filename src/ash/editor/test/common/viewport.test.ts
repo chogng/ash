@@ -433,6 +433,20 @@ test('Zero-sized viewports render no lines and setters suppress no-ops', () => {
 	});
 });
 
+test('Line widths below the viewport keep its layout and survive a resize', () => {
+	using model = new TextModel('abc');
+	using viewport = new ViewLayout(model, { lineHeight: 20 });
+	viewport.setViewportSize({ width: 300, height: 40 });
+	const layout = viewport.layout;
+	viewport.setMaxLineWidth(180);
+	viewport.setMaxLineWidth(200);
+	assert.equal(viewport.layout, layout);
+	viewport.setViewportSize({ width: 120, height: 40 });
+	assert.equal(viewport.layout.maximumScrollPosition.left, 80);
+	viewport.setMaxLineWidth(90);
+	assert.equal(viewport.layout.maximumScrollPosition.left, 0);
+});
+
 test('ViewLayout publishes scroll, content-size, and whitespace changes from one owner', () => {
 	using model = new TextModel(lines(10));
 	using viewport = new ViewLayout(model, { lineHeight: 20 });

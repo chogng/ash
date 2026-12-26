@@ -36,6 +36,7 @@ export interface ViewLinesOptions {
 	readonly model: TextModel;
 	readonly readVisualProjection: () => EditorVisualLineProjection;
 	readonly readProjectionRevision: () => number;
+	readonly isInputPending: () => boolean;
 	readonly semanticTokenSource: SemanticTokenSource | undefined;
 	readonly semanticHighlightingEnabled: (theme: IColorTheme) => boolean;
 	readonly configuration: IEditorConfiguration;
@@ -81,7 +82,11 @@ export class ViewLines extends ViewPart implements IViewLines {
 				schedule: callback => runWhenWindowIdle(options.host.ownerDocument.defaultView!, callback, 250),
 			},
 		}));
-		this._register(this.lineWidths.onDidChange(() => this.publishLineWidth()));
+		this._register(this.lineWidths.onDidChange(() => {
+			// During typing the frame already combines this estimate with the
+			// rendered widths. Publishing twice also invalidates the viewport.
+			if (!options.isInputPending()) this.publishLineWidth();
+		}));
 		this._register(this.model.onDidChangeContent(change => this.lineWidths.applyModelChange(change)));
 		this._visibleLines = this._register(new ViewLayer<ViewLine>({
 			host: options.host,
@@ -140,6 +145,13 @@ export class ViewLines extends ViewPart implements IViewLines {
 	}
 
 	public renderText(viewportData: ViewportData): void {
+		// Validate cached advances once, when the frame needs geometry.
+		this._checkMonospaceFontAssumptions();
+		this.renderRows(viewportData);
+		this.updateLineWidths();
+	}
+
+	public renderRows(viewportData: ViewportData): void {
 		this.lastViewportData = viewportData;
 		this.hadSelection = viewportData.selections.some(selection => !selection.isEmpty());
 		// Tokenization may republish identical bracket colors. Only changes
@@ -156,9 +168,7 @@ export class ViewLines extends ViewPart implements IViewLines {
 		}
 		this.renderedDecorations = decorations;
 		this.decorationsChanged = false;
-		this._checkMonospaceFontAssumptions();
 		this._visibleLines.render(viewportData);
-		this.updateLineWidths();
 	}
 
 	public render(context: RestrictedRenderingContext): void {
@@ -496,9 +506,6 @@ export class ViewLines extends ViewPart implements IViewLines {
 	private projectLineText(line: ViewLine, visualLine: EditorVisualLine, tokens: readonly ResolvedSemanticToken[]): void {
 		const viewLineNumber = visualLine.visualLineIndex + 1;
 		const lineData = this.lastViewportData!.getViewLineRenderingData(viewLineNumber);
-		// Resolving the setting merges configuration layers. All tokens on this line
-		// share that decision, regardless of which syntax backend produced them.
-		const semanticHighlightingEnabled = tokens.length > 0 && this.semanticHighlightingEnabled(this._context.theme.value);
 		const inlineDecorations = [...lineData.inlineDecorations];
 		if (this._context.theme.value.getColor(editorSelectionForeground)) {
 			const lineRange = new Range(viewLineNumber, 1, viewLineNumber, lineData.content.length + 1);
@@ -510,7 +517,8 @@ export class ViewLines extends ViewPart implements IViewLines {
 			}
 		}
 		const projected = projectSemanticTokens(tokens, visualLine);
-		const styled = semanticHighlightingEnabled && projected.some(token => token.semanticType)
+		// Avoid resolving configuration layers for syntax-only rows.
+		const styled = projected.some(token => token.semanticType) && this.semanticHighlightingEnabled(this._context.theme.value)
 			? projected.map(token => token.semanticType ? {
 				...token, syntaxPresentation: resolveSemanticTokenPresentation(token, this._context.theme.value, true),
 			} : token) : projected;
@@ -542,8 +550,10 @@ export class ViewLines extends ViewPart implements IViewLines {
 			boxEnd += this._context.configuration.options.get(EditorOption.revealHorizontalRightPadding);
 		}
 		const viewport = this._context.viewLayout.getCurrentViewport();
-		const verticalScrollbarWidth = this._context.configuration.options.get(EditorOption.layoutInfo).verticalScrollbarWidth;
-		const viewportEnd = viewport.left + viewport.width - verticalScrollbarWidth;
+		// Measured ranges start at the text origin. The outer viewport also
+		// includes the fixed gutter and minimap, which cannot show the caret.
+		const layout = this._context.configuration.options.get(EditorOption.layoutInfo);
+		const viewportEnd = viewport.left + Math.max(0, layout.contentWidth - layout.verticalScrollbarWidth - this.textMeasurer.contentLeftPadding);
 		let scrollLeft = viewport.left;
 		if (boxStart < viewport.left) scrollLeft = boxStart;
 		else if (boxEnd > viewportEnd) scrollLeft = boxEnd - (viewportEnd - viewport.left);

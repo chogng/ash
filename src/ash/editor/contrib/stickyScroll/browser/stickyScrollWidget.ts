@@ -100,6 +100,7 @@ export class StickyScrollWidget extends Disposable {
 	}
 
 	public setState(state: StickyScrollWidgetState, foldingModel: EditorFoldingModel): void {
+		if (!this.lines.length && !state.startLineNumbers.length) return;
 		this.lines = state.startLineNumbers;
 		const options = this.editor.getOption(EditorOption.stickyScroll);
 		const layout = this.editor.getLayoutInfo();

@@ -277,8 +277,9 @@ Desktop 共享会话对 JavaScript、TypeScript 的单个合并区间尝试局�
 类型、语法符号、字段、子节点数量及字节边界，并与已平移坐标的完整旧树对照。
 
 块注释可以独立校验。编辑必须完全位于原注释内部，保留两端分隔符且不增删任何换行符，
-以保持自动分号插入语义。新旧注释各限 8192 字节。局部语法树必须恰好包含一个注释，
-并且与平移后原树的叶节点边界一致。结束符后的代码可以和注释在同一行。
+以保持自动分号插入语义。原树的完整注释叶节点已确定首次结束符的位置。JavaScript 和 TypeScript
+块注释不能嵌套，新增的 `*/` 只能出现在替换内容或两侧拼接处。只检查这些字节和原树平移后的
+叶节点边界。新旧编辑区间各限 8192 字节，注释总长不限。结束符后的代码可以和注释在同一行。
 
 校验通过后，视口使用最新 Rope 和平移后的完整树查询着色与括号，名称相关谓词仍按新文本求值。
 一次校验只适用于当前版本。切换编辑位置前可以直接提交已校验的树，保留原生变更标志。
@@ -342,9 +343,11 @@ Desktop 内置 JavaScript 的单行编辑。Rust 模块 `ash-syntax-viewport` �
 仅文件首行允许特定的标识符错误恢复，存在下一行时要求它是完整且不受影响的声明。
 
 块注释处理起始行中 `/*` 之后及中间行的编辑，前一版须已将该行识别为唯一的注释捕获。
-从第 1 列开始的捕获可能是续行，只能沿上一版已确认的注释行回溯至文件开头或带缩进的起始行。
-最多检查含起止行在内的 16 行，编辑前后必须在同一个后续行的同一位置首次遇到 `*/`。
-解析范围截止于结束符，仅发布编辑行的捕获，保留结束符后未改动的代码。
+从第 1 列开始的捕获可能是续行，需通过已确认的前行识别块注释上下文。前行有歧义时最多回看 14 行。
+若下一行有准确的续行捕获或确认是空行，用独立的结束行校验编辑前后的片段。续行另加独立的起始行。
+两次解析必须各自只得到一个完整注释，插入提前结束符、改变行分隔符等情形交给原生解析。
+这样无需扫描远处的真实结束符。视口边缘缺少下一行信息时，仍可在后续 15 行内查找真实结束符。
+局部结果仅发布编辑行的捕获，保留结束符后未改动的代码。
 跨行编辑、注入、模板字符串或其他不明确边界均保留原生查询。局部结果不提供结构事实。
 
 ### Desktop 计时与取消审计
@@ -383,7 +386,8 @@ RPC 的收发时间差与 Rust 工作可能重叠，扣除 Rust 耗时后的剩�
 未确认、远程会话或重连时保留内联快照。Rust 在视口锁内只克隆 Rope，锁外展开文本。
 版本已过期的操作按取消处理，不重发旧文本。语言同步和存储仍发送完整快照。
 `--paint` 单独关闭 GPU 加速，检查当前版本实际行文本出现在 DOM 的时刻及之后一次动画帧回调。
-两者均不能证明屏幕已经显示该帧。
+稳定视口先在微任务中更新文本行，帧内合并宽度、横向滚动、光标和覆盖层更新。
+两项计时均不能证明屏幕已经显示该帧。配合 `--audit` 在计时结束后检查光标位置与可见性。
 `--microtask` 按 VS Code 对照脚本的时机在内容或令牌事件之后的微任务中检查前 24 行，
 另存为 `microtaskMs`。同步事件时的前 24 行和整个视口仍分别记录为 `commonMs` 和 `recoveryMs`。
 `--audit` 在计时结束后并发请求两次末版结构，核对对象共享和版本，并按会话、缩进宽度、版本
@@ -393,6 +397,7 @@ RPC 的收发时间差与 Rust 工作可能重叠，扣除 Rust 耗时后的剩�
 just test ash-syntax --lib binding_recovery_probe -- --ignored --nocapture
 just test ash-syntax --lib function_recovery_probe -- --ignored --nocapture
 just test ash-syntax --lib structure_unit_recovery_probe -- --ignored --nocapture
+just test ash-syntax --lib input_recovery_probe -- --ignored --nocapture
 out=.build/editor-perf/syntax-crate
 mkdir -p "$out/with-facts"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 30 1 toggle --audit > "$out/ash-toggle.jsonl"
@@ -408,7 +413,11 @@ node scripts/editor-text-poc/tx/syntax-recovery.mjs 3 1 literal --oracle --requi
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 comment --oracle > "$out/verify-comment.jsonl"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 commentCode --oracle > "$out/verify-comment-code.jsonl"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 commentBody --oracle > "$out/verify-comment-body.jsonl"
-node scripts/editor-text-poc/tx/syntax-recovery.mjs 2 1 commentFar --oracle > "$out/verify-comment-fallback.jsonl"
+for scenario in commentFar commentLong commentBody expression; do
+  node scripts/editor-text-poc/tx/syntax-recovery.mjs 52 1 "$scenario" --paint --audit > "$out/paint-$scenario.jsonl"
+done
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 commentFar --oracle > "$out/verify-comment-far.jsonl"
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 4 1 commentLong --oracle > "$out/verify-comment-long.jsonl"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 24 1 commentCode --facts --audit > "$out/with-facts/ash-comment-code.jsonl"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 1 prefix --timeline --audit > "$out/ash-prefix-timeline.jsonl"
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 10 1 prefix --cpu --audit > "$out/ash-prefix-cpu.jsonl"
@@ -417,6 +426,11 @@ node scripts/editor-text-poc/tx/syntax-recovery.mjs 2 1 toggle --overlap --audit
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 identifier --facts > "$out/with-facts/ash-identifier.jsonl"
 node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" "$out/with-facts"
 ```
+
+`commentFar` 和 `commentLong` 分别在 17 行和 2,049 行块注释的首行输入，后者结束行还含声明。
+`commentBody` 在含 Unicode 字符的注释正文输入。大文件的两组长注释要求每轮末键均在本地重新解析。
+原生 `input_recovery_probe` 回放这三组和 `expression` 的 54 次编辑，前两次不计入 P95。
+每次编辑查询前 39 行并单独更新结构，末版与独立全文解析逐行比较捕获、括号及全文结构。
 
 `toggle` 在首行交替插入和删除前缀，`append` 在函数体成员名末尾连续追加字符。
 `prefix` 在声明前连续输入，`expression` 在函数体内 `return input.price * count + 201040;` 的

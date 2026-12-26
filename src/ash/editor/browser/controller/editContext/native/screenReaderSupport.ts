@@ -127,7 +127,8 @@ export class ScreenReaderSupport extends Disposable {
 	}
 
 	private scheduleSynchronization(): void {
-		if (this.syncScheduled) return;
+		// A disabled mirror only needs a final pass to clear existing content.
+		if (this.syncScheduled || (!this.isEnabled() && !this.content.value?.getState())) return;
 		this.syncScheduled = true;
 		queueMicrotask(() => {
 			this.syncScheduled = false;
@@ -197,7 +198,8 @@ export class ScreenReaderSupport extends Disposable {
 	}
 
 	private resetNativeScreenReaderLayout(): void {
-		this.options.domNode.domNode.classList.remove('stanza-native-screen-reader-content-active');
+		const classes = this.options.domNode.domNode.classList;
+		if (classes.contains('stanza-native-screen-reader-content-active')) classes.remove('stanza-native-screen-reader-content-active');
 	}
 
 	private refreshContent(): void {

@@ -214,7 +214,8 @@ class RenameController extends Disposable {
 	}
 
 	public cancel(): void {
-		this.request?.dispose(true);
+		if (!this.request) return;
+		this.request.dispose(true);
 		this.request = undefined;
 		this.context = undefined;
 		this.provider = undefined;

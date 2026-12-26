@@ -593,6 +593,51 @@ fn comment_leaf_matches_cold_with_trailing_code_and_rejects_boundary_edits() {
 }
 
 #[test]
+fn large_comment_checks_both_splice_seams_and_preserves_line_terminators() {
+    let rev = DocumentRevision::new;
+    let body = " * 说明🦀\r\n".repeat(1024);
+    for language in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
+        for (find, replacement, local) in [
+            ("note", "/note", true),
+            ("🦀", "🦀*", true),
+            ("gap", "内容", true),
+            ("gap", "", false),
+            ("gap", "/left", false),
+            ("gap", "right*", false),
+            ("gap", "*/ /*", false),
+            ("gap", "\u{2028}", false),
+            ("gap", "\u{2029}", false),
+            ("\r\n", "", false),
+            ("/*", "//", false),
+            ("*/", "**", false),
+        ] {
+            let mut text = format!("/*note\r\n{body} *gap/\r\nend */ const n = 1;");
+            let mut session = ScheduledSyntaxSession::new(
+                SyntaxSession::open_shared(language, rev(1), &text).unwrap(),
+            );
+            let start = text.find(find).unwrap();
+            let range = start..start + find.len();
+            text.replace_range(range.clone(), replacement);
+            session
+                .update(rev(2), &[SyntaxEdit::replace(range, replacement)])
+                .unwrap();
+            let cold = SyntaxDocument::open(language, rev(2), &text).unwrap();
+            let rows = [0..cold.line_count()];
+            let (tokens, pairs, _) = session.query_viewport(&rows, 4, &|| false).unwrap();
+            assert_eq!(
+                session.checked.is_some(),
+                local,
+                "{language:?} {find:?} {replacement:?}"
+            );
+            assert_eq!(
+                (tokens, pairs),
+                cold.editor_viewport(&rows, 4, &|| false).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
 fn checked_publication_matches_cold_structure_through_renames_and_fallback() {
     let rev = DocumentRevision::new;
     for language in [SyntaxLanguage::Javascript, SyntaxLanguage::Typescript] {
@@ -813,6 +858,97 @@ fn recovered_binding_unit_tracks_error_and_repair_at_each_position() {
     }
 }
 
+fn compare_whole_document(s: &mut ScheduledSyntaxSession, cold: &SyntaxSession) {
+    let n = cold.document().line_count();
+    assert_eq!(s.line_count(), n);
+    for start in (0..n).step_by(4096) {
+        let ranges = [start..(start + 4096).min(n)];
+        let (rows, pairs, _) = s.query_viewport(&ranges, 4, &|| false).unwrap();
+        assert!(
+            (rows, pairs)
+                == cold
+                    .document()
+                    .editor_viewport(&ranges, 4, &|| false)
+                    .unwrap()
+        );
+    }
+    let fresh = cold
+        .document()
+        .editor_facts(4, &|| false)
+        .unwrap()
+        .delta(None, &[]);
+    let facts = s.facts_delta(4, None, &|| false).unwrap().delta;
+    assert_eq!(facts.symbols.items, fresh.symbols.items);
+    assert_eq!(facts.folds.items, fresh.folds.items);
+    assert_eq!(facts.diagnostics.items, fresh.diagnostics.items);
+}
+
+#[test]
+#[ignore = "Manual P0 input recovery and whole-document comparison"]
+fn input_recovery_probe() {
+    let rev = DocumentRevision::new;
+    let lang = SyntaxLanguage::Javascript;
+    let n = 201040;
+    // Match syntax-workload.mjs, including the two startup edits.
+    for (scenario, prefix, suffix) in [
+        (
+            "commentFar",
+            "/* note",
+            format!("\n{}end */", " * text\n".repeat(15)),
+        ),
+        (
+            "commentLong",
+            "/* note",
+            format!("\n{}end */ const n = 1;", " * text\n".repeat(2047)),
+        ),
+        (
+            "commentBody",
+            "/* 说明🦀\n * 内容",
+            "\nend */ const n = 1;".to_owned(),
+        ),
+        (
+            "expression",
+            "function compute(input, count) {\n  return input.price * count",
+            format!(" + {n};\n}}"),
+        ),
+    ] {
+        let mut text = format!("{prefix}{suffix}");
+        for i in text.lines().count()..n {
+            text.push_str(&format!("\nconst value{i} = {i};"));
+        }
+        let mut session =
+            ScheduledSyntaxSession::new(SyntaxSession::open_shared(lang, rev(1), &text).unwrap());
+        assert_eq!(session.line_count(), n);
+        session.facts_delta(4, None, &|| false).unwrap();
+        let mut visible = Vec::new();
+        for version in 2..=55 {
+            let at = prefix.len() + (version - 2) as usize;
+            text.insert(at, 'x');
+            let start = Instant::now();
+            session
+                .update(rev(version), &[SyntaxEdit::insert(at, "x")])
+                .unwrap();
+            session.query_viewport(&[0..39], 4, &|| false).unwrap();
+            if version > 3 {
+                visible.push(start.elapsed());
+            }
+            assert!(session.checked.is_some(), "{scenario} version {version}");
+            session
+                .facts_delta(4, Some((rev(version - 1), 4)), &|| false)
+                .unwrap();
+        }
+        visible.sort();
+        let start = Instant::now();
+        let cold = SyntaxSession::open_shared(lang, session.revision(), &text).unwrap();
+        let cold_parse = start.elapsed();
+        compare_whole_document(&mut session, &cold);
+        eprintln!(
+            "scenario={scenario} local=54 visible_p95={:?} cold_parse={cold_parse:?} cold_checked={n}",
+            visible[(visible.len() * 95).div_ceil(100) - 1]
+        );
+    }
+}
+
 #[test]
 #[ignore = "Manual 201040-line structure recovery and cold equivalence"]
 fn structure_unit_recovery_probe() {
@@ -872,26 +1008,7 @@ fn structure_unit_recovery_probe() {
                         .editor_viewport(&view, 4, &|| false)
                         .unwrap()
                 );
-                for start in (0..n).step_by(4096) {
-                    let ranges = [start..(start + 4096).min(n)];
-                    let (rows, pairs, _) = s.query_viewport(&ranges, 4, &|| false).unwrap();
-                    assert!(
-                        (rows, pairs)
-                            == cold
-                                .document()
-                                .editor_viewport(&ranges, 4, &|| false)
-                                .unwrap()
-                    );
-                }
-                let fresh = cold
-                    .document()
-                    .editor_facts(4, &|| false)
-                    .unwrap()
-                    .delta(None, &[]);
-                let facts = s.facts_delta(4, None, &|| false).unwrap().delta;
-                assert_eq!(facts.symbols.items, fresh.symbols.items);
-                assert_eq!(facts.folds.items, fresh.folds.items);
-                assert_eq!(facts.diagnostics.items, fresh.diagnostics.items);
+                compare_whole_document(&mut s, &cold);
             }
         }
         visible.sort();

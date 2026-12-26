@@ -50,11 +50,12 @@ suite('ResourceGlobMatcher', () => {
 		const matcher = new ResourceGlobMatcher(() => configuration.getValue<IExpression>('test.expression'), event => event.affectsConfiguration('test.expression'), workspace, configuration);
 		let changes = 0;
 		using listener = matcher.onExpressionChange(() => changes++);
+		const resource = URI.file('/first/src/main.ts');
 		await configuration.updateValue('test.expression', { 'src/**': true });
-		assert.equal(matcher.matches(URI.file('/first/src/main.ts')), true);
+		assert.equal(matcher.matches(resource), true);
 		await configuration.updateValue('test.expression', { 'src/**': true });
 		workspace.updateWorkspace({ id: 'second', uri: URI.file('/second') });
-		assert.deepEqual([matcher.matches(URI.file('/first/src/main.ts')), matcher.matches(URI.file('/second/src/main.ts')), changes], [false, true, 2]);
+		assert.deepEqual([matcher.matches(resource), matcher.matches(URI.file('/second/src/main.ts')), changes], [false, true, 2]);
 		matcher.dispose();
 		await configuration.updateValue('test.expression', {});
 		assert.equal(changes, 2);
@@ -66,7 +67,10 @@ suite('ResourceGlobMatcher', () => {
 		const expression: IExpression = { '**/*.js': { when: '$(basename).ts' } };
 		using matcher = new ResourceGlobMatcher(() => expression, () => true, workspace, configuration);
 		(expression['**/*.js'] as { when: string; }).when = 'other.ts';
-		assert.equal(matcher.matches(URI.file('/root/main.js'), name => name === 'main.ts'), true);
+		const resource = URI.file('/root/main.js');
+		assert.equal(matcher.matches(resource), false);
+		assert.equal(matcher.matches(resource, name => name === 'main.ts'), true);
+		assert.equal(matcher.matches(resource, () => false), false);
 		await configuration.updateValue('test.expression', { changed: true });
 		assert.equal(matcher.matches(URI.file('/root/main.js'), name => name === 'main.ts'), false);
 	});

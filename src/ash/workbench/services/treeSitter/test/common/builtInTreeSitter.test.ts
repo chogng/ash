@@ -285,9 +285,13 @@ test('in-process statement queries match whole documents and leave uncertain edi
 		['  /* note\r\nend */\r\nlet a = 2;', [[10, 0, 's'], [11, 0, '()']]],
 		['/* note\nend */ let x = 2;', [[8, 0, '张'], [9, 0, '🦀'], [8, 3, 'a']]],
 		['/* 说明🦀\r\n * 内容\r\n */ const v = "*/";', [[6, 0, '🦀'], [8, 0, '()'], [6, 4, '更新']]],
+		['/* deep\n' + 'plain body\n'.repeat(30) + 'line\nend */ let n = 1;', [[5, 0, 'x'], [6, 0, 'y']]],
+		['/* note\n' + ' * text\n'.repeat(15) + 'end */ const tail = 1;', [[8, 0, 'x'], [8, 1, '🦀']]],
+		['/* 说明🦀\n * 内容\n' + ' * text\n'.repeat(130) + 'end */ let n = 1;', [[6, 0, '*'], [7, 0, 'x'], [6, 2, '中文']]],
 	] as const) {
 		using model = new TextModel(source, { languageId: 'javascript' });
-		const row = source.startsWith('function total') || source.startsWith('/* 说明') ? 2 : 1;
+		const row = source.startsWith('/* deep') ? 32
+			: source.startsWith('function total') || source.startsWith('/* 说明') ? 2 : 1;
 		const parse = viewport.forModel(model);
 		const session = library.createSession(model);
 		const sent: number[] = [], queries: number[] = [], local: number[] = [];
@@ -338,6 +342,28 @@ test('in-process statement queries match whole documents and leave uncertain edi
 		await backend.whenReady(CancellationToken.None);
 		assert.equal(queries.at(-1), model.version);
 		assert.equal(backend.getTokenCaptures(1)[0]?.name, 'comment');
+	}
+	// The original and new lexical states must agree, even if both adjacent
+	// rows have accurate comment captures and the real close is off screen.
+	for (const [first, second, text] of [
+		['/* note', ' *', '/'],
+		['/* note', ' * text', '*/ /*'],
+		['/* note', ' * text', '\u2028'],
+		['/* note', ' * text', '\u2029'],
+		['// note', '// text', 'x'],
+		['/* closed */', '// text', 'x'],
+	] as const) {
+		using model = new TextModel([first, second, '/* next', 'end */'].join('\n'), { languageId: 'javascript' });
+		const parse = viewport.forModel(model);
+		const row = (value: string) => [{ name: 'comment', start: 0, end: value.length }];
+		let checked = false;
+		using listener = model.onDidChangeContent(change => {
+			assert.equal(parse(change, row(second), line => row(line === 1 ? first : '/* next')), undefined);
+			checked = true;
+		});
+		const end = second.length + 1;
+		model.applyOperations([{ range: new Range(2, end, 2, end), text }]);
+		assert.ok(checked);
 	}
 	for (const [source, line, insert] of [
 		['/* note\nend */', 1, ' */'],

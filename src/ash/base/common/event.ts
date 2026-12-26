@@ -105,11 +105,14 @@ class EventDeliveryQueueImpl implements EventDeliveryQueue {
 	private readonly deliveries: BufferedEventDelivery[] = [];
 	private isDelivering = false;
 
-	enqueue(deliveries: readonly BufferedEventDelivery[]): void {
-		for (const delivery of deliveries) this.deliveries.push(delivery);
-		if (this.isDelivering) return;
+	enqueue(delivery: BufferedEventDelivery): void {
+		if (this.isDelivering) {
+			this.deliveries.push(delivery);
+			return;
+		}
 		this.isDelivering = true;
 		try {
+			delivery.deliver();
 			for (let index = 0; index < this.deliveries.length; index += 1) {
 				this.deliveries[index]!.deliver();
 			}
@@ -168,6 +171,7 @@ export function runWithBufferedEvents<T>(mutation: () => T): T {
 export class Emitter<T> extends AbstractDisposable {
 	private readonly listeners = new Set<ListenerRegistration<T>>();
 	private readonly deliveryQueue: EventDeliveryQueueImpl;
+	private snapshot: readonly ListenerRegistration<T>[] | undefined;
 
 	public readonly event: Event<T> = (listener, thisArgs, disposables) => {
 		this.assertNotDisposed();
@@ -178,6 +182,7 @@ export class Emitter<T> extends AbstractDisposable {
 
 		const registration: ListenerRegistration<T> = { listener, thisArgs, isActive: true };
 		this.listeners.add(registration);
+		this.snapshot = undefined;
 		if (isFirstListener) {
 			this.options.onDidAddFirstListener?.(this);
 		}
@@ -199,14 +204,17 @@ export class Emitter<T> extends AbstractDisposable {
 			return;
 		}
 
-		const deliveries = [...this.listeners].map(registration => ({
-			deliver: () => this.deliver(registration, event),
-		}));
+		// Queue one whole emission. Reentrant fires run after its remaining
+		// listeners, including when emitters share the same delivery queue.
+		const listeners = this.snapshot ??= [...this.listeners];
+		const delivery = { deliver: () => {
+			for (const registration of listeners) this.deliver(registration, event);
+		} };
 		if (activeEventBuffer) {
-			activeEventBuffer.push({ deliver: () => this.enqueue(deliveries) });
+			activeEventBuffer.push({ deliver: () => this.deliveryQueue.enqueue(delivery) });
 			return;
 		}
-		this.enqueue(deliveries);
+		this.deliveryQueue.enqueue(delivery);
 	}
 
 	public hasListeners(): boolean {
@@ -219,6 +227,7 @@ export class Emitter<T> extends AbstractDisposable {
 			registration.isActive = false;
 		}
 		this.listeners.clear();
+		this.snapshot = undefined;
 		if (hadListeners) {
 			this.options.onDidRemoveLastListener?.(this);
 		}
@@ -231,13 +240,10 @@ export class Emitter<T> extends AbstractDisposable {
 		this.options.onWillRemoveListener?.(this);
 		registration.isActive = false;
 		this.listeners.delete(registration);
+		this.snapshot = undefined;
 		if (this.listeners.size === 0) {
 			this.options.onDidRemoveLastListener?.(this);
 		}
-	}
-
-	private enqueue(deliveries: readonly BufferedEventDelivery[]): void {
-		this.deliveryQueue.enqueue(deliveries);
 	}
 
 	private deliver(registration: ListenerRegistration<T>, event: T): void {

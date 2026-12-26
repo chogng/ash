@@ -352,6 +352,7 @@ export class View extends ViewEventHandler {
 			model: this.model,
 			readVisualProjection: () => this.visualProjection,
 			readProjectionRevision: () => this.projectionRevision,
+			isInputPending: () => this.inputRenderQueued,
 			semanticTokenSource: options.semanticTokenSource,
 			semanticHighlightingEnabled: theme => {
 				const preference = options.configurationService?.getValue<boolean | 'configuredByTheme'>(EditorSemanticHighlightingConfiguration);
@@ -1105,15 +1106,27 @@ export class View extends ViewEventHandler {
 		this.editorConfiguration.setGlyphMarginDecorationLaneCount(this.viewModel.glyphLanes.requiredLanes);
 	}
 
-	// Input can arrive just before the frame deadline. Flush the pending
-	// projection once the edit and all its view events have been collected.
-	// Keep the scheduled frame as a fallback, and respect explicit flushes.
+	// Project changed DOM rows as soon as the input transaction has settled.
+	// On a stable viewport keep the scheduled frame for reveal, cursor and
+	// overlay geometry. More input before that frame shares those reads.
 	public scheduleInputRender(): void {
-		if (this.isDisposed || this.inputRenderQueued || !this.pendingRender.value) return;
+		if (this.isDisposed || this.inputRenderQueued) return;
 		this.inputRenderQueued = true;
+		const version = this.model.version;
 		queueMicrotask(() => {
 			this.inputRenderQueued = false;
-			if (!this.isDisposed && this.pendingRender.value) this.render(true, false);
+			if (this.isDisposed || !this.pendingRender.value || this.model.version === version) return;
+			if (this.viewLinesGpu || this.marginOnly || this.renderedLayout !== this.viewport.layout || !this.viewLines.shouldRender()) {
+				this.render(true, false);
+				return;
+			}
+			// Keep ViewLines dirty until the frame measures the new widths.
+			// Its layer retains the projected rows unless more events arrive.
+			try {
+				this.viewLines.renderRows(this.createViewportData());
+			} catch (error) {
+				onUnexpectedError(error);
+			}
 		});
 	}
 
@@ -1130,7 +1143,6 @@ export class View extends ViewEventHandler {
 		const selection = selectionSet[0]!;
 		if (!selection) return;
 		const position = selection.getPosition();
-		const selectedLength = this.model.offsetAt(selection.getEndPosition()) - this.model.offsetAt(selection.getStartPosition());
 		if (selectionSet.length > 1) {
 			const totalSelectedLength = selectionSet.reduce((length, current) =>
 				length + this.model.offsetAt(current.getEndPosition()) - this.model.offsetAt(current.getStartPosition()), 0);
@@ -1140,6 +1152,7 @@ export class View extends ViewEventHandler {
 			this.announceAccessibilityStatus(`${summary}; primary at Line ${position.lineNumber}, column ${position.column}`);
 			return;
 		}
+		const selectedLength = selection.isEmpty() ? 0 : this.model.offsetAt(selection.getEndPosition()) - this.model.offsetAt(selection.getStartPosition());
 		this.announceAccessibilityStatus(selectedLength === 0
 			? `Line ${position.lineNumber}, column ${position.column}`
 			: `Line ${position.lineNumber}, column ${position.column}, ${selectedLength} characters selected`);

@@ -460,7 +460,11 @@ export class ViewLayout extends Disposable {
 	public setMaxLineWidth(width: number): void {
 		const next = nonNegativeFinite(width, 'contentWidth');
 		if (this.maxLineWidth === next) return;
+		const previous = this.maxLineWidth;
 		this.maxLineWidth = next;
+		// Remember the widest row for a later resize, but avoid invalidating
+		// an unchanged viewport as that row grows or shrinks within it.
+		if (previous <= this.viewportSize.width && next <= this.viewportSize.width) return;
 		this.publish(EditorViewportChangeReason.ContentWidth);
 	}
 

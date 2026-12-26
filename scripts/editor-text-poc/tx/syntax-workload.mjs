@@ -8,7 +8,7 @@ export const rounds = Number(process.argv[2] ?? 20);
 export const keys = Number(process.argv[3] ?? 9);
 export const scenario = process.argv[4] ?? 'toggle';
 assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && Number.isSafeInteger(keys) && keys > 0);
-const commentEdit = ['comment', 'commentCode', 'commentBody', 'commentFar'].includes(scenario);
+const commentEdit = ['comment', 'commentCode', 'commentBody', 'commentFar', 'commentLong'].includes(scenario);
 assert.ok(commentEdit || ['toggle', 'prefix', 'identifier', 'function', 'append', 'expression', 'literal'].includes(scenario));
 export const memberEdit = scenario === 'function' || scenario === 'append';
 export const editedLine = memberEdit || scenario === 'literal' || scenario === 'expression' || scenario === 'commentBody' ? 2 : 1;
@@ -23,6 +23,7 @@ export function fixtures(workspace) {
 		if (scenario === 'literal') lines[1] = "const value1 = 'hello';";
 		if (scenario === 'commentBody') lines.splice(0, 3, '/* 说明🦀', ' * 内容', 'end */ const n = 1;');
 		else if (scenario === 'commentFar') lines.splice(0, 17, '/* note', ...Array(15).fill(' * text'), 'end */');
+		else if (scenario === 'commentLong') lines.splice(0, 2049, '/* note', ...Array(2047).fill(' * text'), 'end */ const n = 1;');
 		else if (commentEdit) lines.splice(0, 2, '/* note', scenario === 'comment' ? 'end */' : 'end */ const n = 1;');
 		const source = lines.join('\n');
 		writeFileSync(join(workspace, 'test' + n + '.js'), source);

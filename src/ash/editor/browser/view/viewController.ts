@@ -433,11 +433,12 @@ export class ViewController extends Disposable {
 		let change: TextModelChange | undefined;
 		const capture = this.viewport.textModel.onDidChangeContent(event => { change = event; });
 		try {
+			// Queue projection before microtasks posted by content listeners.
+			this.viewport.scheduleInputRender();
 			edit();
 		} finally {
 			capture.dispose();
 		}
-		if (change) this.viewport.scheduleInputRender();
 		if (change && emitDidEdit) this.didEditEmitter.fire(Object.freeze({ inputType, insertedText, change }));
 		return change;
 	}

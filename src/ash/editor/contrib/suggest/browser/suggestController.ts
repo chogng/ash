@@ -242,12 +242,18 @@ export class SuggestController extends Disposable {
 			const modelVersion = this.view.viewport.textModel.version;
 			// Until a trigger's first response arrives, further typing still needs
 			// candidates for the new token rather than only cancelling the old request.
-			if (this.service.supportsTriggerCharacter(this.service.textModel.getLanguageId(), insertedText)) {
+			const languageId = this.service.textModel.getLanguageId();
+			if (this.service.supportsTriggerCharacter(languageId, insertedText)) {
 				this.completionIsIncomplete = true;
+			} else if (!refreshIncomplete && this.service.providerCatalogReady) {
+				// A worker still loading its catalog may yet supply a trigger.
+				// With a complete catalog ordinary typing only cancels stale work.
+				this.cancelCompletionRequest();
+				return;
 			}
 			const request = this.beginCompletionRequest();
 			void this.service.requestTriggerCharacter(
-				this.service.textModel.getLanguageId(),
+				languageId,
 				position,
 				insertedText,
 				{ token: request.token },
