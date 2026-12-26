@@ -18,7 +18,7 @@ import type { NativeChatWidget } from '../../../../src/ash/sessions/contrib/chat
 import type { ViewPane } from '../../../../src/ash/workbench/browser/parts/views/viewPane.js';
 import type { IModelPickerDelegate } from '../../../../src/ash/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerActionItem.js';
 import type { Emitter } from '../../../../src/ash/base/common/event.js';
-import type { IUntitledChatSession } from '../../../../src/ash/workbench/services/sessions/common/session.js';
+import type { ISessionComposerState } from '../../../../src/ash/workbench/services/sessions/common/session.js';
 
 declare global {
 	var uiHotReloadEvidence: {
@@ -176,7 +176,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 					: services.createInstance(ChatWidget, host, 'hot-reload-chat', conversation, () => opened.push('chat'), createInput));
 				chat.setVisible(true);
 				const storage = services.get(IStorageService);
-				const drafts = Array.from({ length: 40 }, (_, index): IUntitledChatSession => ({
+				const drafts = Array.from({ length: 40 }, (_, index): ISessionComposerState => ({
 					untitledSessionId: `draft-${index}`, mode: 'code', title: `Draft ${index}`, model: undefined, agent: undefined, workspace: { type: 'current' },
 				}));
 				for (const draft of drafts) {
