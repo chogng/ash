@@ -266,8 +266,6 @@ import { ILanguageConfigurationService } from '../../editor/common/languages/lan
 import { ChatService } from '../services/chat/browser/chatService.js';
 import { IChatService } from '../services/chat/common/chatService.js';
 import { IAiSettingsSearchService } from '../services/aiSettingsSearch/common/aiSettingsSearch.js';
-import { ICodebaseService } from '../../platform/codebase/common/codebaseService.js';
-import { AppServerCodebaseService } from '../services/codebase/browser/appServerCodebaseService.js';
 import { IToolSearchService } from '../../platform/toolSearch/common/toolSearchService.js';
 import { IKeyboardLayoutService } from '../../platform/keyboardLayout/common/keyboardLayout.js';
 import { IWorkspaceTrustApi, IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
@@ -293,7 +291,6 @@ import { ILocalizationService } from '../services/localization/common/localizati
 import { WorkbenchLocalizationService } from '../services/localization/browser/workbenchLocalizationService.js';
 import { builtinLanguagePackSources, preinstalledLanguagePacks } from '../../../../.build/desktop/localization/localizationCatalogLoader.js';
 import { AppServerToolSearchService } from '../services/toolSearch/browser/appServerToolSearchService.js';
-import { ICodebaseSymbolsApi } from '../../platform/codebaseSymbols/common/codebaseSymbolsApi.js';
 import { AccessibleViewInformationService, IAccessibleViewInformationService } from '../services/accessibility/common/accessibleViewInformationService.js';
 import { NativeAccessibilityService } from '../services/accessibility/electron-browser/accessibilityService.js';
 import { IUntitledTextEditorService, UntitledTextEditorService } from '../services/untitled/common/untitledTextEditorService.js';
@@ -323,8 +320,6 @@ import { AppServerLanguageProviders } from '../services/language/browser/appServ
 import { DiffService } from '../services/diff/browser/diffService.js';
 import { IDiffService } from '../services/diff/common/diffService.js';
 import { AppServerLanguageDiagnosticsService } from '../services/language/browser/appServerLanguageDiagnosticsService.js';
-import { AppServerCodeIntelligenceDocumentService } from '../services/codeIntelligence/browser/appServerCodeIntelligenceDocumentService.js';
-import { ICodeIntelligenceDocumentService } from '../services/codeIntelligence/common/codeIntelligenceDocumentService.js';
 import { AppServerLanguageServerStatusService } from '../services/language/browser/appServerLanguageServerStatusService.js';
 import { ILanguageDiagnosticsService } from '../services/language/common/languageDiagnosticsService.js';
 import { LanguageDiagnosticsMarkerBridge } from '../services/language/browser/languageDiagnosticsMarkerBridge.js';
@@ -774,7 +769,6 @@ export class Workbench extends Disposable {
 		const commandService = this._register(new CommandService(services));
 		services.registerInstance(ICommandService, commandService);
 		services.registerInstance(ITelemetryService, NullTelemetryService);
-		services.registerInstance(ICodebaseSymbolsApi, api.codebaseSymbols);
 		services.registerInstance(ISyntaxApi, api.syntax);
 		services.registerInstance(IDebugAdapterProcessService, api.debugAdapter);
 		services.registerInstance(IAssetService, api.assets);
@@ -910,9 +904,8 @@ export class Workbench extends Disposable {
 		const languageLifecycle = api.appServer.isAvailable ? services.get(ILanguageServerLifecycleService) : undefined;
 		const diffService = services.createInstance(DiffService);
 		services.registerInstance(IDiffService, diffService);
-		services.registerSingleton(ICodeIntelligenceDocumentService, () => new AppServerCodeIntelligenceDocumentService(api.codebaseSymbols));
 		// Disconnected hosts render local syntax without backend document synchronization.
-		const createDiagnostics = () => services.createInstance(AppServerLanguageDiagnosticsService, api.language, services.get(ICodeIntelligenceDocumentService), checkWorkspaceTrust);
+		const createDiagnostics = () => services.createInstance(AppServerLanguageDiagnosticsService, api.language, checkWorkspaceTrust);
 		const languageDiagnosticsService = api.appServer.isAvailable ? this._register(createDiagnostics()) : undefined;
 		if (languageDiagnosticsService) services.registerInstance(ILanguageDiagnosticsService, languageDiagnosticsService);
 		else services.registerSingleton(ILanguageDiagnosticsService, createDiagnostics);
@@ -939,7 +932,6 @@ export class Workbench extends Disposable {
 		services.registerInstance(ISearchService, this._register(services.createInstance(SearchService)));
 		services.registerInstance(ITerminalProcessService, api.terminal);
 		if (api.aiSettingsSearch) services.registerInstance(IAiSettingsSearchService, api.aiSettingsSearch);
-		services.registerInstance(ICodebaseService, new AppServerCodebaseService(api.codebase));
 		services.registerInstance(IConnectorService, this._register(new AppServerConnectorService(api.connectors, api.events)));
 		services.registerInstance(IAccountService, this._register(new AppServerAccountService(api.accounts, api.events)));
 		services.registerInstance(IIssueReporterService, api.issueReporter);

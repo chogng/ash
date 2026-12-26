@@ -25,8 +25,6 @@ export function createTestInitializeResult(): InitializeResult {
 			git: true,
 			github: true,
 			contentSearch: true,
-			codebase: true,
-			cloudCodebase: false,
 			terminal: true,
 			debugAdapter: true,
 			updateReplay: true,

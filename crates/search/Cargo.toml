@@ -12,7 +12,6 @@ path = "src/lib.rs"
 
 [dependencies]
 ash-file-search = { workspace = true }
-ash-search-contract = { workspace = true }
 dunce = { workspace = true }
 globset = { workspace = true }
 grep-matcher = { workspace = true }
@@ -25,7 +24,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 ash-async-utils = { workspace = true }
 ash-shell-command = { workspace = true }
 ash-install-context = { workspace = true }
-ash-state = { workspace = true }
+ash-utils-path.workspace = true
+fs2.workspace = true
 tgrep = { workspace = true }
 regex = { workspace = true }
 regex-syntax = { workspace = true }

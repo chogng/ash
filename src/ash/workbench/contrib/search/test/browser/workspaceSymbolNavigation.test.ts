@@ -47,7 +47,7 @@ test('workspace symbol acceptance verifies an unsaved local result against curre
 });
 
 function symbol(sourceRevision: string): IWorkspaceSymbol {
-	return { name: 'main', kind: SymbolKind.Function, location: { uri: resource, range }, data: { source: 'codebaseSymbols', sourceRevision } };
+	return { name: 'main', kind: SymbolKind.Function, location: { uri: resource, range }, data: { source: 'workspaceSymbol', sourceRevision } };
 }
 
 function acceptanceEvents(revision: string, workingCopyContent?: string) {

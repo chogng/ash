@@ -14,7 +14,7 @@ Rust LSP runtime, without a global Node or npm installation. Discovery remains l
 The built-in `json-language-features` extension installs shared JSON/JSONC completion,
 hover, formatting and diagnostics through `@ash/sdk`. The `json` extension owns language
 declarations, editing rules and syntax assets. App Server, extension-host,
-Tree-sitter, codebase-symbols, and LSP
+Tree-sitter, and LSP
 adapters register directly through `ILanguageFeaturesService` registries. Every
 registration is disposable and independent of per-document service lifetimes.
 

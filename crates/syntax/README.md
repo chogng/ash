@@ -20,7 +20,7 @@ Server DTO。
 | API / type                         | 当前职责                                                                                                         | 明确不做                                          |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | `SyntaxDocument`                   | 保存一个打开文档的 Rope、parser、tree、revision 与 limits                                                        | 文件加载、保存、dirty state、并发调度             |
-| `ScheduledSyntaxSession`           | 合并相对已提交版本的编辑，按已接收文本校验视口坐标，区分局部视图与结构查询 | 持有 UI、启动工作线程或发布过期结果 |
+| `ScheduledSyntaxSession`           | 合并相对已提交版本的编辑，按已接收文本校验视口坐标，区分局部视图与结构查询                                       | 持有 UI、启动工作线程或发布过期结果               |
 | `SyntaxLanguage`                   | 选择 crate 内已注册且经过测试的 grammar/query 组合                                                               | 接受任意 native grammar pointer 或用户 query      |
 | `DocumentRevision`                 | 绑定宿主权威文本和派生 snapshot；更新时必须单调增加                                                              | 充当磁盘 revision、Git identity 或全局 sequence   |
 | `SyntaxEdit`                       | 以当前文档的 UTF-8 byte range 表达 replace/insert/delete；`apply_edits` 原子接收同一旧 revision 上的非重叠 batch | 接受编辑器 UTF-16 position 或猜测编码             |
@@ -117,8 +117,6 @@ host adapter；修改 symbol category 时必须同步检查未来 workspace inde
   `syntax/analyze` 不携带全树 selection nodes，Stanza Smart Select 负责 revision/cancellation/stale gate；
 - Current：Native `ash-editor` 已私有组合 incremental analysis 与 folding；Stanza folding/document-symbol
   provider 已接入，具体 outline presentation 仍由产品 UI 决定；
-- Current：`ash-codebase` 已作为独立 consumer 持久化 verified declaration facts；磁盘/dirty
-  arbitration 由 `ash-codebase` overlay 拥有，不进入本 crate；
 - Potential：继续增加按需 structural operations；mutation 仍由 Editor 生成 undo transaction 并验证
   revision，本 crate 不拥有 editor history。
 
@@ -357,15 +355,15 @@ Desktop 内置 JavaScript 的单行编辑。Rust 模块 `ash-syntax-viewport` �
 Rust 以收到请求的 T2 为零点，记录进入可执行状态、开始执行、进入处理函数、完成树准备及结束查询的偏移。
 两种时钟只在各自进程内相减。
 
-| 时点 | 记录字段 | 含义 |
-| --- | --- | --- |
-| T0 | `inputAt` | keydown 事件时间戳，`observedAt` 另记捕获监听器入口 |
-| T1 | `query.requestedAt` | 创建查询，`dispatchedAt` 另记调用传输层的时间 |
-| T2 | `query.server` 的零点 | Rust 收到请求，`admittedMs` 和 `executingMs` 区分准入和执行排队 |
-| T3 | `query.server.preparedMs` | 当前版本的视口树准备完成 |
-| T4 | `query.receivedAt` | TS 收到 RPC 结果 |
-| T5 | `query.appliedAt` 或 `reuse.appliedAt` | 模型已应用捕获与括号 |
-| T6 | `visibleAt` | 全部可见行的模型高亮对当前版本准确，不含屏幕绘制 |
+| 时点 | 记录字段                               | 含义                                                            |
+| ---- | -------------------------------------- | --------------------------------------------------------------- |
+| T0   | `inputAt`                              | keydown 事件时间戳，`observedAt` 另记捕获监听器入口             |
+| T1   | `query.requestedAt`                    | 创建查询，`dispatchedAt` 另记调用传输层的时间                   |
+| T2   | `query.server` 的零点                  | Rust 收到请求，`admittedMs` 和 `executingMs` 区分准入和执行排队 |
+| T3   | `query.server.preparedMs`              | 当前版本的视口树准备完成                                        |
+| T4   | `query.receivedAt`                     | TS 收到 RPC 结果                                                |
+| T5   | `query.appliedAt` 或 `reuse.appliedAt` | 模型已应用捕获与括号                                            |
+| T6   | `visibleAt`                            | 全部可见行的模型高亮对当前版本准确，不含屏幕绘制                |
 
 同步复用没有 T1 到 T4。进程内解析用 `local.requestedAt`、`local.duration` 和 `local.appliedAt`
 记录开始、局部解析及应用结束，不产生高亮 RPC。线程跟踪用 `localStart`、`localEnd` 包围局部调用。

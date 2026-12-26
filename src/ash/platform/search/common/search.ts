@@ -1,3 +1,4 @@
+import type { Event } from '../../../base/common/event.js';
 import type { IWorkspaceFolder } from '../../workspace/common/workspace.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
@@ -62,6 +63,7 @@ export interface ContentSearchConfiguration {
 
 /** Backend-owned indexed search preference; Current content searches always use ripgrep. */
 export interface IContentSearchConfigurationService {
+	readonly onDidChangeConfig: Event<void>;
 	read(): Promise<ContentSearchConfiguration>;
 	configure(engine: ContentSearchEngine, expectedRevision: number): Promise<void>;
 }

@@ -41,8 +41,6 @@ import { createAppServerAgentModelsService } from '../../platform/models/browser
 import { AppServerTerminalProcessService } from '../../platform/terminal/browser/appServerTerminalProcessService.js';
 import { createAppServerCollabApi } from '../../platform/collab/browser/collabApi.js';
 import { AiSettingsSearchService } from '../services/aiSettingsSearch/browser/aiSettingsSearchService.js';
-import { createAppServerCodebaseApi } from '../../platform/codebase/browser/codebaseApi.js';
-import { createAppServerCodebaseSymbolsApi } from '../../platform/codebaseSymbols/browser/codebaseSymbolsApi.js';
 import { createAppServerConnectorApi, type BrowserConnectorHostServices } from '../../platform/connectors/browser/connectorApi.js';
 import { createAppServerToolSearchApi } from '../../platform/toolSearch/browser/toolSearchApi.js';
 import { createAppServerLanguageApi } from '../../platform/language/browser/languageApi.js';
@@ -154,8 +152,6 @@ export function createRendererHost(connection: AppServerProtocolClient, connecto
 			...capabilities,
 			events: createAppServerServerEventApi(connection),
 			aiSettingsSearch: new AiSettingsSearchService(connection),
-			codebase: createAppServerCodebaseApi(connection),
-			codebaseSymbols: createAppServerCodebaseSymbolsApi(connection),
 			connectors: createAppServerConnectorApi(connection, connectorHostServices),
 			plugins: createAppServerPluginManagementApi(connection),
 			localGit: new AppServerLocalGitService(connection),

@@ -59,7 +59,7 @@ impl RerankRuntimeRequest {
 /// Resolves configured semantic models into immutable provider invokers.
 ///
 /// Implementations own provider transport and credential materialization only. Code chunking,
-/// vector persistence, recall, candidate sorting, and fusion remain with codebase crates.
+/// vector persistence, recall, candidate sorting, and fusion remain with consumers.
 pub trait SemanticModelProvider: Send + Sync {
     fn embedding_runtime_identity(
         &self,

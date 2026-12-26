@@ -9,9 +9,8 @@ import { IWorkbenchHostService } from '../../../../services/host/common/workbenc
 import { IChatWidgetService } from '../../../chat/browser/chat.js';
 import { ChatWidgetService } from '../../../chat/browser/widget/chatWidgetService.js';
 import '../../../advisor/browser/advisor.contribution.js';
-import '../../../codebase/browser/codebase.contribution.js';
+import '../../../search/browser/grep.contribution.js';
 import { IAiSettingsSearchService } from '../../../../services/aiSettingsSearch/common/aiSettingsSearch.js';
-import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../../../platform/codebase/common/codebaseService.js';
 import '../../../chat/browser/chat.shared.contribution.js';
 import '../../../inlineChat/browser/inlineChat.contribution.js';
 import { IBrowserPasswordService, UnavailableBrowserPasswordService } from '../../../../../platform/browserView/common/browserPasswordService.js';
@@ -415,9 +414,9 @@ test('developer command opens a grouped read-only tool snapshot outside ordinary
 	assert.ok(SettingsCategories.some(category => category.id === 'chat-tools'));
 });
 
-test('Chinese Codebase settings explain indexed Grep in the control and accessibility help', async () => {
+test('Chinese Grep settings explain indexed Grep in the control and accessibility help', async () => {
 	using resources = new DisposableStore();
-	const { CodebaseSettingsModel } = await import('../../../codebase/browser/codebaseSettingsModel.js');
+	const { GrepSettingsModel } = await import('../../../search/browser/grepSettingsModel.js');
 	const { ManagementFormRenderer } = await import('../../browser/settingsTree.js');
 	const { ContextKeyService, IContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
@@ -436,13 +435,8 @@ test('Chinese Codebase settings explain indexed Grep in the control and accessib
 		onDidChangeConnectionState: Event.None,
 		onDidChangeConnection: Event.None,
 	} as IAppServerRemoteAgentService);
-	services.registerInstance(ICodebaseService, {
-		onDidChangeConfig: Event.None,
-		readConfig: async () => ({ revision: 1, generation: 1, codebase: { automaticContext: 'off' } }),
-		configure: async () => { throw new Error('Unexpected Codebase write'); },
-		status: async () => { throw new Error('Unexpected Codebase status read'); },
-	});
 	services.registerInstance(IContentSearchConfigurationService, {
+		onDidChangeConfig: Event.None,
 		read: async () => ({ revision: 1, engine: 'tgrep' }),
 		configure: async () => { },
 	});
@@ -458,7 +452,7 @@ test('Chinese Codebase settings explain indexed Grep in the control and accessib
 		services.createInstance(
 			ManagementFormRenderer,
 			root,
-			resources.add(services.createInstance(CodebaseSettingsModel)),
+			resources.add(services.createInstance(GrepSettingsModel)),
 			AccessibleViewProviderId.ContentSearchSettings,
 			AccessibilityVerbositySettingId.ContentSearchSettings,
 		),
@@ -480,24 +474,20 @@ test('Chinese Codebase settings explain indexed Grep in the control and accessib
 	assert.ok(help);
 	resources.add(help);
 	assert.match(help.provideContent(), /打开有搜索权限的仓库后，Ash 会在后台准备索引/);
-	assert.match(help.provideContent(), /按 Enter 或离开输入框即可保存/);
+	assert.match(help.provideContent(), /按空格键切换仓库索引/);
 });
 
-test('Codebase settings discard retired reads and save through the current backend revision', async () => {
+test('Grep settings discard retired reads and save through the current backend revision', async () => {
 	using resources = new DisposableStore();
-	const { CodebaseSettingsModel } = await import('../../../codebase/browser/codebaseSettingsModel.js');
+	const { GrepSettingsModel } = await import('../../../search/browser/grepSettingsModel.js');
+	const changes = resources.add(new Emitter<void>());
 	const connections = resources.add(new Emitter<void>());
 	const reads: DeferredPromise<{ revision: number; engine: 'tgrep' | 'ripgrep'; }>[] = [];
 	const writes: [string, number][] = [];
 	const model = resources.add(
-		new CodebaseSettingsModel(
+		new GrepSettingsModel(
 			{
-				onDidChangeConfig: Event.None,
-				readConfig: async () => ({ revision: 8, generation: 8, codebase: { automaticContext: 'off' } }),
-				configure: async () => { throw new Error('Unexpected Codebase write'); },
-				status: async () => { throw new Error('Unexpected Codebase status read'); },
-			},
-			{
+				onDidChangeConfig: changes.event,
 				read: () => {
 					const read = new DeferredPromise<{ revision: number; engine: 'tgrep' | 'ripgrep'; }>();
 					reads.push(read);
@@ -530,10 +520,17 @@ test('Codebase settings discard retired reads and save through the current backe
 	await nextTurn();
 	assert.equal(engine().value, false);
 	model.setVisible(true);
-	model.dispose();
-	await reads[3].complete({ revision: 10, engine: 'tgrep' });
+	await reads[3].complete({ revision: 10, engine: 'ripgrep' });
 	await nextTurn();
-	assert.equal(engine().value, false);
+	changes.fire();
+	await reads[4].complete({ revision: 11, engine: 'tgrep' });
+	await nextTurn();
+	assert.equal(engine().value, true);
+	changes.fire();
+	model.dispose();
+	await reads[5].complete({ revision: 12, engine: 'ripgrep' });
+	await nextTurn();
+	assert.equal(engine().value, true);
 });
 
 test('Settings maturity filters compose with text, identifiers and modified settings without changing values', () => {
@@ -3342,13 +3339,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		read: async () => ({ revision: 1, configured: null, recording: { type: 'disabled' } }),
 		configure: async () => { },
 	});
-	const codebaseChanged = disposables.add(new Emitter<void>());
-	let codebaseConfig: CodebaseConfigurationSnapshot = {
-		revision: 4, generation: 6, codebase: {
-			automaticContext: 'off',
-			models: { embeddingModel: { provider: 'local', model: 'embed' }, rerankModel: { provider: 'local', model: 'rank' } },
-		},
-	};
+	let grepRevision = 4;
 	const semanticQuery = '编辑器里的字太小了';
 	const requestedSettings = new DeferredPromise<string[]>();
 	const suggestedSettings = new DeferredPromise<string[]>();
@@ -3360,16 +3351,6 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			void requestedSettings.complete(documents.map(doc => doc.id));
 			return suggestedSettings.p;
 		},
-	});
-	services.registerInstance(ICodebaseService, {
-		onDidChangeConfig: codebaseChanged.event,
-		readConfig: async () => codebaseConfig,
-		configure: async (models, automaticContext, expectedRevision) => {
-			assert.equal(expectedRevision, codebaseConfig.revision);
-			codebaseConfig = { revision: expectedRevision + 1, generation: codebaseConfig.generation + 1, codebase: { models, automaticContext } };
-			return { revision: codebaseConfig.revision, generation: codebaseConfig.generation, disposition: 'updated' };
-		},
-		status: async () => { throw new Error('Unexpected Codebase index status request'); },
 	});
 	services.registerInstance(IFileDialogService, {
 		pickFolderAndOpen: async () => {
@@ -3404,15 +3385,16 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	let rejectSearchSave = false;
 	const searchWrites: { engine: string; expectedRevision: number; }[] = [];
 	services.registerInstance(IContentSearchConfigurationService, {
-		read: async () => ({ revision: codebaseConfig.revision, engine: searchEngine }),
+		onDidChangeConfig: Event.None,
+		read: async () => ({ revision: grepRevision, engine: searchEngine }),
 		configure: async (engine, expectedRevision) => {
 			searchWrites.push({ engine, expectedRevision });
-			assert.equal(expectedRevision, codebaseConfig.revision);
+			assert.equal(expectedRevision, grepRevision);
 			if (rejectSearchSave) {
 				throw new Error('Revision conflict');
 			}
 			searchEngine = engine;
-			codebaseConfig = { ...codebaseConfig, revision: expectedRevision + 1, generation: codebaseConfig.generation + 1 };
+			grepRevision++;
 		},
 	});
 	services.registerInstance(INetworkDiagnosticsService, {
@@ -3880,18 +3862,15 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.deepEqual(skillMutations, []);
 	root.querySelector<HTMLElement>('[data-settings-category-id="agents"]')!.click();
 	assert.ok(root.querySelector('.ash-settings-editor [data-settings-item-id="agents.definitions"]'));
-	assert.equal(root.querySelector('[data-settings-tree-group-id="codebase.settings"]'), null);
+	assert.equal(root.querySelector('[data-settings-tree-group-id="grep.settings"]'), null);
 	await openManagement('editor-suggestions');
 	await nextTurn();
-	const codebase = root.querySelector<HTMLElement>('.ash-settings-editor [data-settings-tree-group-id="codebase.settings"]')!;
-	assert.deepEqual([...codebase.querySelectorAll<HTMLElement>('[data-settings-tree-item-id]')].map(row => row.dataset.settingsTreeItemId),
-		['codebase.indexForGrep', 'codebase.embeddingModel', 'codebase.rerankModel']);
-	const embedding = codebase.querySelector<HTMLInputElement>('input[aria-label="Embedding model"]')!;
-	assert.equal(embedding.value, 'local/embed');
-	assert.throws(() => configuration.inspect('codebase'), /Unknown configuration key/);
-	const grep = codebase.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
+	const grepSettings = root.querySelector<HTMLElement>('.ash-settings-editor [data-settings-tree-group-id="grep.settings"]')!;
+	assert.deepEqual([...grepSettings.querySelectorAll<HTMLElement>('[data-settings-tree-item-id]')].map(row => row.dataset.settingsTreeItemId),
+		['grep.indexForGrep']);
+	const grep = grepSettings.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
 	assert.equal(grep.checked, true);
-	assert.equal(codebase.querySelector('button'), null);
+	assert.equal(grepSettings.querySelector('button'), null);
 	grep.click();
 	await nextTurn();
 	assert.equal(grep.checked, false);
@@ -3901,24 +3880,12 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await nextTurn();
 	assert.equal(grep.checked, false);
 	assert.equal(grep.disabled, false);
-	assert.match(codebase.querySelector('[role="status"]')?.textContent ?? '', /Could not save Codebase settings/u);
+	assert.match(grepSettings.querySelector('[role="status"]')?.textContent ?? '', /Could not save Grep settings/u);
 	rejectSearchSave = false;
 	grep.click();
 	await nextTurn();
 	assert.equal(grep.checked, true);
-	codebaseConfig = { revision: 7, generation: 9, codebase: { ...codebaseConfig.codebase, automaticContext: 'firstInvocation' } };
-	codebaseChanged.fire();
-	await nextTurn();
-	assert.equal(codebase.querySelectorAll('[role="switch"]').length, 1);
-	embedding.value = '';
-	embedding.dispatchEvent(new ownerDocument.defaultView!.Event('input', { bubbles: true }));
-	assert.equal(codebaseConfig.codebase.models?.embeddingModel.model, 'embed');
-	embedding.dispatchEvent(new ownerDocument.defaultView!.Event('change', { bubbles: true }));
-	await nextTurn();
-	assert.deepEqual(codebaseConfig, { revision: 8, generation: 10, codebase: { models: undefined, automaticContext: 'firstInvocation' } });
-	await preferences.openSettings({ query: '@id:codebase.embeddingModel' });
-	assert.equal(codebase.querySelector('input[aria-label="Embedding model"]'), embedding);
-	assert.deepEqual([...codebase.querySelectorAll<HTMLElement>('[data-settings-tree-item-id]')].map(row => row.dataset.settingsTreeItemId), ['codebase.embeddingModel']);
+	assert.equal(grepSettings.querySelectorAll('[role="switch"]').length, 1);
 	await preferences.openSettings({ section: 'editor-language', sectionQuery: 'python' });
 	assert.equal(root.querySelector<HTMLInputElement>('.ash-settings-editor [data-settings-tree-item-id="language-servers.configuration"] input[aria-label="Language ID"]')?.value, 'python');
 	await openManagement('agents');

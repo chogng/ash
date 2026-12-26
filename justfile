@@ -154,8 +154,7 @@ check-search *args:
 
 # Run the Rust search capability and host integration tests.
 test-search-rust:
-    just test ash-search -p ash-search-contract -p ash-tgrep -p ash-file-search -p ash-codebase
-    just test ash-app-server-runtime --lib codebase_
+    just test ash-search -p ash-tgrep -p ash-file-search
     just test ash-app-server-runtime --lib local_tools
     just test ash-app-server-runtime --lib server::environment_runtime::tests
     just test ash-app-server-runtime --lib server::search_operations::tests

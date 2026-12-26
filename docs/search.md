@@ -1,6 +1,6 @@
 # 搜索架构
 
-内容搜索返回匹配文本和位置，文件路径搜索返回相对路径。需要代码上下文时，Agent 通过 `search_code` 获取经 [Codebase](../crates/codebase/README.md) 复核的代码片段。
+内容搜索返回匹配文本和位置，文件路径搜索返回相对路径。
 
 ## 搜索入口
 
@@ -11,21 +11,19 @@ flowchart TD
     W[Workbench] -->|RPC| R[App Server 搜索请求处理器]
     R -->|正文、模糊路径、glob| S[ash-search]
     A[Agent 工具] -->|grep、glob| S
-    A -->|search_code| C[Codebase]
-    C -->|ash-search-contract 文字候选| S
     S -->|内容索引与文件清单| T[ash-tgrep]
     S -->|实时正文和路径| D[ripgrep]
     S -->|路径匹配和排序| F[ash-file-search]
     U[TUI 文件补全] --> F
 ```
 
-App Server 负责目录授权、配置同步、连接和协议转换。`ash-search` 根据查询方式、过滤条件和索引状态选择引擎，返回实际结果来源。Codebase 只依赖 [`ash-search-contract`](../crates/search-contract/src/lib.rs) 中的正文查询接口，自行管理代码片段和复核。
+App Server 负责目录授权、配置同步、连接和协议转换。`ash-search` 根据查询方式、过滤条件和索引状态选择引擎，返回实际结果来源。
 
 ## 目录授权与搜索范围
 
 [搜索请求处理器](../crates/app-server/src/server/request_processors/search.rs) 每次只查询一个已获 `SearchFiles` 授权的目录。工作区请求用 `dirId` 选择目录，会话请求用 `sessionId` 和路径定位已有授权。仅提供路径或改变工作目录不会扩大范围。
 
-[Agent 本地工具](../crates/app-server/src/local_tools/suite.rs)中，`grep` 要求 `SearchFiles` 权限，`glob` 要求 `BrowseFiles` 权限。[`search_code`](../crates/app-server/src/codebase_retrieval_tool.rs) 另行检查 `codebase-read` 授权。
+[Agent 本地工具](../crates/app-server/src/local_tools/suite.rs)中，`grep` 要求 `SearchFiles` 权限，`glob` 要求 `BrowseFiles` 权限。
 
 各平台都保留 Agent 的两个独立入口。`glob` 按路径模式枚举文件，包括空文件。`grep` 查找正文，参数 `glob` 只限制搜索范围。Shell 里直接执行的命令仍由 Shell 工具处理。
 
@@ -33,13 +31,13 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 ## 内容搜索
 
-[`Query`](../crates/search-contract/src/lib.rs) 支持纯文本和正则表达式。`scope` 相对于授权目录，留空时搜索整个目录。`TextSearchMode` 表达调用方对数据时效和等待时间的要求。
+[`Query`](../crates/search/src/contract.rs) 支持纯文本和正则表达式。`scope` 相对于授权目录，留空时搜索整个目录。`TextSearchMode` 表达调用方对数据时效和等待时间的要求。
 
-| 调用方                                       | 请求模式        | 行为                                                         |
-| -------------------------------------------- | --------------- | ------------------------------------------------------------ |
-| 搜索面板、搜索编辑器                         | `Current`       | 默认合并编辑器模型和磁盘结果                                 |
-| Agent 的 `grep`                              | `PreferIndexed` | 优先查就绪索引，索引准备期间或遇到可重试的准备冲突时扫描磁盘 |
-| Codebase 文字检索、显式指定 `indexed` 的 RPC | `WaitForIndex`  | 启用索引时等待内容索引就绪                                   |
+| 调用方                    | 请求模式        | 行为                                                         |
+| ------------------------- | --------------- | ------------------------------------------------------------ |
+| 搜索面板、搜索编辑器      | `Current`       | 默认合并编辑器模型和磁盘结果                                 |
+| Agent 的 `grep`           | `PreferIndexed` | 优先查就绪索引，索引准备期间或遇到可重试的准备冲突时扫描磁盘 |
+| 显式指定 `indexed` 的 RPC | `WaitForIndex`  | 启用索引时等待内容索引就绪                                   |
 
 [`Service::text`](../crates/search/src/service.rs) 统一处理以上请求。单文件查询和关闭索引后的查询直接读取磁盘。索引查询的包含模式只筛选符合忽略规则的非隐藏文件，磁盘查询可以显式纳入被忽略的文件。引擎故障、超时或取消会返回错误。
 
@@ -57,7 +55,6 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 - Workbench 先搜索所选根目录内的编辑器模型，再逐个目录读盘。`extraFileResources` 可指定已经打开的工作区外文件或未命名草稿，只查询现有模型。
 - `Service::text` 收到非空文档列表时，整次查询使用 `Current`。编辑器文本覆盖对应文件，其余文件从磁盘读取。未保存的文本不会写入共享索引。
-- 文件有编辑器快照时，[Codebase 检索层](../crates/codebase/src/retrieval/service.rs) 跳过该文件的 grep 候选。对其余候选，检索层将路径和行号映射到代码片段，再核对当前片段是否仍包含命中文本。
 
 ### 结果计数与替换
 
@@ -83,11 +80,11 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 Quick Open 和工作区文件选择器通过 `ISearchService.fileSearch` 查询路径。[`ash-search` 的路径接口](../crates/search/src/files.rs) 统一处理模糊匹配和 glob。路径匹配无需读取文件内容。
 
-| 请求                                   | 候选来源                                                 |
-| -------------------------------------- | -------------------------------------------------------- |
-| 无过滤条件的 `file/search/fuzzy`       | `Service::fuzzy` 等待 tgrep 文件清单，关闭索引时扫描磁盘 |
-| 带包含或排除条件的 `file/search/fuzzy` | `Service::fuzzy` 在磁盘遍历时应用 `PathFilters`          |
-| `file/search/glob` 和 Agent 的 `glob`  | `Service::glob_snapshot` 优先查询 tgrep 文件清单，必要时实时扫描       |
+| 请求                                   | 候选来源                                                         |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| 无过滤条件的 `file/search/fuzzy`       | `Service::fuzzy` 等待 tgrep 文件清单，关闭索引时扫描磁盘         |
+| 带包含或排除条件的 `file/search/fuzzy` | `Service::fuzzy` 在磁盘遍历时应用 `PathFilters`                  |
+| `file/search/glob` 和 Agent 的 `glob`  | `Service::glob_snapshot` 优先查询 tgrep 文件清单，必要时实时扫描 |
 
 模糊查询通过 `freshness` 返回候选来源。索引查询没有命中时返回空列表。失败和取消直接返回错误，不再扫描磁盘。
 
@@ -187,6 +184,8 @@ Ash 文件工具写入后，`ash-search` 通过 `Session::paths_changed` 通知�
 
 ### 释放目录与删除索引
 
+[`ash-search` 的索引存储](../crates/search/src/index_store.rs) 管理 grep 缓存路径和跨进程租约。清理前先确认索引未被占用。
+
 - 切换工作区时，如果旧工作区的 Git 监听仍在注册，App Server 会取消后续的仓库扫描并在后台等待注册线程退出。已开始扫描的监听线程仍同步退出。
 - `suspend_idle_indexes` 只释放内容已就绪、未在构建且无人使用的空闲会话。持久化索引仍可复用。
 - 移除最后一份搜索授权后，宿主先撤销目录访问。对独占且空闲的单目录会话，服务立即发送终止信号，后台等待进程退出并释放存储租约。同一目录立即加回时，新查询会等到清理完成。共享会话和在途查询仍同步释放。
@@ -215,7 +214,7 @@ Ash 使用包内的 `ash-resources/tgrep/tgrep[.exe]`，不会下载引擎或搜
 | -------------------------------------- | ---------------------------------------------------------------- |
 | 公共接口及直接使用者                   | `just check-search`                                              |
 | Rust 搜索与 App Server 集成            | `just test-search-rust`                                          |
-| 公共搜索服务与查询契约                 | `just test ash-search -p ash-search-contract`                    |
+| 公共搜索服务与查询契约                 | `just test ash-search`                                           |
 | 磁盘路径搜索与增量查询                 | `just verify ash-file-search --profile ci-test`                  |
 | tgrep 真实引擎                         | `just test ash-tgrep`                                            |
 | 工作区聚合、编辑器模型、搜索视图和替换 | `pnpm test:unit --runGlob 'src/ash/**/search/test/**/*.test.js'` |

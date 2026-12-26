@@ -191,11 +191,11 @@ Agent 只声明默认值、覆盖权限、替换范围和能力要求。App Serv
 | ID | 允许启动来源 | 专长与自己的提示词重点 | 默认上下文 | 工具规则 | 执行能力上限 | 明确不做 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `issue` | 会话、委托 | 读取 Issue 引用，通过内置 `github-workflow` 和获准的 GitHub 工具管理 Issue 状态，并把实现交给 Default worker | `fresh` 加明确 Issue 引用 | 自身只保留 GitHub 与协调 Tool；下放范围受会话与祖先上限约束 | 本次启动已经授权的能力上限 | 直接修改代码、拥有 Issue 专属执行状态机 |
-| `explorer` | 会话、委托 | 回答范围明确的代码问题；沿真实符号和调用链给出文件、行号、测试与不确定点 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`search_code` | 授权目录只读 | 修改文件、运行长任务、泛泛设计 |
-| `implementer` | 会话、委托 | 在明确文件或模块责任内完成代码修改；保留他人改动，运行最小验证并报告改动与测试 | 会话输入或 `checkpointAndTail` | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate`、`apply_patch`、`edit`、`write_file` | 授权目录读写、受沙箱约束的进程 | 外部服务修改、凭据使用、超出分配范围的重构 |
+| `explorer` | 会话、委托 | 回答范围明确的代码问题；沿真实符号和调用链给出文件、行号、测试与不确定点 | 会话输入或 `selected` | `read_file`、`grep`、`glob` | 授权目录只读 | 修改文件、运行长任务、泛泛设计 |
+| `implementer` | 会话、委托 | 在明确文件或模块责任内完成代码修改；保留他人改动，运行最小验证并报告改动与测试 | 会话输入或 `checkpointAndTail` | `read_file`、`grep`、`glob`、`process_start`、`process_wait`、`process_terminate`、`apply_patch`、`edit`、`write_file` | 授权目录读写、受沙箱约束的进程 | 外部服务修改、凭据使用、超出分配范围的重构 |
 | `advisor` | 会话、委托、顾问咨询 | 根据提供的证据给出第二意见 | 会话输入或委托提供的证据 | 无工具 | 读取输入 | 运行命令、修改文件 |
 | `code-review` | 会话、委托、专用代码审查 | 审查变更，返回可操作的问题和整体结论 | 会话输入、委托证据或已保存的比较 | `read_file`、`grep`、`glob`，专用审查可用只读 Shell | 源码只读 | 修改代码 |
-| `test-runner` | 会话、委托 | 运行指定测试或检查；区分首个根因与连带失败，返回命令、退出状态和关键输出 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate` | 源码只读、受沙箱约束的进程、仅构建产物目录可写 | 修复代码、无界运行、把失败误报为完成 |
+| `test-runner` | 会话、委托 | 运行指定测试或检查；区分首个根因与连带失败，返回命令、退出状态和关键输出 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`process_start`、`process_wait`、`process_terminate` | 源码只读、受沙箱约束的进程、仅构建产物目录可写 | 修复代码、无界运行、把失败误报为完成 |
 | `researcher` | 会话、委托 | 优先使用官方一手资料；核对发布日期、版本和适用范围，区分来源事实与推断 | 会话输入或 `fresh` | `read_file`、`grep`、`glob`、`web_search`、`browser_open`、`browser_observe`、`browser_navigate`、`browser_close` | 授权目录只读、网络读取、浏览器只读交互 | 修改本地文件、登录账户、提交表单、把本地文档当最终事实 |
 | `ui-validator` | 会话、委托 | 用真实浏览器或 Electron 流程复现并验证 UI；记录步骤、语义状态和可复查证据 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`process_start`、`process_wait`、`process_terminate`、`browser_open`、`browser_observe`、`browser_navigate`、`browser_click`、`browser_type`、`browser_scroll`、`browser_back`、`browser_reload`、`browser_screenshot`、`browser_close` | 源码只读、受沙箱约束的进程、网络与 UI 交互 | 修改源码、使用截图代替调试结论、执行不可逆外部操作 |
 

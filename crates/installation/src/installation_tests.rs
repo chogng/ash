@@ -25,8 +25,6 @@ fn populate(profile: &Path) {
     fs::write(profile.join("settings.json"), "settings").unwrap();
     fs::create_dir_all(profile.join("History")).unwrap();
     fs::write(profile.join("History/snapshot"), "saved file").unwrap();
-    fs::create_dir_all(profile.join("state/cloud-codebase")).unwrap();
-    fs::write(profile.join("state/cloud-codebase/record"), "cloud state").unwrap();
     fs::create_dir_all(profile.join("ash-code/themes")).unwrap();
     fs::write(profile.join("ash-code/themes/custom.json"), "custom theme").unwrap();
     fs::write(profile.join("notes.md"), "user notes").unwrap();
@@ -40,6 +38,7 @@ fn both_modes_preserve_worktrees_and_unknown_files() {
             .register(Product::Desktop, &desktop, None, Some((&profile, None)))
             .unwrap();
         populate(&profile);
+        fs::create_dir_all(profile.join("state")).unwrap();
         for parent in ["state", "ash-code"] {
             fs::write(profile.join(parent).join("notes.md"), "user notes").unwrap();
         }
@@ -66,7 +65,6 @@ fn both_modes_preserve_worktrees_and_unknown_files() {
         );
         for (path, contents) in [
             ("History/snapshot", "saved file"),
-            ("state/cloud-codebase/record", "cloud state"),
             ("ash-code/themes/custom.json", "custom theme"),
         ] {
             if mode == RemovalMode::KeepData {
@@ -126,10 +124,6 @@ fn profile_repository_protects_nested_domain_data() {
             .unwrap();
         assert_eq!(report.retained, vec![profile.clone()]);
         assert_eq!(
-            fs::read_to_string(profile.join("state/cloud-codebase/record")).unwrap(),
-            "cloud state"
-        );
-        assert_eq!(
             fs::read_to_string(profile.join("ash-code/themes/custom.json")).unwrap(),
             "custom theme"
         );
@@ -164,10 +158,6 @@ fn uninstalling_either_product_preserves_a_shared_profile() {
         assert_eq!(
             fs::read_to_string(profile.join("History/snapshot")).unwrap(),
             "saved file"
-        );
-        assert_eq!(
-            fs::read_to_string(profile.join("state/cloud-codebase/record")).unwrap(),
-            "cloud state"
         );
         assert_eq!(
             fs::read_to_string(profile.join("ash-code/themes/custom.json")).unwrap(),

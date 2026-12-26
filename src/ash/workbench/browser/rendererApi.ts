@@ -26,8 +26,6 @@ import { createDisconnectedAgentHostInputCompletionService, createDisconnectedAg
 import { createDisconnectedAgentModelsService } from '../../platform/models/browser/appServerAgentModels.js';
 import { DisconnectedTerminalProcessService } from '../../platform/terminal/browser/disconnectedTerminalProcessService.js';
 import { createDisconnectedCollabApi } from '../../platform/collab/browser/collabApi.js';
-import { createDisconnectedCodebaseApi } from '../../platform/codebase/browser/codebaseApi.js';
-import { createDisconnectedCodebaseSymbolsApi } from '../../platform/codebaseSymbols/browser/codebaseSymbolsApi.js';
 import { createDisconnectedConnectorApi } from '../../platform/connectors/browser/connectorApi.js';
 import { createDisconnectedToolSearchApi } from '../../platform/toolSearch/browser/toolSearchApi.js';
 import { createDisconnectedLanguageApi } from '../../platform/language/browser/languageApi.js';
@@ -124,8 +122,6 @@ export function createDisconnectedRendererApi(isAvailable = false): IWorkbenchHo
 		},
 		testing: { onDidUpdate: Event.None, onDidDisconnect: Event.None, discover: unavailableOperation, run: unavailableOperation, prepareDebug: unavailableOperation, read: unavailableOperation, cancel: unavailableOperation, release: unavailableOperation },
 		events: createDisconnectedServerEventApi(),
-		codebase: createDisconnectedCodebaseApi(unavailableOperation),
-		codebaseSymbols: createDisconnectedCodebaseSymbolsApi(unavailableOperation),
 		connectors: createDisconnectedConnectorApi(unavailableOperation),
 		plugins: createDisconnectedPluginManagementApi(unavailableOperation),
 		localGit: createDisconnectedLocalGitService(unavailableOperation),

@@ -27,7 +27,7 @@ operation retry/framing 属于 `ash-client`，HTTP transport 与共享 network p
 OpenAI-compatible embedding/rerank wire codec、OpenAI/Ollama embedding runtime 和 exact provider
 config resolver。本 crate 仍只拥有模型 API 选择、credential materialization、请求适配和执行。
 它不决定代码如何切块、查询哪个向量索引、准备哪些 rerank 候选，也不拥有排序、过滤或截断
-策略；本地 Codebase 的这些策略属于 `ash-codebase`，远端托管索引则属于具体 provider。
+策略。
 
 ## 公共契约
 
@@ -172,7 +172,7 @@ bazel test //crates/model-provider:model-provider-unit-tests
 
 当前 completion `ModelInvoker` 已有 concrete provider adapters；embedding/rerank 已有 canonical
 invoker、request/response validation、OpenAI-compatible/Ollama runtime resolver，以及本地
-`ash-codebase` 和 Tool Search consumers。
+设置搜索和 Tool Search consumers。
 所有内置供应商都通过共享路径使用协议流式执行。完整结果调用等待同一次流式执行返回的
 `ModelResponse`；增量与最终工具调用、用量和结束原因由 `ash-api` 解析。`ModelInvoker` 必须声明
 输出方式并实现流式契约，不能把完整文本包装成增量。显式 `Unary` 端点只接受完整结果调用，流式请求在发送前

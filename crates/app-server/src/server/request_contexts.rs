@@ -26,63 +26,6 @@ impl super::attachment_operations::AttachmentRequestProcessorContext for AppServ
     }
 }
 
-impl super::cloud_codebase_operations::CloudCodebaseRequestProcessorContext for AppServer {
-    fn cloud_codebase_service(
-        &self,
-    ) -> Result<std::sync::Arc<ash_cloud_codebase::CloudCodebaseController>, super::RpcError> {
-        AppServer::cloud_codebase_service(self)
-    }
-}
-
-impl super::codebase_operations::CodebaseRequestProcessorContext for AppServer {
-    fn codebase_semantic_job(
-        &self,
-    ) -> Option<std::sync::Arc<super::semantic_index_job::SemanticIndexJobController>> {
-        AppServer::codebase_semantic_job(self)
-    }
-    fn codebase_service(
-        &self,
-    ) -> Result<std::sync::Arc<super::codebase_runtime::CodebaseRuntime>, super::RpcError> {
-        AppServer::codebase_service(self)
-    }
-    fn symbol_index_service(
-        &self,
-    ) -> Result<std::sync::Arc<super::symbol_index_runtime::SymbolIndexRuntime>, super::RpcError>
-    {
-        AppServer::symbol_index_service(self)
-    }
-}
-
-impl super::codebase_retrieval_operations::CodebaseRetrievalRequestProcessorContext for AppServer {
-    fn cloud_codebase_service(
-        &self,
-    ) -> Result<std::sync::Arc<ash_cloud_codebase::CloudCodebaseController>, super::RpcError> {
-        AppServer::cloud_codebase_service(self)
-    }
-    fn codebase_semantic_service(
-        &self,
-    ) -> Option<std::sync::Arc<ash_codebase::CodebaseSemanticService>> {
-        AppServer::codebase_semantic_service(self)
-    }
-    fn codebase_service(
-        &self,
-    ) -> Result<std::sync::Arc<super::codebase_runtime::CodebaseRuntime>, super::RpcError> {
-        AppServer::codebase_service(self)
-    }
-    fn project_codebase_status(
-        &self,
-        runtime: &super::codebase_runtime::CodebaseRuntime,
-    ) -> ash_app_server_protocol::protocol::codebase::CodebaseStatusResult {
-        self.codebase_processor().project_codebase_status(runtime)
-    }
-    fn symbol_index_service(
-        &self,
-    ) -> Result<std::sync::Arc<super::symbol_index_runtime::SymbolIndexRuntime>, super::RpcError>
-    {
-        AppServer::symbol_index_service(self)
-    }
-}
-
 impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     fn managed_workspace_trust_source(
         &self,
@@ -103,11 +46,6 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     }
     fn active_dir_id(&self) -> Option<ash_file_access::DirId> {
         AppServer::active_dir_id(self)
-    }
-    fn codebase_semantic_service(
-        &self,
-    ) -> Option<std::sync::Arc<ash_codebase::CodebaseSemanticService>> {
-        AppServer::codebase_semantic_service(self)
     }
     async fn emit_hook_event(
         &self,
@@ -130,11 +68,6 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::reconcile_active_directory_grant(self, config).await
-    }
-    async fn reconcile_codebase_runtime(
-        &self,
-    ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
-        AppServer::reconcile_codebase_runtime(self).await
     }
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig) {
         if let Ok(mut runtime) = self.language.lock() {
@@ -749,20 +682,6 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     }
     fn trace_reader(&self) -> ash_rollout_trace::TraceReader {
         AppServer::trace_reader(self)
-    }
-}
-
-impl super::symbol_index_operations::SymbolIndexRequestProcessorContext for AppServer {
-    fn codebase_service(
-        &self,
-    ) -> Result<std::sync::Arc<super::codebase_runtime::CodebaseRuntime>, super::RpcError> {
-        AppServer::codebase_service(self)
-    }
-    fn symbol_index_service(
-        &self,
-    ) -> Result<std::sync::Arc<super::symbol_index_runtime::SymbolIndexRuntime>, super::RpcError>
-    {
-        AppServer::symbol_index_service(self)
     }
 }
 

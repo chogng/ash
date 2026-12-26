@@ -1,4 +1,3 @@
-use crate::CodebaseConfig;
 use crate::CommitMessageConfig;
 use crate::ConfigDiagnostic;
 use crate::ConfigError;
@@ -398,11 +397,9 @@ pub struct UserConfigDocument {
     pub language_servers: LanguageServersConfig,
     #[serde(default)]
     pub tool_search: ToolSearchConfig,
-    /// Default device-local models for semantic search across settings and code.
+    /// Default device-local models for semantic search across settings and tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub semantic: Option<crate::CodebaseModelSelection>,
-    #[serde(default)]
-    pub codebase: CodebaseConfig,
+    pub semantic: Option<crate::SemanticModelSelection>,
     #[serde(default)]
     pub commit_messages: CommitMessageConfig,
     #[serde(default)]
@@ -578,7 +575,7 @@ impl UserConfigDocument {
                 model.provider
             )));
         }
-        for models in self.codebase.models.iter().chain(&self.semantic) {
+        if let Some(models) = &self.semantic {
             for (role, model) in [
                 ("embedding", &models.embedding_model),
                 (
@@ -594,7 +591,7 @@ impl UserConfigDocument {
                 }
                 if !self.has_model_provider(&model.provider) {
                     return Err(ConfigError(format!(
-                        "semantic codebase {role} provider '{}' is not configured",
+                        "semantic {role} provider '{}' is not configured",
                         model.provider
                     )));
                 }
@@ -668,8 +665,7 @@ pub struct ResolvedConfig {
     pub hooks: HooksConfig,
     pub language_servers: LanguageServersConfig,
     pub tool_search: ToolSearchConfig,
-    pub semantic: Option<crate::CodebaseModelSelection>,
-    pub codebase: CodebaseConfig,
+    pub semantic: Option<crate::SemanticModelSelection>,
     pub commit_messages: CommitMessageConfig,
     pub exec_policy: UserExecPolicyConfig,
     pub directory_grants: DirectoryGrantsConfig,
@@ -903,10 +899,6 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             .iter()
             .map(|(provider, config)| (provider.clone(), config.connection.clone()))
             .collect();
-        let mut codebase = document.codebase.clone();
-        if !codebase.disable_shared_models && codebase.models.is_none() {
-            codebase.models = document.semantic.clone();
-        }
         let mut tool_search = document.tool_search.clone();
         if tool_search.mode == crate::ToolSearchModeConfig::HybridEmbedding
             && tool_search.embedding_model.is_none()
@@ -953,12 +945,7 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             hooks: document.hooks.clone(),
             language_servers: document.language_servers.clone(),
             tool_search,
-            // Existing profiles already selected their device models under codebase.models.
-            semantic: document
-                .semantic
-                .clone()
-                .or_else(|| document.codebase.models.clone()),
-            codebase,
+            semantic: document.semantic.clone(),
             commit_messages: document.commit_messages.clone(),
             exec_policy: document.exec_policy.clone(),
             directory_grants: document.directory_grants.clone(),

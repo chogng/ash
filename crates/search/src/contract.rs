@@ -159,4 +159,5 @@ impl From<std::io::Error> for Error {
 }
 
 #[cfg(test)]
+#[path = "contract_tests.rs"]
 mod tests;

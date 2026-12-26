@@ -49,14 +49,14 @@ Runtime snapshot
 较新的提交。严格读取和修改命令仍会拒绝损坏的 TOML；运行时协调读取已提交快照，不把尚未
 通过校验的编辑当成新配置，因此不会阻塞 Plugin、Connector 或 MCP 的独立状态更新。
 
-`config.toml` 顶层使用 `schemaVersion` 标记文件格式。读取旧版本或无版本的历史文件时，Config 只执行已登记且无歧义的迁移，完成严格校验后原子重写为当前版本；历史字段和当前字段同时出现、未登记字段、过新版本或低于最低支持版本都会拒绝启动。v2 的 `agent.preferredModel`、`agent.preferredReasoningEffort` 会分别迁到 v3 的 `agent.model`、`agent.modelReasoningEffort`。`semanticCodeIndex` 迁到 `codebase` 时不会保留旧的源码外发授权；`workspaceTrust` 只转换路径仍存在、旧身份与路径一致的 `trusted` 项，并为它生成当前目录身份，其他项不落盘。v12 升级到 v13 时移除 TUI 已退役的任务模式快捷键和状态栏项。
+`config.toml` 顶层使用 `schemaVersion` 标记文件格式。读取旧版本或无版本的历史文件时，Config 只执行已登记且无歧义的迁移，完成严格校验后原子重写为当前版本；历史字段和当前字段同时出现、未登记字段、过新版本或低于最低支持版本都会拒绝启动。v2 的 `agent.preferredModel`、`agent.preferredReasoningEffort` 会分别迁到 v3 的 `agent.model`、`agent.modelReasoningEffort`。`workspaceTrust` 只转换路径仍存在、旧身份与路径一致的 `trusted` 项，并为它生成当前目录身份，其他项不落盘。v12 升级到 v13 时移除 TUI 已退役的任务模式快捷键和状态栏项。
 v6 将旧 `xai-subscription` 模型引用和提供商配置迁到 `xai`。模型引用只包含供应商与型号；当前接入方式由可用凭据决定，订阅账户就绪时优先订阅，退出后使用已保存的 API key。旧的 OpenAI 与 Kimi 模型引用不改名；切换后型号不在有效目录中时，需重新选择。
 v8 将 BigModel 与 Z.AI 的 GLM 模型引用统一为 `glm`，保留四条连接和各自凭据，并移除旧的 `activeConnections` 选择字段。
 
 v14 将 BigModel 和 Z.AI 拆为独立供应商，连接 ID 和凭据不变。旧 `glm` 模型选择、收藏和缓存会清除。需要继续使用 GLM 时，重新选择 BigModel 或 Z.AI 下的型号。
 
 用户文档的主要 section 是 `agent`、`gui`、`tui`、`connections`、`mcp`、`skills`、`plugins`、
-`toolSearch`、`execPolicy`、`directoryGrants`、`permissions`、`codebase`、`network` 和 `git`。Config 保存非敏感引用，不保存
+`toolSearch`、`execPolicy`、`directoryGrants`、`permissions`、`network` 和 `git`。Config 保存非敏感引用，不保存
 API key、OAuth token、authorization header 或 refresh 状态。
 
 `[network]` 控制 App Server 内置的模型、远程 token 预检、鉴权、图片和通话请求。缺省允许所有主机；`allowedHosts` 只接受完整的小写主机名或 IP 地址，不支持通配符。空数组禁止这些出站请求。修改文件后，App Server 会热更新策略，撤销不再允许的在途 HTTP 请求并停止其响应体读取，同时结束对应的 WebSocket 与通话会话。命令执行的网络审批仍由 `execPolicy` 管理。
@@ -346,8 +346,7 @@ Turn 的模型与执行快照在创建时冻结。权限 owner 在动作评估�
 会阻止旧授权继续执行。用户明确选择保存精确规则时，Core 记录策略版本更新，允许对应调用继续。
 
 配置监听订阅后会应用一次当前状态，覆盖初始装配与监听启动之间的变化。各领域协调失败保留
-自己的待处理更新，不跳过其他领域；语义索引重建先准备新服务、工具和监听，全部准备成功后
-再替换旧资源。`grep/index/disableAndDelete` 只修改 grep 后端和索引，不重建目录执行策略，重复
+自己的待处理更新，不跳过其他领域。`grep/index/disableAndDelete` 只修改 grep 后端和索引，不重建目录执行策略，重复
 调用或命令重放也不改变已经加载的目录规则。
 
 ## 文件与接口

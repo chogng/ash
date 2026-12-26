@@ -196,8 +196,6 @@ notification contract，不能拥有隐藏业务接口。JSONL/stdio、WebSocket
     "resources": true,
     "fileSystem": true,
     "directorySearch": true,
-    "codebase": true,
-    "cloudCodebase": false,
     "terminal": true,
     "mcp": true,
     "mcpOAuth": true,
@@ -359,7 +357,6 @@ Server → Client `app/request`，不增加 Main 中的业务分发。
 | `memory/scopes`                                                                         | Memory + 当前任务                         | 返回 Profile、当前关联 Project 和已授权 Dir 的标签与 policy                                                                                                                                                                     |
 | `memory/list` / `memory/read` / `memory/search` / `memory/citation/read`                | Memory                                    | 有界摘要、正文、命中摘录与版本引用；cursor 绑定 catalog revision、作用域和查询                                                                                                                                                  |
 | `memory/policy/read` / `memory/policy/update`                                           | Memory                                    | 按作用域分别管理自动读取与模型保存授权；默认关闭，使用独立 policy revision                                                                                                                                                      |
-| `codebase/configure`                                                                    | config + Directory                        | 配置可选设备内模型与自动上下文行为；不保存索引数据                                                                                                                                                                              |
 | `languageServer/configure` / `languageServer/remove`                                    | config                                    | revision-safe 修改或恢复 language-server mode/path preference                                                                                                                                                                   |
 | `languageServer/setEnabled`                                                             | config                                    | 按 revision 和 scope 切换当前 profile 的语言服务器总开关或 Agent worktree 开关                                                                                                                                                  |
 | `provider/configure` / `provider/remove`                                                | config                                    | 按 connection ID 保存或移除配置；后续请求按已就绪凭据重新选择连接。                                                                                                                                                             |
@@ -424,19 +421,8 @@ Server → Client `app/request`，不增加 Main 中的业务分发。
 | `grep/search/start`                                                                     | connection + directory                    | 启动有界内容搜索                                                                                                                                                                                                                |
 | `grep/search/read`                                                                      | connection + search job                   | 按游标读取最多 200 条结果                                                                                                                                                                                                       |
 | `grep/search/cancel`                                                                    | connection + search job                   | 取消并释放搜索                                                                                                                                                                                                                  |
-| `codebase/status`                                                                       | directory                                 | 读取本地 index lifecycle 与 generation counters                                                                                                                                                                                 |
-| `codebase/search`                                                                       | directory                                 | 返回有界、revision-bound 的本地 lexical chunks                                                                                                                                                                                  |
-| `codebase/symbols/status` / `search`                                                    | directory                                 | 读取 declaration projection 状态并执行有界 local fuzzy symbol query                                                                                                                                                             |
-| `codeIntelligence/document/synchronize` / `close`                                       | directory + editor document               | 发布或释放 ephemeral dirty snapshot；不持久化 overlay                                                                                                                                                                           |
-| `codebase/retrieve`                                                                     | directory                                 | 融合已启用召回源，返回复核、去重、受预算约束的 excerpts                                                                                                                                                                         |
-| `codebase/rebuild`                                                                      | directory                                 | 同步执行一次 full reconcile                                                                                                                                                                                                     |
 | `grep/index/status` / `rebuild`                                                         | directory                                 | 查询公共 grep 索引状态或同步重建；ready 表示索引覆盖完整，不保证最新编辑已被监听处理                                                                                                                                            |
 | `grep/index/disableAndDelete`                                                           | directory + config revision               | 显式切回 ripgrep，停止索引服务并删除公共 grep 索引                                                                                                                                                                              |
-| `codebase/cloud/status`                                                                 | directory                                 | 读取 selected deployment、grant 与 local/remote generation state                                                                                                                                                                |
-| `codebase/cloud/preview`                                                                | directory                                 | 本地计算 proposed scope 的 chunk 外发单位与 bytes，不授权、不触网                                                                                                                                                               |
-| `codebase/cloud/authorize`                                                              | directory                                 | 持久化 root-bound destination/scope/byte grant                                                                                                                                                                                  |
-| `codebase/cloud/sync`                                                                   | directory                                 | 按 grant 复核 source revision 后调用 provider publication                                                                                                                                                                       |
-| `codebase/cloud/revoke`                                                                 | directory                                 | 先持久化 Revoking，再请求 provider 幂等删除                                                                                                                                                                                     |
 | `terminal/profile/list`                                                                 | directory                                 | 列出 App Server 冻结的可信 Shell Profile                                                                                                                                                                                        |
 | `terminal/create`                                                                       | connection + directory                    | 取得 `ExecuteCommands` Authorization 后在选定 `Dir` 内启动 PTY                                                                                                                                                                  |
 | `terminal/write`                                                                        | connection + Terminal                     | 写入有界 UTF-8 输入 batch                                                                                                                                                                                                       |
@@ -769,55 +755,6 @@ read result 的 `error` 返回。客户端的任务释放规则见[分页与取�
 `config/read` 的 `settingsSearchEnabled` 表示已选择模型。客户端仅在该值为真时调用 `settings/search`，传入 `query` 和 `documents` 数组。每项包含唯一的 `id` 和从注册设置元数据构造的 `text`。请求不依赖当前目录。查询上限为 2 KiB，文档最多 4096 项，单项正文最多 4 KiB，正文总量最多 2 MiB。
 
 App Server 按设备内模型身份和元数据文本缓存文档向量。向量召回最多 25 项，可选的重排序模型对候选评分，结果 `ids` 按相关性排序，最多五项。向量不可用时返回空数组，客户端保留本地匹配。详见[模型选择和过滤规则](preferences-and-settings.md#ai-设置搜索)。
-
-### Directory 代码索引
-
-`initialize.capabilities.codebase` 表示 local composition 可以在当前 directory authority 内建立
-本地代码索引。`codebase/status` 的 `sourceState` 返回源码索引的
-`empty/indexing/ready/stale/failed`，计数和 `generation` 只描述源码索引。独立的 `embedding`
-返回 `disabled/unavailable/active`；active runtime 再返回向量任务状态、目标／已发布 generation、
-处理进度和非敏感错误码。embedding 的构建或失败不改变源码索引状态。
-`codebase/search` 接受最多 8 KiB query 与 1–100 个结果上限，
-返回 root-relative path、language、source revision、chunk key/hash、UTF-8 byte/line span、当前
-验证过的 content 与 lexical score。初始 generation 尚未发布时返回 `CodebaseNotReady`。
-
-`codebase/symbols/status` 投影 `empty/indexing/ready/stale/failed` 与 source/symbol generation；
-`codebase/symbols/search` 对当前持久 projection 和 dirty overlay 做 Nucleo fuzzy query，返回 UTF-16
-declaration/selection ranges、source revision、score 与 matched name indices。它不声称 reference 或 type
-语义；LSP workspace symbols 由 Desktop provider aggregator 并发补充。
-
-`codebase/retrieve` 使用相同 query/result 数量上限；内部始终按 Directory excerpt identity
-校验和去重，对外只返回 revision-bound excerpt 与 RRF score，不暴露全文、符号、设备内模型或云端模型
-等内部候选来源。非致命问题只返回 `codebaseIncomplete`、`cloudCodebaseUnavailable`、候选复核失败或
-content budget 丢弃计数，不把 provider candidate body 当作 source authority。
-
-`codeIntelligence/document/synchronize` 接收 Editor-authoritative full snapshot；Codebase
-首先校验 path、language、revision 与 text，再建立 canonical in-memory chunks，SymbolIndex 随后投影
-declarations。同一 dirty path 的磁盘 symbol、FTS、vector 和 cloud candidates 全部被抑制；保存后只有
-磁盘 generation 的 content hash 对齐才 handoff。`close`、Directory replacement 或 host lifecycle
-释放 overlay。响应只包含 generation 和 dirty document count，不泄露正文。
-
-`codebase/rebuild` 是 global-exclusive、同步 manual reconcile；通常由 watcher-driven
-runtime 自动维护，不应在每次查询前调用。源码 reconcile 完成后，有已绑定的本机语义模型时会
-调度后台 embedding 刷新；响应不等待向量发布。它不等价于产品文字/正则搜索。
-完整 chunking、持久化、stale gate 与隐私边界见
-[`codebase.md`](codebase.md)。
-
-`initialize.capabilities.cloudCodebase` 表示 host 已注入非空 provider registry；当前 `Dir`
-没有 active cloud controller 时，即使 server 支持该方法，调用也会返回
-`CloudCodebaseUnavailable`。云端只有一种 publication contract：上传本地 Codebase 已切块并复核的
-exact chunks；provider 不得读取完整 source 后重新切块。客户端必须先用
-`codebase/cloud/preview` 展示 file/chunk/unit/byte shape，再用 authorize 固定
-provider、tenant、collection、path scope 和 `maxEgressBytes`；该 ceiling 计算 source-content bytes，
-不包含 transport metadata overhead，authorize 本身不上传。旧 `mode` 字段按未知字段拒绝，不能把
-旧 `managed` consent 静默解释为新的 chunk-only grant。
-
-同一 root 同时只允许一个 grant。destination、scope 或 byte ceiling 变化必须先 revoke；
-每次 sync 都重检 byte ceiling 和 source revision。状态为
-`localOnly/granted/syncing/ready/stale/revoking/failed`。revoke 在 provider call 前持久化
-`revoking`，删除失败保留 pending grant，供幂等重试；目录访问被撤销也会自动触发删除并移除
-cloud runtime。默认 local composition 没有 concrete provider，所以示例 capability 为 false，当前
-不会发起云网络请求。
 
 ### 集成终端
 
@@ -1268,7 +1205,7 @@ exact replay 不推进 revision/generation，也不发布 change。外部 TOML �
 SQLite connection 提交也会被观察并投影。
 
 `config/read` 当前返回 Agent preference、原样的 `gui` 与 `tui` 表、Provider、standalone MCP、
-Skill source、exact Plugin request、declarative Hook、language-server mode/path preference、semantic Codebase 配置和 Tool
+Skill source、exact Plugin request、declarative Hook、language-server mode/path preference 和 Tool
 Search 配置，以及 User `execPolicyRules`。`toolSearch.embeddingStatus` 明确区分 `disabled`、`ready` 和带脱敏原因的
 `unavailable`；不能只根据 desired `mode` 推断 embedding 已可用。Plugin request 的 `enabled` 只表示期望参与未来 activation；
 Hook 的 `enabled` 也不表示 process 已获准或已经执行。两者的 runtime/lifecycle projection 必须由
@@ -1276,8 +1213,7 @@ Hook 的 `enabled` 也不表示 process 已获准或已经执行。两者的 run
 
 `toolSearch/configure` 的 `hybridEmbedding` 必须携带 exact `embeddingModel`。App Server 在 durable
 commit 前从 Provider Config 解析模型并发送固定 readiness probe；失败返回
-`ToolSearchUnavailable`，不会把混合模式写入配置。默认 `lexical` 完全本地运行。Tool Search 的模型
-选择与 semantic Codebase 的模型和 `CloudCodebaseGrant` 相互独立。外部配置或启动恢复的
+`ToolSearchUnavailable`，不会把混合模式写入配置。默认 `lexical` 完全本地运行。外部配置或启动恢复的
 hybrid 模型不可用时，`embeddingStatus` 为 `unavailable`，自然语言搜索明确失败而不回退 BM25；
 显式 Regex 仍保持本地运行。
 

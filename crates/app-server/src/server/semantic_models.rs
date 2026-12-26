@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ash_config::CodebaseModelSelection;
+use ash_config::SemanticModelSelection;
 use ash_model_provider::EmbeddingRuntimeIdentity;
 use ash_model_provider::EmbeddingRuntimeRequest;
 use ash_model_provider::ModelProviderError;
@@ -13,7 +13,7 @@ use ash_semantic_model::EmbeddingInvoker;
 use ash_semantic_model::RerankInvoker;
 use model_provider_info::ModelProviderConfig;
 
-// Codebase requires the entire configured pair. Settings can still use vector recall
+// Settings can still use vector recall
 // when a configured reranker is unavailable.
 pub(super) struct ResolvedSemanticModelInvokers {
     pub(super) embedding_identity: EmbeddingRuntimeIdentity,
@@ -23,7 +23,7 @@ pub(super) struct ResolvedSemanticModelInvokers {
 
 pub(super) fn resolve_semantic_model_invokers(
     provider: &Arc<dyn SemanticModelProvider>,
-    models: &CodebaseModelSelection,
+    models: &SemanticModelSelection,
     providers: &BTreeMap<ProviderId, ModelProviderConfig>,
 ) -> Result<ResolvedSemanticModelInvokers, ModelProviderError> {
     let embedding_config = providers

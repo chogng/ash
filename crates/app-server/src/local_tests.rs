@@ -42,11 +42,6 @@ use ash_protocol::ReasoningEffort;
 use ash_protocol::ResponseItem;
 use ash_protocol::StopReason;
 use ash_secrets::MemorySecretStore;
-use ash_semantic_model::EmbeddingInvoker;
-use ash_semantic_model::EmbeddingRequest;
-use ash_semantic_model::EmbeddingResponse;
-use ash_semantic_model::EmbeddingVector;
-use ash_semantic_model::SemanticModelError;
 use ash_utils_image::PromptImageResizeLimits;
 use ash_web_search_extension::WebSearchBackend;
 use ash_web_search_extension::WebSearchError;
@@ -3245,174 +3240,6 @@ async fn live_plugin_authority_reconciles_connectors_despite_invalid_configs() {
     }
 }
 
-struct LocalSemanticEmbedding;
-
-#[async_trait::async_trait]
-impl EmbeddingInvoker for LocalSemanticEmbedding {
-    async fn embed(
-        &self,
-        request: &EmbeddingRequest,
-        _cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<EmbeddingResponse, SemanticModelError> {
-        EmbeddingResponse::new(
-            request
-                .inputs()
-                .iter()
-                .map(|_| EmbeddingVector::new(vec![1.0, 0.0]))
-                .collect::<Result<Vec<_>, _>>()?,
-        )
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn local_composition_installs_models_before_dir_activation() {
-    let profile = tempfile::tempdir().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
-    std::fs::write(dir.path().join("lib.rs"), "pub fn indexed() {}\n").unwrap();
-    let models = CodebaseModels::new(
-        ash_codebase::EmbeddingIndexKey::new("local-test-v1").unwrap(),
-        Arc::new(LocalSemanticEmbedding),
-    );
-    let options = AppServerOptions::new(profile.path())
-        .with_dir_root(dir.path())
-        .without_built_in_skills()
-        .with_session_state_mode(SessionStateMode::Ephemeral);
-
-    let server = open_app_server_with_codebase_providers(
-        options,
-        CodebaseProviders::new().with_models(models),
-        crate::TEST_ADAPTERS,
-    )
-    .await
-    .unwrap();
-
-    assert!(server.codebase_semantic_service().is_some());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn local_composition_restores_codebase_generation_after_reopen() {
-    let profile = tempfile::tempdir().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
-    std::fs::write(
-        dir.path().join("lib.rs"),
-        "pub fn restored_after_reopen() -> bool { true }\n",
-    )
-    .unwrap();
-    let open = async || {
-        open_app_server(
-            AppServerOptions::new(profile.path())
-                .with_dir_root(dir.path())
-                .without_built_in_skills()
-                .with_session_state_mode(SessionStateMode::Ephemeral),
-            crate::TEST_ADAPTERS,
-        )
-        .await
-        .unwrap()
-    };
-
-    let server = open().await;
-    let mut connection = server.connection();
-    let initialized = local_call(
-        &server,
-        &mut connection,
-        serde_json::json!({
-            "jsonrpc":"2.0","id":1,"method":"initialize",
-            "params":{"clientInfo":{"name":"state-reopen-test","version":"1"},"capabilities":{}}
-        }),
-    )
-    .await;
-    assert_eq!(initialized["result"]["capabilities"]["codebase"], true);
-    let rebuilt = local_call(
-        &server,
-        &mut connection,
-        serde_json::json!({
-            "jsonrpc":"2.0","id":2,"method":"codebase/rebuild","params":{}
-        }),
-    )
-    .await;
-    let generation = rebuilt["result"]["generation"].as_u64().unwrap();
-    assert!(generation > 0);
-    assert_eq!(rebuilt["result"]["sourceState"], "ready");
-    let final_snapshot = {
-        let dir_root = ash_file_access::Dir::open_local(dir.path()).unwrap();
-        let state = ash_state::StateRuntime::open(profile.path()).unwrap();
-        let store = ash_codebase_store::CodebaseStore::open(&state, &dir_root.id()).unwrap();
-        let persisted_index = store
-            .open_codebase(dir_root, ash_codebase::CodebaseLimits::default())
-            .await
-            .unwrap();
-        drop(connection);
-        drop(server);
-        // Shutdown joins the watcher worker, which may publish a pending rebuild after the RPC.
-        // Capture that final publication before closing the existing database reader.
-        let final_snapshot = persisted_index.snapshot().await.unwrap();
-        assert!(final_snapshot.generation >= generation);
-        assert_eq!(final_snapshot.indexed_file_count, 1);
-        final_snapshot
-    };
-
-    {
-        let dir_root = ash_file_access::Dir::open_local(dir.path()).unwrap();
-        let state = ash_state::StateRuntime::open(profile.path()).unwrap();
-        let store = ash_codebase_store::CodebaseStore::open(&state, &dir_root.id()).unwrap();
-        let restored = store
-            .open_codebase(dir_root, ash_codebase::CodebaseLimits::default())
-            .await
-            .unwrap()
-            .snapshot()
-            .await
-            .unwrap();
-        assert_eq!(restored, final_snapshot);
-    }
-
-    let reopened = open().await;
-    let mut reopened_connection = reopened.connection();
-    local_call(
-        &reopened,
-        &mut reopened_connection,
-        serde_json::json!({
-            "jsonrpc":"2.0","id":1,"method":"initialize",
-            "params":{"clientInfo":{"name":"state-reopen-test","version":"1"},"capabilities":{}}
-        }),
-    )
-    .await;
-    let mut request_id = 2;
-    let status = loop {
-        let status = local_call(
-            &reopened,
-            &mut reopened_connection,
-            serde_json::json!({
-                "jsonrpc":"2.0","id":request_id,"method":"codebase/status","params":{}
-            }),
-        )
-        .await;
-        if status["result"]["sourceState"] == "ready" {
-            break status;
-        }
-        assert!(matches!(
-            status["result"]["sourceState"].as_str(),
-            Some("stale" | "indexing")
-        ));
-        request_id += 1;
-        assert!(request_id < 102, "restored codebase did not become ready");
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    assert_eq!(status["result"]["sourceState"], "ready");
-    assert!(status["result"]["generation"].as_u64().unwrap() >= final_snapshot.generation);
-    let search = local_call(
-        &reopened,
-        &mut reopened_connection,
-        serde_json::json!({
-            "jsonrpc":"2.0","id":request_id + 1,"method":"codebase/search",
-            "params":{"query":"restored_after_reopen","maxResults":10}
-        }),
-    )
-    .await;
-    assert_eq!(search["result"]["hits"][0]["path"], "lib.rs");
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn initial_dir_without_permissions_remains_restricted() {
     let profile = tempfile::tempdir().unwrap();
@@ -4953,7 +4780,6 @@ async fn directory_config_watcher_applies_late_grants_and_revocation() {
     permissions =
         ash_file_access::Permissions::new(permissions.entries().chain([DirPermission::LoadConfig]));
     set_permissions("grant-load-config", permissions);
-    // The poller also waits for bounded startup codebase preparation before applying policy.
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while !matches!(
         server.test_local_shell_policy_decision().await,
@@ -5073,7 +4899,6 @@ async fn directory_edit_before_watcher_start_is_applied_without_another_event() 
         mcp_runtime_intent_changes: intents.subscribe(),
         mcp_runtime: intents,
     });
-    // Startup codebase preparation shares this poller; observe the policy itself afterward.
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while !matches!(
         server.test_local_shell_policy_decision().await,

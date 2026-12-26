@@ -5,7 +5,7 @@ import { type IFileService } from '../../../../platform/files/common/files.js';
 import { type IEditorService } from '../../../services/editor/common/editorService.js';
 import { type IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 
-/** Opens a Workspace Symbol only after a local index result still matches current file content. */
+/** Verifies any provider revision before opening the symbol. */
 export async function acceptWorkspaceSymbol(symbol: IWorkspaceSymbol, files: IFileService, workingCopies: IWorkingCopyService, editor: IEditorService, quickPick: { hide(): void; }, refresh: () => void): Promise<void> {
 	const revision = getWorkspaceSymbolRevision(symbol);
 	if (revision) {

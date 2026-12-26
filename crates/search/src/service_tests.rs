@@ -472,7 +472,7 @@ fn empty_editor_view_retains_indexed_globs_and_paged_statistics() {
 fn consumers_share_one_session_and_observed_writes_across_backend_changes() {
     let (_tmp, root) = fixture();
     let profile = tempfile::tempdir().unwrap();
-    let storage = Arc::new(StateRuntime::open(profile.path()).unwrap());
+    let storage = Arc::new(IndexStore::open(profile.path()).unwrap());
     let path = root.canonical_path().join("source.rs");
     fs::write(&path, "before_marker\n").unwrap();
     let service = Arc::new(Service::new(Backend::Tgrep, ripgrep(), Some(storage.clone())).unwrap());
@@ -515,7 +515,7 @@ fn consumers_share_one_session_and_observed_writes_across_backend_changes() {
     );
     assert_eq!(
         service.clear_index(&root, &token).unwrap(),
-        ash_state::ClearOutcome::Cleared
+        ClearOutcome::Cleared
     );
 }
 
@@ -525,7 +525,7 @@ fn concurrent_first_consumers_publish_one_registration_and_release_extra_referen
     let path = root.canonical_path().join("source.rs");
     fs::write(&path, "before_marker\n").unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let storage = Arc::new(StateRuntime::open(profile.path()).unwrap());
+    let storage = Arc::new(IndexStore::open(profile.path()).unwrap());
     let service = Service::new(Backend::Tgrep, ripgrep(), Some(storage)).unwrap();
     let token = CancellationSource::new().token();
     let barrier = std::sync::Barrier::new(3);
@@ -555,7 +555,7 @@ fn concurrent_first_consumers_publish_one_registration_and_release_extra_referen
     service.configure(Backend::Ripgrep).unwrap();
     assert_eq!(
         service.clear_index(&root, &token).unwrap(),
-        ash_state::ClearOutcome::Cleared
+        ClearOutcome::Cleared
     );
 }
 
@@ -1016,7 +1016,7 @@ fn linked_worktrees_share_storage_until_the_last_registration_is_released() {
     let root = Dir::open_local(temporary.path()).unwrap();
     let worktree = Dir::open_local(path).unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let storage = Arc::new(StateRuntime::open(profile.path()).unwrap());
+    let storage = Arc::new(IndexStore::open(profile.path()).unwrap());
     let service = Service::new(Backend::Tgrep, ripgrep(), Some(Arc::clone(&storage))).unwrap();
     let token = CancellationSource::new().token();
     assert_eq!(
@@ -1036,7 +1036,7 @@ fn linked_worktrees_share_storage_until_the_last_registration_is_released() {
         1
     );
     let common = Dir::open_local(root.canonical_path().join(".git")).unwrap();
-    let directory = storage.index_directory(&common.id(), DirIndexKind::Grep);
+    let directory = storage.index_directory(&common.id());
     let namespaces = fs::read_dir(
         directory
             .join(tgrep::index_directory_name())
@@ -1060,7 +1060,7 @@ fn linked_worktrees_share_storage_until_the_last_registration_is_released() {
     assert_eq!(bases, 1);
     assert_eq!(
         service.clear_index(&worktree, &token).unwrap(),
-        ash_state::ClearOutcome::InUse
+        ClearOutcome::InUse
     );
     service
         .release_directory(worktree.canonical_path(), &token)
@@ -1068,7 +1068,7 @@ fn linked_worktrees_share_storage_until_the_last_registration_is_released() {
     assert!(!service.index_status(&worktree, &token).unwrap().active);
     assert_eq!(
         service.clear_index(&root, &token).unwrap(),
-        ash_state::ClearOutcome::InUse
+        ClearOutcome::InUse
     );
     assert!(!worktree.canonical_path().join(".git").is_dir());
     // The test's directory capability also pins the Windows checkout independently of tgrep.
@@ -1093,7 +1093,7 @@ fn linked_worktrees_share_storage_until_the_last_registration_is_released() {
         .unwrap();
     assert_eq!(
         service.clear_index(&root, &token).unwrap(),
-        ash_state::ClearOutcome::Cleared
+        ClearOutcome::Cleared
     );
     assert!(!directory.exists());
 }
@@ -1228,7 +1228,7 @@ fn releasing_the_last_directory_returns_its_storage_lease_without_disabling_sear
     let (_temporary, root) = fixture();
     fs::write(root.canonical_path().join("source.rs"), "needle").unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let storage = Arc::new(StateRuntime::open(profile.path()).unwrap());
+    let storage = Arc::new(IndexStore::open(profile.path()).unwrap());
     let service = Service::new(Backend::Tgrep, ripgrep(), Some(storage)).unwrap();
     let token = CancellationSource::new().token();
     service
@@ -1243,7 +1243,7 @@ fn releasing_the_last_directory_returns_its_storage_lease_without_disabling_sear
     assert!(!status.active);
     assert_eq!(
         service.clear_index(&root, &token).unwrap(),
-        ash_state::ClearOutcome::Cleared
+        ClearOutcome::Cleared
     );
     assert_eq!(
         service

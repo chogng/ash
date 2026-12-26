@@ -298,15 +298,6 @@ def verify(package, node=None):
                     output.write("latest_disk_marker\n")
                 current, _ = search(client, "latest_disk_marker", "current")
                 assert len(current) == 1 and current[0]["lineNumber"] == 151, current
-                client.call("codebase/rebuild", {})
-                for method in ("codebase/search", "codebase/retrieve"):
-                    result = client.call(
-                        method, {"query": "ckaged_tgrep_mark", "maxResults": 10}
-                    )
-                    assert result["hits"], (method, result)
-                    assert all(hit["path"] == "marker.rs" for hit in result["hits"]), (
-                        result
-                    )
             return {
                 "package": str(package),
                 "buildId": metadata["buildId"],
@@ -316,8 +307,6 @@ def verify(package, node=None):
                 "indexedGlobs": True,
                 "indexStats": True,
                 "currentDiskLine": 151,
-                "codebaseSearch": True,
-                "codebaseRetrieval": True,
                 "enginesAbsentFromPath": True,
                 "normalHostExit": True,
                 "tgrepReaped": True,

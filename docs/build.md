@@ -521,7 +521,7 @@ just test-search-package --package-dir /absolute/path/to/package \
   --report /absolute/path/to/search-smoke.json
 ```
 
-宿主提供 Node 的开发包可追加 `--node-bin <绝对路径>`。测试使用隔离的配置和工作区，从 PATH 移除两种搜索引擎，校验包内 tgrep 摘要，通过 stdio RPC 测试索引、分页、当前磁盘搜索和 Codebase 检索。App Server 必须正常退出并清理 tgrep，强制关闭会失败，清理诊断保留原始错误。发布工作流在签名上传前验证当前 runner 能运行的包。
+宿主提供 Node 的开发包可追加 `--node-bin <绝对路径>`。测试使用隔离的配置和工作区，从 PATH 移除两种搜索引擎，校验包内 tgrep 摘要，通过 stdio RPC 测试索引、分页和当前磁盘搜索。App Server 必须正常退出并清理 tgrep，强制关闭会失败，清理诊断保留原始错误。发布工作流在签名上传前验证当前 runner 能运行的包。
 
 ### 开发包发布与回收
 
@@ -1523,7 +1523,7 @@ CGU=1 未发现稳定的运行回退，但不能将未显著的差异视为严�
 
 #### App Server 启动模型迁移保留历史按需加载（2026-10-19）
 
-源码复核发现，`open_app_server_with_codebase_providers` 的旧模型 provider 迁移调用 `ThreadController::list_threads()`，在每次打开目录运行时时读取全部 Thread 的完整快照；没有实际迁移时仍执行全量读取与快照克隆。这会抵消 `LocalStateRepository` 对普通历史的按需加载。
+源码复核发现，App Server 的旧模型 provider 迁移调用 `ThreadController::list_threads()`，在每次打开目录运行时时读取全部 Thread 的完整快照；没有实际迁移时仍执行全量读取与快照克隆。这会抵消 `LocalStateRepository` 对普通历史的按需加载。
 
 Core 现在随原有事件 batch 原子写入 `ThreadCatalogRecord.resumable_model_providers`，记录 Agent 角色、基础指令、Advisor 和未结束 Turn 的模型选择所引用的 provider。迁移先筛选轻量目录，只加载命中旧标识的 Thread，并继续通过原有 `ModelProvidersMigrated` 事件提交变更。已完成调用及其历史模型事实保持原样。
 

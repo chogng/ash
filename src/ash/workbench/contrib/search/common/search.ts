@@ -59,16 +59,17 @@ function normalizeWorkspaceSymbol(symbol: IWorkspaceSymbol): IWorkspaceSymbol {
 	});
 }
 
-/** Captures symbol text only while its local index revision still matches the source. */
+/** Checks the provider revision, when supplied, against the current symbol text. */
 export async function readWorkspaceSymbolSource(symbol: IWorkspaceSymbol, files: IFileService, workingCopies: IWorkingCopyService): Promise<string | undefined> {
 	const revision = getWorkspaceSymbolRevision(symbol);
 	const contents = workingCopies.get(symbol.location.uri).filter(workingCopy => workingCopy.backupKind === 'text').map(workingCopy => workingCopy.backup());
 	if (contents.length > 0) {
 		const content = contents[0] as string;
 		if (contents.some(candidate => candidate !== content)) return undefined;
+		if (!revision) return content;
 		const digest = await globalThis.crypto.subtle.digest('SHA-256', VSBuffer.fromString(content).buffer);
 		const currentRevision = `sha256:${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`;
-		return !revision || revision === currentRevision ? content : undefined;
+		return revision === currentRevision ? content : undefined;
 	}
 	const current = await files.readFile(symbol.location.uri);
 	return !revision || revision === `sha256:${current.revision}` ? current.content : undefined;
@@ -77,5 +78,5 @@ export async function readWorkspaceSymbolSource(symbol: IWorkspaceSymbol, files:
 export function getWorkspaceSymbolRevision(symbol: IWorkspaceSymbol): string | undefined {
 	if (!symbol.data || typeof symbol.data !== 'object') return undefined;
 	const data = symbol.data as { source?: unknown; sourceRevision?: unknown; };
-	return data.source === 'codebaseSymbols' && typeof data.sourceRevision === 'string' && data.sourceRevision.startsWith('sha256:') ? data.sourceRevision : undefined;
+	return data.source === 'workspaceSymbol' && typeof data.sourceRevision === 'string' && data.sourceRevision.startsWith('sha256:') ? data.sourceRevision : undefined;
 }

@@ -109,7 +109,7 @@ Workbench 扩展启动前读取 `extensionHostEnv`，通过既有 Rust 协议启
 [跨机器任务投递](../crates/task-delivery/README.md)。
 
 Ash Desktop 的本地共享 Rust 后端通过 OpenSSH 连接目标主机的共享 App Server，并继续使用已有的 Files、Git、
-Terminal、Search、Codebase 和语言协议。前端不会为每个领域复制一套 Remote provider，SSH
+Terminal、Search 和语言协议。前端不会为每个领域复制一套 Remote provider，SSH
 凭证也不会进入 Renderer。
 
 | 用户场景                                   | 当前行为                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 用户需要做什么                                                                                                                                                                                                                                                                              |

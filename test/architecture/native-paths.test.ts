@@ -8,7 +8,7 @@ const root = findDesktopRoot(import.meta.dirname);
 
 test('native directory consumers compare resolved and requested roots through the path contract', () => {
 	const violations: string[] = [];
-	for (const crate of ['app-server', 'environment', 'file-access', 'file-system', 'sandboxing', 'grep', 'codebase']) {
+	for (const crate of ['app-server', 'environment', 'file-access', 'file-system', 'sandboxing', 'search']) {
 		const directory = join(root, 'crates', crate, 'src');
 		for (const file of readdirSync(directory, { recursive: true, encoding: 'utf8' })) {
 			const name = file.replaceAll('\\', '/');

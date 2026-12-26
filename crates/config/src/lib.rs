@@ -5,8 +5,8 @@
 
 mod issues;
 pub use issues::IssueConfig;
-mod codebase;
 mod message_board;
+mod semantic;
 pub use message_board::MessageBoardCleanupConfig;
 pub use message_board::MessageBoardConfig;
 mod command;
@@ -46,7 +46,6 @@ pub use worktrees::WorktreePreferences;
 
 pub use ash_file_access::DirId;
 pub use ash_protocol::{ModelRef, SkillId, SkillName, SkillSourceId, ToolMode};
-pub use codebase::{CodebaseAutomaticContext, CodebaseConfig, CodebaseModelSelection};
 pub use command::{
     ConfigCommandDisposition, ConfigCommandError, ConfigCommandRequest, ConfigCommandResult,
     PreferencesUpdate, UserConfigCommand,
@@ -90,6 +89,7 @@ pub use resolution::{
     ConfigDiagnostic, ConfigDiagnosticCode, ConfigProvenance, ConfigValueSource, DirConfigInput,
     ScopedConfigSnapshot, resolve_scoped_config,
 };
+pub use semantic::SemanticModelSelection;
 pub use skills::{SkillEnablement, SkillSourceConfig, SkillSourceEnablement, SkillsConfig};
 pub use store::{ConfigChange, ConfigError, ConfigStore};
 pub use tool_search::ToolSearchConfig;

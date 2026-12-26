@@ -243,23 +243,17 @@ pub(crate) fn clean_profile(
         report.retained.push(root.to_owned());
         return Ok(());
     }
-    // These parent directories can contain unrelated user files. Reclaim only
-    // the subdirectories owned by their respective Ash domains.
-    for (name, cache, data) in [
-        ("state", &[][..], &["cloud-codebase"][..]),
-        ("ash-code", &["mermaid-previews"][..], &["themes"][..]),
-    ] {
-        let path = root.join(name);
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_dir() && !redirected(&metadata) => {
-                if eligible(&path)? {
-                    clean_selected(&path, mode, cache, data, report)?;
-                }
+    // Keep unrelated user files in the editor profile.
+    let path = root.join("ash-code");
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_dir() && !redirected(&metadata) => {
+            if eligible(&path)? {
+                clean_selected(&path, mode, &["mermaid-previews"], &["themes"], report)?;
             }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
         }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
     clean_selected(
         root,

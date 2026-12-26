@@ -1,8 +1,3 @@
-use super::codebase_runtime::CodebaseRuntime;
-use super::codebase_runtime::CodebaseRuntimeState;
-use super::semantic_index_job::SemanticIndexJobController;
-use super::semantic_index_job::SemanticIndexJobState;
-use super::symbol_index_runtime::SymbolIndexRuntime;
 use super::update_broker::UpdateBroker;
 use ash_app_server_protocol::protocol::fs::FsChanged;
 use ash_file_access::Dir;
@@ -15,6 +10,7 @@ use ash_file_watcher::Receiver;
 use ash_file_watcher::WatchPath;
 use ash_file_watcher::WatchRegistration;
 use ash_protocol::SessionId;
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
@@ -24,16 +20,10 @@ use std::sync::OnceLock;
 use std::sync::Weak;
 use std::time::Duration;
 use tokio::runtime::Handle;
-use tokio::sync::Notify;
 
 const FILE_SYSTEM_WATCH_INITIAL: Duration = Duration::from_millis(8);
 const FILE_SYSTEM_WATCH_MAXIMUM: Duration = Duration::from_millis(75);
 const FILE_SYSTEM_WATCH_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
-// A slow index scan must not turn an otherwise bounded watcher into an
-// unbounded backlog. Overflow retains one request to rebuild the owned root.
-const MAX_INDEX_REFRESH_PATHS: usize = 4096;
-const MAX_INDEX_REFRESH_BYTES: usize = 1024 * 1024;
-const INDEX_RESCAN_INTERVAL: Duration = Duration::from_secs(1);
 const ALIASED_PATH_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Receives projected Directory filesystem invalidations before client publication.
@@ -62,9 +52,6 @@ enum FileSystemWatcherObservers {
         authority: Option<Arc<ash_config::ConfigStore>>,
     },
     EnvironmentRuntime {
-        codebase: Arc<CodebaseRuntime>,
-        symbol_index: Arc<SymbolIndexRuntime>,
-        codebase_semantic: Option<Arc<SemanticIndexJobController>>,
         changes: Arc<dyn DirFileChangeSink>,
     },
     SessionDir {
@@ -72,188 +59,6 @@ enum FileSystemWatcherObservers {
         root: PathBuf,
         changes: Arc<dyn SessionDirFileChangeSink>,
     },
-}
-
-#[derive(Default)]
-enum PendingIndexRefresh {
-    #[default]
-    None,
-    Paths {
-        paths: BTreeSet<PathBuf>,
-        bytes: usize,
-    },
-    Rebuild,
-}
-
-impl PendingIndexRefresh {
-    fn merge(&mut self, event: FileWatcherEvent) {
-        match event {
-            FileWatcherEvent::RescanRequired { .. } => *self = Self::Rebuild,
-            FileWatcherEvent::PathsChanged { paths: changed } => {
-                if matches!(self, Self::None) {
-                    *self = Self::Paths {
-                        paths: BTreeSet::new(),
-                        bytes: 0,
-                    };
-                }
-                if let Self::Paths { paths, bytes } = self {
-                    for path in changed {
-                        if paths.contains(&path) {
-                            continue;
-                        }
-                        let size = path.capacity();
-                        if paths.len() >= MAX_INDEX_REFRESH_PATHS
-                            || size > MAX_INDEX_REFRESH_BYTES.saturating_sub(*bytes)
-                        {
-                            *self = Self::Rebuild;
-                            break;
-                        }
-                        paths.insert(path);
-                        *bytes += size;
-                    }
-                }
-            }
-        }
-    }
-
-    fn take_event(&mut self) -> Option<FileWatcherEvent> {
-        match std::mem::take(self) {
-            Self::None => None,
-            Self::Paths { paths, .. } => Some(FileWatcherEvent::PathsChanged {
-                paths: paths.into_iter().collect(),
-            }),
-            Self::Rebuild => Some(FileWatcherEvent::RescanRequired {
-                watched_paths: Vec::new(),
-            }),
-        }
-    }
-}
-
-struct CodebaseRefreshWorker {
-    pending: Arc<Mutex<PendingIndexRefresh>>,
-    wake: Arc<Notify>,
-    worker: crate::host_runtime::Worker,
-}
-
-impl CodebaseRefreshWorker {
-    fn start(
-        executor: &Handle,
-        runtime: Arc<CodebaseRuntime>,
-        symbol_index: Arc<SymbolIndexRuntime>,
-        semantic: Option<Arc<SemanticIndexJobController>>,
-    ) -> Self {
-        let pending = Arc::new(Mutex::new(PendingIndexRefresh::None));
-        let wake = Arc::new(Notify::new());
-        let worker_wake = Arc::clone(&wake);
-        let worker_pending = Arc::clone(&pending);
-        let worker = crate::host_runtime::spawn_worker(executor, |stop| async move {
-            let mut next_rescan = None;
-            'refresh: loop {
-                tokio::select! {
-                    biased;
-                    _ = stop.cancelled() => break,
-                    _ = worker_wake.notified() => {}
-                }
-                if stop.is_cancelled() {
-                    break;
-                }
-                let event = loop {
-                    let delay = {
-                        let mut pending = worker_pending
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        // A burst can become a rebuild while waiting. Recheck the cooldown and
-                        // take the pending event under the same lock.
-                        let delay = if matches!(*pending, PendingIndexRefresh::Rebuild) {
-                            next_rescan.and_then(|deadline: tokio::time::Instant| {
-                                deadline.checked_duration_since(tokio::time::Instant::now())
-                            })
-                        } else {
-                            None
-                        };
-                        let Some(delay) = delay else {
-                            break pending.take_event();
-                        };
-                        delay
-                    };
-                    tokio::select! {
-                        biased;
-                        _ = stop.cancelled() => break 'refresh,
-                        _ = tokio::time::sleep(delay) => {},
-                        _ = worker_wake.notified() => {}
-                    }
-                };
-                if let Some(event) = event {
-                    let full_rescan = matches!(event, FileWatcherEvent::RescanRequired { .. });
-                    let previous_generation = runtime
-                        .index()
-                        .snapshot()
-                        .await
-                        .map(|snapshot| snapshot.generation)
-                        .ok();
-                    runtime.apply_watcher_event(&event, &stop).await;
-                    if full_rescan {
-                        next_rescan = Some(tokio::time::Instant::now() + INDEX_RESCAN_INTERVAL);
-                    }
-                    if stop.is_cancelled() {
-                        break;
-                    }
-                    let current_generation = runtime
-                        .index()
-                        .snapshot()
-                        .await
-                        .map(|snapshot| snapshot.generation)
-                        .ok();
-                    let verified_rescan =
-                        full_rescan && matches!(runtime.state(), CodebaseRuntimeState::Ready(_));
-                    if previous_generation != current_generation || verified_rescan {
-                        if let Err(error) = runtime.index().handoff_matching_overlays().await {
-                            log::warn!("codebase overlay handoff failed: {error}");
-                        }
-                        if let Err(error) = symbol_index.reconcile().await {
-                            log::warn!("symbol-index reconcile failed: {error}");
-                        }
-                        if let Err(error) = symbol_index.reconcile_overlay() {
-                            log::warn!("symbol-index overlay reconcile failed: {error}");
-                        }
-                        if let Some(semantic) = &semantic {
-                            // A persisted source index can already match a startup rescan,
-                            // while the selected model still has no matching vectors. Do
-                            // not cancel a current sync or rebuild ready vectors for a
-                            // duplicate hint that leaves the source generation unchanged.
-                            if previous_generation != current_generation
-                                || matches!(
-                                    semantic.snapshot().state,
-                                    SemanticIndexJobState::Idle | SemanticIndexJobState::Stale
-                                )
-                            {
-                                semantic.schedule().await;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        Self {
-            pending,
-            wake,
-            worker,
-        }
-    }
-
-    fn schedule(&self, event: FileWatcherEvent) {
-        // Cancellation is owned by the semantic job; the lexical worker publishes the next exact
-        // generation before asking it to resume.
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .merge(event);
-        if self.worker.is_running() {
-            self.wake.notify_one();
-        } else {
-            log::warn!("codebase refresh worker stopped unexpectedly");
-        }
-    }
 }
 
 pub(super) struct FileSystemWatcher {
@@ -333,9 +138,6 @@ impl FileSystemWatcher {
         executor: &Handle,
         dir: Dir,
         updates: Arc<UpdateBroker>,
-        codebase: Arc<CodebaseRuntime>,
-        symbol_index: Arc<SymbolIndexRuntime>,
-        codebase_semantic: Option<Arc<SemanticIndexJobController>>,
         changes: Arc<dyn DirFileChangeSink>,
     ) -> Option<Self> {
         Self::start_optional(
@@ -343,12 +145,7 @@ impl FileSystemWatcher {
             dir,
             updates,
             None,
-            FileSystemWatcherObservers::EnvironmentRuntime {
-                codebase,
-                symbol_index,
-                codebase_semantic,
-                changes,
-            },
+            FileSystemWatcherObservers::EnvironmentRuntime { changes },
         )
     }
 
@@ -618,28 +415,17 @@ async fn watch_dir(
         } => Some((relative.clone(), grant.clone(), authority.clone())),
         _ => None,
     };
-    let (codebase, symbol_index, codebase_semantic, changes, session_changes) = match observers {
+    let (changes, session_changes) = match observers {
         FileSystemWatcherObservers::Required
         | FileSystemWatcherObservers::Managed(_)
         | FileSystemWatcherObservers::Workspace
-        | FileSystemWatcherObservers::ExactFile { .. } => (None, None, None, None, None),
-        FileSystemWatcherObservers::EnvironmentRuntime {
-            codebase,
-            symbol_index,
-            codebase_semantic,
-            changes,
-        } => (
-            Some(codebase),
-            Some(symbol_index),
-            codebase_semantic,
-            Some(changes),
-            None,
-        ),
+        | FileSystemWatcherObservers::ExactFile { .. } => (None, None),
+        FileSystemWatcherObservers::EnvironmentRuntime { changes } => (Some(changes), None),
         FileSystemWatcherObservers::SessionDir {
             session_id,
             root,
             changes,
-        } => (None, None, None, None, Some((session_id, root, changes))),
+        } => (None, Some((session_id, root, changes))),
     };
     let paths = if let Some((relative, _, _)) = &exact_file {
         vec![WatchPath {
@@ -677,18 +463,6 @@ async fn watch_dir(
         }
         result => result,
     };
-    let codebase_worker = match (codebase, symbol_index) {
-        (Some(codebase), Some(symbol_index)) => Some(CodebaseRefreshWorker::start(
-            &Handle::current(),
-            codebase,
-            symbol_index,
-            codebase_semantic,
-        )),
-        (None, None) => None,
-        _ => unreachable!("codebase and symbol-index observers are installed together"),
-    };
-    // A directory can be used without auto-refresh. Release the binding
-    // before fallback polling or retries, and initialize indexes even offline.
     if startup.send(Ok(())).is_err() {
         return;
     }
@@ -705,11 +479,6 @@ async fn watch_dir(
                     root,
                     &FsChanged::RescanRequired { dir_id: None },
                 );
-            }
-            if let Some(codebase_worker) = &codebase_worker {
-                codebase_worker.schedule(FileWatcherEvent::RescanRequired {
-                    watched_paths: vec![dir.canonical_path().to_path_buf()],
-                });
             }
         })
     };
@@ -762,9 +531,6 @@ async fn watch_dir(
         let Some(event) = event else { break };
         // Grant checks and session sinks may synchronously read configuration.
         tokio::task::block_in_place(|| {
-            if let Some(codebase_worker) = &codebase_worker {
-                codebase_worker.schedule(event.clone());
-            }
             if let Some(mut changed) = project_event(&dir, dir_id.as_deref(), event) {
                 if let Some((relative, grant, authority)) = &exact_file {
                     let allowed = match grant.source() {
@@ -804,7 +570,7 @@ async fn watch_dir(
             }
         });
     }
-    tokio::task::block_in_place(|| drop((_registration, _subscriber, _group, codebase_worker)));
+    tokio::task::block_in_place(|| drop((_registration, _subscriber, _group)));
 }
 
 fn project_exact_file_event(relative: &std::path::Path, changed: FsChanged) -> Option<FsChanged> {

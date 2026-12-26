@@ -53,7 +53,7 @@ Side Chat 从已固定的源历史前缀恢复引用边界，普通 fork 会保�
 边界，Guardian 将源分支的用户消息、回答、审批和目标作为参考证据。压缩输入标明引用 Turn 和源摘要，
 重启后的模型请求沿用同一历史边界。
 
-App Server 在执行目标所属宿主解析 Session 的目录绑定、审批默认值和自动取材范围。Chat 默认无工作区，省略审批模式时使用 Manual，自动取材限于个人指令、获准自动读取的个人记忆和个人配置的技能。Code 创建时需要选定执行目录，省略审批模式时使用后端配置，还可使用获准的工作区指令、环境、技能目录、代码检索及工作区记忆。未记录归属的旧会话沿用现有默认值。自动注入的权限说明遵循同一范围，并保留当前 Session 和 Thread 明确获得的授权。显式输入和工具操作按各自的授权契约处理。Core 共用预算、压缩和组装逻辑，压缩只读取当前 Thread 的持久上下文。
+App Server 在执行目标所属宿主解析 Session 的目录绑定、审批默认值和自动取材范围。Chat 默认无工作区，省略审批模式时使用 Manual，自动取材限于个人指令、获准自动读取的个人记忆和个人配置的技能。Code 创建时需要选定执行目录，省略审批模式时使用后端配置，还可使用获准的工作区指令、环境、技能目录及工作区记忆。未记录归属的旧会话沿用现有默认值。自动注入的权限说明遵循同一范围，并保留当前 Session 和 Thread 明确获得的授权。显式输入和工具操作按各自的授权契约处理。Core 共用预算、压缩和组装逻辑，压缩只读取当前 Thread 的持久上下文。
 
 ContextManager 也不能成为第二份 canonical history。它允许保存 cache、baseline、token estimate
 和当前 window revision，但所有影响未来 prompt 的事实必须能够从 durable Thread history、
@@ -661,10 +661,10 @@ provenance 的 bounded evidence。Core 对已知窗口最多分配 input budget 
 Memory 由 `ext/memories` 通过 `ContextContributor` 注册。`ContextEvidence` 由 `context-fragments`
 定义，请求身份由 `extension-api` 定义。Core 先按注册顺序收集扩展材料，再按来源名称收集 host port，
 两者共用同一预算与低信任入口。
-替换或移除 Codebase 不影响 Memory，各条材料保留独立来源、引用和 revision。
+各条材料保留独立来源、引用和 revision。
 来源失败会结束本次 Turn，取消继续传播，不能使用已经收集的
 部分内容继续调用模型。压缩或 token 计量导致准备重试时重新读取，避免保留已删除或撤销授权的材料。
-Codebase 自动召回由产品设置显式开启；Memory 自动读取由 [Memory API](app-server-api.md#memory)
+Memory 自动读取由 [Memory API](app-server-api.md#memory)
 按作用域独立授权，默认关闭。
 只有确有外部消费者时才从 `lib.rs` 导出窄 value/port，不能公开 cache、baseline、window mutable
 state 或 ContextManager 自身。

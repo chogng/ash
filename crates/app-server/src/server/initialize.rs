@@ -153,7 +153,7 @@ impl AppServer {
             },
         );
         connection.set_initialized(params.capabilities.window);
-        let (file_system, git, content_search, codebase, cloud_codebase, terminal, debug_adapter) =
+        let (file_system, git, content_search, terminal, debug_adapter) =
             self.environment_features();
         let extensions = self
             .extensions
@@ -182,8 +182,6 @@ impl AppServer {
             git,
             github: self.github_processor.is_some(),
             content_search,
-            codebase,
-            cloud_codebase,
             terminal,
             debug_adapter,
             update_replay: true,

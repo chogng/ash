@@ -274,30 +274,47 @@ class DependencyTests(unittest.TestCase):
             ],
         )
 
-    def test_retrieval_contracts_cannot_pull_in_search_or_provider_runtimes(self):
-        for name in (
-            "ash-codebase",
-            "ash-codebase-store",
-            "ash-search-contract",
-            "ash-semantic-model",
-        ):
-            for target in ("ash-search", "ash-model-provider"):
-                with self.subTest(consumer=name, target=target):
-                    consumer = self.package(
-                        name, f"crates/{name}", deps=[{"name": "adapter", "kind": None}]
-                    )
-                    adapter = self.package(
-                        "adapter",
-                        "crates/adapter",
-                        deps=[{"name": target, "kind": None}],
-                    )
-                    runtime = self.package(target, f"crates/{target}")
-                    self.assertIn(
-                        f"forbidden dependency path: {name} -> adapter -> {target}",
-                        dependencies.boundary_errors(
-                            self.root, self.metadata(consumer, adapter, runtime)
-                        ),
-                    )
+    def test_search_cannot_pull_in_state_through_storage(self):
+        state = self.package("ash-state", "crates/state")
+        indexes = self.package(
+            "ash-storage-adapter",
+            "crates/storage-adapter",
+            deps=[{"name": "ash-state", "kind": None}],
+        )
+        name = "ash-search"
+        consumer = self.package(
+            name,
+            f"crates/{name.removeprefix('ash-')}",
+            deps=[{"name": "ash-storage-adapter", "kind": None}],
+        )
+        self.assertIn(
+            f"forbidden dependency path: {name} -> ash-storage-adapter -> ash-state",
+            dependencies.boundary_errors(
+                self.root, self.metadata(consumer, indexes, state)
+            ),
+        )
+
+    def test_semantic_model_cannot_pull_in_search_or_provider_runtimes(self):
+        name = "ash-semantic-model"
+        for target in ("ash-search", "ash-model-provider"):
+            with self.subTest(target=target):
+                consumer = self.package(
+                    name,
+                    "crates/semantic-model",
+                    deps=[{"name": "adapter", "kind": None}],
+                )
+                adapter = self.package(
+                    "adapter",
+                    "crates/adapter",
+                    deps=[{"name": target, "kind": None}],
+                )
+                runtime = self.package(target, f"crates/{target}")
+                self.assertIn(
+                    f"forbidden dependency path: {name} -> adapter -> {target}",
+                    dependencies.boundary_errors(
+                        self.root, self.metadata(consumer, adapter, runtime)
+                    ),
+                )
 
     def test_core_and_hooks_share_contracts_without_reverse_execution_dependency(self):
         api = self.package("ash-core-api", "crates/core-api")

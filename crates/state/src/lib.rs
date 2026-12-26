@@ -1,4 +1,4 @@
-//! Profile-local database runtime, durable state adapters, and rebuildable index leases.
+//! Profile-local database runtime and durable state adapters.
 
 mod assets;
 mod extension_state;
@@ -11,9 +11,9 @@ pub use backup::BackupError;
 pub use backup::BackupRecord;
 pub use backup::BackupWorkspace;
 pub use backup::SqliteBackupStore;
-mod dir_index;
 mod issue_cache;
 mod message_history;
+mod runtime;
 pub use issue_cache::CachedIssuePage;
 pub use issue_cache::IssueCacheKey;
 pub use issue_cache::SqliteIssueCache;
@@ -21,7 +21,7 @@ pub use message_history::SqliteMessageHistory;
 mod sqlite;
 
 pub use ash_sqlite::SqliteDurability;
-pub use dir_index::{ClearOutcome, DirIndexKind, DirIndexLease, StateRuntime};
+pub use runtime::StateRuntime;
 pub use sqlite::{
     ArtifactActionRecord, ArtifactActionRequest, HistoryImport, SqliteEnvironmentStore,
     SqliteMemoryStore, SqliteTeamStore, SqliteThreadStore, SqliteTurnChangeStore, SqliteUsageStore,

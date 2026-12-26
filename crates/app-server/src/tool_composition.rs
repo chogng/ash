@@ -791,7 +791,6 @@ fn tool_authority(
         };
     }
     match name.as_str() {
-        crate::codebase_retrieval_tool::CODE_RETRIEVAL_TOOL_NAME => ToolAuthorityDto::DirectoryRead,
         "apply_patch" => ToolAuthorityDto::DirectoryWrite,
         "shell-command" | "shell-session" => ToolAuthorityDto::ProcessExecution,
         _ => ToolAuthorityDto::ProductService,

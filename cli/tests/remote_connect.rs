@@ -374,8 +374,6 @@ fn incompatible_initialize_response() -> String {
                 "git": false,
                 "github": false,
                 "contentSearch": false,
-                "codebase": false,
-                "cloudCodebase": false,
                 "terminal": false,
                 "debugAdapter": false,
                 "updateReplay": false,

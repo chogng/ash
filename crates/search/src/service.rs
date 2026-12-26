@@ -12,14 +12,14 @@ use crate::Query;
 use crate::Search;
 use crate::SearchResult;
 use crate::TextSearchMode;
+use crate::index_store::ClearOutcome;
+use crate::index_store::DirIndexLease;
+use crate::index_store::IndexStore;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
 use ash_file_access::DirId;
 use ash_install_context::InstallContext;
 use ash_shell_command::RipgrepExecutable;
-use ash_state::DirIndexKind;
-use ash_state::DirIndexLease;
-use ash_state::StateRuntime;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -35,7 +35,7 @@ use std::time::Instant;
 /// Shared engine selection, repository storage, and independent directory registrations.
 pub struct Service {
     disk: crate::ripgrep::Engine,
-    storage: Option<Arc<StateRuntime>>,
+    storage: Option<Arc<IndexStore>>,
     state: RwLock<State>,
     configuration: Mutex<()>,
     repositories: Mutex<BTreeMap<PathBuf, Weak<IndexStorage>>>,
@@ -297,14 +297,14 @@ fn cancelled(cancellation: &CancellationToken) -> Result<(), Error> {
 
 impl Service {
     /// Resolves managed executables once when the host assembles the shared capability.
-    pub fn installed(backend: Backend, storage: Option<Arc<StateRuntime>>) -> Result<Self, Error> {
+    pub fn installed(backend: Backend, storage: Option<Arc<IndexStore>>) -> Result<Self, Error> {
         Self::with_engine(backend, crate::ripgrep::Engine::installed()?, storage)
     }
 
     pub fn new(
         backend: Backend,
         ripgrep: RipgrepExecutable,
-        storage: Option<Arc<StateRuntime>>,
+        storage: Option<Arc<IndexStore>>,
     ) -> Result<Self, Error> {
         Self::with_engine(backend, crate::ripgrep::Engine::External(ripgrep), storage)
     }
@@ -312,7 +312,7 @@ impl Service {
     fn with_engine(
         backend: Backend,
         disk: crate::ripgrep::Engine,
-        storage: Option<Arc<StateRuntime>>,
+        storage: Option<Arc<IndexStore>>,
     ) -> Result<Self, Error> {
         let executable = match backend {
             Backend::Tgrep => {
@@ -685,9 +685,9 @@ impl Service {
         &self,
         root: &Dir,
         cancellation: &CancellationToken,
-    ) -> Result<ash_state::ClearOutcome, Error> {
+    ) -> Result<ClearOutcome, Error> {
         let Some(storage) = &self.storage else {
-            return Ok(ash_state::ClearOutcome::AlreadyAbsent);
+            return Ok(ClearOutcome::AlreadyAbsent);
         };
         let executable =
             tgrep::Executable::resolve(&InstallContext::current()).map_err(index_error)?;
@@ -695,9 +695,7 @@ impl Service {
             .directory_identity(root.canonical_path(), cancellation)
             .map_err(index_error)?;
         let directory = Dir::open_local(identity).map_err(|e| Error::Failed(e.to_string()))?;
-        storage
-            .clear_index(&directory.id(), DirIndexKind::Grep)
-            .map_err(Into::into)
+        storage.clear_index(&directory.id()).map_err(Into::into)
     }
 
     fn index_for(
@@ -784,7 +782,7 @@ impl Service {
             let lease = self
                 .storage
                 .as_ref()
-                .map(|s| s.acquire(&directory.id(), DirIndexKind::Grep))
+                .map(|s| s.acquire(&directory.id()))
                 .transpose()?;
             let temporary = if lease.is_none() {
                 Some(tempfile::tempdir()?)

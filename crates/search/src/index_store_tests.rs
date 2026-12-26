@@ -6,89 +6,63 @@ use std::time::Duration;
 use ash_file_access::DirId;
 use tempfile::TempDir;
 
-use super::{ClearOutcome, DirIndexKind, StateRuntime};
+use super::ClearOutcome;
+use super::IndexStore;
 
 fn dir_id(byte: char) -> DirId {
     DirId::from_str(&format!("sha256:{}", byte.to_string().repeat(64))).unwrap()
 }
 
 #[test]
-fn uses_one_cache_directory_per_dir() {
+fn reuses_existing_index_directories_and_lock_files() {
     let profile = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
     let dir = dir_id('a');
+    let cache = profile.path().join("cache");
+    let indexes = cache.join("dirs").join("a".repeat(64)).join("indexes");
+    let locks = cache.join("locks/dirs").join("a".repeat(64));
+    fs::create_dir_all(&locks).unwrap();
+    let name = "grep";
+    let existing = indexes.join(name);
+    fs::create_dir_all(&existing).unwrap();
+    fs::write(existing.join("sentinel"), b"existing").unwrap();
+    let lock = fs::File::create(locks.join(format!("{name}.lock"))).unwrap();
+    fs2::FileExt::lock_exclusive(&lock).unwrap();
 
-    let lease = storage.acquire(&dir, DirIndexKind::Grep).unwrap();
-
+    let storage = IndexStore::open(profile.path()).unwrap();
+    assert_eq!(storage.clear_index(&dir).unwrap(), ClearOutcome::InUse);
+    drop(lock);
+    let lease = storage.acquire(&dir).unwrap();
+    assert_eq!(lease.directory(), existing);
     assert_eq!(
-        lease.directory(),
-        storage
-            .profile_root()
-            .join("cache/dirs")
-            .join("a".repeat(64))
-            .join("indexes/grep")
+        fs::read(lease.directory().join("sentinel")).unwrap(),
+        b"existing"
     );
-    assert!(
-        storage
-            .profile_root()
-            .join("cache/locks/indexes.lock")
-            .is_file()
-    );
-    assert!(
-        storage
-            .profile_root()
-            .join("cache/locks/dirs")
-            .join("a".repeat(64))
-            .join("grep.lock")
-            .is_file()
-    );
+    assert!(cache.join("locks/indexes.lock").is_file());
 }
 
 #[test]
 fn clear_index_waits_for_users_and_is_idempotent() {
     let profile = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     let dir = dir_id('b');
-    let lease = storage.acquire(&dir, DirIndexKind::Codebase).unwrap();
+    let lease = storage.acquire(&dir).unwrap();
     fs::write(lease.directory().join("index.sqlite3"), b"index").unwrap();
 
-    assert_eq!(
-        storage.clear_index(&dir, DirIndexKind::Codebase).unwrap(),
-        ClearOutcome::InUse
-    );
+    assert_eq!(storage.clear_index(&dir).unwrap(), ClearOutcome::InUse);
     drop(lease);
+    assert_eq!(storage.clear_index(&dir).unwrap(), ClearOutcome::Cleared);
     assert_eq!(
-        storage.clear_index(&dir, DirIndexKind::Codebase).unwrap(),
-        ClearOutcome::Cleared
-    );
-    assert_eq!(
-        storage.clear_index(&dir, DirIndexKind::Codebase).unwrap(),
+        storage.clear_index(&dir).unwrap(),
         ClearOutcome::AlreadyAbsent
     );
 }
 
 #[test]
-fn clear_dir_is_atomic_across_index_kinds() {
-    let profile = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
-    let dir = dir_id('c');
-    let lexical = storage.acquire(&dir, DirIndexKind::Codebase).unwrap();
-    let symbols = storage.acquire(&dir, DirIndexKind::Grep).unwrap();
-    fs::write(lexical.directory().join("index.sqlite3"), b"lexical").unwrap();
-    fs::write(symbols.directory().join("index.sqlite3"), b"symbols").unwrap();
-
-    assert_eq!(storage.clear_dir(&dir).unwrap(), ClearOutcome::InUse);
-    drop(lexical);
-    drop(symbols);
-    assert_eq!(storage.clear_dir(&dir).unwrap(), ClearOutcome::Cleared);
-}
-
-#[test]
 fn clear_all_does_not_remove_an_open_dir() {
     let profile = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     let dir = dir_id('d');
-    let lease = storage.acquire(&dir, DirIndexKind::Codebase).unwrap();
+    let lease = storage.acquire(&dir).unwrap();
 
     assert_eq!(storage.clear_all().unwrap(), ClearOutcome::InUse);
     drop(lease);
@@ -100,18 +74,15 @@ fn clear_all_does_not_remove_an_open_dir() {
 #[test]
 fn releasing_a_lease_unlocks_descriptors_inherited_by_a_child() {
     let profile = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     let dir = dir_id('7');
-    let lease = storage.acquire(&dir, DirIndexKind::Grep).unwrap();
+    let lease = storage.acquire(&dir).unwrap();
     // A duplicated descriptor shares the lock just as a child does between fork and exec.
     let inherited_global = lease._global_lock.0.try_clone().unwrap();
     let inherited_index = lease._index_lock.0.try_clone().unwrap();
     drop(lease);
 
-    assert_eq!(
-        storage.clear_index(&dir, DirIndexKind::Grep).unwrap(),
-        ClearOutcome::Cleared
-    );
+    assert_eq!(storage.clear_index(&dir).unwrap(), ClearOutcome::Cleared);
     assert_eq!(storage.clear_all().unwrap(), ClearOutcome::Cleared);
     drop((inherited_global, inherited_index));
 }
@@ -125,7 +96,7 @@ fn a_cross_process_lease_blocks_explicit_deletion() {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "dir_index::tests::cross_process_lease_child",
+            "index_store::tests::cross_process_lease_child",
             "--nocapture",
         ])
         .env("ASH_INDEX_LOCK_TEST_ROOT", profile.path())
@@ -135,20 +106,16 @@ fn a_cross_process_lease_blocks_explicit_deletion() {
         .unwrap();
     wait_for_path(&ready);
 
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     assert_eq!(
-        storage
-            .clear_index(&dir_id('f'), DirIndexKind::Grep)
-            .unwrap(),
+        storage.clear_index(&dir_id('f')).unwrap(),
         ClearOutcome::InUse
     );
 
     fs::write(&release, []).unwrap();
     assert!(child.wait().unwrap().success());
     assert_eq!(
-        storage
-            .clear_index(&dir_id('f'), DirIndexKind::Grep)
-            .unwrap(),
+        storage.clear_index(&dir_id('f')).unwrap(),
         ClearOutcome::Cleared
     );
 }
@@ -158,8 +125,8 @@ fn cross_process_lease_child() {
     let Some(profile) = std::env::var_os("ASH_INDEX_LOCK_TEST_ROOT") else {
         return;
     };
-    let storage = StateRuntime::open(profile).unwrap();
-    let _lease = storage.acquire(&dir_id('f'), DirIndexKind::Grep).unwrap();
+    let storage = IndexStore::open(std::path::Path::new(&profile)).unwrap();
+    let _lease = storage.acquire(&dir_id('f')).unwrap();
     fs::write(std::env::var_os("ASH_INDEX_LOCK_TEST_READY").unwrap(), []).unwrap();
     let release =
         std::path::PathBuf::from(std::env::var_os("ASH_INDEX_LOCK_TEST_RELEASE").unwrap());
@@ -183,13 +150,13 @@ fn refuses_to_follow_a_symlink_during_clear() {
 
     let profile = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     let dir = dir_id('e');
-    let index_directory = storage.index_directory(&dir, DirIndexKind::Grep);
+    let index_directory = storage.index_directory(&dir);
     fs::create_dir_all(index_directory.parent().unwrap()).unwrap();
     symlink(outside.path(), &index_directory).unwrap();
 
-    let error = storage.clear_index(&dir, DirIndexKind::Grep).unwrap_err();
+    let error = storage.clear_index(&dir).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert!(outside.path().is_dir());
 }
@@ -201,7 +168,7 @@ fn refuses_to_follow_an_ancestor_symlink_during_clear() {
 
     let profile = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     let dir = dir_id('9');
     fs::remove_dir(&storage.dirs_root).unwrap();
     symlink(outside.path(), &storage.dirs_root).unwrap();
@@ -209,7 +176,7 @@ fn refuses_to_follow_an_ancestor_symlink_during_clear() {
     fs::create_dir_all(&outside_index).unwrap();
     fs::write(outside_index.join("sentinel"), b"outside").unwrap();
 
-    let error = storage.clear_index(&dir, DirIndexKind::Grep).unwrap_err();
+    let error = storage.clear_index(&dir).unwrap_err();
 
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert_eq!(
@@ -225,13 +192,11 @@ fn refuses_to_follow_an_ancestor_symlink_during_acquire() {
 
     let profile = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     fs::remove_dir(&storage.dirs_root).unwrap();
     symlink(outside.path(), &storage.dirs_root).unwrap();
 
-    let error = storage
-        .acquire(&dir_id('8'), DirIndexKind::Codebase)
-        .unwrap_err();
+    let error = storage.acquire(&dir_id('8')).unwrap_err();
 
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
@@ -244,7 +209,7 @@ fn refuses_to_open_a_symlinked_lock_file() {
 
     let profile = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
-    let storage = StateRuntime::open(profile.path()).unwrap();
+    let storage = IndexStore::open(profile.path()).unwrap();
     let outside_lock = outside.path().join("outside.lock");
     fs::write(&outside_lock, b"outside").unwrap();
     symlink(
@@ -261,14 +226,14 @@ fn refuses_to_open_a_symlinked_lock_file() {
 
 #[cfg(unix)]
 #[test]
-fn open_rejects_a_symlinked_cache_root_before_creating_state_directories() {
+fn open_rejects_a_symlinked_cache_root_before_creating_index_directories() {
     use std::os::unix::fs::symlink;
 
     let profile = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
     symlink(outside.path(), profile.path().join("cache")).unwrap();
 
-    let error = StateRuntime::open(profile.path()).unwrap_err();
+    let error = IndexStore::open(profile.path()).unwrap_err();
 
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert!(!outside.path().join("locks").exists());

@@ -11,8 +11,6 @@ pub mod automation;
 pub mod backup;
 pub mod browser;
 pub mod call;
-pub mod codebase;
-pub mod codebase_symbols;
 pub mod collaboration;
 pub mod common;
 pub mod config;

@@ -9,10 +9,6 @@ use super::extension_config_operations::plugin_request_dto;
 use super::require_absolute_path;
 use super::result;
 use ash_app_server_protocol::protocol::config::ApprovalReviewModelSelectionDto;
-use ash_app_server_protocol::protocol::config::CodebaseAutomaticContextDto;
-use ash_app_server_protocol::protocol::config::CodebaseConfigDto;
-use ash_app_server_protocol::protocol::config::CodebaseConfigureParams;
-use ash_app_server_protocol::protocol::config::CodebaseModelsDto;
 use ash_app_server_protocol::protocol::config::CommitMessageAuthorizeParams;
 use ash_app_server_protocol::protocol::config::CommitMessageRevokeParams;
 use ash_app_server_protocol::protocol::config::ConfigCommandDispositionDto;
@@ -64,8 +60,6 @@ use ash_app_server_protocol::protocol::search::GrepIndexDisableAndDeleteParams;
 use ash_app_server_protocol::protocol::search::GrepIndexDisableAndDeleteResult;
 use ash_app_server_protocol::protocol::search::LocalIndexClearOutcomeDto;
 use ash_config::ApprovalReviewModelSelection;
-use ash_config::CodebaseAutomaticContext;
-use ash_config::CodebaseModelSelection;
 use ash_config::ConfigCommandDisposition;
 use ash_config::ConfigCommandRequest;
 use ash_config::ConfigRevision;
@@ -95,12 +89,12 @@ use ash_model_provider::ModelRef;
 use ash_model_provider::ProviderId;
 use ash_protocol::HookEvent;
 use ash_protocol::Patch;
-use ash_state::ClearOutcome;
 use core_api::HookEventDecision;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
 use model_provider_info::ModelContextConfig;
 use model_provider_info::ModelProviderConfig;
+use search::ClearOutcome;
 use serde_json::Value;
 
 use crate::tool_composition::search::configuration::ToolSearchEmbeddingStatus;
@@ -128,9 +122,6 @@ use ash_execpolicy::ScopeMatcher;
 pub(super) trait ConfigRequestProcessorContext: Send + Sync {
     fn managed_workspace_trust_source(&self, dir: &Dir) -> Option<ash_file_access::DirId>;
     fn active_dir_id(&self) -> Option<ash_file_access::DirId>;
-    fn codebase_semantic_service(
-        &self,
-    ) -> Option<std::sync::Arc<ash_codebase::CodebaseSemanticService>>;
     async fn emit_hook_event(
         &self,
         request: &core_api::HookEventRequest,
@@ -144,9 +135,6 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
     async fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
-    async fn reconcile_codebase_runtime(
-        &self,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig);
     fn tool_search_embedding_status(
@@ -591,36 +579,6 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         result(&config_command_result(outcome))
     }
 
-    pub(super) async fn codebase_configure(&self, params: &Value) -> Result<Value, RpcError> {
-        let params: CodebaseConfigureParams = decode(params)?;
-        let store = self
-            .config
-            .clone()
-            .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store
-            .apply_async(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::ConfigureCodebase {
-                    models: params.models.map(codebase_models_from_dto).transpose()?,
-                    automatic_context: semantic_automatic_context_from_dto(
-                        params.automatic_context,
-                    ),
-                },
-            })
-            .await?;
-        if let Some(semantic) = self.context.codebase_semantic_service()
-            && let Err(error) = semantic.delete_index().await
-        {
-            log::warn!("failed to clear replaced semantic codebase projection: {error}");
-        }
-        self.context
-            .reconcile_codebase_runtime()
-            .await
-            .map_err(|_| RpcError::new(-32092, AppServerErrorName::CodebaseOperationFailed))?;
-        result(&config_command_result(outcome))
-    }
-
     pub(super) async fn commit_message_authorize(&self, params: &Value) -> Result<Value, RpcError> {
         let params: CommitMessageAuthorizeParams = decode(params)?;
         let dir = self
@@ -690,10 +648,6 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                 },
             })
             .await?;
-        self.context
-            .reconcile_codebase_runtime()
-            .await
-            .map_err(|_| RpcError::new(-32092, AppServerErrorName::CodebaseOperationFailed))?;
         result(&config_command_result(outcome))
     }
 
@@ -948,17 +902,6 @@ fn config_read_result(
             )
             .is_some()
     });
-    let codebase = CodebaseConfigDto {
-        models: snapshot
-            .values
-            .codebase
-            .models
-            .clone()
-            .map(codebase_models_dto),
-        automatic_context: semantic_automatic_context_dto(
-            snapshot.values.codebase.automatic_context,
-        ),
-    };
     let tool_search = ToolSearchConfigDto {
         mode: tool_search_mode_dto(snapshot.values.tool_search.mode),
         embedding_model: snapshot
@@ -1077,7 +1020,6 @@ fn config_read_result(
             .collect(),
         tool_search,
         settings_search_enabled: snapshot.values.semantic.is_some(),
-        codebase,
         exec_policy_rules: snapshot
             .values
             .exec_policy
@@ -1334,38 +1276,6 @@ fn tool_search_config_from_dto(
         },
         embedding_model: embedding_model.map(model_ref_from_dto).transpose()?,
     })
-}
-
-fn codebase_models_dto(models: CodebaseModelSelection) -> CodebaseModelsDto {
-    CodebaseModelsDto {
-        embedding_model: model_ref_dto(models.embedding_model),
-        rerank_model: models.rerank_model.map(model_ref_dto),
-    }
-}
-
-fn codebase_models_from_dto(models: CodebaseModelsDto) -> Result<CodebaseModelSelection, RpcError> {
-    Ok(CodebaseModelSelection {
-        embedding_model: model_ref_from_dto(models.embedding_model)?,
-        rerank_model: models.rerank_model.map(model_ref_from_dto).transpose()?,
-    })
-}
-
-fn semantic_automatic_context_dto(
-    automatic_context: CodebaseAutomaticContext,
-) -> CodebaseAutomaticContextDto {
-    match automatic_context {
-        CodebaseAutomaticContext::Off => CodebaseAutomaticContextDto::Off,
-        CodebaseAutomaticContext::FirstInvocation => CodebaseAutomaticContextDto::FirstInvocation,
-    }
-}
-
-fn semantic_automatic_context_from_dto(
-    automatic_context: CodebaseAutomaticContextDto,
-) -> CodebaseAutomaticContext {
-    match automatic_context {
-        CodebaseAutomaticContextDto::Off => CodebaseAutomaticContext::Off,
-        CodebaseAutomaticContextDto::FirstInvocation => CodebaseAutomaticContext::FirstInvocation,
-    }
 }
 
 fn language_server_config_dto(config: LanguageServerConfig) -> LanguageServerConfigDto {

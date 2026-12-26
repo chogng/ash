@@ -1,5 +1,4 @@
 use crate::AppServer;
-use crate::CodebaseModels;
 use crate::SlashCommandCatalog;
 use crate::ash_apps::Accounts;
 use crate::ash_apps::AppRegistry;
@@ -17,7 +16,6 @@ use ash_async_utils::CancellationToken;
 use ash_async_utils::FutureCancellationExt;
 use ash_chatgpt::ChatGptOAuth;
 use ash_client::OperationClient;
-use ash_cloud_codebase::CloudCodebaseProviderRegistry;
 use ash_config::ConfigStore;
 use ash_config::DirConfigDocument;
 use ash_config::DirConfigInput;
@@ -1310,21 +1308,21 @@ impl LocalProfileRuntime {
         self.updates.publish_automation_changed();
     }
 
-    fn state_runtime(&self) -> Arc<ash_state::StateRuntime> {
-        Arc::clone(&self.state)
-    }
-
-    /// Explicitly clears all rebuildable local indexes for one inactive Directory.
+    /// Clears the search index for an inactive directory.
     pub fn clear_dir_indexes(
         &self,
         dir: &ash_file_access::DirId,
-    ) -> std::io::Result<ash_state::ClearOutcome> {
-        self.state.clear_dir(dir)
+    ) -> std::io::Result<search::ClearOutcome> {
+        search::IndexStore::open(self.state.profile_root())?.clear_index(dir)
     }
 
-    /// Explicitly clears every rebuildable local Directory index in this profile.
-    pub fn clear_all_dir_indexes(&self) -> std::io::Result<ash_state::ClearOutcome> {
-        self.state.clear_all()
+    /// Clears the profile's rebuildable indexes when no search lease is active.
+    pub fn clear_all_dir_indexes(&self) -> std::io::Result<search::ClearOutcome> {
+        search::IndexStore::open(self.state.profile_root())?.clear_all()
+    }
+
+    fn state_runtime(&self) -> Arc<ash_state::StateRuntime> {
+        Arc::clone(&self.state)
     }
 
     fn scoped_updates(
@@ -1463,31 +1461,6 @@ fn open_plugin_manager(
     }))
 }
 
-/// Device-side model and remote codebase adapters installed before directory activation.
-#[derive(Default)]
-pub struct CodebaseProviders {
-    models: Option<CodebaseModels>,
-    cloud: CloudCodebaseProviderRegistry,
-}
-
-impl CodebaseProviders {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Installs optional device-side models used by Codebase and Tool Search.
-    pub fn with_models(mut self, models: CodebaseModels) -> Self {
-        self.models = Some(models);
-        self
-    }
-
-    /// Installs optional remote codebase provider adapters.
-    pub fn with_cloud(mut self, cloud: CloudCodebaseProviderRegistry) -> Self {
-        self.cloud = cloud;
-        self
-    }
-}
-
 fn open_profile_secrets(
     profile_root: &Path,
     memory_setting: Result<String, std::env::VarError>,
@@ -1537,21 +1510,17 @@ pub async fn open_app_server(
     options: AppServerOptions,
     adapters: crate::HostAdapters,
 ) -> Result<AppServer, OpenAppServerError> {
-    open_app_server_with_codebase_providers(options, CodebaseProviders::default(), adapters).await
-}
-
-/// Opens an App Server with explicit cloud codebase provider adapters.
-pub async fn open_app_server_with_cloud_providers(
-    options: AppServerOptions,
-    cloud_codebase_providers: CloudCodebaseProviderRegistry,
-    adapters: crate::HostAdapters,
-) -> Result<AppServer, OpenAppServerError> {
-    open_app_server_with_codebase_providers(
-        options,
-        CodebaseProviders::new().with_cloud(cloud_codebase_providers),
-        adapters,
-    )
-    .await
+    let host = crate::host_runtime::HostRuntime::current().map_err(open_error)?;
+    if let Some(profile) = &options.profile_runtime
+        && profile.executor().id() != host.handle().id()
+    {
+        return Err(open_error(
+            "the directory and its shared profile must use the same Tokio runtime",
+        ));
+    }
+    let startup: futures::future::BoxFuture<'static, _> =
+        Box::pin(open_directory_server(options, adapters, host));
+    startup.await
 }
 
 async fn require_history_owner(
@@ -1568,28 +1537,8 @@ async fn require_history_owner(
     Ok(())
 }
 
-/// Opens an App Server with semantic model and/or remote index provider adapters.
-pub async fn open_app_server_with_codebase_providers(
-    options: AppServerOptions,
-    providers: CodebaseProviders,
-    adapters: crate::HostAdapters,
-) -> Result<AppServer, OpenAppServerError> {
-    let host = crate::host_runtime::HostRuntime::current().map_err(open_error)?;
-    if let Some(profile) = &options.profile_runtime
-        && profile.executor().id() != host.handle().id()
-    {
-        return Err(open_error(
-            "the directory and its shared profile must use the same Tokio runtime",
-        ));
-    }
-    let startup: futures::future::BoxFuture<'static, _> =
-        Box::pin(open_directory_server(options, providers, adapters, host));
-    startup.await
-}
-
 async fn open_directory_server(
     mut options: AppServerOptions,
-    providers: CodebaseProviders,
     adapters: crate::HostAdapters,
     host_runtime: crate::host_runtime::HostRuntime,
 ) -> Result<AppServer, OpenAppServerError> {
@@ -2333,7 +2282,6 @@ async fn open_directory_server(
     } else {
         None
     };
-    let cloud_codebase_root = state_runtime.cloud_codebase_root().to_path_buf();
     let home = Arc::new(ash_home::AshHome::new(
         ash_utils_absolute_path::AbsolutePathBuf::from_absolute(state_runtime.profile_root())
             .map_err(open_error)?,
@@ -2409,8 +2357,6 @@ async fn open_directory_server(
     .with_state_runtime(Arc::clone(&state_runtime))
     .with_provider_runtime(model_provider.clone())
     .with_semantic_model_provider(model_provider)
-    .with_cloud_codebase_storage_root(cloud_codebase_root)
-    .with_cloud_codebase_providers(providers.cloud)
     .with_extension_roots(extension_roots);
     if let Some(root) = prepared_extension_root {
         server = server.with_prepared_extension_sources(root);
@@ -2567,9 +2513,6 @@ async fn open_directory_server(
             .await
             .map_err(open_error)?,
         ));
-    }
-    if let Some(models) = providers.models {
-        server = server.with_codebase_models(models);
     }
     let language = StartupTrace::span("directory-server-language");
     if let Some(runtime) = extension_packages_language_runtime {
@@ -2908,7 +2851,6 @@ impl ToolConfigWatcher {
             mcp_runtime_intent_changes,
         } = inputs;
         let mut changes = config.subscribe_committed();
-        let mut semantic_binding = None;
         let connectors = connector_runtime.as_ref().map(|runtime| {
             runtime
                 .lock()
@@ -3081,18 +3023,6 @@ impl ToolConfigWatcher {
                     {
                         environment_tools.record_reconcile_failure(error.to_string());
                         applied = false;
-                    }
-                    let next_semantic_binding = (
-                        snapshot.values.codebase.clone(),
-                        snapshot.values.providers.clone(),
-                    );
-                    if semantic_binding.as_ref() != Some(&next_semantic_binding) {
-                        if let Err(error) = environment_runtime.reconcile_codebase_runtime().await {
-                            environment_tools.record_reconcile_failure(error.to_string());
-                            applied = false;
-                        } else {
-                            semantic_binding = Some(next_semantic_binding);
-                        }
                     }
                     config_dirty = !applied;
                 }

@@ -130,12 +130,6 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
         "ash-tools",
         "ash-utils-process",
     }
-    retrieval_packages = {
-        "ash-codebase",
-        "ash-codebase-store",
-        "ash-search-contract",
-        "ash-semantic-model",
-    }
     errors = []
     for start, parts in paths.items():
         queue = deque([(start, [start])])
@@ -169,8 +163,9 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
                         and dependency in host_adapters
                     )
                     or (start in execution_packages and dependency == "ash-projects")
+                    or (start == "ash-search" and dependency == "ash-state")
                     or (
-                        start in retrieval_packages
+                        start == "ash-semantic-model"
                         and dependency in {"ash-search", "ash-model-provider"}
                     )
                     or (

@@ -27,7 +27,7 @@ message-history = { workspace = true }
 memories = { workspace = true }
 guardian-environment = { workspace = true }
 github = { workspace = true }
-fs2 = { workspace = true }
+ash-utils-path.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 ash-history = { workspace = true }
@@ -37,8 +37,6 @@ ash-thread-store = { workspace = true }
 ash-usage-store = { workspace = true }
 ash-environment-id.workspace = true
 git-turn-changes = { workspace = true }
-ash-utils-path = { workspace = true }
-ash-file-access = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

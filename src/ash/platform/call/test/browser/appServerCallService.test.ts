@@ -37,8 +37,6 @@ class Transport implements AppServerTransport {
 				git: true,
 				github: false,
 				contentSearch: true,
-				codebase: true,
-				cloudCodebase: true,
 				terminal: true,
 				debugAdapter: true,
 				updateReplay: true,

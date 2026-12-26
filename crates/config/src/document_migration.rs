@@ -1,8 +1,6 @@
-use crate::CodebaseAutomaticContext;
-use crate::CodebaseConfig;
-use crate::CodebaseModelSelection;
 use crate::ConfigError;
 use crate::DirectoryGrantsConfig;
+use crate::SemanticModelSelection;
 use crate::UserConfigDocument;
 use ash_file_access::Dir;
 use ash_file_access::DirId;
@@ -50,7 +48,7 @@ macro_rules! declare_unversioned_migrations {
 
 declare_unversioned_migrations!(
     (
-        "semanticCodeIndex -> codebase",
+        "semanticCodeIndex -> semantic",
         2,
         migrate_semantic_code_index
     ),
@@ -152,6 +150,14 @@ pub(crate) fn decode(source: &str) -> Result<DecodedDocument, ConfigError> {
     }
     if migrate_commit_messages {
         migrate_commit_message_enablement(root)?;
+    }
+    let obsolete = root.remove("codebase");
+    let rewrite_required = rewrite_required || obsolete.is_some();
+    if let Some(old) = obsolete
+        && !root.contains_key("semantic")
+        && let Some(models) = old.get("models")
+    {
+        root.insert("semantic".into(), models.clone());
     }
     let mut document = value
         .try_into::<UserConfigDocument>()
@@ -506,12 +512,7 @@ fn migrate_subscription_models(document: &mut UserConfigDocument) {
     {
         migrate(model);
     }
-    for models in document
-        .codebase
-        .models
-        .iter_mut()
-        .chain(&mut document.semantic)
-    {
+    if let Some(models) = &mut document.semantic {
         migrate(&mut models.embedding_model);
         if let Some(model) = &mut models.rerank_model {
             migrate(model);
@@ -627,23 +628,19 @@ fn migrate_semantic_code_index(
     let legacy = value
         .try_into::<LegacySemanticCodeIndexConfig>()
         .map_err(|error| ConfigError(format!("invalid semanticCodeIndex: {error}")))?;
-    let LegacySemanticCodeIndexConfig {
-        selection,
-        automatic_context,
-        _source_egress_grants: _,
-    } = legacy;
+    let LegacySemanticCodeIndexConfig { selection, .. } = legacy;
     let models = match selection {
         LegacySemanticCodeIndexSelection::Disabled => None,
         LegacySemanticCodeIndexSelection::Remote { models } => Some(models),
     };
-    let codebase = CodebaseConfig {
-        models,
-        automatic_context,
-        ..Default::default()
-    };
-    let codebase =
-        toml::Value::try_from(codebase).map_err(|error| ConfigError(error.to_string()))?;
-    root.insert("codebase".into(), codebase);
+    if let Some(models) = models
+        && !root.contains_key("semantic")
+    {
+        root.insert(
+            "semantic".into(),
+            toml::Value::try_from(models).map_err(|error| ConfigError(error.to_string()))?,
+        );
+    }
     Ok(())
 }
 
@@ -740,8 +737,8 @@ fn hash_legacy_platform_path(digest: &mut Sha256, path: &Path) {
 struct LegacySemanticCodeIndexConfig {
     #[serde(default)]
     selection: LegacySemanticCodeIndexSelection,
-    #[serde(default)]
-    automatic_context: CodebaseAutomaticContext,
+    #[serde(default, rename = "automaticContext")]
+    _automatic_context: Option<String>,
     #[serde(default, rename = "sourceEgressGrants")]
     _source_egress_grants: BTreeMap<DirId, LegacySemanticCodeIndexEgressGrant>,
 }
@@ -757,7 +754,7 @@ enum LegacySemanticCodeIndexSelection {
     #[default]
     Disabled,
     Remote {
-        models: CodebaseModelSelection,
+        models: SemanticModelSelection,
     },
 }
 
@@ -765,7 +762,7 @@ enum LegacySemanticCodeIndexSelection {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LegacySemanticCodeIndexEgressGrant {
     #[serde(rename = "models")]
-    _models: CodebaseModelSelection,
+    _models: SemanticModelSelection,
     #[serde(rename = "providers")]
     _providers: BTreeMap<ProviderId, serde_json::Value>,
 }

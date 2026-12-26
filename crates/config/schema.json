@@ -348,62 +348,6 @@
         }
       ]
     },
-    "CodebaseAutomaticContext": {
-      "description": "Whether code retrieval is automatically added to the first model invocation of a Turn.",
-      "enum": [
-        "off",
-        "firstInvocation"
-      ],
-      "type": "string"
-    },
-    "CodebaseConfig": {
-      "additionalProperties": false,
-      "description": "Durable local Codebase preferences. Cloud publication consent is owned by Cloud Codebase.",
-      "properties": {
-        "automaticContext": {
-          "$ref": "#/$defs/CodebaseAutomaticContext",
-          "default": "off"
-        },
-        "disableSharedModels": {
-          "description": "Preserve an explicit opt-out when the profile also supplies shared models.",
-          "type": "boolean"
-        },
-        "models": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CodebaseModelSelection"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "CodebaseModelSelection": {
-      "additionalProperties": false,
-      "description": "Device-local semantic models. A domain may override the shared selection.",
-      "properties": {
-        "embeddingModel": {
-          "$ref": "#/$defs/ModelRef"
-        },
-        "rerankModel": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ModelRef"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "embeddingModel"
-      ],
-      "type": "object"
-    },
     "CommandFileAccess": {
       "enum": [
         "readOnly",
@@ -1697,6 +1641,29 @@
         }
       ]
     },
+    "SemanticModelSelection": {
+      "additionalProperties": false,
+      "description": "Device-local semantic models. A domain may override the shared selection.",
+      "properties": {
+        "embeddingModel": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "rerankModel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "embeddingModel"
+      ],
+      "type": "object"
+    },
     "SessionId": {
       "description": "Stable identity for one product-level Agent session.",
       "minLength": 1,
@@ -1927,12 +1894,6 @@
         "toolMode": "direct"
       }
     },
-    "codebase": {
-      "$ref": "#/$defs/CodebaseConfig",
-      "default": {
-        "automaticContext": "off"
-      }
-    },
     "commitMessages": {
       "$ref": "#/$defs/CommitMessageConfig",
       "default": {}
@@ -2068,13 +2029,13 @@
     "semantic": {
       "anyOf": [
         {
-          "$ref": "#/$defs/CodebaseModelSelection"
+          "$ref": "#/$defs/SemanticModelSelection"
         },
         {
           "type": "null"
         }
       ],
-      "description": "Default device-local models for semantic search across settings and code."
+      "description": "Default device-local models for semantic search across settings and tools."
     },
     "skills": {
       "$ref": "#/$defs/SkillsConfig",

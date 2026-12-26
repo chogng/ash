@@ -28,8 +28,7 @@ import { autorun, constObservable, observableValue } from '../../../base/common/
 import { DeferredPromise } from '../../../base/common/async.js';
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
-import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
-import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../platform/codebase/common/codebaseService.js';
+import '../../../workbench/contrib/search/browser/grep.contribution.js';
 import { IContentSearchConfigurationService, type ContentSearchEngine } from '../../../platform/search/common/search.js';
 import { ILanguageServerService, type LanguageServerEnablement } from '../../../platform/language/common/languageServerService.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type ISessionProviderServices } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
@@ -509,28 +508,16 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IPathService, createTestPathService({}, workspace));
 	services.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
-	using codebaseChanged = new Emitter<void>();
-	let codebaseConfig: CodebaseConfigurationSnapshot = { revision: 7, generation: 7, codebase: { automaticContext: 'off' } };
+	let grepRevision = 7;
 	let grepEngine: ContentSearchEngine = 'tgrep';
 	services.registerInstance(IContentSearchConfigurationService, {
-		read: async () => ({ revision: codebaseConfig.revision, engine: grepEngine }),
+		onDidChangeConfig: Event.None,
+		read: async () => ({ revision: grepRevision, engine: grepEngine }),
 		configure: async (engine, expectedRevision) => {
-			assert.equal(expectedRevision, codebaseConfig.revision);
+			assert.equal(expectedRevision, grepRevision);
 			grepEngine = engine;
-			codebaseConfig = { ...codebaseConfig, revision: expectedRevision + 1, generation: codebaseConfig.generation + 1 };
-			codebaseChanged.fire();
+			grepRevision++;
 		},
-	});
-	services.registerInstance(ICodebaseService, {
-		onDidChangeConfig: codebaseChanged.event,
-		readConfig: async () => codebaseConfig,
-		configure: async (models, automaticContext, expectedRevision) => {
-			assert.equal(expectedRevision, codebaseConfig.revision);
-			codebaseConfig = { revision: expectedRevision + 1, generation: codebaseConfig.generation + 1, codebase: { models, automaticContext } };
-			codebaseChanged.fire();
-			return { revision: codebaseConfig.revision, generation: codebaseConfig.generation, disposition: 'updated' };
-		},
-		status: async () => { throw new Error('Unexpected Codebase index status request'); },
 	});
 	using lspChanged = new Emitter<void>();
 	let lspEnablement: LanguageServerEnablement = { revision: 11, enabled: true, worktreesEnabled: false };
@@ -1819,45 +1806,24 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await Promise.resolve();
 	await Promise.resolve();
 	assert.equal(window.document.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] [role="switch"]'), null);
-	assert.equal(window.document.querySelector('[data-settings-item-id="codebase"]'), null);
+	assert.equal(window.document.querySelector('[data-settings-item-id="grep"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="languageServers.enabled"]'), null);
 	await preferences.open({ section: 'code-intelligence' });
 	await new Promise(resolve => setImmediate(resolve));
-	const codebase = window.document.querySelector<HTMLElement>('[data-settings-item-id="codebase"]')!;
-	const grep = codebase.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
-	const embedding = codebase.querySelector<HTMLInputElement>('input[aria-label="Embedding model"]')!;
-	const rerank = codebase.querySelector<HTMLInputElement>('input[aria-label="Rerank model"]')!;
+	const grepSettings = window.document.querySelector<HTMLElement>('[data-settings-item-id="grep"]')!;
+	const grep = grepSettings.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
 	const editorCount = editorOpens.length;
 	assert.equal(grep.checked, true);
-	assert.equal(codebase.querySelectorAll('[role="switch"]').length, 1);
-	assert.equal(rerank.disabled, true);
-	assert.equal(codebase.querySelector('button'), null);
-	embedding.value = 'local';
-	embedding.dispatchEvent(new window.Event('input', { bubbles: true }));
-	assert.equal(codebaseConfig.revision, 7);
-	embedding.dispatchEvent(new window.Event('change', { bubbles: true }));
-	await new Promise(resolve => setImmediate(resolve));
-	assert.match(codebase.querySelector('[role="status"]')?.textContent ?? '', /provider\/model/u);
-	assert.equal(codebaseConfig.revision, 7);
+	assert.equal(grepSettings.querySelectorAll('[role="switch"]').length, 1);
+	assert.equal(grepSettings.querySelector('button'), null);
 	grep.click();
-	embedding.value = 'local/vendor/embed';
-	embedding.dispatchEvent(new window.Event('change', { bubbles: true }));
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(grepEngine, 'ripgrep');
 	assert.equal(grep.checked, false);
-	rerank.value = 'local/rank';
-	rerank.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-	await new Promise(resolve => setImmediate(resolve));
-	assert.deepEqual(codebaseConfig, {
-		revision: 10, generation: 10, codebase: {
-			automaticContext: 'off',
-			models: { embeddingModel: { provider: 'local', model: 'vendor/embed' }, rerankModel: { provider: 'local', model: 'rank' } },
-		},
-	});
-	assert.equal(editorOpens.length, editorCount, 'editing Codebase settings stays on the Agent Window settings page');
-	assert.ok(settingsPage()?.contains(codebase));
+	assert.equal(editorOpens.length, editorCount, 'editing Grep settings stays on the Agent Window settings page');
+	assert.ok(settingsPage()?.contains(grep));
 	assert.equal(categoryButton('code-intelligence').getAttribute('aria-current'), 'page');
-	const codeIntelligencePage = codebase.closest('.ash-sessions-settings-page')!;
+	const codeIntelligencePage = grep.closest('.ash-sessions-settings-page')!;
 	assert.doesNotMatch(codeIntelligencePage.textContent ?? '', /Open Code Intelligence settings|Open the settings editor/u);
 	assert.ok(![...codeIntelligencePage.querySelectorAll('button')].some(button => button.textContent === 'Language servers'));
 	const lspSection = codeIntelligencePage.querySelector('[data-settings-tree-group-id="languageServers.enabled.settings"]')!;
@@ -1979,7 +1945,6 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.match(tool('read_file')?.querySelector('.ash-tools-metadata')?.textContent ?? '', /Read authorized files/u);
 		await preferences.open({ section: 'code-intelligence' });
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-item-id="codebase"] input[aria-label="重排序模型"]')?.value, 'local/rank');
 		await Promise.resolve();
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.enabled"] [role="switch"][aria-label="启用语言服务器"]')?.checked, true);
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.worktreesEnabled"] [role="switch"][aria-label="为 Worktree 启用语言服务器"]')?.checked, true);

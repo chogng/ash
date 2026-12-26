@@ -1,22 +1,15 @@
 use super::AppServer;
-use super::CodebaseModels;
 use super::EnvironmentStateMode;
 use super::RpcError;
 use super::agent_environment_source::RepositoryInspection;
-use super::codebase_runtime::CodebaseRuntime;
 use super::dir_contributions::DirContributions;
 use super::fs_watcher::FileSystemWatcher;
 use super::git_runtime::GitRuntime;
 use super::git_runtime::GitWatcher;
 use super::home_context::HomeContext;
-use super::semantic_index_job::AppServerSemanticIndexMetrics;
-use super::semantic_index_job::SemanticIndexJobController;
 use super::session_execution_router::SessionExecutionRouter;
-use super::symbol_index_runtime::SymbolIndexRuntime;
 use super::update_broker::UpdateBroker;
 use super::update_plan_tool::UpdatePlanToolService;
-use crate::codebase_retrieval_context::CodebaseRetrievalContextSource;
-use crate::codebase_retrieval_tool::CodebaseRetrievalTool;
 use crate::dir_grants::DirGrants;
 use crate::dynamic_tools::DynamicToolCompositionError;
 use crate::dynamic_tools::compose_dynamic_tools;
@@ -34,12 +27,6 @@ use ash_app_server_daemon::startup_trace::StartupTrace;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::fs::FsDirectoryTarget;
 use ash_app_server_protocol::protocol::fs::FsResolvePathResult;
-use ash_cloud_codebase::CloudCodebaseController;
-use ash_cloud_codebase::CloudCodebaseStorage;
-use ash_codebase::CodebaseSemanticService;
-use ash_codebase::CodebaseVectorStore;
-use ash_codebase::EmbeddingIndexKey;
-use ash_codebase_store::CodebaseStore;
 use ash_config::ConfigStore;
 use ash_config::DirConfigScope;
 use ash_config::DirConfigStore;
@@ -232,11 +219,6 @@ pub(super) struct WorkspaceRuntime {
     pub(super) session_dir_search: BTreeMap<(SessionId, PathBuf), Arc<ContentSearchJobs>>,
     pub(super) search: Option<Arc<search::Service>>,
     search_maintenance: search::Maintenance,
-    pub(super) codebase: Option<Arc<CodebaseRuntime>>,
-    pub(super) symbol_index: Option<Arc<SymbolIndexRuntime>>,
-    pub(super) codebase_semantic: Option<Arc<CodebaseSemanticService>>,
-    pub(super) codebase_semantic_job: Option<Arc<SemanticIndexJobController>>,
-    pub(super) cloud_codebase: Option<Arc<CloudCodebaseController>>,
 }
 
 /// Interactive execution resources bound to the selected directory authorization.
@@ -414,9 +396,8 @@ impl Default for EnvironmentRuntimeConfig {
 }
 
 /// Effects that must finish after the old directory grant is no longer routable.
-/// A failed tool refresh must not skip revocation of running turns or cloud data.
+/// A failed tool refresh must not skip revocation of running turns.
 struct GrantRevocation {
-    cloud_codebase: Option<Arc<CloudCodebaseController>>,
     tool_result: Result<(), EnvironmentRuntimeError>,
 }
 
@@ -441,8 +422,6 @@ pub(crate) struct EnvironmentRuntimeControl {
     grant_policy: DirGrantPolicy,
     environment_config: Arc<RwLock<EnvironmentRuntimeConfig>>,
     session_environments: Arc<crate::session_environment::SessionEnvironments>,
-    codebase_models: Option<CodebaseModels>,
-    semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
     extension_hosts: Option<super::extension_host_runtime::ExtensionHostRuntime>,
 }
 
@@ -517,26 +496,13 @@ impl EnvironmentRuntimeControl {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .tools
             != environment_config.tools;
-        let (
-            authorization,
-            codebase,
-            symbol_index,
-            semantic,
-            cloud,
-            customizations,
-            dir_grants,
-            search,
-        ) = {
+        let (authorization, customizations, dir_grants, search) = {
             let runtime = self
                 .runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             (
                 runtime.selected_grant.clone(),
-                runtime.workspace.codebase.clone(),
-                runtime.workspace.symbol_index.clone(),
-                runtime.workspace.codebase_semantic.clone(),
-                runtime.workspace.cloud_codebase.clone(),
                 runtime._dir_contributions.clone(),
                 Arc::clone(&runtime.dir_grants),
                 runtime.workspace.search.clone(),
@@ -572,21 +538,6 @@ impl EnvironmentRuntimeControl {
             Arc::clone(&self.session_environments),
         )
         .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-        if let Some(codebase) = codebase
-            && authorization.permissions().allows(Permission::SearchFiles)
-        {
-            let action_policy_revision = local.action_policy_revision().clone();
-            local = local.with_service(Arc::new(
-                CodebaseRetrievalTool::new(
-                    agent_search_authorization(&authorization, &environment_config.tools)?,
-                    codebase.retrieval(),
-                    symbol_index.map(|runtime| runtime.index()),
-                    semantic,
-                    cloud,
-                )
-                .with_action_policy_revision(action_policy_revision),
-            ));
-        }
         local = append_multi_agent_tools(
             local,
             &self.multi_agent,
@@ -643,173 +594,6 @@ impl EnvironmentRuntimeControl {
                 Ok(())
             }
         }
-    }
-
-    pub(crate) async fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
-        let _authority = self.authority_gate.lock().await;
-        let (authorization, codebase, symbol_index, cloud, customizations) = {
-            let runtime = self
-                .runtime
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Some(authorization) = runtime.selected_grant.as_ref().cloned() else {
-                return Ok(());
-            };
-            if !authorization
-                .permissions()
-                .allows(Permission::ExecuteCommands)
-            {
-                return Ok(());
-            }
-            let Some(codebase) = runtime.workspace.codebase.clone() else {
-                return Ok(());
-            };
-            let Some(symbol_index) = runtime.workspace.symbol_index.clone() else {
-                return Ok(());
-            };
-            let Some(customizations) = runtime._dir_contributions.clone() else {
-                return Ok(());
-            };
-            (
-                authorization,
-                codebase,
-                symbol_index,
-                runtime.workspace.cloud_codebase.clone(),
-                customizations,
-            )
-        };
-        // Prepare the complete replacement before retiring any active tools, indexing job,
-        // or file watcher. A storage or composition failure leaves the current generation intact.
-        let semantic = open_codebase_semantic_runtime(
-            &codebase,
-            self.codebase_models.as_ref(),
-            self.semantic_model_provider.as_ref(),
-            self.config.as_ref(),
-        )
-        .await?;
-        let semantic_job = match &semantic {
-            Some(service) => {
-                Some(SemanticIndexJobController::start(&self.executor, Arc::clone(service)).await)
-            }
-            None => None,
-        };
-
-        let environment_config = self
-            .environment_config
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        let dir_grants = self
-            .runtime
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .dir_grants
-            .clone();
-        let local = compose_local_tools_with_config(
-            authorization.clone(),
-            &environment_config.tools,
-            dir_grants,
-            self.runtime
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .workspace
-                .search
-                .clone()
-                .ok_or_else(|| {
-                    EnvironmentRuntimeError::Failed("search capability is unavailable".into())
-                })?,
-            Some(self.text_document_host.clone()),
-            self.threads.clone(),
-            Arc::clone(&self.session_environments),
-        )
-        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-        let action_policy_revision = local.action_policy_revision().clone();
-        let local = if authorization.permissions().allows(Permission::SearchFiles) {
-            local.with_service(Arc::new(
-                CodebaseRetrievalTool::new(
-                    agent_search_authorization(&authorization, &environment_config.tools)?,
-                    codebase.retrieval(),
-                    Some(symbol_index.index()),
-                    semantic.clone(),
-                    cloud.clone(),
-                )
-                .with_action_policy_revision(action_policy_revision),
-            ))
-        } else {
-            local
-        };
-        let turn_backend: Arc<dyn ash_core::TurnExecutionBackend> = self.turn_backend.clone();
-        let local = append_multi_agent_tools(
-            local,
-            &self.multi_agent,
-            &self.team_memberships,
-            &self.session_members,
-            &self.model_instructions,
-            &self.threads,
-            self.hooks.clone(),
-            &turn_backend,
-            Some(&customizations),
-        );
-        let watcher = if authorization.permissions().allows(Permission::WatchFiles) {
-            FileSystemWatcher::start_with_observers(
-                &self.executor,
-                authorization.dir().clone(),
-                Arc::clone(&self.updates),
-                Arc::clone(&codebase),
-                Arc::clone(&symbol_index),
-                semantic_job.clone(),
-                customizations,
-            )
-        } else {
-            None
-        };
-        let local_port = local
-            .into_tool_source()
-            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-        self.tools.replace_local(Some(local_port))?;
-        let context_source = if authorization.permissions().allows(Permission::SearchFiles) {
-            Some(Arc::new(CodebaseRetrievalContextSource::new(
-                codebase
-                    .retrieval()
-                    .with_authorization(agent_search_authorization(
-                        &authorization,
-                        &environment_config.tools,
-                    )?)
-                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
-                Some(symbol_index.index()),
-                semantic.clone(),
-                cloud.clone(),
-                self.config.clone(),
-            )))
-        } else {
-            None
-        };
-        let mut runtime = self
-            .runtime
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        runtime.workspace.codebase_semantic = semantic;
-        let previous_job =
-            std::mem::replace(&mut runtime.workspace.codebase_semantic_job, semantic_job);
-        let previous_watcher =
-            std::mem::replace(&mut runtime.workspace._file_system_watcher, watcher);
-        runtime.turn_executor = match context_source {
-            Some(source) => runtime.turn_executor.clone().with_context_source(
-                "codebase",
-                SessionExecutionRouter::new(&self.threads).workspace_evidence(source),
-            ),
-            None => runtime
-                .turn_executor
-                .clone()
-                .without_context_source("codebase"),
-        };
-        drop(runtime);
-        // The replacement is committed. Retired watchers can still be indexing a large
-        // directory; joining them must not hold the gate needed by other windows to bind it.
-        drop(_authority);
-        drop(previous_watcher);
-        drop(previous_job);
-        Ok(())
     }
 
     /// Replaces changed non-selected file routes before cached services can reuse old grants.
@@ -891,10 +675,8 @@ impl EnvironmentRuntimeControl {
     ) -> Result<(), EnvironmentRuntimeError> {
         self.reconcile_user_directory_routes(config).await?;
         let _authority = self.authority_gate.lock().await;
-        let Some(GrantRevocation {
-            cloud_codebase,
-            tool_result,
-        }) = crate::host_runtime::blocking(|| self.replace_selected_grant(config))?
+        let Some(GrantRevocation { tool_result }) =
+            crate::host_runtime::blocking(|| self.replace_selected_grant(config))?
         else {
             return Ok(());
         };
@@ -902,11 +684,6 @@ impl EnvironmentRuntimeControl {
             extension_hosts.unbind_dir().await;
         }
         let interrupt_result = self.interrupt_active_turns().await;
-        if let Some(controller) = cloud_codebase
-            && controller.revoke().await.is_err()
-        {
-            log::warn!("cloud codebase deletion remains pending after permission revocation");
-        }
         tool_result?;
         interrupt_result?;
         Ok(())
@@ -987,19 +764,13 @@ impl EnvironmentRuntimeControl {
                     .map(|route| route.replace_file_access(grant))
             })
             .collect::<Vec<_>>();
-        let cloud_codebase = runtime.workspace.cloud_codebase.clone();
         let old_file_system_watcher = runtime.workspace._file_system_watcher.take();
-        let codebase = runtime.workspace.codebase.clone();
-        let symbol_index = runtime.workspace.symbol_index.clone();
         let customizations = runtime._dir_contributions.clone();
         let terminals = runtime.execution.terminals.take();
         let debug_adapters = runtime.execution.debug_adapters.take();
         let jobs = runtime.workspace.content_search.take();
         let git = runtime.workspace.git.take();
         let git_watcher = runtime.workspace._git_watcher.take();
-        runtime.workspace.cloud_codebase = None;
-        runtime.workspace.codebase_semantic = None;
-        runtime.workspace.codebase_semantic_job = None;
         runtime.selected_file_system = Some(Arc::new(LocalFileSystem::new(replacement.clone())));
         if let Some(customizations) = &customizations {
             customizations.replace_repository_grant(&replacement);
@@ -1022,23 +793,13 @@ impl EnvironmentRuntimeControl {
             directory.retire(None, None, None);
         }
         drop(old_file_system_watcher);
-        let watcher = match (
-            permissions.allows(Permission::WatchFiles),
-            codebase,
-            symbol_index,
-            customizations,
-        ) {
-            (true, Some(codebase), Some(symbol_index), Some(customizations)) => {
-                FileSystemWatcher::start_with_observers(
-                    &self.executor,
-                    root.clone(),
-                    Arc::clone(&self.updates),
-                    codebase,
-                    symbol_index,
-                    None,
-                    customizations,
-                )
-            }
+        let watcher = match (permissions.allows(Permission::WatchFiles), customizations) {
+            (true, Some(customizations)) => FileSystemWatcher::start_with_observers(
+                &self.executor,
+                root.clone(),
+                Arc::clone(&self.updates),
+                customizations,
+            ),
             _ => None,
         };
         self.runtime
@@ -1059,10 +820,7 @@ impl EnvironmentRuntimeControl {
         }
         drop(git_watcher);
         drop(git);
-        Ok(Some(GrantRevocation {
-            cloud_codebase,
-            tool_result,
-        }))
+        Ok(Some(GrantRevocation { tool_result }))
     }
 
     async fn interrupt_active_turns(&self) -> Result<(), EnvironmentRuntimeError> {
@@ -1765,13 +1523,6 @@ impl AppServer {
             .map(|authorization| authorization.dir().id())
     }
 
-    pub(super) async fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
-        let Some(control) = self.environment_runtime_control() else {
-            return Ok(());
-        };
-        control.reconcile_codebase_runtime().await
-    }
-
     pub(crate) async fn with_local_environment_host(
         mut self,
         mcp: Option<ToolSource>,
@@ -1943,8 +1694,6 @@ impl AppServer {
                 grant_policy: host.grants.clone(),
                 environment_config: Arc::clone(&self.environment_config),
                 session_environments: Arc::clone(&self.session_environments),
-                codebase_models: self.codebase_models.clone(),
-                semantic_model_provider: self.semantic_model_provider.clone(),
                 extension_hosts: self.extension_hosts.clone(),
             })
     }
@@ -2309,10 +2058,7 @@ impl AppServer {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             current.dir_grants.clear();
             host.hooks.clear_session_dirs();
-            let executor = current
-                .turn_executor
-                .clone()
-                .without_context_source("codebase");
+            let executor = current.turn_executor.clone();
             let executor = match &self.home {
                 Some(home) => executor
                     .with_harness_context_provider(Arc::new(HomeContext::new(Arc::clone(home)))),
@@ -3024,24 +2770,18 @@ impl AppServer {
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let dir = authorization.dir().clone();
         let canonical_root = dir.canonical_path().to_path_buf();
-        self.revoke_cloud_index_for_dir(&dir).await;
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
-        let (search, content_search, codebase, symbol_index) =
+        let (search, content_search) =
             if authorization.permissions().allows(Permission::SearchFiles) {
                 let service = match prepared_search {
                     Some(service) => service,
                     None => self.open_search()?,
                 };
                 let jobs = content_search_jobs(&authorization, &service)?;
-                let codebase = self
-                    .open_codebase_runtime(dir.clone(), Some(service.clone()))
-                    .await?;
-                let symbols = self.open_symbol_index_runtime(&codebase).await?;
-                self.retry_persisted_cloud_index_deletion(&codebase).await;
-                (Some(service), jobs, Some(codebase), Some(symbols))
+                (Some(service), jobs)
             } else {
-                (prepared_search, None, None, None)
+                (prepared_search, None)
             };
         drop(search_span);
         let git_span = StartupTrace::span("directory-git");
@@ -3073,23 +2813,12 @@ impl AppServer {
         drop(contributions_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
-            match (&codebase, &symbol_index) {
-                (Some(codebase), Some(symbol_index)) => FileSystemWatcher::start_with_observers(
-                    self.executor(),
-                    dir,
-                    Arc::clone(&self.updates),
-                    Arc::clone(codebase),
-                    Arc::clone(symbol_index),
-                    None,
-                    customizations.clone(),
-                ),
-                _ => FileSystemWatcher::start_for_workspace(
-                    self.executor(),
-                    dir,
-                    Arc::clone(&self.updates),
-                    None,
-                ),
-            }
+            FileSystemWatcher::start_with_observers(
+                self.executor(),
+                dir,
+                Arc::clone(&self.updates),
+                customizations.clone(),
+            )
         } else {
             None
         };
@@ -3114,14 +2843,10 @@ impl AppServer {
             primary_dir_id: None,
             _dir_contributions: Some(Arc::clone(&customizations)),
             dir_grants: Arc::clone(&current.dir_grants),
-            turn_executor: current
-                .turn_executor
-                .clone()
-                .with_harness_context_provider(
-                    SessionExecutionRouter::new(&self.threads)
-                        .harness(customizations, self.home.clone()),
-                )
-                .without_context_source("codebase"),
+            turn_executor: current.turn_executor.clone().with_harness_context_provider(
+                SessionExecutionRouter::new(&self.threads)
+                    .harness(customizations, self.home.clone()),
+            ),
             workspace: WorkspaceRuntime {
                 _file_system_watcher: file_system_watcher,
                 session_dir_watchers: BTreeMap::new(),
@@ -3131,11 +2856,6 @@ impl AppServer {
                 session_dir_search: BTreeMap::new(),
                 search,
                 search_maintenance: search::Maintenance::default(),
-                codebase,
-                symbol_index,
-                codebase_semantic: None,
-                codebase_semantic_job: None,
-                cloud_codebase: None,
             },
             execution: ExecutionRuntime {
                 terminals: None,
@@ -3157,34 +2877,8 @@ impl AppServer {
         search: Arc<search::Service>,
         host: &LocalEnvironmentHost,
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
-        let environment_config = self
-            .environment_config
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
         let dir = authorization.dir().clone();
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
-        let search_span = StartupTrace::span("directory-search");
-        let (codebase, symbol_index, codebase_semantic, codebase_semantic_job, cloud_codebase) =
-            if authorization.permissions().allows(Permission::SearchFiles) {
-                let codebase = self
-                    .open_codebase_runtime(dir.clone(), Some(search.clone()))
-                    .await?;
-                let symbols = self.open_symbol_index_runtime(&codebase).await?;
-                let semantic = self.open_codebase_semantic(&codebase).await?;
-                let job = match &semantic {
-                    Some(service) => Some(
-                        SemanticIndexJobController::start(self.executor(), Arc::clone(service))
-                            .await,
-                    ),
-                    None => None,
-                };
-                let cloud = self.open_cloud_codebase_controller(&codebase).await;
-                (Some(codebase), Some(symbols), semantic, job, cloud)
-            } else {
-                (None, None, None, None, None)
-            };
-        drop(search_span);
         let canonical_root = dir.canonical_path().to_path_buf();
         let dir_grants = self
             .environment_runtime
@@ -3216,42 +2910,16 @@ impl AppServer {
         drop(git_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
-            match (&codebase, &symbol_index) {
-                (Some(codebase), Some(symbol_index)) => FileSystemWatcher::start_with_observers(
-                    self.executor(),
-                    dir.clone(),
-                    Arc::clone(&self.updates),
-                    Arc::clone(codebase),
-                    Arc::clone(symbol_index),
-                    codebase_semantic_job.clone(),
-                    customizations.clone(),
-                ),
-                _ => FileSystemWatcher::start_for_workspace(
-                    self.executor(),
-                    dir.clone(),
-                    Arc::clone(&self.updates),
-                    None,
-                ),
-            }
+            FileSystemWatcher::start_with_observers(
+                self.executor(),
+                dir.clone(),
+                Arc::clone(&self.updates),
+                customizations.clone(),
+            )
         } else {
             None
         };
         drop(watch_span);
-        let action_policy_revision = local.action_policy_revision().clone();
-        let local = if let Some(codebase) = &codebase {
-            local.with_service(Arc::new(
-                CodebaseRetrievalTool::new(
-                    agent_search_authorization(&authorization, &environment_config.tools)?,
-                    codebase.retrieval(),
-                    symbol_index.as_ref().map(|index| index.index()),
-                    codebase_semantic.clone(),
-                    cloud_codebase.clone(),
-                )
-                .with_action_policy_revision(action_policy_revision),
-            ))
-        } else {
-            local
-        };
         let turn_backend: Arc<dyn ash_core::TurnExecutionBackend> = self.turn_backend.clone();
         let local = append_multi_agent_tools(
             local,
@@ -3338,23 +3006,6 @@ impl AppServer {
         let skills_span = StartupTrace::span("directory-skills");
         self.bind_dir_skills(&authorization)?;
         drop(skills_span);
-        let context_source = if let Some(codebase) = &codebase {
-            Some(Arc::new(CodebaseRetrievalContextSource::new(
-                codebase
-                    .retrieval()
-                    .with_authorization(agent_search_authorization(
-                        &authorization,
-                        &environment_config.tools,
-                    )?)
-                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
-                symbol_index.as_ref().map(|index| index.index()),
-                codebase_semantic.clone(),
-                cloud_codebase.clone(),
-                self.config.clone(),
-            )))
-        } else {
-            None
-        };
         let extension_authorization = if authorization
             .permissions()
             .allows(Permission::DiscoverPlugins)
@@ -3384,17 +3035,10 @@ impl AppServer {
                 primary_dir_id: None,
                 _dir_contributions: Some(Arc::clone(&customizations)),
                 dir_grants: Arc::clone(&current.dir_grants),
-                turn_executor: {
-                    let router = SessionExecutionRouter::new(&self.threads);
-                    let executor = current.turn_executor.clone().with_harness_context_provider(
-                        router.clone().harness(customizations, self.home.clone()),
-                    );
-                    match context_source {
-                        Some(source) => executor
-                            .with_context_source("codebase", router.workspace_evidence(source)),
-                        None => executor.without_context_source("codebase"),
-                    }
-                },
+                turn_executor: current.turn_executor.clone().with_harness_context_provider(
+                    SessionExecutionRouter::new(&self.threads)
+                        .harness(customizations, self.home.clone()),
+                ),
                 workspace: WorkspaceRuntime {
                     _file_system_watcher: file_system_watcher,
                     session_dir_watchers: BTreeMap::new(),
@@ -3404,11 +3048,6 @@ impl AppServer {
                     session_dir_search: BTreeMap::new(),
                     search: Some(search),
                     search_maintenance: search::Maintenance::default(),
-                    codebase,
-                    symbol_index,
-                    codebase_semantic,
-                    codebase_semantic_job,
-                    cloud_codebase,
                 },
                 execution: ExecutionRuntime {
                     terminals: Some(Arc::clone(&terminals)),
@@ -3512,7 +3151,7 @@ impl AppServer {
             .is_some_and(|grant| grant.permissions().allows(permission))
     }
 
-    pub(super) fn environment_features(&self) -> (bool, bool, bool, bool, bool, bool, bool) {
+    pub(super) fn environment_features(&self) -> (bool, bool, bool, bool, bool) {
         let runtime = self
             .environment_runtime
             .read()
@@ -3522,9 +3161,6 @@ impl AppServer {
             switchable || runtime.selected_file_system.is_some(),
             switchable || runtime.workspace.git.is_some(),
             switchable || runtime.workspace.content_search.is_some(),
-            switchable || runtime.workspace.codebase.is_some(),
-            (switchable && !self.cloud_codebase_providers.is_empty())
-                || runtime.workspace.cloud_codebase.is_some(),
             switchable || runtime.execution.terminals.is_some(),
             switchable || runtime.execution.debug_adapters.is_some(),
         )
@@ -3546,46 +3182,15 @@ impl AppServer {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .grep_backend;
-        search::Service::installed(backend, self.environment_state.runtime())
+        let indexes = self
+            .environment_state
+            .runtime()
+            .map(|state| search::IndexStore::open(state.profile_root()).map(Arc::new))
+            .transpose()
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
+        search::Service::installed(backend, indexes)
             .map(Arc::new)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
-    }
-
-    async fn open_codebase_runtime(
-        &self,
-        dir: Dir,
-        search: Option<Arc<dyn search::Search>>,
-    ) -> Result<Arc<CodebaseRuntime>, EnvironmentRuntimeError> {
-        let dir_id = dir.id();
-        let store = match &self.environment_state {
-            EnvironmentStateMode::Persistent(state) => CodebaseStore::open(state, &dir_id)
-                .map_err(|error| {
-                    EnvironmentRuntimeError::Failed(format!(
-                        "failed to lock Codebase storage: {error}"
-                    ))
-                })?,
-            EnvironmentStateMode::Ephemeral => CodebaseStore::memory(),
-            EnvironmentStateMode::Unconfigured => {
-                return Err(EnvironmentRuntimeError::Failed(
-                    "Directory state mode is not configured".into(),
-                ));
-            }
-        };
-        CodebaseRuntime::open(dir, Arc::new(store), search)
-            .await
-            .map_err(|error| {
-                EnvironmentRuntimeError::Failed(format!("failed to open Codebase: {error}"))
-            })
-    }
-
-    pub(super) fn codebase_service(&self) -> Result<Arc<CodebaseRuntime>, RpcError> {
-        self.environment_runtime
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .workspace
-            .codebase
-            .clone()
-            .ok_or_else(|| RpcError::new(-32090, AppServerErrorName::CodebaseUnavailable))
     }
 
     pub(super) fn grep_index_context(&self) -> Result<(Arc<search::Service>, Dir), RpcError> {
@@ -3607,133 +3212,6 @@ impl AppServer {
             .clone()
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         Ok((service, root))
-    }
-
-    async fn open_symbol_index_runtime(
-        &self,
-        codebase: &Arc<CodebaseRuntime>,
-    ) -> Result<Arc<SymbolIndexRuntime>, EnvironmentRuntimeError> {
-        SymbolIndexRuntime::open(codebase.index(), codebase.store())
-            .await
-            .map_err(|error| {
-                EnvironmentRuntimeError::Failed(format!("failed to open symbol index: {error}"))
-            })
-    }
-
-    pub(super) fn symbol_index_service(&self) -> Result<Arc<SymbolIndexRuntime>, RpcError> {
-        self.environment_runtime
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .workspace
-            .symbol_index
-            .clone()
-            .ok_or_else(|| RpcError::new(-32092, AppServerErrorName::CodebaseSymbolsUnavailable))
-    }
-
-    async fn open_codebase_semantic(
-        &self,
-        codebase: &Arc<CodebaseRuntime>,
-    ) -> Result<Option<Arc<CodebaseSemanticService>>, EnvironmentRuntimeError> {
-        open_codebase_semantic_runtime(
-            codebase,
-            self.codebase_models.as_ref(),
-            self.semantic_model_provider.as_ref(),
-            self.config.as_ref(),
-        )
-        .await
-    }
-
-    pub(crate) fn codebase_semantic_service(&self) -> Option<Arc<CodebaseSemanticService>> {
-        self.environment_runtime
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .workspace
-            .codebase_semantic
-            .clone()
-    }
-
-    pub(super) fn codebase_semantic_job(&self) -> Option<Arc<SemanticIndexJobController>> {
-        self.environment_runtime
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .workspace
-            .codebase_semantic_job
-            .clone()
-    }
-
-    async fn open_cloud_codebase_controller(
-        &self,
-        codebase: &Arc<CodebaseRuntime>,
-    ) -> Option<Arc<CloudCodebaseController>> {
-        if self.cloud_codebase_providers.is_empty() {
-            return None;
-        }
-        let dir_id = codebase.root().id();
-        let digest = dir_id
-            .as_str()
-            .strip_prefix("sha256:")
-            .unwrap_or(dir_id.as_str());
-        let storage = self
-            .cloud_codebase_storage_root
-            .as_ref()
-            .map_or(CloudCodebaseStorage::Memory, |root| {
-                CloudCodebaseStorage::Persistent(root.join(format!("{digest}.sqlite3")))
-            });
-        match CloudCodebaseController::open(
-            codebase.index(),
-            self.cloud_codebase_providers.clone(),
-            storage,
-        )
-        .await
-        {
-            Ok(controller) => Some(controller),
-            Err(error) => {
-                log::warn!("cloud codebase authority is unavailable: {error}");
-                None
-            }
-        }
-    }
-
-    async fn revoke_cloud_index_for_dir(&self, dir: &Dir) {
-        let controller = {
-            let mut runtime = self
-                .environment_runtime
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(authorization) = runtime
-                .selected_grant
-                .as_ref()
-                .filter(|grant| grant.dir() == dir)
-            else {
-                return;
-            };
-            authorization.revoke();
-            runtime.workspace.cloud_codebase.take()
-        };
-        if let Some(controller) = controller
-            && controller.revoke().await.is_err()
-        {
-            log::warn!("cloud codebase deletion remains pending after directory access revocation");
-        }
-    }
-
-    async fn retry_persisted_cloud_index_deletion(&self, codebase: &Arc<CodebaseRuntime>) {
-        let Some(controller) = self.open_cloud_codebase_controller(codebase).await else {
-            return;
-        };
-        if controller.revoke().await.is_err() {
-            log::warn!("cloud codebase deletion remains pending for the directory");
-        }
-    }
-
-    pub(super) fn cloud_codebase_service(&self) -> Result<Arc<CloudCodebaseController>, RpcError> {
-        self.environment_runtime
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .workspace
-            .cloud_codebase
-            .clone()
-            .ok_or_else(|| RpcError::new(-32093, AppServerErrorName::CloudCodebaseUnavailable))
     }
 
     /// Directory discovery is independent of the visible Workspace. Returned selectors carry no
@@ -4615,87 +4093,6 @@ fn append_multi_agent_tools(
     local.with_service(Arc::new(multi_agent))
 }
 
-async fn open_codebase_semantic_runtime(
-    codebase: &Arc<CodebaseRuntime>,
-    fixed_models: Option<&CodebaseModels>,
-    provider: Option<&Arc<dyn SemanticModelProvider>>,
-    config: Option<&Arc<ConfigStore>>,
-) -> Result<Option<Arc<CodebaseSemanticService>>, EnvironmentRuntimeError> {
-    let configured_models;
-    let models = match fixed_models {
-        Some(models) => models,
-        None => {
-            let (Some(provider), Some(config)) = (provider, config) else {
-                return Ok(None);
-            };
-            let Some(resolved) = resolve_configured_codebase_models(provider, config) else {
-                return Ok(None);
-            };
-            configured_models = resolved;
-            &configured_models
-        }
-    };
-    let store: Arc<dyn CodebaseVectorStore> =
-        codebase
-            .store()
-            .open_vector_store()
-            .await
-            .map_err(|error| {
-                EnvironmentRuntimeError::Failed(format!(
-                    "failed to open Codebase vector data: {error}"
-                ))
-            })?;
-    let service = CodebaseSemanticService::new(
-        codebase.index(),
-        models.embedding_index_key().clone(),
-        models.embedding(),
-        store,
-    );
-    let service = match models.rerank() {
-        Some(rerank) => service.with_rerank(rerank),
-        None => service,
-    };
-    Ok(Some(Arc::new(
-        service.with_metrics(Arc::new(AppServerSemanticIndexMetrics)),
-    )))
-}
-
-fn resolve_configured_codebase_models(
-    provider: &Arc<dyn SemanticModelProvider>,
-    config: &Arc<ConfigStore>,
-) -> Option<CodebaseModels> {
-    let snapshot = config.committed_snapshot();
-    let models = snapshot.values.codebase.models.clone()?;
-    let invokers = match super::semantic_models::resolve_semantic_model_invokers(
-        provider,
-        &models,
-        &snapshot.values.providers,
-    ) {
-        Ok(invokers) => invokers,
-        Err(error) => {
-            log::warn!("configured semantic codebase models are unavailable: {error}");
-            return None;
-        }
-    };
-    let model_id = EmbeddingIndexKey::for_device_model(
-        models.embedding_model.provider.as_str(),
-        models.embedding_model.model.as_str(),
-        invokers.embedding_identity.as_str(),
-    )
-    .ok()?;
-    let mut resolved = CodebaseModels::new(model_id, invokers.embedding);
-    let rerank = invokers
-        .rerank
-        .map_err(|error| {
-            log::warn!("configured semantic codebase reranker is unavailable: {error}");
-        })
-        .ok()?;
-    if let Some(rerank) = rerank {
-        resolved = resolved.with_rerank(rerank);
-    }
-    Some(resolved)
-}
-
 fn retire_environment_runtime(
     mut runtime: EnvironmentRuntime,
     retained_search: Option<&Arc<ContentSearchJobs>>,
@@ -4790,30 +4187,4 @@ fn allows_language_services(grant: &Grant) -> bool {
     grant.is_active()
         && grant.permissions().allows(Permission::UseLanguageServices)
         && grant.permissions().allows(Permission::ExecuteCommands)
-}
-
-/// Retrieval consumes SearchFiles and the same applied profile as Agent file tools.
-fn agent_search_authorization(
-    grant: &Grant,
-    config: &LocalToolConfig,
-) -> Result<Authorization, EnvironmentRuntimeError> {
-    let profile = config
-        .requirements
-        .as_ref()
-        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
-        .values
-        .constrain(
-            config
-                .profile()
-                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
-        )
-        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-    Ok(grant
-        .authorize(Permission::SearchFiles)
-        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?
-        .constrained_by(
-            &profile
-                .path_policy()
-                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
-        ))
 }

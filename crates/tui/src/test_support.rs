@@ -1,6 +1,4 @@
 use ash_app_server_protocol::protocol::config::ApprovalReviewModelSelectionDto;
-use ash_app_server_protocol::protocol::config::CodebaseAutomaticContextDto;
-use ash_app_server_protocol::protocol::config::CodebaseConfigDto;
 use ash_app_server_protocol::protocol::config::ConfigReadResult;
 use ash_app_server_protocol::protocol::config::FrontendConfigDto;
 use ash_app_server_protocol::protocol::config::GrepBackendDto;
@@ -175,10 +173,6 @@ pub(crate) fn empty_config_snapshot() -> ConfigReadResult {
             embedding_status: ToolSearchEmbeddingStatusDto::Disabled,
         },
         settings_search_enabled: false,
-        codebase: CodebaseConfigDto {
-            models: None,
-            automatic_context: CodebaseAutomaticContextDto::Off,
-        },
         exec_policy_rules: Vec::new(),
         tui: FrontendConfigDto::default(),
     }

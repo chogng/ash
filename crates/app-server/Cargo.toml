@@ -96,9 +96,6 @@ agent-roles = { workspace = true }
 ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 ash-attachments = { workspace = true }
 ash-collab = { workspace = true }
-ash-codebase = { workspace = true }
-ash-codebase-store = { workspace = true }
-ash-cloud-codebase = { workspace = true }
 ash-chatgpt = { workspace = true }
 ash-config = { workspace = true }
 ash-connectors = { workspace = true }

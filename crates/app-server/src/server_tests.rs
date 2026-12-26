@@ -1098,23 +1098,21 @@ async fn initialize_with_capabilities(
     connection: &mut ConnectionState,
     capabilities: serde_json::Value,
 ) {
-    let capabilities = initialize_test_connection(server, connection, capabilities).await;
-    assert_eq!(capabilities["codebase"], false);
+    initialize_test_connection(server, connection, capabilities).await;
 }
 
 async fn initialize_directory_test_connection(
     server: &AppServer,
     connection: &mut ConnectionState,
 ) {
-    let capabilities = initialize_test_connection(server, connection, serde_json::json!({})).await;
-    assert_eq!(capabilities["codebase"], true);
+    initialize_test_connection(server, connection, serde_json::json!({})).await;
 }
 
 async fn initialize_test_connection(
     server: &AppServer,
     connection: &mut ConnectionState,
     capabilities: serde_json::Value,
-) -> serde_json::Value {
+) {
     let response = call(
         server,
         connection,
@@ -1128,7 +1126,6 @@ async fn initialize_test_connection(
     .await;
     assert_eq!(response["result"]["capabilities"]["sessions"], true);
     assert_eq!(response["result"]["capabilities"]["updateReplay"], true);
-    response["result"]["capabilities"].clone()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6648,7 +6645,7 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
     )
     .await;
     let mut connection = server.connection();
-    let capabilities = initialize_test_connection(
+    initialize_test_connection(
         &server,
         &mut connection,
         serde_json::json!({
@@ -6656,7 +6653,6 @@ async fn protected_file_approval_is_reused_by_the_running_app_server() {
         }),
     )
     .await;
-    assert_eq!(capabilities["codebase"], true);
     let session = create_session(&server, &mut connection, 2, "protected-files").await;
     let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
     let thread = create_thread(

@@ -1654,7 +1654,7 @@ suite('chatContextActions browser component', () => {
 		await expect(page.locator('.ash-chat-input-attachment-item')).toHaveCount(0);
 	});
 
-	test('stale indexed symbols never attach the code at an outdated range', async function () {
+	test('stale workspace symbols never attach the code at an outdated range', async function () {
 		const { page } = browserTests;
 
 		await page.goto('/chatInput.html?contextSources=1&staleSymbol=1');

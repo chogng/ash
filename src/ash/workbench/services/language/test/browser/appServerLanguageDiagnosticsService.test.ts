@@ -24,10 +24,9 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { type ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
 import { TestWorkspaceService } from '../../../configuration/test/common/testServices.js';
-import { type CodeIntelligenceDocumentSnapshot, type ICodeIntelligenceDocumentService } from '../../../codeIntelligence/common/codeIntelligenceDocumentService.js';
 import { AppServerLanguageDiagnosticsService } from '../../browser/appServerLanguageDiagnosticsService.js';
 
-function createDiagnosticsService(api: FakeLanguageApi, events: FakeServerEvents, workspace: TestWorkspaceService, documents?: ICodeIntelligenceDocumentService, trust?: IWorkspaceTrustManagementService, saves: Event<ITextFileSaveEvent> = Event.None): AppServerLanguageDiagnosticsService {
+function createDiagnosticsService(api: FakeLanguageApi, events: FakeServerEvents, workspace: TestWorkspaceService, trust?: IWorkspaceTrustManagementService, saves: Event<ITextFileSaveEvent> = Event.None): AppServerLanguageDiagnosticsService {
 	using services = new InstantiationService();
 	using defaultTrust = new TestWorkspaceTrustManagementService();
 	services.registerInstance(IServerEventApi, events);
@@ -39,7 +38,7 @@ function createDiagnosticsService(api: FakeLanguageApi, events: FakeServerEvents
 		getUriTrustInfo: async () => { throw new Error('Backend-authorized diagnostics must not inspect host grants'); },
 		getWorkspaceTrustInfo: async () => undefined,
 	} satisfies Partial<IWorkspaceTrustManagementService>));
-	const service = services.createInstance(AppServerLanguageDiagnosticsService, api, documents, !!trust);
+	const service = services.createInstance(AppServerLanguageDiagnosticsService, api, !!trust);
 	api.onServers = params => {
 		if (!api.negotiateCapabilities) return;
 		const dirId = params.dirId ?? workspace.getWorkspace().folders[0]?.id;
@@ -77,9 +76,8 @@ test('only server diagnostics settle the synchronized revision for background wo
 test('App Server diagnostics service synchronizes, filters revisions, and closes once', async () => {
 	const events = new FakeServerEvents();
 	const api = new FakeLanguageApi();
-	const documents = new FakeCodeIntelligenceDocuments();
 	using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('C:/project') });
-	using service = createDiagnosticsService(api, events, workspace, documents);
+	using service = createDiagnosticsService(api, events, workspace);
 	using model = new TextModel('fn main() {}\n');
 	const resource = URI.file('C:/project/main.rs');
 	using first = service.acquire(resource, 'rust', model);
@@ -88,7 +86,6 @@ test('App Server diagnostics service synchronizes, filters revisions, and closes
 	assert.equal(api.synchronized.length, 1);
 	assert.equal(api.diagnosticPulls.length, 1);
 	assert.equal(api.synchronized[0]!.document.path, 'main.rs');
-	assert.deepEqual(documents.synchronized, api.synchronized.map(request => request.document));
 
 	events.fire({ method: 'language/diagnostics', params: { path: 'main.rs', revision: 1, diagnostics: [{ range: { start: { lineIndex: 0, columnIndex: 3 }, end: { lineIndex: 0, columnIndex: 7 } }, severity: 'error', message: 'broken', code: 'E1', source: 'fixture' }] } });
 	assert.equal(service.getDiagnostics(resource)?.diagnostics[0]!.message, 'broken');
@@ -112,7 +109,6 @@ test('App Server diagnostics service synchronizes, filters revisions, and closes
 	first.dispose();
 	await tick();
 	assert.deepEqual(api.closed, [{ path: 'main.rs' }]);
-	assert.deepEqual(documents.closed, api.closed.map(request => request.path));
 	assert.equal(service.getAllDiagnostics().length, 1);
 	publisher.dispose();
 	assert.equal(service.getAllDiagnostics().length, 0);
@@ -176,18 +172,16 @@ suite('App Server diagnostics shutdown', () => {
 
 	test('disposal cancels queued document closes before the transport stops', async () => {
 		const api = new FakeLanguageApi();
-		const documents = new FakeCodeIntelligenceDocuments();
 		using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
-		using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, documents);
+		using service = createDiagnosticsService(api, new FakeServerEvents(), workspace);
 		using model = new TextModel('fn main() {}\n');
 		using acquisition = service.acquire(URI.file('/project/main.rs'), 'rust', model);
 		await tick();
 		assert.equal(api.synchronized.length, 1);
-		assert.equal(documents.synchronized.length, 1);
 		acquisition.dispose();
 		service.dispose();
 		await tick();
-		assert.deepEqual({ language: api.closed, codeIntelligence: documents.closed, diagnostics: service.getAllDiagnostics() }, { language: [], codeIntelligence: [], diagnostics: [] });
+		assert.deepEqual({ language: api.closed, diagnostics: service.getAllDiagnostics() }, { language: [], diagnostics: [] });
 	});
 });
 
@@ -226,7 +220,6 @@ test('App Server diagnostics discard a push from a different revision when acqui
 test('App Server diagnostics keep equal relative paths isolated by Workspace folder', async () => {
 	const events = new FakeServerEvents();
 	const api = new FakeLanguageApi();
-	const documents = new FakeCodeIntelligenceDocuments();
 	using workspace = new TestWorkspaceService({
 		id: 'multi-root',
 		folders: [
@@ -235,14 +228,13 @@ test('App Server diagnostics keep equal relative paths isolated by Workspace fol
 		],
 		configuration: URI.file('C:/project.code-workspace'),
 	});
-	using service = createDiagnosticsService(api, events, workspace, documents);
+	using service = createDiagnosticsService(api, events, workspace);
 	using model = new TextModel('fn second() {}\n');
 	const resource = URI.file('C:/two/main.rs');
 	using acquisition = service.acquire(resource, 'rust', model);
 	await tick();
 
 	assert.equal(api.synchronized[0]!.document.dirId, 'two');
-	assert.deepEqual(documents.synchronized, [], 'path-only code-intelligence overlays cannot identify a multi-root document');
 	events.fire({ method: 'language/diagnostics', params: { dirId: 'two', path: 'main.rs', revision: 1, diagnostics: [{ range: { start: { lineIndex: 0, columnIndex: 3 }, end: { lineIndex: 0, columnIndex: 9 } }, severity: 'warning', message: 'second root', code: null, source: 'fixture' }] } });
 	assert.equal(service.getDiagnostics(resource)?.diagnostics[0]?.message, 'second root');
 });
@@ -263,13 +255,6 @@ class FakeServerEvents implements IServerEventApi {
 	private listener: ((event: ServerNotification) => void) | undefined;
 	subscribe(listener: (event: ServerNotification) => void) { this.listener = listener; return { dispose: () => { this.listener = undefined; } }; }
 	fire(event: ServerNotification): void { this.listener?.(event); }
-}
-
-class FakeCodeIntelligenceDocuments implements ICodeIntelligenceDocumentService {
-	readonly synchronized: CodeIntelligenceDocumentSnapshot[] = [];
-	readonly closed: string[] = [];
-	async synchronize(document: CodeIntelligenceDocumentSnapshot) { this.synchronized.push(document); }
-	async close(path: string) { this.closed.push(path); }
 }
 
 class FakeLanguageApi implements ILanguageApi {
@@ -562,7 +547,7 @@ test('App Server diagnostics service gates Editor synchronization on directory p
 	const api = new FakeLanguageApi();
 	using permissions = new FakeWorkspaceTrustService([]);
 	using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('C:/project') });
-	using service = createDiagnosticsService(api, events, workspace, undefined, permissions);
+	using service = createDiagnosticsService(api, events, workspace, permissions);
 	using model = new TextModel('fn main() {}\n');
 	using acquisition = service.acquire(URI.file('C:/project/main.rs'), 'rust', model);
 
@@ -643,7 +628,7 @@ test('trust updates hide diagnostics during validation and restore unchanged aut
 	const events = new FakeServerEvents();
 	using trust = new FakeWorkspaceTrustService(['executeCommands', 'useLanguageServices']);
 	using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
-	using service = createDiagnosticsService(api, events, workspace, undefined, trust);
+	using service = createDiagnosticsService(api, events, workspace, trust);
 	const resource = URI.file('/project/main.rs');
 	using model = new TextModel('value', { resource, languageId: 'rust' });
 	using acquisition = service.acquire(resource, 'rust', model);
@@ -801,7 +786,6 @@ suite('Language diagnostic request scheduling', () => {
 
 	test('reopening a released resource waits for the old requests and close before synchronizing', async () => {
 		const api = new FakeLanguageApi();
-		const documents = new FakeCodeIntelligenceDocuments();
 		const events = new FakeServerEvents();
 		const firstPull = new DeferredPromise<AbortSignal>();
 		const finishPull = new DeferredPromise<Awaited<ReturnType<ILanguageApi['documentDiagnostics']>>>();
@@ -823,7 +807,7 @@ suite('Language diagnostic request scheduling', () => {
 			}
 		};
 		using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
-		using service = createDiagnosticsService(api, events, workspace, documents);
+		using service = createDiagnosticsService(api, events, workspace);
 		const resource = URI.file('/project/main.rs');
 		using oldModel = new TextModel('fn old() {}');
 		using oldBinding = service.acquire(resource, 'rust', oldModel);
@@ -846,63 +830,18 @@ suite('Language diagnostic request scheduling', () => {
 			await finishPull.complete({ kind: 'full', revision: 1, diagnostics: [] });
 			await firstClose.p;
 			assert.deepEqual(api.synchronized.map(request => request.document.text), ['fn old() {}']);
-			assert.deepEqual(documents.closed, ['main.rs']);
 			assert.ok(service.getPendingDocumentClose(resource));
 			await finishClose.complete();
 			await tick();
 			assert.equal(service.getPendingDocumentClose(resource), undefined);
 			assert.deepEqual(api.synchronized.map(request => request.document.text), ['fn old() {}', 'fn replacement() {}']);
-			assert.deepEqual(documents.synchronized.map(document => document.text), ['fn old() {}', 'fn replacement() {}']);
 			assert.deepEqual(api.closed, [{ path: 'main.rs' }]);
 			reopened.dispose();
 			await service.getPendingDocumentClose(resource);
 			assert.deepEqual(api.closed, [{ path: 'main.rs' }, { path: 'main.rs' }]);
-			assert.deepEqual(documents.closed, ['main.rs', 'main.rs']);
 		} finally {
 			if (!finishPull.isSettled) await finishPull.complete({ kind: 'unchanged', revision: 1, diagnostics: [] });
 			if (!finishClose.isSettled) await finishClose.complete();
-		}
-	});
-
-	test('a failed language synchronization still drains its pending code intelligence overlay on close', async () => {
-		const api = new FakeLanguageApi();
-		const documents = new FakeCodeIntelligenceDocuments();
-		const overlayStarted = new DeferredPromise<void>();
-		const finishOverlay = new DeferredPromise<void>();
-		const error = new Error('synchronization failed');
-		api.synchronize = async request => {
-			api.synchronized.push(request);
-			if (api.synchronized.length === 1) throw error;
-		};
-		documents.synchronize = async document => {
-			documents.synchronized.push(document);
-			if (documents.synchronized.length === 1) {
-				void overlayStarted.complete();
-				await finishOverlay.p;
-			}
-		};
-		const report = mock.method(console, 'error', () => undefined);
-		using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
-		using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, documents);
-		const resource = URI.file('/project/main.rs');
-		using oldModel = new TextModel('fn old() {}');
-		using oldBinding = service.acquire(resource, 'rust', oldModel);
-		using newModel = new TextModel('fn new() {}');
-		try {
-			await overlayStarted.p;
-			oldBinding.dispose();
-			using newBinding = service.acquire(resource, 'rust', newModel);
-			await tick();
-			assert.equal(documents.synchronized.length, 1);
-			assert.equal(documents.closed.length, 0);
-			await finishOverlay.complete();
-			await tick();
-			assert.deepEqual(documents.closed, ['main.rs']);
-			assert.deepEqual(documents.synchronized.map(document => document.text), ['fn old() {}', 'fn new() {}']);
-			assert.deepEqual(report.mock.calls.map(call => call.arguments), [['App Server language document synchronization failed', error]]);
-		} finally {
-			if (!finishOverlay.isSettled) await finishOverlay.complete();
-			report.mock.restore();
 		}
 	});
 
@@ -987,7 +926,7 @@ suite('Language diagnostic request scheduling', () => {
 		};
 		using trust = new FakeWorkspaceTrustService(['executeCommands', 'useLanguageServices']);
 		using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
-		using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, undefined, trust);
+		using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, trust);
 		const signal = await started.p;
 		try {
 			if (boundary === 'dispose') service.dispose();
@@ -1048,7 +987,7 @@ for (const desktop of [false, true]) test(`profile configuration changes replay 
 	const events = new FakeServerEvents();
 	using trust = new FakeWorkspaceTrustService(['executeCommands', 'useLanguageServices']);
 	using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
-	using service = createDiagnosticsService(api, events, workspace, undefined, desktop ? trust : undefined);
+	using service = createDiagnosticsService(api, events, workspace, desktop ? trust : undefined);
 	using model = new TextModel('value = 1', { languageId: 'python' });
 	const resource = URI.file('/project/main.py');
 	using acquisition = service.acquire(resource, 'python', model);
@@ -1090,11 +1029,10 @@ test('uninstall discards pending workspace diagnostic reports and late server no
 	assert.deepEqual(service.getAllDiagnostics(), []);
 });
 
-for (const nested of [false, true]) test(`live folder edits rebind acquired documents and retire old overlays, nested=${nested}`, async () => {
+for (const nested of [false, true]) test(`live folder edits rebind acquired documents, nested=${nested}`, async () => {
 	using workspace = new TestWorkspaceService({ id: 'one', uri: URI.file('/project') });
 	const api = new FakeLanguageApi();
-	const documents = new FakeCodeIntelligenceDocuments();
-	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, documents);
+	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace);
 	using model = new TextModel('fn main() {}');
 	const resource = URI.file('/project/child/main.rs');
 	using acquisition = service.acquire(resource, 'rust', model);
@@ -1107,12 +1045,10 @@ for (const nested of [false, true]) test(`live folder edits rebind acquired docu
 		]
 	});
 	await tick(); await tick();
-	assert.deepEqual(documents.closed, ['child/main.rs']);
 	assert.equal(api.synchronized.at(-1)?.document.dirId, nested ? 'two' : 'one');
 	assert.equal(api.synchronized.at(-1)?.document.path, nested ? 'main.rs' : 'child/main.rs');
 	acquisition.dispose();
 	await tick();
-	assert.deepEqual(documents.closed, ['child/main.rs'], 'the old overlay closes exactly once');
 });
 
 test('a synchronization in flight retires its old binding before replaying into a new root', async () => {
@@ -1122,8 +1058,7 @@ test('a synchronization in flight retires its old binding before replaying into 
 	const blocked = new Promise<void>(resolve => { release = resolve; });
 	const synchronize = api.synchronize.bind(api);
 	api.synchronize = async request => { await synchronize(request); if (api.synchronized.length === 1) await blocked; };
-	const documents = new FakeCodeIntelligenceDocuments();
-	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, documents);
+	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace);
 	using model = new TextModel('fn main() {}');
 	using acquisition = service.acquire(URI.file('/project/child/main.rs'), 'rust', model);
 	await tick();
@@ -1135,7 +1070,6 @@ test('a synchronization in flight retires its old binding before replaying into 
 	});
 	release();
 	await tick(); await tick();
-	assert.deepEqual(documents.closed, ['child/main.rs']);
 	assert.deepEqual(api.closed, [{ path: 'child/main.rs' }]);
 	assert.equal(api.synchronized.at(-1)?.document.dirId, 'two');
 });
@@ -1148,7 +1082,7 @@ test('successful saves synchronize the current dirty snapshot before reporting e
 	api.synchronize = async params => { operations.push(['synchronize', params.document.text]); await synchronize(params); };
 	api.save = async params => { operations.push(['save', params.text]); };
 	using workspace = new TestWorkspaceService({ id: 'save', uri: URI.file('/project') });
-	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, undefined, undefined, saves.event);
+	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, undefined, saves.event);
 	using model = new TextModel('saved');
 	const resource = URI.file('/project/main.rs');
 	using acquisition = service.acquire(resource, 'rust', model);
@@ -1190,7 +1124,7 @@ test('diagnostic sync coalesces typed text, preserves UTF-16 edit order and reco
 		return { applied: batches.length !== 2 };
 	};
 	using workspace = new TestWorkspaceService({ id: 'save', uri: URI.file('/project') });
-	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, undefined, undefined, saves.event);
+	using service = createDiagnosticsService(api, new FakeServerEvents(), workspace, undefined, saves.event);
 	let fullReads = 0;
 	using model = new class extends TextModel {
 		override createVersionedSnapshot() {

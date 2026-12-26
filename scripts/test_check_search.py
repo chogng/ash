@@ -10,7 +10,6 @@ class SearchConsumerTests(unittest.TestCase):
         self,
     ):
         packages = [
-            {"id": "contract", "name": "ash-search-contract", "dependencies": []},
             {"id": "search", "name": "ash-search", "dependencies": []},
             {"id": "paths", "name": "ash-file-search", "dependencies": []},
             {
@@ -24,7 +23,7 @@ class SearchConsumerTests(unittest.TestCase):
                 "id": "new",
                 "name": "new-consumer",
                 "dependencies": [
-                    {"name": "ash-search-contract", "kind": "dev"},
+                    {"name": "ash-search", "kind": "dev"},
                 ],
             },
             {"id": "unrelated", "name": "unrelated", "dependencies": []},
@@ -44,7 +43,6 @@ class SearchConsumerTests(unittest.TestCase):
                 "ash-file-search",
                 "ash-files",
                 "ash-search",
-                "ash-search-contract",
                 "new-consumer",
             ],
         )

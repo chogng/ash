@@ -195,35 +195,6 @@ pub struct TaskModelSelectionDto {
     pub reasoning_effort: Option<ReasoningEffort>,
 }
 
-/// Model pair used by Ash's local semantic codebase orchestration.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct CodebaseModelsDto {
-    pub embedding_model: ModelRefDto,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
-    pub rerank_model: Option<ModelRefDto>,
-}
-
-/// Whether verified code evidence is automatically attached to an Agent Turn.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub enum CodebaseAutomaticContextDto {
-    #[default]
-    Off,
-    FirstInvocation,
-}
-
-/// Current authorization state for the active directory and configured semantic model pair.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct CodebaseConfigDto {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
-    pub models: Option<CodebaseModelsDto>,
-    pub automatic_context: CodebaseAutomaticContextDto,
-}
-
 /// User-selected retrieval mode for deferred Agent tools.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -894,7 +865,6 @@ pub struct ConfigReadResult {
     pub worktree_language_servers_enabled: Option<bool>,
     pub language_servers: BTreeMap<String, LanguageServerConfigDto>,
     pub tool_search: ToolSearchConfigDto,
-    pub codebase: CodebaseConfigDto,
     #[serde(default)]
     pub settings_search_enabled: bool,
     pub exec_policy_rules: Vec<ExecPolicyRuleDto>,
@@ -957,20 +927,6 @@ pub struct SettingsSearchParams {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsSearchResult {
     pub ids: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct CodebaseConfigureParams {
-    pub command_id: CommandId,
-    #[schemars(range(min = 0))]
-    #[ts(type = "number")]
-    pub expected_revision: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
-    pub models: Option<CodebaseModelsDto>,
-    #[serde(default)]
-    pub automatic_context: CodebaseAutomaticContextDto,
 }
 
 /// Authorizes the active directory to send bounded context and diff to the exact summary model.

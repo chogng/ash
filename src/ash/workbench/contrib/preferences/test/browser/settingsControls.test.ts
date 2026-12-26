@@ -336,12 +336,12 @@ suite('table browser component', () => {
 	}
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Codebase Grep uses the shared switch and saves backend revisions with the keyboard (${locale})`, async function () {
+		test(`Grep uses the shared switch and saves backend revisions with the keyboard (${locale})`, async function () {
 			const { page } = browserTests;
 
 			await page.goto(`/table.html?locale=${locale}`);
-			await page.evaluate(() => window.ashTableIntegration.showCodebaseSettings());
-			const root = page.locator('#codebase-settings');
+			await page.evaluate(() => window.ashTableIntegration.showGrepSettings());
+			const root = page.locator('#grep-settings');
 			const engine = root.getByRole('switch', { name: locale === 'zh-CN' ? '为 Grep 启用仓库索引' : 'Index repositories for instant Grep', exact: true });
 			await expect(engine).toBeEnabled();
 			await expect(engine).toBeChecked();

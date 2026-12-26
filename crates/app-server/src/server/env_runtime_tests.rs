@@ -5,20 +5,6 @@ use crate::local_tools::LocalToolComposition;
 use ash_action_policy::ActionReviewRequest;
 use ash_action_policy::ExecutionDecision;
 use ash_async_utils::CancellationToken;
-use ash_cloud_codebase::CloudCodebaseCapabilities;
-use ash_cloud_codebase::CloudCodebaseDeletionSupport;
-use ash_cloud_codebase::CloudCodebaseDestination;
-use ash_cloud_codebase::CloudCodebaseGrant;
-use ash_cloud_codebase::CloudCodebaseGrantId;
-use ash_cloud_codebase::CloudCodebaseId;
-use ash_cloud_codebase::CloudCodebaseProvider;
-use ash_cloud_codebase::CloudCodebaseProviderError;
-use ash_cloud_codebase::CloudCodebaseProviderId;
-use ash_cloud_codebase::CloudCodebaseProviderRegistry;
-use ash_cloud_codebase::CloudCodebasePublication;
-use ash_cloud_codebase::CloudCodebasePublicationRequest;
-use ash_cloud_codebase::CloudCodebaseSelection;
-use ash_cloud_codebase::CloudCodebaseState;
 use ash_config::ConfigCommandRequest;
 use ash_config::ConfigRevision;
 use ash_config::ConfigStore;
@@ -38,11 +24,6 @@ use ash_protocol::ModelId;
 use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use ash_protocol::UserInput;
-use ash_semantic_model::EmbeddingInvoker;
-use ash_semantic_model::EmbeddingRequest;
-use ash_semantic_model::EmbeddingResponse;
-use ash_semantic_model::EmbeddingVector;
-use ash_semantic_model::SemanticModelError;
 use ash_shell_command::RipgrepExecutable;
 use ash_utils_absolute_path::AbsolutePathBuf;
 use core_api::ActionPolicyService;
@@ -50,7 +31,6 @@ use core_api::CoreError;
 use core_api::SequenceExpectation;
 use core_api::StartThreadRequest;
 use model_provider_info::ModelProviderConfig;
-use std::num::NonZeroU64;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -359,8 +339,6 @@ async fn clearing_directories_keeps_home_instructions_in_model_requests() {
     ));
 }
 
-struct PermissionBoundSemanticEmbedding;
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn managed_thread_turn_uses_instructions_after_workspace_rebinding() {
     let profile = tempfile::tempdir().unwrap();
@@ -479,23 +457,6 @@ async fn init_does_not_import_external_instructions_into_agent_input() {
         UserInput::Context { content, .. } => content.contains("External-only guidance."),
         _ => false,
     }));
-}
-
-#[async_trait::async_trait]
-impl EmbeddingInvoker for PermissionBoundSemanticEmbedding {
-    async fn embed(
-        &self,
-        request: &EmbeddingRequest,
-        _cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<EmbeddingResponse, SemanticModelError> {
-        EmbeddingResponse::new(
-            request
-                .inputs()
-                .iter()
-                .map(|_| EmbeddingVector::new(vec![1.0, 0.0]))
-                .collect::<Result<Vec<_>, _>>()?,
-        )
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2305,12 +2266,8 @@ async fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restricted_dir_installs_only_non_executable_services() {
     let dir = TestDir::new("restricted", "readable.txt");
-    let provider = Arc::new(GrantRevocationProvider::new());
-    let provider_trait: Arc<dyn CloudCodebaseProvider> = provider;
-    let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let server = server()
         .await
-        .with_cloud_codebase_providers(providers)
         .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
         .await
         .unwrap();
@@ -2331,8 +2288,6 @@ async fn restricted_dir_installs_only_non_executable_services() {
         Ok(dir.root().canonical_path().to_path_buf())
     );
     assert!(server.file_system_service_for(None).await.is_ok());
-    assert!(server.codebase_service().is_ok());
-    assert!(server.cloud_codebase_service().is_err());
     assert!(server.git_runtime_service().is_ok());
     assert!(server.content_search_service_for(None).await.is_ok());
     assert!(server.terminal_service().await.is_err());
@@ -3178,7 +3133,6 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
             .unwrap(),
         b"config-revocation"
     );
-    assert!(server.codebase_service().is_ok());
     assert!(server.git_runtime_service().is_ok());
     assert!(server.content_search_service_for(None).await.is_err());
     assert!(server.terminal_service().await.is_err());
@@ -3206,189 +3160,6 @@ async fn user_config_revocation_removes_executable_services_but_keeps_file_acces
             .definitions(),
         application_tools
     );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn user_config_revocation_removes_local_semantic_model_access() {
-    let dir = TestDir::new("semantic-revocation", "source.rs");
-    let root = dir.root();
-    let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
-    let trusted = config
-        .apply(ConfigCommandRequest {
-            command_id: CommandId::new("grant-semantic-dir").unwrap(),
-            expected_revision: ConfigRevision::INITIAL,
-            command: UserConfigCommand::SetDirectoryGrant {
-                dir: root.id(),
-                permissions: host_directory_capabilities(),
-                display_path: None,
-            },
-        })
-        .unwrap();
-    let models = crate::CodebaseModels::new(
-        ash_codebase::EmbeddingIndexKey::new("permissions-test-v1").unwrap(),
-        Arc::new(PermissionBoundSemanticEmbedding),
-    );
-    let server = server()
-        .await
-        .with_codebase_models(models)
-        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
-        .await
-        .unwrap();
-    server
-        .switch_local_dir_root(dir.path.clone())
-        .await
-        .unwrap();
-    assert!(server.codebase_semantic_service().is_some());
-
-    config
-        .apply(ConfigCommandRequest {
-            command_id: CommandId::new("restrict-semantic-dir").unwrap(),
-            expected_revision: trusted.revision,
-            command: UserConfigCommand::SetDirectoryGrant {
-                dir: root.id(),
-                permissions: Permissions::inspection(),
-                display_path: None,
-            },
-        })
-        .unwrap();
-    server
-        .environment_runtime_control()
-        .unwrap()
-        .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
-        .await
-        .unwrap();
-
-    assert!(server.codebase_semantic_service().is_none());
-    assert!(server.codebase_service().is_ok());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
-    let dir = TestDir::new("cloud-revocation", "source.rs");
-    let root = dir.root();
-    let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
-    let trusted = config
-        .apply(ConfigCommandRequest {
-            command_id: CommandId::new("grant-cloud-dir").unwrap(),
-            expected_revision: ConfigRevision::INITIAL,
-            command: UserConfigCommand::SetDirectoryGrant {
-                dir: root.id(),
-                permissions: host_directory_capabilities(),
-                display_path: None,
-            },
-        })
-        .unwrap();
-    let provider = Arc::new(GrantRevocationProvider::new());
-    let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
-    let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
-    let server = server()
-        .await
-        .with_cloud_codebase_providers(providers)
-        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
-        .await
-        .unwrap();
-    server
-        .switch_local_dir_root(dir.path.clone())
-        .await
-        .unwrap();
-    let Ok(codebase) = server.codebase_service() else {
-        panic!("local Codebase should be installed under explicit permissions");
-    };
-    codebase.rebuild().await.unwrap();
-    let Ok(controller) = server.cloud_codebase_service() else {
-        panic!("cloud codebase controller should be installed under explicit permissions");
-    };
-    let grant = CloudCodebaseGrant {
-        id: CloudCodebaseGrantId::new("grant-revocation-grant").unwrap(),
-        codebase_id: CloudCodebaseId::new("grant-revocation-codebase").unwrap(),
-        root_id: controller.root_id().as_str().to_owned(),
-        destination: CloudCodebaseDestination::new(
-            CloudCodebaseProviderId::new("grant-revocation").unwrap(),
-            "tenant-a",
-            "dir-index",
-        )
-        .unwrap(),
-        selection: CloudCodebaseSelection::EntireIndex,
-        max_egress_bytes: NonZeroU64::new(1024 * 1024).unwrap(),
-    };
-    assert_eq!(
-        controller.authorize(grant).await.unwrap().state,
-        CloudCodebaseState::Granted
-    );
-
-    config
-        .apply(ConfigCommandRequest {
-            command_id: CommandId::new("restrict-cloud-dir").unwrap(),
-            expected_revision: trusted.revision,
-            command: UserConfigCommand::SetDirectoryGrant {
-                dir: root.id(),
-                permissions: Permissions::inspection(),
-                display_path: None,
-            },
-        })
-        .unwrap();
-    server
-        .environment_runtime_control()
-        .unwrap()
-        .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
-        .await
-        .unwrap();
-
-    assert!(server.cloud_codebase_service().is_err());
-    assert_eq!(provider.deletions.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
-    let dir = TestDir::new("pending-cloud-deletion", "source.rs");
-    let storage = tempfile::tempdir().unwrap();
-    let provider = Arc::new(GrantRevocationProvider::new());
-    let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
-    let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
-    let first_server = server()
-        .await
-        .with_cloud_codebase_storage_root(storage.path())
-        .with_cloud_codebase_providers(providers)
-        .with_local_environment_host(None, host_policy())
-        .await
-        .unwrap();
-    first_server
-        .switch_local_dir_root(dir.path.clone())
-        .await
-        .unwrap();
-    let Ok(codebase) = first_server.codebase_service() else {
-        panic!("local Codebase should be installed");
-    };
-    codebase.rebuild().await.unwrap();
-    let Ok(controller) = first_server.cloud_codebase_service() else {
-        panic!("cloud controller should be installed");
-    };
-    controller
-        .authorize(cloud_grant(&controller))
-        .await
-        .unwrap();
-    provider.fail_deletions.store(true, Ordering::SeqCst);
-    assert!(controller.revoke().await.is_err());
-    drop(controller);
-    drop(first_server);
-
-    provider.fail_deletions.store(false, Ordering::SeqCst);
-    let provider_trait: Arc<dyn CloudCodebaseProvider> = provider.clone();
-    let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
-    let restricted_server = server()
-        .await
-        .with_cloud_codebase_storage_root(storage.path())
-        .with_cloud_codebase_providers(providers)
-        .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
-        .await
-        .unwrap();
-    restricted_server
-        .switch_local_dir_root(dir.path.clone())
-        .await
-        .unwrap();
-
-    assert!(restricted_server.cloud_codebase_service().is_err());
-    assert_eq!(provider.deletions.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -3837,74 +3608,6 @@ struct RejectPolicy;
 
 struct EmptySkillConfig;
 
-struct GrantRevocationProvider {
-    id: CloudCodebaseProviderId,
-    deletions: AtomicUsize,
-    fail_deletions: AtomicBool,
-}
-
-impl GrantRevocationProvider {
-    fn new() -> Self {
-        Self {
-            id: CloudCodebaseProviderId::new("grant-revocation").unwrap(),
-            deletions: AtomicUsize::new(0),
-            fail_deletions: AtomicBool::new(false),
-        }
-    }
-}
-
-impl CloudCodebaseProvider for GrantRevocationProvider {
-    fn id(&self) -> &CloudCodebaseProviderId {
-        &self.id
-    }
-
-    fn capabilities(&self) -> CloudCodebaseCapabilities {
-        CloudCodebaseCapabilities {
-            deletion: CloudCodebaseDeletionSupport::IdempotentGrantDeletion,
-        }
-    }
-
-    fn publish(
-        &self,
-        _request: CloudCodebasePublicationRequest,
-    ) -> Result<CloudCodebasePublication, CloudCodebaseProviderError> {
-        Ok(CloudCodebasePublication {
-            remote_generation: "dir-index-ready".into(),
-        })
-    }
-
-    fn query(
-        &self,
-        _request: ash_cloud_codebase::CloudCodebaseQueryRequest,
-    ) -> Result<ash_cloud_codebase::CloudCodebaseQueryResult, CloudCodebaseProviderError> {
-        Err(CloudCodebaseProviderError::new("query not configured"))
-    }
-
-    fn delete_grant(&self, _grant: &CloudCodebaseGrant) -> Result<(), CloudCodebaseProviderError> {
-        self.deletions.fetch_add(1, Ordering::SeqCst);
-        if self.fail_deletions.load(Ordering::SeqCst) {
-            return Err(CloudCodebaseProviderError::new("delete failed"));
-        }
-        Ok(())
-    }
-}
-
-fn cloud_grant(controller: &ash_cloud_codebase::CloudCodebaseController) -> CloudCodebaseGrant {
-    CloudCodebaseGrant {
-        id: CloudCodebaseGrantId::new("pending-deletion-grant").unwrap(),
-        codebase_id: CloudCodebaseId::new("pending-deletion-codebase").unwrap(),
-        root_id: controller.root_id().as_str().to_owned(),
-        destination: CloudCodebaseDestination::new(
-            CloudCodebaseProviderId::new("grant-revocation").unwrap(),
-            "tenant-a",
-            "dir-index",
-        )
-        .unwrap(),
-        selection: CloudCodebaseSelection::EntireIndex,
-        max_egress_bytes: NonZeroU64::new(1024 * 1024).unwrap(),
-    }
-}
-
 impl ash_skills_extension::SkillConfigSnapshotProvider for EmptySkillConfig {
     fn snapshot(&self) -> Result<ash_config::SkillsConfig, String> {
         Ok(ash_config::SkillsConfig::default())
@@ -4162,179 +3865,6 @@ impl AppServer {
             )
             .await
     }
-}
-
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
-    let profile = tempfile::tempdir().unwrap();
-    let dir = TestDir::new("semantic-rebuild", "source.rs");
-    let models = crate::CodebaseModels::new(
-        ash_codebase::EmbeddingIndexKey::new("rebuild-test-v1").unwrap(),
-        Arc::new(PermissionBoundSemanticEmbedding),
-    );
-    let server = server()
-        .await
-        .with_state_runtime(Arc::new(
-            ash_state::StateRuntime::open(profile.path()).unwrap(),
-        ))
-        .with_codebase_models(models)
-        .with_local_environment_host(None, host_policy())
-        .await
-        .unwrap();
-    server
-        .initialize_local_dir_root(
-            dir.path.clone(),
-            crate::local::InitialDirGrantPolicy::HostConfiguration,
-        )
-        .await
-        .unwrap();
-    let semantic = server.codebase_semantic_service().unwrap();
-    let job = server.codebase_semantic_job().unwrap();
-    let catalog = server
-        .local_environment_host
-        .as_ref()
-        .unwrap()
-        .tools
-        .definitions();
-    let policy = server.turn_executor_snapshot().policy_revision();
-    let codebase = server.codebase_service().unwrap();
-    let path = codebase.store().database_path().unwrap().to_path_buf();
-    let saved = path.with_extension("saved");
-    // Unix permits renaming an open database. Existing services keep their connection,
-    // while opening the replacement vector store fails against a directory at that path.
-    std::fs::rename(&path, &saved).unwrap();
-    std::fs::create_dir(&path).unwrap();
-    let result = server
-        .environment_runtime_control()
-        .unwrap()
-        .reconcile_codebase_runtime()
-        .await;
-    std::fs::remove_dir(&path).unwrap();
-    std::fs::rename(&saved, &path).unwrap();
-    assert!(
-        matches!(result, Err(EnvironmentRuntimeError::Failed(message)) if message.contains("vector data"))
-    );
-    assert_eq!(
-        server
-            .local_environment_host
-            .as_ref()
-            .unwrap()
-            .tools
-            .definitions(),
-        catalog
-    );
-    assert_eq!(server.turn_executor_snapshot().policy_revision(), policy);
-    assert!(Arc::ptr_eq(
-        &semantic,
-        &server.codebase_semantic_service().unwrap()
-    ));
-    assert!(Arc::ptr_eq(&job, &server.codebase_semantic_job().unwrap()));
-    assert!(
-        server
-            .environment_runtime
-            .read()
-            .unwrap()
-            .workspace
-            ._file_system_watcher
-            .is_some()
-    );
-    server
-        .environment_runtime_control()
-        .unwrap()
-        .reconcile_codebase_runtime()
-        .await
-        .unwrap();
-    assert!(!Arc::ptr_eq(
-        &semantic,
-        &server.codebase_semantic_service().unwrap()
-    ));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
-    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
-    struct BlockedChanges {
-        entered: std::sync::mpsc::Sender<()>,
-        release: Mutex<std::sync::mpsc::Receiver<()>>,
-    }
-    impl super::super::fs_watcher::SessionDirFileChangeSink for BlockedChanges {
-        fn session_files_changed(
-            &self,
-            _: &SessionId,
-            _: &Path,
-            _: &ash_app_server_protocol::protocol::fs::FsChanged,
-        ) {
-            self.entered.send(()).unwrap();
-            self.release.lock().unwrap().recv().unwrap();
-        }
-    }
-
-    let dir = TestDir::new("retired-watcher", "source.rs");
-    let server = Arc::new(
-        server()
-            .await
-            .with_local_environment_host(None, host_policy())
-            .await
-            .unwrap(),
-    );
-    server
-        .activate_local_dirs(vec![("folder".into(), dir.authorization())])
-        .await
-        .unwrap();
-    let (entered, entered_rx) = std::sync::mpsc::channel();
-    let (release, release_rx) = std::sync::mpsc::channel();
-    let watcher = FileSystemWatcher::start_for_session_directory(
-        test_host.handle(),
-        dir.authorization().dir().clone(),
-        Arc::clone(&server.updates),
-        SessionId::new("blocked-watcher").unwrap(),
-        Arc::new(BlockedChanges {
-            entered,
-            release: Mutex::new(release_rx),
-        }),
-    )
-    .unwrap();
-    entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let previous = server
-        .environment_runtime
-        .write()
-        .unwrap()
-        .workspace
-        ._file_system_watcher
-        .replace(watcher);
-    drop(previous);
-    let tools = Arc::clone(&server.local_environment_host.as_ref().unwrap().tools);
-    let generation = tools.state.lock().unwrap().registry_generation;
-    let control = server.environment_runtime_control().unwrap();
-    let rebuilding = tokio::spawn(async move { control.reconcile_codebase_runtime().await });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while tools.state.lock().unwrap().registry_generation == generation && Instant::now() < deadline
-    {
-        std::thread::yield_now();
-    }
-    let (bound, bound_rx) = std::sync::mpsc::channel();
-    let binding_server = Arc::clone(&server);
-    let authorization = dir.authorization();
-    let binding = tokio::spawn(async move {
-        bound
-            .send(
-                binding_server
-                    .activate_local_dirs(vec![("folder".into(), authorization)])
-                    .await,
-            )
-            .unwrap();
-    });
-    let result = bound_rx.recv_timeout(Duration::from_secs(5));
-    // Release the owned worker before asserting so the failing version also exits cleanly.
-    release.send(()).unwrap();
-    rebuilding.await.unwrap().unwrap();
-    binding.await.unwrap();
-    assert!(
-        result.is_ok(),
-        "another window must bind while the retired watcher is busy"
-    );
-    result.unwrap().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4671,12 +4201,6 @@ async fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         .await
         .unwrap();
     assert!(server.language_dir_root_for(None, None).await.is_err());
-    server
-        .environment_runtime_control()
-        .unwrap()
-        .reconcile_codebase_runtime()
-        .await
-        .unwrap();
     assert!(
         server
             .environment_runtime
@@ -4711,10 +4235,6 @@ async fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         .await
         .unwrap();
     assert!(server.language_dir_root_for(None, None).await.is_err());
-    let runtime = server.environment_runtime.read().unwrap();
-    assert!(runtime.workspace.codebase.is_none());
-    assert!(runtime.workspace.symbol_index.is_none());
-    assert!(runtime.workspace.cloud_codebase.is_none());
 }
 
 struct PermissionRequestModel {
@@ -5494,8 +5014,6 @@ async fn capability_scoped_directory_startup_keeps_repository_watching_and_index
         let runtime = server.environment_runtime.read().unwrap();
         assert!(runtime.workspace.git.is_some());
         assert!(runtime.workspace._git_watcher.is_none());
-        assert!(runtime.workspace.codebase.is_none());
-        assert!(runtime.workspace.symbol_index.is_none());
         assert!(runtime.workspace._file_system_watcher.is_none());
     }
     server
@@ -5522,9 +5040,7 @@ async fn capability_scoped_directory_startup_keeps_repository_watching_and_index
         )
         .await
         .unwrap();
-    let runtime = server.environment_runtime.read().unwrap();
-    assert!(runtime.workspace.codebase.is_none());
-    assert!(runtime.workspace.symbol_index.is_none());
+    assert!(server.content_search_service_for(None).await.is_err());
 }
 
 async fn start_directory_approval(server: &AppServer) -> ash_protocol::ThreadId {

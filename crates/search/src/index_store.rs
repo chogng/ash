@@ -1,10 +1,13 @@
 #![deny(unsafe_code)]
 
-//! Profile-local database paths and cross-process lifecycle locks for rebuildable indexes.
+//! Profile-local storage and cross-process locks for rebuildable indexes.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
+use std::fs::File;
+use std::fs::OpenOptions;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 
 use ash_file_access::DirId;
 use ash_utils_path::CanonicalPathRoot;
@@ -18,31 +21,6 @@ const GLOBAL_LOCK_FILE: &str = "indexes.lock";
 #[cfg(windows)]
 const ERROR_LOCK_VIOLATION: i32 = 33;
 
-/// One rebuildable index owned by a Directory.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum DirIndexKind {
-    Grep,
-    Codebase,
-}
-
-impl DirIndexKind {
-    pub const ALL: [Self; 2] = [Self::Grep, Self::Codebase];
-
-    pub const fn directory_name(self) -> &'static str {
-        match self {
-            Self::Grep => "grep",
-            Self::Codebase => "codebase",
-        }
-    }
-
-    fn lock_file_name(self) -> &'static str {
-        match self {
-            Self::Grep => "grep.lock",
-            Self::Codebase => "codebase.lock",
-        }
-    }
-}
-
 /// Result of an explicit index deletion request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClearOutcome {
@@ -51,90 +29,41 @@ pub enum ClearOutcome {
     InUse,
 }
 
-/// Profile-level owner of durable database paths and rebuildable Directory index locks.
+/// Profile-local paths and cross-process locks for search indexes.
 #[derive(Clone, Debug)]
-pub struct StateRuntime {
-    profile_root: PathBuf,
-    database_path: PathBuf,
-    connectors_database_path: PathBuf,
-    memories_database_path: PathBuf,
-    cloud_codebase_root: PathBuf,
-    writer_leases_root: PathBuf,
-    cache_root: PathBuf,
+pub struct IndexStore {
     cache_boundary: CanonicalPathRoot,
     locks_root: PathBuf,
     dirs_root: PathBuf,
 }
 
-impl StateRuntime {
-    pub fn open(profile_root: impl AsRef<Path>) -> io::Result<Self> {
-        fs::create_dir_all(profile_root.as_ref())?;
-        let profile_root = fs::canonicalize(profile_root.as_ref())?;
+impl IndexStore {
+    /// Opens the index cache under an existing profile directory.
+    pub fn open(profile_root: &Path) -> io::Result<Self> {
         let cache_root = profile_root.join("cache");
         let locks_root = cache_root.join(LOCKS_DIRECTORY);
         let dirs_root = cache_root.join(DIRS_DIRECTORY);
-        let profile_boundary = CanonicalPathRoot::new(&profile_root)?;
+        let profile_boundary = CanonicalPathRoot::new(profile_root)?;
         ensure_directory_without_symlinks(&profile_boundary, &cache_root)?;
         let cache_boundary = CanonicalPathRoot::new(&cache_root)?;
         ensure_directory_without_symlinks(&cache_boundary, &locks_root)?;
         ensure_directory_without_symlinks(&cache_boundary, &locks_root.join(DIRS_DIRECTORY))?;
         ensure_directory_without_symlinks(&cache_boundary, &dirs_root)?;
         Ok(Self {
-            database_path: profile_root.join("state.sqlite3"),
-            connectors_database_path: profile_root.join("connectors.sqlite3"),
-            memories_database_path: profile_root.join("memories.sqlite3"),
-            cloud_codebase_root: profile_root.join("state").join("cloud-codebase"),
-            writer_leases_root: profile_root.join("leases"),
-            profile_root,
-            cache_root,
             cache_boundary,
             locks_root,
             dirs_root,
         })
     }
 
-    /// Returns the profile root that contains durable state and rebuildable cache data.
-    pub fn profile_root(&self) -> &Path {
-        &self.profile_root
-    }
-
-    /// Returns the shared profile database path.
-    pub fn database_path(&self) -> &Path {
-        &self.database_path
-    }
-
-    /// Returns the durable Connector authority database path for this profile.
-    pub fn connectors_database_path(&self) -> &Path {
-        &self.connectors_database_path
-    }
-
-    /// Returns the database for Memories, independent of the legacy Memories tables.
-    pub fn memories_database_path(&self) -> &Path {
-        &self.memories_database_path
-    }
-
-    /// Returns the root containing durable Cloud Codebase state for this profile.
-    pub fn cloud_codebase_root(&self) -> &Path {
-        &self.cloud_codebase_root
-    }
-
-    /// Returns the directory containing Session and Thread writer lease files.
-    pub fn writer_leases_root(&self) -> &Path {
-        &self.writer_leases_root
-    }
-
-    pub fn cache_root(&self) -> &Path {
-        &self.cache_root
-    }
-
-    pub fn acquire(&self, dir: &DirId, kind: DirIndexKind) -> io::Result<DirIndexLease> {
+    pub(super) fn acquire(&self, dir: &DirId) -> io::Result<DirIndexLease> {
         let global_lock = self.open_global_lock()?;
         fs2::FileExt::lock_shared(&global_lock.0)?;
 
-        let index_lock = self.open_index_lock(dir, kind)?;
+        let index_lock = self.open_index_lock(dir)?;
         fs2::FileExt::lock_shared(&index_lock.0)?;
 
-        let directory = self.index_directory(dir, kind);
+        let directory = self.index_directory(dir);
         ensure_directory_without_symlinks(&self.cache_boundary, &directory)?;
         Ok(DirIndexLease {
             directory,
@@ -143,30 +72,15 @@ impl StateRuntime {
         })
     }
 
-    pub fn clear_index(&self, dir: &DirId, kind: DirIndexKind) -> io::Result<ClearOutcome> {
+    pub fn clear_index(&self, dir: &DirId) -> io::Result<ClearOutcome> {
         let global_lock = self.open_global_lock()?;
         fs2::FileExt::lock_shared(&global_lock.0)?;
 
-        let index_lock = self.open_index_lock(dir, kind)?;
+        let index_lock = self.open_index_lock(dir)?;
         if !try_lock_exclusive(&index_lock.0)? {
             return Ok(ClearOutcome::InUse);
         }
-        remove_directory(&self.cache_boundary, &self.index_directory(dir, kind))
-    }
-
-    pub fn clear_dir(&self, dir: &DirId) -> io::Result<ClearOutcome> {
-        let global_lock = self.open_global_lock()?;
-        fs2::FileExt::lock_shared(&global_lock.0)?;
-
-        let mut index_locks = Vec::with_capacity(DirIndexKind::ALL.len());
-        for kind in DirIndexKind::ALL {
-            let lock = self.open_index_lock(dir, kind)?;
-            if !try_lock_exclusive(&lock.0)? {
-                return Ok(ClearOutcome::InUse);
-            }
-            index_locks.push(lock);
-        }
-        remove_directory(&self.cache_boundary, &self.dir_directory(dir))
+        remove_directory(&self.cache_boundary, &self.index_directory(dir))
     }
 
     pub fn clear_all(&self) -> io::Result<ClearOutcome> {
@@ -179,10 +93,8 @@ impl StateRuntime {
         Ok(outcome)
     }
 
-    pub fn index_directory(&self, dir: &DirId, kind: DirIndexKind) -> PathBuf {
-        self.dir_directory(dir)
-            .join(INDEXES_DIRECTORY)
-            .join(kind.directory_name())
+    pub fn index_directory(&self, dir: &DirId) -> PathBuf {
+        self.dir_directory(dir).join(INDEXES_DIRECTORY).join("grep")
     }
 
     fn dir_directory(&self, dir: &DirId) -> PathBuf {
@@ -196,21 +108,21 @@ impl StateRuntime {
         )
     }
 
-    fn open_index_lock(&self, dir: &DirId, kind: DirIndexKind) -> io::Result<FileLock> {
+    fn open_index_lock(&self, dir: &DirId) -> io::Result<FileLock> {
         open_lock_file(
             &self.cache_boundary,
             &self
                 .locks_root
                 .join(DIRS_DIRECTORY)
                 .join(dir_digest(dir))
-                .join(kind.lock_file_name()),
+                .join("grep.lock"),
         )
     }
 }
 
 /// Shared lifecycle lock held while an index is open or being rebuilt.
 #[derive(Debug)]
-pub struct DirIndexLease {
+pub(super) struct DirIndexLease {
     directory: PathBuf,
     _global_lock: FileLock,
     _index_lock: FileLock,
@@ -311,5 +223,5 @@ fn no_symlink_path_error(error: NoSymlinkPathError) -> io::Error {
 }
 
 #[cfg(test)]
-#[path = "dir_index_tests.rs"]
+#[path = "index_store_tests.rs"]
 mod tests;

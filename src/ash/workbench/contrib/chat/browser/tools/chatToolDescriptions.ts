@@ -14,7 +14,6 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'find_symbol_references': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.find_symbol_references' }, 'Find references to a code symbol.');
 		case 'glob': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.glob' }, 'Find files by path pattern.');
 		case 'grep': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.grep' }, 'Search file contents with a regular expression.');
-		case 'search_code': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.search_code' }, 'Find relevant code using a natural language query.');
 		case 'tool_search': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.tool_search' }, 'Find tools by describing the task.');
 		case 'shell-command': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.shell-command' }, 'Run a command in an authorized directory.');
 		case 'shell-session': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.shell-session' }, 'Start or manage a long-running command.');

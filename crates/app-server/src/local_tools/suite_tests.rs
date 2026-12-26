@@ -650,23 +650,10 @@ async fn local_catalog_reports_file_grants_for_optional_tools() {
 
     let root = tempfile::tempdir().unwrap();
     let suite = text_edit_suite(root.path());
-    let index = ash_codebase::Codebase::open_memory(
-        suite.authorization.dir().clone(),
-        ash_codebase::CodebaseLimits::default(),
-    )
-    .unwrap();
-    let search = crate::codebase_retrieval_tool::CodebaseRetrievalTool::new(
-        suite.grant.authorize(Permission::SearchFiles).unwrap(),
-        ash_codebase::CodebaseRetrievalService::local(Arc::new(index)),
-        None,
-        None,
-        None,
-    );
     let source = crate::local_tools::LocalToolComposition::without_executors(
         Arc::new(suite),
         Arc::new(ApproveDocuments),
     )
-    .with_service(Arc::new(search))
     .into_tool_source()
     .unwrap();
     let generation = crate::tool_composition::compose_test_tools(vec![source]).unwrap();
@@ -682,11 +669,6 @@ async fn local_catalog_reports_file_grants_for_optional_tools() {
             "write_file",
             json!({"path":"reference.txt"}),
             ToolAuthorityDto::DirectoryWrite,
-        ),
-        (
-            "search_code",
-            json!({"query":"reference", "max_results":5}),
-            ToolAuthorityDto::DirectoryRead,
         ),
     ] {
         let entry = catalog.iter().find(|entry| entry.name == name).unwrap();

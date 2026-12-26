@@ -1,3 +1,4 @@
+import { Event } from '../../../base/common/event.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest, voidResult } from '../../agentHost/browser/appServerRequest.js';
 import type { UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
@@ -23,6 +24,14 @@ export function createAppServerContentSearchApi(connection: AppServerProtocolCli
 
 export function createAppServerContentSearchConfigurationApi(connection: AppServerProtocolClient): IContentSearchConfigurationService {
 	return {
+		onDidChangeConfig: (listener, thisArgs, disposables) => {
+			const subscription = connection.onNotification(event => {
+				if (event.method === 'config/changed') { listener.call(thisArgs); }
+			});
+			if (Array.isArray(disposables)) { disposables.push(subscription); }
+			else { disposables?.add(subscription); }
+			return subscription;
+		},
 		read: async () => {
 			const result = await appServerRequest(connection, 'config/read', {});
 			return { revision: result.revision, engine: result.grepBackend };
@@ -35,6 +44,7 @@ export function createAppServerContentSearchConfigurationApi(connection: AppServ
 
 export function createDisconnectedContentSearchConfigurationApi(unavailable: UnavailableOperation): IContentSearchConfigurationService {
 	return {
+		onDidChangeConfig: Event.None,
 		read: () => unavailable('contentSearchConfiguration.read'),
 		configure: () => unavailable('contentSearchConfiguration.configure'),
 	};

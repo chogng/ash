@@ -112,11 +112,6 @@ fn main() {
                 ],
             },
             Source {
-                path: "tools/retrieval/tools.yaml",
-                tool_set: None,
-                bindings: &[("search_code", "search_code")],
-            },
-            Source {
                 path: "tools/search/tools.yaml",
                 tool_set: None,
                 bindings: &[

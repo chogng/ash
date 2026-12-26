@@ -140,8 +140,6 @@ shutdown 前已 pending 的事件。去抖窗口复用 receiver 的有界 accumu
 - 入口恢复及每个 receiver 的连续全量重扫最短间隔为 1 秒，第一次立即可用。间隔内的新 hint
   合并且不会延后期限；取走 hint 后到来的变化保留为下一次 invalidation，避免丢掉扫描期间的写入。
   错误恢复优先于普通 rescan，不能用 overflow 覆盖掉需要重启／回退的 helper 故障。
-- App Server codebase worker 另有 4,096 路径／1 MiB backlog 上限。只有一个执行中的 scan 和一个
-  合并的待处理请求；重复 full scan 在上次完成后至少间隔 1 秒，关闭会中断该等待。
 
 参考 [VS Code 的分批与缓冲上限](https://github.com/microsoft/vscode/issues/124723#issuecomment-864908953)
 及 [notify 的阻塞回调死锁案例](https://github.com/notify-rs/notify/issues/463)。Ash 的超限策略保留

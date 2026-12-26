@@ -153,17 +153,6 @@ pub(crate) fn apply_command(
         UserConfigCommand::RemoveLanguageServerConfiguration { server_id } => {
             document.language_servers.servers.remove(server_id);
         }
-        UserConfigCommand::ConfigureCodebase {
-            models,
-            automatic_context,
-        } => {
-            document.codebase.disable_shared_models =
-                models.is_none() && document.semantic.is_some();
-            document.codebase.replace_models(models.clone());
-            document
-                .codebase
-                .replace_automatic_context(*automatic_context);
-        }
         UserConfigCommand::ConfigureToolSearch { config } => {
             document.tool_search = config.clone();
         }

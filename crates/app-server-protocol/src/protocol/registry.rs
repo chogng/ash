@@ -607,66 +607,6 @@ use crate::protocol::call::CallStatus;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::call::ScreenTarget;
 #[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebaseAuthorizeParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebaseDestinationDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebaseGrantDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebasePreviewParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebasePreviewResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebaseSelectionDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebaseStateDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CloudCodebaseStatusResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseChunkSpanDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseDeploymentModeDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseEmbeddingStateDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseEmbeddingStatusDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseRetrievalDegradationDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseRetrievalHitDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseRetrievalParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseRetrievalResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseSearchHitDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseSearchParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseSearchResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseStateDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase::CodebaseStatusResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::CodebaseSymbolsSearchHitDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::CodebaseSymbolsSearchParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::CodebaseSymbolsSearchResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::CodebaseSymbolsStateDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::CodebaseSymbolsStatusResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::DocumentOverlayCloseParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::DocumentOverlayStatusResult;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::DocumentOverlaySynchronizeParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::codebase_symbols::SymbolKindDto;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::Channel;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::ChannelChange;
@@ -769,14 +709,6 @@ use crate::protocol::config::AgentToolsResult;
 use crate::protocol::config::AgentToolsUpdateParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::ApprovalReviewModelSelectionDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::config::CodebaseAutomaticContextDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::config::CodebaseConfigDto;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::config::CodebaseConfigureParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::config::CodebaseModelsDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::CommandFileAccessDto;
 #[cfg(any(test, feature = "export"))]
@@ -1746,10 +1678,6 @@ use crate::protocol::github::GitHubRepositoryCreateParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubRepositoryParams;
 #[cfg(any(test, feature = "export"))]
-use crate::protocol::github::GitHubSandboxParams;
-#[cfg(any(test, feature = "export"))]
-use crate::protocol::github::GitHubSandboxResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubRepositorySearchParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubRepositorySearchResult;
@@ -1783,6 +1711,10 @@ use crate::protocol::github::GitHubReviewThreadsParams;
 use crate::protocol::github::GitHubReviewThreadsResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubReviewersChangeParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::github::GitHubSandboxParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::github::GitHubSandboxResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::github::GitHubSessionIssueParams;
 #[cfg(any(test, feature = "export"))]
@@ -5281,11 +5213,6 @@ client_methods! {
         response: ConfigCommandResult,
         serialization: GlobalExclusive,
     },
-    CodebaseConfigure => "codebase/configure" {
-        params: CodebaseConfigureParams,
-        response: ConfigCommandResult,
-        serialization: GlobalExclusive,
-    },
     CommitMessageAuthorize => "commitMessage/authorize" {
         params: CommitMessageAuthorizeParams,
         response: ConfigCommandResult,
@@ -6439,46 +6366,6 @@ client_methods! {
         response: (),
         serialization: None,
     },
-    CodebaseStatus => "codebase/status" {
-        params: EmptyParams,
-        response: CodebaseStatusResult,
-        serialization: GlobalSharedRead,
-    },
-    CodebaseSearch => "codebase/search" {
-        params: CodebaseSearchParams,
-        response: CodebaseSearchResult,
-        serialization: GlobalSharedRead,
-    },
-    CodebaseSymbolsStatus => "codebase/symbols/status" {
-        params: EmptyParams,
-        response: CodebaseSymbolsStatusResult,
-        serialization: GlobalSharedRead,
-    },
-    CodebaseSymbolsSearch => "codebase/symbols/search" {
-        params: CodebaseSymbolsSearchParams,
-        response: CodebaseSymbolsSearchResult,
-        serialization: GlobalSharedRead,
-    },
-    DocumentOverlaySynchronize => "codeIntelligence/document/synchronize" {
-        params: DocumentOverlaySynchronizeParams,
-        response: DocumentOverlayStatusResult,
-        serialization: GlobalSharedRead,
-    },
-    DocumentOverlayClose => "codeIntelligence/document/close" {
-        params: DocumentOverlayCloseParams,
-        response: DocumentOverlayStatusResult,
-        serialization: GlobalSharedRead,
-    },
-    CodebaseRetrieve => "codebase/retrieve" {
-        params: CodebaseRetrievalParams,
-        response: CodebaseRetrievalResult,
-        serialization: GlobalSharedRead,
-    },
-    CodebaseRebuild => "codebase/rebuild" {
-        params: EmptyParams,
-        response: CodebaseStatusResult,
-        serialization: GlobalExclusive,
-    },
     GrepIndexStatus => "grep/index/status" {
         params: EmptyParams,
         response: GrepIndexStatusResult,
@@ -6492,31 +6379,6 @@ client_methods! {
     GrepIndexDisableAndDelete => "grep/index/disableAndDelete" {
         params: GrepIndexDisableAndDeleteParams,
         response: GrepIndexDisableAndDeleteResult,
-        serialization: GlobalExclusive,
-    },
-    CloudCodebaseStatus => "codebase/cloud/status" {
-        params: EmptyParams,
-        response: CloudCodebaseStatusResult,
-        serialization: GlobalSharedRead,
-    },
-    CloudCodebasePreview => "codebase/cloud/preview" {
-        params: CloudCodebasePreviewParams,
-        response: CloudCodebasePreviewResult,
-        serialization: GlobalSharedRead,
-    },
-    CloudCodebaseAuthorize => "codebase/cloud/authorize" {
-        params: CloudCodebaseAuthorizeParams,
-        response: CloudCodebaseStatusResult,
-        serialization: GlobalExclusive,
-    },
-    CloudCodebaseSync => "codebase/cloud/sync" {
-        params: EmptyParams,
-        response: CloudCodebaseStatusResult,
-        serialization: GlobalExclusive,
-    },
-    CloudCodebaseRevoke => "codebase/cloud/revoke" {
-        params: EmptyParams,
-        response: CloudCodebaseStatusResult,
         serialization: GlobalExclusive,
     },
     TerminalProfileList => "terminal/profile/list" {
@@ -7710,9 +7572,6 @@ typescript_bindings! {
     RoomSubmitResult,
     ModelRefDto,
     TaskModelSelectionDto,
-    CodebaseModelsDto,
-    CodebaseAutomaticContextDto,
-    CodebaseConfigDto,
     ApprovalReviewModelSelectionDto,
     GrepBackendDto,
     GitAutoFetchModeDto,
@@ -7777,7 +7636,6 @@ typescript_bindings! {
     SettingsSearchParams,
     SettingsSearchResult,
     ToolSearchConfigureParams,
-    CodebaseConfigureParams,
     CommitMessageAuthorizeParams,
     CommitMessageRevokeParams,
     LanguageServerConfigureParams,
@@ -8990,40 +8848,10 @@ typescript_bindings! {
     ContentSearchIndexStats,
     ContentSearchReadResult,
     ContentSearchCancelParams,
-    CodebaseStateDto,
-    CodebaseEmbeddingStateDto,
-    CodebaseEmbeddingStatusDto,
-    CodebaseStatusResult,
     GrepIndexStatusResult,
     GrepIndexDisableAndDeleteParams,
     GrepIndexDisableAndDeleteResult,
     LocalIndexClearOutcomeDto,
-    CodebaseSearchParams,
-    CodebaseChunkSpanDto,
-    CodebaseSearchHitDto,
-    CodebaseSearchResult,
-    CodebaseSymbolsStateDto,
-    CodebaseSymbolsStatusResult,
-    CodebaseSymbolsSearchParams,
-    SymbolKindDto,
-    CodebaseSymbolsSearchHitDto,
-    CodebaseSymbolsSearchResult,
-    DocumentOverlaySynchronizeParams,
-    DocumentOverlayCloseParams,
-    DocumentOverlayStatusResult,
-    CodebaseRetrievalParams,
-    CodebaseRetrievalDegradationDto,
-    CodebaseRetrievalHitDto,
-    CodebaseRetrievalResult,
-    CodebaseDeploymentModeDto,
-    CloudCodebaseStateDto,
-    CloudCodebaseSelectionDto,
-    CloudCodebaseDestinationDto,
-    CloudCodebaseGrantDto,
-    CloudCodebasePreviewParams,
-    CloudCodebasePreviewResult,
-    CloudCodebaseAuthorizeParams,
-    CloudCodebaseStatusResult,
     TerminalProfile,
     TerminalProfileListParams,
     TerminalProfileListResult,

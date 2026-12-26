@@ -80,8 +80,8 @@ import { IInstructionService } from '../../../src/ash/platform/instructions/comm
 import { IAppServerRemoteAgentService } from '../../../src/ash/workbench/services/remote/common/appServerRemoteAgentService.js';
 import { ILanguageFeaturesService } from '../../../src/ash/editor/common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../src/ash/editor/common/services/languageFeaturesService.js';
-import { registerCodebaseSymbolsWorkspaceSymbolProvider } from '../../../src/ash/workbench/services/codebaseSymbols/browser/codebaseSymbolsWorkspaceSymbolProvider.js';
-import type { ICodebaseSymbolsService } from '../../../src/ash/platform/codebaseSymbols/common/codebaseSymbolsService.js';
+import { withAbortSignal } from '../../../src/ash/base/common/cancellation.js';
+import { SymbolKind } from '../../../src/ash/editor/common/languages.js';
 import { ITerminalService, type ITerminalInstance } from '../../../src/ash/workbench/contrib/terminal/browser/terminal.js';
 import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { IOutputService } from '../../../src/ash/workbench/services/output/common/output.js';
@@ -803,21 +803,18 @@ services.registerInstance(IViewsService, {
 	getViewWithId: (id: string) => id === TERMINAL_VIEW_ID && terminalScreen ? { getTerminalOutput: (_instance: ITerminalInstance, limit: number, signal: AbortSignal) => terminalScreen.getBufferText(limit, signal) } : id === SEARCH_VIEW_ID && hasContextSources ? { getSearchResultSnapshot: () => searchSnapshot } : null,
 } as unknown as IViewsService);
 const edited = URI.file('/workspace/edited.ts');
-if (hasContextSources) resources.add(registerCodebaseSymbolsWorkspaceSymbolProvider(languageFeatures, {
-	search: async (query: string, _limit: number, signal: AbortSignal) => {
+if (hasContextSources) resources.add(languageFeatures.workspaceSymbolProvider.register('*', {
+	provideWorkspaceSymbols: (query, token) => withAbortSignal(token, async signal => {
 		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(symbolSource));
 		const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 		if (query && new URLSearchParams(location.search).has('deferSymbolSearch')) await new Promise<void>(resolve => symbolWaiters.set(query, resolve));
 		symbolReads.textContent = JSON.stringify([...JSON.parse(symbolReads.textContent!), { query, aborted: signal.aborted }]);
-		return {
-			matches: [{
-				name: query || 'attach', kind: 'function', path: 'symbol.ts', language: 'typescript', sourceRevision: new URLSearchParams(location.search).has('staleSymbol') ? 'sha256:stale' : `sha256:${revision}`, score: 1, matchedIndices: [],
-				declarationRange: { start: { lineIndex: 1, columnIndex: 0 }, end: { lineIndex: 3, columnIndex: 1 } },
-				selectionRange: { start: { lineIndex: 1, columnIndex: 9 }, end: { lineIndex: 1, columnIndex: 15 } },
-			}]
-		};
-	},
-} as unknown as ICodebaseSymbolsService, services.get(IWorkspaceContextService)));
+		return [{
+			name: query || 'attach', kind: SymbolKind.Function, location: { uri: URI.file('/workspace/symbol.ts'), range: new Range(2, 10, 2, 16) },
+			data: { source: 'workspaceSymbol', sourceRevision: new URLSearchParams(location.search).has('staleSymbol') ? 'sha256:stale' : `sha256:${revision}`, declarationRange: new Range(2, 1, 4, 2) },
+		}];
+	}),
+}));
 let contextEditorInputs: IResourceEditorInput[] = new URLSearchParams(location.search).has('openImageEditor')
 	? [{ resource: URI.parse('git-image:/index/picture.PNG'), initialBytes: png, contentType: 'image/png', readOnly: true }]
 	: [{ resource: edited, ...(new URLSearchParams(location.search).has('readonlyEditorSnapshot') ? { readOnly: true, initialText: 'Displayed readonly editor version' } : {}) }];

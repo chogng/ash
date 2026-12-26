@@ -793,10 +793,6 @@ type = "disabled"
         .explicit_permissions_for(&trusted_id)
         .unwrap();
 
-    assert_eq!(
-        snapshot.values.codebase.automatic_context,
-        CodebaseAutomaticContext::FirstInvocation
-    );
     assert_eq!(permissions.entries().count(), 15);
     assert!(permissions.allows(Permission::LoadConfig));
     assert!(permissions.allows(Permission::MutateRepository));
@@ -821,7 +817,7 @@ type = "disabled"
 
     let persisted = persisted_config_document(&database_path);
     assert!(persisted.contains(&format!("schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}")));
-    assert!(persisted.contains("[codebase]"));
+    assert!(!persisted.contains("[codebase]"));
     assert!(persisted.contains("[directoryGrants.entries]"));
     assert!(!persisted.contains("semanticCodeIndex"));
     assert!(!persisted.contains("workspaceTrust"));
@@ -878,22 +874,48 @@ provider = "ollama"
     .unwrap();
 
     let store = ConfigStore::open(&database_path).unwrap();
-    let codebase = store.read_snapshot().unwrap().values.codebase;
+    let models = store.read_snapshot().unwrap().values.semantic.unwrap();
 
-    assert_eq!(
-        codebase.models.unwrap().embedding_model,
-        model_ref("ollama", "embed")
-    );
-    assert_eq!(
-        codebase.automatic_context,
-        CodebaseAutomaticContext::FirstInvocation
-    );
+    assert_eq!(models.embedding_model, model_ref("ollama", "embed"));
     let persisted = persisted_config_document(&database_path);
     assert!(!persisted.contains("sourceEgressGrants"));
     assert!(!persisted.contains(&grant));
 
     drop(store);
     remove_config_files(&database_path);
+}
+
+#[test]
+fn retired_index_preferences_preserve_shared_settings_search_models() {
+    for (shared, expected) in [
+        ("", "embed"),
+        (
+            "[semantic.embeddingModel]\nprovider = 'ollama'\nmodel = 'shared'",
+            "shared",
+        ),
+    ] {
+        let database_path = config_path("retired-index-preferences");
+        std::fs::write(
+            database_path.with_extension("toml"),
+            format!(
+                r#"schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}
+[codebase]
+automaticContext = "firstInvocation"
+[codebase.models.embeddingModel]
+provider = "ollama"
+model = "embed"
+{shared}
+"#
+            ),
+        )
+        .unwrap();
+        let store = ConfigStore::open(&database_path).unwrap();
+        let models = store.read_snapshot().unwrap().values.semantic.unwrap();
+        assert_eq!(models.embedding_model, model_ref("ollama", expected));
+        assert!(!persisted_config_document(&database_path).contains("codebase"));
+        drop(store);
+        remove_config_files(&database_path);
+    }
 }
 
 #[test]
@@ -1354,8 +1376,8 @@ fn tui_section_values_are_not_interpreted_by_the_backend() {
 }
 
 #[test]
-fn shared_semantic_models_respect_domain_overrides_and_codebase_opt_out() {
-    let mut document: UserConfigDocument = toml::from_str(
+fn shared_semantic_models_supply_tool_search() {
+    let document: UserConfigDocument = toml::from_str(
         r#"
 [connections.ollama]
 provider = "ollama"
@@ -1372,47 +1394,11 @@ mode = "hybridEmbedding"
     document.validate().unwrap();
     let shared = document.semantic.clone().unwrap();
     let resolved = ResolvedConfig::from(&document);
-    assert_eq!(resolved.codebase.models.as_ref(), Some(&shared));
+    assert_eq!(resolved.semantic.as_ref(), Some(&shared));
     assert_eq!(
         resolved.tool_search.embedding_model.as_ref(),
         Some(&shared.embedding_model)
     );
-
-    let specific = model_ref("ollama", "specific");
-    document.codebase.models = Some(CodebaseModelSelection {
-        embedding_model: specific.clone(),
-        rerank_model: None,
-    });
-    document.tool_search.embedding_model = Some(specific.clone());
-    let resolved = ResolvedConfig::from(&document);
-    assert_eq!(resolved.codebase.models.unwrap().embedding_model, specific);
-    assert_eq!(resolved.tool_search.embedding_model, Some(specific));
-    assert_eq!(resolved.semantic.as_ref(), Some(&shared));
-
-    crate::mutation::apply_command(
-        &mut document,
-        &UserConfigCommand::ConfigureCodebase {
-            models: None,
-            automatic_context: CodebaseAutomaticContext::Off,
-        },
-    )
-    .unwrap();
-    let resolved = ResolvedConfig::from(&document);
-    assert!(resolved.codebase.models.is_none());
-    assert_eq!(resolved.semantic, Some(shared));
-}
-
-#[test]
-fn codebase_config_persists_model_selection_without_runtime_state() {
-    let models = CodebaseModelSelection {
-        embedding_model: model_ref("openai-compatible", "embed-v1"),
-        rerank_model: Some(model_ref("openai-compatible", "rerank-v1")),
-    };
-    let mut config = CodebaseConfig::default();
-    config.replace_models(Some(models.clone()));
-    assert_eq!(config.models, Some(models));
-    config.replace_models(None);
-    assert_eq!(config.models, None);
 }
 
 #[test]

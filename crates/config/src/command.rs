@@ -1,5 +1,3 @@
-use crate::CodebaseAutomaticContext;
-use crate::CodebaseModelSelection;
 use crate::TaskModelSelection;
 use crate::ToolSearchConfig;
 use crate::{
@@ -156,10 +154,6 @@ pub enum UserConfigCommand {
     },
     RemoveLanguageServerConfiguration {
         server_id: LanguageServerId,
-    },
-    ConfigureCodebase {
-        models: Option<CodebaseModelSelection>,
-        automatic_context: CodebaseAutomaticContext,
     },
     ConfigureToolSearch {
         config: ToolSearchConfig,

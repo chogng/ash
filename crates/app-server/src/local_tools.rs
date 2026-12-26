@@ -1630,12 +1630,6 @@ static LOCAL_EXEC_POLICY_HOST_LAYER: LazyLock<ExecPolicyLayer> = LazyLock::new(|
             ExecPolicyEffect::Continue,
         ),
         local_rule(
-            "codebase-read",
-            crate::codebase_retrieval_tool::CODE_RETRIEVAL_TOOL_NAME,
-            ExecPolicyActionKind::SystemOperation,
-            ExecPolicyEffect::AllowUnsandboxed,
-        ),
-        local_rule(
             "built-in:read_instruction",
             "read_instruction",
             ExecPolicyActionKind::SystemOperation,

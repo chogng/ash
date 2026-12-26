@@ -108,13 +108,6 @@ mod call_video;
 mod channel_operations;
 #[cfg(test)]
 mod channel_operations_tests;
-#[path = "server/request_processors/cloud_codebase.rs"]
-mod cloud_codebase_operations;
-#[path = "server/request_processors/codebase.rs"]
-mod codebase_operations;
-#[path = "server/request_processors/retrieval.rs"]
-mod codebase_retrieval_operations;
-mod codebase_runtime;
 #[path = "server/request_processors/collaboration.rs"]
 mod collaboration_operations;
 mod collaboration_runtime;
@@ -259,7 +252,6 @@ mod runtime_extensions;
 mod search_operations;
 #[path = "server/request_processors/secrets.rs"]
 mod secret_operations;
-mod semantic_index_job;
 #[path = "server/request_processors/sessions.rs"]
 mod session_operations;
 #[path = "server/request_processors/session_runtime.rs"]
@@ -270,9 +262,6 @@ mod wire_log;
 #[path = "server/request_processors/skills.rs"]
 mod skill_operations;
 mod subscription_adapter;
-#[path = "server/request_processors/symbols.rs"]
-mod symbol_index_operations;
-mod symbol_index_runtime;
 mod symphony_execution;
 #[path = "server/request_processors/symphony.rs"]
 mod symphony_operations;
@@ -330,8 +319,6 @@ use notification_queue::NotificationQueue;
 use request_serialization::RequestCancellationRegistry;
 use request_serialization::RequestScheduler;
 use update_broker::UpdateBroker;
-
-pub use ash_codebase::CodebaseModels;
 
 pub struct AppServer {
     // Drain admitted work before releasing directory services or the embedded runtime.
@@ -442,13 +429,10 @@ pub struct AppServer {
     environment_state: EnvironmentStateMode,
     debug_workspaces: Option<Arc<ash_debug_manager::DebugWorkspaceStore>>,
     debug_sessions: Arc<ash_debug_manager::DebugSessions>,
-    codebase_models: Option<CodebaseModels>,
     settings_search: settings_search::SettingsSearch,
     provider_runtime: Option<Arc<ash_model_provider::ModelProviderRuntime>>,
     network_diagnostics: Option<network_operations::NetworkDiagnostics>,
     semantic_model_provider: Option<Arc<dyn ash_model_provider::SemanticModelProvider>>,
-    cloud_codebase_storage_root: Option<std::path::PathBuf>,
-    cloud_codebase_providers: ash_cloud_codebase::CloudCodebaseProviderRegistry,
     pub(super) slash_commands: SlashCommandCatalog,
     agent_extensions: Arc<ExtensionRegistry>,
     git_attribution_policy: Option<Arc<dyn git_attribution::GitAttributionPolicySource>>,
@@ -950,19 +934,6 @@ impl AppServer {
             &self.threads,
         )
     }
-    fn cloud_codebase_processor(
-        &self,
-    ) -> cloud_codebase_operations::CloudCodebaseRequestProcessor<'_, Self> {
-        cloud_codebase_operations::CloudCodebaseRequestProcessor::new(self)
-    }
-    fn codebase_processor(&self) -> codebase_operations::CodebaseRequestProcessor<'_, Self> {
-        codebase_operations::CodebaseRequestProcessor::new(self, &self.config)
-    }
-    fn retrieval_processor(
-        &self,
-    ) -> codebase_retrieval_operations::CodebaseRetrievalRequestProcessor<'_, Self> {
-        codebase_retrieval_operations::CodebaseRetrievalRequestProcessor::new(self)
-    }
     fn config_processor(&self) -> config_operations::ConfigRequestProcessor<'_, Self> {
         config_operations::ConfigRequestProcessor::new(
             self,
@@ -1121,9 +1092,6 @@ impl AppServer {
             &self.updates,
             &self.workflows,
         )
-    }
-    fn symbol_processor(&self) -> symbol_index_operations::SymbolIndexRequestProcessor<'_, Self> {
-        symbol_index_operations::SymbolIndexRequestProcessor::new(self)
     }
     fn symphony_processor(&self) -> symphony_operations::SymphonyRequestProcessor<'_, Self> {
         symphony_operations::SymphonyRequestProcessor::new(
@@ -1707,13 +1675,10 @@ impl AppServer {
             environment_state: EnvironmentStateMode::Unconfigured,
             debug_workspaces: None,
             debug_sessions: Arc::default(),
-            codebase_models: None,
             settings_search: settings_search::SettingsSearch::default(),
             provider_runtime: None,
             network_diagnostics: None,
             semantic_model_provider: None,
-            cloud_codebase_storage_root: None,
-            cloud_codebase_providers: ash_cloud_codebase::CloudCodebaseProviderRegistry::default(),
             slash_commands: SlashCommandCatalog::default(),
             agent_extensions,
             git_attribution_policy: None,
@@ -2935,14 +2900,6 @@ impl AppServer {
         self
     }
 
-    /// Configures the executable that dispatches the internal sandbox PTY role.
-
-    /// Installs immutable embedding/rerank adapters for local semantic indexing.
-    pub(crate) fn with_codebase_models(mut self, models: CodebaseModels) -> Self {
-        self.codebase_models = Some(models);
-        self
-    }
-
     pub(crate) fn with_provider_runtime(
         mut self,
         runtime: Arc<ash_model_provider::ModelProviderRuntime>,
@@ -2956,23 +2913,6 @@ impl AppServer {
         provider: Arc<dyn ash_model_provider::SemanticModelProvider>,
     ) -> Self {
         self.semantic_model_provider = Some(provider);
-        self
-    }
-
-    pub(crate) fn with_cloud_codebase_storage_root(
-        mut self,
-        storage_root: impl Into<std::path::PathBuf>,
-    ) -> Self {
-        self.cloud_codebase_storage_root = Some(storage_root.into());
-        self
-    }
-
-    /// Installs policy- and credential-bound cloud codebase provider adapters for this host.
-    pub fn with_cloud_codebase_providers(
-        mut self,
-        providers: ash_cloud_codebase::CloudCodebaseProviderRegistry,
-    ) -> Self {
-        self.cloud_codebase_providers = providers;
         self
     }
 
@@ -5337,11 +5277,6 @@ impl AppServer {
                     .tool_search_configure(&request.params)
                     .await
             }
-            Some(ClientMethod::CodebaseConfigure) => {
-                self.config_processor()
-                    .codebase_configure(&request.params)
-                    .await
-            }
             Some(ClientMethod::CommitMessageAuthorize) => {
                 self.config_processor()
                     .commit_message_authorize(&request.params)
@@ -6301,40 +6236,6 @@ impl AppServer {
                     .content_search_cancel(connection, &request.params)
                     .await
             }
-            Some(ClientMethod::CodebaseStatus) => {
-                self.codebase_processor().codebase_status(&request.params)
-            }
-            Some(ClientMethod::CodebaseSearch) => {
-                self.codebase_processor()
-                    .codebase_search(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CodebaseSymbolsStatus) => {
-                self.symbol_processor().symbol_index_status(&request.params)
-            }
-            Some(ClientMethod::CodebaseSymbolsSearch) => {
-                self.symbol_processor()
-                    .symbol_index_search(&request.params)
-                    .await
-            }
-            Some(ClientMethod::DocumentOverlaySynchronize) => {
-                self.symbol_processor()
-                    .document_overlay_synchronize(&request.params)
-                    .await
-            }
-            Some(ClientMethod::DocumentOverlayClose) => self
-                .symbol_processor()
-                .document_overlay_close(&request.params),
-            Some(ClientMethod::CodebaseRetrieve) => {
-                self.retrieval_processor()
-                    .code_retrieve(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CodebaseRebuild) => {
-                self.codebase_processor()
-                    .codebase_rebuild(&request.params)
-                    .await
-            }
             Some(ClientMethod::GrepIndexStatus) => self
                 .search_processor()
                 .grep_index_status(&request.params, cancellation),
@@ -6344,31 +6245,6 @@ impl AppServer {
             Some(ClientMethod::GrepIndexDisableAndDelete) => {
                 self.config_processor()
                     .grep_index_disable_and_delete(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CloudCodebaseStatus) => {
-                self.cloud_codebase_processor()
-                    .cloud_codebase_status(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CloudCodebasePreview) => {
-                self.cloud_codebase_processor()
-                    .cloud_codebase_preview(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CloudCodebaseAuthorize) => {
-                self.cloud_codebase_processor()
-                    .cloud_codebase_authorize(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CloudCodebaseSync) => {
-                self.cloud_codebase_processor()
-                    .cloud_codebase_sync(&request.params)
-                    .await
-            }
-            Some(ClientMethod::CloudCodebaseRevoke) => {
-                self.cloud_codebase_processor()
-                    .cloud_codebase_revoke(&request.params)
                     .await
             }
             Some(ClientMethod::TerminalProfileList) => {

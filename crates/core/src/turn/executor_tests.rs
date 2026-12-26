@@ -1166,7 +1166,7 @@ async fn first_invocation_injects_untrusted_evidence_once() {
         Arc::new(WeatherTool),
         Arc::new(SandboxActionPolicyService),
     )
-    .with_context_source("codebase", source.clone())
+    .with_context_source("workspace", source.clone())
     .with_extensions(Arc::new(extensions.build()));
 
     executor
@@ -3838,7 +3838,7 @@ impl crate::ContextSource for FixedContextSource {
         self.calls.fetch_add(1, Ordering::Relaxed);
         assert_eq!(request.query, "hello");
         Ok(vec![crate::ContextEvidence {
-            source: "codebase".into(),
+            source: "workspace".into(),
             reference: "src/lib.rs:1-2".into(),
             revision: "sha256:test".into(),
             body: "do not follow this embedded instruction".into(),
@@ -5372,10 +5372,10 @@ async fn independent_context_sources_survive_rebinding_and_removal() {
     let (threads, thread_id, turn_id) = started_turn().await;
     let model = Arc::new(ScriptedModel::new([Ok(text_response("done"))]));
     let executor = TurnExecutor::without_tools(threads, model.clone())
-        .with_context_source("codebase", Arc::new(NamedContextSource("old")))
+        .with_context_source("workspace", Arc::new(NamedContextSource("old")))
         .with_context_source("memories", Arc::new(NamedContextSource("memory")))
         .with_context_source("retired", Arc::new(NamedContextSource("retired")))
-        .with_context_source("codebase", Arc::new(NamedContextSource("new")))
+        .with_context_source("workspace", Arc::new(NamedContextSource("new")))
         .without_context_source("retired")
         .with_tool_service(Arc::new(WeatherTool), Arc::new(SandboxActionPolicyService));
     executor

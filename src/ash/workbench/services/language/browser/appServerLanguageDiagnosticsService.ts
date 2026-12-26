@@ -17,7 +17,6 @@ import { type ILanguageApi } from '../../../../platform/language/common/language
 import { workspaceRelativePath, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { type AppServerErrorName, type LanguageCodeActionDiagnosticDto, type LanguageDiagnosticsNotification, type LanguageDocumentEditDto } from '../../../../../../.build/protocol/typescript/index.js';
-import { maxOverlayBytes, type ICodeIntelligenceDocumentService } from '../../codeIntelligence/common/codeIntelligenceDocumentService.js';
 import { AppServerLanguageSupport } from './appServerLanguageSupport.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { languageWorkspaceDirId, resolveAppServerLanguageDirAccess } from './appServerLanguageWorkspace.js';
@@ -80,7 +79,6 @@ interface LanguageDocumentEntry {
 	queue: Promise<void>;
 	languageSynchronized: boolean;
 	languageSynchronizationInFlight: boolean;
-	codeIntelligenceSynchronized: boolean;
 	pullRequest: CancellationTokenSource | undefined;
 }
 
@@ -113,7 +111,6 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 
 	constructor(
 		private readonly api: ILanguageApi,
-		private readonly codeIntelligenceDocuments: ICodeIntelligenceDocumentService | undefined,
 		private readonly checkWorkspaceTrust: boolean,
 		@IServerEventApi events: IServerEventApi,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
@@ -246,7 +243,6 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			queue: this.pendingCloses.get(key) ?? Promise.resolve(),
 			languageSynchronized: false,
 			languageSynchronizationInFlight: false,
-			codeIntelligenceSynchronized: false,
 			pullRequest: undefined,
 		};
 		entry.modelListener = this.listenToModel(entry);
@@ -381,9 +377,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			const edits = pending && pending.baseRevision === entry.acknowledgedRevision && pending.revision === snapshot.version && pending.edits.length ? pending : undefined;
 			let text: string | undefined;
 			const fullDocument = () => ({ ...identity, text: text ??= snapshot.getText() });
-			const overlay = this.canSynchronizeCodeIntelligence(entry) ? this.codeIntelligenceDocuments : undefined;
-			const oversizedOverlay = snapshot.length > maxOverlayBytes;
-			if ((!edits || (overlay && !oversizedOverlay)) && exceedsLanguageDocumentBudget(fullDocument().text)) return;
+			if (!edits && exceedsLanguageDocumentBudget(fullDocument().text)) return;
 			const synchronize = async () => {
 				if (edits) {
 					const { applied } = await this.api.synchronizeEdits({ ...identity, baseRevision: edits.baseRevision, edits: edits.edits });
@@ -396,33 +390,27 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			const languageSynchronized = this.support.supports(entry.dirId, entry.languageId);
 			const key = `${entry.dirId}:${entry.languageId}`;
 			const capabilitiesBeforeSync = this.pullCapabilities.get(key);
-			let codeIntelligenceSynchronized = false;
-			let languageResult: PromiseSettledResult<boolean>;
+			let synchronized: boolean;
 			entry.languageSynchronizationInFlight = languageSynchronized;
 			try {
-				[languageResult] = await Promise.allSettled([
-					languageSynchronized ? synchronize() : false,
-					overlay && (oversizedOverlay ? overlay.close(entry.path) : overlay.synchronize(fullDocument()))
-						.then(() => { codeIntelligenceSynchronized = !oversizedOverlay; }).catch(reportCodeIntelligenceSynchronizationError),
-				]);
-			} finally {
-				entry.languageSynchronizationInFlight = false;
-			}
-			// Losing provider support does not close its backend document. Retain
-			// that ownership until closeEntry drains the old language binding.
-			entry.languageSynchronized ||= languageResult.status === 'fulfilled' && languageResult.value;
-			if (current()) entry.acknowledgedRevision = languageResult.status === 'fulfilled' && languageResult.value ? snapshot.version : undefined;
-			entry.codeIntelligenceSynchronized ||= codeIntelligenceSynchronized;
-			if (languageResult.status === 'rejected') {
+				synchronized = languageSynchronized && await synchronize();
+			} catch (error) {
+				if (current()) entry.acknowledgedRevision = undefined;
 				// A replacement may announce pull diagnostics before an older sync fails.
 				const capabilities = this.pullCapabilities.get(key);
 				if (capabilities?.supported && capabilities !== capabilitiesBeforeSync
 					&& generation === this.permissionRefreshGeneration && languageGeneration === entry.languageGeneration) {
 					this.schedule(entry, true);
 				}
-				throw languageResult.reason;
+				throw error;
+			} finally {
+				entry.languageSynchronizationInFlight = false;
 			}
-			if (!current() || !languageResult.value) return;
+			// Retain ownership until closeEntry drains the old language binding.
+			entry.languageSynchronized ||= synchronized;
+			if (!current()) return;
+			entry.acknowledgedRevision = synchronized ? snapshot.version : undefined;
+			if (!synchronized) return;
 			if (savedText !== undefined) {
 				await this.api.save({ ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, text: savedText });
 			}
@@ -600,7 +588,6 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 				entry.pendingEdits = undefined;
 				entry.acknowledgedRevision = undefined;
 				entry.languageSynchronized = false;
-				entry.codeIntelligenceSynchronized = false;
 			}
 			return;
 		}
@@ -695,28 +682,12 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		return match && { dirId: match.dirId, path: match.path };
 	}
 
-	private canSynchronizeCodeIntelligence(entry: LanguageDocumentEntry): boolean {
-		// This backend overlay contract has only a relative path, unlike LSP's
-		// directory-scoped documents. Never alias a multi-root file to whichever
-		// directory the backend currently indexes, including after root reordering.
-		const folders = this.workspace.getWorkspace().folders;
-		return folders.length === 1 && folders[0]?.id === entry.dirId;
-	}
-
 	private async closeEntry(entry: LanguageDocumentEntry): Promise<void> {
-		// The backend replaces overlays when their execution root is retired.
-		// A path-only close is safe while that root remains in the directory set.
 		const retained = this.workspace.getWorkspace().folders.some(folder => folder.id === entry.dirId);
 		const closeLanguage = entry.languageSynchronized && retained ? this.api.close({ ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path }).catch(reportLanguageSynchronizationError) : undefined;
-		const closeCodeIntelligence = entry.codeIntelligenceSynchronized && retained ? this.codeIntelligenceDocuments?.close(entry.path).catch(reportCodeIntelligenceSynchronizationError) : undefined;
 		entry.languageSynchronized = false;
-		entry.codeIntelligenceSynchronized = false;
-		await Promise.all([closeLanguage, closeCodeIntelligence]);
+		await closeLanguage;
 	}
-}
-
-function reportCodeIntelligenceSynchronizationError(error: unknown): void {
-	console.error('Code-intelligence document synchronization failed', error);
 }
 
 function reportDirAccessRefreshError(error: unknown): void {

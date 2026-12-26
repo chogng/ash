@@ -11,8 +11,7 @@ Valid external IDs survive unchanged even when no built-in parser supports them.
 glob, suffix and first-line precedence matches the Editor and is checked against the same
 `test/fixtures/languages/associations.json` corpus in both runtimes.
 
-Codebase scanning and materialization use these associations. Codebase stores persist the
-canonical ID; `ash-syntax::SyntaxLanguage::for_language` independently selects parser
+`ash-syntax::SyntaxLanguage::for_language` independently selects parser
 support. LSP coordination uses the same ID validation. Document text, editing-rule
 registration and user overrides, provider registration, LSP processes and syntax trees
 keep their existing owners.

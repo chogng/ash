@@ -243,14 +243,14 @@ test('Symbol admission captures the declaration range while Search retains revis
 	const owner = services(resources, async () => { assert.fail('Symbol attachment must read unsaved source'); }, options);
 	const symbol: IWorkspaceSymbol = {
 		name: 'captured', kind: SymbolKind.Function, location: { uri: URI.file('/workspace/source.ts'), range: new Range(2, 10, 2, 18) },
-		data: { source: 'codebaseSymbols', declarationRange: new Range(2, 1, 2, 23) },
+		data: { source: 'workspaceSymbol', declarationRange: new Range(2, 1, 2, 23) },
 	};
 	const resolver = owner.get(IChatAttachmentResolveService);
 	const [captured] = await resolver.resolveSymbolsAttachContext([symbol]);
 	options.text = 'Changed after capture';
 	assert.equal(captured!.resource!.fragment, '2,1-2,23');
 	assert.equal((await captured!.resolve()).content, 'Symbol: captured\nSource: file:///workspace/source.ts#2,1-2,23\n\nfunction captured() {}');
-	await assert.rejects(resolver.resolveSymbolsAttachContext([{ ...symbol, data: { source: 'codebaseSymbols', sourceRevision: 'sha256:stale' } }]), /source changed/u);
+	await assert.rejects(resolver.resolveSymbolsAttachContext([{ ...symbol, data: { source: 'workspaceSymbol', sourceRevision: 'sha256:stale' } }]), /source changed/u);
 });
 
 

@@ -250,10 +250,6 @@ fn registry_method_and_notification_names_are_unique() {
     assert!(methods.contains("grep/search/start"));
     assert!(methods.contains("grep/search/read"));
     assert!(methods.contains("grep/search/cancel"));
-    assert!(methods.contains("codebase/status"));
-    assert!(methods.contains("codebase/search"));
-    assert!(methods.contains("codebase/retrieve"));
-    assert!(methods.contains("codebase/rebuild"));
     assert!(methods.contains("terminal/profile/list"));
     assert!(methods.contains("terminal/create"));
     assert!(methods.contains("terminal/attach"));
@@ -732,18 +728,6 @@ fn dto_driven_typescript_preserves_model_ref_and_patch_shape() {
     assert!(typescript.contains("export type DirContributionsDto ="));
     assert!(typescript.contains(r#""fs/changed": { method: "fs/changed" }"#));
     assert!(typescript.contains(r#""grep/search/start": { method: "grep/search/start" }"#));
-    assert!(typescript.contains(r#""codebase/search": { method: "codebase/search" }"#));
-    assert!(typescript.contains(r#""codebase/retrieve": { method: "codebase/retrieve" }"#));
-    assert!(typescript.contains(r#""codebase/cloud/status": { method: "codebase/cloud/status" }"#));
-    assert!(
-        typescript.contains(r#""codebase/cloud/preview": { method: "codebase/cloud/preview" }"#)
-    );
-    assert!(
-        typescript
-            .contains(r#""codebase/cloud/authorize": { method: "codebase/cloud/authorize" }"#)
-    );
-    assert!(typescript.contains(r#""codebase/cloud/sync": { method: "codebase/cloud/sync" }"#));
-    assert!(typescript.contains(r#""codebase/cloud/revoke": { method: "codebase/cloud/revoke" }"#));
     assert!(typescript.contains(r#""terminal/profile/list": { method: "terminal/profile/list" }"#));
     assert!(typescript.contains(r#""terminal/create": { method: "terminal/create" }"#));
     assert!(typescript.contains(r#""terminal/attach": { method: "terminal/attach" }"#));
@@ -760,20 +744,6 @@ fn dto_driven_typescript_preserves_model_ref_and_patch_shape() {
     assert!(typescript.contains("export type TerminalCommandStatusEvent ="));
     assert!(typescript.contains("export type TerminalReadResult ="));
     assert!(typescript.contains("export type ContentSearchMatch ="));
-    assert!(typescript.contains("export type CodebaseStatusResult ="));
-    assert!(typescript.contains("sourceState: CodebaseStateDto"));
-    assert!(typescript.contains("embedding: CodebaseEmbeddingStatusDto"));
-    assert!(typescript.contains("export type CodebaseSearchResult ="));
-    assert!(typescript.contains("export type CodebaseRetrievalResult ="));
-    assert!(typescript.contains("rrfScore: number"));
-    assert!(
-        typescript.contains("export type CodebaseDeploymentModeDto = \"localOnly\" | \"cloud\";")
-    );
-    assert!(!typescript.contains("CloudCodebaseModeDto"));
-    assert!(!typescript.contains("cloudManaged"));
-    assert!(typescript.contains("export type CloudCodebaseSelectionDto ="));
-    assert!(typescript.contains("export type CloudCodebaseStatusResult ="));
-    assert!(typescript.contains("syncedLocalGeneration: number | null"));
     assert!(typescript.contains("export type TurnInteraction ="));
     assert!(typescript.contains("export type PendingInteraction ="));
     assert!(
@@ -804,12 +774,6 @@ fn dto_driven_schema_contains_registered_rpc_envelopes() {
     assert!(definitions.contains_key("ToolMode"));
     assert!(definitions.contains_key("ContentSearchStartParams"));
     assert!(definitions.contains_key("ContentSearchReadResult"));
-    assert!(definitions.contains_key("CodebaseStatusResult"));
-    assert!(definitions.contains_key("CodebaseEmbeddingStatusDto"));
-    assert!(definitions.contains_key("CodebaseSearchParams"));
-    assert!(definitions.contains_key("CodebaseSearchResult"));
-    assert!(definitions.contains_key("CodebaseRetrievalParams"));
-    assert!(definitions.contains_key("CodebaseRetrievalResult"));
     assert!(definitions.contains_key("TerminalProfile"));
     assert!(definitions.contains_key("TerminalProfileSelection"));
     assert!(definitions.contains_key("TerminalProfileListResult"));

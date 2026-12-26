@@ -33,7 +33,6 @@ pub struct ConfigProvenance {
     pub hooks: BTreeMap<HookId, ConfigValueSource>,
     pub language_servers: BTreeMap<LanguageServerId, ConfigValueSource>,
     pub tool_search: ConfigValueSource,
-    pub codebase: ConfigValueSource,
 }
 
 impl ConfigProvenance {
@@ -118,7 +117,6 @@ impl ConfigProvenance {
                 .map(|id| (id, ConfigValueSource::User))
                 .collect(),
             tool_search: ConfigValueSource::User,
-            codebase: ConfigValueSource::User,
         }
     }
 }

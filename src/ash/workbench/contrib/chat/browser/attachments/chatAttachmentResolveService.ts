@@ -119,7 +119,7 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 			if (signal?.aborted) throw new CancellationError();
 			if (source === undefined) throw new Error(localize('chat.context.symbolChanged', 'The symbol source changed. Search again to attach its current code.'));
 			const data = symbol.data as { source?: unknown; declarationRange?: unknown; } | undefined;
-			const range = data?.source === 'codebaseSymbols' && Range.isIRange(data.declarationRange) ? Range.lift(data.declarationRange) : symbol.location.range;
+			const range = data?.source === 'workspaceSymbol' && Range.isIRange(data.declarationRange) ? Range.lift(data.declarationRange) : symbol.location.range;
 			const code = getTextInRange(source, range)?.replace(/\r\n?/gu, '\n');
 			if (code === undefined) throw new Error(localize('chat.context.symbolRangeUnavailable', 'The symbol source range is no longer available'));
 			if (!code.trim()) throw new Error(localize('chat.context.symbolEmpty', 'The symbol has no source text to attach'));

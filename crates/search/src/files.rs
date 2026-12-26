@@ -57,8 +57,8 @@ impl Service {
         cancellation: &CancellationToken,
     ) -> Result<GlobResult, Error> {
         let scope = ash_file_search::checked_scope(dir, query, cancellation).map_err(path_error)?;
-        let relative = scope
-            .strip_prefix(dir.canonical_path())
+        let relative = dir
+            .strip_canonical_prefix(&scope)
             .map_err(|error| Error::InvalidInput(error.to_string()))?;
         let normalized;
         let indexed = if relative.as_os_str() == query.scope.as_os_str() {

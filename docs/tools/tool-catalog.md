@@ -15,7 +15,7 @@
 | ToolSet          | 数量 | 完整工具成员                                                                                                                                                                                                                                                                                |
 | ---------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `files`          |    4 | `read_file`、`write_file`、`edit`、`apply_patch`                                                                                                                                                                                                                                            |
-| `search`         |    3 | `grep`、`glob`、`search_code`                                                                                                                                                                                                                                                               |
+| `search`         |    2 | `grep`、`glob`                                                                                                                                                                                                                                                                              |
 | `execution`      |    3 | `shell-command`、`shell-session`、`environment`                                                                                                                                                                                                                                             |
 | `tasks`          |    5 | `tasks_list`、`tasks_run`、`tasks_status`、`tasks_output`、`tasks_cancel`                                                                                                                                                                                                                   |
 | `browser`        |   15 | `browser_list_pages`、`browser_open`、`browser_observe`、`browser_navigate`、`browser_click`、`browser_type`、`browser_scroll`、`browser_hover`、`browser_drag`、`browser_handle_dialog`、`browser_run_playwright`、`browser_back`、`browser_reload`、`browser_screenshot`、`browser_close` |
@@ -65,13 +65,12 @@ ToolSet：`files`（目标）。
 
 ToolSet：`search`（目标）。
 
-定义：[本地搜索工具](../../crates/app-server/src/local_tools/suite.rs)、[代码检索](../../crates/app-server/src/codebase_retrieval_tool.rs)。
+定义：[本地搜索工具](../../crates/app-server/src/local_tools/suite.rs)。
 
-| 工具          | 用途／主要操作                   | ToolSet（目标） | 执行归属与条件                                    |
-| ------------- | -------------------------------- | --------------- | ------------------------------------------------- |
-| `grep`        | 在授权路径按正则搜索文件内容     | `search`        | 文本搜索服务；支持 glob、路径及大小写筛选         |
-| `glob`        | 按 glob 查找文件路径             | `search`        | 文件搜索服务；在授权目录中返回有界结果            |
-| `search_code` | 按自然语言／符号检索索引代码片段 | `search`        | Codebase 服务；依赖已装配索引；可报告语义检索降级 |
+| 工具   | 用途／主要操作               | ToolSet（目标） | 执行归属与条件                            |
+| ------ | ---------------------------- | --------------- | ----------------------------------------- |
+| `grep` | 在授权路径按正则搜索文件内容 | `search`        | 文本搜索服务；支持 glob、路径及大小写筛选 |
+| `glob` | 按 glob 查找文件路径         | `search`        | 文件搜索服务；在授权目录中返回有界结果    |
 
 ### 3. 命令与进程（3）
 

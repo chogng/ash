@@ -47,9 +47,6 @@ crates/
 ├── shell-command/        # concrete approved-process executor
 ├── file-system/          # concrete read-only filesystem executor
 ├── file-search/          # directory path fuzzy search + CLI
-├── codebase/             # 目录代码事实、存储接口、检索融合与复核
-├── codebase-store/       # Codebase SQLite 表、迁移、查询与记录映射
-├── cloud-codebase/       # 可选云端语义增强、授权、同步与删除恢复
 ├── slash-commands/       # headless catalog, input grammar and interaction state
 ├── slash-launcher/       # product-selected list composition, slash query and selection state
 ├── file-watcher/         # shared filesystem invalidation hints
@@ -146,18 +143,6 @@ syntax token、folding range、document symbol 和 parse diagnostic snapshot。�
 不监听目录、不保存符号索引，也不依赖 legacy editor runtime、`ash-editor` 或 `ash-lsp`。具体消费方通过各自的领域契约使用分析结果。跨编辑器
 所有权与演进阶段见 [`syntax-analysis.md`](syntax-analysis.md)，当前 API 和修改路径见
 [`syntax/README.md`](../crates/syntax/README.md)。
-
-`ash-codebase` 当前拥有获准 `Dir` 内的 ignore-aware scan、syntax-assisted/fallback
-chunking、stable revision/chunk identity、local SQLite generation 与 FTS5 retrieval。它消费
-`ash-syntax` declaration facts，但不把 directory lifecycle 下沉给 parser；App Server 拥有 watcher、
-profile placement 和 RPC state。跨层隐私与云端边界见 [`codebase.md`](codebase.md)，实现契约见
-[`codebase/README.md`](../crates/codebase/README.md)。
-
-`ash-codebase` 当前拥有目录扫描、切分、revision/identity、本地全文与符号数据、可选设备内模型
-向量、候选融合、当前源码复核和 byte budget。`ash-cloud-codebase` 只消费它复核后的 exact chunks，
-完成可选云端语义索引与查询，并持久化 grant、远端身份、generation 和删除恢复状态。具体 contract 见
-[`codebase/README.md`](../crates/codebase/README.md) 与
-[`cloud-codebase/README.md`](../crates/cloud-codebase/README.md)。
 
 Desktop 与 TUI 分别拥有自己的主题与界面状态。它们通过共享协议消费文件、语言和工作区能力，不共享编辑器状态或界面控件。
 

@@ -61,8 +61,6 @@ import { IExtensionBackendApi } from '../../platform/extensions/common/extension
 import { IExtensionApi } from '../../platform/extensions/common/extensionApi.js';
 import { IContentSearchService, IContentSearchConfigurationService } from '../../platform/search/common/search.js';
 import { IAiSettingsSearchService } from '../../workbench/services/aiSettingsSearch/common/aiSettingsSearch.js';
-import { ICodebaseService } from '../../platform/codebase/common/codebaseService.js';
-import { AppServerCodebaseService } from '../../workbench/services/codebase/browser/appServerCodebaseService.js';
 import { FileContentSearchService } from '../../platform/search/browser/searchService.js';
 import { ChatContextKeys } from '../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IChatEditingService } from '../../workbench/contrib/chat/common/editing/chatEditingService.js';
@@ -616,7 +614,6 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(INetworkDiagnosticsService, options.api.networkDiagnostics);
 		services.registerInstance(IContentSearchConfigurationService, options.api.contentSearchConfiguration);
 		if (options.api.aiSettingsSearch) services.registerInstance(IAiSettingsSearchService, options.api.aiSettingsSearch);
-		services.registerInstance(ICodebaseService, new AppServerCodebaseService(options.api.codebase));
 		if (!services.has(ITelemetryService)) { services.registerInstance(ITelemetryService, NullTelemetryService); }
 		services.registerInstance(IApprovalEnvironmentService, options.api.approvalEnvironment);
 		services.registerInstance(IVoiceCodeTranscriptionBackendService, options.api.dictation);
@@ -818,7 +815,7 @@ export abstract class Workbench extends Disposable {
 		services.registerSingleton(ILanguageServerLifecycleService, () => services.createInstance(AppServerLanguageLifecycleService));
 		const languageLifecycle = options.api.appServer.isAvailable ? services.get(ILanguageServerLifecycleService) : undefined;
 		// A disconnected preview needs local syntax, not server diagnostics or model sync.
-		const createDiagnostics = () => services.createInstance(AppServerLanguageDiagnosticsService, options.api.language, undefined, checkWorkspaceTrust);
+		const createDiagnostics = () => services.createInstance(AppServerLanguageDiagnosticsService, options.api.language, checkWorkspaceTrust);
 		const languageDiagnosticsService = options.api.appServer.isAvailable ? this._register(createDiagnostics()) : undefined;
 		if (languageDiagnosticsService) {
 			services.registerInstance(ILanguageDiagnosticsService, languageDiagnosticsService);
