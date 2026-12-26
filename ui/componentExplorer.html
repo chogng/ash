@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Ash UI</title>
+		<script type="module" crossorigin src="./assets/editorColors-C8PY8DVS.js"></script>
+		<script type="module" crossorigin src="./assets/clipboardService-D6dE9anc.js"></script>
+		<script type="module" crossorigin src="./assets/chatPills-CH32-sH4.js"></script>
+		<script type="module" crossorigin src="./assets/fixtureUtils-DbJ8pe1q.js"></script>
+		<script type="module" crossorigin src="./assets/componentExplorer-BA-GuccM.js"></script>
+		<link rel="stylesheet" crossorigin href="./assets/editorColors-B4JNkoD6.css">
+		<link rel="stylesheet" crossorigin href="./assets/clipboardService-Ch7rHCds.css">
+		<link rel="stylesheet" crossorigin href="./assets/chatPills-BIWR3PbI.css">
+		<link rel="stylesheet" crossorigin href="./assets/componentExplorer-CA-OBv-6.css">
+	</head>
+	<body data-mode="explorer">
+		<main class="ash-component-explorer">
+			<aside>
+				<header class="brand">
+					<span id="brand-icon"></span>Ash UI
+				</header>
+				<label class="search">
+					<span id="search-icon"></span>
+					<input
+						id="fixture-filter"
+						type="search"
+						aria-label="Filter fixtures"
+						placeholder="Find a component"
+					/>
+				</label>
+				<nav id="fixtures" aria-label="Component fixtures"></nav>
+				<p id="no-results" hidden>No matching components</p>
+			</aside>
+			<section aria-label="Fixture preview">
+				<header class="toolbar">
+					<span id="section"></span>
+					<div class="toolbar-actions">
+						<label
+							>Theme
+							<select id="theme"></select
+						></label>
+						<label
+							>Width
+							<select id="width">
+								<option value="">Default</option>
+								<option value="320">320 px</option>
+								<option value="768">768 px</option>
+							</select></label
+						>
+						<button id="copy-link">Copy link</button>
+					</div>
+				</header>
+				<div class="content">
+					<h1 id="title"></h1>
+					<p id="description"></p>
+					<div class="playground">
+						<div class="stage">
+							<iframe
+								id="preview"
+								title="Component fixture preview"
+							></iframe>
+						</div>
+						<div
+							id="controls"
+							role="group"
+							aria-labelledby="controls-heading"
+							hidden
+						>
+							<header>
+								<h2 id="controls-heading">Properties</h2>
+								<button id="defaults">Reset</button>
+							</header>
+							<div id="fields"></div>
+						</div>
+					</div>
+					<div id="usage" hidden>
+						<header>
+							<h2>Usage</h2>
+							<button id="copy-code">Copy code</button>
+						</header>
+						<pre><code id="example"></code></pre>
+					</div>
+					<div id="keyboard" hidden>
+						<h2>Keyboard</h2>
+						<p></p>
+					</div>
+					<div id="source" hidden>
+						<h2>Source</h2>
+						<code></code>
+						<code id="example-source"></code>
+					</div>
+					<footer>
+						<div class="diagnostics">
+							<code id="status" role="status"></code>
+							<button id="reverse" disabled>Reverse CSS</button>
+							<button id="reset" disabled>Reset CSS</button>
+						</div>
+						<details>
+							<summary>Stylesheet source order</summary>
+							<ol id="stylesheets"></ol>
+						</details>
+					</footer>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

@@ -1,0 +1,2334 @@
+[
+  {
+    "id": "actions/Button/ash-dark",
+    "name": "Button",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Trigger a single action. Reserve primary for the main action and danger for destructive changes.",
+    "keyboard": "Tab moves focus. Enter or Space activates the button. Icon-only buttons keep the label as their accessible name.",
+    "controls": {
+      "presentation": [
+        "primary",
+        "secondary",
+        "quiet",
+        "danger"
+      ],
+      "size": [
+        "standard",
+        "small"
+      ],
+      "content": [
+        "Text and icon",
+        "Text",
+        "Icon only"
+      ],
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=actions%2FButton%2Fash-dark"
+  },
+  {
+    "id": "actions/Button/ash-high-contrast-dark",
+    "name": "Button",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Trigger a single action. Reserve primary for the main action and danger for destructive changes.",
+    "keyboard": "Tab moves focus. Enter or Space activates the button. Icon-only buttons keep the label as their accessible name.",
+    "controls": {
+      "presentation": [
+        "primary",
+        "secondary",
+        "quiet",
+        "danger"
+      ],
+      "size": [
+        "standard",
+        "small"
+      ],
+      "content": [
+        "Text and icon",
+        "Text",
+        "Icon only"
+      ],
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=actions%2FButton%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "actions/Button/ash-high-contrast-light",
+    "name": "Button",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Trigger a single action. Reserve primary for the main action and danger for destructive changes.",
+    "keyboard": "Tab moves focus. Enter or Space activates the button. Icon-only buttons keep the label as their accessible name.",
+    "controls": {
+      "presentation": [
+        "primary",
+        "secondary",
+        "quiet",
+        "danger"
+      ],
+      "size": [
+        "standard",
+        "small"
+      ],
+      "content": [
+        "Text and icon",
+        "Text",
+        "Icon only"
+      ],
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=actions%2FButton%2Fash-high-contrast-light"
+  },
+  {
+    "id": "actions/Button/ash-light",
+    "name": "Button",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Trigger a single action. Reserve primary for the main action and danger for destructive changes.",
+    "keyboard": "Tab moves focus. Enter or Space activates the button. Icon-only buttons keep the label as their accessible name.",
+    "controls": {
+      "presentation": [
+        "primary",
+        "secondary",
+        "quiet",
+        "danger"
+      ],
+      "size": [
+        "standard",
+        "small"
+      ],
+      "content": [
+        "Text and icon",
+        "Text",
+        "Icon only"
+      ],
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=actions%2FButton%2Fash-light"
+  },
+  {
+    "id": "actions/ButtonWithDropdown/ash-dark",
+    "name": "ButtonWithDropdown",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A primary action and related alternatives share a split button. Actions only update the preview.",
+    "keyboard": "Focus the arrow button and press ArrowDown to open the menu. Escape returns focus to the trigger.",
+    "preview": "componentExplorer.html?fixture=actions%2FButtonWithDropdown%2Fash-dark"
+  },
+  {
+    "id": "actions/ButtonWithDropdown/ash-high-contrast-dark",
+    "name": "ButtonWithDropdown",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A primary action and related alternatives share a split button. Actions only update the preview.",
+    "keyboard": "Focus the arrow button and press ArrowDown to open the menu. Escape returns focus to the trigger.",
+    "preview": "componentExplorer.html?fixture=actions%2FButtonWithDropdown%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "actions/ButtonWithDropdown/ash-high-contrast-light",
+    "name": "ButtonWithDropdown",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A primary action and related alternatives share a split button. Actions only update the preview.",
+    "keyboard": "Focus the arrow button and press ArrowDown to open the menu. Escape returns focus to the trigger.",
+    "preview": "componentExplorer.html?fixture=actions%2FButtonWithDropdown%2Fash-high-contrast-light"
+  },
+  {
+    "id": "actions/ButtonWithDropdown/ash-light",
+    "name": "ButtonWithDropdown",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/button/button.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A primary action and related alternatives share a split button. Actions only update the preview.",
+    "keyboard": "Focus the arrow button and press ArrowDown to open the menu. Escape returns focus to the trigger.",
+    "preview": "componentExplorer.html?fixture=actions%2FButtonWithDropdown%2Fash-light"
+  },
+  {
+    "id": "actions/ToolBar/ash-dark",
+    "name": "ToolBar",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toolbar/toolbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Primary actions stay on the toolbar. Additional commands open in the overflow menu.",
+    "keyboard": "Use arrow keys to move between actions. Enter runs the focused command.",
+    "preview": "componentExplorer.html?fixture=actions%2FToolBar%2Fash-dark"
+  },
+  {
+    "id": "actions/ToolBar/ash-high-contrast-dark",
+    "name": "ToolBar",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toolbar/toolbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Primary actions stay on the toolbar. Additional commands open in the overflow menu.",
+    "keyboard": "Use arrow keys to move between actions. Enter runs the focused command.",
+    "preview": "componentExplorer.html?fixture=actions%2FToolBar%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "actions/ToolBar/ash-high-contrast-light",
+    "name": "ToolBar",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toolbar/toolbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Primary actions stay on the toolbar. Additional commands open in the overflow menu.",
+    "keyboard": "Use arrow keys to move between actions. Enter runs the focused command.",
+    "preview": "componentExplorer.html?fixture=actions%2FToolBar%2Fash-high-contrast-light"
+  },
+  {
+    "id": "actions/ToolBar/ash-light",
+    "name": "ToolBar",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toolbar/toolbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Primary actions stay on the toolbar. Additional commands open in the overflow menu.",
+    "keyboard": "Use arrow keys to move between actions. Enter runs the focused command.",
+    "preview": "componentExplorer.html?fixture=actions%2FToolBar%2Fash-light"
+  },
+  {
+    "id": "agent/Approval/ash-dark",
+    "name": "Approval",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatConfirmationWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Waiting for confirmation. Both actions end the local demo without executing a command.",
+    "keyboard": "Enter on Approve submits the form. Cancel declines the request.",
+    "preview": "componentExplorer.html?fixture=agent%2FApproval%2Fash-dark"
+  },
+  {
+    "id": "agent/Approval/ash-high-contrast-dark",
+    "name": "Approval",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatConfirmationWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Waiting for confirmation. Both actions end the local demo without executing a command.",
+    "keyboard": "Enter on Approve submits the form. Cancel declines the request.",
+    "preview": "componentExplorer.html?fixture=agent%2FApproval%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/Approval/ash-high-contrast-light",
+    "name": "Approval",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatConfirmationWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Waiting for confirmation. Both actions end the local demo without executing a command.",
+    "keyboard": "Enter on Approve submits the form. Cancel declines the request.",
+    "preview": "componentExplorer.html?fixture=agent%2FApproval%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/Approval/ash-light",
+    "name": "Approval",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatConfirmationWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Waiting for confirmation. Both actions end the local demo without executing a command.",
+    "keyboard": "Enter on Approve submits the form. Cancel declines the request.",
+    "preview": "componentExplorer.html?fixture=agent%2FApproval%2Fash-light"
+  },
+  {
+    "id": "agent/ChatRecovery/ConnectionLost/ash-dark",
+    "name": "ConnectionLost",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatErrorContentPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FConnectionLost%2Fash-dark"
+  },
+  {
+    "id": "agent/ChatRecovery/ConnectionLost/ash-high-contrast-dark",
+    "name": "ConnectionLost",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatErrorContentPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FConnectionLost%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/ChatRecovery/ConnectionLost/ash-high-contrast-light",
+    "name": "ConnectionLost",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatErrorContentPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FConnectionLost%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/ChatRecovery/ConnectionLost/ash-light",
+    "name": "ConnectionLost",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatErrorContentPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FConnectionLost%2Fash-light"
+  },
+  {
+    "id": "agent/ChatRecovery/UsageLimit/ash-dark",
+    "name": "UsageLimit",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatQuotaExceededPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FUsageLimit%2Fash-dark"
+  },
+  {
+    "id": "agent/ChatRecovery/UsageLimit/ash-high-contrast-dark",
+    "name": "UsageLimit",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatQuotaExceededPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FUsageLimit%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/ChatRecovery/UsageLimit/ash-high-contrast-light",
+    "name": "UsageLimit",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatQuotaExceededPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FUsageLimit%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/ChatRecovery/UsageLimit/ash-light",
+    "name": "UsageLimit",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatQuotaExceededPart.ts",
+    "exampleSource": "src/ash/sessions/test/browser/chatRecovery.fixture.ts",
+    "preview": "componentExplorer.html?fixture=agent%2FChatRecovery%2FUsageLimit%2Fash-light"
+  },
+  {
+    "id": "agent/Diff/ash-dark",
+    "name": "Diff",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatDiffBlockPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Review the unified diff source for one changed file. The read-only source view requires no editor or workspace.",
+    "preview": "componentExplorer.html?fixture=agent%2FDiff%2Fash-dark"
+  },
+  {
+    "id": "agent/Diff/ash-high-contrast-dark",
+    "name": "Diff",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatDiffBlockPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Review the unified diff source for one changed file. The read-only source view requires no editor or workspace.",
+    "preview": "componentExplorer.html?fixture=agent%2FDiff%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/Diff/ash-high-contrast-light",
+    "name": "Diff",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatDiffBlockPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Review the unified diff source for one changed file. The read-only source view requires no editor or workspace.",
+    "preview": "componentExplorer.html?fixture=agent%2FDiff%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/Diff/ash-light",
+    "name": "Diff",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatDiffBlockPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Review the unified diff source for one changed file. The read-only source view requires no editor or workspace.",
+    "preview": "componentExplorer.html?fixture=agent%2FDiff%2Fash-light"
+  },
+  {
+    "id": "agent/Plan/ash-dark",
+    "name": "Plan",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatTodoListWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "One plan, three step states, with the chat Markdown renderer.",
+    "preview": "componentExplorer.html?fixture=agent%2FPlan%2Fash-dark"
+  },
+  {
+    "id": "agent/Plan/ash-high-contrast-dark",
+    "name": "Plan",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatTodoListWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "One plan, three step states, with the chat Markdown renderer.",
+    "preview": "componentExplorer.html?fixture=agent%2FPlan%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/Plan/ash-high-contrast-light",
+    "name": "Plan",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatTodoListWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "One plan, three step states, with the chat Markdown renderer.",
+    "preview": "componentExplorer.html?fixture=agent%2FPlan%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/Plan/ash-light",
+    "name": "Plan",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatTodoListWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "One plan, three step states, with the chat Markdown renderer.",
+    "preview": "componentExplorer.html?fixture=agent%2FPlan%2Fash-light"
+  },
+  {
+    "id": "agent/SessionRow/ash-dark",
+    "name": "SessionRow",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sessionRow.fixture.ts",
+    "description": "Two real session rows share a multiline draft field. Switch sessions to restore unsent text and a sample attachment. Stop affects only the selected row.",
+    "keyboard": "Tab to a session. Enter selects it. Message text belongs to the session.",
+    "preview": "componentExplorer.html?fixture=agent%2FSessionRow%2Fash-dark"
+  },
+  {
+    "id": "agent/SessionRow/ash-high-contrast-dark",
+    "name": "SessionRow",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sessionRow.fixture.ts",
+    "description": "Two real session rows share a multiline draft field. Switch sessions to restore unsent text and a sample attachment. Stop affects only the selected row.",
+    "keyboard": "Tab to a session. Enter selects it. Message text belongs to the session.",
+    "preview": "componentExplorer.html?fixture=agent%2FSessionRow%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/SessionRow/ash-high-contrast-light",
+    "name": "SessionRow",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sessionRow.fixture.ts",
+    "description": "Two real session rows share a multiline draft field. Switch sessions to restore unsent text and a sample attachment. Stop affects only the selected row.",
+    "keyboard": "Tab to a session. Enter selects it. Message text belongs to the session.",
+    "preview": "componentExplorer.html?fixture=agent%2FSessionRow%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/SessionRow/ash-light",
+    "name": "SessionRow",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sessionRow.fixture.ts",
+    "description": "Two real session rows share a multiline draft field. Switch sessions to restore unsent text and a sample attachment. Stop affects only the selected row.",
+    "keyboard": "Tab to a session. Enter selects it. Message text belongs to the session.",
+    "preview": "componentExplorer.html?fixture=agent%2FSessionRow%2Fash-light"
+  },
+  {
+    "id": "agent/StreamingMessage/ash-dark",
+    "name": "StreamingMessage",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentMarkdownRenderer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Replay a fixed Markdown message one fragment at a time. The host releases the previous render and cancels pending work on disposal.",
+    "preview": "componentExplorer.html?fixture=agent%2FStreamingMessage%2Fash-dark"
+  },
+  {
+    "id": "agent/StreamingMessage/ash-high-contrast-dark",
+    "name": "StreamingMessage",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentMarkdownRenderer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Replay a fixed Markdown message one fragment at a time. The host releases the previous render and cancels pending work on disposal.",
+    "preview": "componentExplorer.html?fixture=agent%2FStreamingMessage%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/StreamingMessage/ash-high-contrast-light",
+    "name": "StreamingMessage",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentMarkdownRenderer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Replay a fixed Markdown message one fragment at a time. The host releases the previous render and cancels pending work on disposal.",
+    "preview": "componentExplorer.html?fixture=agent%2FStreamingMessage%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/StreamingMessage/ash-light",
+    "name": "StreamingMessage",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentMarkdownRenderer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Replay a fixed Markdown message one fragment at a time. The host releases the previous render and cancels pending work on disposal.",
+    "preview": "componentExplorer.html?fixture=agent%2FStreamingMessage%2Fash-light"
+  },
+  {
+    "id": "agent/ToolCall/ash-dark",
+    "name": "ToolCall",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/chatToolProgressPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Inspect the same tool summary before completion, after cancellation and after a result. Output is a local text sample.",
+    "keyboard": "Focus the summary and press Space or Enter to reveal output.",
+    "controls": {
+      "state": [
+        "running",
+        "completed",
+        "failed",
+        "stopped"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=agent%2FToolCall%2Fash-dark"
+  },
+  {
+    "id": "agent/ToolCall/ash-high-contrast-dark",
+    "name": "ToolCall",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/chatToolProgressPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Inspect the same tool summary before completion, after cancellation and after a result. Output is a local text sample.",
+    "keyboard": "Focus the summary and press Space or Enter to reveal output.",
+    "controls": {
+      "state": [
+        "running",
+        "completed",
+        "failed",
+        "stopped"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=agent%2FToolCall%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/ToolCall/ash-high-contrast-light",
+    "name": "ToolCall",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/chatToolProgressPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Inspect the same tool summary before completion, after cancellation and after a result. Output is a local text sample.",
+    "keyboard": "Focus the summary and press Space or Enter to reveal output.",
+    "controls": {
+      "state": [
+        "running",
+        "completed",
+        "failed",
+        "stopped"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=agent%2FToolCall%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/ToolCall/ash-light",
+    "name": "ToolCall",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/chatToolProgressPart.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Inspect the same tool summary before completion, after cancellation and after a result. Output is a local text sample.",
+    "keyboard": "Focus the summary and press Space or Enter to reveal output.",
+    "controls": {
+      "state": [
+        "running",
+        "completed",
+        "failed",
+        "stopped"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=agent%2FToolCall%2Fash-light"
+  },
+  {
+    "id": "agent/ToolGroup/ash-dark",
+    "name": "ToolGroup",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatToolGroupSummary.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Expand a group to mount tool summaries and their command output. Collapsing disposes the nested controls.",
+    "preview": "componentExplorer.html?fixture=agent%2FToolGroup%2Fash-dark"
+  },
+  {
+    "id": "agent/ToolGroup/ash-high-contrast-dark",
+    "name": "ToolGroup",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatToolGroupSummary.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Expand a group to mount tool summaries and their command output. Collapsing disposes the nested controls.",
+    "preview": "componentExplorer.html?fixture=agent%2FToolGroup%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "agent/ToolGroup/ash-high-contrast-light",
+    "name": "ToolGroup",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatToolGroupSummary.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Expand a group to mount tool summaries and their command output. Collapsing disposes the nested controls.",
+    "preview": "componentExplorer.html?fixture=agent%2FToolGroup%2Fash-high-contrast-light"
+  },
+  {
+    "id": "agent/ToolGroup/ash-light",
+    "name": "ToolGroup",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatToolGroupSummary.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/chat.fixture.ts",
+    "description": "Expand a group to mount tool summaries and their command output. Collapsing disposes the nested controls.",
+    "preview": "componentExplorer.html?fixture=agent%2FToolGroup%2Fash-light"
+  },
+  {
+    "id": "display/Avatar/ash-dark",
+    "name": "Avatar",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/sessions/browser/ui/avatar.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "Profile fallbacks for a user and an agent without a custom portrait.",
+    "preview": "componentExplorer.html?fixture=display%2FAvatar%2Fash-dark"
+  },
+  {
+    "id": "display/Avatar/ash-high-contrast-dark",
+    "name": "Avatar",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/sessions/browser/ui/avatar.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "Profile fallbacks for a user and an agent without a custom portrait.",
+    "preview": "componentExplorer.html?fixture=display%2FAvatar%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "display/Avatar/ash-high-contrast-light",
+    "name": "Avatar",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/sessions/browser/ui/avatar.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "Profile fallbacks for a user and an agent without a custom portrait.",
+    "preview": "componentExplorer.html?fixture=display%2FAvatar%2Fash-high-contrast-light"
+  },
+  {
+    "id": "display/Avatar/ash-light",
+    "name": "Avatar",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/sessions/browser/ui/avatar.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "Profile fallbacks for a user and an agent without a custom portrait.",
+    "preview": "componentExplorer.html?fixture=display%2FAvatar%2Fash-light"
+  },
+  {
+    "id": "display/Badge/ash-dark",
+    "name": "Badge",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Show a short, non-interactive status alongside a label.",
+    "controls": {
+      "presentation": [
+        "default",
+        "accent",
+        "outlined"
+      ],
+      "size": [
+        "default",
+        "small"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=display%2FBadge%2Fash-dark"
+  },
+  {
+    "id": "display/Badge/ash-high-contrast-dark",
+    "name": "Badge",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Show a short, non-interactive status alongside a label.",
+    "controls": {
+      "presentation": [
+        "default",
+        "accent",
+        "outlined"
+      ],
+      "size": [
+        "default",
+        "small"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=display%2FBadge%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "display/Badge/ash-high-contrast-light",
+    "name": "Badge",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Show a short, non-interactive status alongside a label.",
+    "controls": {
+      "presentation": [
+        "default",
+        "accent",
+        "outlined"
+      ],
+      "size": [
+        "default",
+        "small"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=display%2FBadge%2Fash-high-contrast-light"
+  },
+  {
+    "id": "display/Badge/ash-light",
+    "name": "Badge",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Show a short, non-interactive status alongside a label.",
+    "controls": {
+      "presentation": [
+        "default",
+        "accent",
+        "outlined"
+      ],
+      "size": [
+        "default",
+        "small"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=display%2FBadge%2Fash-light"
+  },
+  {
+    "id": "display/ProgressBar/ash-dark",
+    "name": "ProgressBar",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/progressbar/progressbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A determinate native progress indicator with a normalized value.",
+    "preview": "componentExplorer.html?fixture=display%2FProgressBar%2Fash-dark"
+  },
+  {
+    "id": "display/ProgressBar/ash-high-contrast-dark",
+    "name": "ProgressBar",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/progressbar/progressbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A determinate native progress indicator with a normalized value.",
+    "preview": "componentExplorer.html?fixture=display%2FProgressBar%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "display/ProgressBar/ash-high-contrast-light",
+    "name": "ProgressBar",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/progressbar/progressbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A determinate native progress indicator with a normalized value.",
+    "preview": "componentExplorer.html?fixture=display%2FProgressBar%2Fash-high-contrast-light"
+  },
+  {
+    "id": "display/ProgressBar/ash-light",
+    "name": "ProgressBar",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/progressbar/progressbar.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A determinate native progress indicator with a normalized value.",
+    "preview": "componentExplorer.html?fixture=display%2FProgressBar%2Fash-light"
+  },
+  {
+    "id": "display/Spinner/ash-dark",
+    "name": "Spinner",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/loadingSpinner/loadingSpinner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An indeterminate process with a text alternative.",
+    "preview": "componentExplorer.html?fixture=display%2FSpinner%2Fash-dark"
+  },
+  {
+    "id": "display/Spinner/ash-high-contrast-dark",
+    "name": "Spinner",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/loadingSpinner/loadingSpinner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An indeterminate process with a text alternative.",
+    "preview": "componentExplorer.html?fixture=display%2FSpinner%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "display/Spinner/ash-high-contrast-light",
+    "name": "Spinner",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/loadingSpinner/loadingSpinner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An indeterminate process with a text alternative.",
+    "preview": "componentExplorer.html?fixture=display%2FSpinner%2Fash-high-contrast-light"
+  },
+  {
+    "id": "display/Spinner/ash-light",
+    "name": "Spinner",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/loadingSpinner/loadingSpinner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An indeterminate process with a text alternative.",
+    "preview": "componentExplorer.html?fixture=display%2FSpinner%2Fash-light"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Searchable/ash-dark",
+    "name": "Searchable",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FSearchable%2Fash-dark"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Searchable/ash-high-contrast-dark",
+    "name": "Searchable",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FSearchable%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Searchable/ash-high-contrast-light",
+    "name": "Searchable",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FSearchable%2Fash-high-contrast-light"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Searchable/ash-light",
+    "name": "Searchable",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FSearchable%2Fash-light"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Weekdays/ash-dark",
+    "name": "Weekdays",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FWeekdays%2Fash-dark"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Weekdays/ash-high-contrast-dark",
+    "name": "Weekdays",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FWeekdays%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Weekdays/ash-high-contrast-light",
+    "name": "Weekdays",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FWeekdays%2Fash-high-contrast-light"
+  },
+  {
+    "id": "editor/multiSelectDropdown/Weekdays/ash-light",
+    "name": "Weekdays",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/platform/actionWidget/browser/multiSelectDropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/editor/multiSelectDropdown.fixture.ts",
+    "preview": "componentExplorer.html?fixture=editor%2FmultiSelectDropdown%2FWeekdays%2Fash-light"
+  },
+  {
+    "id": "feedback/Banner/ash-dark",
+    "name": "Banner",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatReadOnlyBanner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A read-only conversation offers a local recovery action.",
+    "preview": "componentExplorer.html?fixture=feedback%2FBanner%2Fash-dark"
+  },
+  {
+    "id": "feedback/Banner/ash-high-contrast-dark",
+    "name": "Banner",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatReadOnlyBanner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A read-only conversation offers a local recovery action.",
+    "preview": "componentExplorer.html?fixture=feedback%2FBanner%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "feedback/Banner/ash-high-contrast-light",
+    "name": "Banner",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatReadOnlyBanner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A read-only conversation offers a local recovery action.",
+    "preview": "componentExplorer.html?fixture=feedback%2FBanner%2Fash-high-contrast-light"
+  },
+  {
+    "id": "feedback/Banner/ash-light",
+    "name": "Banner",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/chat/browser/widget/chatReadOnlyBanner.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A read-only conversation offers a local recovery action.",
+    "preview": "componentExplorer.html?fixture=feedback%2FBanner%2Fash-light"
+  },
+  {
+    "id": "feedback/ControlStates/ash-dark",
+    "name": "ControlStates",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "Compare empty, invalid, disabled and loading states. Type a name to clear the alert. Hover or focus Save to inspect its interactive states.",
+    "keyboard": "Tab skips the disabled actions. Enter on Save checks the project name.",
+    "preview": "componentExplorer.html?fixture=feedback%2FControlStates%2Fash-dark"
+  },
+  {
+    "id": "feedback/ControlStates/ash-high-contrast-dark",
+    "name": "ControlStates",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "Compare empty, invalid, disabled and loading states. Type a name to clear the alert. Hover or focus Save to inspect its interactive states.",
+    "keyboard": "Tab skips the disabled actions. Enter on Save checks the project name.",
+    "preview": "componentExplorer.html?fixture=feedback%2FControlStates%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "feedback/ControlStates/ash-high-contrast-light",
+    "name": "ControlStates",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "Compare empty, invalid, disabled and loading states. Type a name to clear the alert. Hover or focus Save to inspect its interactive states.",
+    "keyboard": "Tab skips the disabled actions. Enter on Save checks the project name.",
+    "preview": "componentExplorer.html?fixture=feedback%2FControlStates%2Fash-high-contrast-light"
+  },
+  {
+    "id": "feedback/ControlStates/ash-light",
+    "name": "ControlStates",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "Compare empty, invalid, disabled and loading states. Type a name to clear the alert. Hover or focus Save to inspect its interactive states.",
+    "keyboard": "Tab skips the disabled actions. Enter on Save checks the project name.",
+    "preview": "componentExplorer.html?fixture=feedback%2FControlStates%2Fash-light"
+  },
+  {
+    "id": "feedback/EmptyState/ash-dark",
+    "name": "EmptyState",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/sessions/sessionsEmptyState.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An empty search result with a recovery hint.",
+    "preview": "componentExplorer.html?fixture=feedback%2FEmptyState%2Fash-dark"
+  },
+  {
+    "id": "feedback/EmptyState/ash-high-contrast-dark",
+    "name": "EmptyState",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/sessions/sessionsEmptyState.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An empty search result with a recovery hint.",
+    "preview": "componentExplorer.html?fixture=feedback%2FEmptyState%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "feedback/EmptyState/ash-high-contrast-light",
+    "name": "EmptyState",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/sessions/sessionsEmptyState.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An empty search result with a recovery hint.",
+    "preview": "componentExplorer.html?fixture=feedback%2FEmptyState%2Fash-high-contrast-light"
+  },
+  {
+    "id": "feedback/EmptyState/ash-light",
+    "name": "EmptyState",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/sessions/sessionsEmptyState.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An empty search result with a recovery hint.",
+    "preview": "componentExplorer.html?fixture=feedback%2FEmptyState%2Fash-light"
+  },
+  {
+    "id": "feedback/Skeleton/ash-dark",
+    "name": "Skeleton",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/sessions/contrib/projects/browser/views/projectsList.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "The project grid reserves space for six cards while data loads.",
+    "preview": "componentExplorer.html?fixture=feedback%2FSkeleton%2Fash-dark"
+  },
+  {
+    "id": "feedback/Skeleton/ash-high-contrast-dark",
+    "name": "Skeleton",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/sessions/contrib/projects/browser/views/projectsList.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "The project grid reserves space for six cards while data loads.",
+    "preview": "componentExplorer.html?fixture=feedback%2FSkeleton%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "feedback/Skeleton/ash-high-contrast-light",
+    "name": "Skeleton",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/sessions/contrib/projects/browser/views/projectsList.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "The project grid reserves space for six cards while data loads.",
+    "preview": "componentExplorer.html?fixture=feedback%2FSkeleton%2Fash-high-contrast-light"
+  },
+  {
+    "id": "feedback/Skeleton/ash-light",
+    "name": "Skeleton",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/sessions/contrib/projects/browser/views/projectsList.ts",
+    "exampleSource": "src/ash/sessions/test/browser/display.fixture.ts",
+    "description": "The project grid reserves space for six cards while data loads.",
+    "preview": "componentExplorer.html?fixture=feedback%2FSkeleton%2Fash-light"
+  },
+  {
+    "id": "feedback/Toast/ash-dark",
+    "name": "Toast",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/notifications/notificationsViewer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An isolated notification store drives one dismissible toast.",
+    "preview": "componentExplorer.html?fixture=feedback%2FToast%2Fash-dark"
+  },
+  {
+    "id": "feedback/Toast/ash-high-contrast-dark",
+    "name": "Toast",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/notifications/notificationsViewer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An isolated notification store drives one dismissible toast.",
+    "preview": "componentExplorer.html?fixture=feedback%2FToast%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "feedback/Toast/ash-high-contrast-light",
+    "name": "Toast",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/notifications/notificationsViewer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An isolated notification store drives one dismissible toast.",
+    "preview": "componentExplorer.html?fixture=feedback%2FToast%2Fash-high-contrast-light"
+  },
+  {
+    "id": "feedback/Toast/ash-light",
+    "name": "Toast",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/browser/parts/notifications/notificationsViewer.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "An isolated notification store drives one dismissible toast.",
+    "preview": "componentExplorer.html?fixture=feedback%2FToast%2Fash-light"
+  },
+  {
+    "id": "forms/Checkbox/ash-dark",
+    "name": "Checkbox",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Include or exclude an option in a form.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FCheckbox%2Fash-dark"
+  },
+  {
+    "id": "forms/Checkbox/ash-high-contrast-dark",
+    "name": "Checkbox",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Include or exclude an option in a form.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FCheckbox%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/Checkbox/ash-high-contrast-light",
+    "name": "Checkbox",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Include or exclude an option in a form.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FCheckbox%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/Checkbox/ash-light",
+    "name": "Checkbox",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Include or exclude an option in a form.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FCheckbox%2Fash-light"
+  },
+  {
+    "id": "forms/InputBox/ash-dark",
+    "name": "InputBox",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Collect a single line of text. Read-only fields remain selectable.",
+    "keyboard": "Tab focuses the field. A disabled field is skipped in the tab order.",
+    "controls": {
+      "presentation": [
+        "field",
+        "form",
+        "compact",
+        "default"
+      ],
+      "state": [
+        "Editable",
+        "Read only",
+        "Disabled"
+      ],
+      "content": [
+        "Default",
+        "Long text",
+        "Empty"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FInputBox%2Fash-dark"
+  },
+  {
+    "id": "forms/InputBox/ash-high-contrast-dark",
+    "name": "InputBox",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Collect a single line of text. Read-only fields remain selectable.",
+    "keyboard": "Tab focuses the field. A disabled field is skipped in the tab order.",
+    "controls": {
+      "presentation": [
+        "field",
+        "form",
+        "compact",
+        "default"
+      ],
+      "state": [
+        "Editable",
+        "Read only",
+        "Disabled"
+      ],
+      "content": [
+        "Default",
+        "Long text",
+        "Empty"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FInputBox%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/InputBox/ash-high-contrast-light",
+    "name": "InputBox",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Collect a single line of text. Read-only fields remain selectable.",
+    "keyboard": "Tab focuses the field. A disabled field is skipped in the tab order.",
+    "controls": {
+      "presentation": [
+        "field",
+        "form",
+        "compact",
+        "default"
+      ],
+      "state": [
+        "Editable",
+        "Read only",
+        "Disabled"
+      ],
+      "content": [
+        "Default",
+        "Long text",
+        "Empty"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FInputBox%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/InputBox/ash-light",
+    "name": "InputBox",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Collect a single line of text. Read-only fields remain selectable.",
+    "keyboard": "Tab focuses the field. A disabled field is skipped in the tab order.",
+    "controls": {
+      "presentation": [
+        "field",
+        "form",
+        "compact",
+        "default"
+      ],
+      "state": [
+        "Editable",
+        "Read only",
+        "Disabled"
+      ],
+      "content": [
+        "Default",
+        "Long text",
+        "Empty"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FInputBox%2Fash-light"
+  },
+  {
+    "id": "forms/RadioGroup/ash-dark",
+    "name": "RadioGroup",
+    "theme": "ash-dark",
+    "labels": [],
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Native radio buttons share a fieldset, a legend and one selection.",
+    "keyboard": "Use the arrow keys to move the selection. Tab exits the group.",
+    "preview": "componentExplorer.html?fixture=forms%2FRadioGroup%2Fash-dark"
+  },
+  {
+    "id": "forms/RadioGroup/ash-high-contrast-dark",
+    "name": "RadioGroup",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Native radio buttons share a fieldset, a legend and one selection.",
+    "keyboard": "Use the arrow keys to move the selection. Tab exits the group.",
+    "preview": "componentExplorer.html?fixture=forms%2FRadioGroup%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/RadioGroup/ash-high-contrast-light",
+    "name": "RadioGroup",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Native radio buttons share a fieldset, a legend and one selection.",
+    "keyboard": "Use the arrow keys to move the selection. Tab exits the group.",
+    "preview": "componentExplorer.html?fixture=forms%2FRadioGroup%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/RadioGroup/ash-light",
+    "name": "RadioGroup",
+    "theme": "ash-light",
+    "labels": [],
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Native radio buttons share a fieldset, a legend and one selection.",
+    "keyboard": "Use the arrow keys to move the selection. Tab exits the group.",
+    "preview": "componentExplorer.html?fixture=forms%2FRadioGroup%2Fash-light"
+  },
+  {
+    "id": "forms/SearchBox/ash-dark",
+    "name": "SearchBox",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Use SessionsSearchBox for a persistent search field, an embedded filter or an expanded toolbar search.",
+    "keyboard": "Tab focuses the search field. The placeholder and accessible name share the same label by default.",
+    "controls": {
+      "variant": [
+        "standalone",
+        "embedded",
+        "expandable"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSearchBox%2Fash-dark"
+  },
+  {
+    "id": "forms/SearchBox/ash-high-contrast-dark",
+    "name": "SearchBox",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Use SessionsSearchBox for a persistent search field, an embedded filter or an expanded toolbar search.",
+    "keyboard": "Tab focuses the search field. The placeholder and accessible name share the same label by default.",
+    "controls": {
+      "variant": [
+        "standalone",
+        "embedded",
+        "expandable"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSearchBox%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/SearchBox/ash-high-contrast-light",
+    "name": "SearchBox",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Use SessionsSearchBox for a persistent search field, an embedded filter or an expanded toolbar search.",
+    "keyboard": "Tab focuses the search field. The placeholder and accessible name share the same label by default.",
+    "controls": {
+      "variant": [
+        "standalone",
+        "embedded",
+        "expandable"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSearchBox%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/SearchBox/ash-light",
+    "name": "SearchBox",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Use SessionsSearchBox for a persistent search field, an embedded filter or an expanded toolbar search.",
+    "keyboard": "Tab focuses the search field. The placeholder and accessible name share the same label by default.",
+    "controls": {
+      "variant": [
+        "standalone",
+        "embedded",
+        "expandable"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSearchBox%2Fash-light"
+  },
+  {
+    "id": "forms/SelectBox/ash-dark",
+    "name": "SelectBox",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/selectbox/selectbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Pick one item from a compact list of choices.",
+    "keyboard": "Open the list with Enter. Arrow keys move past unavailable options. Escape closes the list.",
+    "controls": {
+      "presentation": [
+        "field",
+        "default"
+      ],
+      "compactIndicator": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSelectBox%2Fash-dark"
+  },
+  {
+    "id": "forms/SelectBox/ash-high-contrast-dark",
+    "name": "SelectBox",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/selectbox/selectbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Pick one item from a compact list of choices.",
+    "keyboard": "Open the list with Enter. Arrow keys move past unavailable options. Escape closes the list.",
+    "controls": {
+      "presentation": [
+        "field",
+        "default"
+      ],
+      "compactIndicator": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSelectBox%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/SelectBox/ash-high-contrast-light",
+    "name": "SelectBox",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/selectbox/selectbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Pick one item from a compact list of choices.",
+    "keyboard": "Open the list with Enter. Arrow keys move past unavailable options. Escape closes the list.",
+    "controls": {
+      "presentation": [
+        "field",
+        "default"
+      ],
+      "compactIndicator": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSelectBox%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/SelectBox/ash-light",
+    "name": "SelectBox",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/selectbox/selectbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Pick one item from a compact list of choices.",
+    "keyboard": "Open the list with Enter. Arrow keys move past unavailable options. Escape closes the list.",
+    "controls": {
+      "presentation": [
+        "field",
+        "default"
+      ],
+      "compactIndicator": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSelectBox%2Fash-light"
+  },
+  {
+    "id": "forms/Switch/ash-dark",
+    "name": "Switch",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Turn a setting on or off immediately.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSwitch%2Fash-dark"
+  },
+  {
+    "id": "forms/Switch/ash-high-contrast-dark",
+    "name": "Switch",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Turn a setting on or off immediately.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSwitch%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/Switch/ash-high-contrast-light",
+    "name": "Switch",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Turn a setting on or off immediately.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSwitch%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/Switch/ash-light",
+    "name": "Switch",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/toggle/toggle.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Turn a setting on or off immediately.",
+    "keyboard": "Space toggles the focused control. The checked parameter sets the initial value.",
+    "controls": {
+      "checked": true,
+      "disabled": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FSwitch%2Fash-light"
+  },
+  {
+    "id": "forms/Textarea/ash-dark",
+    "name": "Textarea",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A multiline InputBox can grow as text wraps or keep a fixed height.",
+    "keyboard": "Enter inserts a line break. Tab leaves the field.",
+    "controls": {
+      "sizing": [
+        "auto",
+        "fixed"
+      ],
+      "readOnly": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FTextarea%2Fash-dark"
+  },
+  {
+    "id": "forms/Textarea/ash-high-contrast-dark",
+    "name": "Textarea",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A multiline InputBox can grow as text wraps or keep a fixed height.",
+    "keyboard": "Enter inserts a line break. Tab leaves the field.",
+    "controls": {
+      "sizing": [
+        "auto",
+        "fixed"
+      ],
+      "readOnly": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FTextarea%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "forms/Textarea/ash-high-contrast-light",
+    "name": "Textarea",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A multiline InputBox can grow as text wraps or keep a fixed height.",
+    "keyboard": "Enter inserts a line break. Tab leaves the field.",
+    "controls": {
+      "sizing": [
+        "auto",
+        "fixed"
+      ],
+      "readOnly": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FTextarea%2Fash-high-contrast-light"
+  },
+  {
+    "id": "forms/Textarea/ash-light",
+    "name": "Textarea",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/inputbox/inputbox.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A multiline InputBox can grow as text wraps or keep a fixed height.",
+    "keyboard": "Enter inserts a line break. Tab leaves the field.",
+    "controls": {
+      "sizing": [
+        "auto",
+        "fixed"
+      ],
+      "readOnly": false
+    },
+    "preview": "componentExplorer.html?fixture=forms%2FTextarea%2Fash-light"
+  },
+  {
+    "id": "foundations/Colors/ash-dark",
+    "name": "Colors",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/colors/baseColors.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common text, surface, border and interaction colors from the selected theme.",
+    "preview": "componentExplorer.html?fixture=foundations%2FColors%2Fash-dark"
+  },
+  {
+    "id": "foundations/Colors/ash-high-contrast-dark",
+    "name": "Colors",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/colors/baseColors.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common text, surface, border and interaction colors from the selected theme.",
+    "preview": "componentExplorer.html?fixture=foundations%2FColors%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "foundations/Colors/ash-high-contrast-light",
+    "name": "Colors",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/colors/baseColors.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common text, surface, border and interaction colors from the selected theme.",
+    "preview": "componentExplorer.html?fixture=foundations%2FColors%2Fash-high-contrast-light"
+  },
+  {
+    "id": "foundations/Colors/ash-light",
+    "name": "Colors",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/colors/baseColors.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common text, surface, border and interaction colors from the selected theme.",
+    "preview": "componentExplorer.html?fixture=foundations%2FColors%2Fash-light"
+  },
+  {
+    "id": "foundations/Icons/ash-dark",
+    "name": "Icons",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/common/lxicons.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common action and navigation glyphs from the product icon font. Give each icon-only action an accessible name.",
+    "preview": "componentExplorer.html?fixture=foundations%2FIcons%2Fash-dark"
+  },
+  {
+    "id": "foundations/Icons/ash-high-contrast-dark",
+    "name": "Icons",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/common/lxicons.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common action and navigation glyphs from the product icon font. Give each icon-only action an accessible name.",
+    "preview": "componentExplorer.html?fixture=foundations%2FIcons%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "foundations/Icons/ash-high-contrast-light",
+    "name": "Icons",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/common/lxicons.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common action and navigation glyphs from the product icon font. Give each icon-only action an accessible name.",
+    "preview": "componentExplorer.html?fixture=foundations%2FIcons%2Fash-high-contrast-light"
+  },
+  {
+    "id": "foundations/Icons/ash-light",
+    "name": "Icons",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/common/lxicons.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Common action and navigation glyphs from the product icon font. Give each icon-only action an accessible name.",
+    "preview": "componentExplorer.html?fixture=foundations%2FIcons%2Fash-light"
+  },
+  {
+    "id": "foundations/Radius/ash-dark",
+    "name": "Radius",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Corner radii for compact controls, larger surfaces and round shapes.",
+    "preview": "componentExplorer.html?fixture=foundations%2FRadius%2Fash-dark"
+  },
+  {
+    "id": "foundations/Radius/ash-high-contrast-dark",
+    "name": "Radius",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Corner radii for compact controls, larger surfaces and round shapes.",
+    "preview": "componentExplorer.html?fixture=foundations%2FRadius%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "foundations/Radius/ash-high-contrast-light",
+    "name": "Radius",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Corner radii for compact controls, larger surfaces and round shapes.",
+    "preview": "componentExplorer.html?fixture=foundations%2FRadius%2Fash-high-contrast-light"
+  },
+  {
+    "id": "foundations/Radius/ash-light",
+    "name": "Radius",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Corner radii for compact controls, larger surfaces and round shapes.",
+    "preview": "componentExplorer.html?fixture=foundations%2FRadius%2Fash-light"
+  },
+  {
+    "id": "foundations/Spacing/ash-dark",
+    "name": "Spacing",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "The spacing scale for padding, margins and gaps.",
+    "preview": "componentExplorer.html?fixture=foundations%2FSpacing%2Fash-dark"
+  },
+  {
+    "id": "foundations/Spacing/ash-high-contrast-dark",
+    "name": "Spacing",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "The spacing scale for padding, margins and gaps.",
+    "preview": "componentExplorer.html?fixture=foundations%2FSpacing%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "foundations/Spacing/ash-high-contrast-light",
+    "name": "Spacing",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "The spacing scale for padding, margins and gaps.",
+    "preview": "componentExplorer.html?fixture=foundations%2FSpacing%2Fash-high-contrast-light"
+  },
+  {
+    "id": "foundations/Spacing/ash-light",
+    "name": "Spacing",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "The spacing scale for padding, margins and gaps.",
+    "preview": "componentExplorer.html?fixture=foundations%2FSpacing%2Fash-light"
+  },
+  {
+    "id": "foundations/Typography/ash-dark",
+    "name": "Typography",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Type sizes for headings, body text and labels.",
+    "preview": "componentExplorer.html?fixture=foundations%2FTypography%2Fash-dark"
+  },
+  {
+    "id": "foundations/Typography/ash-high-contrast-dark",
+    "name": "Typography",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Type sizes for headings, body text and labels.",
+    "preview": "componentExplorer.html?fixture=foundations%2FTypography%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "foundations/Typography/ash-high-contrast-light",
+    "name": "Typography",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Type sizes for headings, body text and labels.",
+    "preview": "componentExplorer.html?fixture=foundations%2FTypography%2Fash-high-contrast-light"
+  },
+  {
+    "id": "foundations/Typography/ash-light",
+    "name": "Typography",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/platform/theme/common/sizes/baseSizes.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/foundations.fixture.ts",
+    "description": "Type sizes for headings, body text and labels.",
+    "preview": "componentExplorer.html?fixture=foundations%2FTypography%2Fash-light"
+  },
+  {
+    "id": "layout/StackAndDivider/ash-dark",
+    "name": "StackAndDivider",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A wrapping stack of tags uses Badge and a native divider. Spacing follows the theme.",
+    "preview": "componentExplorer.html?fixture=layout%2FStackAndDivider%2Fash-dark"
+  },
+  {
+    "id": "layout/StackAndDivider/ash-high-contrast-dark",
+    "name": "StackAndDivider",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A wrapping stack of tags uses Badge and a native divider. Spacing follows the theme.",
+    "preview": "componentExplorer.html?fixture=layout%2FStackAndDivider%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "layout/StackAndDivider/ash-high-contrast-light",
+    "name": "StackAndDivider",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A wrapping stack of tags uses Badge and a native divider. Spacing follows the theme.",
+    "preview": "componentExplorer.html?fixture=layout%2FStackAndDivider%2Fash-high-contrast-light"
+  },
+  {
+    "id": "layout/StackAndDivider/ash-light",
+    "name": "StackAndDivider",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/countBadge/countBadge.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/feedback.fixture.ts",
+    "description": "A wrapping stack of tags uses Badge and a native divider. Spacing follows the theme.",
+    "preview": "componentExplorer.html?fixture=layout%2FStackAndDivider%2Fash-light"
+  },
+  {
+    "id": "layout/VirtualList/ash-dark",
+    "name": "VirtualList",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A managed scroll area with 1,000 selectable rows. Only the viewport and its buffer need row elements.",
+    "keyboard": "Use Home and End to jump between the first and last row.",
+    "preview": "componentExplorer.html?fixture=layout%2FVirtualList%2Fash-dark"
+  },
+  {
+    "id": "layout/VirtualList/ash-high-contrast-dark",
+    "name": "VirtualList",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A managed scroll area with 1,000 selectable rows. Only the viewport and its buffer need row elements.",
+    "keyboard": "Use Home and End to jump between the first and last row.",
+    "preview": "componentExplorer.html?fixture=layout%2FVirtualList%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "layout/VirtualList/ash-high-contrast-light",
+    "name": "VirtualList",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A managed scroll area with 1,000 selectable rows. Only the viewport and its buffer need row elements.",
+    "keyboard": "Use Home and End to jump between the first and last row.",
+    "preview": "componentExplorer.html?fixture=layout%2FVirtualList%2Fash-high-contrast-light"
+  },
+  {
+    "id": "layout/VirtualList/ash-light",
+    "name": "VirtualList",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A managed scroll area with 1,000 selectable rows. Only the viewport and its buffer need row elements.",
+    "keyboard": "Use Home and End to jump between the first and last row.",
+    "preview": "componentExplorer.html?fixture=layout%2FVirtualList%2Fash-light"
+  },
+  {
+    "id": "navigation/Breadcrumbs/ash-dark",
+    "name": "Breadcrumbs",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/breadcrumbs/breadcrumbsWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Select a segment to inspect the selected path.",
+    "preview": "componentExplorer.html?fixture=navigation%2FBreadcrumbs%2Fash-dark"
+  },
+  {
+    "id": "navigation/Breadcrumbs/ash-high-contrast-dark",
+    "name": "Breadcrumbs",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/breadcrumbs/breadcrumbsWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Select a segment to inspect the selected path.",
+    "preview": "componentExplorer.html?fixture=navigation%2FBreadcrumbs%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "navigation/Breadcrumbs/ash-high-contrast-light",
+    "name": "Breadcrumbs",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/breadcrumbs/breadcrumbsWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Select a segment to inspect the selected path.",
+    "preview": "componentExplorer.html?fixture=navigation%2FBreadcrumbs%2Fash-high-contrast-light"
+  },
+  {
+    "id": "navigation/Breadcrumbs/ash-light",
+    "name": "Breadcrumbs",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/breadcrumbs/breadcrumbsWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Select a segment to inspect the selected path.",
+    "preview": "componentExplorer.html?fixture=navigation%2FBreadcrumbs%2Fash-light"
+  },
+  {
+    "id": "navigation/SegmentedControl/ash-dark",
+    "name": "SegmentedControl",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/segmentedControl/segmentedControl.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Switch between related views. The host commits a selection after activation.",
+    "keyboard": "Arrow keys move focus. Enter or Space selects the focused view.",
+    "controls": {
+      "sizing": [
+        "equal",
+        "content"
+      ],
+      "selectedId": [
+        "all",
+        "active",
+        "archived"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=navigation%2FSegmentedControl%2Fash-dark"
+  },
+  {
+    "id": "navigation/SegmentedControl/ash-high-contrast-dark",
+    "name": "SegmentedControl",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/segmentedControl/segmentedControl.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Switch between related views. The host commits a selection after activation.",
+    "keyboard": "Arrow keys move focus. Enter or Space selects the focused view.",
+    "controls": {
+      "sizing": [
+        "equal",
+        "content"
+      ],
+      "selectedId": [
+        "all",
+        "active",
+        "archived"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=navigation%2FSegmentedControl%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "navigation/SegmentedControl/ash-high-contrast-light",
+    "name": "SegmentedControl",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/segmentedControl/segmentedControl.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Switch between related views. The host commits a selection after activation.",
+    "keyboard": "Arrow keys move focus. Enter or Space selects the focused view.",
+    "controls": {
+      "sizing": [
+        "equal",
+        "content"
+      ],
+      "selectedId": [
+        "all",
+        "active",
+        "archived"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=navigation%2FSegmentedControl%2Fash-high-contrast-light"
+  },
+  {
+    "id": "navigation/SegmentedControl/ash-light",
+    "name": "SegmentedControl",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/segmentedControl/segmentedControl.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts",
+    "description": "Switch between related views. The host commits a selection after activation.",
+    "keyboard": "Arrow keys move focus. Enter or Space selects the focused view.",
+    "controls": {
+      "sizing": [
+        "equal",
+        "content"
+      ],
+      "selectedId": [
+        "all",
+        "active",
+        "archived"
+      ]
+    },
+    "preview": "componentExplorer.html?fixture=navigation%2FSegmentedControl%2Fash-light"
+  },
+  {
+    "id": "navigation/TabList/ash-dark",
+    "name": "TabList",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/tablist/tabList.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A manually activated tab list owns focus while its host owns the selected panel.",
+    "keyboard": "Arrow keys move focus. Enter or Space switches panels.",
+    "preview": "componentExplorer.html?fixture=navigation%2FTabList%2Fash-dark"
+  },
+  {
+    "id": "navigation/TabList/ash-high-contrast-dark",
+    "name": "TabList",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/tablist/tabList.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A manually activated tab list owns focus while its host owns the selected panel.",
+    "keyboard": "Arrow keys move focus. Enter or Space switches panels.",
+    "preview": "componentExplorer.html?fixture=navigation%2FTabList%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "navigation/TabList/ash-high-contrast-light",
+    "name": "TabList",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/tablist/tabList.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A manually activated tab list owns focus while its host owns the selected panel.",
+    "keyboard": "Arrow keys move focus. Enter or Space switches panels.",
+    "preview": "componentExplorer.html?fixture=navigation%2FTabList%2Fash-high-contrast-light"
+  },
+  {
+    "id": "navigation/TabList/ash-light",
+    "name": "TabList",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/tablist/tabList.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "A manually activated tab list owns focus while its host owns the selected panel.",
+    "keyboard": "Arrow keys move focus. Enter or Space switches panels.",
+    "preview": "componentExplorer.html?fixture=navigation%2FTabList%2Fash-light"
+  },
+  {
+    "id": "overlays/Dialog/ash-dark",
+    "name": "Dialog",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dialog/dialog.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Open a confirmation dialog and return the choice to the host.",
+    "keyboard": "Escape cancels. Tab cycles between actions while the dialog is open.",
+    "preview": "componentExplorer.html?fixture=overlays%2FDialog%2Fash-dark"
+  },
+  {
+    "id": "overlays/Dialog/ash-high-contrast-dark",
+    "name": "Dialog",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dialog/dialog.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Open a confirmation dialog and return the choice to the host.",
+    "keyboard": "Escape cancels. Tab cycles between actions while the dialog is open.",
+    "preview": "componentExplorer.html?fixture=overlays%2FDialog%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "overlays/Dialog/ash-high-contrast-light",
+    "name": "Dialog",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dialog/dialog.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Open a confirmation dialog and return the choice to the host.",
+    "keyboard": "Escape cancels. Tab cycles between actions while the dialog is open.",
+    "preview": "componentExplorer.html?fixture=overlays%2FDialog%2Fash-high-contrast-light"
+  },
+  {
+    "id": "overlays/Dialog/ash-light",
+    "name": "Dialog",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dialog/dialog.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Open a confirmation dialog and return the choice to the host.",
+    "keyboard": "Escape cancels. Tab cycles between actions while the dialog is open.",
+    "preview": "componentExplorer.html?fixture=overlays%2FDialog%2Fash-light"
+  },
+  {
+    "id": "overlays/Popover/ash-dark",
+    "name": "Popover",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dropdown/dropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Dropdown mounts its anchored content on demand.",
+    "keyboard": "Enter opens the details. Escape closes them.",
+    "preview": "componentExplorer.html?fixture=overlays%2FPopover%2Fash-dark"
+  },
+  {
+    "id": "overlays/Popover/ash-high-contrast-dark",
+    "name": "Popover",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dropdown/dropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Dropdown mounts its anchored content on demand.",
+    "keyboard": "Enter opens the details. Escape closes them.",
+    "preview": "componentExplorer.html?fixture=overlays%2FPopover%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "overlays/Popover/ash-high-contrast-light",
+    "name": "Popover",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dropdown/dropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Dropdown mounts its anchored content on demand.",
+    "keyboard": "Enter opens the details. Escape closes them.",
+    "preview": "componentExplorer.html?fixture=overlays%2FPopover%2Fash-high-contrast-light"
+  },
+  {
+    "id": "overlays/Popover/ash-light",
+    "name": "Popover",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/dropdown/dropdown.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Dropdown mounts its anchored content on demand.",
+    "keyboard": "Enter opens the details. Escape closes them.",
+    "preview": "componentExplorer.html?fixture=overlays%2FPopover%2Fash-light"
+  },
+  {
+    "id": "overlays/Tooltip/ash-dark",
+    "name": "Tooltip",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/hover/hoverDelegate.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Hover over an icon button to inspect the browser title fallback. Its label is also accessible without hovering.",
+    "preview": "componentExplorer.html?fixture=overlays%2FTooltip%2Fash-dark"
+  },
+  {
+    "id": "overlays/Tooltip/ash-high-contrast-dark",
+    "name": "Tooltip",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/hover/hoverDelegate.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Hover over an icon button to inspect the browser title fallback. Its label is also accessible without hovering.",
+    "preview": "componentExplorer.html?fixture=overlays%2FTooltip%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "overlays/Tooltip/ash-high-contrast-light",
+    "name": "Tooltip",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/hover/hoverDelegate.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Hover over an icon button to inspect the browser title fallback. Its label is also accessible without hovering.",
+    "preview": "componentExplorer.html?fixture=overlays%2FTooltip%2Fash-high-contrast-light"
+  },
+  {
+    "id": "overlays/Tooltip/ash-light",
+    "name": "Tooltip",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/browser/ui/hover/hoverDelegate.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/composites.fixture.ts",
+    "description": "Hover over an icon button to inspect the browser title fallback. Its label is also accessible without hovering.",
+    "preview": "componentExplorer.html?fixture=overlays%2FTooltip%2Fash-light"
+  },
+  {
+    "id": "performance/StreamingLab/ash-dark",
+    "name": "StreamingLab",
+    "theme": "ash-dark",
+    "labels": [],
+    "source": "src/ash/base/common/observable.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/performance.fixture.ts",
+    "description": "Type while 32 background models and one visible model receive 120 updates each. Only the visible model should write to the DOM. This is a browser workload with synthetic data.",
+    "keyboard": "Enter starts the run and focuses the draft. A second run keeps the text.",
+    "preview": "componentExplorer.html?fixture=performance%2FStreamingLab%2Fash-dark"
+  },
+  {
+    "id": "performance/StreamingLab/ash-high-contrast-dark",
+    "name": "StreamingLab",
+    "theme": "ash-high-contrast-dark",
+    "labels": [],
+    "source": "src/ash/base/common/observable.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/performance.fixture.ts",
+    "description": "Type while 32 background models and one visible model receive 120 updates each. Only the visible model should write to the DOM. This is a browser workload with synthetic data.",
+    "keyboard": "Enter starts the run and focuses the draft. A second run keeps the text.",
+    "preview": "componentExplorer.html?fixture=performance%2FStreamingLab%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "performance/StreamingLab/ash-high-contrast-light",
+    "name": "StreamingLab",
+    "theme": "ash-high-contrast-light",
+    "labels": [],
+    "source": "src/ash/base/common/observable.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/performance.fixture.ts",
+    "description": "Type while 32 background models and one visible model receive 120 updates each. Only the visible model should write to the DOM. This is a browser workload with synthetic data.",
+    "keyboard": "Enter starts the run and focuses the draft. A second run keeps the text.",
+    "preview": "componentExplorer.html?fixture=performance%2FStreamingLab%2Fash-high-contrast-light"
+  },
+  {
+    "id": "performance/StreamingLab/ash-light",
+    "name": "StreamingLab",
+    "theme": "ash-light",
+    "labels": [],
+    "source": "src/ash/base/common/observable.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/performance.fixture.ts",
+    "description": "Type while 32 background models and one visible model receive 120 updates each. Only the visible model should write to the DOM. This is a browser workload with synthetic data.",
+    "keyboard": "Enter starts the run and focuses the draft. A second run keeps the text.",
+    "preview": "componentExplorer.html?fixture=performance%2FStreamingLab%2Fash-light"
+  },
+  {
+    "id": "shared/ButtonsAndMenu/ash-dark",
+    "name": "ButtonsAndMenu",
+    "theme": "ash-dark",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/menu/menu.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FButtonsAndMenu%2Fash-dark"
+  },
+  {
+    "id": "shared/ButtonsAndMenu/ash-high-contrast-dark",
+    "name": "ButtonsAndMenu",
+    "theme": "ash-high-contrast-dark",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/menu/menu.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FButtonsAndMenu%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "shared/ButtonsAndMenu/ash-high-contrast-light",
+    "name": "ButtonsAndMenu",
+    "theme": "ash-high-contrast-light",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/menu/menu.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FButtonsAndMenu%2Fash-high-contrast-light"
+  },
+  {
+    "id": "shared/ButtonsAndMenu/ash-light",
+    "name": "ButtonsAndMenu",
+    "theme": "ash-light",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/menu/menu.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FButtonsAndMenu%2Fash-light"
+  },
+  {
+    "id": "shared/SelectAndList/ash-dark",
+    "name": "SelectAndList",
+    "theme": "ash-dark",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FSelectAndList%2Fash-dark"
+  },
+  {
+    "id": "shared/SelectAndList/ash-high-contrast-dark",
+    "name": "SelectAndList",
+    "theme": "ash-high-contrast-dark",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FSelectAndList%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "shared/SelectAndList/ash-high-contrast-light",
+    "name": "SelectAndList",
+    "theme": "ash-high-contrast-light",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FSelectAndList%2Fash-high-contrast-light"
+  },
+  {
+    "id": "shared/SelectAndList/ash-light",
+    "name": "SelectAndList",
+    "theme": "ash-light",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/list/listWidget.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FSelectAndList%2Fash-light"
+  },
+  {
+    "id": "shared/TreeAndInput/ash-dark",
+    "name": "TreeAndInput",
+    "theme": "ash-dark",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/tree/objectTree.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FTreeAndInput%2Fash-dark"
+  },
+  {
+    "id": "shared/TreeAndInput/ash-high-contrast-dark",
+    "name": "TreeAndInput",
+    "theme": "ash-high-contrast-dark",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/tree/objectTree.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FTreeAndInput%2Fash-high-contrast-dark"
+  },
+  {
+    "id": "shared/TreeAndInput/ash-high-contrast-light",
+    "name": "TreeAndInput",
+    "theme": "ash-high-contrast-light",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/tree/objectTree.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FTreeAndInput%2Fash-high-contrast-light"
+  },
+  {
+    "id": "shared/TreeAndInput/ash-light",
+    "name": "TreeAndInput",
+    "theme": "ash-light",
+    "labels": [
+      "blocks-ci"
+    ],
+    "source": "src/ash/base/browser/ui/tree/objectTree.ts",
+    "exampleSource": "src/ash/workbench/test/browser/componentFixtures/sharedWidgets.fixture.ts",
+    "preview": "componentExplorer.html?fixture=shared%2FTreeAndInput%2Fash-light"
+  }
+]
