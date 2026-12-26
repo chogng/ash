@@ -5,19 +5,19 @@ import type { TreeDragAndDrop, TreeDragData } from '../../../../../base/browser/
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { fillChatReferenceDragData } from '../dnd.js';
-import type { ISessionListOrganization } from './sessionsListCommon.js';
+import type { ISessionListOrganization, SessionListElement } from './sessionsListCommon.js';
 
 export interface SessionsListDragOptions {
-	id(element: HTMLElement): string;
-	organization(element: HTMLElement): ISessionListOrganization | undefined;
-	reference?(element: HTMLElement): URI | undefined;
-	canReorder?(element: HTMLElement): boolean;
-	reorder?(source: HTMLElement, target: HTMLElement): (() => void) | undefined;
-	didMove?(source: HTMLElement, target: HTMLElement, from: string | undefined): void;
+	resolve(id: string): SessionListElement | undefined;
+	organization(element: SessionListElement): ISessionListOrganization | undefined;
+	reference?(element: SessionListElement): URI | undefined;
+	canReorder?(element: SessionListElement): boolean;
+	reorder?(source: SessionListElement, target: SessionListElement): (() => void) | undefined;
+	didMove?(source: SessionListElement, target: SessionListElement, from: string | undefined): void;
 	onError(error: unknown): void;
 }
 
-export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDrop<HTMLElement> {
+export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDrop<SessionListElement> {
 	private readonly referenceDrag = this._register(new MutableDisposable());
 
 	constructor(document: Document, private readonly options: SessionsListDragOptions) {
@@ -26,16 +26,16 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		this._register(addDisposableListener(document, 'dragend', () => this.referenceDrag.clear(), true));
 	}
 
-	getDragURI(element: HTMLElement): string | undefined {
+	getDragURI(element: SessionListElement): string | undefined {
 		const reference = this.options.reference?.(element);
 		if (reference) return reference.toString();
 		const organization = this.options.organization(element);
 		if (organization?.setPinned || organization?.project || organization?.moveToGroup || this.options.canReorder?.(element)) {
-			return `ash-session-list:${encodeURIComponent(this.options.id(element))}`;
+			return `ash-session-list:${encodeURIComponent(element.id)}`;
 		}
 	}
 
-	onDragStart(data: TreeDragData<HTMLElement>, event: DragEvent): void {
+	onDragStart(data: TreeDragData<SessionListElement>, event: DragEvent): void {
 		this.referenceDrag.clear();
 		if (data.kind !== DragAndDropDataKind.Internal || !event.dataTransfer) return;
 		const element = data.elements[0];
@@ -51,15 +51,16 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		}
 	}
 
-	onDragOver(data: TreeDragData<HTMLElement>, target: HTMLElement | undefined): boolean {
+	onDragOver(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined): boolean {
 		return !!this.operation(data, target);
 	}
 
-	drop(data: TreeDragData<HTMLElement>, target: HTMLElement | undefined): void {
+	drop(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined): void {
 		const run = this.operation(data, target);
 		if (!run || !target || data.kind !== DragAndDropDataKind.Internal) return;
-		const source = data.elements[0]!;
-		const from = source.dataset.parentSection;
+		const source = this.options.resolve(data.elements[0]!.id);
+		if (!source) return;
+		const from = source.parentSection;
 		try {
 			void Promise.resolve(run()).then(() => this.options.didMove?.(source, target, from), this.options.onError);
 		} catch (error) {
@@ -67,18 +68,18 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		}
 	}
 
-	private operation(data: TreeDragData<HTMLElement>, target: HTMLElement | undefined): (() => void | Promise<void>) | undefined {
+	private operation(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined): (() => void | Promise<void>) | undefined {
 		if (data.kind !== DragAndDropDataKind.Internal || !target) return;
-		const source = data.elements[0];
-		if (!source?.isConnected || source === target) return;
+		const source = data.elements[0] && this.options.resolve(data.elements[0].id);
+		if (!source || source.id === target.id) return;
 		const reorder = this.options.reorder?.(source, target);
 		if (reorder) return reorder;
 		const item = this.options.organization(source);
 		if (!item) return;
 		const project = item.project;
-		const destination = target.dataset.projectId ?? target.dataset.parentProjectId;
-		const from = source.dataset.parentSection;
-		const leavingPinned = from === 'pinned' && !source.dataset.parentProjectId && item.pinned;
+		const destination = target.projectId ?? target.parentProjectId;
+		const from = source.parentSection;
+		const leavingPinned = from === 'pinned' && !source.parentProjectId && item.pinned;
 		if (destination) {
 			if (!project?.destinations.some(({ id }) => id === destination)) return;
 			if (project.current === destination) {
@@ -90,16 +91,16 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 				if (leavingPinned) await item.setPinned?.(false);
 			};
 		}
-		const section = target.dataset.section ?? target.dataset.parentSection;
+		const section = target.section ?? target.parentSection;
 		if (section === from) return;
 		if (section === 'pinned' && item.setPinned) return () => item.setPinned!(true);
 		if (section === 'recent') {
 			if (leavingPinned && item.setPinned) return () => item.setPinned!(false);
-			if (project?.current && source.dataset.parentProjectId) return () => project.move(undefined);
+			if (project?.current && source.parentProjectId) return () => project.move(undefined);
 			if (item.moveToGroup) return () => item.moveToGroup!(null);
 		}
 		const groupId = section && getSessionGroupIdOfSection(section);
-		if (groupId && target.dataset.groupDropTarget === 'true' && item.moveToGroup) {
+		if (groupId && target.groupDropTarget && item.moveToGroup) {
 			return async () => {
 				await item.moveToGroup!(groupId);
 				if (item.pinned) await item.setPinned?.(false);

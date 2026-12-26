@@ -19,6 +19,7 @@ import { IChatService, type IChatRequestSubmittedEvent, type ChatAgent, type Thr
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService, type IAgentSkill } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ISessionGroupsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { ISessionsListModelService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionComparisonService } from '../../../src/ash/workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
@@ -54,6 +55,7 @@ export function installMultiHostSessionsFixture(): {
 	openSideChat(): Promise<void>;
 	saveLegacyNestedDraft(): Promise<void>;
 	showAttentionDraft(): void;
+	sortChats(direction: 'ascending' | 'descending'): void;
 	pauseNextRename(): void;
 	rejectPausedRename(): void;
 	stopForMemory(host: string): void;
@@ -369,10 +371,12 @@ export function installMultiHostSessionsFixture(): {
 						? copySession(session, { chats: session.chats.get().map(thread => thread.threadId === 'same' ? copyChat(thread, { management }) : thread) })
 						: copySession(session, { management });
 				}
+				const history = params.has('longSessionList') && name === 'Host A' ? Array.from({ length: 80 }, (_, index) =>
+					copySession(session, { sessionId: 'history-' + index, title: 'Thread ' + String(index).padStart(2, '0') })) : [];
 				const provider = Object.assign(lifetime.add(new class extends SessionsProvider { readonly id = name; }()), {
 					automations,
 					label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
-					list: async () => [catalogSession(), ...discussionSessions.values(), ...(createdChat ? [createdChat] : [])],
+					list: async () => [catalogSession(), ...history, ...discussionSessions.values(), ...(createdChat ? [createdChat] : [])],
 					...(botsInbox ? { readRoleCatalog: async () => ({ agents: params.has('customBotRows') ? [
 						...builtInBotRoles,
 						{ ...builtInBotRoles[0], name: 'project-helper', source: { type: 'directory', id: 'workspace' } },
@@ -440,6 +444,12 @@ export function installMultiHostSessionsFixture(): {
 	return {
 		calls,
 		submissions,
+		sortChats(direction) {
+			const model = services.get(ISessionsListModelService);
+			model.setGrouping('chat', 'none');
+			model.setSortMode('chat', 'name');
+			model.setSortDirection('chat', direction);
+		},
 		stopForMemory(host) {
 			memoryEvents.get(host)?.();
 		},

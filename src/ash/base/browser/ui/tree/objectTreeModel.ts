@@ -20,6 +20,8 @@ export interface ObjectTreeNode<TNode> extends IndexTreeNode<TNode> {
 }
 
 export interface ObjectTreeModelOptions<TNode> {
+	/** Disable when the owner supplies collapse state and replaces the projection on structural changes. */
+	readonly preserveCollapseStateByIdentity?: boolean;
 	readonly defaultCollapseState?: ObjectTreeDefaultCollapseState;
 	readonly filter?: TreeFilter<TNode>;
 	readonly identityProvider: ObjectTreeIdentityProvider<TNode>;
@@ -61,7 +63,7 @@ export class ObjectTreeModel<TNode> extends Disposable {
 			defaultCollapseState: options.defaultCollapseState,
 			filter: options.filter,
 			identityProvider: options.identityProvider,
-			preserveCollapseStateByIdentity: true,
+			preserveCollapseStateByIdentity: options.preserveCollapseStateByIdentity ?? true,
 		}));
 		this._register(this.index.onDidChange((event) => {
 			this._onDidChange.fire({ kind: this.changeKindOverride ?? event.kind, node: event.node as ObjectTreeNode<TNode> | undefined, visibleSplice: event.visibleSplice as TreeVisibleSplice<ObjectTreeNode<TNode>> | undefined });

@@ -622,7 +622,7 @@
 	visibility: hidden;
 }
 
-.ash-sheet-footer .ash-tab.renaming > .ash-inline-rename-input {
+.ash-sheet-footer .ash-tab.renaming .ash-inline-edit-field {
 	position: absolute;
 	inset-inline-start: var(--ash-spacing-size20);
 	width: calc(100% - 2 * var(--ash-spacing-size20));

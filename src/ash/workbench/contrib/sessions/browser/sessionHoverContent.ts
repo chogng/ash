@@ -104,6 +104,14 @@ export class SessionListPreview extends Disposable {
 		});
 	}
 
+	reset(): void {
+		this.branchLifetime.clear();
+		this.hover.clear();
+		this.key = undefined;
+		this.branch = undefined;
+		this.button.removeAttribute('title');
+	}
+
 	hide(): void { this.hover.value?.hide(); }
 }
 

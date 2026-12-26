@@ -209,8 +209,13 @@
 	padding-inline-start: calc(2 * var(--ash-spacing-size240));
 }
 
-.ash-sessions-list-section-row:not(:first-child) {
+.ash-sessions-list-section-row:not([data-index="0"]) {
 	margin-block-start: var(--ash-spacing-size80);
+}
+
+/* The virtual height includes each gap. Keep the painted control at its original height. */
+.ash-sessions-list-virtual > .ash-tree-row:not(:has(.ash-sessions-empty)) {
+	max-height: var(--ash-sessions-sidebar-row-height);
 }
 
 :is(.ash-sessions-list-section-row, .ash-sessions-list-subgroup-row) {
@@ -707,7 +712,7 @@
 	background: var(--ash-sidebar-hover-background);
 }
 
-.ash-sessions-list .renaming > .ash-inline-rename-input {
+.ash-sessions-list .renaming .ash-inline-edit-field {
 	position: absolute;
 	inset-block-start: 50%;
 	inset-inline-start: var(--sessions-rename-start);

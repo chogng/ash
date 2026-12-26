@@ -4,7 +4,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import './media/sessionsTitleBarWidget.css';
-import { addDisposableListener, getActiveElement, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { raceCancellation } from '../../../../base/common/async.js';
@@ -12,7 +12,7 @@ import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
@@ -34,7 +34,9 @@ import { IChatSessionNavigationService } from '../../../../workbench/services/ch
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { sessionListProjectActions, sessionProjectOrganization } from '../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
-import { renderInlineRenameInput, setupRenameTitleHover, showInlineRenameInput } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
+import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
+import { sessionNameLabel, validateSessionName } from '../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
+import { setupRenameTitleHover } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
@@ -146,19 +148,27 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		let showConversationTitle = false;
 		this._register(setupRenameTitleHover(conversationTitle));
 		const buttonHover = this._register(hovers.setupHover({ target: button.element, content: undefined }));
-		let edit: { readonly target: TitleRename; saving: boolean; } | undefined;
-		const input = renderInlineRenameInput(titleContainer, {
-			label: localize('sessions.titlebar.sessionName', 'Session name'),
-			onAccept: () => { void saveEdit(); },
-			onCancel: () => { if (!edit?.saving) finishEdit(true); },
-			onBlur: () => { if (!edit?.saving) finishEdit(false); },
-		}, this._register(new DisposableStore()));
-		const beginEdit = (target: TitleRename) => {
-			if (edit?.saving) return;
-			edit = { target, saving: false };
-			buttonHover.hide();
-			showInlineRenameInput(input, target.title);
+		const edit = this._register(new MutableDisposable<InlineEditInputBox>());
+		let editKey: string | undefined;
+		const updateTitleVisibility = () => {
+			button.hidden = editKey !== undefined || showConversationTitle;
+			conversationTitle.hidden = editKey !== undefined || !showConversationTitle;
+		};
+		const finishEdit = (restoreFocus: boolean) => {
+			edit.clear();
+			editKey = undefined;
 			updateTitleVisibility();
+			if (restoreFocus) this.focus();
+		};
+		const beginEdit = (target: TitleRename) => {
+			if (edit.value?.isSaving) return;
+			edit.clear();
+			editKey = target.key;
+			buttonHover.hide();
+			updateTitleVisibility();
+			edit.value = instantiation.createInstance(InlineEditInputBox, titleContainer, renameData({
+				name: target.title, validate: validateSessionName, rename: target.rename, finish: finishEdit,
+			}), { ...inlineRenameOptions, ariaLabel: sessionNameLabel, keepDraftOnBlurAfterError: true });
 		};
 		const beginSessionEdit = (target: NonNullable<ReturnType<typeof renameTarget>>) => {
 			try {
@@ -169,46 +179,6 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				});
 			} catch (error) {
 				notifications.error(toErrorMessage(error));
-			}
-		};
-		const finishEdit = (restoreFocus: boolean) => {
-			const draft = edit;
-			if (!draft) return;
-			edit = undefined;
-			updateTitleVisibility();
-			if (restoreFocus) this.focus();
-			input.hidden = true;
-			input.setCustomValidity('');
-		};
-		const updateTitleVisibility = () => {
-			button.hidden = !!edit || showConversationTitle;
-			conversationTitle.hidden = !!edit || !showConversationTitle;
-		};
-		const saveEdit = async () => {
-			const draft = edit;
-			if (!draft || draft.saving) return;
-			const title = input.value.trim();
-			if (!title || Array.from(title).length > 256) {
-				input.setCustomValidity(localize('sessions.titlebar.invalidName', 'Enter a name with 1 to 256 characters.'));
-				input.reportValidity();
-				return;
-			}
-			if (title === draft.target.title) {
-				finishEdit(true);
-				return;
-			}
-			draft.saving = true;
-			input.readOnly = true;
-			try {
-				await draft.target.rename(title);
-				if (edit === draft && input.isConnected) finishEdit(getActiveElement(input.ownerDocument) === input);
-			} catch (error) {
-				notifications.error(toErrorMessage(error));
-			} finally {
-				if (edit === draft && input.isConnected) {
-					draft.saving = false;
-					input.readOnly = false;
-				}
 			}
 		};
 		let activeMenu: { readonly key: string; readonly threadId?: string; } | undefined;
@@ -362,8 +332,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				dropdown.hide();
 				activeMenu = undefined;
 			}
-			if (edit && (element.hidden || count || edit.target.key !== key)) {
-				finishEdit(!element.hidden && edit.saving && getActiveElement(input.ownerDocument) === input);
+			if (edit.value && (element.hidden || count || editKey !== key)) {
+				finishEdit(!element.hidden && edit.value.isSaving && edit.value.inputBox.hasFocus());
 			}
 			if (element.hidden) {
 				blockedList.clear();

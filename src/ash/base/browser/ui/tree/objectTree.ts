@@ -50,6 +50,8 @@ export interface ObjectTreeOptions<TNode> {
 export interface ObjectTreeRendererOptions<T> extends Omit<ObjectTreeOptions<T>, 'renderElement' | 'virtualDelegate' | 'renderers' | 'getHeight'> {
 	readonly renderElement?: never;
 	readonly getHeight?: never;
+	/** Disable windowing when the host cannot measure its viewport. */
+	readonly virtualized?: boolean;
 	readonly virtualDelegate: IListVirtualDelegate<T>;
 	readonly renderers: readonly ITreeRenderer<T, any, any>[];
 }
@@ -126,6 +128,7 @@ export class ObjectTree<TNode> extends Disposable {
 	readonly onDidActivate: Event<ObjectTreeActivateEvent<TNode>> = this._onDidActivate.event;
 	readonly onDidChangeFind: Event<ObjectTreeFindResult<TNode>> = this._onDidChangeFind.event;
 	readonly onDidScroll: Event<number>;
+	get onDidRenderRows(): Event<void> { return this.tree.onDidRenderRows; }
 
 	public updateOptions(options: Pick<ObjectTreeOptions<TNode>, 'indent' | 'defaultIndent' | 'indentGuides' | 'twistieAdditionalCssClass' | 'smoothScrolling'>): void {
 		this.tree.updateOptions({ ...options, twistieAdditionalCssClass: options.twistieAdditionalCssClass ? node => options.twistieAdditionalCssClass!(node.element) : undefined });
@@ -166,7 +169,7 @@ export class ObjectTree<TNode> extends Disposable {
 			twistieAdditionalCssClass: options.twistieAdditionalCssClass ? node => options.twistieAdditionalCssClass!(node.element) : undefined,
 			expandOnDoubleClick: options.expandOnDoubleClick,
 			expandOnlyOnTwistieClick: typeof expandOnlyOnTwistieClick === 'function' ? (node) => expandOnlyOnTwistieClick(node.element) : expandOnlyOnTwistieClick,
-			getHeight: options.virtualDelegate ? node => options.virtualDelegate!.getHeight(node.element) : options.getHeight ? node => options.getHeight!(node.element) : undefined,
+			getHeight: options.virtualDelegate && options.virtualized !== false ? node => options.virtualDelegate!.getHeight(node.element) : options.getHeight ? node => options.getHeight!(node.element) : undefined,
 			dnd: options.dnd ? mapDragAndDrop(options.dnd) : undefined,
 			keyboardNavigationLabelProvider: options.keyboardNavigationLabelProvider,
 			findMode: options.findMode,
@@ -310,6 +313,8 @@ export class ObjectTree<TNode> extends Disposable {
 		return this.tree.selection.map((node) => node.element);
 	}
 	getVisibleElements(): readonly TNode[] { return this.model.visibleNodes.map((node) => node.element); }
+	/** Includes offscreen rows, respecting the tree's current find filter. */
+	protected get viewNodes(): readonly ObjectTreeNode<TNode>[] { return this.tree.items; }
 	openFind(): void { this.tree.openFind(); }
 	closeFind(): void { this.tree.closeFind(); }
 	get findMode(): TreeFindMode { return this.tree.findMode; }

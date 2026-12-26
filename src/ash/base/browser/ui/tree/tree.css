@@ -140,6 +140,10 @@
 		:has(
 			> :where(.ash-tree-row-inner)
 				> :where(.ash-tree-contents)
+				> .ash-context-menu-target,
+			> :where(.ash-tree-row-inner)
+				> :where(.ash-tree-contents)
+				> :where(.ash-tree-template)
 				> .ash-context-menu-target
 		)
 	) {
@@ -187,6 +191,10 @@
 		:has(
 			> :where(.ash-tree-row-inner)
 				> :where(.ash-tree-contents)
+				> .ash-context-menu-target,
+			> :where(.ash-tree-row-inner)
+				> :where(.ash-tree-contents)
+				> :where(.ash-tree-template)
 				> .ash-context-menu-target
 		)
 	)::after,

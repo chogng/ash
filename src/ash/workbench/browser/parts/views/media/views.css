@@ -71,11 +71,6 @@
 	white-space: nowrap;
 }
 
-.ash-inline-edit-input {
-	flex: 1;
-	min-width: 0;
-}
-
 .ash-tree-item-checkbox[hidden] {
 	display: none;
 }

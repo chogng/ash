@@ -688,6 +688,40 @@ suite('sessions browser component', () => {
 		await expect(home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Mina' })).toHaveCount(1);
 	});
 
+	test('Artifact and worksheet titles validate and rename independently with focus restored to each owner', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const title = page.locator('.ash-artifact-title-text:visible');
+		await expect(title).toHaveText('Sheets example');
+		await title.dblclick();
+		const artifact = page.getByRole('textbox', { name: 'Rename artifact' });
+		await expect(artifact).toBeFocused();
+		await artifact.fill(' ');
+		await artifact.press('Enter');
+		await expect(artifact).toHaveAttribute('aria-invalid', 'true');
+		await artifact.fill(' Expenses ');
+		await artifact.press('Enter');
+		await expect(title).toHaveText('Expenses');
+		await expect(page.getByRole('button', { name: 'Artifact menu', exact: true })).toBeFocused();
+
+		const tabs = page.getByRole('tablist', { name: 'Worksheets' });
+		const original = tabs.getByRole('tab', { name: 'Sheet1', exact: true });
+		await original.dblclick();
+		const sheet = page.getByRole('textbox', { name: 'Rename sheet' });
+		await expect(sheet).toHaveValue('Sheet1');
+		await sheet.fill('Discard');
+		await sheet.press('Escape');
+		await expect(original).toBeFocused();
+		await original.dblclick();
+		await sheet.fill(' Sales ');
+		await sheet.press('Enter');
+		await expect(tabs.getByRole('tab', { name: 'Sales', exact: true })).toBeFocused();
+		await expect(title).toHaveText('Expenses');
+	});
+
 	test('Artifacts card menu copies a canvas, shares its link and confirms deletion of only the copy', async function () {
 		const { page, context, info } = browserTests;
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);

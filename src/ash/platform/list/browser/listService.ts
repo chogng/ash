@@ -6,7 +6,7 @@ import type { IListRenderer, IListVirtualDelegate } from '../../../base/browser/
 import { List, type ListWidgetOptions } from '../../../base/browser/ui/list/listWidget.js';
 import { defaultListStyles, defaultFindWidgetStyles } from '../../theme/browser/defaultStyles.js';
 import { AsyncDataTree, CompressibleAsyncDataTree, type CompressibleAsyncDataTreeOptions, type AsyncDataTreeOptions } from '../../../base/browser/ui/tree/asyncDataTree.js';
-import { ObjectTree, type ObjectTreeOptions } from '../../../base/browser/ui/tree/objectTree.js';
+import { ObjectTree, type ObjectTreeOptions, type ObjectTreeRendererOptions } from '../../../base/browser/ui/tree/objectTree.js';
 import type { AsyncTreeDataSource, TreeIndentGuides } from '../../../base/browser/ui/tree/tree.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
@@ -127,7 +127,7 @@ export class WorkbenchTable<T> extends Table<T> {
 	}
 }
 
-export interface WorkbenchObjectTreeOptions<T> extends ObjectTreeOptions<T>, ResourceNavigatorOptions { }
+export type WorkbenchObjectTreeOptions<T> = (ObjectTreeOptions<T> | ObjectTreeRendererOptions<T>) & ResourceNavigatorOptions;
 
 /** Platform-integrated ObjectTree with canonical resource-opening semantics. */
 export class WorkbenchObjectTree<T> extends ObjectTree<T> {

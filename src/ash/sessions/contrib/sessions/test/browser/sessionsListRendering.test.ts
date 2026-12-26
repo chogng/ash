@@ -1,0 +1,125 @@
+import { expect } from '@playwright/test';
+import { suite, test } from 'mocha';
+import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import type { } from '../../../../../../../test/fixtures/browser/sessions.page.js';
+
+suite('Sessions list rendering', () => {
+	const browser = useBrowserTests();
+
+	async function startRename(longList = false) {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost' + (longList ? '&longSessionList' : ''));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.sortChats('ascending'));
+		const list = page.locator('[data-part="sidebar"] .ash-sessions-list:visible');
+		const viewport = list.locator('.ash-sessions-list-items > .ash-scrollbar-viewport');
+		const labels = list.locator('.ash-sessions-list-label');
+		const target = list.getByRole('button', { name: 'Task from Host B', exact: true });
+		const input = list.getByRole('textbox', { name: 'Session name' });
+		await expect(labels.nth(1)).toHaveText('Task from Host B');
+		await target.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+		await input.fill('Draft B');
+		await input.evaluate((el: HTMLInputElement) => el.setSelectionRange(2, 5, 'backward'));
+		return { page, list, viewport, labels, target, input };
+	}
+
+	test('sorting beyond the viewport restores the draft, focus and backward selection to the same session', async () => {
+		const { page, input, labels, target } = await startRename(true);
+		await expect(input).toBeFocused();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.sortChats('descending'));
+		await expect(labels.last()).toHaveText('Task from Host A');
+		await expect(input).toBeInViewport();
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('Draft B');
+		expect(await input.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection])).toEqual([2, 5, 'backward']);
+		await input.press('Escape');
+		await expect(target).toBeFocused();
+	});
+
+	test('recycles offscreen rows and restores the edit when scrolling back, with Home and End spanning the full list', async () => {
+		const { page, list, viewport, labels, input, target } = await startRename(true);
+		const last = list.getByRole('button', { name: 'Thread 79', exact: true });
+		await expect(last).toHaveCount(0);
+		await viewport.evaluate(el => el.scrollTop = el.scrollHeight);
+		await expect(last).toBeInViewport();
+		await expect(input).toHaveCount(0);
+		expect(await labels.count()).toBeLessThan(82);
+		await viewport.evaluate(el => el.scrollTop = 0);
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('Draft B');
+		expect(await input.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection])).toEqual([2, 5, 'backward']);
+		await input.press('Escape');
+		await expect(target).toBeFocused();
+		await target.press('End');
+		await expect(last).toBeFocused();
+		await last.press('ArrowUp');
+		await expect(list.getByRole('button', { name: 'Thread 78', exact: true })).toBeFocused();
+		await page.keyboard.press('Home');
+		await expect(list.locator('[data-section="recent"] .ash-sessions-list-section-toggle')).toBeFocused();
+		await page.keyboard.press('ArrowDown');
+		await expect(list.getByRole('button', { name: 'Task from Host A', exact: true })).toBeFocused();
+	});
+
+	test('the same button and toolbar can display another chat without inheriting its rename or menu target', async () => {
+		const { page, list, viewport, input } = await startRename(true);
+		await expect(input).toHaveValue('Draft B');
+		const controls = await viewport.evaluateHandle(el => Array.from(el.querySelectorAll('.ash-sessions-list-row'), row => ({
+			row, button: row.querySelector('.ash-sessions-list-item'), toolbar: row.querySelector('.ash-sessions-list-actions'),
+			title: row.querySelector('.ash-sessions-list-label')?.textContent,
+		})));
+		await viewport.evaluate(el => el.scrollTop = el.scrollHeight);
+		await expect(list.getByText('Thread 79', { exact: true })).toBeInViewport();
+		await expect(input).toHaveCount(0);
+		await viewport.evaluate(el => el.scrollTop = el.scrollHeight / 2);
+		await expect(list.getByText('Thread 42', { exact: true })).toBeInViewport();
+		const recycled = await controls.evaluate(rows => rows.find(({ row, button, toolbar, title }) =>
+			row.isConnected && !row.querySelector('input') && button && row.contains(button) && toolbar && row.contains(toolbar)
+			&& button.textContent !== title)?.button?.textContent);
+		await controls.dispose();
+		expect(recycled).toMatch(/^Thread \d+$/);
+		const button = list.getByRole('button', { name: recycled!, exact: true });
+		await button.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+		await expect(input).toHaveValue(recycled!);
+		await input.press('Escape');
+		await expect(button).toBeFocused();
+		await viewport.evaluate(el => el.scrollTop = 0);
+		await expect(list.getByText('Task from Host B', { exact: true })).toBeInViewport();
+		await expect(input).toHaveCount(0);
+	});
+
+	test('a user moving focus while the editor is offscreen cancels the draft without stealing focus on return', async () => {
+		const { list, viewport, input, target } = await startRename(true);
+		await expect(input).toBeFocused();
+		await viewport.evaluate(el => el.scrollTop = el.scrollHeight);
+		const last = list.getByRole('button', { name: 'Thread 79', exact: true });
+		await expect(last).toBeInViewport();
+		await expect(input).toHaveCount(0);
+		await last.focus();
+		await expect(last).toBeFocused();
+		await viewport.evaluate(el => el.scrollTop = 0);
+		await expect(target).toBeInViewport();
+		await expect(input).toHaveCount(0);
+	});
+
+	test('reordering during a pending save keeps the editor read-only and permits a retry on the original host', async () => {
+		const { page, input, labels } = await startRename();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.pauseNextRename());
+		await input.press('Enter');
+		const hosts = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'rename').map(call => call.host));
+		await expect.poll(hosts).toEqual(['Host B']);
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.sortChats('descending'));
+		await expect(labels.first()).toHaveText('Task from Host B');
+		await expect(input).toBeFocused();
+		await expect(input).not.toBeEditable();
+		await input.press('Enter');
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.rejectPausedRename());
+		await expect(input).toBeEditable();
+		await expect(input).toHaveValue('Draft B');
+		await input.press('Enter');
+		await expect(input).toHaveCount(0);
+		await expect(labels).toHaveText(['Task from Host A', 'Draft B']);
+		expect(await hosts()).toEqual(['Host B', 'Host B']);
+	});
+});

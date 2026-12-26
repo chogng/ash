@@ -1,6 +1,6 @@
 import { localize } from '../../../../../nls.js';
 import type { SessionGrouping, SessionSortDirection } from '../sessionsListModelService.js';
-import type { SessionBucket, SessionGroupingContext } from './sessionsListCommon.js';
+import type { SessionBucket, SessionGroupingContext, SessionListElement } from './sessionsListCommon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { SessionManagementInfo } from '../../../../services/sessions/common/session.js';
 import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
@@ -73,16 +73,16 @@ export function sortSessions<T>(rows: readonly T[], sortKeys: ReadonlyMap<T, str
 }
 
 /** Project an order into movable slots while retaining fixed siblings in place. */
-export function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly string[]) => readonly string[], attribute: 'rowOrderId' | 'sectionOrderId'): HTMLElement[] {
-	const movable = new Map<string, HTMLElement>();
+export function reorderChildren(children: readonly SessionListElement[], order: (ids: readonly string[]) => readonly string[], attribute: 'rowOrderId' | 'sectionOrderId'): SessionListElement[] {
+	const movable = new Map<string, SessionListElement>();
 	for (const child of children) {
-		const id = child.dataset[attribute];
+		const id = child[attribute];
 		if (id) movable.set(id, child);
 	}
 	if (movable.size < 2) return [...children];
 	const ordered = order([...movable.keys()]).map(id => movable.get(id)!);
 	let next = 0;
-	return children.map(child => child.dataset[attribute] ? ordered[next++]! : child);
+	return children.map(child => child[attribute] ? ordered[next++]! : child);
 }
 
 export function sessionManagementLabel(management: SessionManagementInfo | undefined): string | undefined {

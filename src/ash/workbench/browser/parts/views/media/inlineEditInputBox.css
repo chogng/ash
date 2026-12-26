@@ -1,0 +1,36 @@
+.ash-inline-edit-input {
+	flex: 1;
+	min-width: 0;
+}
+
+/* The input takes the place of the label in its parent's layout. */
+.ash-inline-edit-content {
+	display: contents;
+}
+
+.ash-inline-edit-content > .ash-inline-edit-field {
+	width: auto;
+	box-sizing: border-box;
+	field-sizing: content;
+	min-width: min(64px, 100%);
+	max-width: 100%;
+	min-height: 28px;
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-input-border, transparent);
+	border-radius: var(
+		--ash-button-border-radius,
+		var(--ash-cornerRadius-small)
+	);
+	background: var(--ash-input-background);
+	color: var(--ash-input-foreground);
+	font: inherit;
+	font-size: var(--ash-button-small-font-size, var(--ash-fontSize-label2));
+	user-select: text;
+	-webkit-app-region: no-drag;
+}
+
+.ash-inline-edit-field:focus {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}

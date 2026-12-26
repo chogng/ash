@@ -279,8 +279,8 @@ export class TreeView extends Disposable {
 				const data = this.dataProvider.getEditableData(node);
 				const editor = this.instantiation.createInstance(InlineEditInputBox, row, {
 					...data,
-					onFinish: async (value: string, success: boolean) => {
-						try { await data.onFinish(value, success); }
+					onFinish: async (value: string, success: boolean, restoreFocus: boolean) => {
+						try { await data.onFinish(value, success, restoreFocus); }
 						finally {
 							if (this.editing.value === editor) { this.editing.clear(); }
 							await this.flushRefresh();

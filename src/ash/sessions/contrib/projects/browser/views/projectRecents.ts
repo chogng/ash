@@ -25,7 +25,8 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { conversationMenuActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
 import { IChatWorkspaceListModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { SessionsCatalogRow } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
-import { startRowRename } from '../../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
+import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../../workbench/browser/parts/views/inlineEditInputBox.js';
+import { sessionNameLabel, validateSessionName } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { sessionListProjectActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import { IProjectDialogService } from '../projectDialogService.js';
 
@@ -196,13 +197,13 @@ export class ProjectRecents extends Disposable {
 					...action, run: () => {
 						if (!item.isConnected) return;
 						const edit = this.editing.value = new DisposableStore();
-						startRowRename(item, edit, this.notifications, {
-							name: row.title, rename, validate: row.validateRename,
+						edit.add(this.instantiation.createInstance(InlineEditInputBox, item, renameData({
+							name: row.title, rename, validate: row.validateRename ?? validateSessionName,
 							finish: focus => {
 								if (this.editing.value === edit) this.editing.clear();
 								if (focus) restore();
 							},
-						});
+						}), { ...inlineRenameOptions, ariaLabel: sessionNameLabel }));
 					}
 				};
 			});

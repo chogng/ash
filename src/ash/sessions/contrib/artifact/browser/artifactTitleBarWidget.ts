@@ -1,10 +1,9 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactTitleBarWidget.css';
-import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Action, type IAction } from '../../../../base/common/actions.js';
-import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -12,8 +11,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { renderInlineRenameInput, showInlineRenameInput } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
+import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -27,10 +25,10 @@ export class ArtifactTitleBarWidget extends Disposable {
 	private readonly titleText: HTMLElement;
 	private readonly titleMenuHost: HTMLElement;
 	private readonly titleMenu: TitleMenuActionViewItem;
-	private readonly renameInput: HTMLInputElement;
+	private readonly heading: HTMLElement;
+	private readonly edit = this._register(new MutableDisposable<InlineEditInputBox>());
 	private getTitleActions: (() => readonly IAction[]) | undefined;
 	private getRename: (() => RenameArtifact | undefined) | undefined;
-	private edit: { readonly title: string; readonly rename: RenameArtifact; saving: boolean; } | undefined;
 	private hasTitleActions = false;
 	private title = '';
 	private readonly toolbar: MenuWorkbenchToolBar;
@@ -38,17 +36,16 @@ export class ArtifactTitleBarWidget extends Disposable {
 	constructor(
 		document: Document,
 		ariaLabel: string,
-		@IInstantiationService instantiationService: IInstantiationService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@INotificationService private readonly notifications: INotificationService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@IHoverService hoverService: IHoverService,
 	) {
 		super();
 		this.domNode = h(document, 'header', { className: 'ash-editor-pane-toolbar ash-artifact-editor-header' });
 		this._register(toDisposable(() => this.domNode.remove()));
-		const heading = h(document, 'div', { className: 'ash-artifact-title' });
+		const heading = this.heading = h(document, 'div', { className: 'ash-artifact-title' });
 		this.titleIcon = h(document, 'span', { className: 'ash-artifact-type', properties: { hidden: true }, attributes: { 'aria-hidden': 'true' } });
 		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
 		this.titleMenuHost = h(document, 'span', { className: 'ash-action-view-item icon', properties: { hidden: true } });
@@ -60,12 +57,6 @@ export class ArtifactTitleBarWidget extends Disposable {
 		this.titleMenu.render(this.titleMenuHost);
 		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));
 		this._register(hoverService.setupDelayedHover(this.titleText, () => ({ content: this.title }), { appearance: { compact: true } }));
-		this.renameInput = renderInlineRenameInput(heading, {
-			label: localize('sessions.artifacts.renameTitle', 'Rename artifact'),
-			onAccept: () => { void this.saveRename(); },
-			onCancel: () => { if (!this.edit?.saving) this.finishRename(true); },
-			onBlur: () => { if (!this.edit?.saving) this.finishRename(false); },
-		}, this._register(new DisposableStore()));
 		this.domNode.append(heading);
 		const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
 		this.domNode.append(actionsHost);
@@ -104,9 +95,9 @@ export class ArtifactTitleBarWidget extends Disposable {
 	}
 
 	private updateTitle(): void {
-		this.titleText.hidden = !!this.edit;
+		this.titleText.hidden = !!this.edit.value;
 		this.titleText.classList.toggle('editable', !!this.getRename?.());
-		this.titleMenuHost.hidden = !!this.edit || !this.hasTitleActions;
+		this.titleMenuHost.hidden = !!this.edit.value || !this.hasTitleActions;
 		this.titleText.textContent = this.titleText.hidden ? '' : this.title;
 	}
 
@@ -121,49 +112,25 @@ export class ArtifactTitleBarWidget extends Disposable {
 
 	beginRename(): void {
 		const rename = this.getRename?.();
-		if (!rename || this.edit) return;
+		if (!rename || this.edit.value) return;
 		this.closeTitleMenu();
-		this.edit = { title: this.title, rename, saving: false };
-		showInlineRenameInput(this.renameInput, this.title);
+		this.edit.value = this.instantiationService.createInstance(InlineEditInputBox, this.heading, renameData({
+			name: this.title,
+			validate: name => isArtifactName(name) ? undefined : localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.'),
+			rename: async name => {
+				await rename(name);
+				this.accessibility.status(localize('sessions.artifacts.renamed', 'Artifact renamed to {0}.', name));
+			},
+			finish: restoreFocus => this.finishRename(restoreFocus),
+		}), { ...inlineRenameOptions, ariaLabel: localize('sessions.artifacts.renameTitle', 'Rename artifact') });
 		this.updateTitle();
 	}
 
 	private finishRename(restoreFocus: boolean): void {
-		if (!this.edit) return;
-		this.edit = undefined;
+		if (!this.edit.value) return;
+		this.edit.clear();
 		this.updateTitle();
 		if (restoreFocus && !this.titleMenuHost.hidden) this.titleMenu.focus();
-		this.renameInput.hidden = true;
-	}
-
-	private async saveRename(): Promise<void> {
-		const edit = this.edit;
-		if (!edit || edit.saving) return;
-		const input = this.renameInput;
-		const name = input.value.trim();
-		if (!isArtifactName(name)) {
-			input.setCustomValidity(localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.'));
-			input.reportValidity();
-			return;
-		}
-		if (name === edit.title) {
-			this.finishRename(true);
-			return;
-		}
-		edit.saving = true;
-		input.readOnly = true;
-		try {
-			await edit.rename(name);
-			this.accessibility.status(localize('sessions.artifacts.renamed', 'Artifact renamed to {0}.', name));
-			if (this.edit === edit) this.finishRename(getActiveElement(input.ownerDocument) === input);
-		} catch (error) {
-			this.notifications.error(toErrorMessage(error));
-			if (this.edit === edit) {
-				edit.saving = false;
-				input.readOnly = false;
-				if (getActiveElement(input.ownerDocument) !== input) this.finishRename(false);
-			}
-		}
 	}
 
 	setActions(actions: readonly IAction[]): void {

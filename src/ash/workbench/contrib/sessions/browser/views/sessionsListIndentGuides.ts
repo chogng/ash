@@ -1,8 +1,8 @@
-/** The tree supplies ancestor guides and tracks their active state. Only draw the
- * levels that actually reserve an inset, including retained shortcuts moved between groups. */
-export function updateSessionIndent(element: HTMLElement, parent: HTMLElement | undefined): void {
-	const nested = parent?.dataset.item !== undefined && parent.dataset.section === undefined;
-	const depth = nested ? Math.min(4, Number(parent.dataset.threadDepth ?? 0) + 1) : 0;
+import type { SessionListElement } from './sessionsListCommon.js';
+
+/** Project the model's thread depth onto a reusable row. */
+export function updateSessionIndent(element: HTMLElement, row: SessionListElement): void {
+	const depth = row.threadDepth;
 	if (depth) {
 		if (element.dataset.threadDepth !== String(depth)) {
 			element.dataset.threadDepth = String(depth);

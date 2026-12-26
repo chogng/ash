@@ -10,8 +10,7 @@ import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.j
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { startRowRename } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
+import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { Worksheet } from '../common/worksheet.js';
 import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';
@@ -34,7 +33,6 @@ export class SheetTabs extends Disposable {
 		private readonly host: SheetTabHost,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IDialogService private readonly dialogs: IDialogService,
-		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
@@ -158,9 +156,8 @@ export class SheetTabs extends Disposable {
 		const session = this.renameSession.value = new DisposableStore();
 		tab.classList.add('renaming');
 		session.add(toDisposable(() => tab.classList.remove('renaming')));
-		startRowRename(tab, session, this.notifications, {
+		session.add(this.instantiation.createInstance(InlineEditInputBox, tab, renameData({
 			name: sheet.name,
-			label: localize({ bundle: 'ash.artifacts', key: 'renameSheet' }, 'Rename sheet'),
 			validate: name => this.source.canRenameSheet(name, sheet) ? undefined
 				: localize({ bundle: 'ash.artifacts', key: 'invalidSheetName' }, 'Enter a unique sheet name of up to 100 characters.'),
 			rename: async name => this.host.change(() => this.source.renameSheet(name, sheet)),
@@ -169,7 +166,7 @@ export class SheetTabs extends Disposable {
 				this.renameSession.clear();
 				if (restoreFocus) tab.querySelector<HTMLElement>('[role="tab"]')?.focus();
 			},
-		});
+		}), { ...inlineRenameOptions, ariaLabel: localize({ bundle: 'ash.artifacts', key: 'renameSheet' }, 'Rename sheet') }));
 	}
 
 	private async deleteSheet(sheet: Worksheet): Promise<void> {

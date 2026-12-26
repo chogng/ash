@@ -48,8 +48,21 @@
 	display: none;
 }
 
-.ash-titlebar-breadcrumbs > .ash-inline-rename-input {
+.ash-titlebar-breadcrumbs .ash-inline-edit-content > input {
+	/* Match the title's text inset and reserve the hidden menu's space. */
+	min-width: var(--ash-spacing-size240);
+	margin-inline-end: var(--ash-toolbar-actionSize);
+	padding: 0 calc(var(--ash-spacing-size40) - var(--ash-strokeThickness));
 	font-size: inherit;
+	line-height: calc(
+		var(--ash-toolbar-actionSize) - 2 * var(--ash-strokeThickness)
+	);
+	text-align: center;
+
+	&.pointer-focus {
+		background: color-mix(in srgb, var(--ash-foreground) 4%, transparent);
+		outline-color: var(--ash-contrastBorder, transparent);
+	}
 }
 
 .ash-titlebar-breadcrumb-picker > .ash-action-widget-status {

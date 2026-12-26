@@ -107,6 +107,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	readonly onDidActivate: Event<TreeActivateEvent<TNode>> = this._onDidActivate.event;
 	readonly onDidChangeFind: Event<TreeFindResult<TNode>> = this._onDidChangeFind.event;
 	readonly onDidScroll: Event<number>;
+	get onDidRenderRows(): Event<void> { return this.list.onDidRenderRows; }
 
 	constructor(container: HTMLElement, options: AbstractTreeOptions<T, TNode>) {
 		super();

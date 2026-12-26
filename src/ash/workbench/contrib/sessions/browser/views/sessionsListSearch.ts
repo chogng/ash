@@ -1,5 +1,5 @@
 import type { TreeKeyboardNavigationLabelProvider } from '../../../../../base/browser/ui/tree/tree.js';
-import { SessionsListRenderedRows } from './sessionsListRenderedRows.js';
+import type { SessionListElement } from './sessionsListCommon.js';
 
 function fold(text: string): string {
 	const lower = text.toLowerCase();
@@ -24,15 +24,15 @@ export class SessionsListSearchQuery {
 	}
 }
 
-export class SessionsListSearchFilter implements TreeKeyboardNavigationLabelProvider<HTMLElement> {
-	constructor(private readonly fields: (element: HTMLElement) => string) {}
+export class SessionsListSearchFilter implements TreeKeyboardNavigationLabelProvider<SessionListElement> {
+	constructor(private readonly fields: (element: SessionListElement) => string) { }
 
-	getKeyboardNavigationLabel(element: HTMLElement): string {
-		return SessionsListRenderedRows.getRowLabel(element);
+	getKeyboardNavigationLabel(element: SessionListElement): string {
+		return element.data.title;
 	}
 
-	createFindMatcher(pattern: string): (element: HTMLElement) => boolean {
+	createFindMatcher(pattern: string): (element: SessionListElement) => boolean {
 		const query = new SessionsListSearchQuery(pattern);
-		return element => element.dataset.item !== undefined && query.matches(this.getKeyboardNavigationLabel(element), this.fields(element));
+		return element => !!(element.data.item || element.projectId) && query.matches(this.getKeyboardNavigationLabel(element), this.fields(element));
 	}
 }

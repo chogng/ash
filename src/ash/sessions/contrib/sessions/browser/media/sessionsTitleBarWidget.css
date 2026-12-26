@@ -13,7 +13,7 @@
 	min-width: 0;
 }
 
-.ash-sessions-titlebar-title > .ash-inline-rename-input {
+.ash-sessions-titlebar-title .ash-inline-edit-content > input {
 	padding-inline: calc(
 		var(--ash-spacing-size40) - var(--ash-strokeThickness)
 	);

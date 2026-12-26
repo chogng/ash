@@ -201,7 +201,7 @@ suite('Projects toolbar', () => {
 		await catalog.getByRole('button', { name: 'Code project', exact: true }).press('Shift+F10');
 		await page.keyboard.press('r');
 		await expect(page.getByRole('menu')).toBeVisible();
-		await expect(catalog.locator('.ash-inline-rename-input')).toHaveCount(0);
+		await expect(catalog.locator('.ash-inline-edit-input')).toHaveCount(0);
 		await page.keyboard.press('d');
 		await expect(page.getByRole('navigation', { name: 'Project breadcrumbs' }).locator('[aria-current="page"]')).toHaveText('Code project copy');
 	});
@@ -247,6 +247,43 @@ suite('Projects toolbar', () => {
 		await expect(pinButton).toHaveCSS('opacity', '0');
 	});
 
+	test('keeps a short project title in place and styles focus by how Rename is activated', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&codeProjectEdit');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+		const trail = page.getByRole('navigation', { name: 'Project breadcrumbs' });
+		const title = trail.locator('[aria-current="page"]');
+		const toggle = trail.getByRole('button', { name: 'Project menu' });
+		const rename = page.getByRole('menuitem', { name: 'Rename', exact: true });
+		const input = trail.getByRole('textbox', { name: 'Project name' });
+
+		await toggle.press('Enter');
+		await rename.click();
+		await expect(input).toBeFocused();
+		await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+		const fill = await input.evaluate(element => getComputedStyle(element).backgroundColor);
+		await input.press('1');
+		await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+		await input.press('Enter');
+		await expect(title).toHaveText('1');
+		const bounds = await title.boundingBox();
+
+		await title.dblclick();
+		await expect(input).toBeFocused();
+		expect(await input.boundingBox()).toEqual(bounds);
+		await expect(input).toHaveCSS('text-align', 'center');
+		await expect(input).toHaveCSS('background-color', fill);
+		await input.press('Escape');
+
+		await toggle.click();
+		await rename.press('Enter');
+		await expect(input).toBeFocused();
+		expect(await input.boundingBox()).toEqual(bounds);
+		await expect(input).toHaveCSS('outline', 'rgb(0, 120, 212) solid 1px');
+	});
+
 	test('keeps project navigation and sources reachable with a long name and a tall draft', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation');
@@ -274,6 +311,7 @@ suite('Projects toolbar', () => {
 		await current.dblclick();
 		const input = trail.getByRole('textbox');
 		await expect(input).toBeInViewport({ ratio: 1 });
+		await expect(input).toHaveJSProperty('scrollLeft', 0);
 		await input.press('Escape');
 		await expect(menu).toBeFocused();
 		const switcher = trail.getByRole('button', { name: 'Switch project' });
@@ -367,6 +405,10 @@ suite('Projects toolbar', () => {
 			await expect(tooltip).toHaveText(chinese ? '项目菜单' : 'Project menu');
 			await current.dblclick();
 			await expect(input).toBeFocused();
+			expect(await input.boundingBox()).toEqual(titleBounds);
+			await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+			await expect(input).toHaveCSS('border-top', '1px solid rgb(206, 206, 206)');
+			await expect(input).toHaveCSS('background-color', 'color(srgb 0.101961 0.101961 0.101961 / 0.04)');
 			await expect(input).toHaveValue('Code project');
 			expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 12]);
 			await input.fill('   ');
@@ -390,6 +432,7 @@ suite('Projects toolbar', () => {
 				: ['Rename', 'Edit', 'Archive', 'Delete']);
 			await page.keyboard.press('r');
 			await expect(input).toBeFocused();
+			await expect(input).toHaveCSS('outline', 'rgb(0, 120, 212) solid 1px');
 			await input.fill('  R&D  ');
 			await page.screenshot({ path: info.outputPath(`project-title-edit-${locale}.png`) });
 			await input.press('Enter');

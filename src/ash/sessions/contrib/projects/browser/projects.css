@@ -336,6 +336,6 @@
 	}
 }
 
-.ash-project-recent:has(.ash-inline-rename-input) > button {
+.ash-project-recent:has(> .ash-inline-edit-input) > button {
 	display: none;
 }

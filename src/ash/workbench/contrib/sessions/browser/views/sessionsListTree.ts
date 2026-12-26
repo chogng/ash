@@ -13,27 +13,18 @@ import { attentionSection } from './sessionsListCommon.js';
 import { SessionsListDragAndDrop, type SessionsListDragOptions } from './sessionsListDragAndDrop.js';
 import { getActiveSessionRow } from './sessionsListHelpers.js';
 import { SessionsListRenderedRows } from './sessionsListRenderedRows.js';
-import { collapseRenderers } from './sessionsListRenderers.js';
+import type { SessionListElement } from './sessionsListCommon.js';
+import { SessionItemTemplate } from './sessionsListRenderers.js';
 
-interface SessionTreeRow {
-	readonly domNode: HTMLElement;
-	readonly active: boolean;
-	renderCurrent(selected: boolean): void;
-	describe(children: readonly ISessionsListTreeNode[]): ISessionsListTreeNode;
-}
-
-/** Shared tree renderer for the retained controls supplied by each session sidebar. */
-export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
-	private findOrigin?: HTMLElement;
+export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
+	private findOrigin?: string;
 	private requestedRow: string | undefined;
-	private currentRow: SessionTreeRow | undefined;
-	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
-	private readonly renderedRows = new SessionsListRenderedRows();
+	private currentRow: string | undefined;
+	get currentId(): string | undefined { return this.currentRow; }
+	private readonly dragAndDrop: SessionsListDragAndDrop;
 
-	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly optionsForRows: {
-		readonly rowForId: (id: string) => SessionTreeRow | undefined;
-		readonly searchFields: (element: HTMLElement) => string;
-		readonly sectionTitle: (key: string) => string;
+	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly renderedRows: SessionsListRenderedRows, optionsForRows: {
+		readonly searchFields: (element: SessionListElement) => string;
 		readonly trackSelection: boolean;
 		readonly styles?: IListStyles;
 		readonly scrolling: 'external' | 'managed';
@@ -44,22 +35,25 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 	}, dragOptions: SessionsListDragOptions) {
 		const dnd = new SessionsListDragAndDrop(container.ownerDocument, {
 			...dragOptions,
-			canReorder: element => !!element.dataset.sectionOrderId,
+			canReorder: element => !!element.sectionOrderId,
 			reorder: (source, target) => {
-				if (target.dataset.parentSection === attentionSection) return undefined;
-				const attribute = source.dataset.rowOrderId ? 'rowOrderId' : 'sectionOrderId';
-				const id = target.dataset[attribute];
-				if (source.dataset[attribute] && id && this.parentOf(source) === this.parentOf(target)) {
+				if (target.parentSection === attentionSection) return undefined;
+				const attribute = source.rowOrderId ? 'rowOrderId' : 'sectionOrderId';
+				const id = target[attribute];
+				if (source[attribute] && id && this.parentOf(source) === this.parentOf(target)) {
 					return () => this.moveOrderedItem(source, attribute, id);
 				}
 			},
 			didMove: (source, target, from) => {
-				const id = target.dataset.rowOrderId;
-				if (id && source.dataset.rowOrderId && source.dataset.parentSection !== from && this.parentOf(source) === this.parentOf(target)) {
-					this.moveOrderedItem(source, 'rowOrderId', id);
+				const id = target.rowOrderId;
+				const moved = this.model.getElement(source.id);
+				if (moved && id && moved.rowOrderId && moved.parentSection !== from && this.parentOf(moved) === this.parentOf(target)) {
+					this.moveOrderedItem(moved, 'rowOrderId', id);
 				}
 			},
 		});
+		// An embedded tree shares its parent's scroll area. Only a measured viewport can window its rows.
+		const virtual = optionsForRows.scrolling === 'managed' && !!container.ownerDocument.defaultView?.ResizeObserver;
 		super(container, {
 			configurationService,
 			ariaLabel: title,
@@ -69,28 +63,31 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 				listActiveSelectionBackground: 'transparent',
 				listInactiveSelectionBackground: 'transparent',
 			},
-			modelOptions: { identityProvider: { getId: SessionsListTree.id } },
+			modelOptions: { identityProvider: { getId: element => element.id }, preserveCollapseStateByIdentity: false },
 			indent: 0,
 			defaultIndent: 0,
 			keyboardNavigationLabelProvider: new SessionsListSearchFilter(optionsForRows.searchFields),
 			findMode: 'filter',
 			findWidgetStyles: defaultFindWidgetStyles,
-			reuseRows: true,
+			virtualDelegate: renderedRows,
+			virtualized: virtual,
+			renderers: renderedRows.renderers,
 			expandOnDoubleClick: false,
 			expandOnlyOnTwistieClick: true,
 			accessibilityProvider: {
-				getAriaLabel: SessionsListRenderedRows.getRowLabel,
-				isDisabled: element => element.classList.contains('ash-sessions-list-project-empty') || undefined,
+				getAriaLabel: element => renderedRows.getRowLabel(element),
+				isDisabled: element => element.template === 'placeholder' || undefined,
 			},
 			scrolling: optionsForRows.scrolling,
 			dnd,
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
-			renderElement: element => element,
-			rowClassName: element => collapseRenderers.get(element)?.rowClassName,
+			rowClassName: element => element.section === undefined ? undefined
+				: element.template === 'section' ? 'ash-sessions-list-section-row' : 'ash-sessions-list-subgroup-row',
 			renderTwistie: (element, state) => {
-				collapseRenderers.get(element)?.renderCollapse(!state.expanded, state.collapsible);
+				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},
 		});
+		if (virtual) this.element.classList.add('ash-sessions-list-virtual');
 		if (optionsForRows.trackSelection) {
 			this._register(this.onDidChangeSelection(({ browserEvent }) => {
 				if (browserEvent) this.syncSelection();
@@ -106,15 +103,15 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 			const origin = this.findOrigin;
 			this.findOrigin = undefined;
 			queueMicrotask(() => {
-				if (origin.isConnected && this.element.ownerDocument.activeElement === this.element) origin.focus({ preventScroll: true });
+				if (this.element.ownerDocument.activeElement === this.element) this.focusRow(origin, true);
 			});
 		}));
-		// The shared tree owns the indent outside the retained conversation button.
+		// The shared tree owns the indent outside the conversation button.
 		this._register(this.onPointer(({ element, browserEvent }) => {
 			const target = browserEvent.target;
 			if (browserEvent.button === 0 && isHTMLElement(target) && target.classList.contains('ash-tree-row')
-				&& element.dataset.parentProjectId && !element.classList.contains('ash-sessions-list-project-row')) {
-				element.querySelector<HTMLButtonElement>('.ash-sessions-list-item')?.click();
+				&& element.parentProjectId && element.data.item) {
+				this.renderedRows.get(element.id)?.button?.click();
 			}
 		}));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
@@ -124,7 +121,7 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 			// Chromium sends accessibility expand/collapse to the requested row independently of keyboard focus.
 			if (source.matches('[role="treeitem"]') && source.dataset.treeId) {
 				const section = this.model.getNode(source.dataset.treeId);
-				if (!section?.collapsible || section.element.dataset.section === undefined || !source.contains(section.element)) return;
+				if (!section?.collapsible || section.element.section === undefined || !this.element.contains(source)) return;
 				event.preventDefault();
 				event.stopPropagation();
 				this.setRowCollapsed(section.id, !forward);
@@ -132,8 +129,8 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 			}
 			// Keyboard navigation moves real focus between the nested row buttons.
 			if (!source.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle')) return;
-			const row = source.closest<HTMLElement>('[data-item], [data-section]');
-			const node = row && this.model.getNode(SessionsListTree.id(row));
+			const row = source.closest<HTMLElement>('.ash-tree-row');
+			const node = row?.dataset.treeId && this.model.getNode(row.dataset.treeId);
 			if (!node) return;
 			const toggle = node.collapsible && node.collapsed === forward;
 			const target = forward ? node.children[0]?.element : this.model.getParent(node.id)?.element;
@@ -147,25 +144,28 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 
 	override openFind(): void {
 		const focused = this.element.ownerDocument.activeElement;
-		if (isHTMLElement(focused) && this.element.contains(focused) && !focused.closest('.ash-tree-find-widget')) this.findOrigin = focused;
+		if (isHTMLElement(focused) && this.element.contains(focused) && !focused.closest('.ash-tree-find-widget')) this.findOrigin = focused.closest<HTMLElement>('.ash-tree-row')?.dataset.treeId;
 		super.openFind();
 	}
 
 	readTree(): readonly ISessionsListTreeNode[] {
-		const read = (nodes: readonly ObjectTreeNode<HTMLElement>[]): ISessionsListTreeNode[] => nodes.flatMap(node => {
+		const read = (nodes: readonly ObjectTreeNode<SessionListElement>[]): ISessionsListTreeNode[] => nodes.flatMap<ISessionsListTreeNode>(node => {
 			const { element } = node;
 			const children = read(node.children);
-			const key = element.dataset.section;
+			const key = element.section;
 			if (key !== undefined) {
 				return [{
-					id: key, kind: element.dataset.projectId === undefined ? 'section' : 'project', label: this.optionsForRows.sectionTitle(key),
+					id: key, kind: element.projectId === undefined ? 'section' : 'project', label: element.data.title,
 					collapsed: node.collapsed, children,
 				}];
 			}
-			const item = this.optionsForRows.rowForId(node.id);
+			const item = element.data.item;
 			if (!item) return [];
-			const row = item.describe(children);
-			return [node.collapsible ? { ...row, collapsed: node.collapsed } : row];
+			const kind = item.selectionThreadId !== undefined ? 'session' : item.catalog || item.target ? 'chat' : 'draft';
+			return [{
+				id: element.id, kind, label: element.data.title, ...item.target,
+				...(children.length ? { children } : {}), ...(node.collapsible ? { collapsed: node.collapsed } : {})
+			}];
 		});
 		return read(this.model.rootNodes);
 	}
@@ -174,17 +174,18 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		if (requestedId) this.requestedRow = requestedId;
 		const model = this.model;
 		const requested = this.requestedRow ? model.getNode(this.requestedRow) : undefined;
-		const previous = this.currentRow && model.getNode(SessionsListTree.id(this.currentRow.domNode));
+		const previous = this.currentRow ? model.getNode(this.currentRow) : undefined;
 		const selected = getActiveSessionRow(model.visibleNodes,
-			node => !!this.optionsForRows.rowForId(node.id)?.active,
-			({ element }) => element.dataset.parentSection === 'recent' || !!element.dataset.parentSection?.startsWith('grouping:'),
+			node => !!node.element.data.item?.active,
+			({ element }) => element.parentSection === 'recent' || !!element.parentSection?.startsWith('grouping:'),
 			requested, previous);
 		const id = selected?.id;
-		const current = id ? this.optionsForRows.rowForId(id) : undefined;
-		if (current !== this.currentRow) {
-			this.currentRow?.renderCurrent(false);
-			this.currentRow = current;
-			current?.renderCurrent(true);
+		if (id !== this.currentRow) {
+			const previous = this.currentRow ? this.renderedRows.get(this.currentRow) : undefined;
+			if (previous instanceof SessionItemTemplate) previous.renderCurrent(false);
+			this.currentRow = id;
+			const current = id && this.renderedRows.get(id);
+			if (current instanceof SessionItemTemplate) current.renderCurrent(true);
 		}
 		if (requested === selected || !requested) this.requestedRow = undefined;
 		this.setSelection(id ? [id] : []);
@@ -193,57 +194,87 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 	captureFocus() {
 		const ownerDocument = this.domNode.ownerDocument;
 		const focused = this.domNode.contains(ownerDocument.activeElement) ? ownerDocument.activeElement as HTMLElement : undefined;
-		const focusedRow = focused?.closest<HTMLElement>('[data-section], [data-item]');
-		const focusIndex = focusedRow ? this.model.visibleNodes.findIndex(node => node.element === focusedRow) : -1;
+		const id = focused?.closest<HTMLElement>('.ash-tree-row')?.dataset.treeId;
+		const index = id ? this.model.visibleNodes.findIndex(node => node.id === id) : -1;
+		const action = focused?.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
+		const editing = focused?.closest('.renaming');
 		const restoreFocus = (fallback: () => void) => {
-			if (focused?.isConnected && !focused.closest('[hidden]') && ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true });
-			else if (focusedRow && !focusedRow.isConnected && ownerDocument.activeElement === ownerDocument.body) {
-				const visible = this.model.visibleNodes;
-				const next = this.model.getElement(SessionsListTree.id(focusedRow)) ?? visible[Math.min(focusIndex, visible.length - 1)]?.element;
-				if (next) this.focusRow(next, true);
+			if (!id || ownerDocument.activeElement !== ownerDocument.body) return;
+			if (this.model.has(id)) {
+				if (!this.renderedRows.get(id)) this.reveal(id);
+				const view = this.renderedRows.get(id);
+				if (editing && view?.domNode.classList.contains('renaming')) return;
+				if (focused && view?.domNode.contains(focused) && !focused.closest('[hidden]')) {
+					focused.focus({ preventScroll: true });
+					return;
+				}
+				if (view && action) {
+					const trigger = Array.from(view.domNode.querySelectorAll<HTMLElement>('[data-action-id]'))
+						.find(button => button.dataset.actionId === action)?.querySelector('button');
+					if (trigger && !trigger.disabled) {
+						trigger.focus({ preventScroll: true });
+						return;
+					}
+				}
+				this.focusRow(id, true);
+			} else {
+				const nodes = this.model.visibleNodes;
+				const next = nodes[Math.min(index, nodes.length - 1)];
+				if (next) this.focusRow(next.element, true);
 				else fallback();
-			} else if (focusedRow?.dataset.section === attentionSection && !this.model.has(`section:${attentionSection}`)) fallback();
+			}
 		};
 		return { focused, restoreFocus };
 	}
 
-	static id(element: HTMLElement): string {
-		return element.dataset.section === undefined ? element.dataset.item ?? element.className : `section:${element.dataset.section}`;
+	updateChildren(branches: readonly ObjectTreeElement<SessionListElement>[], filtering: boolean): void {
+		this.renderedRows.updateChildren(this, branches, this.dragAndDrop, filtering);
 	}
 
-	updateChildren(branches: readonly ObjectTreeElement<HTMLElement>[]): void {
-		this.renderedRows.updateChildren(this, branches, this.dragAndDrop);
+	getNavigationButton(direction: 1 | -1, from?: Element): HTMLButtonElement | undefined {
+		// Use the filtered list index, including rows outside the viewport. Only inspect candidates until a stop is found.
+		const nodes = this.viewNodes;
+		const start = from ? Number(from.closest<HTMLElement>('.ash-tree-row')?.dataset.index) + direction
+			: direction === 1 ? 0 : nodes.length - 1;
+		for (let index = start; index >= 0 && index < nodes.length; index += direction) {
+			const element = nodes[index].element;
+			if (!element.data.item && !element.section || element.data.item?.catalog?.disabled) continue;
+			if (!this.renderedRows.get(element.id)) this.reveal(element.id);
+			const button = this.renderedRows.get(element.id)?.button;
+			if (button && !button.disabled && !button.closest('[hidden]')) return button;
+		}
+		return undefined;
 	}
 
-	private moveOrderedItem(element: HTMLElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string): void {
+	private moveOrderedItem(element: SessionListElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string): void {
 		const parent = this.parentOf(element);
-		const id = element.dataset[attribute];
-		if (!id || parent?.element.dataset.section === attentionSection) return;
+		const id = element[attribute];
+		if (!id || parent?.element.section === attentionSection) return;
 		const ids = this.orderedSiblingIds(parent, attribute);
 		if (attribute === 'rowOrderId') {
-			const section = parent?.element.dataset.section ?? '';
+			const section = parent?.element.section ?? '';
 			this.order.model.moveSession(this.order.mode, section, ids, id, targetId);
 		} else {
 			this.order.sections.reorder(this.order.mode, ids, id, targetId);
 		}
 	}
 
-	private parentOf(element: HTMLElement): ObjectTreeNode<HTMLElement> | undefined {
-		return this.model.getParent(SessionsListTree.id(element));
+	private parentOf(element: SessionListElement): ObjectTreeNode<SessionListElement> | undefined {
+		return this.model.getParent(element.id);
 	}
 
-	private orderedSiblingIds(parent: ObjectTreeNode<HTMLElement> | undefined, attribute: 'rowOrderId' | 'sectionOrderId'): string[] {
+	private orderedSiblingIds(parent: ObjectTreeNode<SessionListElement> | undefined, attribute: 'rowOrderId' | 'sectionOrderId'): string[] {
 		return (parent?.children ?? this.model.rootNodes).flatMap(({ element }) => {
-			const id = element.dataset[attribute];
+			const id = element[attribute];
 			return id ? [id] : [];
 		});
 	}
 
-	orderActions(element: HTMLElement, kind: 'row' | 'section'): IAction[] {
+	orderActions(element: SessionListElement, kind: 'row' | 'section'): IAction[] {
 		const attribute = kind === 'row' ? 'rowOrderId' : 'sectionOrderId';
-		const id = element.dataset[attribute];
+		const id = element[attribute];
 		const parent = this.parentOf(element);
-		if (!id || parent?.element.dataset.section === attentionSection) {
+		if (!id || parent?.element.section === attentionSection) {
 			return [];
 		}
 		const ids = this.orderedSiblingIds(parent, attribute);
@@ -268,10 +299,11 @@ export class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		}
 	}
 
-	focusRow(row: HTMLElement, preventScroll = false): void {
-		let node = this.model.getNode(SessionsListTree.id(row));
-		while (node && !node.element.isConnected) node = this.model.getParent(node.id);
-		const target = node?.element ?? (row.isConnected ? row : this.getVisibleElements().find(element => element.dataset.section === row.dataset.parentSection));
-		target?.querySelector<HTMLButtonElement>('.ash-sessions-list-item, .ash-sessions-list-section-toggle')?.focus({ preventScroll });
+	focusRow(row: SessionListElement | string, preventScroll = false): void {
+		const id = typeof row === 'string' ? row : row.id;
+		let node = this.model.getNode(id);
+		if (node && !this.renderedRows.get(node.id)) this.reveal(node.id);
+		while (node && !this.renderedRows.get(node.id)) node = this.model.getParent(node.id);
+		if (node) this.renderedRows.get(node.id)?.button?.focus({ preventScroll });
 	}
 }

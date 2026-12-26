@@ -1,6 +1,6 @@
 import './titlebarBreadcrumbs.css';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, closestAcrossShadowRoots, h, stopEvent } from '../../../../base/browser/dom.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -13,9 +13,8 @@ import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.j
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { setupRenameTitleHover, startRowRename } from '../../../../workbench/contrib/sessions/browser/parts/titlebar/inlineRenameInput.js';
-import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
+import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
+import { setupRenameTitleHover, TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { ITitlebarBreadcrumbsService, type TitlebarBreadcrumbsProvider } from './titlebarBreadcrumbsService.js';
 
 /** The title bar owns the trail and its interaction. Providers supply the active page's path. */
@@ -28,7 +27,6 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 		@ITitlebarBreadcrumbsService private readonly breadcrumbs: ITitlebarBreadcrumbsService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
-		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super(action, options);
 	}
@@ -110,15 +108,18 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 				current.hidden = false;
 				toolbar.element.hidden = !provider.path.get()?.getActions;
 			}));
-			startRowRename(trail, session, this.notifications, {
-				name: path.current, label: rename.label, validate: rename.validate,
+			// Capture the activation once so typing doesn't change the focus treatment.
+			const pointer = closestAcrossShadowRoots(trail, '[data-pointer-input]');
+			const editor = session.add(this.instantiation.createInstance(InlineEditInputBox, trail, renameData({
+				name: path.current, validate: rename.validate,
 				rename: value => rename.run(value, controller.signal),
 				finish: restoreFocus => {
 					if (edit.value !== session) return;
 					edit.clear();
 					if (restoreFocus) menu.focus();
 				},
-			});
+			}), { ...inlineRenameOptions, ariaLabel: rename.label }));
+			if (pointer) editor.inputBox.inputElement.classList.add('pointer-focus');
 		};
 		store.add(addDisposableListener(current, 'dblclick', beginRename));
 

@@ -58,7 +58,9 @@ export interface IEditableData {
 	validationMessage(value: string): { readonly content: string; readonly severity: Severity; } | null;
 	placeholder?: string | null;
 	startingValue?: string | null;
-	onFinish(value: string, success: boolean): Promise<void>;
+	/** Save before closing when a failed edit should remain available for retry. */
+	save?(value: string): Promise<void>;
+	onFinish(value: string, success: boolean, restoreFocus: boolean): void | Promise<void>;
 }
 
 export interface ITreeViewDataProvider {
