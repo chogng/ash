@@ -5,7 +5,6 @@ import type { IListStyles } from '../list/listWidget.js';
 import { Emitter, type Event } from '../../../common/event.js';
 import { TaskQueue } from '../../../common/async.js';
 import { Disposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
-import type { ListScrolling } from '../list/list.js';
 import { CompressibleObjectTree, ObjectTree, type CompressibleKeyboardNavigationLabelProvider, type CompressibleTreeAcceptEvent, type CompressibleTreeFocusChangeEvent, type CompressibleTreePointerEvent, type CompressibleTreeSelectionChangeEvent, type ObjectTreeAcceptEvent, type ObjectTreeCollapseStateChangeEvent, type ObjectTreeFocusChangeEvent, type ObjectTreePointerEvent, type ObjectTreeSelectionChangeEvent } from './objectTree.js';
 import type { CompressibleTreeElement, CompressedTreeNode } from './compressedObjectTreeModel.js';
 import type { ObjectTreeIdentityProvider, ObjectTreeNode } from './objectTreeModel.js';
@@ -21,7 +20,6 @@ interface AsyncDataTreeCommonOptions<T> {
 	readonly ariaLabel?: string;
 	readonly accessibilityProvider?: Pick<ListAccessibilityProvider<T>, 'getAriaLabel'>;
 	readonly multipleSelectionSupport?: boolean;
-	readonly scrolling?: ListScrolling;
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
 	readonly indentGuides?: TreeIndentGuides;
@@ -529,7 +527,6 @@ export class AsyncDataTree<TInput, T> extends AbstractAsyncDataTree<TInput, T, A
 			ariaLabel: options.ariaLabel,
 			accessibilityProvider: options.accessibilityProvider,
 			multipleSelectionSupport: options.multipleSelectionSupport,
-			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			indent: options.indent,
 			indentGuides: options.indentGuides,
@@ -574,7 +571,6 @@ export class CompressibleAsyncDataTree<TInput, T> extends AbstractAsyncDataTree<
 			ariaLabel: options.ariaLabel,
 			accessibilityProvider: options.accessibilityProvider,
 			multipleSelectionSupport: options.multipleSelectionSupport,
-			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			indent: options.indent,
 			indentGuides: options.indentGuides,

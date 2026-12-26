@@ -118,7 +118,6 @@ class ExtensionsContent extends Disposable {
 		const listLabel = () => this.isPluginsPane ? localize({ bundle: 'ash.extensions', key: 'installedPlugins' }, 'Plugins') : localize({ bundle: 'ash.extensions', key: 'marketplacePane' }, 'Marketplace');
 		this.list = this._register(new List(listContainer, {
 			styles: defaultListStyles,
-			scrolling: 'managed',
 			ariaLabel: listLabel(),
 			domFocusable: true,
 			keyboardNavigation: true,
@@ -469,7 +468,6 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		this.trackBodyMinimum(listContainer, 64);
 		this.list = this._register(new List<ExtensionsListItem>(listContainer, {
 			styles: defaultListStyles,
-			scrolling: 'managed',
 			ariaLabel: options.title,
 			domFocusable: true,
 			keyboardNavigation: true,

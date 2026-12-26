@@ -194,7 +194,7 @@ const layout = defineThemedFixtureGroup({ path: 'layout/' }, {
 			host.style.height = '176px';
 			container.append(host);
 			const list = disposableStore.add(new List<number>(host, {
-				ariaLabel: 'Files', styles: defaultListStyles, domFocusable: true, scrolling: 'managed', getHeight: () => 22,
+				ariaLabel: 'Files', styles: defaultListStyles, domFocusable: true, getHeight: () => 22,
 				renderItem: index => h(container.ownerDocument, 'span', 'File ' + index),
 			}));
 			list.splice(0, 0, Array.from({ length: 1000 }, (_, i) => i + 1));

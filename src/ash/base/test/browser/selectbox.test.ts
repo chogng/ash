@@ -7,13 +7,8 @@ import { h } from '../../browser/dom.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
 getWindows();
-const scrollIntoView = Object.getOwnPropertyDescriptor(dom.window.Element.prototype, 'scrollIntoView');
 const scrollTo = Object.getOwnPropertyDescriptor(dom.window.HTMLElement.prototype, 'scrollTo');
 suiteSetup(async () => {
-	Object.defineProperty(dom.window.Element.prototype, 'scrollIntoView', {
-		configurable: true,
-		value(): void { },
-	});
 	Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollTo', {
 		configurable: true,
 		value(): void { },
@@ -21,8 +16,6 @@ suiteSetup(async () => {
 	await import('../../browser/ui/selectbox/selectbox.js');
 });
 suiteTeardown(() => {
-	if (scrollIntoView) Object.defineProperty(dom.window.Element.prototype, 'scrollIntoView', scrollIntoView);
-	else Reflect.deleteProperty(dom.window.Element.prototype, 'scrollIntoView');
 	if (scrollTo) Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollTo', scrollTo);
 	else Reflect.deleteProperty(dom.window.HTMLElement.prototype, 'scrollTo');
 });
@@ -95,6 +88,9 @@ test('SelectBox uses the default chevron trigger and trailing selected check ins
 	let list = contextView.element.querySelector<HTMLElement>('.ash-select-box-list')!;
 	assert.equal(popupLists(), 1);
 	assert.ok(list);
+	const listbox = list.querySelector<HTMLElement>('.ash-scrollbar-viewport [role="listbox"]')!;
+	assert.ok(listbox);
+	assert.equal(button.getAttribute('aria-controls'), listbox.id);
 	assert.equal(list.style.getPropertyValue('--dropdown-trigger-width'), '192px');
 	const selected = list.querySelector<HTMLElement>('.ash-select-box-option-selected')!;
 	const check = selected.querySelector<HTMLElement>('.ash-select-box-option-check')!;
@@ -170,7 +166,8 @@ test('unopened default selects allocate no popup hosts and retain current option
 	assert.equal(popup.querySelector('[aria-selected="true"]')?.textContent, '更新');
 	select.hide();
 	assert.equal(select.value, 'two');
-	assert.equal(popup.childElementCount, 0);
+	assert.equal(popup.querySelector('[role="option"]'), null);
+	assert.equal(popup.isConnected, false);
 	select.dispose();
 	assert.equal(popupCount(), baseline);
 });

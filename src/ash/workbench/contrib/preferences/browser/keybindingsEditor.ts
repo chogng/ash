@@ -530,7 +530,6 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 			getHeight: item => commandIdMatches(item, this.searchInput?.value ?? '') ? 40 : 24,
 		}, columns, renderers, {
 			ariaLabel: localize('workbench.manageKeyboardShortcuts', 'Keyboard Shortcuts'),
-			scrolling: 'managed',
 			identityProvider: { getId: item => item.id },
 			accessibilityProvider: {
 				getAriaLabel: item => localize('keybindings.rowLabel', '{0}, {1}, {2}, {3}',

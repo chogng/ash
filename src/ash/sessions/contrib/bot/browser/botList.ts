@@ -47,7 +47,6 @@ export class DiscussionTree extends Disposable {
 			configurationService: configuration,
 			ariaLabel: contactsTitle.value,
 			styles: sidebarListStyles,
-			scrolling: 'managed',
 			sizing: 'fit-content',
 			indent: 24,
 			multipleSelectionSupport: false,

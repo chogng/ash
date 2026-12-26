@@ -73,7 +73,7 @@ export class OutlinePane extends ViewPane {
 	}
 
 	public override focus(): void {
-		if (this.tree && !this.tree.element.hidden) this.tree.domFocus();
+		if (this.tree && !this.tree.domNode.hidden) this.tree.domFocus();
 		else this.emptyDomNode.focus();
 	}
 
@@ -133,11 +133,10 @@ export class OutlinePane extends ViewPane {
 				},
 			}));
 			this.tree = tree;
-			tree.element.classList.add('ash-outline-tree');
+			tree.domNode.classList.add('ash-outline-tree');
 			lifetime.add(addDisposableListener(tree.element, 'keydown', (event: KeyboardEvent) => {
 				if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') { stopEvent(event); tree.openFind(); }
 			}));
-			lifetime.add(toDisposable(() => tree.element.remove()));
 			lifetime.add(tree.onDidOpen(event => {
 				void Promise.resolve(outline.reveal(event.element, event.editorOptions, event.sideBySide, true)).catch(error => this.log.error('outline', 'Could not reveal symbol', error));
 			}));
@@ -173,7 +172,7 @@ export class OutlinePane extends ViewPane {
 		tree.findMode = this.outlineViewState.filterOnType ? TreeFindMode.Filter : TreeFindMode.Highlight;
 		this.emptyDomNode.textContent = localize('outline.noSymbols', 'No symbols found in the current document.');
 		this.emptyDomNode.hidden = !outline.isEmpty;
-		tree.element.hidden = outline.isEmpty;
+		tree.domNode.hidden = outline.isEmpty;
 		this.followCursor();
 	}
 

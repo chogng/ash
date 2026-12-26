@@ -102,7 +102,8 @@ export class SelectBox extends Disposable {
 		this._register(dropdown.onDidChangeVisibility(({ visible }) => {
 			this.setActiveIndex(this.selectedIndex);
 			if (visible) {
-				this.optionList?.element.classList.toggle('pointer-navigation', !dropdown.button.matches(':focus-visible'));
+				setAriaAttribute(dropdown.button, 'controls', this.optionList?.element.id);
+				this.optionList?.domNode.classList.toggle('pointer-navigation', !dropdown.button.matches(':focus-visible'));
 				this.focusActiveOption();
 			} else {
 				// The closed trigger owns the value; detached option rows have no reuse lifetime.
@@ -111,7 +112,7 @@ export class SelectBox extends Disposable {
 			}
 		}));
 		this._register(addDisposableListener(dropdown.button, 'keydown', (event) => {
-			if (!event.isComposing && !isModifierKey(event)) this.optionList?.element.classList.remove('pointer-navigation');
+			if (!event.isComposing && !isModifierKey(event)) this.optionList?.domNode.classList.remove('pointer-navigation');
 			if (event.key === 'Home' || event.key === 'End') {
 				stopEvent(event);
 				dropdown.show();
@@ -205,14 +206,16 @@ export class SelectBox extends Disposable {
 		this.popupLifetime.value = lifetime;
 		const optionList = lifetime.add(new List<SelectOption>(h(this.element.ownerDocument, 'div'), {
 			mouseSupport: false,
+			sizing: 'fit-content',
+			scrollbarTabStop: false,
 			getId: option => option.value,
 			renderItem: (option, _index, row) => this.renderOption(option, row),
 		}));
 		this.optionList = optionList;
-		const list = optionList.element;
-		lifetime.add(toDisposable(() => { this.optionList = undefined; list.remove(); }));
+		const list = optionList.domNode;
+		lifetime.add(toDisposable(() => { this.optionList = undefined; }));
 		list.classList.add('ash-select-box-list');
-		list.tabIndex = -1;
+		optionList.element.tabIndex = -1;
 		if (this.styles) {
 			const colors = {
 				'--ash-select-style-select-foreground': this.styles.selectForeground,
@@ -297,7 +300,7 @@ export class SelectBox extends Disposable {
 
 	private onListKeyDown(event: KeyboardEvent): void {
 		if (event.isComposing || isModifierKey(event)) return;
-		this.optionList?.element.classList.remove('pointer-navigation');
+		this.optionList?.domNode.classList.remove('pointer-navigation');
 		switch (event.key) {
 			case 'ArrowDown':
 				stopEvent(event);
@@ -409,10 +412,10 @@ export class SelectBox extends Disposable {
 
 	private focusActiveOption(): void {
 		const option = this.optionList?.row(this.optionList.activeIndex);
-		if (option) focusPreservingScroll(option);
-		option?.scrollIntoView({
-			block: 'nearest',
-		});
+		if (option && this.optionList) {
+			focusPreservingScroll(option);
+			this.optionList.reveal(this.optionList.activeIndex);
+		}
 	}
 
 	private optionElements(): HTMLElement[] {

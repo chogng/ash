@@ -295,7 +295,7 @@ suite('viewpaneLayout browser component', () => {
 			const { page } = browserTests;
 
 			await page.goto(`/viewpaneLayout.html?view=timeline&locale=${locale}`);
-			const tree = page.locator('.ash-timeline-tree');
+			const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 			const size = () => tree.getByRole('treeitem').first().getAttribute('aria-setsize');
 			await expect.poll(size).toBe('9');
 			await expect.poll(() => page.evaluate(() => window.viewpaneLayoutIntegration.timeline.requests.map(request => request.cursor))).toEqual([0]);
@@ -331,7 +331,7 @@ suite('viewpaneLayout browser component', () => {
 			const { page } = browserTests;
 
 			await page.goto('/viewpaneLayout.html?view=timeline&locale=zh-CN');
-			const tree = page.locator('.ash-timeline-tree');
+			const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 			await expect(tree.getByRole('treeitem').first()).toHaveAttribute('aria-setsize', '9');
 			await page.evaluate(mode => window.viewpaneLayoutIntegration.timeline.setMode(mode), mode);
 			await tree.hover();
@@ -355,9 +355,9 @@ suite('viewpaneLayout browser component', () => {
 		const errors: string[] = [];
 		page.on('pageerror', error => errors.push(error.message));
 		await page.goto('/viewpaneLayout.html?view=timeline&shortPages');
-		const tree = page.locator('.ash-timeline-tree');
+		const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 		await expect.poll(() => page.evaluate(() => window.viewpaneLayoutIntegration.timeline.requests.length)).toBeGreaterThan(1);
-		await expect.poll(() => tree.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+		await expect.poll(() => page.locator('.ash-timeline-tree .ash-scrollbar-viewport').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
 		await expect(tree).toHaveAttribute('aria-busy', 'false');
 		await page.evaluate(() => window.viewpaneLayoutIntegration.timeline.setMode('hold'));
 		await tree.hover();
@@ -374,7 +374,7 @@ suite('viewpaneLayout browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/viewpaneLayout.html?view=timeline');
-		const tree = page.locator('.ash-timeline-tree');
+		const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 		await expect(tree.getByRole('treeitem').first()).toHaveAttribute('aria-setsize', '9');
 		await page.evaluate(() => window.viewpaneLayoutIntegration.timeline.setMode('hold'));
 		await tree.hover();
@@ -399,7 +399,7 @@ suite('viewpaneLayout browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/viewpaneLayout.html?view=timeline');
-		const tree = page.locator('.ash-timeline-tree');
+		const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 		await expect(tree.getByRole('treeitem').first()).toHaveAttribute('aria-setsize', '9');
 		await page.evaluate(() => window.viewpaneLayoutIntegration.timeline.setMode('hold'));
 		await tree.hover();
@@ -420,14 +420,14 @@ suite('viewpaneLayout browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/viewpaneLayout.html?view=timeline');
-		const tree = page.locator('.ash-timeline-tree');
+		const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 		await expect(tree.getByRole('treeitem').first()).toHaveAttribute('aria-setsize', '9');
 		await tree.hover();
 		await page.mouse.wheel(0, 1000);
 		await expect(tree.getByRole('treeitem').first()).toHaveAttribute('aria-setsize', '17');
 		await tree.getByRole('treeitem').nth(8).click();
 		const selected = await tree.locator('.selected').textContent();
-		const scrollTop = await tree.evaluate(element => element.scrollTop);
+		const scrollTop = await page.locator('.ash-timeline-tree .ash-scrollbar-viewport').evaluate(element => element.scrollTop);
 		expect(scrollTop).toBeGreaterThan(0);
 		const requests = await page.evaluate(() => window.viewpaneLayoutIntegration.timeline.requests);
 		const header = page.locator('[data-view-id="fixture.timeline"] .ash-pane-view-header-button');
@@ -439,7 +439,7 @@ suite('viewpaneLayout browser component', () => {
 			await expect(tree).toHaveAttribute('aria-busy', 'false');
 			await expect(tree.getByRole('treeitem').first()).toHaveAttribute('aria-setsize', '17');
 			await expect(tree.locator('.selected')).toHaveText(selected!);
-			expect(await tree.evaluate(element => element.scrollTop)).toBe(scrollTop);
+			expect(await page.locator('.ash-timeline-tree .ash-scrollbar-viewport').evaluate(element => element.scrollTop)).toBe(scrollTop);
 			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.timeline.requests)).toEqual(requests);
 		}
 	});
@@ -448,7 +448,7 @@ suite('viewpaneLayout browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/viewpaneLayout.html?view=timeline');
-		const tree = page.locator('.ash-timeline-tree');
+		const tree = page.locator('.ash-timeline-tree').getByRole('tree', { includeHidden: true });
 		await expect(tree).toHaveAttribute('aria-busy', 'false');
 		await expect(tree.getByRole('treeitem').first()).toBeVisible();
 		const header = page.locator('[data-view-id="fixture.timeline"] .ash-pane-view-header-button');

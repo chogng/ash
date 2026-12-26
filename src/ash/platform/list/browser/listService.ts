@@ -48,7 +48,6 @@ export class WorkbenchList<T> extends List<T> {
 			domFocusable: true,
 			keyboardNavigation: true,
 			loopNavigation: false,
-			scrolling: 'managed',
 			...listOptions,
 			virtualDelegate, renderers,
 			ariaLabel: options.ariaLabel ?? user,

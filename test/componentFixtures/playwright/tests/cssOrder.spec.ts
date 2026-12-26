@@ -95,6 +95,14 @@ test('component explorer discovers themed fixtures and exposes real CSS source o
 			window.componentFixture.setOrder([...order.filter(index => index !== list.index), list.index]);
 		});
 		await assertPresentation();
+		const viewport = popup.locator('.ash-scrollbar-viewport');
+		await popup.evaluate(element => { element.style.maxHeight = '36px'; });
+		await page.keyboard.press('Home');
+		await expect(popup.getByRole('option', { name: 'First choice' })).toBeInViewport({ ratio: 1 });
+		expect(await viewport.evaluate(element => element.scrollTop)).toBe(0);
+		await page.keyboard.press('End');
+		await expect(popup.getByRole('option', { name: 'Last choice' })).toBeInViewport({ ratio: 1 });
+		expect(await viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
 		await page.keyboard.press('Escape');
 		await expect(popup).toBeHidden();
 		await expect(frame.getByRole('combobox', { name: 'Fixture choice' })).toBeFocused();
@@ -153,7 +161,6 @@ test('scanner rediscovers the original SelectBox and List conflict through real 
 			// The checked-out CSS stays fixed, and the source mapping still names its owner.
 			const source = [...document.querySelectorAll<HTMLStyleElement>('style[data-vite-dev-id]')].find(style => style.dataset.viteDevId?.endsWith('/selectbox/selectbox.css'))!;
 			source.textContent = source.textContent!
-				.replace('.ash-select-box-list.ash-list', '.ash-select-box-list')
 				.replace('.ash-select-box-option:not(.ash-select-box-option-disabled)', '.ash-select-box-option');
 			window.componentFixture.refreshStyles();
 		});

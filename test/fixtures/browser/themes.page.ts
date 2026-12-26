@@ -189,7 +189,7 @@ window.mountDefaultStyleProbes = (withDisabledSelectOption = false) => {
 		buttonStyles: defaultButtonStyles,
 		keybindingLabelStyles: defaultKeybindingLabelStyles}, { ...defaultMenuStyles, backgroundColor: 'var(--ash-error-foreground)' }));
 	const list = resources.add(new List<string>(host, {
-		ariaLabel: 'Styled list', domFocusable: true,
+		ariaLabel: 'Styled list', domFocusable: true, sizing: 'fit-content',
 		styles: {
 			...defaultListStyles,
 			listActiveSelectionBackground: 'var(--ash-error-foreground)',
@@ -223,6 +223,7 @@ window.mountDefaultStyleProbes = (withDisabledSelectOption = false) => {
 			return label;
 		},
 	}));
+	tree.layout(160);
 	tree.setChildren([{ element: 'Styled tree item' }, { element: 'Hovered tree item' }]);
 	tree.setSelection(['Styled tree item']);
 	tree.setFocus('Styled tree item');

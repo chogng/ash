@@ -118,7 +118,7 @@ export class CollabViewPane extends ViewPane {
 				return row;
 			},
 		}));
-		this.tree.element.classList.add('collaboration-tree');
+		this.tree.domNode.classList.add('collaboration-tree');
 		const selection = h(document, 'div');
 		selection.className = 'collaboration-selection';
 		this.selectionLabel = h(document, 'span');
@@ -242,8 +242,8 @@ export class CollabViewPane extends ViewPane {
 			: space ? localize('collaboration.connection', '{0} · {1} · {2} members', space.name, this.roleLabel(this.role!), space.members.length) : '');
 		this.connectButton.enabled = !!this.channelService && !this.channelService.busy;
 		this.connectButton.element.hidden = !!this.channels;
-		this.tree.element.hidden = !this.tree.getVisibleElements().length;
-		this.message.hidden = !this.tree.element.hidden;
+		this.tree.domNode.hidden = !this.tree.getVisibleElements().length;
+		this.message.hidden = !this.tree.domNode.hidden;
 		this.message.textContent = !this.channels
 			? this.channelService ? localize('collaboration.connectHelp', 'Connect to a collaboration server to create a space or join with an invitation.') : localize('collaboration.unavailable', 'Channels require a connected Ash backend.')
 			: query ? localize('collaboration.noResults', 'No matching channels. Try another search.')

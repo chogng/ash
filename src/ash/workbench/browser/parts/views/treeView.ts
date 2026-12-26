@@ -231,7 +231,6 @@ export class TreeView extends Disposable {
 				onDragEnd: () => dragging.clear(),
 			},
 			accessibilityProvider: { getAriaLabel: node => node.accessibilityInformation?.label ?? `${node.label?.label ?? node.handle}${node.description ? ': ' + node.description : ''}` },
-			scrolling: 'managed',
 			getHeight: () => 22,
 			identityProvider: { getId: node => node.handle },
 			collapseByDefault: node => node.collapsibleState !== TreeItemCollapsibleState.Expanded,

@@ -202,7 +202,6 @@ export class SearchView extends ViewPane {
 		this.tree = this._register(new WorkbenchObjectTree(this.resultsElement, {
 			ariaLabel: localize('search.resultsLabel', 'Search results'),
 			configurationService,
-			scrolling: 'managed',
 			getHeight: () => 22,
 			openOnSingleClick: true,
 			multipleSelectionSupport: true,

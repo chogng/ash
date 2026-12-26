@@ -5,7 +5,6 @@ import type { IListStyles } from '../list/listWidget.js';
 import { Emitter, Event } from '../../../common/event.js';
 import type { ITreeNode, ITreeRenderer, TreeContextMenuEvent } from './tree.js';
 import { Disposable } from '../../../common/lifecycle.js';
-import type { ListScrolling } from '../list/list.js';
 import { AbstractTree } from './abstractTree.js';
 import { CompressibleObjectTreeModel, type CompressibleObjectTreeModelOptions, type CompressibleTreeElement, type CompressedTreeNode } from './compressedObjectTreeModel.js';
 import { ObjectTreeModel, type ObjectTreeElement, type ObjectTreeModelOptions, type ObjectTreeNode } from './objectTreeModel.js';
@@ -16,7 +15,6 @@ export interface ObjectTreeOptions<TNode> {
 	readonly findWidgetStyles?: IFindWidgetStyles;
 	readonly ariaLabel?: string;
 	readonly accessibilityProvider?: Pick<ListAccessibilityProvider<TNode>, 'getAriaLabel' | 'isChecked' | 'isDisabled'>;
-	readonly scrolling?: ListScrolling;
 	readonly sizing?: 'fit-content';
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
@@ -163,7 +161,6 @@ export class ObjectTree<TNode> extends Disposable {
 			ariaLabel: options.ariaLabel,
 			accessibilityProvider: options.accessibilityProvider,
 			sizing: options.sizing,
-			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			indent: options.indent,
 			defaultIndent: options.defaultIndent,
@@ -329,6 +326,7 @@ export class ObjectTree<TNode> extends Disposable {
 		this.tree.setFocus(id, browserEvent);
 	}
 
+	get scrollElement(): HTMLElement { return this.tree.scrollElement; }
 	get scrollTop(): number { return this.tree.scrollTop; }
 	set scrollTop(top: number) { this.tree.scrollTop = top; }
 	reveal(id: string, relativeTop?: number): void { this.tree.reveal(id, relativeTop); }
@@ -383,7 +381,6 @@ export interface CompressibleObjectTreeOptions<T> {
 	readonly ariaLabel?: string;
 	readonly accessibilityProvider?: Pick<ListAccessibilityProvider<T>, 'getAriaLabel'>;
 	readonly multipleSelectionSupport?: boolean;
-	readonly scrolling?: ListScrolling;
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
 	readonly indentGuides?: TreeIndentGuides;
@@ -465,7 +462,6 @@ export class CompressibleObjectTree<T> extends Disposable {
 			ariaLabel: options.ariaLabel,
 			accessibilityProvider: { getAriaLabel: node => options.accessibilityProvider?.getAriaLabel?.(node.elements.at(-1)!) },
 			multipleSelectionSupport: options.multipleSelectionSupport,
-			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			indent: options.indent,
 			indentGuides: options.indentGuides,

@@ -58,7 +58,6 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		this.element.className = 'stanza-editor-completion';
 		this.element.hidden = true;
 		this.list = this._register(new List<LanguageCompletionItem>(this.element, {
-			scrolling: 'managed',
 			sizing: 'fit-content',
 			// The editor keeps DOM focus and SuggestModel owns navigation and acceptance.
 			mouseSupport: false,

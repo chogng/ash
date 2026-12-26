@@ -58,7 +58,7 @@ export class OpenEditorsView extends ViewPane {
 			onDidRemoveRow: row => this.rowDisposables.deleteAndDispose(row.dataset.treeId!),
 			renderElement: row => this.renderRow(row, document),
 		}));
-		this.tree.element.classList.add('ash-open-editors-tree');
+		this.tree.domNode.classList.add('ash-open-editors-tree');
 		this.contentElement.append(this.emptyDomNode);
 		const scopedContext = this._register(contextKeys.createScoped(this.contentElement));
 		OpenEditorsFocusedContext.bindTo(scopedContext).set(true);
@@ -91,7 +91,7 @@ export class OpenEditorsView extends ViewPane {
 	}
 
 	public override focus(): void {
-		if (this.tree.element.hidden) this.emptyDomNode.focus();
+		if (this.tree.domNode.hidden) this.emptyDomNode.focus();
 		else this.tree.domFocus();
 	}
 
@@ -135,7 +135,7 @@ export class OpenEditorsView extends ViewPane {
 		if (selection.length === 0 && activeId && this.tree.model.has(activeId)) selection.push(activeId);
 		this.tree.setSelection(selection);
 		this.emptyDomNode.hidden = groups.some(group => group.editors.length > 0);
-		this.tree.element.hidden = !this.emptyDomNode.hidden;
+		this.tree.domNode.hidden = !this.emptyDomNode.hidden;
 	}
 
 	private editorRow(editor: EditorInstanceState, groupId: number): OpenEditorsRow {

@@ -66,8 +66,8 @@ test('Workbench tree settings update retained rows and highlight only the select
 	assert.deepEqual([...tree.domNode.querySelectorAll<HTMLElement>('.ash-tree-indent-guide.active')].map(guide => guide.dataset.treeParentId), ['first']);
 	await configuration.updateValue(ListConfiguration.treeIndent, 20);
 	await configuration.updateValue(ListConfiguration.treeRenderIndentGuides, 'none');
-	assert.equal(tree.domNode.style.getPropertyValue('--ash-tree-indent'), '20px');
-	assert.ok(tree.domNode.classList.contains('ash-tree-indent-guides-none'));
+	assert.equal(tree.element.style.getPropertyValue('--ash-tree-indent'), '20px');
+	assert.ok(tree.element.classList.contains('ash-tree-indent-guides-none'));
 	assert.equal(tree.domNode.querySelector('[data-tree-id="child"].ash-tree-row'), child);
 	assert.equal(tree.selection[0]?.id, 'child');
 	tree.setFocus('second');
@@ -83,7 +83,6 @@ test('Workbench trees apply smooth scrolling at creation and on setting changes 
 	await configuration.updateValue(ListConfiguration.smoothScrolling, true);
 	const options = {
 		configurationService: configuration,
-		scrolling: 'managed' as const,
 		getHeight: () => 22,
 		modelOptions: { identityProvider: { getId: (item: TestItem) => item.id } },
 		renderElement: (item: TestItem) => { const label = h(dom.window.document, 'span'); label.textContent = item.id; return label; },

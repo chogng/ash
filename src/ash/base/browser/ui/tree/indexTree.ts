@@ -1,13 +1,11 @@
 import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable } from '../../../common/lifecycle.js';
-import type { ListScrolling } from '../list/list.js';
 import { AbstractTree } from './abstractTree.js';
 import { IndexTreeModel, type IndexTreeModelOptions, type IndexTreeNode } from './indexTreeModel.js';
 import { flattenTreeNodes, mapTreeDragData, type IndexTreeLocation, type TreeDragAndDrop, type TreeElement, type TreeFindMatchType, type TreeFindMode, type TreeIndentGuides, type TreeKeyboardNavigationLabelProvider, type TreePointerTarget, type TreeTwistieState, type TreeVisibleSplice } from './tree.js';
 
 export interface IndexTreeOptions<T> {
 	readonly ariaLabel?: string;
-	readonly scrolling?: ListScrolling;
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
 	readonly indentGuides?: TreeIndentGuides;
@@ -84,7 +82,6 @@ export class IndexTree<T> extends Disposable {
 		this.model = this._register(new IndexTreeModel(rootElement, options.modelOptions));
 		this.tree = this._register(new AbstractTree(container, {
 			ariaLabel: options.ariaLabel,
-			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			indent: options.indent,
 			indentGuides: options.indentGuides,

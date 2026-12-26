@@ -70,7 +70,6 @@ test('ListView template allocation stabilizes across repeated scrolling and rele
 	const active = new Set<number>();
 	try {
 		using view = new ListView<number>(dom.window.document.body, {
-			scrolling: 'managed',
 			getId: String,
 			getHeight: () => 20,
 			renderItem: (item, _index, row) => {

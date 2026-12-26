@@ -64,7 +64,6 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 		const remeasure = virtual ? this._register(new AnimationFrameScheduler(getWindow(container), () => this.list.updateElementHeights())) : undefined;
 		const list = this.list = this._register(new List<FlatItem<T>>(container, {
 			ariaLabel: options.ariaLabel,
-			scrolling: 'managed',
 			sizing: 'fit-content',
 			getHeight: virtual ? item => item.height ?? defaultRowHeight : undefined,
 			domFocusable: true,

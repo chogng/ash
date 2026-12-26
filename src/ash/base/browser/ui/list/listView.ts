@@ -17,14 +17,13 @@ import {
 	ListDragOverPosition, ListDragTargetSector,
 	type IListRenderer, type ListAccessibilityProvider, type ListDragAndDrop,
 	type ListDragOverReaction, type ListDragOverPosition as DragOverPosition,
-	type ListScrolling, type ListDragTargetSector as DragTargetSector,
+	type ListDragTargetSector as DragTargetSector,
 } from './list.js';
 
 export interface ListViewOptions<T> {
 	readonly ariaLabel?: string;
 	readonly role?: 'listbox' | 'tree' | 'rowgroup';
-	readonly scrolling?: ListScrolling;
-	/** Lets a managed list size to its rows, up to the scroll container's CSS max-height. */
+	/** Lets a list size to its rows, up to the scroll container's CSS max-height. */
 	readonly sizing?: 'fit-content';
 	readonly scrollbarTabStop?: boolean;
 	readonly smoothScrolling?: boolean;
@@ -35,7 +34,7 @@ export interface ListViewOptions<T> {
 	readonly horizontalScrolling?: boolean;
 	readonly domFocusable?: boolean;
 	readonly getId?: (item: T) => string;
-	/** A fixed height enables viewport virtualization for managed scrolling; omit it for content-sized rows. */
+	/** A fixed height enables viewport virtualization; omit it for content-sized rows. */
 	readonly getHeight?: (item: T) => number;
 	readonly dnd?: ListDragAndDrop<T>;
 	readonly getDragElements?: (item: T, index: number) => readonly T[];
@@ -71,7 +70,7 @@ const DefaultRowHeight = 22;
 export class ListView<T> extends Disposable {
 	readonly element: HTMLDivElement;
 	readonly domNode: HTMLDivElement;
-	private readonly scrollable: ScrollableElement | undefined;
+	private readonly scrollable: ScrollableElement;
 	private readonly _onDidScroll = this._register(new Emitter<number>());
 	private readonly _onDidRenderRows = this._register(new Emitter<void>());
 	private readonly heightOverrides = new Map<string, number>();
@@ -141,45 +140,37 @@ export class ListView<T> extends Disposable {
 		setRole(this.element, options.role ?? 'listbox');
 		if (options.ariaLabel) setAriaAttribute(this.element, 'label', options.ariaLabel);
 		if (options.domFocusable === true) this.element.tabIndex = 0;
-		this.element.style.overflow = options.scrolling === 'managed' ? 'visible' : 'auto';
-		if (options.scrolling === 'managed') {
-			this.element.classList.add('ash-list-managed');
-			if (options.getHeight) this.element.style.position = 'relative';
-			this.scrollable = this._register(new ScrollableElement(container, {
-				direction: options.horizontalScrolling ? 'both' : 'vertical',
-				tabIndex: -1,
-				scrollbarTabStop: options.scrollbarTabStop,
-				mouseWheelSmoothScroll: options.smoothScrolling,
-				handleMouseWheel: options.handleMouseWheel,
-			}));
-			this.scrollable.setContent(this.element);
-			this.domNode = this.scrollable.element;
-			this.domNode.classList.add('ash-list-scrollable');
-			this.domNode.classList.toggle('ash-list-fit-content', options.sizing === 'fit-content');
-		} else {
-			this.scrollable = undefined;
-			this.domNode = this.element;
-			container.append(this.element);
-		}
+		this.element.style.overflow = 'visible';
+		if (options.getHeight) this.element.style.position = 'relative';
+		this.scrollable = this._register(new ScrollableElement(container, {
+			direction: options.horizontalScrolling ? 'both' : 'vertical',
+			tabIndex: -1,
+			scrollbarTabStop: options.scrollbarTabStop,
+			mouseWheelSmoothScroll: options.smoothScrolling,
+			handleMouseWheel: options.handleMouseWheel,
+		}));
+		this.scrollable.setContent(this.element);
+		this.domNode = this.scrollable.element;
+		this.domNode.classList.add('ash-list-scrollable');
+		this.domNode.classList.toggle('ash-list-fit-content', options.sizing === 'fit-content');
 		this._register(toDisposable(() => this.element.remove()));
 		this._register(toDisposable(() => {
 			for (const [id, rendered] of [...this.renderedRows]) this.removeRenderedRow(id, rendered);
 			this.clearRetainedRows();
 		}));
-		if (this.scrollable) this._register(this.scrollable.onDidScroll(event => {
+		this._register(this.scrollable.onDidScroll(event => {
 			if (this.isVirtualized) this.renderRows('scroll');
 			this._onDidScroll.fire(event.current.top);
 		}));
-		else this._register(addDisposableListener(this.element, 'scroll', () => this._onDidScroll.fire(this.element.scrollTop)));
-		if (this.scrollable) this._register(observeResize([this.domNode], () => {
-			this.scrollable?.layout();
+		this._register(observeResize([this.domNode], () => {
+			this.scrollable.layout();
 			this.renderRows('viewport');
 		}));
 		if (options.dnd) this._register(new ListViewDragAndDrop(this, options.dnd, options.getDragElements ?? ((item) => [item])));
 	}
 
 	updateOptions(options: Pick<ListViewOptions<T>, 'smoothScrolling'>): void {
-		if (options.smoothScrolling !== undefined) this.scrollable?.updateOptions({ mouseWheelSmoothScroll: options.smoothScrolling });
+		if (options.smoothScrolling !== undefined) this.scrollable.updateOptions({ mouseWheelSmoothScroll: options.smoothScrolling });
 	}
 
 	get items(): readonly T[] { return this._items; }
@@ -193,9 +184,9 @@ export class ListView<T> extends Disposable {
 
 	layout(height: number): void {
 		this.domNode.style.height = `${height}px`;
-		this.scrollable?.layout();
+		this.scrollable.layout();
 		this.renderRows();
-		this.scrollable?.layout();
+		this.scrollable.layout();
 	}
 
 	set items(items: readonly T[]) {
@@ -238,10 +229,10 @@ export class ListView<T> extends Disposable {
 		if (this.isVirtualized) {
 			this.element.style.height = `${this.rangeMap.size}px`;
 		}
-		this.scrollable?.layout();
+		this.scrollable.layout();
 		this.renderRows();
 		if (!this.isVirtualized) {
-			this.scrollable?.layout();
+			this.scrollable.layout();
 		}
 		return deleted;
 	}
@@ -442,10 +433,9 @@ export class ListView<T> extends Disposable {
 	}
 
 	private renderRange(): { readonly start: number; readonly end: number; } {
-		const scrollable = this.scrollable;
-		if (!this.isVirtualized || !scrollable) return { start: 0, end: this._items.length };
-		if (scrollable.state.height <= 0) return { start: 0, end: 0 };
-		const viewport = scrollable.state;
+		if (!this.isVirtualized) return { start: 0, end: this._items.length };
+		const viewport = this.scrollable.state;
+		if (viewport.height <= 0) return { start: 0, end: 0 };
 		if (this.options.overscanRows !== undefined) {
 			const start = Math.max(0, this.indexAt(viewport.top) - this.options.overscanRows);
 			const end = Math.min(this._items.length, this.indexAt(viewport.top + viewport.height) + 1 + this.options.overscanRows);
@@ -482,15 +472,14 @@ export class ListView<T> extends Disposable {
 		return this.renderedRows.get(this.itemIds[index]!)?.row;
 	}
 
-	get scrollTop(): number { return this.scrollable?.state.top ?? this.element.scrollTop; }
+	get scrollTop(): number { return this.scrollable.state.top; }
 	set scrollTop(top: number) {
-		if (this.scrollable) this.scrollable.scrollTo(this.scrollable.state.left, top);
-		else this.element.scrollTop = top;
+		this.scrollable.scrollTo(this.scrollable.state.left, top);
 	}
-	get renderHeight(): number { return this.scrollable?.state.height ?? this.element.clientHeight; }
+	get renderHeight(): number { return this.scrollable.state.height; }
 
 	reveal(index: number, relativeTop?: number): void {
-		if (!this.scrollable || index < 0 || index >= this._items.length) return;
+		if (index < 0 || index >= this._items.length) return;
 		if (!this.isVirtualized) {
 			const row = this.row(index);
 			if (row) this.scrollable.reveal(row);
@@ -506,10 +495,9 @@ export class ListView<T> extends Disposable {
 		else if (bottom > viewport.top + viewport.height) this.scrollable.scrollTo(viewport.left, bottom - viewport.height);
 	}
 
-	get scrollElement(): HTMLElement { return this.scrollable?.scrollableElement ?? this.element; }
+	get scrollElement(): HTMLElement { return this.scrollable.scrollableElement; }
 	scrollBy(delta: number): void {
-		if (this.scrollable) this.scrollable.scrollBy(0, delta);
-		else this.element.scrollTop += delta;
+		this.scrollable.scrollBy(0, delta);
 	}
 
 	getRowIndex(event: MouseEvent | DragEvent): number | undefined {
@@ -522,7 +510,7 @@ export class ListView<T> extends Disposable {
 
 	/** Reflow a virtual list around a row without replacing its items, DOM or focus. */
 	updateElementHeights(anchor: { index: number; offset: number; left: number; }): ScrollableElement['state'] | undefined {
-		if (!this.isVirtualized || !this.scrollable) return;
+		if (!this.isVirtualized) return;
 		this.rangeMap.remeasure(index => this.itemHeight(this._items[index]!, index));
 		this.element.style.height = `${this.rangeMap.size}px`;
 		// Write the geometry before scrollTo forces layout. Attached rows can
@@ -552,9 +540,9 @@ export class ListView<T> extends Disposable {
 			this.heightOverrides.set(id, normalized);
 		}
 		this.rangeMap.splice(index, 1, [{ size: this.itemHeight(item, index) }]);
-		this.scrollable?.layout();
+		this.scrollable.layout();
 		this.renderRows();
-		this.scrollable?.layout();
+		this.scrollable.layout();
 		const row = this.row(index);
 		if (!row) return;
 		this.updateRowHeight(row, item, id);
@@ -594,7 +582,7 @@ export class ListView<T> extends Disposable {
 	}
 
 	private itemHeight(item: T, index: number): number { return this.heightOverrides.get(this.itemIds[index]!) ?? normalizeHeight(this.options.getHeight?.(item)) ?? DefaultRowHeight; }
-	private get isVirtualized(): boolean { return this.scrollable !== undefined && this.options.getHeight !== undefined; }
+	private get isVirtualized(): boolean { return this.options.getHeight !== undefined; }
 	private itemId(item: T, index: number): string { return this.options.getId?.(item) ?? String(index); }
 	private setNumericAria(row: HTMLElement, name: string, value: number | undefined): void {
 		if (row.getAttribute(name) === (value === undefined ? null : String(value))) return;

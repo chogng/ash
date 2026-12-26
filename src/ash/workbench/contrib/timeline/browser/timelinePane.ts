@@ -95,7 +95,7 @@ export class TimelinePane extends ViewPane {
 			},
 			renderElement: row => this.renderRow(row),
 		}));
-		this.tree.element.classList.add('ash-timeline-tree');
+		this.tree.domNode.classList.add('ash-timeline-tree');
 		TimelineFocusedContext.bindTo(this._register(context.createScoped(this.contentElement))).set(true);
 		this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, menus, { ariaLabel: localize('timeline.actions', 'Timeline Actions') }));
 		this._register(addDisposableListener(this.tree.element, 'keydown', event => {
@@ -155,7 +155,7 @@ export class TimelinePane extends ViewPane {
 	}
 
 	public override focus(): void {
-		if (this.tree.element.hidden) this.messageDomNode.focus();
+		if (this.tree.domNode.hidden) this.messageDomNode.focus();
 		else this.tree.domFocus();
 	}
 
@@ -260,9 +260,9 @@ export class TimelinePane extends ViewPane {
 		this.tree.setChildren([...entries, ...more].map(element => ({ element })));
 		if (focus && this.tree.model.has(focus)) this.tree.setFocus(focus);
 		this.tree.setSelection(selection.filter(id => this.tree.model.has(id)));
-		this.tree.element.hidden = entries.length + more.length === 0;
+		this.tree.domNode.hidden = entries.length + more.length === 0;
 		this.tree.element.setAttribute('aria-busy', String(this.pending.size > 0));
-		this.messageDomNode.hidden = !this.tree.element.hidden;
+		this.messageDomNode.hidden = !this.tree.domNode.hidden;
 		this.messageDomNode.textContent = this.emptyMessage();
 	}
 
@@ -296,7 +296,7 @@ export class TimelinePane extends ViewPane {
 				if (generation === this.generation && content.isConnected && entry.isIntersecting) {
 					void this.load(row.source, true);
 				}
-			}, { root: this.tree.element }));
+			}, { root: this.tree.scrollElement }));
 		}
 		return content;
 	}

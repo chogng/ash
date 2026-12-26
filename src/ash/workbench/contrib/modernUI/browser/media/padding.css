@@ -9,13 +9,6 @@
 	--ash-list-row-radius: var(--ash-cornerRadius-small);
 }
 
-/* Preserve external trees' content inset until their scroll owner supplies its geometry. */
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	:is(.ash-sidebar-part, .ash-workbench-auxiliarybar, .ash-workbench-panel)
-	.ash-tree:not(.ash-list-managed) {
-	--ash-list-row-default-padding-end: var(--ash-spacing-size80);
-}
-
 /* Floating Quick Picks keep their own inset, separate from docked Workbench rows. */
 :is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
 	.ash-quick-pick-list:not(.ash-quick-pick-list-menu) {

@@ -101,7 +101,6 @@ export class QuickInputList<TItem extends IQuickPickItem>
 			styles: defaultListStyles,
 			ariaLabel: localize('quickInput.results', 'Quick Pick results'),
 			domFocusable: true,
-			scrolling: 'managed',
 			// A detail line changes that row's height, not the virtualization of every result.
 			// Menus keep their content-sized geometry.
 			getHeight: presentation === 'quickPick' ? getRowHeight : undefined,

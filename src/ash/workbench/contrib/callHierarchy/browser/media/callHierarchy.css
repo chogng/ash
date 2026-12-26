@@ -12,7 +12,9 @@
 
 .ash-call-hierarchy-tree {
 	min-height: 0;
-	overflow: auto;
+	display: grid;
+	grid-template-rows: minmax(0, 1fr);
+	flex: 1;
 }
 
 .ash-call-hierarchy .stanza-editor-language-hierarchy-item {

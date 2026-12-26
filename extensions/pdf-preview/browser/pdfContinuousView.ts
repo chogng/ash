@@ -120,7 +120,7 @@ export class PdfContinuousView extends Disposable {
 		this.defaultGeometry = { width: first.widthPoints * 96 / 72, height: first.heightPoints * 96 / 72 };
 		this.defaultSize = this.defaultGeometry;
 		this.list = this._register(new ListView(container, {
-			scrolling: 'managed', horizontalScrolling: true, handleMouseWheel: false,
+			horizontalScrolling: true, handleMouseWheel: false,
 			// Keep nearby rasters and selectable text mounted through short scroll reversals.
 			overscanRows,
 			ariaLabel: localize('sessions.pdfPreview.document', 'PDF document'),

@@ -109,7 +109,6 @@ export class TOCTree extends Disposable {
 			styles: defaultListStyles,
 			findWidgetStyles: defaultFindWidgetStyles,
 			ariaLabel: options.ariaLabel,
-			scrolling: 'managed',
 			expandOnlyOnTwistieClick: false,
 			findMatchType: TreeFindMatchType.Contiguous,
 			findMode: TreeFindMode.Filter,

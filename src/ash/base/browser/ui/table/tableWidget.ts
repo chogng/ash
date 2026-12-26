@@ -5,7 +5,6 @@ import { AnimationFrameScheduler } from '../../scheduler.js';
 import { Emitter } from '../../../common/event.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
 import { ListView } from '../list/listView.js';
-import type { ListScrolling } from '../list/list.js';
 import { Orientation, SplitView } from '../splitview/splitview.js';
 import { TableError, type ITableColumn, type ITableEvent, type ITableRenderer, type ITableVirtualDelegate } from './table.js';
 
@@ -13,7 +12,6 @@ export interface ITableOptions<TRow> {
 	readonly ariaLabel?: string;
 	readonly identityProvider?: { getId(element: TRow): string; };
 	readonly accessibilityProvider?: { getAriaLabel(element: TRow): string; };
-	readonly scrolling?: ListScrolling;
 }
 
 interface RowRecord<T> {
@@ -93,7 +91,6 @@ export class Table<TRow> extends Disposable {
 		}
 		this.view = this._register(new ListView(this.domNode, {
 			role: 'rowgroup',
-			scrolling: options.scrolling ?? 'managed',
 			getId: record => record.id,
 			getHeight: record => virtualDelegate.getHeight(record.element),
 			accessibilityProvider: { getRole: () => 'row', getAriaLabel: record => options.accessibilityProvider?.getAriaLabel(record.element) },

@@ -16,7 +16,7 @@ suite('List splice lifecycle', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {
 			using view = new ListView<number>(dom.window.document.body, {
-				scrolling: 'managed', horizontalScrolling: true,
+				horizontalScrolling: true,
 				getId: item => String(item), getHeight: () => 22,
 				renderItem: item => h(dom.window.document, 'span', undefined, String(item)),
 			});
@@ -41,7 +41,7 @@ suite('List splice lifecycle', () => {
 		try {
 			let rowHeight = 24;
 			using view = new ListView<number>(dom.window.document.body, {
-				scrolling: 'managed', getHeight: () => rowHeight,
+				getHeight: () => rowHeight,
 				renderItem: item => h(dom.window.document, 'button', undefined, String(item)),
 			});
 			const viewport = view.scrollElement;
@@ -198,7 +198,6 @@ test('ListView refreshes retained row geometry when a content splice changes del
 	try {
 		let height = 24;
 		using view = new ListView<string>(dom.window.document.body, {
-			scrolling: 'managed',
 			getId: item => item,
 			getHeight: () => height,
 			reuseRows: true,
@@ -262,7 +261,6 @@ test('List paging reaches the visible edge before scrolling to the next page', a
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		using list = new List<number>(dom.window.document.body, {
-			scrolling: 'managed',
 			getHeight: () => 20,
 			renderItem: item => h(dom.window.document, 'span', undefined, String(item)),
 		});
@@ -376,6 +374,7 @@ test('ListView owns flat rows and sizing without Widget selection policy', () =>
 			return label;
 		},
 	});
+	Object.defineProperty(view.scrollElement, 'clientHeight', { value: 120 });
 	view.items = ['First', 'Second'];
 	assert.equal(view.row(0)?.style.height, '24px');
 	assert.equal(view.element.hasAttribute('aria-activedescendant'), false);
@@ -461,8 +460,10 @@ test('ListView splice measures changed rows and keeps unchanged rows mounted', (
 			return label;
 		},
 	});
+	Object.defineProperty(view.scrollElement, 'clientHeight', { value: 120 });
 	view.items = ['Before', 'Folder', 'After'];
 	const after = view.row(2);
+	assert.ok(after);
 	measured.length = 0;
 
 	view.splice(2, 0, ['Child 1', 'Child 2']);
@@ -645,10 +646,9 @@ test('List clears logical focus without discarding selection or leaving an activ
 	dom.window.close();
 });
 
-test('ListView owns the managed scrollbar and reports its scroll position', () => {
+test('ListView owns the scrollbar and reports its scroll position', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const view = new ListView<string>(dom.window.document.body, {
-		scrolling: 'managed',
 		renderItem: item => {
 			const label = h(dom.window.document, 'span');
 			label.textContent = item;
@@ -677,10 +677,9 @@ test('ListView owns the managed scrollbar and reports its scroll position', () =
 	dom.window.close();
 });
 
-test('ListView renders only the managed viewport while preserving logical positions', () => {
+test('ListView renders only the viewport while preserving logical positions', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const view = new ListView<string>(dom.window.document.body, {
-		scrolling: 'managed',
 		getId: item => item,
 		getHeight: () => 22,
 		renderItem: item => {
@@ -714,7 +713,6 @@ test('List switches between virtual and content-sized rows without retaining poo
 		let fixedHeight = true;
 		const height = () => 22;
 		using list = new List<string>(dom.window.document.body, {
-			scrolling: 'managed',
 			get getHeight() { return fixedHeight ? height : undefined; },
 			renderItem: item => h(dom.window.document, 'span', undefined, item),
 		});
@@ -744,7 +742,6 @@ test('ListView leaves attached rows untouched during scrolling but refreshes cha
 	try {
 		let updates = 0;
 		using view = new ListView<{ id: string; expanded: boolean; }>(dom.window.document.body, {
-			scrolling: 'managed',
 			getId: item => item.id,
 			getHeight: () => 22,
 			reuseRows: true,
@@ -783,10 +780,9 @@ test('ListView leaves attached rows untouched during scrolling but refreshes cha
 	} finally { dom.window.close(); }
 });
 
-test('ListView mounts no rows while its managed viewport is hidden and restores visible rows on layout', () => {
+test('ListView mounts no rows while its viewport is hidden and restores visible rows on layout', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const view = new ListView<string>(dom.window.document.body, {
-		scrolling: 'managed',
 		getId: item => item,
 		getHeight: () => 22,
 		renderItem: item => {
@@ -818,10 +814,9 @@ test('ListView mounts no rows while its managed viewport is hidden and restores 
 	dom.window.close();
 });
 
-test('List restores its active descendant when a hidden managed viewport becomes visible', () => {
+test('List restores its active descendant when a hidden viewport becomes visible', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const list = new List<string>(dom.window.document.body, {
-		scrolling: 'managed',
 		getId: item => item,
 		getHeight: () => 22,
 		renderItem: item => {
@@ -855,7 +850,6 @@ test('List reveals a row after its hidden viewport becomes visible before a resi
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		using view = new ListView<number>(dom.window.document.body, {
-			scrolling: 'managed',
 			getHeight: () => 22,
 			renderItem: item => h(dom.window.document, 'span', undefined, String(item)),
 		});
@@ -878,7 +872,7 @@ test('List reveals a row after its hidden viewport becomes visible before a resi
 test('List Home and End reveal the focused row even when its focus and selection have not changed', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using list = new List<string>(dom.window.document.body, {
-		scrolling: 'managed', keyboardNavigation: true, loopNavigation: false,
+		keyboardNavigation: true, loopNavigation: false,
 		getId: item => item, getHeight: () => 22,
 		renderItem: item => {
 			const label = h(dom.window.document, 'span');
@@ -906,10 +900,9 @@ test('List Home and End reveal the focused row even when its focus and selection
 	dom.window.close();
 });
 
-test('List keeps focus state when managed scrolling creates a row', () => {
+test('List keeps focus state when scrolling creates a row', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const list = new List<string>(dom.window.document.body, {
-		scrolling: 'managed',
 		getId: item => item,
 		getHeight: () => 22,
 		renderItem: item => {
@@ -1072,17 +1065,18 @@ test('List DnD distinguishes cross-list and native payloads', () => {
 
 test('List DnD scrolls an overflowing target near its edge', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const list = createDndList(dom, { onDragOver: () => true, drop: () => { } });
+	using list = createDndList(dom, { onDragOver: () => true, drop: () => { } });
 	list.items = ['Target'];
-	Object.defineProperty(list.element, 'clientHeight', { configurable: true, value: 100 });
-	Object.defineProperty(list.element, 'scrollHeight', { configurable: true, value: 400 });
-	list.element.getBoundingClientRect = () => ({ top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: 0, toJSON() { } });
+	const viewport = list.scrollElement;
+	Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 100 });
+	Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 400 });
+	viewport.getBoundingClientRect = () => ({ top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: 0, toJSON() { } });
+	list.layout(100);
 	const transfer = testDataTransfer(['Files']);
 	list.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 98, transfer));
 	await new Promise((resolve) => dom.window.setTimeout(resolve, 40));
-	assert.ok(list.element.scrollTop > 0);
+	assert.ok(viewport.scrollTop > 0);
 	list.row(0)!.dispatchEvent(dragEvent(dom, 'drop', 98, transfer));
-	list.dispose();
 	dom.window.close();
 });
 

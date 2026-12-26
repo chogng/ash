@@ -263,7 +263,7 @@ export class SessionsList extends DomWidget {
 			},
 			trackSelection: mode === 'code' || !!contributed,
 			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
-			scrolling: this.entry ? 'external' : 'managed',
+			sizing: this.entry ? 'fit-content' : undefined,
 		}, { model: listModel, sections: this.sectionOrder, mode }, {
 			resolve: id => this.tree.model.getElement(id),
 			organization: element => this.getOrganization(element),
@@ -645,7 +645,7 @@ export class SessionsList extends DomWidget {
 			configurationService,
 			ariaLabel: this.mode === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'),
 			styles: sidebarListStyles,
-			scrolling: 'external',
+			sizing: 'fit-content',
 			openOnSingleClick: true,
 			selectionNavigation: false,
 			multipleSelectionSupport: false,

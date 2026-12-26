@@ -39,7 +39,6 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 	return {
 		styles: sidebarListStyles,
 		modelOptions: { identityProvider: { getId: item => item.id } },
-		scrolling: 'managed',
 		indent: 0,
 		defaultIndent: 0,
 		indentGuides: 'none',

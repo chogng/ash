@@ -72,7 +72,7 @@ suite('ObjectTree partial update lifecycle', () => {
 			assert.deepEqual([...tree.domNode.querySelectorAll('[role=treeitem]')], rows);
 			assert.deepEqual(rows.map(row => row.textContent), ['first: reviewed', 'second: reviewed']);
 			assert.deepEqual(tree.selection, ['second']);
-			assert.equal(dom.window.document.activeElement, tree.domNode);
+			assert.equal(dom.window.document.activeElement, tree.element);
 		} finally { dom.window.close(); }
 	});
 
@@ -122,6 +122,7 @@ suite('ObjectTree partial update lifecycle', () => {
 				keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item },
 				findMode: 'filter',
 			});
+			Object.defineProperty(tree.scrollElement, 'clientHeight', { value: 100 });
 			tree.setChildren([{ element: 'One' }, { element: 'Two' }]);
 			indices.length = 0;
 			tree.setFindPattern('Two');
@@ -158,6 +159,7 @@ suite('ObjectTree partial update lifecycle', () => {
 					filter: { filter: () => ({ visibility: TreeVisibility.Visible, data: query }) },
 				},
 			});
+			Object.defineProperty(tree.scrollElement, 'clientHeight', { value: 100 });
 			tree.setChildren([{ element: { id: 'one', label: 'One' } }]);
 			const button = tree.element.querySelector('button')!;
 			assert.equal(button.textContent, 'One: first');
@@ -239,7 +241,6 @@ test('ObjectTree keeps indent guides in sync when layout reveals virtual rows', 
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		using tree = new ObjectTree<string>(dom.window.document.body, {
-			scrolling: 'managed',
 			getHeight: () => 22,
 			indentGuides: 'always',
 			reuseRows: true,
@@ -386,8 +387,9 @@ test('ObjectTree supports unindented graph content and reports viewport scrollin
 		assert.deepEqual(tree.selection, [file]);
 		const positions: number[] = [];
 		using listener = tree.onDidScroll(position => positions.push(position));
-		tree.element.scrollTop = 31;
-		tree.element.dispatchEvent(new dom.window.Event('scroll'));
+		Object.defineProperties(tree.scrollElement, { clientHeight: { value: 40 }, scrollHeight: { value: 100 } });
+		tree.scrollElement.scrollTop = 31;
+		tree.scrollElement.dispatchEvent(new dom.window.Event('scroll'));
 		assert.deepEqual(positions, [31]);
 	} finally { dom.window.close(); }
 });
@@ -437,7 +439,7 @@ test('AsyncDataTree restores lazy expansion and selection without scrolling prog
 	const folder: TestNode = { id: 'folder', label: 'Folder', expanded: false };
 	const files = Array.from({ length: 50 }, (_, index) => ({ id: `file-${index}`, label: `File ${index}`, expanded: false }));
 	const source = { hasChildren: (item: TestNode) => item === root || item === folder, getChildren: async (item: TestNode) => item === root ? [folder] : files };
-	const options = { ariaLabel: 'Files', scrolling: 'managed' as const, identityProvider: { getId: (item: TestNode) => item.id }, collapseByDefault: () => true, getHeight: () => 22, renderElement: (item: TestNode) => { const label = dom.window.document.createElement('span'); label.textContent = item.label; return label; } };
+	const options = { ariaLabel: 'Files', identityProvider: { getId: (item: TestNode) => item.id }, collapseByDefault: () => true, getHeight: () => 22, renderElement: (item: TestNode) => { const label = dom.window.document.createElement('span'); label.textContent = item.label; return label; } };
 	using first = new AsyncDataTree(dom.window.document.body, source, options);
 	const viewport = first.domNode.querySelector<HTMLElement>('.ash-scrollbar-viewport')!;
 	Object.defineProperties(viewport, { clientHeight: { value: 66 }, clientWidth: { value: 200 }, scrollHeight: { value: 1122 } });
@@ -1320,9 +1322,11 @@ test('ObjectTree avoids remeasuring unchanged children during a directory refres
 			return label;
 		},
 	});
+	Object.defineProperty(tree.scrollElement, 'clientHeight', { value: 220 });
 	const children = Array.from({ length: 100 }, (_, index) => ({ element: { id: `child-${index}`, label: `Child ${index}`, expanded: false } }));
 	tree.setChildren([{ element: { id: 'folder', label: 'Folder', expanded: false }, children }]);
 	const firstRow = tree.element.querySelector('[data-tree-id="child-0"]');
+	assert.ok(firstRow);
 	heightReads = 0;
 	tree.setNodeChildren('folder', children);
 	assert.ok(heightReads < 10);
@@ -1365,7 +1369,6 @@ test('ObjectTree projects the model as flat list rows with tree ARIA', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const tree = new ObjectTree<TestNode>(dom.window.document.body, {
 		ariaLabel: 'Object tree',
-		scrolling: 'managed',
 		sizing: 'fit-content',
 		modelOptions: { identityProvider: { getId: (node) => node.id } },
 		renderElement: (element) => {
@@ -1514,7 +1517,6 @@ test('ObjectTree delegates focus, selection, and keyboard navigation to List', (
 	tree.onDidChangeFocus(({ element }) => focusChanges.push(element?.id ?? 'none'));
 	tree.onDidChangeSelection(({ elements }) => selectionChanges.push(elements.map((element) => element.id).join(',')));
 	tree.onDidAccept(({ element }) => accepted.push(element.id));
-	dom.window.document.body.append(tree.element);
 	const firstRow = tree.element.querySelector<HTMLElement>("[data-tree-id='first']");
 	const secondRow = tree.element.querySelector<HTMLElement>("[data-tree-id='second']");
 	assert.ok(firstRow);
@@ -1654,8 +1656,9 @@ test('ObjectTree find filters with ancestors and supports dynamic heights and st
 	assert.equal(tree.element.querySelector<HTMLElement>('.ash-tree-find-widget')?.hidden, true);
 	assert.equal(tree.element.querySelectorAll(':scope > .ash-tree-row').length, 2);
 	tree.expand('group');
-	tree.element.scrollTop = 31;
-	tree.element.dispatchEvent(new dom.window.Event('scroll'));
+	Object.defineProperties(tree.scrollElement, { clientHeight: { value: 40 }, scrollHeight: { value: 100 } });
+	tree.scrollElement.scrollTop = 31;
+	tree.scrollElement.dispatchEvent(new dom.window.Event('scroll'));
 	assert.deepEqual([...tree.element.querySelectorAll<HTMLElement>('.ash-tree-sticky-row')].map((row) => row.dataset.treeId), ['group']);
 	tree.dispose();
 	dom.window.close();
@@ -1666,7 +1669,7 @@ test('Sticky Scroll keeps the outer ancestors and their updated indexes after a 
 	try {
 		using tree = new ObjectTree<string>(dom.window.document.body, {
 			enableStickyScroll: true, stickyScrollMaxItemCount: 2,
-			scrolling: 'managed', getHeight: () => 20,
+			getHeight: () => 20,
 			modelOptions: { identityProvider: { getId: item => item } },
 			renderElement: item => h(dom.window.document, 'span', {}, item),
 		});
@@ -1694,7 +1697,6 @@ test('Sticky Scroll renders and reveals ancestors outside the virtual row range'
 	try {
 		using tree = new ObjectTree<string>(dom.window.document.body, {
 			enableStickyScroll: true,
-			scrolling: 'managed',
 			getHeight: () => 22,
 			modelOptions: { identityProvider: { getId: item => item } },
 			renderElement: item => h(dom.window.document, 'span', undefined, item),

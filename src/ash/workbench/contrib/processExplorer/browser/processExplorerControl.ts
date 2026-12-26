@@ -178,10 +178,10 @@ export class ProcessExplorerControl extends Disposable {
 	}
 	private updateAriaLabel(): void {
 		const hint = this.accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.ProcessExplorer);
-		this.tree.domNode.setAttribute('aria-label', [localize('processExplorer.title', 'Process Explorer'), hint].filter(Boolean).join('. '));
+		this.tree.element.setAttribute('aria-label', [localize('processExplorer.title', 'Process Explorer'), hint].filter(Boolean).join('. '));
 	}
 	private updateActions(): void {
-		this.tree.domNode.setAttribute('aria-busy', String(this.loading));
+		this.tree.element.setAttribute('aria-busy', String(this.loading));
 		const refreshLabel = localize('processExplorer.refresh', 'Refresh');
 		const copyLabel = localize('processExplorer.copy', 'Copy process information');
 		// Refresh stays focusable while a request is pending; refresh() coalesces repeated activations.

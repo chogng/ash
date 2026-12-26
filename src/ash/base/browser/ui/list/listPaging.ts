@@ -43,7 +43,6 @@ export class PagedList<T> extends Disposable {
 			multipleSelectionSupport: options.multipleSelectionSupport,
 			mouseSupport: options.mouseSupport,
 			keyboardNavigation: options.keyboardSupport ?? true,
-			scrolling: 'managed',
 			getId: String,
 			getHeight: index => virtualDelegate.getHeight(index),
 			reuseRows: true,

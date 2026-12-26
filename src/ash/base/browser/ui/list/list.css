@@ -3,7 +3,7 @@
 	 * By default the background spans the track and content avoids it with padding.
 	 * A presentation can reserve the track with margin or cover the overlap with its
 	 * existing content padding; both use the same effective track dimensions. */
-	--ash-list-scrollbar-inset: 0px;
+	--ash-list-scrollbar-inset: var(--ash-scrollbar-vertical-size, 0px);
 	--ash-list-row-scrollbar-space: calc(
 		var(--ash-list-row-reserve-scrollbar, 0) *
 			var(--ash-list-scrollbar-inset)
@@ -15,10 +15,6 @@
 	);
 	margin: 0;
 	padding: 0;
-}
-
-.ash-list.ash-list-managed {
-	--ash-list-scrollbar-inset: var(--ash-scrollbar-vertical-size, 0px);
 }
 
 .ash-list-fit-content > .ash-scrollbar-viewport {

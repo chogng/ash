@@ -1527,8 +1527,8 @@ suite('Chat command hint browser behavior', () => {
 		await expect(popup).toBeVisible();
 		await expect(popup).toHaveCSS('border-bottom-left-radius', '12px');
 		await expect(popup).toHaveCSS('border-top-right-radius', '12px');
-		const listbox = popup.getByRole('listbox');
-		await expect(listbox).toHaveClass(/\bash-list-managed\b/);
+		const listbox = popup.locator('.ash-list-scrollable .ash-scrollbar-viewport').getByRole('listbox');
+		await expect(listbox).toBeVisible();
 		await expect(message).toHaveAttribute('aria-controls', (await listbox.getAttribute('id'))!);
 		const highlightedItem = listbox.getByRole('option', { selected: true }).locator('.stanza-editor-completion-item');
 		const highlightInsets = () => highlightedItem.evaluate(item => {

@@ -174,7 +174,7 @@ export class DisassemblyView extends EditorPane implements IEditorPane {
 			columns.push({ label, templateId: 'instruction-text', weight, minimumWidth, project: instruction => ({ instruction, column }) });
 		}
 		this.table = this._register(new Table('DisassemblyView', container, { headerRowHeight: 28, getHeight: () => 28 }, columns, [breakpointRenderer, textRenderer], {
-			ariaLabel: localize('debug.disassembly', 'Disassembly'), scrolling: 'internal',
+			ariaLabel: localize('debug.disassembly', 'Disassembly'),
 			accessibilityProvider: { getAriaLabel: instruction => this.instructionText(instruction) },
 		}));
 		this._register(observeElementSize(container, size => this.table.layout(size.height, size.width)));

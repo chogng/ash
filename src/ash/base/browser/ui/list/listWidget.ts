@@ -8,7 +8,7 @@ import { disposableWindowTimeout } from '../../scheduler.js';
 import { rot } from '../../../common/numbers.js';
 import { isMacintosh } from '../../../common/platform.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import type { IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop, ListScrolling } from './list.js';
+import type { IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop } from './list.js';
 import { ListView, type ListViewOptions } from './listView.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
@@ -27,7 +27,6 @@ export interface ListWidgetOptions<T> {
 	readonly styles?: IListStyles;
 	readonly ariaLabel?: string;
 	readonly role?: 'listbox' | 'tree';
-	readonly scrolling?: ListScrolling;
 	readonly sizing?: ListViewOptions<T>['sizing'];
 	readonly scrollbarTabStop?: boolean;
 	readonly smoothScrolling?: boolean;
@@ -122,7 +121,6 @@ export class List<T> extends Disposable {
 		const viewOptions = {
 			ariaLabel: options.ariaLabel,
 			role: options.role,
-			scrolling: options.scrolling,
 			sizing: options.sizing,
 			scrollbarTabStop: options.scrollbarTabStop,
 			smoothScrolling: options.smoothScrolling,
@@ -327,11 +325,11 @@ export class List<T> extends Disposable {
 	getElementHeight(index: number): number { return this.view.getElementHeight(index); }
 	indexAt(position: number): number { return this.view.indexAt(position); }
 	get renderHeight(): number { return this.view.renderHeight; }
+	get scrollElement(): HTMLElement { return this.view.scrollElement; }
 	get scrollTop(): number { return this.view.scrollTop; }
 	set scrollTop(top: number) { this.view.scrollTop = top; }
 	reveal(index: number, relativeTop?: number): void {
 		this.view.reveal(index, relativeTop);
-		if (this.options.scrolling !== 'managed') this.view.row(index)?.scrollIntoView?.({ block: 'nearest' });
 	}
 	getRelativeTop(index: number): number | null {
 		const top = this.view.getElementTop(index);

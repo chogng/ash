@@ -134,7 +134,6 @@ export class AgentSessionsControl extends Disposable {
 			new AgentSessionsDataSource(() => this.searchInput.value, item => !this.filter.exclude(item)), {
 				ariaLabel: accessibilityProvider.getWidgetAriaLabel(),
 				accessibilityProvider,
-				scrolling: 'managed',
 				// Session sections are meaningful rows, rather than compressible path segments.
 				compressionEnabled: false,
 				multipleSelectionSupport: false,

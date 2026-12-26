@@ -27,7 +27,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		readonly searchFields: (element: SessionListElement) => string;
 		readonly trackSelection: boolean;
 		readonly styles?: IListStyles;
-		readonly scrolling: 'external' | 'managed';
+		readonly sizing?: 'fit-content';
 	}, private readonly order: {
 		readonly model: ISessionsListModelService;
 		readonly sections: ISessionSectionOrderService;
@@ -53,7 +53,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			},
 		});
 		// An embedded tree shares its parent's scroll area. Only a measured viewport can window its rows.
-		const virtual = optionsForRows.scrolling === 'managed' && !!container.ownerDocument.defaultView?.ResizeObserver;
+		const virtual = optionsForRows.sizing !== 'fit-content' && !!container.ownerDocument.defaultView?.ResizeObserver;
 		super(container, {
 			configurationService,
 			ariaLabel: title,
@@ -78,7 +78,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 				isDisabled: element => element.template === 'placeholder' || undefined,
 			},
-			scrolling: optionsForRows.scrolling,
+			sizing: optionsForRows.sizing,
 			dnd,
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
 			rowClassName: element => element.section === undefined ? undefined

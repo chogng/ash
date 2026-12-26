@@ -42,7 +42,6 @@ export class PdfThumbnailList extends Disposable {
 		super();
 		this.list = this._register(new List<number>(container, {
 			ariaLabel: localize('sessions.pdfPreview.thumbnails', 'Page thumbnails'),
-			scrolling: 'managed',
 			styles: defaultListStyles,
 			domFocusable: true,
 			keyboardNavigation: true,

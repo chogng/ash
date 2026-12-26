@@ -42,7 +42,7 @@ interface IChangedFilesGroup {
 	readonly label: string;
 }
 
-interface IChangedFilesListOptions<T extends IMultiDiffEditorFileListItem> extends Pick<WorkbenchObjectTreeOptions<T>, 'ariaLabel' | 'openOnSingleClick' | 'scrolling'> {
+interface IChangedFilesListOptions<T extends IMultiDiffEditorFileListItem> extends Pick<WorkbenchObjectTreeOptions<T>, 'ariaLabel' | 'openOnSingleClick'> {
 	readonly expandOnlyOnTwistieClick?: boolean;
 	readonly group?: (file: T) => IChangedFilesGroup | undefined;
 	readonly renderDetails?: (row: HTMLElement, file: T) => IDisposable | void;
@@ -94,7 +94,6 @@ export class MultiDiffEditorFileList<T extends IMultiDiffEditorFileListItem> ext
 			configurationService,
 			ariaLabel: options.ariaLabel,
 			openOnSingleClick: options.openOnSingleClick,
-			scrolling: options.scrolling,
 			enableStickyScroll: true,
 			expandOnlyOnTwistieClick: options.expandOnlyOnTwistieClick,
 			multipleSelectionSupport: true,

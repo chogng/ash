@@ -127,7 +127,6 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 				const segment = focused && this.tree.getCompressedTreeNode(focused)?.elements[this.compressedFocusIndex];
 				return items.map(item => item === focused && segment ? segment : item);
 			})),
-			scrolling: 'managed',
 			enableStickyScroll: true,
 			getHeight: () => 22,
 			findMode: 'filter',

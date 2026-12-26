@@ -114,7 +114,6 @@ export class PdfNavigation extends Disposable {
 		const tree = resources.add(new ObjectTree<OutlineNode>(this.outlinePanel, {
 			ariaLabel: this.outlineLabel,
 			styles: defaultListStyles,
-			scrolling: 'managed',
 			multipleSelectionSupport: false,
 			expandOnDoubleClick: false,
 			modelOptions: { identityProvider: { getId: node => node.id }, defaultCollapseState: 'expanded' },

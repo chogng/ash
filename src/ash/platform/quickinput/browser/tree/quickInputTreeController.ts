@@ -48,7 +48,6 @@ export class QuickInputTreeController extends Disposable {
 			this.tree = this._register(new ObjectTree(container, {
 				styles: defaultListStyles,
 				accessibilityProvider: new QuickTreeAccessibilityProvider(),
-				scrolling: 'managed',
 				multipleSelectionSupport: false,
 				expandOnlyOnTwistieClick: true,
 				expandOnDoubleClick: false,

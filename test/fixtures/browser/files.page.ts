@@ -191,7 +191,7 @@ const integration = {
 		const folder = { id: 'folder', children: true };
 		const entries = Array.from({ length: 100 }, (_, index) => ({ id: `file${index}`, children: false }));
 		const source = { hasChildren: (item: typeof root) => item.children, getChildren: async (item: typeof root) => item === root ? [folder] : entries };
-		const options = { scrolling: 'managed' as const, getHeight: () => 22, identityProvider: { getId: (item: typeof root) => item.id }, renderElement: (item: typeof root) => Object.assign(document.createElement('span'), { textContent: item.id }) };
+		const options = { getHeight: () => 22, identityProvider: { getId: (item: typeof root) => item.id }, renderElement: (item: typeof root) => Object.assign(document.createElement('span'), { textContent: item.id }) };
 		using first = new AsyncDataTree(host, source, options);
 		await first.setInput(root);
 		await first.expand(folder);

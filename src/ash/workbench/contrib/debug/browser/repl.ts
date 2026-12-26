@@ -133,7 +133,7 @@ export class Repl extends FilterViewPane {
 		this.output.setAttribute('aria-label', this.accessibility.getWidgetAriaLabel());
 		const dataSource = this.instantiation.createInstance(ReplDataSource, () => this.consoleService.activeSession?.elements ?? [], (entry: DebugConsoleEntry) => this.visibleEntryIds.has(entry.id));
 		this.tree = this._register(new AsyncDataTree(this.output, dataSource, {
-			ariaLabel: this.accessibility.getWidgetAriaLabel(), scrolling: 'managed', reuseRows: true,
+			ariaLabel: this.accessibility.getWidgetAriaLabel(), reuseRows: true,
 			getHeight: container.ownerDocument.defaultView?.ResizeObserver ? () => 22 : undefined,
 			identityProvider: { getId: element => element.id },
 			filter: { filter: element => element.entries.some(entry => this.visibleEntryIds.has(entry.id)) },

@@ -365,7 +365,6 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.relationList = this._register(new List<TraceRelation>(this.relationsDomNode, {
 			styles: defaultListStyles,
 			ariaLabel: localize('chatDebug.relations', 'View relationships'),
-			scrolling: 'managed',
 			keyboardNavigation: true,
 			getHeight: () => 32,
 			getId: item => item.id,

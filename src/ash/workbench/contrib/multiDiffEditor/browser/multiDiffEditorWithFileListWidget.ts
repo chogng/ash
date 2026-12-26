@@ -166,7 +166,7 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 	private mountFileList(): void {
 		const list = this.instantiation.createInstance(MultiDiffEditorFileList<IMultiDiffFile>, this.listContainer, {
 			ariaLabel: localize('multiDiff.changedFiles', 'Changed Files'),
-			openOnSingleClick: true, expandOnlyOnTwistieClick: true, scrolling: 'managed',
+			openOnSingleClick: true, expandOnlyOnTwistieClick: true,
 			group: (file: IMultiDiffFile) => {
 				const repository = this.viewMode === 'tree' ? file.item.fileList?.group : undefined;
 				const category = this.presentation?.category?.(file.item);

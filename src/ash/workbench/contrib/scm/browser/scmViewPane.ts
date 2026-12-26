@@ -131,7 +131,6 @@ export class ScmViewPane extends ViewPane {
 			configurationService,
 			multipleSelectionSupport: true,
 			ariaLabel: localize('scm.changesTree', 'Source control changes'),
-			scrolling: 'managed',
 			modelOptions: { identityProvider: { getId: element => element.id } },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: element => 'group' in element ? element.group.label : 'folder' in element ? element.folder.name : element.resource.path },
 			expandOnlyOnTwistieClick: false,

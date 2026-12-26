@@ -1008,7 +1008,6 @@ export class SCMHistoryViewPane extends ViewPane {
 			styles: defaultListStyles,
 			findWidgetStyles: defaultFindWidgetStyles,
 			ariaLabel: this.graphLabel,
-			scrolling: 'managed',
 			indent: 0,
 			indentGuides: 'none',
 			multipleSelectionSupport: false,

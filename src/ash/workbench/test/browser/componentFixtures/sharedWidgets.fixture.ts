@@ -39,7 +39,7 @@ export default defineThemedFixtureGroup({ path: 'shared/' }, {
 				options: [{ label: 'First choice', value: 'first' }, { label: 'Unavailable choice', value: 'disabled', disabled: true }, { label: 'Last choice', value: 'last' }],
 			}, defaultSelectBoxStyles));
 			const list = disposableStore.add(new List<string>(container, {
-				ariaLabel: 'Fixture list', domFocusable: true, styles: defaultListStyles,
+				ariaLabel: 'Fixture list', domFocusable: true, sizing: 'fit-content', styles: defaultListStyles,
 				renderItem: value => {
 					const label = document.createElement('span');
 					label.textContent = value;
@@ -70,6 +70,7 @@ export default defineThemedFixtureGroup({ path: 'shared/' }, {
 					return label;
 				},
 			}));
+			tree.layout(180);
 			tree.setChildren([{ element: 'First tree item' }, { element: 'Second tree item' }]);
 			tree.setSelection(['First tree item']);
 			tree.setFocus('First tree item');

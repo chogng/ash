@@ -83,7 +83,6 @@ export class TestingViewPane extends ViewPane {
 		this.tree = this._register(new WorkbenchObjectTree<TestTreeItem>(treeContainer, {
 			configurationService: configuration,
 			ariaLabel: localize('testing.tree', 'Tests'),
-			scrolling: 'managed',
 			getHeight: () => 22,
 			modelOptions: { identityProvider: { getId: item => item.id }, defaultCollapseState: 'expanded' },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item.label },

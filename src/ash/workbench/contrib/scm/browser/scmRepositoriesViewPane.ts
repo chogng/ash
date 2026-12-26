@@ -50,7 +50,6 @@ export class SCMRepositoriesViewPane extends ViewPane {
 			keyboardNavigation: true,
 			focusOnMouseMove: false,
 			loopNavigation: false,
-			scrolling: 'managed',
 			getId: repository => repository.id,
 			accessibilityProvider: { getAriaLabel: repository => this.repositoryDescription(repository) },
 			reuseRows: true,

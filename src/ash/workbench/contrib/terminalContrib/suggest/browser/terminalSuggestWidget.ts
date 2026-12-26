@@ -30,7 +30,7 @@ export class TerminalSuggestWidget<T extends { readonly label: string; readonly 
 		const hints = this._register(new DisposableMap<HTMLDivElement>());
 		this.list = this._register(new List<T>(listHost, {
 			ariaLabel: localize('terminal.suggest.ariaLabel', 'Terminal suggestions'), role: 'listbox', domFocusable: false,
-			keyboardNavigation: false, scrolling: 'managed', acceptOnClick: true, getHeight: () => SuggestionRowHeight,
+			keyboardNavigation: false, acceptOnClick: true, getHeight: () => SuggestionRowHeight,
 			accessibilityProvider: { getAriaLabel: item => item.label },
 			onDidRemoveRow: row => hints.deleteAndDispose(row),
 			renderItem: (item, _index, listRow) => {

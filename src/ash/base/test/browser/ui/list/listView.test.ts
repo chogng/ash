@@ -163,7 +163,6 @@ suite('ListView render failure cleanup', () => {
 			{
 				// Release the deliberately failing renderer before yielding to layout delivery.
 				using list = new ListView<string>(dom.window.document.body, {
-					scrolling: 'managed',
 					renderItem: item => {
 						renderedItems.push(item);
 						if (item === 'failing') {

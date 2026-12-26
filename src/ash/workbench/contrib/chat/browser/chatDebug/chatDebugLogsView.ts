@@ -51,7 +51,6 @@ export class ChatDebugLogsView extends Disposable {
 			styles: defaultListStyles,
 			findWidgetStyles: defaultFindWidgetStyles,
 			ariaLabel: localize('chatDebug.timeline', 'Execution timeline'),
-			scrolling: 'managed',
 			getHeight: () => 22,
 			indent: 12,
 			indentGuides: 'always',

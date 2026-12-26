@@ -10,7 +10,7 @@ import { localize } from '../../../../nls.js';
 import { addDisposableListener, isNode, stopEvent, h } from '../../dom.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { appendIcon } from '../lxicons/lxicon.js';
-import type { ListDragAndDrop, ListDragData, ListScrolling } from '../list/list.js';
+import type { ListDragAndDrop, ListDragData } from '../list/list.js';
 import { List } from '../list/listWidget.js';
 import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
@@ -35,7 +35,6 @@ export interface AbstractTreeOptions<T, TNode extends AbstractTreeNode<T>> {
 	readonly ariaLabel?: string;
 	/** Content labels come from the host; Tree owns structural ARIA. */
 	readonly accessibilityProvider?: Pick<ListAccessibilityProvider<T>, 'getAriaLabel' | 'isChecked' | 'isDisabled'>;
-	readonly scrolling?: ListScrolling;
 	readonly sizing?: 'fit-content';
 	readonly smoothScrolling?: boolean;
 	readonly indent?: number;
@@ -122,7 +121,6 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 			ariaLabel: options.ariaLabel,
 			role: 'tree',
 			sizing: options.sizing,
-			scrolling: options.scrolling,
 			smoothScrolling: options.smoothScrolling,
 			loopNavigation: false,
 			keyboardNavigation: true,
@@ -315,6 +313,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		if (index >= 0) this.list.setActiveIndex(index, browserEvent, { reveal: browserEvent !== undefined });
 	}
 
+	get scrollElement(): HTMLElement { return this.list.scrollElement; }
 	get scrollTop(): number { return this.list.scrollTop; }
 	set scrollTop(top: number) { this.list.scrollTop = top; }
 	reveal(id: string, relativeTop?: number): void {

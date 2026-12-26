@@ -98,7 +98,6 @@ export class SessionsSearchPicker extends Disposable {
 				},
 				ariaLabel: localize('sessions.search.results', 'Search results'),
 				domFocusable: false,
-				scrolling: 'managed',
 				getId: result => result.id,
 				getHeight: result => (result.category === 'actions' || result.startsArchivedSection ? 68 : 36),
 				accessibilityProvider: {
