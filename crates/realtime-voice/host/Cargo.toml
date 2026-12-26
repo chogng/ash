@@ -22,10 +22,12 @@ external-ext-sdk = { package = "ash-external-ext-sdk", path = "../../../sdk/rust
 process-hardening.workspace = true
 realtime-voice = { package = "ash-realtime-voice", path = ".." }
 sherpa-onnx = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 ash-external-ext.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 
 [[test]]
 name = "process"

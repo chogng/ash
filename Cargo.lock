@@ -3311,6 +3311,7 @@ dependencies = [
  "ash-realtime-voice",
  "serde_json",
  "sherpa-onnx",
+ "tokio",
 ]
 
 [[package]]

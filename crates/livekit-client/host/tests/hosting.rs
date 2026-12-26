@@ -1,8 +1,5 @@
 use ash_http_client::HttpClient;
 use ash_http_client::HttpClientConfig;
-use ash_http_client::HttpClientError;
-use ash_http_client::HttpRequest;
-use ash_http_client::HttpResponse;
 use ash_http_client::ProxyPolicy;
 use ash_http_client::ReqwestHttpClient;
 use std::net::TcpStream;
@@ -35,7 +32,11 @@ async fn local_host_installs_sfu_then_connects_media_and_releases_services() {
     let store = home.path().join("capabilities/livekit");
     assert!(!store.exists());
     // Ordinary audio and speech initialization must not install the call hosting server.
-    assert!(resolve(home.path(), "ash-voice-host", &NoDownload).is_file());
+    assert!(
+        resolve(home.path(), "ash-voice-host", &NoDownload)
+            .await
+            .is_file()
+    );
     let relative = std::path::Path::new("relative.onnx");
     assert!(matches!(
         realtime_voice::recognizer::Recognizer::open(
@@ -48,10 +49,14 @@ async fn local_host_installs_sfu_then_connects_media_and_releases_services() {
         Err(ref error) if error == "invalid media capability response"
     ));
     assert!(!store.exists());
-    let server = call::LocalDeployment::livekit_server(home.path(), &NoDownload).unwrap();
+    let server = call::LocalDeployment::livekit_server(home.path(), &NoDownload)
+        .await
+        .unwrap();
     assert!(server.starts_with(store.canonicalize().unwrap()));
     assert_eq!(
-        call::LocalDeployment::livekit_server(home.path(), &NoDownload).unwrap(),
+        call::LocalDeployment::livekit_server(home.path(), &NoDownload)
+            .await
+            .unwrap(),
         server
     );
     let deployment = call::LocalDeployment::start(
@@ -79,8 +84,9 @@ async fn local_host_installs_sfu_then_connects_media_and_releases_services() {
     .unwrap();
     client
         .create(deployment.administrator(), "hosting-split")
+        .await
         .unwrap();
-    let grant = client.join("host").unwrap();
+    let grant = client.join("host").await.unwrap();
     assert!(grant.microphone);
     let room = livekit_client::MediaRoom::connect(
         &provider_executable(),
@@ -120,10 +126,13 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
         );
     let http = ReqwestHttpClient::with_config(config).unwrap();
     assert!(!store.exists());
-    let audio = resolve(home.path(), "ash-voice-host", &http);
-    let provider = resolve(home.path(), "ash-livekit-client", &NoDownload);
+    let audio = resolve(home.path(), "ash-voice-host", &http).await;
+    let provider = resolve(home.path(), "ash-livekit-client", &NoDownload).await;
     assert!(audio.starts_with(store.canonicalize().unwrap()));
-    assert_eq!(resolve(home.path(), "ash-voice-host", &NoDownload), audio);
+    assert_eq!(
+        resolve(home.path(), "ash-voice-host", &NoDownload).await,
+        audio
+    );
     let sources = livekit_client::screen_sources(&provider).await.unwrap();
     assert!(
         sources
@@ -134,7 +143,7 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
     let relative = std::path::Path::new("invalid.onnx");
     assert!(matches!(
         realtime_voice::recognizer::Recognizer::open(
-            &resolve(home.path(), "ash-realtime-voice", &NoDownload),
+            &resolve(home.path(), "ash-realtime-voice", &NoDownload).await,
             relative,
             relative,
             relative,
@@ -148,7 +157,9 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
     let host_home = tempfile::tempdir().unwrap();
     let deployment = call::LocalDeployment::start(
         &call::ServicePaths {
-            media: call::LocalDeployment::livekit_server(host_home.path(), &NoDownload).unwrap(),
+            media: call::LocalDeployment::livekit_server(host_home.path(), &NoDownload)
+                .await
+                .unwrap(),
             collaboration: PathBuf::from(
                 std::env::var_os("ASH_TEST_COLLABORATION_SERVER").unwrap(),
             )
@@ -171,8 +182,9 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
     .unwrap();
     client
         .create(deployment.administrator(), "download-test")
+        .await
         .unwrap();
-    let grant = client.join("downloaded-provider").unwrap();
+    let grant = client.join("downloaded-provider").await.unwrap();
     let room = livekit_client::MediaRoom::connect(
         &provider,
         &grant.server_url,
@@ -191,7 +203,7 @@ async fn downloaded_media_runs_from_requested_profile_and_does_not_install_sfu()
 #[ignore = "requires ASH_DEV_RUNTIME_ROOT with bundled media, ASH_LIVEKIT_PACKAGE, ASH_TEST_COLLABORATION_SERVER; unset media executable overrides"]
 async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_uninstalled() {
     let home = tempfile::tempdir().unwrap();
-    let audio = resolve(home.path(), "ash-voice-host", &NoDownload);
+    let audio = resolve(home.path(), "ash-voice-host", &NoDownload).await;
     assert!(!audio.starts_with(home.path()));
     let network = ash_http_client::OutboundNetworkSnapshot::with_policy(
         HttpClientConfig::default(),
@@ -201,8 +213,8 @@ async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_unin
     )
     .unwrap();
     let http = ash_http_client::ReqwestHttpClient::with_network(network).unwrap();
-    let provider = resolve(home.path(), "ash-livekit-client", &http);
-    assert_eq!(resolve(home.path(), "ash-voice-host", &http), audio);
+    let provider = resolve(home.path(), "ash-livekit-client", &http).await;
+    assert_eq!(resolve(home.path(), "ash-voice-host", &http).await, audio);
     livekit_client::screen_sources(&provider).await.unwrap();
     let invalid = std::path::Path::new("relative.onnx");
     assert!(matches!(
@@ -221,7 +233,9 @@ async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_unin
     let host_home = tempfile::tempdir().unwrap();
     let deployment = call::LocalDeployment::start(
         &call::ServicePaths {
-            media: call::LocalDeployment::livekit_server(host_home.path(), &NoDownload).unwrap(),
+            media: call::LocalDeployment::livekit_server(host_home.path(), &NoDownload)
+                .await
+                .unwrap(),
             collaboration: PathBuf::from(
                 std::env::var_os("ASH_TEST_COLLABORATION_SERVER").unwrap(),
             )
@@ -244,8 +258,9 @@ async fn bundled_desktop_media_works_with_network_denied_and_leaves_profile_unin
     .unwrap();
     client
         .create(deployment.administrator(), "bundled-desktop")
+        .await
         .unwrap();
-    let grant = client.join("desktop").unwrap();
+    let grant = client.join("desktop").await.unwrap();
     let room = livekit_client::MediaRoom::connect(
         &provider,
         &grant.server_url,
@@ -266,13 +281,15 @@ fn provider_executable() -> std::path::PathBuf {
         .expect("exact packaged provider executable")
 }
 
-fn resolve(home: &std::path::Path, binary: &str, http: &dyn HttpClient) -> PathBuf {
+async fn resolve(home: &std::path::Path, binary: &str, http: &dyn HttpClient) -> PathBuf {
     let offline = std::env::var_os("ASH_MEDIA_PACKAGE").map(PathBuf::from);
     let source = match offline.as_deref() {
         Some(path) => ash_package_store::CapabilitySource::Directory(path),
         None => ash_package_store::CapabilitySource::ProductBound,
     };
-    ash_package_store::resolve_capability_executable(home, "media", binary, source, http).unwrap()
+    ash_package_store::resolve_capability_executable(home, "media", binary, source, http)
+        .await
+        .unwrap()
 }
 
 fn recognizer_executable() -> PathBuf {

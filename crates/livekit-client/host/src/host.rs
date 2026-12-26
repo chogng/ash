@@ -16,12 +16,15 @@ use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
 /// SDK callbacks share one resource owner. Activation itself opens no device or connection.
+#[derive(Default)]
 pub struct RoomHost(Arc<Shared>);
+#[derive(Default)]
 struct Shared {
     state: Mutex<State>,
-    runtime: tokio::runtime::Runtime,
 }
+#[derive(Default)]
 enum State {
+    #[default]
     Idle,
     Starting,
     Room(Arc<Room>),
@@ -36,30 +39,22 @@ struct Job {
     token: CancellationToken,
     reply: oneshot::Sender<Result<Response, MediaError>>,
 }
-impl RoomHost {
-    pub fn new() -> Result<Self, std::io::Error> {
-        Ok(Self(Arc::new(Shared {
-            state: Mutex::new(State::Idle),
-            runtime: tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()?,
-        })))
-    }
-}
 impl Extension for RoomHost {
     fn id(&self) -> &str {
         livekit_client::protocol::EXTENSION_ID
     }
     fn activate(&mut self, context: &mut ExtensionContext) -> Result<(), ExtensionError> {
         let room = Arc::clone(&self.0);
-        context.data_channels.register(
+        context.data_channels.register_async(
             livekit_client::protocol::CHANNEL_ID,
             move |request, token| {
-                token.check_cancelled()?;
-                let result = room.runtime.block_on(room.request(request, &token));
-                token.check_cancelled()?;
-                Ok(result)
+                let room = Arc::clone(&room);
+                async move {
+                    token.check_cancelled()?;
+                    let result = room.request(request, &token).await;
+                    token.check_cancelled()?;
+                    Ok(result)
+                }
             },
         )?;
         Ok(())

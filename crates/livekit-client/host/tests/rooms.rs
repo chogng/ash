@@ -204,8 +204,8 @@ async fn real_room_transmits_audio_both_ways_and_enforces_listener_permissions()
         b_heard >= 20,
         "Bob did not receive sustained decoded Alice audio: {b_heard}"
     );
-    alice.mute().unwrap();
-    alice.unmute().unwrap();
+    alice.mute().await.unwrap();
+    alice.unmute().await.unwrap();
     timeout(Duration::from_secs(5), async {
         let mut saw_mute = false;
         loop {
@@ -297,7 +297,7 @@ async fn three_speakers_keep_their_sources_and_muting_stops_only_one_source() {
     for packet in 0..350 {
         clock.tick().await;
         if packet == 200 {
-            rooms[0].mute().unwrap();
+            rooms[0].mute().await.unwrap();
         }
         for (index, room) in rooms.iter().enumerate() {
             let samples: Vec<i16> = (0..480)
