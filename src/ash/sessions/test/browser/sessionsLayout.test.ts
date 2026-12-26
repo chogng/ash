@@ -5784,10 +5784,10 @@ suite('sessions browser component', () => {
 		await create.focus();
 		await create.press('Enter');
 		await expect(name).toBeFocused();
-		await expect(name).toHaveAttribute('placeholder', nameLabel);
-		await expect(dialog.getByRole('textbox')).toHaveCount(1);
+		await expect(name).toHaveAttribute('placeholder', 'New project');
+		await expect(dialog.getByRole('textbox')).toHaveCount(2);
 		await expect(add).toBeVisible();
-		await expect(submit).toBeDisabled();
+		await expect(submit).toBeEnabled();
 		const nameBounds = (await name.boundingBox())!;
 		const sourceBounds = (await source.boundingBox())!;
 		const dialogBounds = (await dialog.boundingBox())!;

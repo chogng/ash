@@ -5,10 +5,8 @@ import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
-import { basename } from '../../../../base/common/resources.js';
-import { ProjectDetailsDialog } from './projectDetailsDialog.js';
 import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
-import { IProjectService, type ProjectMaterial, type Project } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { ProjectBotsDialog } from '../../projectRoster/browser/projectBotsDialog.js';
 import type { CatalogProjectCreator } from '../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { ChatProjectDialog } from './chatProjectDialog.js';
@@ -93,27 +91,9 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 	}
 
 	async showCatalogProjectDialog(owner: HTMLElement, initial?: Project): Promise<void> {
-		await this.open(owner, store => {
-			const view = this.instantiation.get(IProjectsViewService);
-			return store.add(this.instantiation.createInstance(ProjectDetailsDialog)).open(owner, {
-				save: async (id, details) => {
-					const materials: ProjectMaterial[] = details.sourceFolders.map(resource => ({
-						kind: 'folder', name: basename(resource) || resource.fsPath, resource,
-					}));
-					if (initial) {
-						const retained = initial.materials.filter(item => item.kind !== 'folder');
-						await this.projects.update(initial, details.name, details.description, [...retained, ...materials], undefined, details.repositoryUrls);
-						await view.reload();
-						return true;
-					}
-					await this.projects.create(id, details.name, details.description, materials, 'code', undefined, details.repositoryUrls);
-					await view.reload();
-					return true;
-				},
-			}, initial && {
-				id: initial.id, name: initial.name, description: initial.description, repositoryUrls: initial.repositoryUrls ?? [],
-				sourceFolders: initial.materials.flatMap(item => item.kind === 'folder' ? [item.resource] : []),
-			});
+		await this.open(owner, async store => {
+			const created = await this.instantiation.createInstance(CodeProjectDialog).show(owner, store, initial?.id);
+			if (created || initial) await this.instantiation.get(IProjectsViewService).reload();
 		});
 	}
 

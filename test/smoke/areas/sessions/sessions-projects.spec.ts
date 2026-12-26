@@ -781,6 +781,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 	test('creating a Code project confirms missing folder grants together and reuses them in subsequent drafts', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
 		if (!('windows' in application)) throw new Error('Code project creation requires the desktop file dialog');
 		const directory = await realpath(testWorkspace.directory);
+		await application.evaluate(({ app }, path) => app.setPath('documents', path), directory);
 		const connection = await connectProfile(application, undefined, directory, workbench.page, { directoryGrantsHost: true });
 		const folder = await realpath(await mkdtemp(join(tmpdir(), 'ash-code-project-')));
 		const secondFolder = await realpath(await mkdtemp(join(tmpdir(), 'ash-code-project-second-')));
@@ -812,7 +813,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			const submit = dialog.getByRole('button', { name: '创建', exact: true });
 			const workspace = active.locator('.ash-sessions-workspace-picker');
 			const newSession = page.locator('[data-action-id="sessions.newSession"] button');
-			const projectName = dialog.getByRole('textbox');
+			const projectName = dialog.getByRole('textbox', { name: '你正在做什么？', exact: true });
 
 			await newProject.press('Enter');
 			await projectName.fill('New Code project');
@@ -871,11 +872,23 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 
 			await projectToolbar.hover();
 			await newProject.click();
-			await projectName.fill('Project awaiting a source folder');
+			const root = join(directory, 'Ash', 'New project');
+			await expect(projectName).toHaveAttribute('placeholder', 'New project');
+			await expect(dialog.getByText('Ash 将创建 ' + root, { exact: true })).toBeVisible();
+			await dialog.screenshot({ path: testInfo.outputPath('project-default-folder.png') });
+			await expect(access(root)).rejects.toMatchObject({ code: 'ENOENT' });
 			await submit.click();
-			await expect(workspace).toHaveAccessibleName('Project awaiting a source folder');
+			await expect(workspace).toHaveAccessibleName(`项目：New project ${root}`);
+			await access(root);
+			const saved = (await connection.client.request(APP_SERVER_METHODS['project/list'], {})).projects.find(item => item.name === 'New project');
+			expect(saved?.primaryFolder).toBe(pathToFileURL(root).href);
 			await newSession.click();
-			await expect(workspace).toHaveAccessibleName('Project awaiting a source folder');
+			await expect(workspace).toHaveAccessibleName(`项目：New project ${root}`);
+			await projectToolbar.hover();
+			await newProject.click();
+			await expect(projectName).toHaveAttribute('placeholder', 'New project 2');
+			await submit.click();
+			await expect(workspace).toHaveAccessibleName(`项目：New project 2 ${root} 2`);
 		} finally {
 			await application.evaluate(({ dialog }, saved) => { dialog.showOpenDialog = saved; }, original);
 			await original.dispose();
@@ -941,7 +954,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			await expectProjectMenu();
 			await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
 			const edit = page.getByRole('dialog', { name: '编辑', exact: true });
-			await expect(edit.getByRole('textbox')).toHaveValue(project.name);
+			await expect(edit.getByRole('textbox', { name: '你正在做什么？', exact: true })).toHaveValue(project.name);
 			await expect(edit.getByRole('list', { name: '源文件夹' }).getByText(basename(directory), { exact: true })).toBeVisible();
 			await edit.getByRole('button', { name: '取消', exact: true }).click();
 			await expect(header()).toBeFocused();
@@ -1036,7 +1049,8 @@ test.describe('Projects sorting persistence', () => {
 test(
 	'Sessions Projects renames through Edit and persists across reopened windows',
 	{ tag: ['@browser-app-server', '@electron-app-server'] },
-	async ({ application, target, workbench }, testInfo) => {
+	async ({ application, target, workbench, testWorkspace }, testInfo) => {
+		if ('windows' in application) await application.evaluate(({ app }, path) => app.setPath('documents', path), testWorkspace.directory);
 		let page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();
@@ -1051,20 +1065,15 @@ test(
 		const projects = () => page.locator('.ash-projects');
 		const header = () => projects().locator('.ash-projects-page-header');
 		const more = page.getByRole('button', { name: 'Project menu', exact: true });
-		const pin = header().getByRole('button', { name: 'Pin project', exact: true });
 		const overview = header().getByRole('tab', { name: 'Overview', exact: true });
 		await expect(overview).toHaveAttribute('aria-selected', 'true');
 		await expect(page.locator('.ash-sessions-titlebar .ash-projects-page-header')).toHaveCount(0);
-		const [tabBounds, pinBounds, headerBounds] = await Promise.all([
-			overview.boundingBox(), pin.boundingBox(), header().boundingBox(),
-		]);
-		const centerY = (bounds: NonNullable<typeof tabBounds>) => bounds.y + bounds.height / 2;
-		expect(Math.abs(centerY(tabBounds!) - centerY(pinBounds!))).toBeLessThanOrEqual(1);
-		const back = page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: 'Projects', exact: true });
+		const [tabBounds, headerBounds] = await Promise.all([header().getByRole('tablist').boundingBox(), header().boundingBox()]);
+		const back = page.getByRole('navigation', { name: 'Project breadcrumbs' }).getByRole('button', { name: 'Projects', exact: true });
 		const detail = (await projects().locator('.ash-projects-detail-card').first().boundingBox())!;
 		expect((await back.boundingBox())!.y).toBeLessThan(headerBounds!.y);
 		expect(tabBounds!.x).toBeCloseTo(detail.x, 0);
-		expect(pinBounds!.x + pinBounds!.width).toBeCloseTo(detail.x + detail.width, 0);
+		expect(tabBounds!.y + tabBounds!.height).toBeLessThan(detail.y);
 		await header().getByRole('tab', { name: 'Sources', exact: true }).click();
 		await expect(projects().getByRole('region', { name: 'Context', exact: true })).toBeVisible();
 		await back.click();
@@ -1077,16 +1086,19 @@ test(
 		await cardMore.press('Enter');
 		await expect(projectMenu).toHaveCSS('min-width', '128px');
 		await expect(projectMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
-		await expect(projectMenu.locator('.ash-menu-keybinding')).toHaveText(['P', 'E', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
+		const hasScheduler = await projectMenu.getByRole('menuitem', { name: 'Add to Symphony', exact: true }).isVisible();
+		await expect(projectMenu.locator('.ash-menu-keybinding')).toHaveText(['P', 'D', 'E', ...(hasScheduler ? ['S'] : []), 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 		await page.screenshot({ path: testInfo.outputPath('project-card-menu.png') });
 		await page.keyboard.press('Escape');
 		await expect(cardMore).toBeFocused();
+		await projectRow.getByRole('button', { name: 'Pin project', exact: true }).click();
+		await expect(projectRow.getByRole('button', { name: 'Unpin project', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await projectRow.getByRole('button', { name: 'Project edit fixture', exact: true }).click();
 		await header().getByRole('tab', { name: 'Sources', exact: true }).click();
 		await more.press('Enter');
 		await expect(projectMenu).toHaveCSS('min-width', '128px');
 		await expect(projectMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
-		await expect(projectMenu.locator('.ash-menu-keybinding')).toHaveText(['R', 'D', 'E', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
+		await expect(projectMenu.locator('.ash-menu-keybinding')).toHaveText(['R', 'E', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 		await projectSettings.press('Enter');
 		const settings = page.getByRole('dialog', { name: 'Edit', exact: true });
 		const input = settings.getByRole('textbox', { name: 'What are you working on?', exact: true });
@@ -1105,8 +1117,7 @@ test(
 		await expect(more).toBeFocused();
 		await expect(projects()).toHaveAccessibleName('Renamed project');
 		await expect(header().getByRole('tab', { name: 'Sources', exact: true })).toHaveAttribute('aria-selected', 'true');
-		await header().getByRole('button', { name: 'Pin project', exact: true }).click();
-		await expect(header().getByRole('button', { name: 'Unpin project', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		if ('windows' in application) await access(join(testWorkspace.directory, 'Ash', 'Project edit fixture'));
 		await page.screenshot({ path: testInfo.outputPath('project-sources-pinned.png') });
 		page = await workbench.reopenAgentsWindow(application, page);
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
@@ -1121,9 +1132,10 @@ test(
 		await expect(cardSettings).toHaveCount(0);
 		const renamed = page.locator('.ash-projects-view').getByRole('button', { name: 'Renamed from card', exact: true });
 		await expect(renamed).toBeFocused();
+		await expect(page.locator('.ash-projects-view').getByRole('button', { name: 'Unpin project', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await renamed.click();
 		await expect(projects()).toHaveAccessibleName('Renamed from card');
-		await expect(header().getByRole('button', { name: 'Unpin project', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		if ('windows' in application) await access(join(testWorkspace.directory, 'Ash', 'Project edit fixture'));
 		await expect(projects().locator('.ash-projects-description')).toHaveText('Keep the project goals when renaming.');
 	},
 );
@@ -1178,7 +1190,11 @@ test('Sessions Projects replaces material categories and supports keyboard creat
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	const projects = page.locator('.ash-projects');
 	await expect(projects).toBeVisible();
-	await expect(projects.getByRole('heading', { name: 'No projects', exact: true })).toBeVisible();
+	if (target.appServerMode === 'disabled') {
+		await expect(projects.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+	} else {
+		await expect(projects.getByRole('heading', { name: 'No projects', exact: true })).toBeVisible();
+	}
 	const breadcrumb = page.locator('.ash-sessions-titlebar').getByRole('navigation', { name: 'Project navigation' });
 	await expect(breadcrumb).toHaveCount(0);
 	await expect(page.locator('.ash-sessions-titlebar-center-left')).toBeHidden();
@@ -1189,7 +1205,7 @@ test('Sessions Projects replaces material categories and supports keyboard creat
 	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Create a project' });
 	await expect(dialog.getByRole('textbox', { name: 'What are you working on?' })).toBeFocused();
-	await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
+	await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
 	await dialog.getByRole('textbox', { name: 'What are you working on?' }).fill('Design research');
 	await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
 	await page.keyboard.press('Escape');
@@ -1252,7 +1268,8 @@ test('Sessions Projects protects an unsaved form from keyboard page switching', 
 	await expect(projects).toBeHidden();
 });
 
-test('Sessions Projects persists instructions through a real backend and reopened window', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
+test('Sessions Projects persists instructions through a real backend and reopened window', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
+	if ('windows' in application) await application.evaluate(({ app }, path) => app.setPath('documents', path), testWorkspace.directory);
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Projects', exact: true }).click();
 	let projects = page.locator('.ash-projects');
@@ -1264,9 +1281,11 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await dialog.getByRole('textbox', { name: 'What are you working on?' }).fill('Research workspace');
 	await dialog.getByRole('textbox', { name: 'Instructions', exact: true }).focus();
 	await page.keyboard.insertText('Collect images, papers and working documents.');
+	if ('windows' in application) await expect(dialog.getByText('Ash will create ' + join(testWorkspace.directory, 'Ash', 'Research workspace'), { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-create.png') });
 	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(dialog).toHaveCount(0);
+	if ('windows' in application) await access(join(testWorkspace.directory, 'Ash', 'Research workspace'));
 	const projectCard = page.locator('.ash-projects-view').getByRole('button', { name: 'Research workspace', exact: true });
 	await expect(projects.getByRole('heading', { level: 1 })).toHaveCount(0);
 	await expect(projects).toHaveAccessibleName('Research workspace');

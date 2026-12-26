@@ -137,7 +137,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			{
 				kind: 'action', id: 'chat-folder', nodeId: 'deviceStorage.chatFolder', presentation: 'setting',
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolder' }, 'Default working directory'),
-				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderDescription' }, 'Each new session without a project folder gets its own folder here. Existing files stay in place.'),
+				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderDescription' }, 'New projects without a selected folder get a shared folder here. Sessions without a project folder get their own folders. Existing files stay in place.'),
 				valueLabel: this.chatFolder,
 				actionLabel: localize('projects.localFilesChange', 'Change'),
 				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderChange' }, 'Change the default working directory'),

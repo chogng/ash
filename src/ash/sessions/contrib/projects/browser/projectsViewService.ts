@@ -97,8 +97,8 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		}
 	}
 
-	public create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open = true): Promise<boolean> {
-		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance), () => open);
+	public create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open = true, repositoryUrls?: readonly string[]): Promise<boolean> {
+		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance, repositoryUrls), () => open);
 	}
 	public duplicate(id: string): Promise<boolean> {
 		const state = this.state.get();

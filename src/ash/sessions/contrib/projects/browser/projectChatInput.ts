@@ -51,7 +51,7 @@ export class ProjectChatInput extends Disposable {
 			model = target.create(isVisible);
 		} else {
 			scope = this._register(scopes.createScope(undefined, LOCAL_AGENT_HOST_PROVIDER_ID));
-			// Local Chat Projects provide membership while the Chat draft keeps its usual workspace.
+			// Resolve the project’s saved primary folder at first send.
 			const draft = sessions.createNewSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, {
 				mode: isWeb ? undefined : 'chat',
 				projectId: target.projectId,

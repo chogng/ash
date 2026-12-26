@@ -15,14 +15,14 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 	// Retries of a draft share one allocation. Saved sessions persist their path in profile storage.
 	private readonly allocations = new LRUCache<string, Promise<string>>(256);
 
-	private async ensureFolder(id: string, root: string, title: string): Promise<DesktopSessionFolder> {
+	private async ensureFolder(id: string, create: () => Promise<string>): Promise<DesktopSessionFolder> {
 		const existing = this.allocations.get(id);
 		if (existing) {
 			const path = await existing;
 			if (!(await lstat(path)).isDirectory()) throw new Error('Invalid chat folder');
 			return { path, created: false };
 		}
-		const allocation = createChatFolder(root, title);
+		const allocation = create();
 		this.allocations.set(id, allocation);
 		try {
 			return { path: await allocation, created: true };
@@ -49,7 +49,18 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 			if (command === 'ensureSessionFolder' && value && typeof value === 'object'
 				&& 'id' in value && typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 512) {
 				const title = 'title' in value && typeof value.title === 'string' ? value.title : '';
-				return await this.ensureFolder(value.id, this.chatFolders.root(), title) as T;
+				const root = this.chatFolders.root();
+				return await this.ensureFolder('session:' + value.id, () => createChatFolder(root, title)) as T;
+			}
+			if ((command === 'previewProjectFolder' || command === 'ensureProjectFolder') && value && typeof value === 'object'
+				&& 'name' in value && typeof value.name === 'string' && value.name.length <= 512
+				&& 'start' in value && typeof value.start === 'number' && Number.isSafeInteger(value.start) && value.start >= 1 && value.start <= 1e9) {
+				const { name, start } = value;
+				const root = this.chatFolders.root();
+				if (command === 'previewProjectFolder') return await projectFolder(root, name, start, false) as T;
+				if ('id' in value && typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 512) {
+					return await this.ensureFolder('project:' + value.id, () => projectFolder(root, name, start, true)) as T;
+				}
 			}
 		}
 		if (command === 'storageRoots' && value === undefined && this.canAccess(context)) {
@@ -110,6 +121,34 @@ async function createChatFolder(root: string, title: string): Promise<string> {
 			return path;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+		}
+	}
+}
+
+async function projectFolder(root: string, title: string, start: number, create: boolean): Promise<string> {
+	// Preserve display names and spaces, but never allow a path component or device name.
+	const clean = title.normalize('NFC').replace(/[\p{Cc}<>:"/\\|?*]/gu, '-').trim().replace(/^[. ]+|[. ]+$/gu, '');
+	let name = '';
+	for (const character of clean) {
+		if (Buffer.byteLength(name + character) > 220) break;
+		name += character;
+	}
+	name = name.replace(/[. ]+$/u, '');
+	if (!name || /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(name)) name = 'New project';
+	if (create) await mkdir(root, { recursive: true });
+	for (let index = start; ; index++) {
+		const path = join(root, index === 1 ? name : `${name} ${index}`);
+		try {
+			if (create) {
+				// mkdir is exclusive. Never reuse or grant access to a pre-existing directory.
+				await mkdir(path, { mode: 0o700 });
+				return path;
+			}
+			await lstat(path);
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (!create && code === 'ENOENT') return path;
+			if (!create || code !== 'EEXIST') throw error;
 		}
 	}
 }

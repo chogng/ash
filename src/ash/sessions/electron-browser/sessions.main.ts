@@ -65,7 +65,7 @@ import { URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
 import { ISecretStorageService } from '../../platform/secrets/common/secrets.js';
 import { SecretStorageService } from '../../workbench/services/secrets/electron-browser/secretStorageService.js';
 import { ServiceCollection } from '../../platform/instantiation/common/serviceCollection.js';
-import { desktopStorageChannelName, type DesktopSessionFolder, IProfileStorageService } from '../../platform/storage/common/profileStorageService.js';
+import { desktopStorageChannelName, type DesktopSessionFolder, IProfileStorageService, IProjectFolderService } from '../../platform/storage/common/profileStorageService.js';
 import { DesktopProfileStorageService } from '../../platform/storage/electron-browser/desktopProfileStorageService.js';
 import { ElectronIPCMainProcessService } from '../../platform/ipc/electron-browser/mainProcessService.js';
 import { WINDOW_FULLSCREEN_CHANGED_CHANNEL, WINDOW_OPERATION_CHANNEL, WINDOW_ZOOM_CHANGED_CHANNEL } from '../../platform/window/common/window.js';
@@ -181,11 +181,18 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 		logger = sessions.add(profileServices.createInstance(NativeLogService, 'agents'));
 		serviceCollection.set(ILoggerService, logger);
 		const desktopStorage = mainProcessService.getChannel(desktopStorageChannelName);
-		const allocate = (id: string, title?: string) => desktopStorage.call<DesktopSessionFolder>('ensureSessionFolder', { id, title: title?.slice(0, 512) });
+		const allocate = (id: string, title?: string, projectStart?: number) => projectStart === undefined
+			? desktopStorage.call<DesktopSessionFolder>('ensureSessionFolder', { id, title: title?.slice(0, 512) })
+			: desktopStorage.call<DesktopSessionFolder>('ensureProjectFolder', { id, name: title, start: projectStart });
 		let ensureSessionFolder = async (id: string, title?: string) => (await allocate(id, title)).path;
 		api = await createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {
 			const localTrust = createAppServerWorkspaceTrustApi(localClient);
-			ensureSessionFolder = createSessionFolderAllocator(allocate, localTrust, listener => localClient.onStateChange(listener));
+			const ensure = createSessionFolderAllocator(allocate, localTrust, listener => localClient.onStateChange(listener));
+			ensureSessionFolder = ensure;
+			serviceCollection.set(IProjectFolderService, {
+				preview: (name, start) => desktopStorage.call<string>('previewProjectFolder', { name, start }),
+				ensure,
+			});
 			serviceCollection.set(ISessionFolderAuthorizationService, {
 				isTrusted: async path => {
 					const directory = await localTrust.readDirectory(path);

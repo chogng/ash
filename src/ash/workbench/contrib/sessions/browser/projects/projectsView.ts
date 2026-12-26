@@ -31,7 +31,7 @@ export interface IProjectsViewService {
 	openConversationProject(id: string): void;
 	showProjects(): void;
 	reload(): Promise<void>;
-	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open?: boolean): Promise<boolean>;
+	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open?: boolean, repositoryUrls?: readonly string[]): Promise<boolean>;
 	duplicate(id: string): Promise<boolean>;
 	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean>;
 	readProject(id: string): Promise<Project | undefined>;

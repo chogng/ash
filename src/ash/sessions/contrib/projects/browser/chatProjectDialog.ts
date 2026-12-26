@@ -5,7 +5,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { basename } from '../../../../base/common/resources.js';
@@ -25,8 +25,10 @@ import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../../.
 import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import type { ChatProjectEdit, CreatedLocalProject } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
-import { IProjectsViewService, projectNameLabel } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
+import { createProjectFoldersField } from './projectFoldersField.js';
+import { createProjectRepositories } from './projectRepositories.js';
 import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
 
 function projectMemoryOptions() {
@@ -129,14 +131,11 @@ export class ChatProjectDialog {
 		const catalogAppearance = edit && 'appearance' in edit ? edit.appearance : undefined;
 		const savedAppearance = catalogAppearance ?? project;
 		const form = h(document, 'form', { className: 'ash-projects-form' });
-		const nameLabel = h(document, 'label', {}, appearanceEdit
-			? projectNameLabel()
-			: localize('projects.nameLabel', 'What are you working on?'));
-		const nameGroup = h(document, 'div', { className: 'ash-project-form-field' }, nameLabel);
-		const nameBox = store.add(createProjectNameInput(nameGroup, nameLabel,
+		const nameGroup = h(document, 'div', { className: 'ash-project-form-field' });
+		const nameBox = store.add(createProjectNameInput(nameGroup,
 			project?.name ?? conversation?.details.name ?? appearanceEdit?.title ?? '', !!appearanceEdit));
 		const name = nameBox.inputElement;
-		name.required = true;
+		name.required = !!edit || !!creator;
 		const appearance = !instructionsOnly && (!edit || savedAppearance)
 			? store.add(new ProjectAppearancePicker(container, nameBox.element, Lxicon.projects, savedAppearance))
 			: undefined;
@@ -177,7 +176,8 @@ export class ChatProjectDialog {
 		const folderRow = h(document, 'div', { className: 'ash-projects-folder-choice' });
 		const locationRow = h(document, 'div', { className: 'ash-project-location' }, folderRow);
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
-		const folder = store.add(
+		const folders = !edit && !creator ? createProjectFoldersField(this.instantiation, store, nameBox, feedback, () => updateSubmit()) : undefined;
+		const folder = project && !instructionsOnly ? store.add(
 			new Button(folderRow, {
 				...defaultButtonStyles,
 				presentation: 'secondary',
@@ -205,7 +205,7 @@ export class ChatProjectDialog {
 								chosenFolder = { resource, name: basename(resource), kind: 'folder' };
 								materials.push(chosenFolder);
 							}
-							folder.label = basename(resource);
+							if (folder) folder.label = basename(resource);
 						})
 						.catch(() => {
 							if (!store.isDisposed) {
@@ -218,9 +218,9 @@ export class ChatProjectDialog {
 						.finally(() => { pickingFolder = false; });
 				},
 			}),
-		);
+		) : undefined;
 		const projectMemory = edit && !instructionsOnly ? this.createProjectMemoryButton(container, locationRow, edit, store) : undefined;
-		if (conversation || appearanceEdit) folderRow.hidden = true;
+		folderRow.hidden = !folder;
 		const catalogCreators = edit || isSelectionCurrent ? [] : creator ? [creator] : this.catalog.sources.flatMap(source => {
 			const available = source.snapshot.get().projectCreator;
 			return available ? [available] : [];
@@ -247,13 +247,18 @@ export class ChatProjectDialog {
 		const conflicts = h(document, 'div', { className: 'ash-projects-conflicts', properties: { hidden: true } });
 		const intro = instructionsOnly ? h(document, 'p', { className: 'ash-project-instructions-intro' },
 			localize('projects.instructionsIntro', 'Write the instructions and background for this project.')) : undefined;
+		let repositories: ReturnType<typeof createProjectRepositories> | undefined;
 		if (intro) {
 			intro.id = generateUuid();
 			form.append(intro, instructionsField);
 		} else {
 			form.append(nameGroup);
 			if (!appearanceEdit) form.append(instructionsField);
-			if (!folderRow.hidden || projectMemory) form.append(locationRow);
+			if (folders) {
+				form.append(folders.element);
+				repositories = createProjectRepositories(form, store, []);
+			}
+			if (folder || projectMemory || catalogCreators.length) form.append(locationRow);
 			if (memoryField) form.append(memoryField);
 		}
 		form.append(feedback, conflicts);
@@ -274,10 +279,10 @@ export class ChatProjectDialog {
 						: edit ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
 					secondaryButton: { label: localize('projects.reloadMerge', 'Reload and merge'), run: () => void reloadAndMerge() },
 					renderFooter: readMemory ? footer => { memory = this.createMemoryButton(footer, readMemory, store); } : undefined,
-					canClose: () => !name.disabled && !pickingFolder,
+					canClose: () => !name.disabled && !pickingFolder && !folders?.picking,
 					shouldConfirmDiscard: () => name.value !== (base?.name ?? initialName) ||
 						instructionsChanged() ||
-						!!chosenFolder || appearanceChanged() || memoryModeChanged() || unresolved.size > 0,
+						!!chosenFolder || !!folders?.changedSince() || !!repositories?.urls().length || appearanceChanged() || memoryModeChanged() || unresolved.size > 0,
 				},
 				this.instantiation.getOptional(IHostService),
 			),
@@ -320,7 +325,10 @@ export class ChatProjectDialog {
 			}));
 			const updateSource = () => {
 				const selected = selectedCreator();
-				folderRow.hidden = !!selected;
+				name.required = !!selected;
+				folders?.setVisible(!selected);
+				if (repositories) repositories.element.hidden = !!selected;
+				if (selected) nameBox.placeholder = localize('projects.namePlaceholder', 'Name your project');
 				if (memory) memory.hidden = !!selected;
 				if (memoryField) memoryField.hidden = !selected?.supportsMemoryMode;
 				const hint = selected?.description ?? localize('projects.localCreationDescription', 'Saved locally in Ash.');
@@ -333,6 +341,7 @@ export class ChatProjectDialog {
 		const submit = dialog.getButton(FormDialogButton.Submit);
 		const reload = dialog.getButton(FormDialogButton.Secondary);
 		reload.hidden = true;
+		const validName = () => instructionsOnly ? instructionsChanged() : !name.required || !!name.value.trim();
 		const updateSubmit = () => {
 			const tooLong = instructionsTooLong();
 			const message = tooLong ? localize('projects.textTooLong', 'Keep the content to 20,000 characters or fewer.') : '';
@@ -341,9 +350,9 @@ export class ChatProjectDialog {
 				if (tooLong) instructionsInput.setAttribute('aria-invalid', 'true');
 				else instructionsInput.removeAttribute('aria-invalid');
 			}
-			submit.enabled = !name.disabled && !tooLong && !needsMerge && unresolved.size === 0 &&
-				(instructionsOnly ? instructionsChanged() : !!name.value.trim());
+			submit.enabled = !name.disabled && !folders?.picking && !tooLong && !needsMerge && unresolved.size === 0 && validName();
 		};
+		if (sourceChoice) store.add(sourceChoice.onDidSelect(updateSubmit));
 		store.add(nameBox.onDidChange(updateSubmit));
 		store.add(instructions.onDidChange(updateSubmit));
 		updateSubmit();
@@ -437,7 +446,7 @@ export class ChatProjectDialog {
 			reload.enabled = false;
 			nameBox.enabled = false;
 			setInstructionsReadOnly(true);
-			folder.enabled = false;
+			if (folder) folder.enabled = false;
 			locationRow.inert = true;
 			await this.chatProjects.reload();
 			if (store.isDisposed) {
@@ -495,7 +504,7 @@ export class ChatProjectDialog {
 			reload.enabled = true;
 			nameBox.enabled = true;
 			setInstructionsReadOnly(false);
-			folder.enabled = true;
+			if (folder) folder.enabled = true;
 			locationRow.inert = false;
 			updateSubmit();
 			const conflict = conflicts.querySelector('select');
@@ -519,7 +528,7 @@ export class ChatProjectDialog {
 				}
 				const remote = selectedCreator();
 				if (
-					name.disabled || pickingFolder || instructionsTooLong() || (instructionsOnly ? !instructionsChanged() : !name.value.trim()) ||
+					name.disabled || pickingFolder || folders?.picking || instructionsTooLong() || !validName() ||
 					(!remote && this.chatProjects.state.get().busy) ||
 					needsMerge ||
 					unresolved.size ||
@@ -531,7 +540,9 @@ export class ChatProjectDialog {
 				feedback.textContent = '';
 				nameBox.enabled = false;
 				setInstructionsReadOnly(true);
-				folder.enabled = false;
+				if (folder) folder.enabled = false;
+				if (folders) folders.element.disabled = true;
+				repositories?.setEnabled(false);
 				locationRow.inert = true;
 				if (sourceChoice) sourceChoice.enabled = false;
 				if (memory) memory.enabled = false;
@@ -557,7 +568,17 @@ export class ChatProjectDialog {
 							creationWarning = warning;
 							return true;
 						}
-						if (!base) return this.chatProjects.create(id, details.name, details.description, materials, appearance?.appearance, !isSelectionCurrent);
+						if (!base) {
+							const controller = new AbortController();
+							using cancel = store.add(toDisposable(() => controller.abort()));
+							try {
+								const draft = await folders?.prepare(id, controller.signal);
+								if (!draft || controller.signal.aborted || (isSelectionCurrent && !isSelectionCurrent())) return false;
+								return await this.chatProjects.create(id, draft.name, details.description, draft.materials, appearance?.appearance, !isSelectionCurrent, repositories?.urls());
+							} finally {
+								store.delete(cancel);
+							}
+						}
 						if ((details.name !== base.name || details.description !== base.description || chosenFolder)
 							&& !await this.chatProjects.update(base, details.name, details.description, materials)) return false;
 						if (appearance && appearanceChanged()) {
@@ -585,7 +606,9 @@ export class ChatProjectDialog {
 						dialog.formBusy = false;
 						nameBox.enabled = true;
 						setInstructionsReadOnly(false);
-						folder.enabled = true;
+						if (folder) folder.enabled = true;
+						if (folders) folders.element.disabled = false;
+						repositories?.setEnabled(true);
 						locationRow.inert = false;
 						if (sourceChoice) sourceChoice.enabled = !creator;
 						if (memory) memory.enabled = true;

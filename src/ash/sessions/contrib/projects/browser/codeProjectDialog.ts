@@ -1,25 +1,22 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
-import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { equals } from '../../../../base/common/arrays.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
-import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { ISessionFolderAuthorizationService } from '../../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { createProjectFoldersField } from './projectFoldersField.js';
+import { createProjectRepositories } from './projectRepositories.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
@@ -36,10 +33,9 @@ export interface CreatedCodeProject {
 export class CodeProjectDialog {
 	constructor(
 		@IProjectService private readonly projects: IProjectService,
-		@IFileDialogService private readonly files: IFileDialogService,
+		@IInstantiationService private readonly services: IInstantiationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsService private readonly sessions: ISessionsService,
-		@ISessionFolderAuthorizationService private readonly folderAuthorization: ISessionFolderAuthorizationService,
 		@IHostService private readonly hostService: IHostService,
 	) { }
 
@@ -56,169 +52,56 @@ export class CodeProjectDialog {
 			if (store.isDisposed) return;
 		}
 		const document = container.ownerDocument;
-		const nameLabel = localize('projects.nameLabel', 'What are you working on?');
-		const form = h(document, 'form', { className: 'ash-projects-form' });
-		const name = store.add(createProjectNameInput(form, nameLabel, base?.name ?? ''));
+		const form = h(document, 'form', { className: 'ash-projects-form ash-project-details-form' });
+		const nameGroup = h(document, 'div', { className: 'ash-project-form-field' });
+		form.append(nameGroup);
+		const name = store.add(createProjectNameInput(nameGroup, base?.name ?? ''));
 		const appearance = store.add(new ProjectAppearancePicker(container, name.element, Lxicon.folder, base));
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
 		if (editing) CodeProjectEditingFocused.bindTo(store.add(this.contextKeys.createScoped(form))).set(true);
 		const id = generateUuid();
-		const initialMaterials = base?.materials.filter(material => material.kind === 'folder') ?? [];
-		const folderKey = (resource: URI) => extUriBiasedIgnorePathCase.getComparisonKey(resource);
-		const materials = new Map(initialMaterials.map(material => [folderKey(material.resource), material]));
-		const roots = new Map(base?.roots?.map(resource => [folderKey(resource), {
-			resource, name: basename(resource) || resource.fsPath,
-		}]));
-		const sourceFolders = () => new Map<string, { resource: URI; name: string; }>([...materials, ...roots]);
-		let primaryKey = base?.primaryFolder ? folderKey(base.primaryFolder) : sourceFolders().keys().next().value;
-		const rows = store.add(new DisposableStore());
-		const sourceLabel = localize('projects.code.sourceFolders', 'Source folders');
-		const list = h(document, 'ul', { className: 'ash-code-project-folder-list', attributes: { 'aria-label': sourceLabel }, properties: { hidden: true } });
-		const panel = h(document, 'div', { className: 'ash-code-project-folder-panel' }, list);
-		const source = h(document, 'fieldset', { className: 'ash-code-project-source' },
-			h(document, 'legend', sourceLabel), panel);
-		form.append(source, feedback);
-		let picking = false;
-		let created: CreatedCodeProject | undefined;
-		const add = store.add(new Button(panel, {
-			...defaultButtonStyles,
-			label: localize('projects.code.addFolder', 'Add folder'),
-			icon: Lxicon.newFolder,
-			presentation: 'secondary',
-			onClick: async () => {
-				if (picking || dialog.formBusy) return;
-				picking = true;
-				feedback.textContent = '';
-				updateSubmit();
-				try {
-					const folders = await this.files.showOpenDialog({
-						title: localize('sessions.workspace.browseTitle', 'Choose a folder'),
-						canSelectFiles: false, canSelectFolders: true, canSelectMany: true, availableFileSystems: ['file'],
-					});
-					if (store.isDisposed) return;
-					for (const resource of folders ?? []) {
-						if (resource.scheme !== 'file' || resource.authority) continue;
-						const folderName = basename(resource);
-						const key = folderKey(resource);
-						if (roots.has(key)) continue;
-						materials.set(key, {
-							kind: 'folder', resource, name: folderName.trim() ? folderName : resource.fsPath,
-						});
-					}
-					primaryKey ??= sourceFolders().keys().next().value;
-					renderFolders();
-				} catch {
-					if (!store.isDisposed) feedback.textContent = localize('projects.code.pickFailed', 'Could not add folders. Try again.');
-				} finally {
-					picking = false;
-					if (!store.isDisposed) {
-						updateSubmit();
-						add.focus();
-					}
-				}
-			},
+		const descriptionLabel = h(document, 'label', {}, localize('symphony.projectDescription', 'Project description'));
+		form.append(descriptionLabel);
+		const description = store.add(new InputBox(descriptionLabel, {
+			inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'form',
 		}));
-		function firstFolderName(): string | undefined {
-			return materials.values().next().value?.name;
-		}
-
-		function renderFolders(focusPrimary = false): void {
-			rows.clear();
-			list.replaceChildren();
-			const folders = sourceFolders();
-			list.hidden = folders.size === 0;
-			name.placeholder = firstFolderName() ?? nameLabel;
-			for (const [key, folder] of folders) {
-				const path = folder.resource.fsPath;
-				const row = h(document, 'li');
-				appendIcon(Lxicon.folder, row);
-				const nameLabelElement = h(document, 'span', { className: 'ash-code-project-folder-name' }, folder.name);
-				row.append(nameLabelElement);
-				rows.add(getHoverDelegate().setupDelayedHover(nameLabelElement, { content: path }));
-				const actions = h(document, 'div', { className: 'ash-code-project-folder-actions' });
-				row.append(actions);
-				list.append(row);
-				if (editing && key === primaryKey) {
-					actions.append(h(document, 'span', { className: 'ash-code-project-primary-label' }, localize('projects.code.primaryFolder', 'Primary')));
-					if (focusPrimary) {
-						row.tabIndex = -1;
-						row.focus();
-					}
-				} else if (editing) {
-					const makePrimary = rows.add(new Button(actions, {
-						...defaultButtonStyles,
-						label: localize('projects.code.setPrimaryFolder', 'Make primary'),
-						ariaLabel: localize('projects.code.setPrimaryFolderAria', 'Make {0} primary', path),
-						presentation: 'secondary',
-						onClick: () => {
-							primaryKey = key;
-							renderFolders(true);
-							status(localize('projects.code.primaryFolderSelected', '{0} is the primary folder.', folder.name));
-						},
-					}));
-					makePrimary.element.classList.add('ash-code-project-set-primary');
-				}
-				if (!materials.has(key) || roots.has(key)) continue;
-				const label = localize('projects.code.removeFolder', 'Remove {0}', path);
-				rows.add(new Button(actions, {
-					...defaultButtonStyles,
-					label,
-					title: label,
-					icon: Lxicon.close,
-					iconOnly: true,
-					presentation: 'secondary',
-					onClick: () => {
-						materials.delete(key);
-						if (primaryKey === key) {
-							primaryKey = sourceFolders().keys().next().value;
-						}
-						renderFolders();
-						updateSubmit();
-						add.focus();
-					},
-				}));
-			}
-		}
-		const foldersChanged = (): boolean => {
-			const savedFolders = base?.materials.filter(material => material.kind === 'folder') ?? [];
-			return materials.size !== savedFolders.length ||
-				savedFolders.some(material => !materials.has(extUriBiasedIgnorePathCase.getComparisonKey(material.resource)));
-		};
-		const primaryChanged = (): boolean => primaryKey !== (base?.primaryFolder
-			? folderKey(base.primaryFolder)
-			: base?.materials.filter(material => material.kind === 'folder').map(material => folderKey(material.resource))[0] ?? roots.keys().next().value);
+		description.value = base?.description ?? '';
+		const folders = createProjectFoldersField(this.services, store, name, feedback, updateSubmit, base);
+		form.append(folders.element);
+		const repositories = createProjectRepositories(form, store, base?.repositoryUrls ?? []);
+		form.append(feedback);
+		let created: CreatedCodeProject | undefined;
+		const detailsChanged = () => name.value !== (base?.name ?? '') || description.value !== (base?.description ?? '')
+			|| folders.changedSince(base) || !equals(repositories.urls(), base?.repositoryUrls ?? []);
 		const dialog = store.add(createProjectFormDialog(container, editing
 			? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
 			: localize('projects.createTitle', 'Create a project'), form, {
 			primaryButton: editing ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
-			canClose: () => !picking,
-			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() || (editing && primaryChanged()) ||
+			canClose: () => !folders.picking,
+			shouldConfirmDiscard: () => detailsChanged() ||
 				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
 		}, this.hostService));
 		const submit = dialog.getButton(FormDialogButton.Submit);
-		function projectName(): string | undefined {
-			return name.value.trim() || firstFolderName();
-		}
-
 		function updateSubmit(): void {
-			submit.enabled = !!projectName() && !picking;
+			submit.enabled = (!editing || !!name.value.trim()) && !folders.picking && !dialog.formBusy;
 		}
 		store.add(name.onDidChange(updateSubmit));
 		store.add(addDisposableListener(form, 'submit', async event => {
 			event.preventDefault();
-			const title = projectName();
-			if (picking || dialog.formBusy || !title) return;
-			dialog.formBusy = source.disabled = true;
+			const title = name.value.trim();
+			if (folders.picking || dialog.formBusy || (editing && !title)) return;
+			dialog.formBusy = folders.element.disabled = true;
+			description.enabled = false;
+			repositories.setEnabled(false);
 			name.enabled = false;
 			appearance.enabled = false;
 			feedback.textContent = '';
 			updateSubmit();
 			try {
 				if (base) {
-					if (title !== base.name || foldersChanged() || primaryChanged()) {
+					if (detailsChanged()) {
 						const files = base.materials.filter(material => material.kind !== 'folder');
-						const primary = primaryKey === undefined ? undefined : sourceFolders().get(primaryKey)?.resource;
-						base = await this.projects.update(base, title, base.description, [...files, ...materials.values()], primary);
+						base = await this.projects.update(base, title, description.value.trim(), [...files, ...folders.materials], folders.primary, repositories.urls());
 					}
 					// Keep each committed revision so a retry only saves the remaining draft fields.
 					const draft = appearance.appearance;
@@ -229,33 +112,32 @@ export class CodeProjectDialog {
 					}
 				} else {
 					const navigationRevision = this.sessions.navigationRevision;
-					const folders = [...materials.values()].map(material => material.resource.fsPath);
-					const firstFolder = folders[0];
-					let workspace: SessionWorkspaceSelection = { type: 'current' };
-					if (firstFolder) {
-						const controller = new AbortController();
-						using cancelOnClose = store.add(toDisposable(() => controller.abort()));
-						using navigation = this.sessions.onDidChange(() => {
-							if (this.sessions.navigationRevision !== navigationRevision) controller.abort();
-						});
-						try {
-							const accepted = await this.folderAuthorization.authorize(folders, controller.signal, { explicitGrant: true });
-							if (!accepted || controller.signal.aborted || this.sessions.navigationRevision !== navigationRevision) return;
-						} finally {
-							store.delete(cancelOnClose);
-						}
-						workspace = { type: 'local', root: firstFolder };
+					const controller = new AbortController();
+					using cancelOnClose = store.add(toDisposable(() => controller.abort()));
+					using navigation = this.sessions.onDidChange(() => {
+						if (this.sessions.navigationRevision !== navigationRevision) controller.abort();
+					});
+					try {
+						if (isCurrent && !isCurrent()) { dialog.dispose(); return; }
+						const draft = await folders.prepare(id, controller.signal);
+						if (!draft || controller.signal.aborted) return;
+						if (isCurrent && !isCurrent()) { dialog.dispose(); return; }
+						const project = await this.projects.create(id, draft.name, description.value.trim(), draft.materials, 'code', appearance.appearance, repositories.urls());
+						const root = (project.primaryFolder ?? draft.materials[0]?.resource)?.fsPath;
+						const workspace: SessionWorkspaceSelection = root ? { type: 'local', root } : { type: 'current' };
+						if (!store.isDisposed) created = { projectId: project.id, workspace, navigationRevision };
+					} finally {
+						store.delete(cancelOnClose);
 					}
-					if (isCurrent && !isCurrent()) { dialog.dispose(); return; }
-					const project = await this.projects.create(id, title, '', [...materials.values()], 'code', appearance.appearance);
-					if (!store.isDisposed) created = { projectId: project.id, workspace, navigationRevision };
 				}
 				if (!store.isDisposed) dialog.dispose();
 			} catch (error) {
 				if (!store.isDisposed && !isCancellationError(error)) feedback.textContent = toErrorMessage(error);
 			} finally {
 				if (!store.isDisposed && !dialog.isDisposed) {
-					dialog.formBusy = source.disabled = false;
+					dialog.formBusy = folders.element.disabled = false;
+					description.enabled = true;
+					repositories.setEnabled(true);
 					name.enabled = true;
 					appearance.enabled = true;
 					updateSubmit();
@@ -263,7 +145,6 @@ export class CodeProjectDialog {
 				}
 			}
 		}));
-		renderFolders();
 		updateSubmit();
 		prepareFocus?.();
 		const closed = dialog.show();

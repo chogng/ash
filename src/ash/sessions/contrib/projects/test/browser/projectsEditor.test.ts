@@ -19,18 +19,20 @@ suite('Projects toolbar', () => {
 		const add = page.locator('[data-action-id="sessions.open.projects"] .ash-sessions-activity-actions button');
 		await entry.hover();
 		await add.click();
-		await expect(page.getByRole('dialog', { name: 'New project' })).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Create a project' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await entry.click();
 		const catalog = page.locator('.ash-projects-view');
 		await catalog.getByRole('button', { name: 'New project', exact: true }).click();
-		const dialog = page.getByRole('dialog', { name: 'New project' });
+		const dialog = page.getByRole('dialog', { name: 'Create a project' });
 		await expect(dialog.getByText(/^(Lead or team|Members|Pin to sidebar)$/)).toHaveCount(0);
-		await dialog.getByLabel('Project name').fill('Shared research');
-		const save = dialog.getByRole('button', { name: 'New project', exact: true });
-		await expect(save).toBeDisabled();
+		await dialog.getByLabel('What are you working on?').fill('Shared research');
+		const save = dialog.getByRole('button', { name: 'Create', exact: true });
+		await expect(save).toBeEnabled();
+		await expect(dialog.getByRole('textbox', { name: 'Repository URL 1' })).toHaveCount(0);
+		await dialog.getByRole('button', { name: 'Add repository URL' }).click();
 		await dialog.getByRole('textbox', { name: 'Repository URL 1', exact: true }).fill('https://github.com/example/research');
-		await dialog.getByRole('button', { name: 'Add folders' }).click();
+		await dialog.getByRole('button', { name: 'Add folder' }).click();
 		await save.click();
 		await expect(dialog).toHaveCount(0);
 		const card = catalog.getByRole('button', { name: 'Shared research', exact: true });
@@ -47,6 +49,47 @@ suite('Projects toolbar', () => {
 		await catalog.getByRole('button', { name: 'New project', exact: true }).click();
 		await expect(page.getByRole('dialog', { name: 'Create a project' })).toBeVisible();
 		await page.keyboard.press('Escape');
+	});
+
+	test('Chat and Code create numbered projects with their own shared folder from either entry', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&defaultProjectFolders&codeProjectPrimary');
+		const body = page.locator('body');
+		await expect(body).toHaveAttribute('data-ready', 'true');
+		const projects = page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item');
+		const add = page.getByRole('toolbar', { name: 'Project actions' }).getByRole('button', { name: 'New project', exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Create a project' });
+		const name = dialog.getByRole('textbox', { name: 'What are you working on?' });
+		const create = dialog.getByRole('button', { name: 'Create', exact: true });
+		await projects.click();
+		await add.click();
+		await expect(name).toHaveValue('');
+		await expect(name).toHaveAttribute('placeholder', 'New project');
+		await expect(create).toBeEnabled();
+		await name.fill('Draft');
+		await expect(dialog.getByText('Ash will create /Documents/Ash/Draft')).toBeVisible();
+		await name.clear();
+		await name.press('Escape');
+		await expect(body).not.toHaveAttribute('data-allocated-folder');
+		await add.click();
+		await create.click();
+		await expect(body).toHaveAttribute('data-saved-project', 'chat|New project|/Documents/Ash/New project');
+		await expect(dialog).toHaveCount(0);
+
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await projects.click();
+		await add.click();
+		await expect(name).toHaveAttribute('placeholder', 'New project 2');
+		await name.fill('   ');
+		await create.click();
+		await expect(body).toHaveAttribute('data-saved-project', 'code|New project 2|/Documents/Ash/New project 2');
+		await expect(dialog).toHaveCount(0);
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		await list.locator('[data-section="projects"]').getByRole('button', { name: 'Create project', exact: true }).press('Enter');
+		await expect(name).toHaveAttribute('placeholder', 'New project 3');
+		await name.press('Enter');
+		await expect(body).toHaveAttribute('data-saved-project', 'code|New project 3|/Documents/Ash/New project 3');
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toHaveAttribute('aria-label', /New project 3$/u);
 	});
 
 	test('saves a new project name through the card Edit action', async () => {

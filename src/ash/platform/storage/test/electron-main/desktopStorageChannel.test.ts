@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, mkdtempDisposable, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'mocha';
 import type { DesktopSessionFolder, DesktopStorageRoots } from '../../common/profileStorageService.js';
 import { DesktopStorageChannel } from '../../electron-main/desktopStorageChannel.js';
@@ -41,6 +41,46 @@ test('desktop chats get isolated directories and changing the parent leaves exis
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+test('desktop project previews do not allocate and projects never adopt existing files, folders or symlinks', async () => {
+	await using temp = await mkdtempDisposable(join(tmpdir(), 'ash-project-folders-'));
+	let parent = join(temp.path, 'configured');
+	using channel = new DesktopStorageChannel(temp.path, '', async () => [], context => context === 'agent', undefined, {
+		root: () => parent, choose: async () => parent = join(temp.path, 'changed'),
+	});
+	const ensure = (id: string, name = 'New project', start = 1) =>
+		channel.call<DesktopSessionFolder>('agent', 'ensureProjectFolder', { id, name, start });
+	const preview = () => channel.call<string>('agent', 'previewProjectFolder', { name: 'New project', start: 1 });
+	await assert.rejects(channel.call('other', 'ensureProjectFolder', { id: 'a', name: 'Private', start: 1 }), TypeError);
+	await assert.rejects(channel.call('agent', 'ensureProjectFolder', { id: 'a', name: 'Private', start: -1 }), TypeError);
+	assert.equal(await preview(), join(parent, 'New project'));
+	assert.deepEqual(await readdir(temp.path), []);
+	const first = await ensure('a');
+	assert.deepEqual(first, { path: join(parent, 'New project'), created: true });
+	await writeFile(join(first.path, 'note'), 'saved');
+	await symlink(first.path, join(parent, 'New project 2'), 'junction');
+	await writeFile(join(parent, 'New project 3'), 'saved');
+	assert.equal(await preview(), join(parent, 'New project 4'));
+	const pair = await Promise.all([ensure('b'), ensure('c')]);
+	assert.deepEqual(pair.map(folder => basename(folder.path)).sort(), ['New project 4', 'New project 5']);
+	assert.equal(basename((await ensure('d', 'New project', 7)).path), 'New project 7');
+	assert.equal(basename((await ensure('custom', '专题 My App')).path), '专题 My App');
+	for (const name of ['..', '../outside', 'a/b', 'C:\\data', 'CON.txt', '🚀'.repeat(130)]) {
+		const created = await ensure(name, name);
+		assert.equal(dirname(created.path), parent);
+		assert.ok(Buffer.byteLength(basename(created.path)) <= 255);
+	}
+	await channel.call('agent', 'chooseChatFolder', undefined);
+	assert.deepEqual(await ensure('a'), { path: first.path, created: false });
+	assert.equal((await ensure('new')).path, join(parent, 'New project'));
+	const session = await channel.call<DesktopSessionFolder>('agent', 'ensureSessionFolder', { id: 'a', title: 'New project' });
+	assert.notEqual(session.path, first.path);
+	assert.equal(await readFile(join(first.path, 'note'), 'utf8'), 'saved');
+	await rm(first.path, { recursive: true });
+	await mkdir(join(temp.path, 'other'));
+	await symlink(join(temp.path, 'other'), first.path, 'junction');
+	await assert.rejects(ensure('a'), /Invalid chat folder/);
 });
 
 test('desktop cleanup clears only HTTP and code caches, joins concurrent requests, and can be retried', async () => {

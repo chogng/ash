@@ -533,6 +533,21 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			},
 		} };
 	}
+	const defaultProjectFolders = new URL(location.href).searchParams.has('defaultProjectFolders');
+	if (defaultProjectFolders) {
+		const { IProjectFolderService } = await import('../../../src/ash/platform/storage/common/profileStorageService.js');
+		const path = (name: string, index: number) => '/Documents/Ash/' + name + (index === 1 ? '' : ' ' + index);
+		registerWorkbenchServiceContribution({
+			service: IProjectFolderService, dependencies: [],
+			install: () => ({
+				preview: async (name, start) => path(name, start),
+				ensure: async (_id, name, start) => {
+					document.body.dataset.allocatedFolder = path(name, start);
+					return path(name, start);
+				},
+			}),
+		});
+	}
 	const codeProjectCreation = new URL(location.href).searchParams.has('codeProjectCreation');
 	const codeProjectEdit = new URL(location.href).searchParams.has('codeProjectEdit');
 	const codeProjectPrimary = new URL(location.href).searchParams.has('codeProjectPrimary');
@@ -551,7 +566,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		let folder = 0;
 		const title = new URL(location.href).searchParams.get('locale') === 'zh-CN' ? '选择文件夹' : 'Choose a folder';
 		FileDialogService.prototype.showOpenDialog = async options => {
-			if (options.title !== (catalogCreation ? 'Choose folders' : title) || options.canSelectFiles || !options.canSelectFolders || options.availableFileSystems?.join() !== 'file') {
+			if (options.title !== title || options.canSelectFiles || !options.canSelectFolders || options.availableFileSystems?.join() !== 'file') {
 				throw new Error('Expected a local folder picker');
 			}
 			const name = ['first', 'second'][folder] ?? `folder-${folder + 1}`;
@@ -585,6 +600,13 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 				return project;
 			},
 			create: async (id, name, description, materials, scope = 'chat', appearance, repositoryUrls) => {
+				if (defaultProjectFolders) {
+					const folder = materials[0];
+					if (materials.length !== 1 || folder?.kind !== 'folder' || folder.resource.path !== document.body.dataset.allocatedFolder) {
+						throw new Error('Expected the allocated folder to be saved with the project');
+					}
+					document.body.dataset.savedProject = [scope, name, folder.resource.path].join('|');
+				}
 				if (catalogCreation && (scope !== 'code' || materials[0]?.kind !== 'folder' || repositoryUrls?.[0] !== 'https://github.com/example/research')) {
 					throw new Error('Expected shared project folders and repository URLs');
 				}

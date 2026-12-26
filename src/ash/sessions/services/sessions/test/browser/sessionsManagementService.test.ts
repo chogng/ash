@@ -117,6 +117,36 @@ for (const kind of ['chat', 'code'] as const) {
 	});
 }
 
+test('Chat and Code sessions reuse the saved project directory across renames and storage changes', async () => {
+	const folder = URI.file('/Documents/Ash/New project');
+	let project: Project = {
+		id: 'project', name: 'New project', revision: 1, archived: false, description: '', sessionIds: [], sessionCount: 0,
+		materials: [{ kind: 'folder', name: 'New project', resource: folder }], primaryFolder: folder,
+	};
+	const fake = sessionHost([]);
+	fake.host.session.create = async ({ access, executionTarget }) => {
+		const id = 'session-' + fake.sessions.length;
+		const created = { ...session(id, id), access, executionTarget };
+		fake.sessions.push(created);
+		return { session: created, agentTree: { roots: [] } };
+	};
+	using management = new SessionsManagementService(createProvider(fake), {
+		...createDisconnectedRendererApi().projects,
+		read: async () => project,
+		list: async () => [project],
+		addSession: async (_project, id) => project = { ...project, sessionIds: [...project.sessionIds, id] },
+	});
+	await management.initialize();
+	management.ensureSessionFolder = async () => assert.fail('A project session must not allocate a private folder');
+	for (const mode of ['chat', 'code'] as const) {
+		const draft = management.createNewSession(mode, { type: 'current' }, undefined, true, undefined, { projectId: project.id, mode }).composer!;
+		const created = await management.materializeUntitledSession(draft.untitledSessionId);
+		assert.equal(created.session.workspace.get()?.root, folder.fsPath);
+		project = { ...project, name: 'Renamed project', revision: project.revision + 1 };
+	}
+	assert.deepEqual(project.sessionIds, ['session-0', 'session-1']);
+});
+
 test('a new Code Project session uses its saved primary folder and attaches the others for file access', async () => {
 	const source = URI.file('/project/source');
 	const docs = URI.file('/project/docs');
@@ -1041,7 +1071,7 @@ for (const selected of [true, false]) {
 
 		const updated = service.sessions[1]!;
 		assert.deepEqual(updated.management.get(), manager);
-	assert.ok(updated.chats.get().every(chat => chat.management.get()?.status === manager.status));
+		assert.ok(updated.chats.get().every(chat => chat.management.get()?.status === manager.status));
 		assert.deepEqual({ subscriptions: fake.subscribeCount, changes, active: service.active?.threadId, execution: updated.chats.get()[0]?.executionStatus.get() }, { subscriptions, changes: 1, active: selected ? 'thread-2' : 'thread-1', execution: 'idle' });
 	});
 }

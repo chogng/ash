@@ -413,3 +413,30 @@
 		pointer-events: none;
 	}
 }
+
+.ash-project-folder-preview,
+.ash-project-repository-hint {
+	color: var(--ash-description-foreground);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.ash-project-folder-preview {
+	min-block-size: 1lh;
+	margin-block-start: var(--ash-spacing-size80);
+}
+
+.ash-project-form-field > .ash-button {
+	justify-self: start;
+}
+
+.ash-project-repository-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-project-repository-row > .ash-input-box {
+	flex: 1;
+	min-width: 0;
+}
