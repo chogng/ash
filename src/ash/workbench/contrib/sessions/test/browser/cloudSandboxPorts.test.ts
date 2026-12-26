@@ -39,10 +39,12 @@ test('sandbox registration tracks the provider lifetime and forwarding switch', 
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(ILogService, new ConsoleLogger());
-	services.registerInstance(IGitHubService, { ...createDisconnectedGitHubService(), createCloudSandbox: (id: string) => {
-		assert.equal(id, 'account');
-		return { api: backend() };
-	} });
+	services.registerInstance(IGitHubService, {
+		...createDisconnectedGitHubService(), createCloudSandbox: (id: string) => {
+			assert.equal(id, 'account');
+			return { api: backend() };
+		}
+	});
 	using providers = new SessionsProvidersService();
 	using ports = new SessionPortsService(observableValue('session', resource));
 	using contribution = new CloudSandboxPortsContribution(providers, ports, services);

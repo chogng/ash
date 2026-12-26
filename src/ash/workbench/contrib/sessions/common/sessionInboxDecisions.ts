@@ -60,7 +60,7 @@ function limit(text: string, max: number): string {
 /** Use the shallowest headings below an optional document title. Nested sections describe their parent. */
 export function parseInboxFocusAreas(text: string): IInboxFocusArea[] {
 	const lines = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '').split(/\r?\n/);
-	const headings: { index: number; depth: number; name: string }[] = [];
+	const headings: { index: number; depth: number; name: string; }[] = [];
 	let fence: string | undefined;
 	for (const [index, line] of lines.entries()) {
 		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];

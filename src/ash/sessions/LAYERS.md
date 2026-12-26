@@ -14,12 +14,12 @@ Both editor entry points and their profile stay independent of `ash/sessions`.
 
 Shared code stays below the window entry points. The Workbench never imports `ash/sessions`.
 
-| Workbench location | Responsibility |
-| --- | --- |
-| [services/sessions](../workbench/services/sessions/) | Provider-neutral model, pane and host contracts, visible sessions, recency and section order. |
-| [browser/parts/sessions](../workbench/browser/parts/sessions/) | Part frame, content contract and registry, grid layout and empty states. The frame and services have no contribution dependencies. |
-| [contrib/sessions](../workbench/contrib/sessions/) | Provider and management contracts, provider implementations, selection and navigation, composer, list, session views, grid content and shared comparison inputs. [changes.ts](../workbench/contrib/sessions/common/changes.ts) resolves draft targets and summarizes turn changes. |
-| [contrib/sessionChanges](../workbench/contrib/sessionChanges/) | Changes editor and view. They may import Sessions. Sessions must load without Changes. |
+| Workbench location                                             | Responsibility                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [services/sessions](../workbench/services/sessions/)           | Provider-neutral model, pane and host contracts, visible sessions, recency and section order.                                                                                                                                                                                      |
+| [browser/parts/sessions](../workbench/browser/parts/sessions/) | Part frame, content contract and registry, grid layout and empty states. The frame and services have no contribution dependencies.                                                                                                                                                 |
+| [contrib/sessions](../workbench/contrib/sessions/)             | Provider and management contracts, provider implementations, selection and navigation, composer, list, session views, grid content and shared comparison inputs. [changes.ts](../workbench/contrib/sessions/common/changes.ts) resolves draft targets and summarizes turn changes. |
+| [contrib/sessionChanges](../workbench/contrib/sessionChanges/) | Changes editor and view. They may import Sessions. Sessions must load without Changes.                                                                                                                                                                                             |
 
 The [Agent Window service registration](services/sessions/browser/sessionsServices.registration.ts) binds selection, hosts, groups and history to one window. Both hosts load the [core service registrations](../workbench/contrib/sessions/browser/sessionsCoreServices.registration.ts) for providers and recent workspaces. Both windows opt into [session actions and menus](../workbench/contrib/sessions/browser/sessionsActions.contribution.ts) through their Chat or Sessions contribution. Shared action modules expose registration functions.
 

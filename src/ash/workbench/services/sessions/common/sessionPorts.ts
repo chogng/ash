@@ -26,20 +26,20 @@ export interface ISessionPortItem extends ISessionPort {
 
 export type SessionPortsState =
 	/** The ports are being read. */
-	| { readonly kind: 'loading' }
-	| { readonly kind: 'loaded'; readonly ports: readonly ISessionPortItem[] }
+	| { readonly kind: 'loading'; }
+	| { readonly kind: 'loaded'; readonly ports: readonly ISessionPortItem[]; }
 	/** Port forwarding isn't available for the session or the account. */
-	| { readonly kind: 'unavailable' }
-	| { readonly kind: 'error' };
+	| { readonly kind: 'unavailable'; }
+	| { readonly kind: 'error'; };
 
 export type SessionPortOperationResult<T> =
-	| { readonly kind: 'done'; readonly value: T }
+	| { readonly kind: 'done'; readonly value: T; }
 	/** Port forwarding isn't available for the session or the account. */
-	| { readonly kind: 'unavailable' }
+	| { readonly kind: 'unavailable'; }
 	/** The operation may have applied; the ports are read again to find out. */
-	| { readonly kind: 'uncertain' }
-	| { readonly kind: 'failed' }
-	| { readonly kind: 'cancelled' };
+	| { readonly kind: 'uncertain'; }
+	| { readonly kind: 'failed'; }
+	| { readonly kind: 'cancelled'; };
 
 /** A WebSocket to a forwarded port that the window can open without credentials. Dispose it to close the connection. */
 export interface ISessionPortWebSocket extends IDisposable {
@@ -59,19 +59,19 @@ export function supportsSessionDesktopPreview(ports: ISessionPorts | undefined, 
 }
 
 export type SessionPortWebSocketResult =
-	| { readonly kind: 'done'; readonly value: ISessionPortWebSocket }
+	| { readonly kind: 'done'; readonly value: ISessionPortWebSocket; }
 	/** There's no credential to send; signing in may help. */
-	| { readonly kind: 'signInRequired' }
+	| { readonly kind: 'signInRequired'; }
 	/** The forwarded port rejected the credential. */
-	| { readonly kind: 'unauthorized' }
+	| { readonly kind: 'unauthorized'; }
 	/** The port isn't forwarded. */
-	| { readonly kind: 'notForwarded' }
+	| { readonly kind: 'notForwarded'; }
 	/** The port is forwarded, but nothing on the machine accepted the connection. */
-	| { readonly kind: 'notListening' }
+	| { readonly kind: 'notListening'; }
 	/** This window can't open WebSockets to forwarded ports. */
-	| { readonly kind: 'unsupported' }
-	| { readonly kind: 'failed' }
-	| { readonly kind: 'cancelled' };
+	| { readonly kind: 'unsupported'; }
+	| { readonly kind: 'failed'; }
+	| { readonly kind: 'cancelled'; };
 
 /**
  * The forwarded ports of the machine a session runs on. Sessions that run on the same machine share them.

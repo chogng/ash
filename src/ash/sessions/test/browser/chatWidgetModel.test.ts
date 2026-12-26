@@ -421,7 +421,7 @@ test('Chat loads only requested Turn details and ignores a superseded revision',
 	assert.equal(f.session.getChat('B')?.changesets.get(), undefined);
 	assert.equal(reads, 2);
 	const adapter = chatTurnChanges(bound)!;
-	const pending = new DeferredPromise<{ changeSets: TurnChangeSetSummary[] }>();
+	const pending = new DeferredPromise<{ changeSets: TurnChangeSetSummary[]; }>();
 	f.changeApi.list = async () => pending.p;
 	const refresh = adapter.refresh(f.routedChat);
 	f.changeUpdates.fire({ sessionId: 'session', threadId: 'A', changeSets: [newer] });

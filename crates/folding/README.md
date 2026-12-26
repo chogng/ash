@@ -34,7 +34,6 @@ The Chromium comparison builds both standalone editors in memory. It runs Fold A
 
 The native benchmark compares a sorted vector with a maximum-end segment tree on the same 6,000 ranges. It measures index construction from known spans, containing-range queries and endpoint changes. It reports backing storage bytes, excluding allocator overhead. This workload favors the vector. Queries through long runs of completed siblings can favor a tree.
 
-
 ## Desktop workbenches
 
 Run on macOS with Playwright and installed VS Code. Set `VSCODE_EXECUTABLE` to select another executable.

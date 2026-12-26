@@ -36,7 +36,7 @@ export interface ISessionsManagementService {
 	readonly onDidChange: Event<void>;
 	readonly onDidReplaceSession: Event<ISessionReplacement>;
 	getDraftSession(id: string): ISession | undefined;
-	getSessionForChatResource(resource: URI, reader?: import('../../../../base/common/observable.js').IReader): { session: ISession; chat: IChat } | undefined;
+	getSessionForChatResource(resource: URI, reader?: import('../../../../base/common/observable.js').IReader): { session: ISession; chat: IChat; } | undefined;
 	createNewChatInSession(session: ISession, title?: string): Promise<IChat>;
 	sendRequest(session: ISession, chat: IChat, options: SessionRequestOptions): Promise<void>;
 	readonly onDidChangeSessions: Event<import('./sessionsProvider.js').ISessionChangeEvent>;
@@ -56,7 +56,7 @@ export interface ISessionsManagementService {
 	readonly active: IActiveSessionThread | undefined;
 	readonly untitledSessions: readonly ISessionComposerState[];
 	/** Keeps draft identity resolvable after materialization, independently of foreground selection. */
-	getSessionReplacement(draftId: string): { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true } | undefined;
+	getSessionReplacement(draftId: string): { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true; } | undefined;
 	getReplacedDraft(sessionId: SessionId, threadId: ThreadId, reader?: import('../../../../base/common/observable.js').IReader): string | undefined;
 	readonly activeUntitledSession: ISessionComposerState | undefined;
 	readonly state: SessionsManagementState;

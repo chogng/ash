@@ -1407,7 +1407,10 @@ fn embedded_language_identity_brackets_and_preview_use_the_same_coordinates() {
     assert!(rows[0].tokens.iter().any(|token| token.start <= unknown
         && token.end > unknown
         && token.language_id == Some("javascript")));
-    assert_eq!(brackets, document.editor_brackets(&[0..1], 4, &|| false).unwrap());
+    assert_eq!(
+        brackets,
+        document.editor_brackets(&[0..1], 4, &|| false).unwrap()
+    );
     assert!(
         brackets
             .iter()

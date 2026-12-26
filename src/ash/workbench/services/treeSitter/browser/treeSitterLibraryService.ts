@@ -90,11 +90,13 @@ export class TreeSitterLibraryService extends Disposable implements ITreeSitterL
 			const viewport = this.viewport ??= this.loadViewport().catch(() => undefined);
 			let parse: TreeSitterSyntaxSession['parseLocal'];
 			void viewport.then(value => { if (value && !model.isDisposed()) parse = value.forModel(model); });
-			return { ...session, parseLocal: (change, tokens, previousLine) => {
-				if (!parse || this.isDisposed) return;
-				try { return parse(change, tokens, previousLine); }
-				catch { parse = undefined; return; }
-			} };
+			return {
+				...session, parseLocal: (change, tokens, previousLine) => {
+					if (!parse || this.isDisposed) return;
+					try { return parse(change, tokens, previousLine); }
+					catch { parse = undefined; return; }
+				}
+			};
 		}
 		const worker = this.worker.value ?? this.createWorker(), document = ++this.documentId;
 		worker.send('open', { document, text: model.getValue(), eol: model.getEOL(), revision: model.version, language: model.getLanguageId() });
@@ -191,8 +193,10 @@ export function createTreeSitterSyntaxSession(model: TextModel, configuration: I
 		}, measure: configuration.getValue('editor.experimental.treeSitterTelemetry') === true ? sample => {
 			performance.measure(`ash.treeSitter.${sample.operation}`, {
 				start: performance.now() - sample.duration, duration: sample.duration,
-				detail: { ...sample, version: sample.version ?? model.version, model: model.uri.path, execution: sample.operation === 'local' ? 'wasm' : session.execution,
-					sessionId, tabSize: model.getOptions().tabSize },
+				detail: {
+					...sample, version: sample.version ?? model.version, model: model.uri.path, execution: sample.operation === 'local' ? 'wasm' : session.execution,
+					sessionId, tabSize: model.getOptions().tabSize
+				},
 			});
 		} : undefined
 	};

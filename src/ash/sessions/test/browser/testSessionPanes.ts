@@ -5,8 +5,8 @@ import type { SessionsViewSelection } from '../../../workbench/services/sessions
 type Read = (reader?: IReader) => unknown;
 
 /** Bind lightweight fixture selections to the same observables used by window consumers. */
-export function testSessionPanes(input: { code?: Read; compact?: Read; visible?: Read; grid?: Read }) {
-	const grid = (reader: IReader) => input.grid?.(reader) as { activeSelection?: SessionsViewSelection; visibleSelections?: SessionsViewSelection[] } | undefined;
+export function testSessionPanes(input: { code?: Read; compact?: Read; visible?: Read; grid?: Read; }) {
+	const grid = (reader: IReader) => input.grid?.(reader) as { activeSelection?: SessionsViewSelection; visibleSelections?: SessionsViewSelection[]; } | undefined;
 	const selection = derived(reader => (grid(reader)?.activeSelection ?? input.code?.(reader)) as SessionsViewSelection | undefined);
 	const compact = derived(reader => input.compact?.(reader) as SessionsViewSelection | undefined);
 	const codePanes = derived(reader => {

@@ -868,7 +868,7 @@ test('a large Rust document paints a bounded prefix without certifying it as acc
 				rows: [{ row: 0, tokens: [{ start: 0, end: 10, name: prefix ? 'comment' : 'source' }] }],
 			};
 		},
-		async update() {}, async analyze() { throw new Error(); }, async selectionRanges() { throw new Error(); },
+		async update() { }, async analyze() { throw new Error(); }, async selectionRanges() { throw new Error(); },
 	};
 	const session = createAppServerTreeSitterSession(api, model, 'large');
 	using value = new TreeSitterSyntaxTokenBackend(model, session, tokenType => ({ tokenType }));
@@ -902,7 +902,7 @@ test('a slow prefix can paint while the full Rust document is opening', async ()
 				rows: [{ row: 0, tokens: [{ start: 0, end: 10, name: 'comment' }] }],
 			};
 		},
-		async close() {}, async update() {}, async analyze() { throw new Error(); }, async selectionRanges() { throw new Error(); },
+		async close() { }, async update() { }, async analyze() { throw new Error(); }, async selectionRanges() { throw new Error(); },
 	};
 	using session = createAppServerTreeSitterSession(api, model, 'slow');
 	try {
@@ -918,7 +918,7 @@ test('first paint arriving after an edit is ignored', async () => {
 	const revision = model.version;
 	using value = new TreeSitterSyntaxTokenBackend(model, {
 		initialPaint: Promise.resolve({ revision, rows: [{ row: 0, tokens: [{ start: 0, end: 2, name: 'stale' }] }] }),
-		update() {}, setTabSize() {}, dispose() {}, [Symbol.dispose]() {},
+		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
 		async request() { await full.p; return { revision: model.version, rows: [], measures: [] }; },
 	}, tokenType => ({ tokenType }));
 	model.applyOperations([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
@@ -940,12 +940,16 @@ test('certified member edits update UTF-16 tokens and bracket endpoints synchron
 			return {
 				revision: model.version, measures: [],
 				rows: [
-					{ row: 0, tokens: [{ start: line.indexOf('.') + 1, end: line.indexOf(' +'), name: 'property', stableIdentifier: true },
-						{ start: left, end: left + 1, name: 'number' }] },
+					{
+						row: 0, tokens: [{ start: line.indexOf('.') + 1, end: line.indexOf(' +'), name: 'property', stableIdentifier: true },
+						{ start: left, end: left + 1, name: 'number' }]
+					},
 					{ row: 1, tokens: [{ start: 4, end: 9, name: 'property' }] },
 				],
-				brackets: [{ text: '(', closeText: ')', opening: new Range(1, left, 1, left + 1),
-					closing: new Range(1, left + 2, 1, left + 3), range: new Range(1, left, 1, left + 3), level: 0, equalLevel: 0, minIndent: 0 }]
+				brackets: [{
+					text: '(', closeText: ')', opening: new Range(1, left, 1, left + 1),
+					closing: new Range(1, left + 2, 1, left + 3), range: new Range(1, left, 1, left + 3), level: 0, equalLevel: 0, minIndent: 0
+				}]
 			};
 		},
 	}, () => undefined, sample => measures.push(sample));
@@ -989,8 +993,12 @@ test('certified member suffix edits preserve cold JS captures and the closing br
 		async request() {
 			requests.push(model.version);
 			const result = await cold();
-			return { ...result, rows: result.rows!.map(row => ({ row: row.row, tokens: row.tokens.map(t =>
-				t.name === 'property' || t.name === 'variable' && t.start === 6 ? { ...t, stableIdentifier: true } : t) })) };
+			return {
+				...result, rows: result.rows!.map(row => ({
+					row: row.row, tokens: row.tokens.map(t =>
+						t.name === 'property' || t.name === 'variable' && t.start === 6 ? { ...t, stableIdentifier: true } : t)
+				}))
+			};
 		},
 	}, () => undefined);
 	await value.whenReady(CancellationToken.None);
@@ -1013,8 +1021,10 @@ test('certified member suffix edits preserve cold JS captures and the closing br
 test('exact inverse edits restore all visible captures and bracket pairs but always update the document and its facts', async () => {
 	using model = new TextModel('function f() {\r\n  return "😀";\r\n}\r\n// */');
 	using worker = workerFor('javascript');
-	const open = (document: number) => worker.handleNotification({ kind: 'open', document, revision: model.version,
-		language: 'javascript', text: model.getValue(), eol: model.getEOL() });
+	const open = (document: number) => worker.handleNotification({
+		kind: 'open', document, revision: model.version,
+		language: 'javascript', text: model.getValue(), eol: model.getEOL()
+	});
 	open(1);
 	const highlights: number[] = [], updates: number[] = [], facts: number[] = [];
 	const ranges = [{ startLineNumber: 1, endLineNumber: 4 }];
@@ -1063,7 +1073,7 @@ test('viewport restoration rejects a new spelling, a different offset, a changed
 			execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
 			async request(_operation, data) {
 				calls.push(model.version);
-				const { ranges } = data as { ranges: { startLineNumber: number }[]; };
+				const { ranges } = data as { ranges: { startLineNumber: number; }[]; };
 				return { revision: model.version, measures: [], rows: ranges.map(r => ({ row: r.startLineNumber - 1, tokens: [] })) };
 			},
 		}, () => undefined);
@@ -1178,9 +1188,11 @@ test('an independent structure query waits for acknowledged text without blockin
 				await structure.p;
 				signal.throwIfAborted();
 			}
-			return { revision: params.revision, brackets: [], parseMs: 0, queryMs: 0, incremental: true,
+			return {
+				revision: params.revision, brackets: [], parseMs: 0, queryMs: 0, incremental: true,
 				rows: params.ranges.map(r => ({ row: r.startLineIndex, tokens: [] })),
-				facts: params.kind === 'facts' ? { baseRevision: null, edits: [], symbols: empty, folds: empty, diagnostics: empty } : null };
+				facts: params.kind === 'facts' ? { baseRevision: null, edits: [], symbols: empty, folds: empty, diagnostics: empty } : null
+			};
 		},
 		async analyze() { throw new Error('unused'); }, async selectionRanges() { throw new Error('unused'); }, async close() { },
 	};

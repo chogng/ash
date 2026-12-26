@@ -212,7 +212,7 @@ export interface IChat {
 	readonly interactivity: IObservable<ChatInteractivity>;
 	readonly capabilities: IObservable<IChatCapabilities>;
 	readonly modelId: IObservable<string | undefined>;
-	readonly mode: IObservable<{ readonly id: string; readonly kind: string } | undefined>;
+	readonly mode: IObservable<{ readonly id: string; readonly kind: string; } | undefined>;
 	readonly permissionLevel: IObservable<ApprovalMode>;
 	readonly changes: IObservable<readonly ISessionFileChange[]>;
 	readonly changesets: IObservable<readonly ISessionChangeset[] | undefined>;
@@ -249,7 +249,7 @@ export interface ISession {
 	readonly updatedAt: IObservable<Date | undefined>;
 	readonly capabilities: IObservable<ISessionCapabilities>;
 	readonly modelId: IObservable<string | undefined>;
-	readonly mode: IObservable<{ readonly id: string; readonly kind: string } | undefined>;
+	readonly mode: IObservable<{ readonly id: string; readonly kind: string; } | undefined>;
 	readonly permissionLevel: IObservable<ApprovalMode>;
 	readonly model: IObservable<ModelRef | null | undefined>;
 	readonly chats: IObservable<readonly IChat[]>;

@@ -44,9 +44,11 @@ class Fixture extends Disposable {
 	message = 'Which build should ship?';
 	ask: NonNullable<IAgentConnection['askDecisions']> = async request => {
 		this.calls.push(request);
-		return { model: 'test', answers: request.questions.map(q => q.kind === 'boolean'
-			? { kind: 'boolean', name: q.name, probability: 0.91 }
-			: { kind: 'choice', name: q.name, confidence: 0.82, tied: false, value: '0', probabilities: [] }) };
+		return {
+			model: 'test', answers: request.questions.map(q => q.kind === 'boolean'
+				? { kind: 'boolean', name: q.name, probability: 0.91 }
+				: { kind: 'choice', name: q.name, confidence: 0.82, tied: false, value: '0', probabilities: [] })
+		};
 	};
 
 	constructor() {
@@ -60,8 +62,10 @@ class Fixture extends Disposable {
 	row(id: string, timestamp = 100, active = false): IInboxSessionRow {
 		const session = createSession({
 			sessionId: id, status: 'active', title: id, nextApprovalMode: 'manual',
-			chats: [{ threadId: id, status: 'active', origin: { type: 'root' }, updatedAt: new Date(timestamp),
-				management: { status: 'completed', statusChangedAtUnixMs: timestamp } }],
+			chats: [{
+				threadId: id, status: 'active', origin: { type: 'root' }, updatedAt: new Date(timestamp),
+				management: { status: 'completed', statusChangedAtUnixMs: timestamp }
+			}],
 		});
 		this.sessions.set(id, session);
 		return { sessionId: id, active, activity: getSessionInboxActivity(session), priority: InboxNotificationPriority.Later, timestamp } as IInboxSessionRow;
@@ -75,14 +79,20 @@ class Fixture extends Disposable {
 			{ sessionRows: this.rows, isLoading: observableValue(this, false) } as unknown as IInboxNotificationsService,
 			{ getSession: (id: string) => this.sessions.get(id) } as unknown as ISessionsManagementService,
 			{ isSessionListed: () => true, onDidChange: Event.None } as unknown as ISessionsListModelService,
-			{ readThread: async (id: string) => {
-				this.reads.push(id);
-				if (id === 'missing') throw new Error('History unavailable');
-				return { thread: { turns: [{ turnId: 't', status: 'completed' }] }, transcript: { entries: [
-					{ type: 'item', turnId: 't', item: { type: 'agentMessage', text: this.message, phase: 'final_answer' } },
-					{ type: 'item', turnId: 't', item: { type: 'reasoning', text: 'private' } },
-				] } };
-			} } as unknown as IChatService,
+			{
+				readThread: async (id: string) => {
+					this.reads.push(id);
+					if (id === 'missing') throw new Error('History unavailable');
+					return {
+						thread: { turns: [{ turnId: 't', status: 'completed' }] }, transcript: {
+							entries: [
+								{ type: 'item', turnId: 't', item: { type: 'agentMessage', text: this.message, phase: 'final_answer' } },
+								{ type: 'item', turnId: 't', item: { type: 'reasoning', text: 'private' } },
+							]
+						}
+					};
+				}
+			} as unknown as IChatService,
 			this.storage, { currentProfile: { id: 'test' } } as IUserDataProfileService, this.environment, this.files,
 		));
 	}
@@ -95,11 +105,13 @@ suite('Session inbox decisions service', () => {
 		fixture.rows.set([row], undefined);
 		const pending = new DeferredPromise<void>();
 		let started = false;
-		const service = fixture.start(false, { askDecisions: async request => {
-			started = true;
-			await pending.p;
-			return fixture.ask(request, CancellationToken.None);
-		} });
+		const service = fixture.start(false, {
+			askDecisions: async request => {
+				started = true;
+				await pending.p;
+				return fixture.ask(request, CancellationToken.None);
+			}
+		});
 		await settle();
 		assert.ok(started);
 		fixture.rows.set([{ ...row, inboxState: { kind: 'hold' } }], undefined);
@@ -112,9 +124,11 @@ suite('Session inbox decisions service', () => {
 		using fixture = new Fixture();
 		fixture.rows.set([fixture.row('first', 3), fixture.row('second', 2), fixture.row('third', 1)], undefined);
 		let calls = 0;
-		const service = fixture.start(false, { askDecisions: async () => {
-			throw { data: { kind: ++calls === 1 ? 'invalidRequest' : 'rateLimited', retryAfterMs: 5000 } };
-		} });
+		const service = fixture.start(false, {
+			askDecisions: async () => {
+				throw { data: { kind: ++calls === 1 ? 'invalidRequest' : 'rateLimited', retryAfterMs: 5000 } };
+			}
+		});
 		await settle();
 		assert.deepEqual(fixture.reads, ['first', 'second']);
 		assert.deepEqual(service.decisions.get().get('first'), { needsYou: false });
@@ -164,7 +178,7 @@ suite('Session inbox decisions service', () => {
 		services.registerInstance(IFileService, fixture.files);
 		services.registerInstance(IWorkbenchEnvironmentService, fixture.environment);
 		services.registerInstance(ISessionInboxDecisionsService, service);
-		services.registerInstance(IEditorService, { openEditor: async () => {} } as unknown as IEditorService);
+		services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 		await editInboxPriorities(services);
 		assert.deepEqual(parseInboxFocusAreas((await fixture.files.readFile(fixture.file)).content), []);
 		assert.ok(service.prioritiesHintDismissed.get());

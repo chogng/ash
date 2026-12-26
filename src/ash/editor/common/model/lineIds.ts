@@ -1,8 +1,8 @@
 // A leaf represents consecutive default IDs. A history entry holds one
 // immutable root, so deleting a range never renumbers any surviving line.
 type Tree = Leaf | Branch;
-type Leaf = { readonly first: number; readonly length: number; readonly height: 1 };
-type Branch = { readonly left: Tree; readonly right: Tree; readonly length: number; readonly height: number };
+type Leaf = { readonly first: number; readonly length: number; readonly height: 1; };
+type Branch = { readonly left: Tree; readonly right: Tree; readonly length: number; readonly height: number; };
 
 function leaf(first: number, length: number): Leaf {
 	return { first, length, height: 1 };
@@ -126,7 +126,7 @@ export class GeneratedIds {
 	}
 
 	replace(
-		edits: readonly { replaceRange: { start: number; endExclusive: number }; newLength: number }[],
+		edits: readonly { replaceRange: { start: number; endExclusive: number; }; newLength: number; }[],
 		first: number,
 	): GeneratedIds {
 		let result: Tree | undefined;

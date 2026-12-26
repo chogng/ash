@@ -118,7 +118,7 @@ export interface ISessionsProvider extends IDisposable {
 }
 
 export type SessionRequestOptions = Omit<import('../../../services/chat/common/chatService.js').StartTurnOptions, 'sessionId' | 'threadId'> & {
-	readonly delivery?: 'queue' | { readonly turnId: string };
+	readonly delivery?: 'queue' | { readonly turnId: string; };
 };
 
 export interface ISessionReplacement {

@@ -1,4 +1,5 @@
 """Count native Tree-sitter operations in a disposable copy of the locked runtime."""
+
 import argparse
 import shutil
 import signal
@@ -18,44 +19,73 @@ def audit(runtime, archive, scratch, experiment):
     src = scratch / "src"
     shutil.copytree(runtime / "src", src)
     if experiment:
-        insert(src / "parser.c", '    LOG("state_mismatch sym:%s", TREE_NAME(tree));', """
+        insert(
+            src / "parser.c",
+            '    LOG("state_mismatch sym:%s", TREE_NAME(tree));',
+            """
     work.mismatch++;
-    work.repeat_mismatch += strstr(TREE_NAME(tree), "repeat") != NULL;""")
-        insert(src / "parser.c", '      reason = "is_fragile";', '      work.fragile++;')
-        insert(src / "parser.c", '      reusable_node_advance_past_leaf(&self->reusable_node);',
-               '      work.leaf++;')
-        insert(src / "parser.c", "          bool end_of_non_terminal_extra = lookahead.ptr == NULL;", """
+    work.repeat_mismatch += strstr(TREE_NAME(tree), "repeat") != NULL;""",
+        )
+        insert(
+            src / "parser.c", '      reason = "is_fragile";', "      work.fragile++;"
+        )
+        insert(
+            src / "parser.c",
+            "      reusable_node_advance_past_leaf(&self->reusable_node);",
+            "      work.leaf++;",
+        )
+        insert(
+            src / "parser.c",
+            "          bool end_of_non_terminal_extra = lookahead.ptr == NULL;",
+            """
           if (trial && table_entry.action_count == 2 && strstr(SYM_NAME(action.reduce.symbol), "repeat")) {
             TSParseAction other = table_entry.actions[1 - i];
             if (other.type == TSParseActionTypeShift && other.shift.repetition) is_fragile = false;
-          }""")
-    insert(src / "parser.c", "          bool is_fragile = table_entry.action_count > 1;", """
+          }""",
+        )
+    insert(
+        src / "parser.c",
+        "          bool is_fragile = table_entry.action_count > 1;",
+        """
           if (table_entry.action_count == 2 && strstr(SYM_NAME(action.reduce.symbol), "repeat")) {
             TSParseAction other = table_entry.actions[1 - i];
             work.repeat_shift += other.type == TSParseActionTypeShift && other.shift.repetition;
-          }""")
-    insert(src / "parser.c", "    if (is_fragile || pop.size > 1 || initial_version_count > 1) {", """
+          }""",
+    )
+    insert(
+        src / "parser.c",
+        "    if (is_fragile || pop.size > 1 || initial_version_count > 1) {",
+        """
     if (strstr(SYM_NAME(symbol), "repeat")) {
       work.repeat++;
       work.conflict += is_fragile;
       work.paths += pop.size > 1;
       work.versions += initial_version_count > 1;
       work.inherited += parent.ptr->fragile_left || parent.ptr->fragile_right;
-    }""")
-    insert(src / "get_changed_ranges.c", "    return IteratorMayDiffer;", """
+    }""",
+    )
+    insert(
+        src / "get_changed_ranges.c",
+        "    return IteratorMayDiffer;",
+        """
     work.marked += ts_subtree_has_changes(old_tree);
     work.none += old_state == TS_TREE_STATE_NONE || new_state == TS_TREE_STATE_NONE;
     work.padding += old_iter->in_padding;
     work.root += old_tree.ptr == original;
     work.root_padding += old_tree.ptr == original && old_iter->in_padding;
-    """)
-    insert(src / "get_changed_ranges.c", "    switch (comparison) {", """
+    """,
+    )
+    insert(
+        src / "get_changed_ranges.c",
+        "    switch (comparison) {",
+        """
     work.comparisons++;
     work.descents += comparison == IteratorMayDiffer;
-    work.matches += comparison == IteratorMatches;""")
+    work.matches += comparison == IteratorMatches;""",
+    )
     # Contiguous ASCII isolates native operations from Rope reads and Rust caches.
     driver = scratch / "work.c"
-    header = r'''
+    header = r"""
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,8 +113,8 @@ static char *fixture(unsigned n, unsigned block, bool compact, unsigned *length)
   *length = len;
   return s;
 }
-'''
-    control = r'''
+"""
+    control = r"""
 static void run(unsigned n, unsigned block, bool ts, bool compact) {
   unsigned len;
   char *s = fixture(n, block, compact, &len);
@@ -125,13 +155,26 @@ int main(void) {
     run(201040, 0, ts, true);
   }
 }
-'''
+"""
     if experiment:
         control = Path(__file__).with_name("tree-sitter-trial.c").read_text()
     driver.write_text(header + control)
     binary = scratch / "work"
-    subprocess.run(["cc", "-O2", "-I", runtime / "include", "-I", src, driver, archive,
-                    "-o", binary], check=True)
+    subprocess.run(
+        [
+            "cc",
+            "-O2",
+            "-I",
+            runtime / "include",
+            "-I",
+            src,
+            driver,
+            archive,
+            "-o",
+            binary,
+        ],
+        check=True,
+    )
     subprocess.run([binary], check=True)
 
 
@@ -141,7 +184,11 @@ def interrupt(signum, frame):
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
-    args.add_argument("--experiment", action="store_true", help="Test repeat reuse against cold parses")
+    args.add_argument(
+        "--experiment",
+        action="store_true",
+        help="Test repeat reuse against cold parses",
+    )
     args.add_argument("runtime", type=Path)
     args.add_argument("archive", type=Path)
     options = args.parse_args()

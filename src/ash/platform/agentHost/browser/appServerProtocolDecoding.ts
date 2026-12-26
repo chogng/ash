@@ -15,7 +15,7 @@ export interface AppServerDecodeContext {
 /** Inline decoding finishes in the current turn. Never send a live lookup to a Worker. */
 export interface AppServerInlineRoutes {
 	readonly firstRequestId: number;
-	readonly lookup: (id: number) => { readonly method: AppServerMethod; readonly canceled: boolean } | undefined;
+	readonly lookup: (id: number) => { readonly method: AppServerMethod; readonly canceled: boolean; } | undefined;
 }
 
 export type DecodedAppServerCall =

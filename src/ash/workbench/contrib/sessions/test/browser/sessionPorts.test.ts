@@ -173,7 +173,7 @@ suite('SessionPortsService', () => {
 		registerSessionPortsView(registry);
 		assert.ok(registry.getView(SESSION_PORTS_VIEW_ID)?.when);
 		for (const command of [SessionPortsCommandId.Forward, SessionPortsCommandId.Refresh, SessionPortsCommandId.OpenInBrowser,
-			SessionPortsCommandId.CopyAddress, SessionPortsCommandId.StopForwarding]) {
+		SessionPortsCommandId.CopyAddress, SessionPortsCommandId.StopForwarding]) {
 			assert.ok(CommandsRegistry.getCommand(command), command);
 		}
 	});

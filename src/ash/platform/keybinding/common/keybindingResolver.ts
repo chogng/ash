@@ -66,7 +66,7 @@ export interface KeybindingResolverOptions {
  * Resolves command conflicts and multi-chord prefixes against one context.
  */
 export class KeybindingResolver {
-	private index?: { version: number; all: ResolvedRule[]; byKey: Map<string, ResolvedRule[]> };
+	private index?: { version: number; all: ResolvedRule[]; byKey: Map<string, ResolvedRule[]>; };
 	private readonly registry: KeybindingRegistry;
 	private readonly resolveKeybinding: (
 		keybinding: Keybinding,

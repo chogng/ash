@@ -236,7 +236,7 @@ export class ActionList<T> extends Disposable {
 	private filterText = '';
 	private readonly filterHost: HTMLElement | undefined;
 	private readonly preview: Button | undefined;
-	private readonly help = this._register(new MutableDisposable<DisposableStore & { readonly dialog: Dialog }>());
+	private readonly help = this._register(new MutableDisposable<DisposableStore & { readonly dialog: Dialog; }>());
 	private readonly layoutRequested = this._register(new Emitter<void>());
 	public readonly onDidRequestLayout = this.layoutRequested.event;
 	private focusedEntry: IActionListItem<T> | undefined;

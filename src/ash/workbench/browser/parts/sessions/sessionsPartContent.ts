@@ -18,7 +18,7 @@ export interface ISessionsPartContent extends IDisposable {
 export const SessionsPartContentRegistry = new class {
 	private readonly kinds = new Map<string, Constructor<ISessionsPartContent>>();
 
-	register({ id, ctor }: { id: string; ctor: Constructor<ISessionsPartContent> }): IDisposable {
+	register({ id, ctor }: { id: string; ctor: Constructor<ISessionsPartContent>; }): IDisposable {
 		if (this.kinds.has(id)) throw new Error(`Sessions part content already registered: ${id}`);
 		this.kinds.set(id, ctor);
 		return toDisposable(() => this.kinds.delete(id));

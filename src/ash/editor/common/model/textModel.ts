@@ -172,7 +172,7 @@ export class TextModel implements ITextModel {
 	private disposed = false;
 	private disposing = false;
 	private readonly willDisposeEmitter = this._register(new Emitter<void>());
-	private contentCapture: { change?: TextModelChange } | undefined;
+	private contentCapture: { change?: TextModelChange; } | undefined;
 	private pendingProjections: Set<() => void> | undefined;
 	private readonly changeEmitter = this._register(new Emitter<TextModelChange>());
 	private readonly settledEmitter = this._register(new Emitter<void>());
@@ -207,7 +207,7 @@ export class TextModel implements ITextModel {
 	private readonly issuedLineIds = new Set<LineId>();
 	private nextGeneratedLineIdentity = 1;
 	private readonly lineMetadata: LineSemanticAttributes;
-	private generatedIndex?: { ids: GeneratedIds; lookup: (id: string) => number };
+	private generatedIndex?: { ids: GeneratedIds; lookup: (id: string) => number; };
 	private readonly usesGeneratedIds: boolean;
 	private plainLineIds: LineIds | undefined;
 	private plainLineSnapshot: LineDocumentSnapshot | undefined;
@@ -1406,7 +1406,7 @@ export class TextModel implements ITextModel {
 	 * snapshot. Nested commands contribute to the enclosing input as well. */
 	captureContentChange<T>(edit: () => T): { value: T; change: TextModelChange | undefined; } {
 		const parent = this.contentCapture;
-		const capture: { change?: TextModelChange } = {};
+		const capture: { change?: TextModelChange; } = {};
 		this.contentCapture = capture;
 		try {
 			const value = edit();
@@ -2000,21 +2000,21 @@ export class TextModel implements ITextModel {
 
 		const replay = context.transactionId === undefined ? undefined
 			: context.reason === TextModelChangeReason.Undo ? 'undo'
-			: context.reason === TextModelChangeReason.Redo ? 'redo' : undefined;
+				: context.reason === TextModelChangeReason.Redo ? 'redo' : undefined;
 		const bufferResult = this.buffer.rust && prepared.length && prepared[0]!.replacedText !== undefined
 			? this.buffer.applyTransaction(prepared, replay)
 			: this.buffer.applyEdits(
-					prepared.map(edit => new ValidAnnotatedEditOperation(
-						edit.identifier ?? null,
-						edit.range,
-						edit.text,
-						edit.forceMoveMarkers,
-						edit.isAutoWhitespaceEdit,
-						edit._isTracked,
-					)),
-					this.modelOptionsValue.trimAutoWhitespace,
-					true,
-				);
+				prepared.map(edit => new ValidAnnotatedEditOperation(
+					edit.identifier ?? null,
+					edit.range,
+					edit.text,
+					edit.forceMoveMarkers,
+					edit.isAutoWhitespaceEdit,
+					edit._isTracked,
+				)),
+				this.modelOptionsValue.trimAutoWhitespace,
+				true,
+			);
 		const inverseEditOperations = bufferResult.reverseEdits ?? [];
 		// prepareEdits sorted the input. The buffer preserves request order for
 		// inverse edits and reports content changes in descending offset order.

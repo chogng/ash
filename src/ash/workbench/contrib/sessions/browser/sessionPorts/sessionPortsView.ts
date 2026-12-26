@@ -62,11 +62,11 @@ export class SessionPortsView extends ViewPane {
 		};
 		this.table = this._register(new WorkbenchTable<ISessionPortItem>('Session Ports', this.contentElement,
 			{ headerRowHeight: 24, getHeight: () => 24 }, columns, [renderer], {
-				configurationService, openOnSingleClick: false,
-				ariaLabel: localize('sessionPorts.label', 'Forwarded ports'),
-				identityProvider: { getId: row => row.portsId + ':' + row.port },
-				accessibilityProvider: { getAriaLabel: row => row.port + ', ' + row.url },
-			}, contextKeys));
+			configurationService, openOnSingleClick: false,
+			ariaLabel: localize('sessionPorts.label', 'Forwarded ports'),
+			identityProvider: { getId: row => row.portsId + ':' + row.port },
+			accessibilityProvider: { getAriaLabel: row => row.port + ', ' + row.url },
+		}, contextKeys));
 		this._register(this.table.onDidOpen(({ element }) => commands.executeCommand(SessionPortsCommandId.OpenInBrowser, element)));
 		this._register(this.table.onContextMenu(({ element, browserEvent }) => {
 			browserEvent.preventDefault();
@@ -94,8 +94,8 @@ export class SessionPortsView extends ViewPane {
 			message.hidden = !!rows.length;
 			message.textContent = rows.length ? '' : state?.kind === 'loading' ? localize('sessionPorts.loading', 'Loading forwarded ports...')
 				: state?.kind === 'error' ? localize('sessionPorts.error', 'Could not load forwarded ports. Try refreshing.')
-				: state?.kind === 'loaded' ? localize('sessionPorts.empty', 'No forwarded ports.')
-				: localize('sessionPorts.unavailable', 'Port forwarding is unavailable for this session.');
+					: state?.kind === 'loaded' ? localize('sessionPorts.empty', 'No forwarded ports.')
+						: localize('sessionPorts.unavailable', 'Port forwarding is unavailable for this session.');
 		}));
 	}
 

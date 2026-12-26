@@ -289,7 +289,7 @@ const renderedLineInputs = new WeakMap<HTMLElement, {
 	readonly decorationKey: string;
 	readonly spanStyles?: string;
 	readonly mapping: CharacterMapping;
-	readonly segments?: { boundaries: number[]; decorated: Set<number> };
+	readonly segments?: { boundaries: number[]; decorated: Set<number>; };
 }>();
 
 // A patch must be able to update the entire row. Check for split or missing
@@ -328,7 +328,7 @@ export function projectStanzaSemanticTokenLine(
 		const styles = tokens.map((token, i) => {
 			offsets.push(token.startColumn, token.endColumn);
 			return [token.startColumn > (tokens[i - 1]?.endColumn ?? 0), token.presentation, token.modifiers,
-				token.syntaxPresentation, token.semanticType, token.semanticModifiers, token.semanticLanguage];
+			token.syntaxPresentation, token.semanticType, token.semanticModifiers, token.semanticLanguage];
 		});
 		spanStyles = JSON.stringify([styles, (tokens.at(-1)?.endColumn ?? 0) < visibleText.length]);
 		tokenKey = JSON.stringify(offsets);

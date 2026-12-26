@@ -2,15 +2,15 @@
 
 `AgentWindowService` supplies the active entry and its conversation keys. `BaseLayoutController` coordinates Chat and Code restoration through one queue. Both modes call `saveWorkingSet` and `applyWorkingSet`. Saving captures the active groups without changing ownership. Workbench `EditorPart` closes clean tabs, keeps dirty working copies and inputs whose close handlers request confirmation, and rebuilds the split layout. It places surviving panes in matching grid slots without reopening their inputs.
 
-| Owner                                                                                           | Responsibility                                                                        |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Owner                                                                                                       | Responsibility                                                                        |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [SessionsService](../workbench/contrib/sessions/browser/sessionsService.ts)                                 | Active Session, Thread and draft, including disposal of unused close-generated drafts |
 | [WorkspaceFolderManagementContribution](../workbench/contrib/sessions/browser/workspaceFolderManagement.ts) | Explorer workspace for the selected Thread directory or draft folder                  |
-| [ConfigurationService](services/configuration/browser/configurationService.ts)                  | Completion of the current workspace projection                                        |
-| [BaseLayoutController](contrib/layout/browser/baseSessionLayoutController.ts)                   | Chat and Code snapshots, shared restore queue and retained-editor leases              |
-| [EditorParts](browser/parts/editorParts.ts)                                                     | Eligible groups in the current working set and tool geometry                          |
-| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                     | Editor content and docked Files Details                                               |
-| [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                           | Window Grid, Part sizes and visibility                                                |
+| [ConfigurationService](services/configuration/browser/configurationService.ts)                              | Completion of the current workspace projection                                        |
+| [BaseLayoutController](contrib/layout/browser/baseSessionLayoutController.ts)                               | Chat and Code snapshots, shared restore queue and retained-editor leases              |
+| [EditorParts](browser/parts/editorParts.ts)                                                                 | Eligible groups in the current working set and tool geometry                          |
+| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                                 | Editor content and docked Files Details                                               |
+| [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                                       | Window Grid, Part sizes and visibility                                                |
 
 [DesktopLayoutController](contrib/layout/browser/desktopLayoutController.ts) restores desktop visibility after the working set is ready. Chat supplies a conversation key. Code supplies a session and thread selection and waits for workspace directories.
 

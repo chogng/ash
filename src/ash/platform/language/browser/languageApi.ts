@@ -15,7 +15,7 @@ export function createAppServerLanguageApi(connection: AppServerProtocolClient):
 		servers: params => appServerRequest(connection, 'language/servers', params),
 		synchronize: params => voidResult(languageServerRequest(connection, 'language/synchronize', params)),
 		synchronizeEdits: params => languageServerRequest(connection, 'language/synchronizeEdits', params),
-	save: params => voidResult(appServerRequest(connection, 'language/save', params)),
+		save: params => voidResult(appServerRequest(connection, 'language/save', params)),
 		close: params => voidResult(appServerRequest(connection, 'language/close', params)),
 		hover: (params, options) => languageRequest(connection, 'language/hover', params, options, languageOperationParams),
 		completions: (params, options) => languageRequest(connection, 'language/completions', params, options, languageOperationParams),

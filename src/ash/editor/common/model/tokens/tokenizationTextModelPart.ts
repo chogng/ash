@@ -40,7 +40,7 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 	private readonly hasWorkerProvider: boolean;
 	private readonly lineBackendListeners = this._register(new DisposableStore());
 	private readonly lineBackend = this._register(new MutableDisposable<TokenizerSyntaxTokenBackend | ISyntaxTreeTextModelPart>());
-	private lastEncodedLine?: { version: number; line: number; language: string; source: readonly LanguageToken[]; tokens: LineTokens };
+	private lastEncodedLine?: { version: number; line: number; language: string; source: readonly LanguageToken[]; tokens: LineTokens; };
 	private visibleLines: readonly { startLineNumber: number; endLineNumber: number; }[] = [];
 	private requestGeneration = 0;
 	private pendingAnalysis: Promise<void> = Promise.resolve();

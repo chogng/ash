@@ -46,7 +46,7 @@ interface Job {
 
 interface SharedState {
 	answers: Map<string, Answer>;
-	claim?: { owner: string; expires: number };
+	claim?: { owner: string; expires: number; };
 }
 
 // Keep the lease and answers in one atomic value. A peer can never observe a released

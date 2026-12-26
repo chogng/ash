@@ -1544,7 +1544,7 @@ class EntryFixture extends Disposable {
 			get activeEditor() { return fixture.activeInput; }, visibleEditors: [],
 			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
-		this.services.registerInstance(ISessionsService, { setChatSource: (content: string | undefined) => { this.chatSource.push(content); }, onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }),  ...sessions } as unknown as ISessionsService);
+		this.services.registerInstance(ISessionsService, { setChatSource: (content: string | undefined) => { this.chatSource.push(content); }, onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }), ...sessions } as unknown as ISessionsService);
 		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, onDidReplaceSession: Event.None, getSessionReplacement: () => undefined, getReplacedDraft: () => undefined, state: 'loading' } as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => { this.errors.push(message); } } as unknown as INotificationService);

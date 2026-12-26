@@ -40,7 +40,7 @@ interface IRfb {
 }
 
 interface IRfbConstructor {
-	new(container: HTMLElement, url: string, options: { readonly shared: boolean; readonly wsProtocols: readonly string[] }): IRfb;
+	new(container: HTMLElement, url: string, options: { readonly shared: boolean; readonly wsProtocols: readonly string[]; }): IRfb;
 }
 
 type SessionDesktopRfbLoader = () => Promise<IRfbConstructor>;
@@ -71,15 +71,15 @@ const RFB_PROTOCOLS: readonly string[] = ['binary'];
 export type SessionDesktopErrorReason = 'invalidAddress' | 'viewerUnavailable' | 'connectionFailed' | 'signInRequired' | 'unauthorized' | 'notForwarded' | 'notListening' | 'unsupported' | 'credentialsRequired' | 'serverVerification' | 'securityFailure';
 
 export type SessionDesktopViewerState =
-	| { readonly kind: 'connecting' }
-	| { readonly kind: 'connected' }
-	| { readonly kind: 'disconnected' }
+	| { readonly kind: 'connecting'; }
+	| { readonly kind: 'connected'; }
+	| { readonly kind: 'disconnected'; }
 	/** `detail` is for the log. It never contains the forwarded address. */
-	| { readonly kind: 'error'; readonly reason: SessionDesktopErrorReason; readonly detail?: string };
+	| { readonly kind: 'error'; readonly reason: SessionDesktopErrorReason; readonly detail?: string; };
 
 async function loadNoVncRfb(): Promise<IRfbConstructor> {
 	// @ts-expect-error noVNC ships JavaScript without declarations.
-	const module = await import('@novnc/novnc') as { default: IRfbConstructor };
+	const module = await import('@novnc/novnc') as { default: IRfbConstructor; };
 	return module.default;
 }
 
@@ -286,7 +286,7 @@ export class SessionDesktopViewer extends Disposable {
 	}
 }
 
-function getWebSocketErrorReason(result: Exclude<SessionPortWebSocketResult, { readonly kind: 'done' }>): SessionDesktopErrorReason {
+function getWebSocketErrorReason(result: Exclude<SessionPortWebSocketResult, { readonly kind: 'done'; }>): SessionDesktopErrorReason {
 	switch (result.kind) {
 		case 'signInRequired':
 		case 'unauthorized':
@@ -301,7 +301,7 @@ function getWebSocketErrorReason(result: Exclude<SessionPortWebSocketResult, { r
 }
 
 function securityFailureDetail(event: Event): string | undefined {
-	const status = (event as CustomEvent<{ readonly status?: number } | undefined>).detail?.status;
+	const status = (event as CustomEvent<{ readonly status?: number; } | undefined>).detail?.status;
 	// Server-provided reason text may echo the forwarded address.
 	return typeof status === 'number' && Number.isInteger(status) ? `status ${status}` : undefined;
 }

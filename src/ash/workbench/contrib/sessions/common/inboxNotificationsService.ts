@@ -91,7 +91,7 @@ export interface IInboxSessionAttention {
 	readonly tab: InboxTab.ReadyForYou | InboxTab.Working | InboxTab.ReadyToMerge;
 	readonly priority: InboxNotificationPriority;
 	readonly notificationIds: readonly string[];
-	readonly pendingInput?: { readonly notificationId: string; readonly provisionalId: string };
+	readonly pendingInput?: { readonly notificationId: string; readonly provisionalId: string; };
 	/** Completed before the first sidebar attention subscription, with no actionable notification. */
 	readonly isHistoricalCompletion: boolean;
 }

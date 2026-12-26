@@ -11,7 +11,7 @@ import type { ISessionPullRequestCreation, ISessionPullRequestChatOptions } from
 import { CreatePullRequestChatRequest } from '../../browser/createPullRequestChatRequest.js';
 
 const session = createSession({ sessionId: 'origin', status: 'active', nextApprovalMode: 'manual', title: 'Origin', chats: [{ threadId: 'origin-thread', status: 'active', origin: { type: 'root' } }] });
-	const chat = session.mainChat.get()!;
+const chat = session.mainChat.get()!;
 const options: ISessionPullRequestChatOptions = {
 	draft: false, title: 'Reviewed title', description: 'Reviewed description', autoMergeMethod: 'SQUASH',
 	expectedContext: { workingDirectory: '/origin', repository: 'github.com/team/repo', branchName: 'feature', baseBranchName: 'main' },

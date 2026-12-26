@@ -14,7 +14,7 @@ export class StatementViewport {
 	) { }
 
 	forModel(model: TextModel): NonNullable<TreeSitterSyntaxSession['parseLocal']> {
-		let last: { version: number; line: number; text: string; verified?: string } | undefined;
+		let last: { version: number; line: number; text: string; verified?: string; } | undefined;
 		return (change, tokens, previousLine) => {
 			if (change.changes.length !== 1 || change.isEolChange || model.version !== change.version) return;
 			const edit = change.changes[0]!;

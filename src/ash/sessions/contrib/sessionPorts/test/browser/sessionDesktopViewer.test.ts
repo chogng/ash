@@ -11,7 +11,7 @@ import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import type { ISessionPortItem, SessionPortWebSocketResult } from '../../../../../workbench/services/sessions/common/sessionPorts.js';
 import { getSessionDesktopWebSocketUrl, type ISessionDesktopViewerOptions, SessionDesktopViewer, type SessionDesktopViewerState } from '../../../../../workbench/contrib/sessions/browser/sessionPorts/sessionDesktopViewer.js';
 
-type RfbOptions = { readonly shared: boolean; readonly wsProtocols: readonly string[] };
+type RfbOptions = { readonly shared: boolean; readonly wsProtocols: readonly string[]; };
 
 class TestRfb extends EventTarget {
 
@@ -62,7 +62,7 @@ suite('SessionDesktopViewer', () => {
 	teardown(() => store.dispose());
 	const item: ISessionPortItem = { portsId: 'environment-1', port: 6080, url: 'https://desktop.example/vnc?tunnel=1#screen' };
 
-	function createViewer(target = item, ports?: ISessionDesktopViewerOptions['ports'], interactive?: boolean): { viewer: SessionDesktopViewer; states: SessionDesktopViewerState[]; rfb: () => TestRfb | undefined } {
+	function createViewer(target = item, ports?: ISessionDesktopViewerOptions['ports'], interactive?: boolean): { viewer: SessionDesktopViewer; states: SessionDesktopViewerState[]; rfb: () => TestRfb | undefined; } {
 		const states: SessionDesktopViewerState[] = [];
 		let rfb: TestRfb | undefined;
 		const viewer = store.add(new SessionDesktopViewer(document.createElement('div'), target, state => states.push(state), {
@@ -196,7 +196,7 @@ suite('SessionDesktopViewer', () => {
 	});
 
 	test('waits for the interactive viewer to close before disposing the relay through IPC', async () => {
-		const calls: { item: ISessionPortItem; protocols: readonly string[] }[] = [];
+		const calls: { item: ISessionPortItem; protocols: readonly string[]; }[] = [];
 		const input = { ...item, port: 6081 };
 		let closed = 0;
 		const { viewer, states, rfb } = createViewer(input, {
@@ -225,7 +225,7 @@ suite('SessionDesktopViewer', () => {
 	});
 
 	test('reports why its ports could not open the WebSocket', async () => {
-		const results: Exclude<SessionPortWebSocketResult, { readonly kind: 'done' }>[] = [
+		const results: Exclude<SessionPortWebSocketResult, { readonly kind: 'done'; }>[] = [
 			{ kind: 'signInRequired' },
 			{ kind: 'unauthorized' },
 			{ kind: 'notForwarded' },

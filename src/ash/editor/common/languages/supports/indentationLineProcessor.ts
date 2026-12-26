@@ -97,7 +97,7 @@ export class IndentationContextProcessor {
 	}
 
 	/** Typing needs the text around the selection, without Enter's previous-line context. */
-	getProcessedTextAroundRange(range: Range): { before: string; after: string } {
+	getProcessedTextAroundRange(range: Range): { before: string; after: string; } {
 		if (range.isEmpty()) {
 			this.model.tokenization.forceTokenization(range.startLineNumber);
 			const tokens = this.model.tokenization.getLineTokens(range.startLineNumber);

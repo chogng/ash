@@ -11,9 +11,9 @@ import { ChatInteractivity, isInlineFollowUp, type IChat, type ISession, type IS
 import { linkKey } from './sessionLinks.js';
 
 export type SessionInboxState =
-	| { readonly kind: 'done' | 'untilActivity'; readonly activity: string; readonly notificationIds?: readonly string[]; readonly isHistoricalCompletion?: true }
-	| { readonly kind: 'hold' }
-	| { readonly kind: 'snoozed'; readonly until: number };
+	| { readonly kind: 'done' | 'untilActivity'; readonly activity: string; readonly notificationIds?: readonly string[]; readonly isHistoricalCompletion?: true; }
+	| { readonly kind: 'hold'; }
+	| { readonly kind: 'snoozed'; readonly until: number; };
 
 export type SessionInboxAction = 'done' | 'hold' | 'untilActivity' | number | undefined;
 
@@ -131,7 +131,7 @@ export function getSessionInboxDescription(state: SessionInboxState | undefined)
 }
 
 /** Returns an available, provider-advertised PR merge operation for a single PR; never a local branch merge. */
-export function getInboxPullRequestMergeOperation(session: ISession, reader?: IReader, resolvedPullRequests: readonly string[] = []): { readonly changeset: ISessionChangeset; readonly operation: ISessionChangesetOperation } | undefined {
+export function getInboxPullRequestMergeOperation(session: ISession, reader?: IReader, resolvedPullRequests: readonly string[] = []): { readonly changeset: ISessionChangeset; readonly operation: ISessionChangesetOperation; } | undefined {
 	const pullRequests = new Set(resolvedPullRequests.map(linkKey));
 	for (const artifact of session.artifacts?.read(reader) ?? []) {
 		if (artifact.type !== SessionArtifactType.PullRequest) continue;
@@ -142,7 +142,7 @@ export function getInboxPullRequestMergeOperation(session: ISession, reader?: IR
 	if (pullRequests.size !== 1) {
 		return undefined;
 	}
-	let candidate: { readonly changeset: ISessionChangeset; readonly operation: ISessionChangesetOperation } | undefined;
+	let candidate: { readonly changeset: ISessionChangeset; readonly operation: ISessionChangesetOperation; } | undefined;
 	for (const changeset of session.mainChat.read(reader)?.changesets.read(reader) ?? []) {
 		if (!changeset.isEnabled.read(reader)) {
 			continue;

@@ -6,9 +6,11 @@
 	display: grid;
 	gap: var(--ash-spacing-size80);
 	min-width: 0;
-	margin: var(--ash-spacing-size40) var(--ash-spacing-size80) var(--ash-spacing-size120);
+	margin: var(--ash-spacing-size40) var(--ash-spacing-size80)
+		var(--ash-spacing-size120);
 	padding: var(--ash-spacing-size120);
-	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder, var(--ash-border));
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-medium);
 	font-size: var(--ash-fontSize-label1);
 	overflow-wrap: anywhere;

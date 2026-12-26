@@ -13,7 +13,7 @@ export interface ICloudSandboxPortRelayRequest {
 }
 
 /** Only canonical private forwarding origins may receive the forwarded-port credential. */
-export function parseCloudSandboxPortRelayTarget(address: string, port: number): { url: URL; machine: string } | undefined {
+export function parseCloudSandboxPortRelayTarget(address: string, port: number): { url: URL; machine: string; } | undefined {
 	const match = /^https:\/\/(?<sandbox>[0-9a-f-]{36})--(?<port>[1-9]\d{0,4})\.(?<region>[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.adcproxy\.io\/?$/.exec(address)?.groups;
 	if (!match || !isUUID(match.sandbox) || Number(match.port) !== port || port > 65535) {
 		return undefined;
@@ -35,9 +35,9 @@ export type CloudSandboxPortRelayFailure = 'unauthorized' | 'notFound' | 'notLis
 
 export type CloudSandboxPortRelayResult =
 	/** `url` is a one-time `ws:` loopback address. */
-	| { readonly kind: 'opened'; readonly id: string; readonly url: string }
+	| { readonly kind: 'opened'; readonly id: string; readonly url: string; }
 	/** `status` is the HTTP status of the rejected handshake, if any. */
-	| { readonly kind: 'failed'; readonly reason: CloudSandboxPortRelayFailure; readonly status?: number };
+	| { readonly kind: 'failed'; readonly reason: CloudSandboxPortRelayFailure; readonly status?: number; };
 
 /**
  * Relays a WebSocket to a forwarded port that requires a bearer token, which browser WebSockets can't send.

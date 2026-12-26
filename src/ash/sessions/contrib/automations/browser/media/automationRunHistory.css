@@ -8,7 +8,11 @@
 	font-size: var(--ash-fontSize-label1);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
-.ash-sessions-window .ash-automation-detail-history .ash-list:focus-visible .focused .ash-automation-run {
+.ash-sessions-window
+	.ash-automation-detail-history
+	.ash-list:focus-visible
+	.focused
+	.ash-automation-run {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
@@ -18,7 +22,8 @@
 	gap: var(--ash-spacing-size80);
 	min-height: var(--ash-spacing-size400);
 	width: 100%;
-	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder, transparent);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
 	padding: 0 var(--ash-spacing-size80);
 	border: none;
 	border-radius: var(--ash-cornerRadius-medium);

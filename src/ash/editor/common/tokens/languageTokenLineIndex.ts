@@ -432,7 +432,7 @@ function assertLineIndex(lineIndex: number): void {
 /** Lazily styles one model token index and invalidates its cached lines with that index. */
 export class StyledTokenSource extends Disposable implements SemanticTokenSource {
 	private readonly lineTokens = new Map<number, readonly ResolvedSemanticToken[]>();
-	private readonly denseLines = new WeakMap<readonly LanguageToken[], { language: string; tokens: readonly ResolvedSemanticToken[] }>();
+	private readonly denseLines = new WeakMap<readonly LanguageToken[], { language: string; tokens: readonly ResolvedSemanticToken[]; }>();
 	private cachedModelVersion = -1;
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changeEmitter.event;

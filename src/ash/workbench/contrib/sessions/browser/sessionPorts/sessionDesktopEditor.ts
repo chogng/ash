@@ -41,7 +41,7 @@ export class SessionDesktopEditorInput implements IResourceEditorInput {
 	static readonly ICON = Lxicon.desktop;
 	static readonly RESOURCE = URI.from({ scheme: 'vscode-session-desktop', path: '/desktop' });
 
-	constructor(readonly target?: { readonly session: URI; readonly portsId: string }) { }
+	constructor(readonly target?: { readonly session: URI; readonly portsId: string; }) { }
 
 	get resource(): URI {
 		return this.target ? SessionDesktopEditorInput.RESOURCE.with({ query: this.target.session.toString(), fragment: this.target.portsId }) : SessionDesktopEditorInput.RESOURCE;
@@ -673,7 +673,7 @@ function getViewerStatus(state: SessionDesktopViewerState): string {
 	}
 }
 
-function getControlErrorStatus(state: SessionDesktopViewerState & { readonly kind: 'error' }): string {
+function getControlErrorStatus(state: SessionDesktopViewerState & { readonly kind: 'error'; }): string {
 	switch (state.reason) {
 		case 'invalidAddress':
 		case 'connectionFailed':

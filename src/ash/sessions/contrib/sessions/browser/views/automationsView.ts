@@ -689,7 +689,7 @@ export class AutomationsCardsWidget extends Disposable {
 					}
 				}
 				const titles = new Map<string, string>();
-				const approvals = new Map<string, { session: ISession; threadId: string }>();
+				const approvals = new Map<string, { session: ISession; threadId: string; }>();
 				for (const run of runs) {
 					if (!run.sessionId || run.definition.target.session.type === 'newChat') continue;
 					const session = sessions.get(sessionIdentity(run.providerId, run.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID));

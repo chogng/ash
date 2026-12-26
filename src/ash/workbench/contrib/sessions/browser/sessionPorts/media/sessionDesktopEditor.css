@@ -62,7 +62,8 @@
 }
 
 /* The action already names the mode. Keep the status in the accessibility tree. */
-.session-desktop-editor.has-control-action .session-desktop-editor-status.mode-status {
+.session-desktop-editor.has-control-action
+	.session-desktop-editor-status.mode-status {
 	position: absolute;
 	width: 1px;
 	height: 1px;
@@ -84,7 +85,9 @@
 	overflow-wrap: anywhere;
 }
 
-.session-desktop-editor:not(.has-desktop) .session-desktop-editor-actions > .ash-button {
+.session-desktop-editor:not(.has-desktop)
+	.session-desktop-editor-actions
+	> .ash-button {
 	margin-block-start: var(--ash-spacing-size120);
 }
 

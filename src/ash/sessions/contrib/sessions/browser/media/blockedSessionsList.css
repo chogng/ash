@@ -60,7 +60,9 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
-.ash-blocked-sessions .ash-list-row:not(.focused, :hover, :focus-within) .ash-button {
+.ash-blocked-sessions
+	.ash-list-row:not(.focused, :hover, :focus-within)
+	.ash-button {
 	visibility: hidden;
 }
 

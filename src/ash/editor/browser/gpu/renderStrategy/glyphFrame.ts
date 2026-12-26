@@ -39,7 +39,7 @@ export class PackedGlyphFrame {
 		return { positions: positions.subarray(0, text.length + 1), painted: positions.subarray(text.length + 1) };
 	}
 
-	encode(rows: Iterable<{ top: number; lineHeight: number; cells: Float32Array | Float64Array }>, ratio: number): number {
+	encode(rows: Iterable<{ top: number; lineHeight: number; cells: Float32Array | Float64Array; }>, ratio: number): number {
 		this.frame.begin();
 		let offset = 0;
 		for (const row of rows) {

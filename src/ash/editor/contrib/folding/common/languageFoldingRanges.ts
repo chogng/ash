@@ -10,7 +10,7 @@ import { type TextModel } from '../../../common/model/textModel.js';
 export class FoldingRangeService extends Disposable {
 	private snapshots = new WeakMap<FoldingRangeProvider, FoldingRangeSnapshot>();
 	private generation = 0;
-	private last?: { batches: readonly (readonly FoldingRange[] | undefined)[]; ranges: readonly FoldingRange[] };
+	private last?: { batches: readonly (readonly FoldingRange[] | undefined)[]; ranges: readonly FoldingRange[]; };
 	constructor(private readonly model: TextModel, private readonly providers: LanguageFeatureRegistry<FoldingRangeProvider>, private readonly resource?: URI) {
 		super();
 		this._register(model.onDidChangeLanguage(() => {

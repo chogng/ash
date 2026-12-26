@@ -12,7 +12,9 @@ export function submitTestTurn(chat: IChatService): ISessionsManagementService['
 
 export const testRequestTarget: ISessionsManagementService['getSessionForChatResource'] = resource => {
 	const { sessionId, threadId } = LocalChatSessionUri.parse(resource)!;
-	const session = createSession({ sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
-		chats: [{ threadId, status: 'active', origin: { type: 'root' } }] });
+	const session = createSession({
+		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
+		chats: [{ threadId, status: 'active', origin: { type: 'root' } }]
+	});
 	return { session, chat: session.getChat(threadId)! };
 };

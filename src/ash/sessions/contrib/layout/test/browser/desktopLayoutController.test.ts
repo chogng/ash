@@ -224,7 +224,8 @@ suite('DesktopLayoutController', () => {
 			const saved = workingSet('saved', file, typeId);
 			using fixture = new LayoutFixture([{ sessionResource: 'session:["a","a-thread"]', editorWorkingSet: saved }]);
 			fixture.followWorkspace = false;
-			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { workspace: { authorityId: 'local', root: '/workspace/a' } })),
+			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? copySession(session, {
+				chats: session.chats.get().map(chat => copyChat(chat, { workspace: { authorityId: 'local', root: '/workspace/a' } })),
 			}) : session);
 			await fixture.sessions.initialize();
 			fixture.sessions.openSession('a', 'a-thread');
@@ -560,9 +561,9 @@ class TestCatalog extends Disposable {
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	public readonly onDidDeleteSession = Event.None;
-	private readonly replaced = this._register(new Emitter<{ from: { sessionId: string }; to: ISession; chat: { threadId: string } }>());
+	private readonly replaced = this._register(new Emitter<{ from: { sessionId: string; }; to: ISession; chat: { threadId: string; }; }>());
 	public readonly onDidReplaceSession = this.replaced.event;
-	private readonly targets = new Map<string, { sessionId: string; threadId: string }>();
+	private readonly targets = new Map<string, { sessionId: string; threadId: string; }>();
 	getSessionReplacement(id: string) { return this.targets.get(id); }
 	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => createSession({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
 	private readonly draftModels = new Map<string, ISession>();

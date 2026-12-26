@@ -14,7 +14,7 @@ import '../media/inboxAutoAdvanceSpotlight.css';
 export class InboxAutoAdvanceSpotlight {
 	visible = false;
 
-	constructor(private readonly contextViews: IContextViewService, private readonly commands: ICommandService, private readonly storage: IStorageService) {}
+	constructor(private readonly contextViews: IContextViewService, private readonly commands: ICommandService, private readonly storage: IStorageService) { }
 
 	show(inbox: HTMLElement, title: string, hasNext: boolean, reveal: () => HTMLElement | undefined, returnToSession: () => Promise<boolean>): void {
 		const key = 'sessionsListControl.inboxAutoAdvanceExplained';
@@ -39,11 +39,13 @@ export class InboxAutoAdvanceSpotlight {
 		action(localize({ bundle: 'ash.sessions', key: 'sessions.inbox.return' }, 'Return to Session'), returnToSession);
 		action(localize({ bundle: 'ash.sessions', key: 'sessions.inbox.changeAdvance' }, 'Change Auto-Advance'), () => this.commands.executeCommand('workbench.action.openSettings', '@id:' + SESSIONS_LIST_INBOX_AUTO_ADVANCE_SETTING));
 		const dismiss = action(localize({ bundle: 'ash.sessions', key: 'sessions.inbox.gotIt' }, 'Got It'));
-		if (this.contextViews.show({ anchor, content: panel, presentation: 'dialog', anchorPosition: AnchorPosition.Above,
+		if (this.contextViews.show({
+			anchor, content: panel, presentation: 'dialog', anchorPosition: AnchorPosition.Above,
 			focusRestore: ContextViewFocusRestore.Previous, onHide: () => {
 				this.visible = false;
 				controls.dispose();
-			} })) {
+			}
+		})) {
 			this.visible = true;
 			this.storage.store(key, true, StorageScope.PROFILE, StorageTarget.USER);
 			dismiss.focus();

@@ -16,7 +16,7 @@ export interface ICloudSandboxForwardedPort {
 
 export interface ICloudSandboxEnvironment {
 	readonly id: string;
-	readonly capabilities?: { readonly features?: readonly string[] };
+	readonly capabilities?: { readonly features?: readonly string[]; };
 }
 
 export const ICloudSandboxApiService = createServiceIdentifier<ICloudSandboxApiService>('cloudSandboxApiService');
@@ -41,7 +41,7 @@ export class CloudSandboxRequestError extends Error {
 	get code(): string | undefined { return this.metadata?.code; }
 
 	constructor(readonly statusCode: number | undefined, message: string, readonly retryAfterSeconds?: number,
-		readonly metadata?: { readonly code?: string; readonly requestId?: string }, readonly outcome?: 'indeterminate') {
+		readonly metadata?: { readonly code?: string; readonly requestId?: string; }, readonly outcome?: 'indeterminate') {
 		super(message);
 		this.name = 'CloudSandboxRequestError';
 	}

@@ -30,10 +30,14 @@ export function registerSessionPortsView(registry: WorkbenchViewRegistry = Views
 	const main = registry !== ViewsRegistry;
 	const id = main ? 'workbench.sessions.panel.portsContainer' : 'workbench.panel.sessionPortsContainer';
 	const title = main ? localize('sessionPorts.containerTitle', 'Ports') : localize('editorSessionPorts.containerTitle', 'Agent Ports');
-	registry.registerStaticViewContainer({ id, title, location: ViewContainerLocation.Panel, icon: Lxicon.plug,
-		order: main ? 4 : 6, hideIfEmpty: true, mergeViewWithContainerWhenSingleView: true });
-	registry.registerStaticViews(id, [{ id: SESSION_PORTS_VIEW_ID, title, ctorDescriptor: new SyncDescriptor(SessionPortsView),
-		when: SessionPortsAvailable, canToggleVisibility: false, canMoveView: !main }]);
+	registry.registerStaticViewContainer({
+		id, title, location: ViewContainerLocation.Panel, icon: Lxicon.plug,
+		order: main ? 4 : 6, hideIfEmpty: true, mergeViewWithContainerWhenSingleView: true
+	});
+	registry.registerStaticViews(id, [{
+		id: SESSION_PORTS_VIEW_ID, title, ctorDescriptor: new SyncDescriptor(SessionPortsView),
+		when: SessionPortsAvailable, canToggleVisibility: false, canMoveView: !main
+	}]);
 }
 
 function toViewState(state: SessionPortsState): SessionPortsViewState {

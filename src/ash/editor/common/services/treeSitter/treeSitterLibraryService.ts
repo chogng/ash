@@ -20,7 +20,7 @@ export interface TreeSitterSyntaxSession extends IDisposable {
 	 * During this synchronous call previousLine reads accurate rows of the predecessor revision. */
 	parseLocal?(change: TextModelChange, previous: readonly RelativeToken[],
 		previousLine?: (lineNumber: number) => readonly RelativeToken[] | undefined,
-	): { tokens: readonly RelativeToken[]; parser: 'rust' | 'tree-sitter' } | undefined;
+	): { tokens: readonly RelativeToken[]; parser: 'rust' | 'tree-sitter'; } | undefined;
 	update(change: TextModelChange): void;
 	setTabSize(tabSize: number): void;
 	request(operation: 'highlight' | 'facts' | 'selection' | 'preview', data: object, token: CancellationToken): Promise<TreeSitterSyntaxResult>;

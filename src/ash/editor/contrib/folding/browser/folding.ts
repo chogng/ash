@@ -122,7 +122,7 @@ class FoldingDecorationPresenter extends Disposable {
 class FoldingRangeSource extends Disposable {
 	private index?: IndentIndex;
 	private activeProviders: readonly FoldingRangeProvider[] = [];
-	private lastProviderResult?: { input: readonly FoldingRange[]; output: readonly EditorFoldingRange[]; total: number };
+	private lastProviderResult?: { input: readonly FoldingRange[]; output: readonly EditorFoldingRange[]; total: number; };
 	private request: CancellationTokenSource | undefined;
 	private readonly providerListeners = this._register(new DisposableStore());
 	private readonly scheduledRefresh = this._register(new RunOnceScheduler(() => this.refresh(), 200));

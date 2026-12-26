@@ -21,7 +21,7 @@ export function scheduledMessages(plans: readonly IAutomationDescriptor[]): Map<
 		const { providerId, session } = plan.target;
 		if (!plan.enabled || plan.kind || plan.schedule.type !== 'once' || plan.nextRunAt === null || session.type !== 'continue') continue;
 		const key = JSON.stringify([sessionIdentity(providerId, session.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID),
-			threadIdentity(providerId, session.threadId, LOCAL_AGENT_HOST_PROVIDER_ID)]);
+		threadIdentity(providerId, session.threadId, LOCAL_AGENT_HOST_PROVIDER_ID)]);
 		const group = messages.get(key) ?? [];
 		group.push(plan);
 		messages.set(key, group);

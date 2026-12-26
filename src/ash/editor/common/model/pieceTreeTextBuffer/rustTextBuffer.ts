@@ -57,7 +57,7 @@ export class RustTextBuffer {
 	lineCount = 1;
 	retained = 0;
 
-	constructor(readonly store: Store) {}
+	constructor(readonly store: Store) { }
 
 	[Symbol.dispose](): void { this.dispose(); }
 
@@ -147,7 +147,7 @@ export class RustTextBuffer {
 
 	// Resolve each deleted slice once. The same text participates in no-op
 	// detection, flag updates, cursor callbacks and the portable undo payload.
-	inspect<T extends { startOffset: number; endOffset: number }>(edits: readonly T[]): (T & { range: Range; replacedText: string })[] {
+	inspect<T extends { startOffset: number; endOffset: number; }>(edits: readonly T[]): (T & { range: Range; replacedText: string; })[] {
 		if (edits.length === 1) {
 			const edit = edits[0]!;
 			const { startOffset, endOffset } = edit;
@@ -209,7 +209,7 @@ export class RustTextBuffer {
 
 	// A lone change preserves its starting position. Compute its inverse
 	// directly from the replacement, without reselecting both tree positions.
-	replaceOne(change: Operation & { range: Range }, replay?: 'undo' | 'redo'): Range | undefined {
+	replaceOne(change: Operation & { range: Range; }, replay?: 'undo' | 'redo'): Range | undefined {
 		const { rangeOffset, rangeLength, range, text } = change;
 		const lineEnd = text.indexOf('\n') + 1;
 		if (lineEnd && text.includes('\n', lineEnd)) return undefined;

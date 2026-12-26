@@ -17,7 +17,7 @@ interface RuleSet {
 /** Keeps synchronous resource matching current with workspace and configuration changes. */
 export class ResourceGlobMatcher extends Disposable {
 	private readonly rules = new Map<string | undefined, RuleSet>();
-	private lastMatch: { resource: URI; result: boolean } | undefined;
+	private lastMatch: { resource: URI; result: boolean; } | undefined;
 	private readonly expressionChanged = this._register(new Emitter<void>());
 	public readonly onExpressionChange = this.expressionChanged.event;
 

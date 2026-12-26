@@ -34,7 +34,7 @@ test('nested edits capture the last content event and restore the enclosing scop
 	const insert = () => model.applyOperations([{ range: range(0, 0, 0, 0), text: 'x' }]);
 	const outer = model.captureContentChange(() => {
 		insert();
-		assert.equal(model.captureContentChange(() => {}).change, undefined);
+		assert.equal(model.captureContentChange(() => { }).change, undefined);
 		assert.throws(() => model.captureContentChange(() => { throw new Error('failed edit'); }), /failed edit/);
 		const inner = model.captureContentChange(insert);
 		assert.equal(inner.change?.version, 3);
@@ -43,7 +43,7 @@ test('nested edits capture the last content event and restore the enclosing scop
 	assert.deepEqual(seen, [2, 3]);
 	assert.equal(outer.value, 42);
 	assert.equal(outer.change?.version, 3);
-	assert.equal(model.captureContentChange(() => {}).change, undefined);
+	assert.equal(model.captureContentChange(() => { }).change, undefined);
 });
 
 test('passive scans see the last revision of a burst without delaying content notifications', () => {

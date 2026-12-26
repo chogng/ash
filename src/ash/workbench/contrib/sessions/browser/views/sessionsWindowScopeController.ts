@@ -107,7 +107,7 @@ export class SessionsWindowScopeController {
 		};
 	}
 
-	includesDraft(id: string, owner: { getDraftSession(id: string): ISession | undefined }): boolean {
+	includesDraft(id: string, owner: { getDraftSession(id: string): ISession | undefined; }): boolean {
 		if (!this.filtered && !this.fixed) return true;
 		const draft = owner.getDraftSession(id);
 		return !!draft && this.includes(draft);

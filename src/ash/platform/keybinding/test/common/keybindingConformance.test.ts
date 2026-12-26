@@ -20,10 +20,12 @@ test('first-chord lookup tracks layouts, registrations and conditional removals'
 	const registry = new KeybindingRegistry();
 	let mappings = 0;
 	let layout = 'x';
-	const resolver = new KeybindingResolver({ registry, resolveKeybinding: () => {
-		mappings++;
-		return resolveKeybinding(parseKeybinding(layout)!, OperatingSystem.Windows);
-	} });
+	const resolver = new KeybindingResolver({
+		registry, resolveKeybinding: () => {
+			mappings++;
+			return resolveKeybinding(parseKeybinding(layout)!, OperatingSystem.Windows);
+		}
+	});
 	let disabled = false;
 	const context: Context = { getValue: <T extends ContextKeyValue>() => disabled as T };
 	const resolve = (key: string) => resolver.resolve(context, [keybindingEvent({ key })]).kind;

@@ -298,7 +298,8 @@ suite('Session browser networks', () => {
 		using f = fixture();
 		f.catalog = [
 			copySession(first, { workspace: { authorityId: 'local', root: '/local' } }),
-			copySession(second, { workspace: { authorityId: 'ssh+host-b', root: '/repo' }, chats: [
+			copySession(second, {
+				workspace: { authorityId: 'ssh+host-b', root: '/repo' }, chats: [
 					copyChat(second.chats.get()[0]!, { workspace: { authorityId: 'ssh+host-c', root: '/other' } }),
 				]
 			}),

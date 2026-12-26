@@ -232,7 +232,8 @@ suite('Session GitHub associations', () => {
 				},
 			};
 			const scope = context.addHost('remote', host);
-			const remote = copySession(session, { sessionId: scope.identity('session'), providerId: 'remote', workspace: { authorityId: 'ssh+build', root: '/work' },
+			const remote = copySession(session, {
+				sessionId: scope.identity('session'), providerId: 'remote', workspace: { authorityId: 'ssh+build', root: '/work' },
 				chats: session.chats.get().map(chat => copyChat(chat, { workspace: { authorityId: 'ssh+build', root: '/worktrees/session' } })),
 			});
 			context.catalog.push(remote);

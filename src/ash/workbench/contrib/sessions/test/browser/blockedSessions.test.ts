@@ -15,8 +15,10 @@ function session(status: 'working' | 'needsInput' | 'idle', archived = false) {
 		sessionId: 'session', title: 'Build', status: archived ? 'archived' : 'active', nextApprovalMode: 'manual',
 		chats: [
 			{ threadId: 'main', status: 'active', origin: { type: 'root' } },
-			{ threadId: 'fork', status: 'active', origin: { type: 'fork', parentThreadId: 'main', parentSequence: 1 },
-				management: { status, statusChangedAtUnixMs: 1 } },
+			{
+				threadId: 'fork', status: 'active', origin: { type: 'fork', parentThreadId: 'main', parentSequence: 1 },
+				management: { status, statusChangedAtUnixMs: 1 }
+			},
 		],
 	});
 }

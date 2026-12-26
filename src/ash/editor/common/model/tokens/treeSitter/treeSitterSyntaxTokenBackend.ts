@@ -39,7 +39,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	// Key by the immutable capture array; shifted rows and shorter edits must
 	// still rebuild their one-based, clipped ranges.
 	private recentStyledRows = 0;
-	private styledRows = new WeakMap<readonly RelativeToken[], { line: number; length: number; language: string; tokens: readonly LanguageToken[] }>();
+	private styledRows = new WeakMap<readonly RelativeToken[], { line: number; length: number; language: string; tokens: readonly LanguageToken[]; }>();
 	private readonly accurate = new Set<number>();
 	private readonly previousLine = (line: number) => this.accurate.has(line - 1) ? this.rows.get(line - 1) : undefined;
 	private readonly styles = new Map<string, TreeSitterTokenStyle | undefined>();
@@ -162,7 +162,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		// Retain only the most recent bounded, complete viewport. A single
 		// character can recolor every line (for instance opening a comment).
 		if (this.brackets.length > 512 || this.coveredRanges.ranges.length > 8) return restored;
-		const rows: { row: number; tokens: readonly RelativeToken[] }[] = [];
+		const rows: { row: number; tokens: readonly RelativeToken[]; }[] = [];
 		let tokensLeft = 4096;
 		for (const part of this.coveredRanges.ranges) {
 			if (part.length + rows.length > 256) return restored;
@@ -172,8 +172,10 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 				rows.push({ row, tokens });
 			}
 		}
-		this.inverse = { version: change.version, offset: rangeOffset, remove: text, insert: restored?.remove ?? '',
-			rows, coverage: this.coveredRanges, brackets: this.brackets };
+		this.inverse = {
+			version: change.version, offset: rangeOffset, remove: text, insert: restored?.remove ?? '',
+			rows, coverage: this.coveredRanges, brackets: this.brackets
+		};
 		return restored;
 	}
 	private cancelBackground(): void {

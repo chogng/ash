@@ -134,7 +134,7 @@ test('Desktop F5 configurations use the same persistent profile as pnpm dev', as
 	const { config, error } = parseConfigFileTextToJson(path, await readFile(path, 'utf8'));
 	assert.equal(error, undefined);
 	for (const name of ['Ash', 'Ash Agents', 'Ash (Hot Reload)', 'Ash (Native Debug)']) {
-		const launch = config.configurations.find((entry: { name: string }) => entry.name === name);
+		const launch = config.configurations.find((entry: { name: string; }) => entry.name === name);
 		assert.equal(launch?.program, '${workspaceFolder}/build/desktop/launch/electron.ts', name);
 		assert.ok(launch.args.includes('--watch'), name);
 		assert.equal(launch.env?.ASH_DEV_TEMPORARY_PROFILE, undefined, name);

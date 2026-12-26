@@ -15,7 +15,7 @@ export class AppendText {
 	}
 
 	append(text: string): void {
-		for (let i = 0; i < text.length; ) {
+		for (let i = 0; i < text.length;) {
 			const page = Math.floor(this.length / size);
 			const n = Math.min(text.length - i, size - (this.length % size));
 			this.pages[page] = (this.pages[page] ?? '') + text.slice(i, i + n);

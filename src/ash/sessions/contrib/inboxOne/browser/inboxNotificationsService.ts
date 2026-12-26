@@ -29,7 +29,7 @@ const attentionStartTimeKey = 'sessions.inboxNotifications.attentionStartTime';
 const unreadHistoryWindow = 7 * 24 * 60 * 60 * 1000;
 
 type InboxMode = 'chat' | 'code';
-type InboxWorkflow = SessionInboxState | { readonly kind: 'resumed' };
+type InboxWorkflow = SessionInboxState | { readonly kind: 'resumed'; };
 
 function isSessionOwned(request: IResolvedSessionPullRequest): boolean {
 	return !request.recordedReference || request.recordedReference.isArtifact === true;
@@ -319,7 +319,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 					.flatMap(management => management?.status === 'completed' || management?.status === 'readyForReview' ? [management.statusChangedAtUnixMs] : []);
 				for (const thread of threads) {
 					const updatedAt = thread.updatedAt.get();
-				if (!thread.management.get() && thread.executionStatus.get() === 'completed' && updatedAt) completionTimes.push(updatedAt.getTime());
+					if (!thread.management.get() && thread.executionStatus.get() === 'completed' && updatedAt) completionTimes.push(updatedAt.getTime());
 				}
 				const completedAt = completionTimes.reduce((latest, time) => Math.max(latest, time), 0);
 				// Before the sole Thread loads, its input notification uses the Session timestamp.

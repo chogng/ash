@@ -36,7 +36,7 @@ export class SessionPortsService extends Disposable implements ISessionPortsServ
 		});
 		this.current = selected.map(selection => selection?.ports);
 
-		let opened: { readonly resource: string; readonly ports: ISessionPorts } | undefined;
+		let opened: { readonly resource: string; readonly ports: ISessionPorts; } | undefined;
 		this._register(autorun(reader => {
 			const { resource, ports } = selected.read(reader) ?? {};
 			if (!resource || !ports) {
