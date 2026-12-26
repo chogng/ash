@@ -202,27 +202,35 @@ async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Prom
 	}
 }
 
-test('frosted glass prioritizes live GPU updates and respects theme and transparency preferences', async () => {
+async function createFrostedGlassFixture(store: DisposableStore, isSessionsWindow: boolean) {
 	const { FrostedGlassContribution } = await import('../../electron-browser/frostedGlass.contribution.js');
 	const { ContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
 	const { AccessibilityService } = await import('../../../../../platform/accessibility/browser/accessibilityService.js');
-	const { highContrastDarkColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
 	const { IsSessionsWindowContext } = await import('../../../../common/contextkeys.js');
 	const root = document.createElement('main');
-	using configuration = new WorkbenchConfigurationService();
-	using windows = new TestAuxiliaryWindowService();
-	using layout = new TestWorkbenchLayoutService(root);
-	using themes = new TestThemeService(darkColorTheme);
-	using contexts = new ContextKeyService();
-	using accessibility = new AccessibilityService({ root, contextKeyService: contexts, configurationService: configuration });
-	using log = new NullLoggerService();
-	using changes = new Emitter<boolean>();
+	const configuration = store.add(new WorkbenchConfigurationService());
+	const windows = store.add(new TestAuxiliaryWindowService());
+	const layout = store.add(new TestWorkbenchLayoutService(root));
+	const themes = store.add(new TestThemeService(darkColorTheme));
+	const contexts = store.add(new ContextKeyService());
+	IsSessionsWindowContext.bindTo(contexts).set(isSessionsWindow);
+	const accessibility = store.add(new AccessibilityService({ root, contextKeyService: contexts, configurationService: configuration }));
+	const log = store.add(new NullLoggerService());
+	const changes = store.add(new Emitter<boolean>());
 	const host = {
 		isGPUCompositingEnabled: async () => false,
 		onDidChangeGPUCompositing: changes.event,
 	} as unknown as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi;
-	using glass = new FrostedGlassContribution(host, layout, windows, configuration, contexts, themes, accessibility, log);
+	const createGlass = () => store.add(new FrostedGlassContribution(host, layout, windows, configuration, contexts, themes, accessibility, log));
 	const opacity = () => root.style.getPropertyValue('--ash-glass-opacity');
+	return { root, configuration, themes, changes, createGlass, opacity };
+}
+
+test('frosted glass prioritizes live GPU updates and respects theme and transparency preferences', async () => {
+	const { highContrastDarkColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
+	using store = new DisposableStore();
+	const { configuration, themes, changes, createGlass, opacity } = await createFrostedGlassFixture(store, false);
+	createGlass();
 	assert.equal(opacity(), '');
 	changes.fire(true);
 	await Promise.resolve();
@@ -238,10 +246,29 @@ test('frosted glass prioritizes live GPU updates and respects theme and transpar
 	assert.equal(opacity(), '65%');
 	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
 	assert.equal(opacity(), '');
-	IsSessionsWindowContext.bindTo(contexts).set(true);
-	changes.fire(false);
-	changes.fire(true);
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, true);
 	assert.equal(opacity(), '65%');
+});
+
+test('Agents window frosted glass ignores Modern UI changes and follows its own settings', async () => {
+	using store = new DisposableStore();
+	const { root, configuration, changes, createGlass, opacity } = await createFrostedGlassFixture(store, true);
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
+	const glass = createGlass();
+	changes.fire(true);
+	assert.equal(opacity(), '80%');
+	const setProperty = mock.method(root.style, 'setProperty');
+	store.add(toDisposable(() => setProperty.mock.restore()));
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, true);
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
+	assert.equal(setProperty.mock.callCount(), 0);
+	assert.equal(opacity(), '80%');
+	await configuration.updateValue(WorkbenchConfiguration.modernUIFrostedGlassOpacity, 75);
+	assert.equal(opacity(), '75%');
+	await configuration.updateValue(WorkbenchConfiguration.modernUIFrostedGlass, false);
+	assert.equal(opacity(), '');
+	await configuration.updateValue(WorkbenchConfiguration.modernUIFrostedGlass, true);
+	assert.equal(opacity(), '75%');
 	glass.dispose();
 	assert.equal(opacity(), '');
 	assert.equal(root.classList.contains('ash-frosted-glass'), false);

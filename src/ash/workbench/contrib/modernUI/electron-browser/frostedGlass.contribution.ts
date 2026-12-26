@@ -30,13 +30,14 @@ export class FrostedGlassContribution extends Disposable {
 		@ILogService log: ILogService,
 	) {
 		super();
+		const requiredSettings = [modernUIFrostedGlass];
+		if (contexts.getValue(IsSessionsWindowContext.key) !== true) requiredSettings.push(modernUI);
 		let compositing: boolean | undefined;
 		const update = () => {
 			const scheme = themes.getColorTheme().colorScheme;
 			const enabled = compositing === true && !accessibility.isTransparencyReduced()
 				&& scheme !== ColorScheme.HighContrastDark && scheme !== ColorScheme.HighContrastLight
-				&& (contexts.getValue(IsSessionsWindowContext.key) === true || config.getValue<boolean>(modernUI) === true)
-				&& config.getValue(modernUIFrostedGlass) === true;
+				&& requiredSettings.every(setting => config.getValue<boolean>(setting) === true);
 			const opacity = config.getValue<number>(modernUIFrostedGlassOpacity);
 			for (const root of layout.containers) {
 				root.classList.toggle('ash-frosted-glass', enabled);
@@ -46,7 +47,7 @@ export class FrostedGlassContribution extends Disposable {
 		};
 		this._register(windows.onDidOpenWindow(update));
 		this._register(config.onDidChangeConfiguration(change => {
-			if ([modernUI, modernUIFrostedGlass, modernUIFrostedGlassOpacity].some(setting => change.affectsConfiguration(setting))) update();
+			if (change.affectsConfiguration(modernUIFrostedGlassOpacity) || requiredSettings.some(setting => change.affectsConfiguration(setting))) update();
 		}));
 		this._register(themes.onDidColorThemeChange(update));
 		this._register(accessibility.onDidChangeReducedTransparency(update));

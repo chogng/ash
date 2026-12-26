@@ -987,7 +987,6 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [
 				defaults.get(SessionsConfiguration.showSessionActivityBar),
-				defaults.get(WorkbenchConfiguration.modernUIDensity),
 				...(environment.runtime === 'electron' ? [
 					defaults.get(WorkbenchConfiguration.modernUIFrostedGlass),
 					defaults.get(WorkbenchConfiguration.modernUIFrostedGlassOpacity),

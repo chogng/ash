@@ -115,7 +115,7 @@ import { IWorkbenchEnvironmentService } from '../../../workbench/services/enviro
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';
 import { ILocaleService, LocalizationConfiguration } from '../../../workbench/services/localization/common/locale.js';
 import { createEmptyTestLanguagePacks, createTestLocaleService } from '../../../workbench/services/localization/test/common/localizationTestUtils.js';
-import { localize } from '../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../nls.js';
 import { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
 import { IChatListCatalog, type ArchivedCatalogConversation } from '../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
@@ -868,8 +868,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const languageList = window.document.getElementById(languageControl.getAttribute('aria-controls')!);
 	const chineseOption = [...languageList!.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === '简体中文');
 	assert.ok(chineseOption);
+	const languageChanged = new Promise<string>(resolve => Event.once(onDidChangeLanguage)(resolve));
 	chineseOption.click();
-	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.equal(await languageChanged, 'zh-CN');
 	assert.equal(configuration.getValue(LocalizationConfiguration.locale), 'zh-CN');
 	assert.equal(languageControl.textContent, '简体中文');
 	assert.equal(languageControl.getAttribute('aria-label'), '界面语言');
@@ -1017,6 +1018,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.activeElement, manageShortcuts());
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
 	await preferences.open({ section: 'appearance' });
+	assert.deepEqual(groupKeys('appearance.group.layout'), ['sessions.showSessionActivityBar']);
 	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
 	assert.deepEqual(groupKeys('appearance.group.chat'), ['chat.maxContentWidth', 'sessions.chat.inputLayout']);
 	assert.deepEqual(groupKeys('appearance.group.editor'), []);
