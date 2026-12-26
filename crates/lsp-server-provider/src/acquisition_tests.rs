@@ -116,7 +116,21 @@ fn pinned_releases_cover_supported_desktop_targets() {
         rust_manifest()["ashLanguageServers"]["servers"][0]["releases"].clone(),
     )
     .unwrap();
-    assert_eq!(releases.len(), 6);
+    let mut targets = releases
+        .iter()
+        .map(|release| release.target.as_str())
+        .collect::<Vec<_>>();
+    targets.sort_unstable();
+    assert_eq!(
+        targets,
+        [
+            "aarch64-apple-darwin",
+            "aarch64-pc-windows-msvc",
+            "aarch64-unknown-linux-gnu",
+            "x86_64-pc-windows-msvc",
+            "x86_64-unknown-linux-gnu",
+        ]
+    );
     for release in releases {
         assert!(release.url.starts_with(&format!(
             "https://github.com/rust-lang/rust-analyzer/releases/download/{}/rust-analyzer-{}",
@@ -152,6 +166,7 @@ async fn probes_and_launches_with_configured_toolchain_and_environment_precedenc
             )
             .await
             .unwrap();
+        assert!(server.definition().initialization_from_settings());
         let (_, command, _) = server.definition().clone().into_launch_parts();
         assert_eq!(
             command.environment()[std::ffi::OsStr::new("RUSTUP_TOOLCHAIN")],
@@ -165,7 +180,12 @@ async fn probes_and_launches_with_configured_toolchain_and_environment_precedenc
 }
 
 fn rust_manifest() -> serde_json::Value {
-    serde_json::from_str(include_str!("../../../extensions/rust/package.json")).unwrap()
+    let root = if std::env::var_os("TEST_SRCDIR").is_some() {
+        std::path::PathBuf::from("extensions")
+    } else {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions")
+    };
+    serde_json::from_slice(&std::fs::read(root.join("rust/package.json")).unwrap()).unwrap()
 }
 fn rust_support() -> LanguageServerAcquisition {
     LanguageServerAcquisition::from_contribution(rust_manifest()["ashLanguageServers"].clone())
@@ -195,6 +215,10 @@ fn legacy_workspace_markers_are_optional_and_do_not_change_launch_policy() {
 fn contribution_rejects_incompatible_or_unsafe_recipes() {
     for (pointer, value) in [
         ("/version", serde_json::json!(2)),
+        (
+            "/servers/0/initializeFromSettings",
+            serde_json::json!("another-server"),
+        ),
         (
             "/servers/0/workspaceFiles",
             serde_json::json!(["../Cargo.toml"]),

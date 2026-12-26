@@ -227,6 +227,16 @@ pub(super) fn language_server_contributions(
         let mut servers = LanguageServerAcquisition::from_contribution(value.clone())
             .map_err(|error| format!("{}: {error}", extension.id))?;
         for server in &mut servers {
+            if let Some(kind) = server.desktop_capability() {
+                let name = super::desktop_capabilities::language_package(&extension.id, kind)?;
+                // Prepared development packages are addressed by digest. Only the product's
+                // deferred package index can authorize a capability-relative directory.
+                if let Some(package) = &extension.deferred_package
+                    && package.root().file_name() != Some(name.as_ref())
+                {
+                    return Err(format!("unexpected package for {}", extension.id));
+                }
+            }
             server
                 .bind_package(&extension.extension_location)
                 .map_err(|error| format!("{}: {error}", extension.id))?;

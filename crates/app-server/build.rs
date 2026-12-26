@@ -1,10 +1,6 @@
 use ash_tool_catalog::Source;
 
 fn main() {
-    // Bazel stages other packages outside the synthetic Cargo manifest directory.
-    println!("cargo:rerun-if-env-changed=ASH_GITHUB_TOOL_CATALOG");
-    let github_catalog = std::env::var("ASH_GITHUB_TOOL_CATALOG")
-        .unwrap_or_else(|_| "../../extensions/github/agent/tools.yaml".into());
     ash_tool_catalog::write_descriptions(
         "tool_descriptions.rs",
         &[
@@ -57,28 +53,6 @@ fn main() {
                     ("read_file", "read_file"),
                     ("write_file", "write_file"),
                     ("edit", "edit"),
-                ],
-            },
-            Source {
-                path: &github_catalog,
-                tool_set: None,
-                bindings: &[
-                    ("github_pr_read", "github_pr_read"),
-                    ("github_pr_checks", "github_pr_checks"),
-                    ("github_pr_check_details", "github_pr_check_details"),
-                    ("github_repository_read", "github_repository_read"),
-                    ("github_issue_list", "github_issue_list"),
-                    ("github_issue_read", "github_issue_read"),
-                    ("github_issue_comments", "github_issue_comments"),
-                    ("github_issue_labels", "github_issue_labels"),
-                    ("github_issue_assignees", "github_issue_assignees"),
-                    ("github_issue_create", "github_issue_create"),
-                    ("github_issue_update", "github_issue_update"),
-                    ("github_issue_comment", "github_issue_comment"),
-                    ("github_pr_list", "github_pr_list"),
-                    ("github_pr_files", "github_pr_files"),
-                    ("github_pr_reviews", "github_pr_reviews"),
-                    ("github_pr_create", "github_pr_create"),
                 ],
             },
             Source {

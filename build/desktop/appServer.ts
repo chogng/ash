@@ -1,4 +1,4 @@
-import { type FSWatcher, readFileSync, statSync, watch } from 'node:fs';
+import { type FSWatcher, statSync, watch } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -8,10 +8,10 @@ import { generateProtocol, protocolSourceDirectories } from '../protocol/generat
 import { runPython } from '../python.ts';
 import type { SubsecondBuilder } from './subsecond.ts';
 import { LiveBuilder } from './liveBuild.ts';
+import { nativeExtensions, internalExtensionSource, isNativeExtensionSource, languageExtensions, languageSourceFilter, terminalCrates } from './sourceLayout.ts';
 import { watchNativeFile } from '../lib/watchNativeFile.ts';
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
-const terminalCrates = new Set<string>(JSON.parse(readFileSync(resolve(repositoryRoot, 'build/source-layout.json'), 'utf8')).terminalCrates);
 const sharedRustSource = resolve(repositoryRoot, 'crates');
 const rustSdkSource = resolve(repositoryRoot, 'sdk/rust');
 const remoteServerSource = resolve(repositoryRoot, 'remote-server');
@@ -62,6 +62,7 @@ export async function watchAppServer(options: {
 	let buildRequested = !options.skipInitial;
 	let protocolRequested = buildRequested;
 	let fullBuildRequired = buildRequested;
+	let prepareResources = false;
 	let protocolDirectories: string[] | undefined;
 	let manifestRevision = 0;
 	let protocolManifestRevision = -1;
@@ -73,6 +74,9 @@ export async function watchAppServer(options: {
 	let subsecond = options.subsecond;
 	const cancellation = new AbortController();
 	const watchers: Pick<FSWatcher, 'close'>[] = [];
+	const extensionRoots = options.protocolOnly || options.javascriptRuntime === 'packaged-node' ? [] : [...nativeExtensions, ...languageExtensions].map(name => `extensions/${name}`);
+	let isLanguageSource = languageSourceFilter(resolve(repositoryRoot, 'extensions'));
+	let languageResourcesChanged = false;
 	const watchStarted = Date.now();
 	const observedFiles = new Map<string, string>();
 	const environment = options.environment ?? process.env;
@@ -91,6 +95,12 @@ export async function watchAppServer(options: {
 		for (const source of [sharedRustSource, rustSdkSource, remoteServerSource]) {
 			const ignoredTarget = relativeWatchedDirectory(source, targetDirectory);
 			watchers.push(watch(source, { recursive: true }, (event, file) => requestBuild(source, file, event, fileName => shouldRebuildAppServer(fileName, ignoredTarget))));
+		}
+		for (const root of extensionRoots) {
+			const source = resolve(repositoryRoot, root);
+			const language = languageExtensions.has(basename(source));
+			watchers.push(watch(source, { recursive: true }, (event, file) => requestBuild(source, file, event,
+				path => !!path && (!language || path === 'package.json' || isLanguageSource(root + '/' + path)) && !path.split(/[\\/]/u).some(part => part.startsWith('.') || ['target', 'node_modules', 'tests', 'test'].includes(part)))));
 		}
 		if (process.platform === 'darwin') {
 			// libuv filters non-recursive directory events after FSEvents delivers
@@ -116,7 +126,7 @@ export async function watchAppServer(options: {
 	}
 	options.signal?.throwIfAborted();
 	console.log('[app-server] Watching Rust App Server sources');
-	log('Build watcher started', { roots: ['crates', 'sdk/rust', 'remote-server', 'Cargo.toml', 'Cargo.lock'], initialBuild: buildRequested, buildLog: options.buildLog });
+	log('Build watcher started', { roots: ['crates', 'sdk/rust', 'remote-server', ...extensionRoots, 'Cargo.toml', 'Cargo.lock'], initialBuild: buildRequested, buildLog: options.buildLog });
 	if (buildRequested) void drainBuilds();
 	return stop;
 
@@ -175,6 +185,34 @@ export async function watchAppServer(options: {
 				};
 				const started = performance.now();
 				let contextDirectory: string | undefined;
+				// A new manifest or resource must travel with the matching executable.
+				// Keep this obligation across failed preparations and intervening saves.
+				for (const file of files) {
+					if (!file.startsWith('extensions/')) continue;
+					if (isLanguageSource(file)) languageResourcesChanged = true;
+					else if (!isNativeExtensionSource(file)) prepareResources = true;
+				}
+				fullBuildRequired ||= prepareResources;
+				const owners = files.map(file => file.startsWith('extensions/') ? file.split('/')[1] : internalExtensionSource(file));
+				if (!options.protocolOnly && options.javascriptRuntime !== 'packaged-node' && !fullBuildRequired && !protocolRequested
+					&& owners.length && owners.every((name): name is string => name !== undefined)) {
+					const names = new Set(owners);
+					log('Build started', { ...context, mode: 'extension' });
+					let failed = false;
+					for (const name of names) {
+						if (stopped) break;
+						try {
+							await runPython(['-B', 'build/desktop/develop.py', '--extension-only', name], {
+								cwd: repositoryRoot, environment, operation: `${name} extension build`, signal: cancellation.signal,
+							});
+						} catch (error) {
+							failed = true;
+							log(stopped ? 'Build cancelled' : 'Build failed', { ...context, mode: 'extension', name, durationMillis: Math.round(performance.now() - started) }, error);
+						}
+					}
+					if (!failed && !stopped) log('Build completed', { ...context, mode: 'extension', durationMillis: Math.round(performance.now() - started) });
+					continue;
+				}
 				if (!options.protocolOnly && !fullBuildRequired && !protocolRequested && options.javascriptRuntime !== 'packaged-node'
 					&& files.length > 0 && files.every(file => file.startsWith('crates/pdf-worker/src/') && file.endsWith('.rs'))) {
 					log('Build started', { ...context, mode: 'pdf-worker' });
@@ -251,7 +289,17 @@ export async function watchAppServer(options: {
 					contextDirectory = await mkdtemp(join(tmpdir(), 'ash-development-build-'));
 					const contextFile = join(contextDirectory, 'context.json');
 					await writeFile(contextFile, JSON.stringify(context));
-					await runBackendBuild(contextFile);
+					// The next full runtime must include any previously published language changes.
+					if (prepareResources || languageResourcesChanged) {
+						const { prepareBuiltinExtensions } = await import('../builtin/extensions.ts');
+						await prepareBuiltinExtensions();
+						await prepareAppServer('host-provided-node', cancellation.signal, { ...environment, ASH_DEV_BUILD_CONTEXT_FILE: contextFile });
+						prepareResources = false;
+						languageResourcesChanged = false;
+						isLanguageSource = languageSourceFilter(resolve(repositoryRoot, 'extensions'));
+					} else {
+						await runBackendBuild(contextFile);
+					}
 					fullBuildRequired = false;
 					cancellation.signal.throwIfAborted();
 					log('Build completed', { ...context, mode: 'runtime', durationMillis: Math.round(performance.now() - started) });

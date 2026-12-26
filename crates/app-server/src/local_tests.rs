@@ -7349,7 +7349,10 @@ async fn github_tool_catalog_follows_profile_enablement_without_starting_the_pro
     let response = details(2, "github_issue_create").await;
     assert_eq!(
         response["result"]["description"],
-        crate::tool_descriptions::GITHUB_ISSUE_CREATE
+        crate::github_extension::agent_tools::definitions()
+            .find(|definition| definition.name().as_str() == "github_issue_create")
+            .unwrap()
+            .description()
     );
     let schema = &response["result"]["inputSchema"];
     assert_eq!(schema["properties"]["labels"]["items"]["type"], "string");

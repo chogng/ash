@@ -87,12 +87,16 @@ def _cleanup_generations(directory: Path, current: str) -> None:
             immutable.unlink()
 
 
+GITHUB_CATALOG = "ash-resources/extensions/github/agent/tools.yaml"
+
+
 def publish_generation(
     package: Path,
     binaries: dict[str, Path],
     directory: Path,
     *,
     symbol_directories: dict[str, Path] | None = None,
+    github_catalog: Path | None = None,
     publication: dict | None = None,
 ) -> tuple[bool, str]:
     # Windows link and directory APIs need extended paths for packaged resource names.
@@ -104,7 +108,12 @@ def publish_generation(
     # have linked its objects but not yet committed current.json.
     with _exclusive_lock(directory / "publish.lock", create=True):
         result = _publish_generation(
-            package, binaries, directory, symbol_directories, publication
+            package,
+            binaries,
+            directory,
+            symbol_directories,
+            publication,
+            github_catalog,
         )
         _cleanup_generations(directory, result[1])
         return result
@@ -116,6 +125,7 @@ def _publish_generation(
     directory: Path,
     symbol_directories: dict[str, Path] | None,
     publication: dict | None,
+    github_catalog: Path | None,
 ) -> tuple[bool, str]:
     # Cargo may rewrite its outputs on the next build. Freeze only changed binary contents;
     # generations share executable objects through hard links. Declarative resource readers
@@ -134,6 +144,8 @@ def _publish_generation(
             for name, path in binaries.items()
         }
     )
+    if github_catalog:
+        files[GITHUB_CATALOG] = github_catalog
     digests = {name: sha256(path) for name, path in sorted(files.items())}
     contents = {"version": 1, "resources": str(package.resolve()), "binaries": digests}
     copied_directories = {"ash-resources": package / "ash-resources"}
@@ -180,17 +192,55 @@ def leased_binary_generation(binaries: dict[str, Path], directory: Path):
 
 
 def publish_binary_generation(
-    binary: Path, directory: Path, *, base_runtime: str
+    binary: Path,
+    directory: Path,
+    *,
+    base_runtime: str,
+    resources: Path | None = None,
+    github_catalog: Path | None = None,
 ) -> tuple[bool, str]:
     """Update an independently replaceable helper for exactly one serving runtime."""
-    directory.mkdir(parents=True, exist_ok=True)
     name = f"bin/{binary.name}"
-    digests = {name: sha256(binary)}
+    files = {name: binary}
+    if github_catalog:
+        files[GITHUB_CATALOG] = github_catalog
+    # The base generation identifies immutable executable-relative assets.
+    copied = (
+        {f"ash-resources/extensions/{resources.name}": resources} if resources else {}
+    )
+    return _publish_extension(directory, base_runtime, files, copied)
+
+
+def publish_language_generation(
+    resources: Path, directory: Path, *, base_runtime: str
+) -> tuple[bool, str]:
+    """Freeze a settings declaration or the declaration plus its bundled Node package."""
+    files = {
+        "ash-resources/" + path.relative_to(resources).as_posix(): path
+        for path in resources.rglob("*")
+        if path.is_file()
+    }
+    if (
+        len(files) > 4096
+        or sum(p.stat().st_size for p in files.values()) > 64 * 1024 * 1024
+    ):
+        raise ValueError("Language extension exceeds the resource budget")
+    return _publish_extension(directory, base_runtime, files, {})
+
+
+def _publish_extension(
+    directory: Path,
+    base_runtime: str,
+    files: dict[str, Path],
+    copied: dict[str, Path],
+) -> tuple[bool, str]:
+    directory.mkdir(parents=True, exist_ok=True)
+    digests = {name: sha256(path) for name, path in files.items()}
     identity = json.dumps(
         {"base_runtime": base_runtime, "binaries": digests}, sort_keys=True
     )
     with _exclusive_lock(directory / "publish.lock", create=True):
-        result = _publish_files({name: binary}, digests, identity, {}, {}, directory)
+        result = _publish_files(files, digests, identity, copied, {}, directory)
         _cleanup_generations(directory, result[1])
         return result
 
@@ -233,6 +283,11 @@ def _publish_files(
             for name, source in copied_directories.items():
                 shutil.copytree(source, staging / name)
             for name, source in files.items():
+                if name.startswith("ash-resources/") and name != "ash-resources/bwrap":
+                    destination = staging / name
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, destination)
+                    continue
                 immutable = objects / digests[name]
                 if not immutable.exists():
                     temporary = objects / f".{uuid.uuid4()}.tmp"

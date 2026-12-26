@@ -50,6 +50,10 @@ _BINARIES = {
     ),
     "ash-app-server": ("ash-app-server", "--server-bin"),
     "ash-pdf-worker": ("ash-pdf-worker", "--pdf-worker-bin"),
+    "ash-app-tools-verdict": ("ash-app-tools-verdict", "--app-tools-verdict-bin"),
+    "ash-connectors-catalog": ("ash-connectors-catalog", "--connectors-catalog-bin"),
+    "ash-dictation-policy": ("ash-dictation-policy", "--dictation-policy-bin"),
+    "ash-voice-policy": ("ash-voice-policy", "--voice-policy-bin"),
     "ash-app-server-daemon": ("ash-app-server-daemon", "--app-server-daemon-bin"),
     "ash-code-mode-host": ("ash-code-mode-host", "--code-mode-host-bin"),
     "ash-computer-use": ("ash-computer-use", "--computer-use-bin"),
@@ -154,7 +158,14 @@ def build_binaries(
         spec.is_windows and on_rebuilt_binary is not None
     )
     # Publish these executables independently without changing their Cargo feature graph.
-    local_hosts = {"ash-computer-use", "ash-pdf-worker"}
+    local_hosts = {
+        "ash-computer-use",
+        "ash-pdf-worker",
+        "ash-app-tools-verdict",
+        "ash-connectors-catalog",
+        "ash-dictation-policy",
+        "ash-voice-policy",
+    }
     if not joint_media:
         local_hosts |= media_hosts
     shared = [name for name in missing if name not in local_hosts]

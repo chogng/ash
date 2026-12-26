@@ -18,7 +18,17 @@ use ash_install_context::InstallContext;
 use ash_package_store::CapabilitySource;
 use std::time::Duration;
 
-pub(super) const TYPESCRIPT: &str = "desktop-typescript";
+/// Product bindings are closed over the built-in owner. A manifest cannot select a
+/// download URL, a filesystem root or another extension's capability.
+pub(super) fn language_package(owner: &str, kind: &str) -> Result<&'static str, String> {
+    match (owner, kind) {
+        ("vscode.typescript", "desktop-typescript") => Ok("typescript-basics"),
+        _ => Err(format!(
+            "unsupported language capability {kind} for {owner}"
+        )),
+    }
+}
+
 pub(super) const DEBUG: &str = "desktop-debug";
 
 pub(super) fn install_native_grammar_resolver(

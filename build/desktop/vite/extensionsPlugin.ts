@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { browserExtensionRoots, browserExtensionWatchFiles, prepareBuiltinExtensions } from '../../builtin/extensions.ts';
+import { isNativeExtensionSource, languageSourceFilter } from '../sourceLayout.ts';
 import { watchRebuild } from '../../lib/watchRebuild.ts';
 import { createLocalizationWatchFilter, generateLocalization, isLocalizationInput, localizationWatchRoots } from '../../resources/localization.ts';
 
@@ -60,6 +61,9 @@ export function browserExtensionsPlugin(): Plugin {
 		},
 		async configureServer(server) {
 			const dependencies = new Set<string>();
+			// Web and UI-only sessions have no independent language publisher.
+			const languagePublisher = process.env.ASH_DEV_APP_SERVER_RELOAD === '1' && process.env.ASH_WEB_APP_SERVER !== '1';
+			let isLanguageSource = languageSourceFilter(browserExtensionRoots[0]);
 			const updateWatchFiles = async () => {
 				const files = await browserExtensionWatchFiles();
 				dependencies.clear();
@@ -69,16 +73,21 @@ export function browserExtensionsPlugin(): Plugin {
 			await updateWatchFiles();
 			server.watcher.add([...browserExtensionRoots, ...localizationWatchRoots]);
 			const shouldPrepareLocalization = localizationFilter ?? await createLocalizationWatchFilter();
+			const isBackendSource = (path: string) => {
+				const file = 'extensions/' + relative(browserExtensionRoots[0], path).replaceAll('\\', '/');
+				return isNativeExtensionSource(file) || (languagePublisher && isLanguageSource(file));
+			};
 			const isExtensionInput = (path: string) => dependencies.has(resolve(path)) || browserExtensionRoots.some(root => {
 				const inside = relative(root, path);
 				return !isAbsolute(inside) && inside !== '..' && !inside.startsWith('..\\') && !inside.startsWith('../')
 					&& !inside.split(/[\\/]/).some(part => part.startsWith('.') || ['node_modules', 'test', 'target'].includes(part));
 			});
 			let localizationPublished = false;
-			stopWatching = watchRebuild(server, path => isLocalizationInput(path) || isExtensionInput(path), async paths => {
+			stopWatching = watchRebuild(server, path => !isBackendSource(path) && (isLocalizationInput(path) || isExtensionInput(path)), async paths => {
 				localizationPublished = await shouldPrepareLocalization(paths, generateLocalization) || localizationPublished;
 				if (!localizationPublished && ![...paths].some(isExtensionInput)) return false;
 				const extensions = await prepareBuiltinExtensions();
+				isLanguageSource = languageSourceFilter(browserExtensionRoots[0]);
 				await updateWatchFiles();
 				const changed = localizationPublished || extensions;
 				localizationPublished = false;

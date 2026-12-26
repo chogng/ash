@@ -1175,8 +1175,9 @@ impl EnvironmentToolRuntime {
     pub(crate) fn replace_extension(
         &self,
         extension: Option<ToolSource>,
+        definitions_changed: bool,
     ) -> Result<(), EnvironmentRuntimeError> {
-        self.replace(|state| {
+        self.replace_catalog(definitions_changed, |state| {
             state.extension = extension;
             // Reproject the same live catalog after a permission change. No reconnect
             // or new MCP session is needed to hide or restore a denied tool.
@@ -1236,6 +1237,14 @@ impl EnvironmentToolRuntime {
         &self,
         update: impl FnOnce(&mut EnvironmentToolState) -> Result<(), EnvironmentRuntimeError>,
     ) -> Result<(), EnvironmentRuntimeError> {
+        self.replace_catalog(false, update)
+    }
+
+    fn replace_catalog(
+        &self,
+        definitions_changed: bool,
+        update: impl FnOnce(&mut EnvironmentToolState) -> Result<(), EnvironmentRuntimeError>,
+    ) -> Result<(), EnvironmentRuntimeError> {
         let mut state = self
             .state
             .lock()
@@ -1288,7 +1297,12 @@ impl EnvironmentToolRuntime {
         drop(state);
         // Notify only after installation. Configuration and provider events can precede
         // reconciliation, so they cannot serve as tool-catalog invalidations.
-        if catalog_changed {
+        // Discovery omits schemas and disabled tools. A native definition edit can
+        // invalidate a saved grant without changing the visible list of capabilities.
+        if definitions_changed {
+            self.updates.publish_extension_packages_changed();
+        }
+        if catalog_changed || definitions_changed {
             self.updates.publish_agent_tools_changed(None);
         }
         Ok(())
@@ -1440,7 +1454,7 @@ impl AppServer {
             .as_ref()
             .map(|host| Arc::clone(&host.tools))
         {
-            tools.replace_extension(Some(extension.clone()))?;
+            tools.replace_extension(Some(extension.clone()), false)?;
         } else {
             let sources = std::iter::once(self.app_tool_source.clone())
                 .chain(std::iter::once(extension.clone()))

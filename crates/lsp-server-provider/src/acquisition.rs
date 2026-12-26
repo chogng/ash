@@ -75,6 +75,9 @@ enum AcquisitionLaunch {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ExecutableAcquisition {
     executable: String,
+    /// Forward only the settings section named by this server's own id.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    initialize_from_settings: bool,
     /// Empty skips PATH discovery and uses an explicit executable or the pinned release.
     #[serde(default)]
     probe_args: Vec<String>,
@@ -95,6 +98,8 @@ struct ExecutableAcquisition {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BundledNodeAcquisition {
     runtime: BundledRuntime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    desktop_capability: Option<String>,
     entrypoint: String,
     #[serde(default)]
     runtime_packages: Vec<String>,
@@ -196,6 +201,7 @@ impl LanguageServerAcquisition {
                 }
                 AcquisitionLaunch::BundledNode(recipe) => {
                     contribution.version == 2
+                        && recipe.desktop_capability.as_deref().is_none_or(valid_name)
                         && !recipe.entrypoint.is_empty()
                         && recipe.entrypoint.len() <= 1024
                         && !recipe.entrypoint.contains(['\\', ':', '\0'])
@@ -223,6 +229,14 @@ impl LanguageServerAcquisition {
             }
         }
         Ok(contribution.servers)
+    }
+
+    /// A logical product capability. Only the host may authorize its owner and location.
+    pub fn desktop_capability(&self) -> Option<&str> {
+        match &self.launch {
+            AcquisitionLaunch::BundledNode(recipe) => recipe.desktop_capability.as_deref(),
+            AcquisitionLaunch::Executable(_) => None,
+        }
     }
 
     /// Binds a bundled script to the immutable, product-owned package selected by discovery.
@@ -435,6 +449,9 @@ impl LanguageServerAcquisition {
             command.with_current_dir(dir_root),
         )?
         .with_launch_options(args, environment);
+        if recipe.initialize_from_settings {
+            definition = definition.with_initialization_from_settings();
+        }
         if let Some(options) = &recipe.initialization_options {
             definition = definition.with_initialization_options(options.clone());
         }

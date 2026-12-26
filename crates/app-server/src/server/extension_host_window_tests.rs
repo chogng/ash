@@ -906,8 +906,9 @@ async fn lldb_rust_providers_keep_client_configuration_language_and_shutdown_sep
     );
     let authorization = grant.authorize(Permission::DiscoverPlugins).unwrap();
     runtime.bind_dir(authorization.clone()).await.unwrap();
-    let deployment =
-        super::super::source::product_lldb_deployment(executable.parent().unwrap()).unwrap();
+    let mut product = super::super::product::fixture("debug-lldb");
+    product.directory = executable.parent().unwrap().to_owned();
+    let deployment = super::super::source::product_lldb_deployment(&product).unwrap();
     let entry = runtime
         .inner
         .build_entry(

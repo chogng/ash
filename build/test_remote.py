@@ -151,6 +151,10 @@ class RemotePackageTests(unittest.TestCase):
                     "ash-app-server",
                     "ash-app-server-daemon",
                     "ash-pdf-worker",
+                    "ash-app-tools-verdict",
+                    "ash-connectors-catalog",
+                    "ash-dictation-policy",
+                    "ash-voice-policy",
                     "ash-remote",
                     "ash-remote-host",
                     "ash-remote-server",
@@ -241,6 +245,22 @@ class RemotePackageTests(unittest.TestCase):
             )
             self.assertEqual(
                 b"ash-pdf-worker", (output / "bin/ash-pdf-worker").read_bytes()
+            )
+            self.assertEqual(
+                b"ash-app-tools-verdict",
+                (output / "bin/ash-app-tools-verdict").read_bytes(),
+            )
+            self.assertEqual(
+                b"ash-connectors-catalog",
+                (output / "bin/ash-connectors-catalog").read_bytes(),
+            )
+            self.assertEqual(
+                b"ash-dictation-policy",
+                (output / "bin/ash-dictation-policy").read_bytes(),
+            )
+            self.assertEqual(
+                b"ash-voice-policy",
+                (output / "bin/ash-voice-policy").read_bytes(),
             )
             self.assertEqual(
                 b"node", (output / "ash-resources/node/bin/node").read_bytes()

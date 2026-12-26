@@ -53,13 +53,20 @@ impl RuntimeInner {
                 .deployments
                 .retain(|deployment| deployment.scope != source::EditorExtensionScope::Workspace);
         }
-        source_snapshot
-            .deployments
-            .extend(source::built_in_deployments(
-                self.built_in_extensions,
-                self.extension_packages_admission.clone(),
-                self.debug_access.as_ref(),
-            )?);
+        {
+            let products = self
+                .products
+                .lock()
+                .map_err(|_| ExtensionHostRuntimeError::Internal)?;
+            source_snapshot.revision.product = products.revision;
+            source_snapshot
+                .deployments
+                .extend(source::built_in_deployments(
+                    &products,
+                    self.extension_packages_admission.clone(),
+                    self.debug_access.as_ref(),
+                ));
+        }
         source_snapshot
             .deployments
             .sort_by(|left, right| left.id.cmp(&right.id));

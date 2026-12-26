@@ -9,6 +9,22 @@ impl AppServer {
     /// Collects native definitions from an isolated developer App Server for catalog export.
     /// Optional providers contribute their schemas without acquiring a runtime connection.
     pub fn tool_catalog_for_export(&self) -> Vec<ToolDefinition> {
+        self.collect_tool_catalog(crate::github_extension::agent_tools::definitions())
+    }
+
+    /// Offline developer export only. The caller-supplied data never enters the live registry.
+    pub fn tool_catalog_for_export_from(
+        &self,
+        github_catalog: &std::path::Path,
+    ) -> Result<Vec<ToolDefinition>, String> {
+        let github = crate::github_extension::agent_tools::catalog::for_export(github_catalog)?;
+        Ok(self.collect_tool_catalog(github.into_iter()))
+    }
+
+    fn collect_tool_catalog(
+        &self,
+        github: impl Iterator<Item = ash_tools::ToolDefinition>,
+    ) -> Vec<ToolDefinition> {
         let mut definitions = self
             .local_tool_runtime()
             .map(|ports| ports.definitions())
@@ -22,7 +38,7 @@ impl AppServer {
             image_generation::image_tool_definition(),
         ]
         .into_iter()
-        .chain(crate::github_extension::agent_tools::definitions())
+        .chain(github)
         .map(|definition| to_protocol_tool_definition(&definition).expect("native function tool"));
 
         // A live Session supplies its own aliases.

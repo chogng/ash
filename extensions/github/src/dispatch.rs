@@ -262,6 +262,16 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .review_pull_request(&repository, number, &commit, event, &body, &comments)
             .await
             .map(GitHubResponse::ReviewPullRequest),
+        GitHubRequest::ApplyPullRequest {
+            repository,
+            number,
+            commit,
+            action,
+        } => {
+            client
+                .apply_pull_request(&repository, number, &commit, action)
+                .await
+        }
         GitHubRequest::MergePullRequest {
             repository,
             number,

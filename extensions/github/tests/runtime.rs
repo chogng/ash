@@ -98,7 +98,7 @@ impl HttpClient for Http {
                     Instant::now() < until,
                     "host did not cancel its HTTP worker"
                 );
-                std::thread::sleep(Duration::from_millis(5));
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
             if let Some(credentials) = self.revoke.lock().unwrap().take() {
                 credentials.revoked.store(true, Ordering::Release);
@@ -207,6 +207,47 @@ fn write() -> GitHubRequest {
         number: 7,
         body: "reply".into(),
     }
+}
+
+#[test]
+fn published_catalog_is_the_exact_compiled_input() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ash-github-extension"))
+        .arg("--export-agent-catalog")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("agent/tools.yaml"))
+            .unwrap()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_switches_programs_lazily_and_holds_the_new_lease() {
+    static PROGRAM: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    static LEASE: std::sync::OnceLock<std::sync::Weak<std::fs::File>> = std::sync::OnceLock::new();
+    let f = Fixture::new();
+    f.request(read()).await.unwrap();
+    let replacement = f
+        ._profile
+        .path()
+        .join(format!("replacement{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_ash-github-extension"), &replacement).unwrap();
+    PROGRAM.set(replacement).unwrap();
+    f.runtime.follow_development(|| {
+        let path = PROGRAM.get()?.clone();
+        let lease = Arc::new(std::fs::File::open(&path).unwrap());
+        LEASE.set(Arc::downgrade(&lease)).unwrap();
+        Some((path, lease))
+    });
+    assert!(LEASE.get().is_none());
+    assert!(matches!(
+        f.request(read()).await,
+        Ok(GitHubResponse::Comments(_))
+    ));
+    assert!(LEASE.get().unwrap().upgrade().is_some());
+    assert_eq!(f.http.requests.lock().unwrap().len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -753,7 +794,8 @@ async fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocati
     .await
     .unwrap();
     assert!(
-        matches!(delta, GitHubResponse::SyncIssues(page) if page.data == github::IssueSyncData::Unchanged)
+        matches!(delta, GitHubResponse::SyncIssues(page) if page.data == github::IssueSyncData::Unchanged
+            && page.cursor.since_ms == 1_767_225_600_000 && page.cursor.etag.as_deref() == Some("\"empty\"") && page.next_page.is_none())
     );
     let single = sync(github::IssueSyncQuery::Tracked { number: 7 })
         .await
@@ -784,4 +826,172 @@ async fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocati
             .iter()
             .all(|h| !h.name().eq_ignore_ascii_case("authorization"))
     }));
+}
+
+fn reviewed_pr() -> serde_json::Value {
+    serde_json::json!({
+        "number":7, "node_id":"pr7", "title":"Fix it",
+        "html_url":"https://github.com/team/repo/pull/7", "state":"open", "draft":false,
+        "head":{"ref":"feature","sha":"a".repeat(40),"repo":{"full_name":"contributor/fork"}},
+        "base":{"ref":"main","sha":"b".repeat(40),"repo":{"full_name":"team/repo"}}
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_reviewed_action_during_preflight_does_not_leave_a_possible_write() {
+    let f = Fixture::new();
+    let source = CancellationSource::new();
+    let client = GitHub::for_account(f.credentials.clone(), f.provider.clone(), source.token())
+        .await
+        .unwrap();
+    f.http.block.store(true, Ordering::Release);
+    let call = tokio::spawn(async move {
+        client
+            .merge_reviewed_pull_request(
+                &repository(),
+                7,
+                &"a".repeat(40),
+                github::MergeMethod::Merge,
+                None,
+            )
+            .await
+    });
+    f.wait_for_http();
+    source.cancel();
+    assert_eq!(call.await.unwrap().unwrap_err(), Error::Cancelled);
+    assert!(f.http.cancelled.load(Ordering::Acquire));
+    let requests = f.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method(), HttpMethod::Get);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reviewed_merge_binds_the_fork_and_branch_and_never_replays_an_unknown_submission() {
+    let f = Fixture::new();
+    let source = CancellationSource::new();
+    let client = GitHub::for_account(f.credentials.clone(), f.provider.clone(), source.token())
+        .await
+        .unwrap();
+    assert!(f.provider.supports_reviewed_actions().await.unwrap());
+    let repo = repository();
+    let sha = "a".repeat(40);
+    let merge = async || {
+        client
+            .merge_reviewed_pull_request(
+                &repo,
+                7,
+                &sha,
+                github::MergeMethod::Squash,
+                Some(github::PullRequestTarget {
+                    head_repository: "Contributor/Fork".into(),
+                    head_branch: "feature".into(),
+                    base_branch: "main".into(),
+                }),
+            )
+            .await
+    };
+    for (pointer, value) in [
+        ("/head/sha", serde_json::json!("c".repeat(40))),
+        ("/head/repo/full_name", serde_json::json!("someone/fork")),
+        ("/head/ref", serde_json::json!("other")),
+        ("/base/ref", serde_json::json!("release")),
+        ("/base/repo/full_name", serde_json::json!("other/repo")),
+        ("/draft", serde_json::json!(true)),
+        ("/state", serde_json::json!("closed")),
+    ] {
+        let mut changed = reviewed_pr();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        f.http.responses.lock().unwrap().push_back((200, changed));
+        assert!(
+            matches!(merge().await, Err(Error::Conflict(_))),
+            "{pointer}"
+        );
+    }
+    let failure = (502, serde_json::json!({}));
+    f.http.responses.lock().unwrap().extend([
+        failure.clone(),
+        (200, reviewed_pr()),
+        failure,
+        (200, reviewed_pr()),
+        (
+            200,
+            serde_json::json!({"sha":"b".repeat(40),"merged":true,"message":"merged"}),
+        ),
+    ]);
+    let read_error = merge().await.unwrap_err();
+    assert_ne!(read_error, Error::SubmissionUncertain);
+    assert_eq!(merge().await.unwrap_err(), Error::SubmissionUncertain);
+    assert!(
+        client
+            .merge_reviewed_pull_request(&repo, 7, &sha, github::MergeMethod::Squash, None)
+            .await
+            .unwrap()
+            .merged
+    );
+    let requests = f.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 12);
+    for (index, request) in requests.iter().enumerate() {
+        if matches!(index, 9 | 11) {
+            assert_eq!(request.method(), HttpMethod::Put);
+            assert!(request.url().ends_with("/pulls/7/merge"));
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(request.body()).unwrap(),
+                serde_json::json!({"sha":sha,"merge_method":"squash"})
+            );
+        } else {
+            assert_eq!(request.method(), HttpMethod::Get);
+            assert!(request.url().ends_with("/pulls/7"));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reviewed_lifecycle_refuses_changed_targets_and_rechecks_the_grant_before_writing() {
+    let f = Fixture::new();
+    let source = CancellationSource::new();
+    let client = GitHub::for_account(f.credentials.clone(), f.provider.clone(), source.token())
+        .await
+        .unwrap();
+    let repo = repository();
+    let sha = "a".repeat(40);
+    let update = async |action| {
+        client
+            .update_reviewed_pull_request(&repo, 7, &sha, action)
+            .await
+    };
+    let mut draft = reviewed_pr();
+    draft["draft"] = serde_json::json!(true);
+    f.http.responses.lock().unwrap().extend([
+        (200,draft.clone()), (200,reviewed_pr()), (200,draft.clone()),
+        (200,serde_json::json!({"data":{"change":{"pullRequest":{"id":"pr7","headRefOid":sha,"baseRefName":"main","isDraft":false}}}})),
+        (200,draft)
+    ]);
+    let mark = |base: &str| github::PullRequestAction::MarkReady {
+        base_branch: base.into(),
+    };
+    assert!(matches!(
+        update(mark("other")).await,
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        update(github::PullRequestAction::DisableAutoMerge {
+            base_branch: "main".into()
+        })
+        .await,
+        Err(Error::Conflict(_))
+    ));
+    update(mark("main")).await.unwrap();
+    *f.http.revoke.lock().unwrap() = Some(f.credentials.clone());
+    let revoked = update(mark("main")).await.unwrap_err();
+    assert_ne!(revoked, Error::SubmissionUncertain);
+    let requests = f.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.method() == HttpMethod::Post)
+            .count(),
+        1
+    );
+    assert_eq!(requests[3].url(), "https://api.github.com/graphql");
 }

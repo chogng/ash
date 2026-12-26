@@ -71,22 +71,24 @@ pub struct SubscriptionDictationRequest {
     pub language: Option<String>,
 }
 
-/// Language hints declared by the shipping transcription adapters, independent of UI locale.
+/// Direct credential and transport binding. Language and model policy is
+/// independently supplied by the dictation policy program.
 #[cfg(feature = "cloud")]
-pub fn transcription_languages(provider: CloudTranscriptionProvider) -> &'static [&'static str] {
-    match provider {
-        CloudTranscriptionProvider::OpenAi => {
-            &["en", "zh", "es", "fr", "de", "ja", "ko", "pt", "it", "ar"]
-        }
-        CloudTranscriptionProvider::Xai => &["en", "es", "fr", "de", "ja", "ko", "pt", "it", "ar"],
-    }
-}
-
-#[cfg(feature = "cloud")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum CloudTranscriptionProvider {
     OpenAi,
     Xai,
+}
+
+#[cfg(feature = "cloud")]
+impl CloudTranscriptionProvider {
+    pub fn connection_id(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::Xai => "xai",
+        }
+    }
 }
 
 pub enum DictationRequest {

@@ -1,8 +1,9 @@
 use super::RpcError;
+use super::connector_catalog::Capabilities;
+use super::connector_catalog::Catalog;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::connectors::ConnectorAccountDto;
-use ash_app_server_protocol::protocol::connectors::ConnectorAvailableActionDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorCommandDispositionDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorCommandResultDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorConnectionStateDto;
@@ -17,7 +18,6 @@ use ash_app_server_protocol::protocol::connectors::ConnectorDisconnectResultDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorListResult;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthCancelParams;
-use ash_app_server_protocol::protocol::connectors::ConnectorOAuthMethodDto;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthRefreshParams;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthStartParams;
 use ash_app_server_protocol::protocol::connectors::ConnectorOAuthStartResult;
@@ -87,19 +87,33 @@ impl ConnectorRequestProcessor {
         self.connectors.is_some()
     }
 
-    pub(super) fn connector_list(&self) -> Result<Value, RpcError> {
+    pub(super) async fn connector_list(&self) -> Result<Value, RpcError> {
         let service = self.connector_service()?;
+        let catalog = Catalog::current().await.map_err(|error| {
+            log::warn!("Cannot load connector actions: {error}");
+            RpcError::new(-32034, AppServerErrorName::ConnectorsUnavailable)
+        })?;
         let snapshot = service.authority().snapshot();
         let connectors = snapshot
             .entries()
             .iter()
             .map(|entry| {
-                connector_dto(
-                    entry,
-                    service,
-                    self.connector_oauth.as_deref(),
-                    self.connector_device_oauth.as_deref(),
-                )
+                let definition = entry.definition();
+                let device = self.connector_device_oauth.as_deref();
+                let choices = catalog.choices(Capabilities {
+                    mcp: matches!(
+                        definition.runtime_binding(),
+                        ConnectorRuntimeBinding::McpServer { .. }
+                    ),
+                    browser: self
+                        .connector_oauth
+                        .as_deref()
+                        .is_some_and(|oauth| oauth.supports_definition(definition)),
+                    device: device.is_some_and(|oauth| oauth.supports(definition.id())),
+                    device_revoke: device
+                        .is_some_and(|oauth| oauth.supports_remote_revoke(definition.id())),
+                });
+                project_connector(entry, service, choices)
             })
             .collect::<Vec<_>>();
         result(&ConnectorListResult {
@@ -412,58 +426,31 @@ struct ConnectorOAuthCompleteMetadata {
     issuer: Option<String>,
 }
 
-fn connector_dto(
+// Only the authority supplies identities, generations, account data and cleanup state.
+fn project_connector(
     entry: &connectors::ConnectorEntry,
     service: &connectors::ConnectorCredentialService,
-    oauth: Option<&connectors::ConnectorOAuthService>,
-    device_oauth: Option<&connectors::ConnectorDeviceOAuthService>,
+    choices: &super::connector_catalog::Choices,
 ) -> ConnectorDto {
-    let browser_oauth_supported =
-        oauth.is_some_and(|oauth| oauth.supports_definition(entry.definition()));
-    let device_oauth_supported =
-        device_oauth.is_some_and(|oauth| oauth.supports(entry.definition().id()));
-    let oauth_supported = browser_oauth_supported || device_oauth_supported;
-    let oauth_refresh_supported = browser_oauth_supported;
-    let oauth_revoke_supported = browser_oauth_supported
-        || device_oauth.is_some_and(|oauth| oauth.supports_remote_revoke(entry.definition().id()));
-    let (connect_action, reauthorize_action) =
-        match (oauth_supported, entry.definition().runtime_binding()) {
-            (true, _) => (
-                Some(ConnectorAvailableActionDto::ConnectOAuth),
-                Some(ConnectorAvailableActionDto::ReauthorizeOAuth),
-            ),
-            (false, ConnectorRuntimeBinding::McpServer { .. }) => (
-                Some(ConnectorAvailableActionDto::ConnectApiToken),
-                Some(ConnectorAvailableActionDto::ReauthorizeApiToken),
-            ),
-            (false, ConnectorRuntimeBinding::Provider) => (None, None),
-        };
-    let (state, available_actions) = match entry.connection().state() {
+    let (state, actions) = match entry.connection().state() {
         ConnectorConnectionState::Disconnected => (
             ConnectorConnectionStateDto::Disconnected,
-            connect_action.into_iter().collect(),
+            &choices.disconnected,
         ),
-        ConnectorConnectionState::Connecting => (
-            ConnectorConnectionStateDto::Connecting,
-            vec![ConnectorAvailableActionDto::Disconnect],
-        ),
+        ConnectorConnectionState::Connecting => {
+            (ConnectorConnectionStateDto::Connecting, &choices.connecting)
+        }
         ConnectorConnectionState::Connected(account) => (
             ConnectorConnectionStateDto::Connected {
                 account: account_dto(account),
             },
-            oauth_connected_actions(OAuthLifecycleSupport {
-                refresh: oauth_refresh_supported,
-                remote_revoke: oauth_revoke_supported,
-            }),
+            &choices.connected,
         ),
         ConnectorConnectionState::Unavailable { reason } => (
             ConnectorConnectionStateDto::Unavailable {
                 reason: reason.clone(),
             },
-            connect_action
-                .into_iter()
-                .chain([ConnectorAvailableActionDto::Disconnect])
-                .collect(),
+            &choices.unavailable,
         ),
         ConnectorConnectionState::ReauthorizationRequired {
             account,
@@ -473,10 +460,7 @@ fn connector_dto(
                 account: account_dto(account),
                 previous_definition: previous_definition.as_str().to_string(),
             },
-            reauthorize_action
-                .into_iter()
-                .chain([ConnectorAvailableActionDto::Disconnect])
-                .collect(),
+            &choices.reauthorization_required,
         ),
     };
     ConnectorDto {
@@ -496,36 +480,12 @@ fn connector_dto(
         connection_generation: entry.connection().generation().get(),
         enabled: entry.connection().enabled(),
         state,
-        available_actions,
-        oauth_methods: [
-            browser_oauth_supported.then_some(ConnectorOAuthMethodDto::Browser),
-            device_oauth_supported.then_some(ConnectorOAuthMethodDto::Device),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
+        available_actions: actions.clone(),
+        oauth_methods: choices.oauth_methods.clone(),
         credential_cleanup_pending: service
             .authority()
             .credential_cleanup_pending(entry.definition().id()),
     }
-}
-
-struct OAuthLifecycleSupport {
-    refresh: bool,
-    remote_revoke: bool,
-}
-
-fn oauth_connected_actions(support: OAuthLifecycleSupport) -> Vec<ConnectorAvailableActionDto> {
-    let mut actions = Vec::new();
-    if support.refresh {
-        actions.push(ConnectorAvailableActionDto::RefreshOAuth);
-    }
-    if support.remote_revoke {
-        actions.push(ConnectorAvailableActionDto::RevokeOAuth);
-    } else {
-        actions.push(ConnectorAvailableActionDto::Disconnect);
-    }
-    actions
 }
 
 fn credential_cleanup_dto(cleanup: ConnectorCredentialCleanup) -> ConnectorCredentialCleanupDto {

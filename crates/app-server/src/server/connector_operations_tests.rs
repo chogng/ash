@@ -279,6 +279,10 @@ async fn app_server_connects_lists_notifies_and_disconnects_without_projecting_s
         "disconnected"
     );
 
+    assert_eq!(
+        listed["result"]["connectors"][0]["availableActions"],
+        serde_json::json!(["connectApiToken"])
+    );
     let connected = call(
         &server,
         &mut connection,
@@ -306,6 +310,10 @@ async fn app_server_connects_lists_notifies_and_disconnects_without_projecting_s
         serde_json::json!({}),
     )
     .await;
+    assert_eq!(
+        connected_list["result"]["connectors"][0]["availableActions"],
+        serde_json::json!(["disconnect"])
+    );
     let serialized = connected_list.to_string();
     assert!(!serialized.contains("super-secret-token"));
     assert!(!serialized.contains("credentialReference"));
@@ -498,15 +506,19 @@ async fn verify_oauth_connection(binding: ConnectorRuntimeBinding) {
     )
     .await;
     assert_eq!(completed["result"]["generation"], 3);
-    let serialized = call(
+    let connected = call(
         &server,
         &mut connection,
         5,
         "connector/list",
         serde_json::json!({}),
     )
-    .await
-    .to_string();
+    .await;
+    assert_eq!(
+        connected["result"]["connectors"][0]["availableActions"],
+        serde_json::json!(["refreshOAuth", "revokeOAuth"])
+    );
+    let serialized = connected.to_string();
     assert!(!serialized.contains("one-shot-code"));
     assert!(!serialized.contains("provider-access-token"));
 
@@ -586,15 +598,19 @@ async fn app_server_device_oauth_projects_only_user_values_and_connects_after_po
     )
     .await;
     assert_eq!(polled["result"]["status"], "connected");
-    let serialized = call(
+    let connected = call(
         &server,
         &mut connection,
         5,
         "connector/list",
         serde_json::json!({}),
     )
-    .await
-    .to_string();
+    .await;
+    assert_eq!(
+        connected["result"]["connectors"][0]["availableActions"],
+        serde_json::json!(["disconnect"])
+    );
+    let serialized = connected.to_string();
     assert!(!serialized.contains("device-access-token"));
     assert!(!serialized.contains("device-lifecycle"));
 }

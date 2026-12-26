@@ -11,5 +11,6 @@ ash_rust_binary(
     name = "ash-github-extension",
     crate_name = "github_extension",
     crate_root = "src/main.rs",
+    data = ["agent/tools.yaml"],
     deps = [":github"],
 )

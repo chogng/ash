@@ -2192,6 +2192,12 @@ async fn open_directory_server(
             GitHubExtensionRuntime::open(executable, editor_extension_policy.clone())
                 .map_err(open_error)?
         };
+        if crate::github_extension::product_executable().is_some_and(|path| runtime.matches(&path))
+        {
+            runtime.follow_development(
+                crate::github_extension::agent_tools::catalog::selected_program,
+            );
+        }
         Some(runtime)
     } else {
         None
@@ -2362,7 +2368,7 @@ async fn open_directory_server(
         server = server.with_prepared_extension_sources(root);
     }
     server.apps = apps.clone();
-    if let Some(runtime) = github_extension {
+    if let Some(runtime) = github_extension.clone() {
         server = server.with_built_in_extension_runtime(runtime);
     }
     if let Some(github) = github_oauth {
@@ -2752,6 +2758,9 @@ async fn open_directory_server(
         .environment_runtime_control()
         .ok_or_else(|| OpenAppServerError("local Directory runtime is unavailable".into()))?;
     let built_in_tools = built_in_tool_changes.map(|changes| BuiltInToolUpdates {
+        watch_github: github_extension.is_some()
+            && ash_install_context::InstallContext::current().method()
+                == ash_install_context::InstallMethod::Development,
         accounts,
         policy: editor_extension_policy,
         changes,
@@ -2811,6 +2820,7 @@ pub(crate) struct ToolConfigWatcher {
 }
 
 struct BuiltInToolUpdates {
+    watch_github: bool,
     accounts: Accounts,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     changes: std::sync::mpsc::Receiver<u64>,
@@ -2880,6 +2890,7 @@ impl ToolConfigWatcher {
         drop(connectors);
         let executor = environment_runtime.executor().clone();
         let worker = crate::host_runtime::spawn_worker(&executor, move |shutdown| async move {
+            let mut github_revision = 0;
             let mut catalog_generation = 1_u64;
             // Initial composition and watcher startup are separate moments. Apply the
             // current snapshots once after subscribing; an observed version is not proof
@@ -2920,8 +2931,18 @@ impl ToolConfigWatcher {
                     account_revisions = accounts.revisions();
                     catalog_dirty = true;
                 }
+                let github_next = if built_in_tools
+                    .as_ref()
+                    .is_some_and(|updates| updates.watch_github)
+                {
+                    crate::host_runtime::blocking(
+                        crate::github_extension::agent_tools::catalog::refresh,
+                    )
+                } else {
+                    github_revision
+                };
                 if let Some(updates) = &built_in_tools
-                    && updates.changes.try_recv().is_ok()
+                    && (github_next != github_revision || updates.changes.try_recv().is_ok())
                 {
                     while updates.changes.try_recv().is_ok() {}
                     extension_packages_dirty |= extension_packages_changes.is_some();
@@ -2938,11 +2959,13 @@ impl ToolConfigWatcher {
                     .map_err(|error| error.to_string())
                     .and_then(|source| {
                         environment_tools
-                            .replace_extension(source)
+                            .replace_extension(source, github_next != github_revision)
                             .map_err(|error| error.to_string())
                     });
                     if let Err(error) = refreshed {
                         environment_tools.record_reconcile_failure(error);
+                    } else {
+                        github_revision = github_next;
                     }
                 }
                 config_dirty |= config_changed;

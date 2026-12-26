@@ -36,6 +36,10 @@ impl ApiProvider {
 }
 #[async_trait::async_trait]
 impl GitHubProvider for ApiProvider {
+    async fn supports_reviewed_actions(&self) -> Result<bool> {
+        Ok(true)
+    }
+
     async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,

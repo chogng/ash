@@ -375,7 +375,7 @@ class CodeModeHostTests(unittest.TestCase):
         )
         # A broader invocation still owns unit tests that require those programs.
         self.assertEqual(main([*arguments, "--lib"]), 0)
-        self.assertEqual(len(prepare.call_args_list), 6)
+        self.assertEqual(len(prepare.call_args_list), 9)
 
     @patch.dict(
         "scripts.cargo.os.environ", {"ASH_TGREP_PATH": "/runtime/tgrep"}, clear=True
@@ -488,7 +488,13 @@ class CodeModeHostTests(unittest.TestCase):
                 self.assertEqual(main(["test", "-p", package, "--lib"]), 0)
                 self.assertEqual(
                     [call.args[3] for call in prepare.call_args_list],
-                    ["ash-markdown-math", "ash-debug-lldb"]
+                    [
+                        "ash-markdown-math",
+                        "ash-connectors-catalog",
+                        "ash-dictation-policy",
+                        "ash-voice-policy",
+                        "ash-debug-lldb",
+                    ]
                     + (
                         ["ash-app-server-runtime", "ash-app-server-runtime"]
                         if package == "ash-app-server-runtime"
@@ -498,6 +504,13 @@ class CodeModeHostTests(unittest.TestCase):
                 environment = run.call_args.kwargs["env"]
                 self.assertEqual(
                     environment["ASH_MARKDOWN_MATH_BIN"], "/runtime/helper"
+                )
+                self.assertEqual(
+                    environment["ASH_CONNECTORS_CATALOG_BIN"], "/runtime/helper"
+                )
+                self.assertEqual(environment["ASH_VOICE_POLICY_BIN"], "/runtime/helper")
+                self.assertEqual(
+                    environment["ASH_DICTATION_POLICY_BIN"], "/runtime/helper"
                 )
                 self.assertEqual(environment["ASH_DEBUG_LLDB_BIN"], "/runtime/helper")
                 if package == "ash-app-server-runtime":

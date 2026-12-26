@@ -494,6 +494,7 @@ impl LanguageDirectoryRoots {
 struct CatalogLanguageServer {
     acquisition: LanguageServerAcquisition,
     package: Option<Arc<DeferredExtensionPackage>>,
+    development_lease: Option<Arc<std::fs::File>>,
 }
 
 impl CatalogLanguageServer {
@@ -818,6 +819,7 @@ pub(super) struct AppServerLanguageRuntime {
     home: Option<PathBuf>,
     network_policy: ash_http_client::OutboundNetworkPolicy,
     extension_generation: Option<(u64, u64)>,
+    development: Option<development::LanguageUpdates>,
     connections: BTreeMap<u64, Arc<LanguageConnection>>,
     connection_id: Option<u64>,
     acquisitions: Arc<BTreeMap<String, CatalogLanguageServer>>,
@@ -843,6 +845,7 @@ impl AppServerLanguageRuntime {
             home: None,
             network_policy: ash_http_client::OutboundNetworkPolicy::default(),
             extension_generation: None,
+            development: None,
             connections: BTreeMap::new(),
             connection_id: None,
             acquisitions: Arc::default(),
@@ -1058,12 +1061,24 @@ impl AppServerLanguageRuntime {
             snapshot.generation,
             policy.map_or(0, |policy| policy.generation()),
         );
-        if self.extension_generation == Some(generation) {
+        // An extension or policy revision must re-authorize every overlay against its
+        // current built-in owner. Drop selections for revoked or replaced packages.
+        if self
+            .extension_generation
+            .is_some_and(|previous| previous != generation)
+        {
+            self.development = None;
+        }
+        let development = self
+            .development
+            .get_or_insert_with(development::LanguageUpdates::current);
+        let updated = development.poll(snapshot, policy);
+        if !updated && self.extension_generation == Some(generation) {
             return Ok(());
         }
         let contributions =
             super::extension_packages_language_runtime::language_server_contributions(snapshot)?;
-        let acquisitions = contributions
+        let mut acquisitions: BTreeMap<String, CatalogLanguageServer> = contributions
             .into_iter()
             .filter(|(id, _)| policy.is_none_or(|policy| policy.is_extension_enabled(id)))
             .flat_map(|(id, servers)| {
@@ -1078,16 +1093,17 @@ impl AppServerLanguageRuntime {
                         CatalogLanguageServer {
                             acquisition,
                             package: package.cloned(),
+                            development_lease: None,
                         },
                     )
                 })
             })
             .collect();
+        development.apply(&mut acquisitions);
         let mut sources = self
             .sources
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let acquisitions: BTreeMap<String, CatalogLanguageServer> = acquisitions;
         let ids = sources
             .acquisitions
             .keys()
@@ -1287,6 +1303,7 @@ impl AppServerLanguageRuntime {
 
     pub(super) fn invalidate_extensions(&mut self) {
         self.extension_generation = None;
+        self.development = None;
     }
 
     pub(super) fn reset_dirs(&mut self) {
@@ -1886,25 +1903,25 @@ impl AppServerLanguageRuntime {
             if explicit.is_none()
                 && let Some(package) = package
             {
-                if server.id == "typescript-language-server"
-                    && super::desktop_capabilities::is_declared(
-                        super::desktop_capabilities::TYPESCRIPT,
-                    )
+                if let Some(kind) = server
+                    .desktop_capability()
+                    .filter(|kind| super::desktop_capabilities::is_declared(kind))
                 {
                     let home = home_path.ok_or_else(|| {
                         ManagedLanguageServerError::Installation("Ash home is unavailable".into())
                     })?;
-                    let root = super::desktop_capabilities::install(
-                        home,
-                        network_policy.clone(),
-                        super::desktop_capabilities::TYPESCRIPT,
-                    )
-                    .await
-                    .map_err(ManagedLanguageServerError::Installation)?;
+                    let root =
+                        super::desktop_capabilities::install(home, network_policy.clone(), kind)
+                            .await
+                            .map_err(ManagedLanguageServerError::Installation)?;
                     lease = Some(ash_package_store::PackageLease::acquire(&root).map_err(
                         |error| ManagedLanguageServerError::Installation(error.to_string()),
                     )?);
-                    let extension = root.join("ash-resources/extensions/typescript-basics");
+                    // The verified package index owns this single directory component.
+                    let name = package.root().file_name().ok_or_else(|| {
+                        ManagedLanguageServerError::Unavailable(package.root().to_owned())
+                    })?;
+                    let extension = root.join("ash-resources/extensions").join(name);
                     package
                         .verify_at(&extension)
                         .map_err(|_| ManagedLanguageServerError::Unavailable(extension.clone()))?;
@@ -1987,7 +2004,13 @@ impl AppServerLanguageRuntime {
                 .await
                 .map(|runtime| match lease {
                     Some(lease) => runtime.with_lease(lease),
-                    None => runtime,
+                    None => match acquisitions
+                        .get(&server.id)
+                        .and_then(|source| source.development_lease.clone())
+                    {
+                        Some(lease) => runtime.with_lease(lease),
+                        None => runtime,
+                    },
                 })
         }
         .await;
@@ -2254,6 +2277,9 @@ fn preference(configuration: &LanguageServersConfig, server_id: &str) -> Languag
         })
 }
 
+#[path = "language_development.rs"]
+mod development;
+
 #[cfg(test)]
 #[path = "language_runtime_tests.rs"]
 mod tests;
@@ -2264,7 +2290,7 @@ fn configure_definition(
     workspace_settings: &BTreeMap<String, serde_json::Value>,
 ) -> Result<ash_lsp_manager::LanguageServerDefinition, String> {
     let mut settings = serde_json::to_value(definition.settings()).expect("JSON settings");
-    let mut initialization_options = None;
+    let mut initialization_options = definition.initialization_options().cloned();
     if let Some(config) = configuration
         .servers
         .iter()
@@ -2287,14 +2313,12 @@ fn configure_definition(
     if let Some(value) = workspace_settings.get(definition.name().as_str()) {
         merge_settings(&mut settings[definition.name().as_str()], value);
     }
-    // rust-analyzer consumes its section during initialize, before requesting
-    // workspace/configuration. Supplying only the latter starts Cargo with defaults.
-    if definition.name().as_str() == "rust-analyzer"
-        && let Some(rust_settings) = settings.get("rust-analyzer")
+    if definition.initialization_from_settings()
+        && let Some(section) = settings.get(definition.name().as_str())
     {
         merge_settings(
             initialization_options.get_or_insert_with(|| serde_json::json!({})),
-            rust_settings,
+            section,
         );
     }
     if let Some(options) = initialization_options {

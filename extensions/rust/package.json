@@ -2036,6 +2036,7 @@
           "rust"
         ],
         "executable": "rust-analyzer",
+        "initializeFromSettings": true,
         "probeArgs": [
           "--version"
         ],

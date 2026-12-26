@@ -1,0 +1,8 @@
+load("//:defs.bzl", "ash_rust_binary")
+
+ash_rust_binary(
+    name = "ash-app-tools-verdict",
+    crate_name = "ash_app_tools_verdict",
+    crate_root = "src/main.rs",
+    deps = [],
+)

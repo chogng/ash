@@ -68,6 +68,17 @@ def split_typescript(
     kind = "desktop-typescript"
     relative = Path("ash-resources/extensions/typescript-basics")
     package = resources / relative
+    manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
+    (server,) = manifest["ashLanguageServers"]["servers"]
+    entrypoint = server.get("entrypoint")
+    if (
+        server.get("desktopCapability") != kind
+        or not isinstance(entrypoint, str)
+        or not entrypoint.endswith((".cjs", ".mjs"))
+        or any(c in entrypoint for c in ("\\", ":", "\0"))
+        or any(part in ("", ".", "..") for part in entrypoint.split("/"))
+    ):
+        raise ValueError("Invalid TypeScript capability entrypoint")
     # The managed language server uses tsserver and the standard library from this
     # private package. Workspace build tasks obtain tsc from the workspace toolchain.
     compiler = package / "node_modules/typescript"
@@ -85,7 +96,7 @@ def split_typescript(
         metadata,
         spec,
         kind,
-        (relative / "server.mjs").as_posix(),
+        (relative / entrypoint).as_posix(),
         archives,
     )
     shutil.rmtree(package / "node_modules")

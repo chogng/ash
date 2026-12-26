@@ -153,6 +153,85 @@ impl GitHub {
         Ok(review)
     }
 
+    pub(crate) async fn apply_pull_request(
+        &self,
+        repository: &Repository,
+        number: u64,
+        commit: &str,
+        action: github::PullRequestAction,
+    ) -> Result<GitHubResponse> {
+        use github::PullRequestAction;
+        let preflight = async {
+            validate_number(number)?;
+            validate_commit(commit)?;
+            let pr = self.pull_request(repository, number).await?;
+            let target_matches = match &action {
+                PullRequestAction::Merge {
+                    target: Some(target),
+                    ..
+                } => {
+                    pr.base.name == target.base_branch
+                        && pr.base.repo.as_ref().is_some_and(|repo| {
+                            repo.full_name.eq_ignore_ascii_case(&format!(
+                                "{}/{}",
+                                repository.owner, repository.name
+                            ))
+                        })
+                        && pr.head.name == target.head_branch
+                        && pr.head.repo.as_ref().is_some_and(|repo| {
+                            repo.full_name.eq_ignore_ascii_case(&target.head_repository)
+                        })
+                }
+                PullRequestAction::MarkReady { base_branch }
+                | PullRequestAction::DisableAutoMerge { base_branch } => {
+                    pr.base.name == *base_branch
+                }
+                _ => true,
+            };
+            if !target_matches
+                || !pr.head.sha.eq_ignore_ascii_case(commit)
+                || pr.state != "open"
+                || pr.merged_at.is_some()
+            {
+                return Err(Error::Conflict(
+                    "Pull request target changed since review".into(),
+                ));
+            }
+            if matches!(action, PullRequestAction::Merge { .. }) && pr.draft {
+                return Err(Error::Conflict("Cannot merge a draft pull request".into()));
+            }
+            if matches!(action, PullRequestAction::EnableAutoMerge { .. })
+                && pr.auto_merge.is_some()
+            {
+                return Err(Error::Conflict("Auto-merge is already enabled".into()));
+            }
+            Ok(pr)
+        }
+        .await;
+        let pr = match preflight {
+            Ok(pr) => pr,
+            Err(error) => return Ok(GitHubResponse::PreflightFailed(error)),
+        };
+        match action {
+            PullRequestAction::Merge { method, .. } => self
+                .merge_pull_request(repository, number, commit, method)
+                .await
+                .map(GitHubResponse::MergePullRequest),
+            PullRequestAction::EnableAutoMerge { method } => self
+                .enable_auto_merge(repository, &pr, method)
+                .await
+                .map(GitHubResponse::EnableAutoMerge),
+            PullRequestAction::MarkReady { .. } => self
+                .mark_ready(repository, &pr)
+                .await
+                .map(GitHubResponse::MarkReady),
+            PullRequestAction::DisableAutoMerge { .. } => self
+                .disable_auto_merge(repository, &pr)
+                .await
+                .map(GitHubResponse::DisableAutoMerge),
+        }
+    }
+
     /// GitHub checks the reviewed commit atomically while merging.
     pub async fn merge_pull_request(
         &self,

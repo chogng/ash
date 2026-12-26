@@ -9,8 +9,7 @@ use ash_core_plugins::PluginPackageStore;
 
 #[test]
 fn product_git_activation_does_not_wait_for_workbench_restoration() {
-    let root = tempfile::tempdir().unwrap();
-    let deployment = super::product_git_deployment(root.path()).unwrap();
+    let deployment = super::product_git_deployment(&super::super::product::fixture("git")).unwrap();
     let activation = deployment.activation.as_ref().unwrap();
     assert!(activation.events.iter().any(|event| event == "*"));
     assert_eq!(deployment.params.activation_events, activation.events);
@@ -467,21 +466,17 @@ fn speech_activation_uses_only_its_declared_provider_owner() {
 
 #[test]
 fn debug_workflow_deployments_use_public_capabilities_and_separate_authority() {
-    let directory = tempfile::tempdir().unwrap();
     let javascript = super::product_debug_workflow_deployment(
-        directory.path(),
+        &super::super::product::fixture("debug-javascript"),
         "debug-javascript",
-        include_str!("../../../../../extensions/debug-javascript/package.json"),
-        "javascript-sources",
     )
     .unwrap();
     let server_ready = super::product_debug_workflow_deployment(
-        directory.path(),
+        &super::super::product::fixture("debug-server-ready"),
         "debug-server-ready",
-        include_str!("../../../../../extensions/debug-server-ready/package.json"),
-        "server-ready-sources",
     )
     .unwrap();
+
     assert_eq!(javascript.id, "ash.debug-javascript");
     // Startup must stay within the external process quota even when the host has
     // a large developer environment; only OS helper lookup facts are transferred.
@@ -546,8 +541,8 @@ fn product_workspace_trust_requires_opt_in_and_revokes_the_activation_lease() {
     use ash_file_access::Permissions;
     use std::num::NonZeroU64;
 
-    let executable = std::env::current_exe().unwrap();
-    let mut deployment = super::product_git_deployment(executable.parent().unwrap()).unwrap();
+    let mut deployment =
+        super::product_git_deployment(&super::super::product::fixture("git")).unwrap();
     let generation = NonZeroU64::new(1).unwrap();
     // The clone command must be registered even when no directory is open.
     assert!(prepare_extension(None, &deployment, generation).is_ok());

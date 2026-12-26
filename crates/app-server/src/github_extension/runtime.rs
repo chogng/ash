@@ -43,6 +43,8 @@ use std::num::NonZeroU64;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -65,11 +67,25 @@ impl ActivationAuthority for Authority {
 pub(crate) struct GitHubExtensionRuntime {
     executable: PathBuf,
     executor: tokio::runtime::Handle,
-    supervisor: tokio::sync::OnceCell<ExtensionHostSupervisor>,
+    running: std::sync::Mutex<Option<Arc<Running>>>,
+    development: std::sync::OnceLock<Selection>,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     lifecycle: tokio::sync::Mutex<CancellationSource>,
 }
+type Selection = fn() -> Option<(PathBuf, Arc<std::fs::File>)>;
+
+struct Running {
+    executable: PathBuf,
+    supervisor: ExtensionHostSupervisor,
+    executor: tokio::runtime::Handle,
+    lease: Option<Arc<std::fs::File>>,
+}
+
 impl GitHubExtensionRuntime {
+    pub(crate) fn follow_development(&self, selection: Selection) {
+        let _ = self.development.set(selection);
+    }
+
     pub(crate) fn open(
         executable: PathBuf,
         policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
@@ -78,19 +94,19 @@ impl GitHubExtensionRuntime {
         Ok(Arc::new(Self {
             executable,
             executor: tokio::runtime::Handle::current(),
-            supervisor: tokio::sync::OnceCell::new(),
+            running: std::sync::Mutex::new(None),
+            development: std::sync::OnceLock::new(),
             policy,
             lifecycle: tokio::sync::Mutex::new(CancellationSource::new()),
         }))
     }
-    fn create_supervisor(&self) -> github::Result<ExtensionHostSupervisor> {
+    fn create_supervisor(&self, executable: &Path) -> github::Result<ExtensionHostSupervisor> {
         use sha2::Digest;
-        let executable = &self.executable;
         let launcher = Arc::new(
-            ProductExecutableLauncher::new(executable.clone()).map_err(|_| unavailable())?,
+            ProductExecutableLauncher::new(executable.to_owned()).map_err(|_| unavailable())?,
         );
         let command = ExtensionLaunchCommand::new(
-            executable.clone(),
+            executable.to_owned(),
             std::iter::empty::<String>(),
             executable.parent().ok_or_else(unavailable)?,
             BTreeMap::new(),
@@ -146,7 +162,7 @@ impl GitHubExtensionRuntime {
             http,
         })
     }
-    async fn start(&self) -> github::Result<(&ExtensionHostSupervisor, CancellationToken)> {
+    async fn start(&self) -> github::Result<(Arc<Running>, CancellationToken)> {
         let mut lifecycle = self.lifecycle.lock().await;
         if !self.policy.is_extension_enabled(ID) {
             return Err(unavailable());
@@ -154,13 +170,26 @@ impl GitHubExtensionRuntime {
         if lifecycle.token().is_cancelled() {
             *lifecycle = CancellationSource::new();
         }
-        // Serialize construction with enablement changes. Failed admission can be retried.
-        let supervisor = self
-            .supervisor
-            .get_or_try_init(|| async { self.create_supervisor() })
-            .await?;
-        supervisor.start().await.map_err(|_| unavailable())?;
-        Ok((supervisor, lifecycle.token()))
+        // Hold the previous supervisor and publication lease through every in-flight
+        // call. A generation change never replays a write or starts an idle provider.
+        let selected = self.development.get().and_then(|select| select());
+        let (executable, lease) = match selected {
+            Some((path, lease)) => (path, Some(lease)),
+            None => (self.executable.clone(), None),
+        };
+        let previous = self.running.lock().map_err(|_| unavailable())?.clone();
+        let next = match previous {
+            Some(active) if active.executable == executable => active,
+            _ => Arc::new(Running {
+                supervisor: self.create_supervisor(&executable)?,
+                executable,
+                executor: self.executor.clone(),
+                lease,
+            }),
+        };
+        next.supervisor.start().await.map_err(|_| unavailable())?;
+        *self.running.lock().map_err(|_| unavailable())? = Some(next.clone());
+        Ok((next, lifecycle.token()))
     }
 }
 #[async_trait::async_trait]
@@ -169,28 +198,34 @@ impl BuiltInExtensionRuntime for GitHubExtensionRuntime {
         ID
     }
     fn is_running(&self) -> bool {
-        self.supervisor
-            .get()
-            .is_some_and(ExtensionHostSupervisor::is_running)
+        self.running
+            .lock()
+            .is_ok_and(|active| active.as_ref().is_some_and(|r| r.supervisor.is_running()))
     }
     async fn reconcile_enablement(&self) -> Result<(), ExtensionHostError> {
         let _lifecycle = self.lifecycle.lock().await;
         if !self.policy.is_extension_enabled(ID) {
             _lifecycle.cancel();
-            if let Some(supervisor) = self.supervisor.get() {
-                supervisor.shutdown().await?;
+            let active = self
+                .running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(active) = active {
+                active.supervisor.shutdown().await?;
             }
         }
         Ok(())
     }
 }
-impl Drop for GitHubExtensionRuntime {
+impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(supervisor) = self.supervisor.take() {
-            self.executor.spawn(async move {
-                let _ = supervisor.shutdown().await;
-            });
-        }
+        let supervisor = self.supervisor.clone();
+        let lease = self.lease.take();
+        self.executor.spawn(async move {
+            let _ = supervisor.shutdown().await;
+            drop(lease);
+        });
     }
 }
 struct Provider {
@@ -216,6 +251,7 @@ fn public_get(repository: &github::Repository, suffix: &str) -> github::Result<A
 
 enum Access<'a> {
     Account(&'a GitHubAuthorization),
+    Reviewed(&'a GitHubAuthorization, &'a AtomicBool),
     Environment(&'a GitHubAuthorization, String),
     PublicGet(String),
     Offline,
@@ -231,17 +267,72 @@ impl GitHubProvider for Provider {
         }
     }
 
+    async fn supports_reviewed_actions(&self) -> github::Result<bool> {
+        let (running, _) = self.runtime.start().await?;
+        Ok(running
+            .supervisor
+            .snapshot()
+            .registrations
+            .iter()
+            .any(|registration| registration.registration_id == "github.api.v3"))
+    }
+
     async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
         request: GitHubRequest,
         cancellation: &CancellationToken,
     ) -> github::Result<GitHubResponse> {
+        let reviewed = matches!(request, GitHubRequest::ApplyPullRequest { .. });
+        let submitted = AtomicBool::new(false);
+        let result = self
+            .invoke(
+                authorization,
+                request,
+                cancellation,
+                reviewed.then_some(&submitted),
+            )
+            .await;
+        if !reviewed {
+            return result;
+        }
+        // The HTTP boundary is authoritative even if the child exits between
+        // reading the target and sending the mutation.
+        match (submitted.load(Ordering::Acquire), result) {
+            (false, _) if cancellation.is_cancelled() => {
+                Ok(GitHubResponse::PreflightFailed(Error::Cancelled))
+            }
+            (
+                false,
+                Err(Error::SubmissionUncertain)
+                | Ok(GitHubResponse::PreflightFailed(Error::SubmissionUncertain)),
+            ) => Ok(GitHubResponse::PreflightFailed(unavailable())),
+            (false, Err(error) | Ok(GitHubResponse::PreflightFailed(error))) => {
+                Ok(GitHubResponse::PreflightFailed(error))
+            }
+            (false, Ok(_)) => Ok(GitHubResponse::PreflightFailed(Error::InvalidResponse(
+                "Missing GitHub mutation".into(),
+            ))),
+            (true, Ok(GitHubResponse::PreflightFailed(_))) => Err(Error::SubmissionUncertain),
+            (true, response) => response,
+        }
+    }
+}
+impl Provider {
+    async fn invoke(
+        &self,
+        authorization: Option<GitHubAuthorization>,
+        request: GitHubRequest,
+        cancellation: &CancellationToken,
+        submitted: Option<&AtomicBool>,
+    ) -> github::Result<GitHubResponse> {
         cancellation.check().map_err(|_| Error::Cancelled)?;
         // Bind an anonymous invocation to its exact resource, including during pagination.
         let access = if let Some(grant) = &authorization {
             self.validate_grant(grant).await?;
-            if let GitHubRequest::Sandbox {
+            if let Some(submitted) = submitted {
+                Access::Reviewed(grant, submitted)
+            } else if let GitHubRequest::Sandbox {
                 environment,
                 action: github::SandboxAction::Environment,
             } = &request
@@ -275,6 +366,7 @@ impl GitHubProvider for Provider {
             }
         };
         let write = request.is_write();
+        let uncertain = || write && submitted.is_none_or(|flag| flag.load(Ordering::Acquire));
         let runtime = self.runtime.clone();
         let token = cancellation.clone();
         let payload = serde_json::to_value(GitHubInvocation {
@@ -288,18 +380,24 @@ impl GitHubProvider for Provider {
             .as_millis() as u64
             + 600_000;
 
-        let (supervisor, runtime_cancellation) = runtime.start().await?;
+        let (running, runtime_cancellation) = runtime.start().await?;
         token.check().map_err(|_| Error::Cancelled)?;
-        let handle = supervisor
+        let handle = running
+            .supervisor
             .begin_invoke(ExtensionInvocation {
-                registration_id: "github.api.v2".into(),
+                registration_id: if submitted.is_some() {
+                    "github.api.v3"
+                } else {
+                    "github.api.v2"
+                }
+                .into(),
                 operation: "receiveData".into(),
                 payload,
                 deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
             })
             .await
             .map_err(|_| {
-                if write {
+                if uncertain() {
                     Error::SubmissionUncertain
                 } else {
                     unavailable()
@@ -341,7 +439,7 @@ impl GitHubProvider for Provider {
             }
         }
         .map_err(|_| {
-            if write {
+            if uncertain() {
                 Error::SubmissionUncertain
             } else if cancellation.is_cancelled() {
                 Error::Cancelled
@@ -351,7 +449,7 @@ impl GitHubProvider for Provider {
         })?;
         let response: github::Result<GitHubResponse> = serde_json::from_value(output.payload)
             .map_err(|_| {
-                if write {
+                if uncertain() {
                     Error::SubmissionUncertain
                 } else {
                     Error::InvalidResponse("Invalid GitHub provider response".into())
@@ -393,7 +491,9 @@ impl Provider {
             return Err(denied());
         }
         let grant = match access {
-            Access::Account(grant) | Access::Environment(grant, _) => Some(*grant),
+            Access::Account(grant) | Access::Reviewed(grant, _) | Access::Environment(grant, _) => {
+                Some(*grant)
+            }
             Access::PublicGet(_) => None,
             Access::Offline => return Err(denied()),
         };
@@ -494,6 +594,16 @@ impl Provider {
                 let request = HttpRequest::new(method, url, headers, body)
                     .map_err(|_| denied())?
                     .without_redirects();
+                if let Access::Reviewed(_, submitted) = access
+                    && request.method() != HttpMethod::Get
+                {
+                    cancellation.check().map_err(|_| denied())?;
+                    if !self.runtime.policy.is_extension_enabled(ID)
+                        || submitted.swap(true, Ordering::AcqRel)
+                    {
+                        return Err(denied());
+                    }
+                }
                 // Keep the existing per-attempt bound even though the API operation
                 // may make several calls (pagination, review identity checks).
                 let source = cancellation.child_source();

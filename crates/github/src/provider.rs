@@ -10,6 +10,12 @@ pub trait GitHubProvider: Send + Sync {
         Ok(())
     }
 
+    /// Older providers only accept separately prepared v2 writes. Negotiate before dispatch,
+    /// never by retrying a failed mutation.
+    async fn supports_reviewed_actions(&self) -> Result<bool> {
+        Ok(false)
+    }
+
     async fn call(
         &self,
         authorization: Option<GitHubAuthorization>,
@@ -192,6 +198,12 @@ pub enum GitHubRequest {
         body: String,
         comments: Vec<ReviewCommentInput>,
     },
+    ApplyPullRequest {
+        repository: Repository,
+        number: u64,
+        commit: String,
+        action: PullRequestAction,
+    },
     MergePullRequest {
         repository: Repository,
         number: u64,
@@ -372,6 +384,7 @@ impl GitHubRequest {
             | Self::SyncIssueLabels { .. }
             | Self::CreateLinkedIssueBranch { .. }
             | Self::ReviewPullRequest { .. }
+            | Self::ApplyPullRequest { .. }
             | Self::MergePullRequest { .. }
             | Self::MarkReady { .. }
             | Self::DisableAutoMerge { .. }
@@ -477,6 +490,8 @@ pub enum GitHubResponse {
     PullRequestFiles(PullRequestFiles),
     PullRequestReviews(Page<PullRequestReview>),
     ReviewPullRequest(PullRequestReview),
+    /// Validation or read failed before the provider attempted a mutation.
+    PreflightFailed(Error),
     MergePullRequest(MergeResult),
     MarkReady(()),
     DisableAutoMerge(()),

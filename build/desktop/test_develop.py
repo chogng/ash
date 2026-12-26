@@ -3,7 +3,9 @@
 import json
 import multiprocessing
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 import threading
@@ -87,6 +89,238 @@ def prepared_package(root: Path) -> Path:
 
 
 class DevelopTests(unittest.TestCase):
+    def test_editor_implementations_are_not_app_server_compile_inputs(self):
+        # Cargo's package graph does not reveal include_str!/include_bytes! edges.
+        server = develop.ROOT / "crates/app-server"
+        embedded = re.compile(r'include(?:_str|_bytes)?!\s*\(\s*"([^"]+)"')
+        sources = [server / "build.rs", *(server / "src").rglob("*.rs")]
+        for source in sources:
+            for entry in embedded.findall(source.read_text(encoding="utf-8")):
+                for name in develop.LANGUAGE_FIELDS:
+                    self.assertNotIn(
+                        f"extensions/{name}/package.json", entry, str(source)
+                    )
+                for name in develop.SOURCE_LAYOUT["nativeExtensionBinaries"]:
+                    self.assertNotIn(f"extensions/{name}/", entry, str(source))
+                for helper in develop.SOURCE_LAYOUT[
+                    "internalExtensionBinaries"
+                ].values():
+                    source_dir = develop.ROOT / helper["source"]
+                    self.assertFalse(
+                        (source.parent / entry).resolve().is_relative_to(source_dir),
+                        str(source),
+                    )
+
+    def test_language_settings_publish_without_cargo_and_fail_closed(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(develop, "build_binaries") as cargo,
+        ):
+            root = Path(temporary)
+            directory = root / ".build/desktop/dev/app-server"
+            package = prepared_package(root)
+            source = root / "extensions/rust/package.json"
+            source.parent.mkdir(parents=True)
+            manifest = json.loads(
+                (develop.ROOT / "extensions/rust/package.json").read_bytes()
+            )
+            installed = package / "ash-resources/extensions/rust/package.json"
+            installed.write_text(json.dumps(manifest))
+            _, base = development_store.publish_generation(package, {}, directory)
+            pointer = (directory / "current.json").read_bytes()
+            (server,) = manifest["ashLanguageServers"]["servers"]
+            server["initializationOptions"] = {"checkOnSave": False}
+            source.write_text(json.dumps(manifest))
+
+            def publish():
+                return develop.build_development_server(
+                    root=root, extension_only="rust"
+                )
+
+            changed, generation = publish()
+            self.assertTrue(changed)
+            self.assertEqual(publish(), (False, generation))
+            store = directory / "language-rust"
+            selected = (store / "current.json").read_bytes()
+            runtime = store / json.loads(selected)["runtime"]
+            data = json.loads((runtime / "ash-resources/language.json").read_bytes())
+            self.assertEqual(
+                data,
+                {
+                    "initializeFromSettings": True,
+                    "initializationOptions": {"checkOnSave": False},
+                },
+            )
+            self.assertEqual(
+                json.loads((runtime / "ash-development.json").read_bytes())[
+                    "base_runtime"
+                ],
+                base,
+            )
+            for key, value in (
+                ("initializeFromSettings", "other"),
+                ("executable", "other"),
+            ):
+                source.write_text(
+                    json.dumps(
+                        manifest
+                        | {
+                            "ashLanguageServers": {
+                                "version": 1,
+                                "servers": [server | {key: value}],
+                            }
+                        }
+                    )
+                )
+                with self.assertRaises(ValueError):
+                    publish()
+            self.assertEqual((directory / "current.json").read_bytes(), pointer)
+            self.assertEqual((store / "current.json").read_bytes(), selected)
+            cargo.assert_not_called()
+
+    def test_typescript_publication_freezes_the_selected_entry_and_keeps_last_good_bundle(
+        self,
+    ):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(develop, "build_binaries") as cargo,
+        ):
+            root = Path(temporary)
+            directory = root / ".build/desktop/dev/app-server"
+            package = prepared_package(root)
+            source = root / "extensions/typescript-basics"
+            source.mkdir(parents=True)
+            installed = package / "ash-resources/extensions/typescript-basics"
+            installed.mkdir()
+            manifest = json.loads(
+                (
+                    develop.ROOT / "extensions/typescript-basics/package.json"
+                ).read_bytes()
+            )
+            server = manifest["ashLanguageServers"]["servers"][0]
+            server["runtimePackages"] = []
+            (installed / "package.json").write_text(json.dumps(manifest))
+            development_store.publish_generation(package, {}, directory)
+            pointer = (directory / "current.json").read_bytes()
+            server["entrypoint"] = "custom.mjs"
+            (source / "package.json").write_text(json.dumps(manifest))
+            (source / "custom.mjs").write_text("console.log('first adapter')")
+
+            # Run the real bundler from its checkout with only the isolated source as input.
+            def publish():
+                return develop.build_development_server(
+                    root=root, extension_only="typescript-basics"
+                )
+
+            changed, _ = publish()
+            self.assertTrue(changed)
+            store = directory / "language-typescript-basics"
+            selected = (store / "current.json").read_bytes()
+            resources = store / json.loads(selected)["runtime"] / "ash-resources"
+            (source / "custom.mjs").write_text("console.log('second adapter')")
+            self.assertIn("first adapter", (resources / "custom.mjs").read_text())
+            self.assertEqual(
+                json.loads((resources / "language.json").read_bytes()),
+                {"entrypoint": "custom.mjs"},
+            )
+            server["entrypoint"] = "../escape.mjs"
+            (source / "package.json").write_text(json.dumps(manifest))
+            with self.assertRaises(subprocess.CalledProcessError):
+                publish()
+            self.assertEqual((store / "current.json").read_bytes(), selected)
+            self.assertEqual((directory / "current.json").read_bytes(), pointer)
+            cargo.assert_not_called()
+
+    @patch.object(develop, "_github_catalog")
+    def test_native_extension_is_published_against_the_serving_runtime(self, export):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / ".build/desktop/dev/app-server"
+            package = prepared_package(root)
+            adapter = Path(
+                "ash-resources/extensions/debug-javascript/src/adapter-runtime.cjs"
+            )
+            (package / adapter).parent.mkdir(parents=True)
+            (package / adapter).write_text("adapter")
+            _, base = development_store.publish_generation(package, {}, directory)
+            pointer = (directory / "current.json").read_bytes()
+            catalog = root / "tools.yaml"
+            catalog.write_text("compiled GitHub catalog")
+            export.return_value = catalog
+            for name, program in develop.NATIVE_BINARIES.items():
+                with self.subTest(extension=name):
+                    binary = root / (program + (".exe" if os.name == "nt" else ""))
+                    binary.write_text(name)
+                    with patch.object(
+                        develop, "build_binaries", return_value={program: binary}
+                    ) as build:
+                        changed, generation = develop.build_development_server(
+                            root=root, extension_only=name
+                        )
+                        self.assertTrue(changed)
+                        self.assertEqual(build.call_args.args[2], {program: None})
+                        self.assertEqual(
+                            develop.build_development_server(
+                                root=root, extension_only=name
+                            ),
+                            (False, generation),
+                        )
+                        binary.write_text("changed")
+                        build.side_effect = RuntimeError("compilation failed")
+                        with self.assertRaisesRegex(RuntimeError, "compilation failed"):
+                            develop.build_development_server(
+                                root=root, extension_only=name
+                            )
+                    store = directory / program
+                    selected = json.loads((store / "current.json").read_text())
+                    self.assertEqual(selected["runtime"], f"generations/{generation}")
+                    runtime = store / selected["runtime"]
+                    self.assertEqual((runtime / "bin" / binary.name).read_text(), name)
+                    metadata = json.loads(
+                        (runtime / "ash-development.json").read_text()
+                    )
+                    self.assertEqual(metadata["base_runtime"], base)
+                    if name == "github":
+                        resource = runtime / development_store.GITHUB_CATALOG
+                        self.assertEqual(resource.read_bytes(), catalog.read_bytes())
+                        self.assertIn(
+                            development_store.GITHUB_CATALOG, metadata["binaries"]
+                        )
+                    if name == "debug-javascript":
+                        self.assertEqual((runtime / adapter).read_text(), "adapter")
+                    else:
+                        self.assertFalse((runtime / adapter).exists())
+                    self.assertEqual((directory / "current.json").read_bytes(), pointer)
+
+    def test_mixed_build_replaces_the_prepared_github_catalog(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = prepared_package(root)
+            directory = root / "deployment"
+            resource = package / development_store.GITHUB_CATALOG
+            resource.parent.mkdir(parents=True)
+            resource.write_text("old")
+            compiled = root / "compiled"
+            compiled.write_text("fresh")
+            _, generation = development_store.publish_generation(
+                package, {}, directory, github_catalog=compiled
+            )
+            published = directory / "generations" / generation
+            self.assertEqual(
+                (published / development_store.GITHUB_CATALOG).read_text(), "fresh"
+            )
+            self.assertEqual(resource.read_text(), "old")
+            compiled.write_text("next")
+            with development_store.shared_lock(published / ".lease"):
+                self.assertTrue(
+                    development_store.publish_generation(
+                        package, {}, directory, github_catalog=compiled
+                    )[0]
+                )
+                self.assertEqual(
+                    (published / development_store.GITHUB_CATALOG).read_text(), "fresh"
+                )
+
     def test_pdf_worker_only_updates_its_own_generation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

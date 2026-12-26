@@ -84,7 +84,7 @@ export async function readJsonCache(path: string): Promise<Record<string, unknow
 		const value: unknown = JSON.parse(await readFile(path, 'utf8'));
 		return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 	} catch (error) {
-		if (error.code === 'ENOENT' || error instanceof SyntaxError) { return undefined; }
+		if (error instanceof SyntaxError || (error instanceof Error && 'code' in error && error.code === 'ENOENT')) { return undefined; }
 		throw error;
 	}
 }

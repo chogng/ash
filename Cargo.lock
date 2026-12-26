@@ -773,6 +773,7 @@ dependencies = [
  "ash-utils-path",
  "ash-utils-path-uri",
  "ash-utils-plugins",
+ "ash-utils-process",
  "ash-utils-sleep-inhibitor",
  "ash-utils-string",
  "ash-voice-agent",
@@ -866,6 +867,14 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "ash-app-tools-verdict"
+version = "0.1.0"
+dependencies = [
+ "ash-process-hardening",
+ "serde_json",
 ]
 
 [[package]]
@@ -1377,6 +1386,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-connectors-catalog"
+version = "0.1.0"
+dependencies = [
+ "ash-process-hardening",
+ "serde_json",
+]
+
+[[package]]
 name = "ash-connectors-extension"
 version = "0.1.0"
 dependencies = [
@@ -1670,6 +1687,14 @@ dependencies = [
  "serde",
  "serde_json",
  "ts-rs",
+]
+
+[[package]]
+name = "ash-dictation-policy"
+version = "0.1.0"
+dependencies = [
+ "ash-process-hardening",
+ "serde_json",
 ]
 
 [[package]]
@@ -4374,6 +4399,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "ash-voice-policy"
+version = "0.1.0"
+dependencies = [
+ "ash-process-hardening",
+ "serde_json",
 ]
 
 [[package]]

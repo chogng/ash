@@ -511,22 +511,19 @@ def main(arguments: list[str] | None = None) -> int:
             cargo_arguments[0] == "test"
             and not tui_process_tests
             and "--no-run" not in cargo_arguments
-            and "ASH_MARKDOWN_MATH_BIN" not in environment
             and packages.intersection({"ash-app-server", "ash-app-server-runtime"})
         ):
-            environment["ASH_MARKDOWN_MATH_BIN"] = prepare_test_executable(
-                args.cargo, cargo_arguments, environment, "ash-markdown-math"
-            )
-        if (
-            cargo_arguments[0] == "test"
-            and not tui_process_tests
-            and "--no-run" not in cargo_arguments
-            and "ASH_DEBUG_LLDB_BIN" not in environment
-            and packages.intersection({"ash-app-server", "ash-app-server-runtime"})
-        ):
-            environment["ASH_DEBUG_LLDB_BIN"] = prepare_test_executable(
-                args.cargo, cargo_arguments, environment, "ash-debug-lldb"
-            )
+            for variable, binary in (
+                ("ASH_MARKDOWN_MATH_BIN", "ash-markdown-math"),
+                ("ASH_CONNECTORS_CATALOG_BIN", "ash-connectors-catalog"),
+                ("ASH_DICTATION_POLICY_BIN", "ash-dictation-policy"),
+                ("ASH_VOICE_POLICY_BIN", "ash-voice-policy"),
+                ("ASH_DEBUG_LLDB_BIN", "ash-debug-lldb"),
+            ):
+                if variable not in environment:
+                    environment[variable] = prepare_test_executable(
+                        args.cargo, cargo_arguments, environment, binary
+                    )
         if needs_code_mode_host:
             environment["ASH_CODE_MODE_HOST_BIN"] = prepare_test_executable(
                 args.cargo, cargo_arguments, environment, "ash-code-mode-host"

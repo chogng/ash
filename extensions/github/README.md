@@ -70,6 +70,8 @@ Ash 桌面端使用已有的 GitHub 账号服务。连接器详情中的 Connect
 
 工具权限页按只读和可更改内容分组。服务未明确声明只读的工具归入可更改内容组。展开任一工具可查看工具名、输入参数和原始 Schema。每个工具都可以设置为允许、每次询问或禁用。禁用的工具保留在权限页，Agent 无法再发现或执行该工具。工具定义发生变化后需重新确认权限。
 
+[工具目录](agent/tools.yaml) 维护模型可见的描述、输入约束和分组。开发时支持[独立编译、发布和热更新](../../docs/build.md#独立更新-github-工具目录)。新增操作还需实现对应的类型化调用和权限检查。
+
 App 随产品提供 GitHub 扩展。选用 GitHub API 和认证扩展的宿主通过 `tool_search` 按需加载 [16 个原生工具](agent/tools.yaml)。发现原生工具无需启动 API 扩展。App Server 仅向本地 MCP 请求[补充工具](../../crates/app-server/src/github_extension/account_mcp.rs)，包括代码搜索、文件、分支、发布和 Actions。
 
 - `core.github` 属于 Code，包含当前连接方式提供的可用工具。原生工具支持仓库查询、Issue 列表与搜索、详情、讨论、标签、负责人、创建与更新，以及 PR 列表、详情、文件、评审记录、CI 检查与创建。创建 PR 前需推送源分支。
@@ -79,11 +81,15 @@ App 随产品提供 GitHub 扩展。选用 GitHub API 和认证扩展的宿主�
 
 ## 运行与生命周期
 
-公开 typed DataChannel 为 `github.api.v2`，消息由 `ash-github::{GitHubInvocation, GitHubRequest, GitHubResponse}` 定义。仓库、Issue、PR、分享、分支保护和问题报告使用同一独立程序。共享 `crates/github` 只保留领域类型、错误、授权契约与消费者代理；App Server 的生产依赖不链接本扩展实现。`vscode/extensions/github` 是扩展分工和可观察行为参照；仓库发布、搜索、分享和分支保护通过此 Provider 与现有 Git 扩展接入。
+公开的类型化数据通道为 `github.api.v2` 和 `github.api.v3`，消息由 `ash-github::{GitHubInvocation, GitHubRequest, GitHubResponse}` 定义。仓库、Issue、PR、分享、分支保护和问题报告使用同一独立程序。共享 `crates/github` 只保留领域类型、错误、授权契约与消费者代理；App Server 的生产依赖不链接本扩展实现。`vscode/extensions/github` 是扩展分工和可观察行为参照；仓库发布、搜索、分享和分支保护通过此 Provider 与现有 Git 扩展接入。
 
 产品入口与 managed profile 入口都显式选定安装目录下的 `bin/ash-github-extension{.exe}`。`LocalProfileRuntime` 持有唯一监管器；目录消费者携带各自授权和 HTTP 服务绑定。首次 API 请求才启动程序，停用取消全部在途服务并关闭进程，重新启用后按需恢复；没有 API 扩展时返回不可用，不回退到内置 API 实现。缺少被显式选定的 executable 在组合时失败。默认 TUI / embedded options 不选定 GitHub 扩展。
 
 认证仍由 `github-authentication` 持有唯一会话与刷新任务。账号请求绑定精确的 host、account 和 grant。宿主只允许调用该 grant 的 token 接口和对应 GitHub API HTTPS 主机，拒绝重定向、秘密访问与其他后端能力。读取在返回前再次核对授权。已经确认的写入不因随后的登出变成失败。调用取消、停用或进程失败后无法确认的写入返回 `SubmissionUncertain`，不会重放。监管器可为后续新调用恢复独立进程。
+
+Symphony 每次请求一页。扩展跳过含逗号的远端过滤条件，仍由调度器按完整标签集合筛选。下一轮增量从首个请求的服务器时间往前 120 秒开始，无服务器时间时使用请求开始时间。仅当增量第一页为空且有 ETag，才保留原时间与验证器。304 沿用这对值。每个查询最多 100 页，满额仍有下一页或配额不足时返回未完成状态。
+
+合并、启用自动合并、标记可供评审、停用自动合并通过 `github.api.v3` 的 `ApplyPullRequest` 传递审核目标。扩展先读回 PR，再按操作校验并提交。合并绑定 SHA，启用自动合并绑定 `expectedHeadOid`。另外两项变更会核验返回的节点、head、base 和状态。只有调用前确认扩展仅注册 v2 时，才使用原有写路径。调用失败、超时或进程退出均不会触发降级重试。
 
 `github/labels/list` 和交响曲的 Issue 同步优先使用已连接的账号。未指定账号的 GitHub.com 请求在未登录时匿名读取公开数据，遇到认证失败或权限不足时从第一页匿名重试。限流和超时直接返回。匿名请求只允许向 `api.github.com` 发送与本次操作匹配的 GET 请求。仓库读取限于目标仓库的标签列表、Issue 列表或指定编号的 Issue 详情。问题报告搜索限于 `/search/issues`。评论、权限查询和写入仍需登录。
 

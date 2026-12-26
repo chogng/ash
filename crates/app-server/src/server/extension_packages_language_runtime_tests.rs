@@ -812,8 +812,8 @@ fn language_acquisition_only_admits_built_in_packages_and_rejects_conflicting_ow
     let root = tempfile::tempdir().unwrap();
     let package = root.path().join("rust");
     fs::create_dir(&package).unwrap();
-    let manifest = include_str!("../../../../extensions/rust/package.json");
-    fs::write(package.join("package.json"), manifest).unwrap();
+    let manifest = super::extension_host_runtime::product::fixture_manifest("rust");
+    fs::write(package.join("package.json"), manifest.to_string()).unwrap();
     let css = root.path().join("css");
     fs::create_dir(&css).unwrap();
     fs::write(
@@ -842,7 +842,7 @@ fn language_acquisition_only_admits_built_in_packages_and_rejects_conflicting_ow
     );
     let conflict = root.path().join("other");
     fs::create_dir(&conflict).unwrap();
-    let mut value: serde_json::Value = serde_json::from_str(manifest).unwrap();
+    let mut value = manifest;
     value["name"] = serde_json::json!("other");
     fs::write(
         conflict.join("package.json"),

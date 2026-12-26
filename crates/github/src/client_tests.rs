@@ -36,9 +36,6 @@ impl GitHubProvider for WrongReply {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wrong_operation_replies_preserve_uncertainty_for_writes() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     let client = GitHub::for_account(
         Arc::new(Credentials),
         Arc::new(WrongReply),
@@ -47,30 +44,28 @@ async fn wrong_operation_replies_preserve_uncertainty_for_writes() {
     .await
     .unwrap();
     let repository = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
-    runtime.block_on(async {
-        assert!(matches!(
-            client.comments(&repository, 7, 1).await,
-            Err(Error::InvalidResponse(_))
-        ));
-        assert_eq!(
-            client.create_comment(&repository, 7, "body").await,
-            Err(Error::SubmissionUncertain)
-        );
-        assert!(matches!(
-            client
-                .check_details(&repository, 7, &"a".repeat(40), 9, 1)
-                .await,
-            Err(Error::InvalidResponse(_))
-        ));
-        assert!(matches!(
-            client.check_log(&repository, 7, &"a".repeat(40), 9).await,
-            Err(Error::InvalidResponse(_))
-        ));
-        assert_eq!(
-            client.rerun_check(&repository, 7, &"a".repeat(40), 9).await,
-            Err(Error::SubmissionUncertain)
-        );
-    });
+    assert!(matches!(
+        client.comments(&repository, 7, 1).await,
+        Err(Error::InvalidResponse(_))
+    ));
+    assert_eq!(
+        client.create_comment(&repository, 7, "body").await,
+        Err(Error::SubmissionUncertain)
+    );
+    assert!(matches!(
+        client
+            .check_details(&repository, 7, &"a".repeat(40), 9, 1)
+            .await,
+        Err(Error::InvalidResponse(_))
+    ));
+    assert!(matches!(
+        client.check_log(&repository, 7, &"a".repeat(40), 9).await,
+        Err(Error::InvalidResponse(_))
+    ));
+    assert_eq!(
+        client.rerun_check(&repository, 7, &"a".repeat(40), 9).await,
+        Err(Error::SubmissionUncertain)
+    );
 }
 
 struct FollowUpProvider {
@@ -138,9 +133,6 @@ impl GitHubProvider for FollowUpProvider {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     for (moving, pending, repeated_page) in [
         (false, false, false),
         (true, false, false),
@@ -162,7 +154,7 @@ async fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_acc
         .unwrap();
         let repository =
             Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
-        let result = runtime.block_on(client.pull_request_follow_up(&repository, 7));
+        let result = client.pull_request_follow_up(&repository, 7).await;
         if repeated_page {
             assert!(matches!(result, Err(Error::InvalidResponse(_))));
         } else if moving || pending {
@@ -236,9 +228,6 @@ async fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
             })
         }
     }
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     let repo = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
     for (conflicted, approved) in [(false, false), (true, true), (false, true)] {
         let client = GitHub::for_account(
@@ -252,21 +241,21 @@ async fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
         .await
         .unwrap();
         assert_eq!(
-            runtime
-                .block_on(client.agent_merge_follow_up(&repo, 7, "team/repo", "topic", "release"))
+            client
+                .agent_merge_follow_up(&repo, 7, "team/repo", "topic", "release")
+                .await
                 .unwrap(),
             PullRequestFollowUp::Closed
         );
-        let feedback = runtime
-            .block_on(client.pull_request_feedback(&repo, 7))
-            .unwrap();
+        let feedback = client.pull_request_feedback(&repo, 7).await.unwrap();
         if approved {
             assert_eq!(feedback, PullRequestFollowUp::Waiting);
         } else {
             assert!(matches!(feedback, PullRequestFollowUp::Failed { .. }));
         }
-        let outcome = runtime
-            .block_on(client.agent_merge_follow_up(&repo, 7, "team/repo", "topic", "main"))
+        let outcome = client
+            .agent_merge_follow_up(&repo, 7, "team/repo", "topic", "main")
+            .await
             .unwrap();
         if approved && !conflicted {
             assert_eq!(
@@ -287,5 +276,66 @@ async fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
                 approved
             );
         }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn reviewed_merge_selects_the_provider_once_and_never_retries_a_possible_write() {
+    struct Provider {
+        reviewed: bool,
+        preflight: bool,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait::async_trait]
+    impl GitHubProvider for Provider {
+        async fn supports_reviewed_actions(&self) -> Result<bool> {
+            Ok(self.reviewed)
+        }
+        async fn call(
+            &self,
+            grant: Option<GitHubAuthorization>,
+            request: GitHubRequest,
+            _: &CancellationToken,
+        ) -> Result<GitHubResponse> {
+            assert_eq!(grant.unwrap().grant_id, "grant");
+            assert!(request.is_write());
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.reviewed {
+                assert!(matches!(request, GitHubRequest::ApplyPullRequest { .. }));
+                if self.preflight {
+                    return Ok(GitHubResponse::PreflightFailed(Error::TimedOut));
+                }
+            } else {
+                assert!(matches!(request, GitHubRequest::MergePullRequest { .. }));
+            }
+            Err(Error::TimedOut)
+        }
+    }
+    let repo = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    for (reviewed, preflight, expected) in [
+        (false, false, Error::SubmissionUncertain),
+        (true, false, Error::SubmissionUncertain),
+        (true, true, Error::TimedOut),
+    ] {
+        let provider = Arc::new(Provider {
+            reviewed,
+            preflight,
+            calls: Default::default(),
+        });
+        let client = GitHub::for_account(
+            Arc::new(Credentials),
+            provider.clone(),
+            CancellationSource::new().token(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            client
+                .merge_reviewed_pull_request(&repo, 7, &"a".repeat(40), MergeMethod::Squash, None)
+                .await
+                .unwrap_err(),
+            expected
+        );
+        assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

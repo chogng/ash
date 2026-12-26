@@ -64,20 +64,13 @@ pub(super) fn is_github_issue_tool(
         };
         // The host obtains the origin from the configured transport. MCP tool metadata and
         // user-chosen server names cannot claim membership in a product tool set.
-        matches!(
-            remote_name.as_str(),
-            "issue_read"
-                | "list_issues"
-                | "search_issues"
-                | "issue_write"
-                | "add_issue_comment"
-                | "get_label"
-        ) && status.server(server_id).is_some_and(|server| {
-            server.state == ash_mcp_extension::McpServerRuntimeState::Connected
-                && server.http_origin.as_deref() == Some("https://api.githubcopilot.com")
-                && server.catalog_generation == *catalog_generation
-                && server.connection_generation == Some(*connection_generation)
-        })
+        crate::github_extension::agent_tools::catalog::is_mcp_issue_tool(remote_name)
+            && status.server(server_id).is_some_and(|server| {
+                server.state == ash_mcp_extension::McpServerRuntimeState::Connected
+                    && server.http_origin.as_deref() == Some("https://api.githubcopilot.com")
+                    && server.catalog_generation == *catalog_generation
+                    && server.connection_generation == Some(*connection_generation)
+            })
     })
 }
 

@@ -107,6 +107,67 @@ pnpm dev
 
 仅前端、只监听前端、完整 Web 和独立编辑器的区别及对应命令见 [前端启动方式](frontend.md#启动项目)。
 
+### 独立更新内置 Rust 编辑器扩展
+
+Desktop 的 `pnpm dev` 或 `just ash` 首次启动会准备完整开发包。更新到支持此模式的宿主和监听器后，保存下列扩展 `src/` 下的 Rust 实现，监听器会只构建并发布对应程序。已有开发包也可手动发布，例如执行 `node build/python.ts -B build/desktop/develop.py --extension-only git`。只执行 Cargo 构建不会切换正在使用的程序。
+
+- [构建清单](../build/source-layout.json) 中的名称可直接传给 `--extension-only`，包括 `git`、`markdown-language-features`、`markdown-math`、`remote-ssh`、`debug-javascript`、`debug-lldb` 和 `debug-server-ready`。
+- [开发发布器](../build/desktop/develop.py) 把程序绑定到当前 App Server 版本，原子替换 `.build/desktop/dev/app-server/<程序名>/current.json`。编译失败保留上一版。程序内容相同不切换实例。JavaScript 调试器随附同一基础版本的启动脚本和适配器资源。
+- [宿主](../crates/app-server/src/server/extension_host_runtime/product.rs) 在开发模式的健康检查中读取指针，校验基础版本和内容摘要。版本变化会结束该扩展的旧实例并通知客户端，旧调用失效。Git 按窗口重新激活，按需扩展等到下次匹配事件才启动。更新不会迁移扩展内部的临时状态，也不会自动重放写操作。
+- 清单、翻译、预览脚本等资源变更走完整准备。共享 SDK、锁文件及混合的宿主修改仍走后端构建，可能重启 App Server。发行包和按需下载的调试器使用产品选定的版本。独立发布只面向 Desktop 开发包中的本地程序。
+
+### 独立更新 GitHub 工具目录
+
+[Symphony 同步规则](../extensions/github/src/issue_sync.rs)和 [PR 写操作](../extensions/github/src/pull_requests.rs)复用同一条发布链路。首次接入要更新共享契约、宿主和扩展。此后只改上述实现，下一次请求就会选用新程序。修改 `crates/github` 中的共享类型仍会重编宿主。
+
+Desktop 开发包也支持 `node build/python.ts -B build/desktop/develop.py --extension-only github`。开发监听器识别 [GitHub 工具目录](../extensions/github/agent/tools.yaml) 和 `extensions/github/src/` 下的 Rust 文件。首次切换到支持此功能的版本需要更新宿主、开发包和监听器。后续单独改动这些文件只发布 `ash-github-extension`。扩展清单、翻译和混合修改仍走完整构建。
+
+- 发布器调用新编译程序的 `--export-agent-catalog`，把确切的目录和可执行文件放入同一个版本。每个版本绑定当前开发包，使用与编辑器扩展相同的摘要检查和租约。单独执行 Cargo 构建不会发布。
+- [目录读取器](../crates/app-server/src/github_extension/catalog.rs) 先校验版本、操作和参数约束。运行中的宿主遇到错误会保留上一份有效目录。各工作目录按自己的权限重新组合工具，通知工具列表与扩展权限页。更改定义会改变对应的权限摘要。
+- GitHub API 扩展按用户配置共享，下次请求才启动新程序。已有调用保留使用中版本的租约。发现和离线导出无需启动 API 服务或登录。发行包直接读取随包资源。
+
+### 独立更新比较判决规则
+
+首次接入需要更新宿主、开发包和监听器。在 Desktop 开发模式下，单独保存 [app-tools 校验器](../crates/ext/app-tools/verdict/src/main.rs) 目录下的 Rust 源文件，只编译和发布 `ash-app-tools-verdict`。也可以在已有开发包上运行 `node build/python.ts -B build/desktop/develop.py --extension-only app-tools`。修改进程内的 `crates/ext/app-tools/src/` 或共享契约仍需重编宿主。直接使用 Cargo 时需同时构建 `-p ash-app-server -p ash-app-tools-verdict`，将两个程序放在同一目录。
+
+[宿主](../crates/app-server/src/server/request_processors/app_tools.rs) 从调用者当前轮次提取唯一的冻结清单，确认已成功读取且没有成功提交过判决。[调用入口](../crates/app-server/src/server/comparison_verdict.rs) 每次提交时选取与当前开发包匹配且通过摘要校验的版本，保留在途调用的租约。发行包使用随包程序。校验器只收到角色、候选编号与状态、待校验判决。宿主只接受成功退出并明确通过的结果，原样返回判决。程序缺失、超时或输出异常时拒绝提交，失败不会耗掉提交机会。
+
+### 独立更新连接器操作规则
+
+[connectors 扩展](../crates/ext/connectors/catalog/src/main.rs) 的 `connector_dto` 和 `oauth_connected_actions` 决定各连接状态下展示的操作和 OAuth 登录方式。首次接入要更新宿主、开发包和监听器。之后在 Desktop 开发模式下单独保存 `crates/ext/connectors/catalog/src/` 内的 Rust 文件，监听器只编译和发布 `ash-connectors-catalog`。也可手动运行 `node build/python.ts -B build/desktop/develop.py --extension-only connectors`。直接使用 Cargo 时需同时构建 `-p ash-app-server -p ash-connectors-catalog` 并将程序放在同一目录。进程内的 `crates/ext/connectors/src/` 和共享协议仍走宿主构建。
+
+- 扩展不接收请求数据，按 MCP 绑定、浏览器 OAuth、设备码 OAuth、设备远程撤销四项能力导出 16 组规则。[宿主](../crates/app-server/src/server/connector_catalog.rs) 在下一次 `connector/list` 加载并校验新表，同版本并发请求共享一次导出。发布沿用 [app-tools 的程序选择和租约](../crates/app-server/src/server/extension_binary.rs)。发行包使用随包程序。
+- [请求处理器](../crates/app-server/src/server/request_processors/connectors.rs) 按当前快照和服务实际支持的能力选择规则，投影账号、连接版本和清理状态。操作列表只控制展示。宿主继续验证调用方，写操作仍经原有授权、版本和密钥服务，保留断连后的清理重试。
+- 发布与当前开发包不匹配或摘要损坏时，保留上一个已选程序。程序缺失、超时、导出版本不匹配、组合缺失或输出包含未知字段时，列表返回 `ConnectorsUnavailable`。恢复有效版本后可再次读取。
+
+### 独立更新听写和语音会话规则
+
+首次接入需要更新宿主、开发包和监听器。之后在 Desktop 开发模式下，保存下表目录中的 Rust 源码会独立编译并发布对应程序。已有开发包也支持手动运行 `node build/python.ts -B build/desktop/develop.py --extension-only <模块>`。
+
+| 模块             | 独立源码                                                | 程序                   | 生效时机                                                 |
+| ---------------- | ------------------------------------------------------- | ---------------------- | -------------------------------------------------------- |
+| `realtime-voice` | [听写规则](../crates/realtime-voice/policy/src/main.rs) | `ash-dictation-policy` | 下一次查询选项、启动听写或清理文字                       |
+| `voice-agent`    | [会话规则](../crates/voice-agent/policy/src/main.rs)    | `ash-voice-policy`     | 下一次查询语音选项或启动新会话。现有通话保留启动时的规则 |
+
+听写规则声明云端模型、转写协议、语言提示、偏好使用方式、清理指令和输出预算。会话规则声明候选连接、协议筛选、指令、上下文预算和任务播报方式。[宿主](../crates/app-server/src/server/speech_policy.rs) 校验导出版本、协议与账号绑定、历史消息上限和允许使用的播报标签。导出程序不接收请求数据、音频、转写、个人偏好或凭据。每个版本只需成功导出一次，音频帧和任务事件不触发版本检查。
+
+宿主继续负责本机媒体准入、直接凭据检查、原始会话和线程归属、设备和房间权限、听写与通话互斥、输入租约、取消、旧媒体事件隔离和用量记录。缺失或无效的规则不能启动新会话，停止和取消不依赖规则程序。
+
+直接使用 Cargo 时，需同时构建 `-p ash-app-server -p ash-dictation-policy -p ash-voice-policy` 并将程序放在同一目录。修改进程内的 `crates/realtime-voice/src/`、`crates/voice-agent/src/`、共享协议或权限边界仍需重编宿主。
+
+### 独立更新语言服务配置
+
+首次使用此功能时，Desktop 需要用新宿主和监听器启动一次完整开发包。之后 `pnpm dev` 或 `just ash` 监听以下编辑。已有开发包也可以手动执行对应命令。
+
+| 扩展                                                       | 独立更新范围                                                                           | 手动发布                                                                              |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Rust](../extensions/rust/package.json)                    | `ashLanguageServers.servers[0]` 的 `initializeFromSettings` 和 `initializationOptions` | `node build/python.ts -B build/desktop/develop.py --extension-only rust`              |
+| [TypeScript](../extensions/typescript-basics/package.json) | 同一声明的 `entrypoint` 及包内 `.mjs`、`.cjs` 服务脚本                                 | `node build/python.ts -B build/desktop/develop.py --extension-only typescript-basics` |
+
+Rust 发布初始化配置。TypeScript 使用正式打包器生成入口脚本和随包运行依赖。两者都沿用开发包版本绑定、原子切换和租约。下一次语言请求读取新版本，仅回收启动策略改变的服务。发布或校验失败时继续使用上一份有效配置。其他清单字段、依赖或宿主源码的混合修改走完整构建。发行包不读取开发发布目录。
+
+实测数据见[语言服务独立发布](#2026-12-26-语言服务独立发布)。
+
 ### 构建与维护
 
 | 命令                                              | 结果                                                                       |
@@ -1016,6 +1077,147 @@ WSL2 Ubuntu 24.04 x64 上，版本 `1.2.2-ash.29b7e2e.1` 剥离符号后从 21,8
 
 <details>
 <summary>查看Rust 与产品构建记录</summary>
+
+#### 2026-12-26 听写和语音会话规则独立更新
+
+Apple M2 Max、macOS arm64、Rust 1.99.1、`dev-small`、12 jobs。隔离副本预热宿主和[两个规则程序](#独立更新听写和语音会话规则)，用 Desktop 的 `watchAppServer` 监听源码。全程使用同一条 stdio 连接、本地模型替身、真实 LiveKit 房间和仓库的 AudioHost 测试程序，未使用麦克风或外部模型服务。
+
+| 改动                       | RPC 核对结果                                  | 保存至发布 | 保存至核对完成 |
+| -------------------------- | --------------------------------------------- | ---------: | -------------: |
+| xAI 增加中文并更换模型     | 选项包含 `zh`，旧模型被拒绝                   |    1.347 s |        1.631 s |
+| 恢复语言表和模型           | 启动时拒绝 `zh`                               |    1.350 s |        1.370 s |
+| 替换听写清理指令并缩小预算 | 模型收到新指令和 4096 个输出 token 的上限     |    1.248 s |        1.598 s |
+| 恢复清理规则               | 模型收到原指令和 8192 个输出 token 的上限     |    1.325 s |        1.337 s |
+| 隐藏语音连接               | 选项为空，现有通话保持连接                    |    1.311 s |        1.588 s |
+| 恢复语音连接               | 选项恢复 `openai`                             |    1.309 s |        1.326 s |
+| 替换语音助手指令           | 第 1 个会话保持连接，重用启动操作 ID 仍被拒绝 |    1.431 s |        1.703 s |
+| 恢复语音助手指令           | 第 2 个会话保持连接                           |    1.323 s |        1.340 s |
+
+八次发布各自只编译 `ash-dictation-policy` 或 `ash-voice-policy`。每轮另用 Cargo 联编 `-p ash-app-server -p ash-dictation-policy -p ash-voice-policy`，确认只有对应规则程序失效。App Server PID 始终为 `56683`，主版本指针未更新，宿主可执行文件和 runtime 库的 SHA-256、大小及修改时间均未变化。恢复后两个规则程序的版本均回到初始值。
+
+最后两行计时截止于现有通话状态核对，不含另启会话或 Cargo 复核。第 2 个会话实际收到新指令，第 3 个收到原指令。用旧 `mediaEpoch` 停止新会话被拒绝，三次正常停止后累计用量依次为 500、1000、1500 ms。
+
+另一次隔离测试中，两种规则各连续查询六次，每种仅导出一次，标准输入为空，未继承宿主的配置目录变量。摘要损坏或基线不符的发布未替换已选版本。更换账号对应的转写协议或突破历史条数上限都会被宿主拒绝。规则异常期间已连接的通话仍能停止并记录用量，修复后选项恢复。
+
+#### 2026-12-26 connectors 操作规则独立更新
+
+Apple M2 Max、macOS arm64、Rust 1.99.1、`dev-small`、12 jobs。隔离工作区预热宿主和[独立发布](#独立更新连接器操作规则)，用 Desktop 的 `watchAppServer` 监听源码。通过持续的 stdio 连接安装并授权本地 MCP 测试插件，先测未连接状态，再用隔离的测试令牌连接。只在临时副本改规则，每轮以首个 `connector/list` 响应核对结果。
+
+| 改动                                             | 列表中的可用操作  | 保存至发布 | 保存至 RPC 返回 |
+| ------------------------------------------------ | ----------------- | ---------: | --------------: |
+| `connector_dto` 暂时隐藏令牌入口                 | 空                |    1.825 s |         2.453 s |
+| 恢复令牌入口                                     | `connectApiToken` |    2.159 s |         2.165 s |
+| `oauth_connected_actions` 暂时让令牌连接显示刷新 | `refreshOAuth`    |    1.381 s |         1.998 s |
+| 恢复断开操作                                     | `disconnect`      |    1.523 s |         1.529 s |
+
+四轮均只重编 `ash-connectors-catalog`。每次发布后再联编 `-p ash-app-server -p ash-app-tools-verdict -p ash-connectors-catalog`，确认 Cargo 只有规则程序失效。复核时间不计入表中。App Server PID 始终为 `36339`，主版本指针、宿主二进制和 runtime 库的内容及修改时间均未变化。每次改规则前后，除 `availableActions` 外的连接器字段和快照版本均相同。另启一个隔离开发包复测相同四次改动，App Server PID 始终为 `36781`，编译范围和操作列表与表中一致。
+
+同一令牌连接即使显示刷新，调用 `connector/oauth/refresh` 仍返回 `ConnectorOAuthUnavailable`。未初始化、附加伪造调用方字段、快照过期和连接版本错误均被拒绝。断连返回 `deleted`，重试清理返回 `alreadyAbsent`。另用临时程序确认连续读取八次只导出一次，标准输入为空，未继承宿主配置目录变量。
+
+#### 2026-12-26 app-tools 比较判决规则独立更新
+
+Apple M2 Max、macOS arm64、Rust 1.99.1、`dev-small`、12 jobs。在隔离工作区预热宿主和[独立发布](#独立更新比较判决规则)后，使用真实 Desktop 监听器、隔离开发包和一条持续的 stdio 连接。每次只改 `validate_comparison_verdict` 的文本长度上限。回环模型在新会话中先调用 `read_attempt_comparison`，再通过 `complete_attempt_comparison` 提交同一份判决，其中 `comparison` 长度为 41 个 UTF-16 单元。
+
+| 上限         | 保存至发布 | 保存至会话完成 | 判决 |
+| ------------ | ---------: | -------------: | ---- |
+| 40           |    1.838 s |        2.258 s | 拒绝 |
+| 41           |    1.121 s |        1.551 s | 通过 |
+| 39           |    1.346 s |        1.962 s | 拒绝 |
+| 1000（恢复） |    1.333 s |        1.798 s | 通过 |
+
+四次发布的 Cargo 记录均只有 `ash-app-tools-verdict` 重编。每轮再联编 `-p ash-app-server -p ash-app-tools-verdict` 复核依赖失效范围，也只有校验器重编。复核时间不计入表中。App Server PID 始终为 `13277`，主版本指针未写入，宿主二进制和 `ash_app_server_runtime` 库的 SHA-256、大小及修改时间均未变化。恢复规则后的校验器版本与初始版本一致。
+
+同一模型响应里连续提交两次时，只有第一次成功。未读先交、替代证据、缺失或重复清单均被拒绝。错误的候选编号和无效 JSON 不影响后续合法提交。另用临时程序验证了文件缺失、输出异常、非零退出和超时均拒绝提交。开发发布与基础包不匹配或摘要损坏时，运行中的宿主继续使用上一个有效版本。
+
+#### 2026-12-26 GitHub 同步与 PR 写操作独立更新
+
+在 Apple M2 Max、macOS arm64、`dev-small`、12 jobs 的隔离工作区里，先联编 `ash-app-server` 和 `ash-github-extension` 并预热独立发布，再启动 Desktop 的 `watchAppServer`。首次接入包含契约变更，需要重编宿主。下表记录修正提交前取消分类后，预热状态下的四次保存。实测期间还有其他构建并行运行，单次耗时只用于核对切换过程。
+
+用同一个 App Server stdio 连接轮询。临时扩展通过离线 `github/share/link` 探针调用真实的同步和合并处理器，HTTP 使用内存夹具。探针返回游标、合并结果、模拟 PUT 次数和扩展进程号。没有登录 GitHub 或操作线上 PR。各步对同一个固定时间戳和 `mergeable=false` 的模拟 PR 重新发起请求。
+
+| 单次保存                     | 发布耗时（秒） | 结果可见（秒） |  游标（毫秒） | 模拟 PUT 次数 | 扩展 PID |
+| ---------------------------- | -------------: | -------------: | ------------: | ------------: | -------: |
+| 同步重叠从 120 秒调到 121 秒 |          3.073 |          4.122 | 1767225599000 |             1 |    85525 |
+| 合并前额外拒绝不可合并的 PR  |          4.939 |          5.764 | 1767225599000 |             0 |    85695 |
+| 恢复原同步规则               |          3.125 |          3.841 | 1767225600000 |             0 |    85790 |
+| 恢复原合并规则               |          4.777 |          5.805 | 1767225600000 |             1 |    85904 |
+
+四次保存均走 `mode=extension`。每轮发布的 218 条 Cargo 消息中，只有 GitHub 扩展库和可执行目标重新编译。App Server PID 始终为 `85375`，主发布指针、宿主程序和 runtime rlib 的修改时间与内容均未变。移除临时探针后，原连接返回正常分享链接。随后联编两个包，942 条消息中仍只有这两个扩展目标失效。真实通道的读写顺序、权限和失败分类由[独立进程测试](../extensions/github/tests/runtime.rs)验证。
+
+修正取消分类前的首轮验证还在每次保存后联编两个包，四次结果都只重编扩展，宿主 PID 保持 `69935`。保存到可见耗时依次为 7.193、11.057、9.209、19.543 秒。两轮是独立实验，机器负载和检查间隔不同。
+
+#### 2026-12-26 语言服务独立发布
+
+Apple M2 Max、macOS arm64、Rust 1.99.1、`dev-small`。使用隔离的 Desktop 开发包、临时扩展源码、实际文件监听器和一条持续的 stdio RPC 连接。先打开两份文档，再交替保存各三次。计时包含监听防抖。可用时间还包含新服务启动、工作区分析和首次正确返回未保存文档的 `language/hover`。同时有其他编译任务，时间仅供参考。
+
+| 改动                  | 保存到发布（毫秒） | 中位数 | 保存到可用（毫秒） | 中位数 |
+| --------------------- | ------------------ | -----: | ------------------ | -----: |
+| Rust 初始化映射和选项 | 715 / 417 / 403    |    417 | 2931 / 2561 / 2529 |   2561 |
+| TypeScript 入口       | 972 / 852 / 822    |    852 | 1490 / 1340 / 1335 |   1340 |
+
+- 实际 `rust-analyzer 1.97.1` 收到的 `initialize` 请求在两组配置之间切换。启用映射时保留用户的 `checkOnSave`，关闭时只收到扩展设置的 `cargo.allTargets`。TypeScript 使用三个不同的入口脚本，各自记录实际启动路径并加载同一官方语言服务。
+- 六次保存均只发布对应扩展，监听器未调用 Cargo、rustc 或宿主构建回调。App Server PID 始终为 `12367`，主指针、运行中的可执行文件和 Cargo 目录中主程序与 runtime 库的文件标识、大小、修改时间均保持不变。每次仅目标语言服务 PID 改变，另一服务持续可用。
+- 另用回显初始化参数的 Rust 测试服务重复六次交替保存，App Server PID 始终为 `11171`。Rust 和 TypeScript 保存到可用的中位数分别为 529 和 1402 毫秒。该组 Rust 数据不含真实工作区分析。两组均验证开发更新路径，不代表冷编译提速。
+
+另在普通 Desktop 发布目录复测去重与故障恢复。重复保存保持原指针和语言进程。分别破坏已发布的配置、入口脚本后，运行中服务继续返回旧版结果，再发布有效版本即可切换。全程使用同一进程（PID `16395`）。`ash-app-server.d` 包含两包的语法查询文件，不含两份 `package.json` 或 `server.mjs`。
+
+**单独检查 Cargo 依赖。** 在工作区预热 `./scripts/.venv/bin/python -B scripts/cargo.py build --offline --locked --profile dev-small --jobs 12 --message-format=json-render-diagnostics -p ash-app-server`。依次做无改动对照、只更新时间戳的 Rust 清单、TypeScript 清单和 `server.mjs`。四次均有 0 个目标需要重建，主程序与 runtime 库的 SHA-256、大小和修改时间一致。显式调用 Cargo 可能替换顶层可执行文件的 inode，判断重编以 Cargo 的 `fresh` 标记和产物摘要为准。逐次结果保存在 `.build/build-health/language-extension-p1-2/measurements.json`。
+
+#### 2026-12-26 GitHub 工具目录独立发布
+
+在 Apple M2 Max、macOS arm64、Rust 1.99.1、`dev-small`、12 jobs 下，每轮改动 `github_pr_read` 的描述。预热后执行 `./scripts/.venv/bin/python -B scripts/cargo.py build --offline --locked --profile dev-small --jobs 12 --message-format=json-render-diagnostics -p ash-app-server -p ash-github-extension`，按 Cargo 的 `fresh` 标志检查失效范围。
+
+| 联合构建   | 三次编辑耗时（秒）     | 中位数（秒） | 重新编译或链接的目标    |
+| ---------- | ---------------------- | -----------: | ----------------------- |
+| 迁移前     | 10.486 / 9.130 / 9.148 |        9.148 | runtime、宿主库和主程序 |
+| 迁移后首测 | 3.061 / 3.930 / 4.806  |        3.930 | 仅 GitHub 扩展程序      |
+| 迁移后复测 | 2.224 / 1.985 / 1.966  |        1.985 | 仅 GitHub 扩展程序      |
+
+迁移前通过旧构建脚本的 `ASH_GITHUB_TOOL_CATALOG` 指向工具目录的临时副本。迁移后使用基于 `11ac4b6f21` 的隔离源码和 Cargo 输出目录，主程序的依赖记录不再包含 `extensions/github/`。测量时有其他构建和包缓存锁等待，时间仅供参考。
+
+**扩展单包对照。** 在 `11ac4b6f21` 的临时检出目录依次运行基线和候选版本的 `just bench-build ash-github-extension --profile dev-small --jobs 12 --source extensions/github/src/main.rs`，各场景三轮。冷构建、无改动、只触碰 Rust 入口的耗时中位数分别为 49.110 → 37.086、1.205 → 1.285、1.382 → 1.357 秒，峰值 RSS 中位数分别为 746.8 → 754.6、194.3 → 194.3、194.9 → 194.8 MiB。同期其他编译任务的负载变化较大，单包数据只用于记录构建成本。目录编辑的失效范围见上表。
+
+**离线导出。** 用 `export-built-in-tools` 示例导出，按原序取出 16 个 GitHub 工具。迁移前后所有描述、参数顺序、约束和输出内容逐项一致。
+
+**持续连接验证。** 真实 Desktop 监听器、隔离的开发包和一条持续的 stdio 连接。每组先预热[独立发布](#独立更新-github-工具目录)，在同一进程中连续保存 3 次新描述，再发布不支持的目录版本、只修改分页上限、恢复原文。记录保存至发布，以及保存至收到通知且 `agent/tools/read` 返回新文案的耗时。
+
+| 进程 PID | 保存至发布（秒）      | 保存至 RPC 可见（秒） |
+| -------- | --------------------- | --------------------- |
+| 49442    | 3.469 / 5.023 / 5.529 | 3.947 / 5.084 / 6.109 |
+| 54109    | 2.183 / 2.152 / 2.311 | 2.978 / 2.153 / 2.371 |
+
+两组的无效版本均被宿主拒绝，原连接继续读到第三次的描述。分页上限从 10000 改为 9234 后，`extensions/toolDetails` 返回新值，收到 `agent/tools/changed` 和 `extensions/changed`。每组六次发布期间主进程 PID、主程序和 runtime 库的文件标识、时间、大小及宿主发布指针均保持不变。
+
+**权限与多客户端。** 在 PID 53246 上用两条已认证 WebSocket 连接禁用 GitHub，修改同一工具描述。两端的权限页均只有该工具的定义摘要变化，Agent 仍看不到 GitHub 工具。重新启用后两端均看到新描述，旧摘要提交的权限变更返回 `PluginRevisionConflict`。恢复原文后摘要也恢复。API Provider 保持未启动。未启动 Electron，也未向 GitHub 发送请求。
+
+#### 2026-12-26 内置编辑器扩展的独立构建与热更新
+
+适用范围见[独立更新内置 Rust 编辑器扩展](#独立更新内置-rust-编辑器扩展)。Apple M2 Max、macOS arm64、Rust 1.99.1、`dev-small`。基线为 `5545a86496`。测试用的返回值和激活标记均已移除。
+
+**单包对照。** 运行 `just bench-build ash-git-extension --profile dev-small --jobs 12 --source extensions/git/src/commands.rs`，每种场景各三轮。基线与候选版本的环境、输入、源码和锁文件摘要均一致。冷构建、无改动、仅触碰时间戳的中位数分别从 15.277、0.758、1.479 秒变为 15.581、0.749、1.432 秒。对应的峰值 RSS 中位数从 678.7、185.7、271.2 MiB 变为 675.1、186.9、271.3 MiB。程序均为 6,767,424 字节。单包耗时接近，主要收益来自减少重编目标。报告位于 `.build/build-health/` 下的 `ash-git-extension-dev-small-5uv6bt6f` 与 `ash-git-extension-dev-small-mo9hu9jb`。
+
+**Git 试点。** 在 `extensions/git/src/commands.rs` 的 `git.refresh` 中为一个专用测试参数临时返回不同标记。预热后运行 `./scripts/.venv/bin/python -B scripts/cargo.py build --offline --locked --profile dev-small --jobs 12 --message-format=json-render-diagnostics -p ash-app-server -p ash-git-extension`，取命令墙钟时间和 Cargo 的 `fresh` 字段。
+
+| 联合构建 | 三次编辑耗时（秒）     | 中位数 | 重新编译或链接的目标                             |
+| -------- | ---------------------- | -----: | ------------------------------------------------ |
+| 改造前   | 10.806 / 9.995 / 9.488 |  9.995 | Git 库与程序、App Server runtime、宿主库与主程序 |
+| Git 试点 | 6.742 / 5.115 / 5.039  |  5.115 | Git 库与程序                                     |
+
+期间有其他提交和缓存清理，耗时仅供参考。独立发布另测三次，使用真实 Desktop 监听器、隔离的开发包和一条持续的 stdio 连接。App Server PID 保持 49934。保存至发布分别为 4.861、4.709、4.201 秒，保存至收到新命令结果为 5.510、5.539、5.004 秒。三个旧实例调用均返回 `ExtensionHostStale`。
+
+**推广复测。** 隔离源码和 Cargo 输出目录，预热后逐包修改 Rust 实现，各一次，8 jobs。用真实 App Server、开发监听器和两条已认证的 WebSocket 连接，收到 `extensionHost/changed` 后按原激活事件调用 `extensionHost/activate`。两条连接模拟窗口客户端，未启动 Electron 界面。并行工作会影响计时，此表只验证流程。
+
+| 扩展                       | 保存到发布（秒） | 保存到验证完成（秒） | 验证内容                                     |
+| -------------------------- | ---------------: | -------------------: | -------------------------------------------- |
+| Git                        |            5.664 |                6.468 | 两个窗口收到新命令结果，旧调用失效           |
+| Markdown Math              |            1.808 |                2.232 | 按能力激活共享实例                           |
+| Markdown Language Features |            2.625 |                3.320 | 按 Markdown 语言激活                         |
+| Remote SSH                 |            1.795 |                2.638 | 解析同一 authority，返回新连接名             |
+| JavaScript Debug           |            2.823 |                3.651 | 按 Node 调试激活，另核对适配器和自动附加资源 |
+| LLDB                       |            3.129 |                3.624 | 按 LLDB 调试激活                             |
+| Server Ready               |            2.087 |                2.625 | 按调试启动事件激活                           |
+
+七次更新中，App Server PID 始终为 96762。主程序和 runtime 库的 inode、修改时间、长度及主发布指针内容保持不变。两条连接都收到新版本，其他扩展的激活代次和生命周期不变。除 Git 外的六个新进程均输出了各自的激活标记。复测未建立真实 SSH 连接或启动调试目标。两份 Cargo `.d` 记录均不含七个扩展目录。Bazel 的生产 `compile_data` 移除了对应输入，七份清单仅列入单测运行数据。
 
 #### 2026-12-11 Windows Desktop 整包冷构建
 

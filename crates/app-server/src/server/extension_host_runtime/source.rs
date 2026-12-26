@@ -1,7 +1,4 @@
-use sha2::Digest;
-use sha2::Sha256;
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 
 use ash_core_plugins::ExtensionPackageManager;
@@ -25,6 +22,7 @@ use crate::extension_packages_editor_extensions;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct EditorExtensionSourceRevision {
+    pub(crate) product: u64,
     pub(crate) plugin: u64,
     pub(crate) extension_packages: u64,
     pub(crate) extension_packages_admission: u64,
@@ -72,12 +70,6 @@ impl WorkspaceTrustRequirement {
             serde_json::Value::String(value) if value == "limited" => Self::NotRequired,
             _ => Self::Required,
         }
-    }
-
-    fn from_json(manifest: &str) -> Result<Self, ExtensionHostRuntimeError> {
-        serde_json::from_str(manifest)
-            .map(|value| Self::from_manifest(&value))
-            .map_err(|_| ExtensionHostRuntimeError::Internal)
     }
 }
 
@@ -132,90 +124,43 @@ impl EditorExtensionDeployment {
 }
 
 pub(super) fn built_in_deployments(
-    selection: BuiltInEditorExtensions,
+    products: &super::product::Catalog,
     admission: Option<Arc<dyn crate::ExtensionsEditorExtensionAdmission>>,
     debug: Option<&super::super::desktop_capabilities::DebugAccess>,
-) -> Result<Vec<EditorExtensionDeployment>, ExtensionHostRuntimeError> {
-    if selection == BuiltInEditorExtensions::Omitted {
-        return Ok(Vec::new());
-    }
-    let executable = std::env::current_exe().map_err(|_| ExtensionHostRuntimeError::Internal)?;
-    let directory = executable
-        .parent()
-        .ok_or(ExtensionHostRuntimeError::Internal)?;
-    let mut deployments = vec![
-        product_ssh_deployment(directory)?,
-        product_markdown_math_deployment(directory)?,
-        product_markdown_deployment(directory)?,
-    ];
-    // This optional package only supplies debugger policy. Missing binaries do
-    // not make the shared host or non-debugging clients depend on LLDB.
-    if debug.is_some()
-        || directory
-            .join(format!("ash-debug-lldb{}", std::env::consts::EXE_SUFFIX))
-            .is_file()
-    {
-        deployments.push(product_lldb_deployment(directory)?);
-    }
-    for (name, manifest, sources) in [
-        (
-            "debug-javascript",
-            include_str!("../../../../../extensions/debug-javascript/package.json"),
-            concat!(
-                include_str!("../../../../../extensions/debug-javascript/src/lib.rs"),
-                include_str!("../../../../../extensions/debug-javascript/runtime.json"),
-                include_str!("../../../../../extensions/debug-javascript/src/auto_attach.rs"),
-                include_str!(
-                    "../../../../../extensions/debug-javascript/src/auto_attach_controls.rs"
-                ),
-                include_str!("../../../../../extensions/debug-javascript/src/auto-attach.cjs"),
-                include_str!("../../../../../extensions/debug-javascript/src/adapter-runtime.cjs"),
-                include_str!("../../../../../extensions/debug-javascript/package.nls.json"),
-                include_str!("../../../../../extensions/debug-javascript/package.nls.zh-CN.json"),
-            ),
-        ),
-        (
-            "debug-server-ready",
-            include_str!("../../../../../extensions/debug-server-ready/package.json"),
-            concat!(
-                include_str!("../../../../../extensions/debug-server-ready/src/lib.rs"),
-                include_str!("../../../../../extensions/debug-server-ready/package.nls.json"),
-                include_str!("../../../../../extensions/debug-server-ready/package.nls.zh-CN.json"),
-            ),
-        ),
-    ] {
-        if debug.is_some()
-            || directory
-                .join(format!("ash-{name}{}", std::env::consts::EXE_SUFFIX))
-                .is_file()
-        {
-            let mut deployment =
-                product_debug_workflow_deployment(directory, name, manifest, sources)?;
-            // Startup restores an already available auto-attach provider. A fresh
-            // profile first acquires it through an explicit debug action.
-            if debug.is_some_and(|access| !access.downloaded()) {
-                let keep = |event: &String| event != "onStartupFinished";
-                deployment.params.activation_events.retain(keep);
-                if let Some(plan) = &mut deployment.activation {
-                    plan.events.retain(keep);
-                }
+) -> Vec<EditorExtensionDeployment> {
+    let mut deployments = Vec::new();
+    for (&name, product) in &products.products {
+        let result = match name {
+            "git" => product_git_deployment(product),
+            "remote-ssh" => product_ssh_deployment(product),
+            "markdown-math" => product_markdown_math_deployment(product),
+            "markdown-language-features" => product_markdown_deployment(product),
+            "debug-lldb" => product_lldb_deployment(product),
+            "debug-javascript" | "debug-server-ready" => {
+                product_debug_workflow_deployment(product, name)
             }
-            deployments.push(deployment);
+            _ => continue,
+        };
+        let Ok(mut deployment) = result else {
+            log::warn!("Skipping invalid product extension {name}");
+            continue;
+        };
+        // A fresh profile acquires auto-attach only on an explicit debug action.
+        if is_debugger(&deployment.id) && debug.is_some_and(|access| !access.downloaded()) {
+            let keep = |event: &String| event != "onStartupFinished";
+            deployment.params.activation_events.retain(keep);
+            if let Some(plan) = &mut deployment.activation {
+                plan.events.retain(keep);
+            }
         }
-    }
-    let git_manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../extensions/git/package.json"))
-            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-    if git_manifest["ashRuntime"]["kind"] == "rust" {
-        deployments.push(product_git_deployment(directory)?);
-    }
-    for deployment in &mut deployments {
         deployment.authority = Arc::new(ProductPolicyAuthority {
             id: deployment.id.clone(),
             admission: admission.clone(),
+            _lease: product.lease.clone(),
         });
+        deployments.push(deployment);
     }
-    Ok(deployments)
+    deployments
 }
 
 pub(super) fn is_debugger(id: &str) -> bool {
@@ -226,22 +171,13 @@ pub(super) fn is_debugger(id: &str) -> bool {
 }
 
 fn product_debug_workflow_deployment(
-    directory: &Path,
+    product: &super::product::Product,
     name: &str,
-    manifest_source: &str,
-    sources: &str,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
-    let manifest: serde_json::Value =
-        serde_json::from_str(manifest_source).map_err(|_| ExtensionHostRuntimeError::Internal)?;
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(format!(
-            "{manifest_source}\0{sources}\0{}\0{}\0{}",
-            include_str!("../../../../../sdk/rust/src/debug.rs"),
-            include_str!("../../../../../sdk/rust/src/client.rs"),
-            include_str!("../../../../../sdk/rust/src/terminal.rs")
-        ))
-    );
+    let directory = &product.directory;
+    let digest = product.digest.clone();
+    let manifest = &product.manifest;
+    let version = product.version.as_str();
     let events: Vec<String> = serde_json::from_value(manifest["activationEvents"].clone())
         .map_err(|_| ExtensionHostRuntimeError::Internal)?;
     let id = format!("ash.{name}");
@@ -273,7 +209,8 @@ fn product_debug_workflow_deployment(
         if let Some(node) = std::env::var_os("ASH_ELECTRON_RUN_AS_NODE_PATH") {
             environment.insert("ASH_DEBUG_NODE_PATH".into(), node);
             environment.insert("ASH_DEBUG_ELECTRON".into(), "1".into());
-        } else if let Some(root) = directory.parent() {
+        } else {
+            let root = &product.runtime;
             environment.insert(
                 "ASH_DEBUG_NODE_PATH".into(),
                 root.join("ash-resources/node/bin")
@@ -284,9 +221,9 @@ fn product_debug_workflow_deployment(
     }
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
-        workspace_trust: WorkspaceTrustRequirement::from_manifest(&manifest),
+        workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
         id: id.clone(),
-        version: "1.0.0".into(),
+        version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
             directory.join(&executable),
@@ -303,7 +240,7 @@ fn product_debug_workflow_deployment(
             initialization: None,
             extension_id: id.clone(),
             package: PackageBinding {
-                package_id: format!("{id}@1.0.0"),
+                package_id: format!("{id}@{version}"),
                 package_digest: digest,
                 entrypoint: executable,
             },
@@ -340,32 +277,19 @@ fn product_debug_workflow_deployment(
 }
 
 pub(super) fn product_lldb_deployment(
-    directory: &Path,
+    product: &super::product::Product,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
-    let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../extensions/debug-lldb/package.json"
-    ))
-    .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(concat!(
-            include_str!("../../../../../extensions/debug-lldb/package.json"),
-            include_str!("../../../../../extensions/debug-lldb/package.nls.json"),
-            include_str!("../../../../../extensions/debug-lldb/package.nls.zh-CN.json"),
-            include_str!("../../../../../extensions/debug-lldb/src/lib.rs"),
-            include_str!("../../../../../extensions/debug-lldb/src/installer.rs"),
-            include_str!("../../../../../extensions/debug-lldb/runtime.json"),
-            include_str!("../../../../../sdk/rust/src/debug.rs"),
-            include_str!("../../../../../sdk/rust/src/window.rs"),
-        ))
-    );
+    let directory = &product.directory;
+    let digest = product.digest.clone();
+    let manifest = &product.manifest;
+    let version = product.version.as_str();
     let events: Vec<String> = serde_json::from_value(manifest["activationEvents"].clone())
         .map_err(|_| ExtensionHostRuntimeError::Internal)?;
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
-        workspace_trust: WorkspaceTrustRequirement::from_manifest(&manifest),
+        workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
         id: "ash.debug-lldb".into(),
-        version: "1.0.0".into(),
+        version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
             directory.join(format!("ash-debug-lldb{}", std::env::consts::EXE_SUFFIX)),
@@ -382,7 +306,7 @@ pub(super) fn product_lldb_deployment(
             initialization: None,
             extension_id: "ash.debug-lldb".into(),
             package: PackageBinding {
-                package_id: "ash.debug-lldb@1.0.0".into(),
+                package_id: format!("ash.debug-lldb@{version}"),
                 package_digest: digest,
                 entrypoint: "ash-debug-lldb".into(),
             },
@@ -414,21 +338,18 @@ pub(super) fn product_lldb_deployment(
 }
 
 fn product_ssh_deployment(
-    directory: &Path,
+    product: &super::product::Product,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
-    let source = include_str!("../../../../../extensions/remote-ssh/src/main.rs");
-    let manifest = include_str!("../../../../../extensions/remote-ssh/package.json");
-    let sdk = include_str!("../../../../../sdk/rust/src/workspace.rs");
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(format!("{manifest}\0{source}\0{sdk}"))
-    );
+    let directory = &product.directory;
+    let digest = product.digest.clone();
+    let manifest = &product.manifest;
+    let version = product.version.as_str();
     let id = "ash.remote-ssh".to_string();
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
-        workspace_trust: WorkspaceTrustRequirement::from_json(manifest)?,
+        workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
         id: id.clone(),
-        version: "1.0.0".into(),
+        version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
             directory.join(format!(
@@ -448,7 +369,7 @@ fn product_ssh_deployment(
             initialization: None,
             extension_id: id,
             package: PackageBinding {
-                package_id: "ash.remote-ssh@1.0.0".into(),
+                package_id: format!("ash.remote-ssh@{version}"),
                 package_digest: digest,
                 entrypoint: "ash-remote-ssh-extension".into(),
             },
@@ -469,21 +390,18 @@ fn product_ssh_deployment(
 }
 
 pub(super) fn product_markdown_math_deployment(
-    directory: &Path,
+    product: &super::product::Product,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
-    let manifest = include_str!("../../../../../extensions/markdown-math/package.json");
-    let source = include_str!("../../../../../extensions/markdown-math/src/lib.rs");
-    let contract = include_str!("../../../../../crates/utils/markdown-math/src/lib.rs");
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(format!("{manifest}\0{source}\0{contract}"))
-    );
+    let directory = &product.directory;
+    let digest = product.digest.clone();
+    let manifest = &product.manifest;
+    let version = product.version.as_str();
     let id = "ash.markdown-math".to_owned();
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
-        workspace_trust: WorkspaceTrustRequirement::from_json(manifest)?,
+        workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
         id: id.clone(),
-        version: "1.0.0".into(),
+        version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
             directory.join(format!("ash-markdown-math{}", std::env::consts::EXE_SUFFIX)),
@@ -500,7 +418,7 @@ pub(super) fn product_markdown_math_deployment(
             initialization: None,
             extension_id: id,
             package: PackageBinding {
-                package_id: "ash.markdown-math@1.0.0".into(),
+                package_id: format!("ash.markdown-math@{version}"),
                 package_digest: digest,
                 entrypoint: "ash-markdown-math".into(),
             },
@@ -518,30 +436,22 @@ pub(super) fn product_markdown_math_deployment(
 }
 
 fn product_markdown_deployment(
-    directory: &Path,
+    product: &super::product::Product,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
-    let manifest =
-        include_str!("../../../../../extensions/markdown-language-features/package.json");
-    let source = [
-        include_str!("../../../../../crates/utils/markdown-math/src/projection.rs"),
-        include_str!("../../../../../extensions/markdown-language-features/src/math.rs"),
-        include_str!("../../../../../extensions/markdown-language-features/src/mermaid.rs"),
-        include_str!("../../../../../extensions/markdown-language-features/src/lib.rs"),
-        include_str!("../../../../../extensions/markdown-language-features/src/language.rs"),
-        include_str!("../../../../../extensions/markdown-language-features/package.nls.json"),
-        include_str!("../../../../../extensions/markdown-language-features/package.nls.zh-CN.json"),
-        include_str!("../../../../../extensions/markdown-language-features/media/markdown.css"),
-        include_str!("../../../../../sdk/rust/src/editors.rs"),
-        include_str!("../../../../../sdk/rust/src/languages.rs"),
-    ]
-    .join("\0");
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(format!("{manifest}\0{source}"))
-    );
-    let manifest_value: serde_json::Value =
-        serde_json::from_str(manifest).map_err(|_| ExtensionHostRuntimeError::Internal)?;
-    let commands = manifest_value["contributes"]["commands"]
+    let directory = &product.directory;
+    let digest = product.digest.clone();
+    let manifest = &product.manifest;
+    let version = product.version.as_str();
+    let backend_channels: BTreeMap<String, String> =
+        serde_json::from_value(manifest["ashRuntime"]["requires"].clone())
+            .map_err(|_| ExtensionHostRuntimeError::Internal)?;
+    if backend_channels
+        .iter()
+        .any(|(channel, provider)| channel != "math.render.v2" || provider != "ash.markdown-math")
+    {
+        return Err(ExtensionHostRuntimeError::Internal);
+    }
+    let commands = manifest["contributes"]["commands"]
         .as_array()
         .ok_or(ExtensionHostRuntimeError::Internal)?
         .iter()
@@ -551,7 +461,7 @@ fn product_markdown_deployment(
                 .map(|id| (id.to_owned(), id.to_owned()))
         })
         .collect::<Vec<_>>();
-    let mut events = manifest_value["activationEvents"]
+    let mut events = manifest["activationEvents"]
         .as_array()
         .ok_or(ExtensionHostRuntimeError::Internal)?
         .iter()
@@ -567,7 +477,7 @@ fn product_markdown_deployment(
     // Restore custom-editor tabs from their declarations without starting the provider.
     // Resolving the first document activates the matching view through the same capability gate.
     events.extend(
-        manifest_value["contributes"]["customEditors"]
+        manifest["contributes"]["customEditors"]
             .as_array()
             .into_iter()
             .flatten()
@@ -576,9 +486,9 @@ fn product_markdown_deployment(
     );
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
-        workspace_trust: WorkspaceTrustRequirement::from_manifest(&manifest_value),
+        workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
         id: "ash.markdown-language-features".into(),
-        version: "1.0.0".into(),
+        version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
             directory.join(format!(
@@ -592,12 +502,7 @@ fn product_markdown_deployment(
         .map_err(ExtensionHostRuntimeError::Host)?,
         workspace_read: WorkspaceReadAccess::Read,
         credential_providers: Vec::new(),
-        backend_channels: serde_json::from_str::<serde_json::Value>(manifest)
-            .ok()
-            .and_then(|manifest| {
-                serde_json::from_value(manifest["ashRuntime"]["requires"].clone()).ok()
-            })
-            .ok_or(ExtensionHostRuntimeError::Internal)?,
+        backend_channels,
         protocol_limits: Some(external_ext_protocol::ProtocolLimits {
             maximum_frame_bytes: 32 * 1024 * 1024,
             maximum_payload_bytes: 24 * 1024 * 1024,
@@ -607,7 +512,7 @@ fn product_markdown_deployment(
             initialization: None,
             extension_id: "ash.markdown-language-features".into(),
             package: PackageBinding {
-                package_id: "ash.markdown-language-features@1.0.0".into(),
+                package_id: format!("ash.markdown-language-features@{version}"),
                 package_digest: digest,
                 entrypoint: "ash-markdown-language-features".into(),
             },
@@ -627,35 +532,17 @@ fn product_markdown_deployment(
 }
 
 fn product_git_deployment(
-    directory: &Path,
+    product: &super::product::Product,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
-    let manifest = include_str!("../../../../../extensions/git/package.json");
-    let source = [
-        include_str!("../../../../../extensions/git/src/lib.rs"),
-        include_str!("../../../../../extensions/git/src/api.rs"),
-        include_str!("../../../../../extensions/git/src/blame.rs"),
-        include_str!("../../../../../extensions/git/src/interaction.rs"),
-        include_str!("../../../../../sdk/rust/src/terminal.rs"),
-        include_str!("../../../../../extensions/git/src/model.rs"),
-        include_str!("../../../../../extensions/git/src/paths.rs"),
-        include_str!("../../../../../extensions/git/src/commands.rs"),
-        include_str!("../../../../../extensions/git/src/scm.rs"),
-        include_str!("../../../../../extensions/git/src/history.rs"),
-        include_str!("../../../../../extensions/git/src/changes.rs"),
-        include_str!("../../../../../sdk/rust/src/scm.rs"),
-    ]
-    .join("\0");
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(format!("{manifest}\0{source}"))
-    );
-    let manifest_value: serde_json::Value =
-        serde_json::from_str(manifest).map_err(|_| ExtensionHostRuntimeError::Internal)?;
+    let directory = &product.directory;
+    let digest = product.digest.clone();
+    let manifest = &product.manifest;
+    let version = product.version.as_str();
     // Preserve the package's eager activation: deferring this to startupFinished
     // serializes Git discovery behind unrelated Workbench restoration.
-    let events: Vec<String> = serde_json::from_value(manifest_value["activationEvents"].clone())
+    let events: Vec<String> = serde_json::from_value(manifest["activationEvents"].clone())
         .map_err(|_| ExtensionHostRuntimeError::Internal)?;
-    let commands = manifest_value["contributes"]["commands"]
+    let commands = manifest["contributes"]["commands"]
         .as_array()
         .ok_or(ExtensionHostRuntimeError::Internal)?
         .iter()
@@ -667,9 +554,9 @@ fn product_git_deployment(
         .collect();
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
-        workspace_trust: WorkspaceTrustRequirement::from_manifest(&manifest_value),
+        workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
         id: "ash.git".into(),
-        version: "0.1.0".into(),
+        version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
             directory.join(format!("ash-git-extension{}", std::env::consts::EXE_SUFFIX)),
@@ -690,7 +577,7 @@ fn product_git_deployment(
             initialization: None,
             extension_id: "ash.git".into(),
             package: PackageBinding {
-                package_id: "ash.git@0.1.0".into(),
+                package_id: format!("ash.git@{version}"),
                 package_digest: digest,
                 entrypoint: "ash-git-extension".into(),
             },
@@ -709,6 +596,7 @@ fn product_git_deployment(
 }
 
 struct ProductPolicyAuthority {
+    _lease: Option<Arc<std::fs::File>>,
     id: String,
     admission: Option<Arc<dyn crate::ExtensionsEditorExtensionAdmission>>,
 }
@@ -965,6 +853,7 @@ pub(super) fn plugin_deployments(
     deployments.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(EditorExtensionSourceSnapshot {
         revision: EditorExtensionSourceRevision {
+            product: 0,
             plugin: activation.generation(),
             extension_packages: 0,
             extension_packages_admission: 0,

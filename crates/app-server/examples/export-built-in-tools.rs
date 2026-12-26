@@ -26,7 +26,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )
     .await?;
-    let definitions = server.tool_catalog_for_export();
+    let definitions = server.tool_catalog_for_export_from(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../extensions/github/agent/tools.yaml"),
+    )?;
     server.shutdown().await;
     if markdown {
         println!(

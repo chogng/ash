@@ -82,9 +82,10 @@ dunce = { workspace = true }
 getrandom = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }
+serde-saphyr = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "signal", "io-util", "process"] }
 zeroize = { workspace = true }
 url = { workspace = true }
 ash-app-server-protocol = { workspace = true }
@@ -121,6 +122,7 @@ tokio-tungstenite = { workspace = true }
 ash-hooks = { workspace = true }
 ash-home = { workspace = true }
 ash-install-context = { workspace = true }
+ash-utils-process.workspace = true
 ash-instructions = { workspace = true }
 ash-utils-absolute-path = { workspace = true }
 ash-utils-path-uri = { workspace = true }

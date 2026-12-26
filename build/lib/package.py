@@ -95,6 +95,10 @@ def build_package_directory(
     computer_use_binary: Optional[Path] = None,
     *,
     pdf_worker_binary: Path,
+    app_tools_verdict_binary: Path,
+    connectors_catalog_binary: Path,
+    dictation_policy_binary: Path,
+    voice_policy_binary: Path,
     github_mcp_binary: Path,
     bundle_agent_tools: bool = False,
 ) -> None:
@@ -154,6 +158,10 @@ def build_package_directory(
         executables = {
             "appServer": str(server_binary),
             "pdfWorker": str(pdf_worker_binary),
+            "appToolsVerdict": str(app_tools_verdict_binary),
+            "connectorsCatalog": str(connectors_catalog_binary),
+            "dictationPolicy": str(dictation_policy_binary),
+            "voicePolicy": str(voice_policy_binary),
             "remote": str(remote_binary),
             "remoteHost": str(remote_host_binary),
             "remoteServer": str(remote_server_binary),
@@ -797,6 +805,16 @@ def system_signing_artifacts(package: Path, spec: TargetSpec) -> Dict[str, Path]
             "appServerDaemon": package / "bin" / spec.app_server_daemon_name,
             "pdfWorker": package
             / LAYOUT["binaries"]["pdfWorker"].format(exe=spec.executable_suffix),
+            "appToolsVerdict": package
+            / LAYOUT["binaries"]["appToolsVerdict"].format(exe=spec.executable_suffix),
+            "connectorsCatalog": package
+            / LAYOUT["binaries"]["connectorsCatalog"].format(
+                exe=spec.executable_suffix
+            ),
+            "dictationPolicy": package
+            / LAYOUT["binaries"]["dictationPolicy"].format(exe=spec.executable_suffix),
+            "voicePolicy": package
+            / LAYOUT["binaries"]["voicePolicy"].format(exe=spec.executable_suffix),
             "codeModeHost": package / "bin" / spec.code_mode_host_name,
             "gitExtension": package
             / "bin"
@@ -896,6 +914,10 @@ def record_system_signing(
             "cli",
             "codeModeHost",
             "pdfWorker",
+            "appToolsVerdict",
+            "connectorsCatalog",
+            "dictationPolicy",
+            "voicePolicy",
             "jsExtensionHost",
             "gitExtension",
             "markdownMath",

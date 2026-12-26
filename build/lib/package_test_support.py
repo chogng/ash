@@ -277,6 +277,10 @@ def create_runtime_package(
         else None,
         collaboration_server_binary=executable("ash-collab-server"),
         pdf_worker_binary=executable("ash-pdf-worker"),
+        app_tools_verdict_binary=executable("ash-app-tools-verdict"),
+        connectors_catalog_binary=executable("ash-connectors-catalog"),
+        dictation_policy_binary=executable("ash-dictation-policy"),
+        voice_policy_binary=executable("ash-voice-policy"),
         livekit={"executable": str(executable("livekit-server"))}
         if media_distribution == "legacy"
         else None,

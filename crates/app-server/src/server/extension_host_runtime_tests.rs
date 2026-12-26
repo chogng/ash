@@ -34,8 +34,8 @@ fn terminal_link_provider_cannot_invoke_terminal_input_or_other_provider_operati
 
 #[test]
 fn lldb_product_provider_is_dormant_until_its_exact_debugger_is_requested() {
-    let executable = std::env::current_exe().unwrap();
-    let deployment = super::source::product_lldb_deployment(executable.parent().unwrap()).unwrap();
+    let deployment =
+        super::source::product_lldb_deployment(&super::product::fixture("debug-lldb")).unwrap();
     assert_eq!(deployment.id, "ash.debug-lldb");
     assert_eq!(
         deployment.params.capabilities,
@@ -127,8 +127,9 @@ async fn declared_capability_calls_activate_the_exact_real_provider_and_obey_can
     .await
     .unwrap();
     let enabled = Arc::new(AtomicBool::new(true));
-    let mut deployment =
-        super::source::product_markdown_math_deployment(executable.parent().unwrap()).unwrap();
+    let mut product = super::product::fixture("markdown-math");
+    product.directory = executable.parent().unwrap().to_owned();
+    let mut deployment = super::source::product_markdown_math_deployment(&product).unwrap();
     deployment.authority = Arc::new(Switch(enabled.clone()));
     let entry = runtime
         .inner
@@ -237,11 +238,10 @@ fn markdown_product_registration_owns_views_and_obeys_profile_policy() {
         }
     }
     let deployments = super::source::built_in_deployments(
-        super::source::BuiltInEditorExtensions::Product,
+        &super::product::Catalog::load(super::source::BuiltInEditorExtensions::Product),
         Some(std::sync::Arc::new(Disabled)),
         None,
-    )
-    .unwrap();
+    );
     let markdown = deployments
         .iter()
         .find(|entry| entry.id == "ash.markdown-language-features")
@@ -304,17 +304,11 @@ fn markdown_product_registration_owns_views_and_obeys_profile_policy() {
     ));
     assert!(math.backend_channels.is_empty());
     assert!(!math.authority.authorizes());
-    for (deployment, manifest) in [
-        (
-            markdown,
-            include_str!("../../../../extensions/markdown-language-features/package.json"),
-        ),
-        (
-            math,
-            include_str!("../../../../extensions/markdown-math/package.json"),
-        ),
+    for (deployment, name) in [
+        (markdown, "markdown-language-features"),
+        (math, "markdown-math"),
     ] {
-        let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
+        let manifest = super::product::fixture(name).manifest;
         assert_eq!(manifest["publisher"], "ash");
         assert_eq!(
             deployment.id,

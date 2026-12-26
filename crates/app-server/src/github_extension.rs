@@ -36,15 +36,13 @@ const CONNECTOR_ID: &str = "builtin:ash.github:connector:github";
 pub(crate) fn mcp_connector(
     policy: std::sync::Arc<ash_core_plugins::EditorExtensionPolicy>,
 ) -> Result<ash_mcp_extension::BuiltInHttpConnector, String> {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../extensions/github/package.json"))
-            .map_err(|error| error.to_string())?;
+    let manifest = agent_tools::catalog::manifest()?;
     let mcp = &manifest["ashAgentPlugin"]["connector"]["mcp"];
     let id = mcp["connectorId"]
         .as_str()
         .ok_or("Missing GitHub MCP connector ID")?;
     let url = mcp["url"].as_str().ok_or("Missing GitHub MCP endpoint")?;
-    if id != CONNECTOR_ID {
+    if id != CONNECTOR_ID || url != "https://api.githubcopilot.com/mcp/" {
         return Err("Invalid GitHub MCP declaration".into());
     }
     let definition = connectors::ConnectorDefinition::new(

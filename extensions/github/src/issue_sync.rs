@@ -3,11 +3,21 @@ use ash_http_client::HttpResponse;
 use chrono::DateTime;
 use github::Error;
 use github::Issue;
+use github::IssueSyncCursor;
 use github::IssueSyncData;
 use github::IssueSyncPage;
 use github::IssueSyncQuery;
 use github::Repository;
 use github::Result;
+
+#[cfg(test)]
+#[path = "issue_sync_tests.rs"]
+mod tests;
+
+const MAX_PAGES: u32 = 100;
+// GitHub's since is exclusive with second precision. Replay the boundary
+// relative to the start of the first page, never the end of pagination.
+const OVERLAP_MS: u64 = 120_000;
 
 pub(super) async fn read<F>(
     repository: &Repository,
@@ -18,12 +28,13 @@ pub(super) async fn read<F>(
 where
     F: Future<Output = Result<HttpResponse>> + Send,
 {
-    if !(1..=100).contains(&page) {
+    if !(1..=MAX_PAGES).contains(&page) {
         return Err(Error::InvalidInput("Invalid issue sync page".into()));
     }
     let (endpoint, validator) = endpoint(repository, &query, page)?;
+    let started = chrono::Utc::now().timestamp_millis() as u64;
     let response = fetch(endpoint, validator.map(str::to_owned)).await?;
-    decode(response, &query, validator.is_some())
+    decode(response, &query, page, started)
 }
 
 fn endpoint<'a>(
@@ -43,7 +54,14 @@ fn endpoint<'a>(
             ));
         }
         IssueSyncQuery::Open { labels } => {
-            crate::issues::validate_names(labels, &[])?;
+            // A comma is a separator in the REST filter. The scheduler still
+            // evaluates the full set of required labels locally.
+            let labels = labels
+                .iter()
+                .filter(|name| !name.contains(','))
+                .cloned()
+                .collect::<Vec<_>>();
+            crate::issues::validate_names(&labels, &[])?;
             params.append_pair("state", "open");
             if !labels.is_empty() {
                 params.append_pair("labels", &labels.join(","));
@@ -74,7 +92,8 @@ fn endpoint<'a>(
 fn decode(
     response: HttpResponse,
     query: &IssueSyncQuery,
-    conditional: bool,
+    page: u32,
+    started: u64,
 ) -> Result<IssueSyncPage> {
     let header = |name: &str| {
         response
@@ -106,6 +125,11 @@ fn decode(
             .unwrap_or(3_600_000);
         now.saturating_add(delay.max(60_000))
     });
+    let mut cursor = IssueSyncCursor {
+        since_ms: server_time_ms.unwrap_or(started).saturating_sub(OVERLAP_MS),
+        etag: None,
+    };
+    let mut next_page = None;
     let data = if limited {
         IssueSyncData::RateLimited
     } else if let IssueSyncQuery::Tracked { number } = query {
@@ -124,7 +148,21 @@ fn decode(
                 etag: None,
             }
         }
-    } else if response.status() == 304 && conditional {
+    } else if response.status() == 304 {
+        let IssueSyncQuery::Changes {
+            since_ms,
+            etag: Some(etag),
+        } = query
+        else {
+            return Err(Error::InvalidResponse("Unexpected GitHub 304".into()));
+        };
+        if page != 1 {
+            return Err(Error::InvalidResponse("Unexpected GitHub 304".into()));
+        }
+        cursor = IssueSyncCursor {
+            since_ms: *since_ms,
+            etag: Some(etag.clone()),
+        };
         IssueSyncData::Unchanged
     } else {
         let etag = header("etag")
@@ -135,13 +173,41 @@ fn decode(
             return Err(Error::InvalidResponse("Unexpected issue page size".into()));
         }
         let more = rows.len() == 100;
+        // A validator on the first page says nothing about later pages.
+        // Reuse only an empty delta at the same exclusive lower bound.
+        if let IssueSyncQuery::Changes { since_ms, .. } = query
+            && page == 1
+            && rows.is_empty()
+            && etag.is_some()
+        {
+            cursor = IssueSyncCursor {
+                since_ms: *since_ms,
+                etag: etag.clone(),
+            };
+        }
         let issues = rows
             .into_iter()
             .filter(|issue| issue.pull_request.is_none())
             .collect();
-        IssueSyncData::Page { issues, more, etag }
+        if more && page == MAX_PAGES {
+            IssueSyncData::PageLimit
+        } else if more && retry_at_ms.is_some() {
+            IssueSyncData::RateLimited
+        } else {
+            next_page = more.then_some(page + 1);
+            IssueSyncData::Page { issues, more, etag }
+        }
     };
+    if let IssueSyncData::Page { issues, .. } = &data
+        && issues
+            .iter()
+            .any(|row| row.number == 0 || !matches!(row.state.as_str(), "open" | "closed"))
+    {
+        return Err(Error::InvalidResponse("Invalid issue in sync".into()));
+    }
     Ok(IssueSyncPage {
+        cursor,
+        next_page,
         data,
         server_time_ms,
         retry_at_ms,

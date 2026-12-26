@@ -118,7 +118,8 @@
     "entrypoint": "ash-github-extension",
     "scope": "profile",
     "capabilities": [
-      "github.api.v2"
+      "github.api.v2",
+      "github.api.v3"
     ],
     "clients": [
       "app"

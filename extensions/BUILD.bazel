@@ -13,6 +13,6 @@ filegroup(
 
 # Contract tests consume the same declaration that ships in the Rust extension.
 exports_files(
-    ["rust/package.json"],
+    ["rust/package.json", "typescript-basics/package.json"],
     visibility = ["//crates/app-server:__pkg__", "//crates/lsp-server-provider:__pkg__"],
 )

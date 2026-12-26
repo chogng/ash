@@ -1075,7 +1075,10 @@ async fn github_repository_rpc_supports_issue_and_pr_management_without_a_local_
         (
             "github/pullRequest/merge",
             json!({"number":7,"commit":commit,"method":"squash"}),
-            vec![json!({"sha":"b".repeat(40),"merged":true,"message":"Merged"})],
+            vec![
+                pr.clone(),
+                json!({"sha":"b".repeat(40),"merged":true,"message":"Merged"}),
+            ],
         ),
         (
             "github/pullRequest/markReady",

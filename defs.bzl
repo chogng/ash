@@ -35,7 +35,7 @@ def _crate_aliases(include_dev = False):
     result["//conditions:default"] = {label: alias for label, alias in aliases.items() if label in common}
     return select(result)
 
-def ash_rust_crate(name, crate_name, data = [], crate_features = [], extra_aliases = {}, extra_deps = [], test_env_inherit = [], test_env = {}, testonly = False):
+def ash_rust_crate(name, crate_name, data = [], crate_features = [], extra_aliases = {}, extra_deps = [], test_env_inherit = [], test_env = {}, testonly = False, test_data = []):
     """Defines a Cargo library crate and its unit-test target.
 
     The crate's dependencies come from the workspace Cargo.lock through the
@@ -70,7 +70,7 @@ def ash_rust_crate(name, crate_name, data = [], crate_features = [], extra_alias
         crate = ":" + name,
         # rust_test recompiles the crate; feature flags must match its library.
         crate_features = crate_features,
-        data = data + select({
+        data = data + test_data + select({
             "@platforms//os:macos": ["//crates/file-watcher:watch-probe-test-host"],
             "//conditions:default": [],
         }),

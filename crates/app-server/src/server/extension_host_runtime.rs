@@ -34,6 +34,7 @@ mod authority;
 mod client;
 mod fleet;
 mod private_services;
+pub(crate) mod product;
 mod projection;
 mod secrets;
 mod sessions;
@@ -94,6 +95,8 @@ struct RuntimeInner {
     storage: Mutex<Option<Arc<ash_state::SqliteExtensionStateStore>>>,
     credential_services: Arc<Mutex<BTreeMap<String, Arc<CredentialHandler>>>>,
     environment: Option<BTreeMap<String, Option<String>>>,
+    products: Mutex<product::Catalog>,
+    watch_products: bool,
     built_in_extensions: source::BuiltInEditorExtensions,
     plugin_authority: Option<PluginActivationAuthority>,
     plugins_manager: Option<Arc<ExtensionPackageManager>>,
@@ -314,7 +317,10 @@ impl ExtensionHostRuntime {
         let extension_packages_admission_changes = extension_packages_admission
             .as_ref()
             .and_then(|admission| admission.subscribe());
+        let products = blocking(|| product::Catalog::load(built_in_extensions));
         let inner = Arc::new(RuntimeInner {
+            watch_products: products.watches_development(),
+            products: Mutex::new(products),
             debug_access,
             secrets: Mutex::new(None),
             storage: Mutex::new(None),
@@ -1644,7 +1650,18 @@ async fn runtime_worker(
             sessions.sweep_expired(std::time::Instant::now());
         }
         let _gate = runtime.reconcile_gate.lock().await;
-        let result = if changed {
+        let product_changed = runtime.watch_products
+            && blocking(|| {
+                let Ok(mut products) = runtime.products.lock() else {
+                    return false;
+                };
+                products.refresh();
+                runtime
+                    .state
+                    .lock()
+                    .is_ok_and(|state| state.source_revision.product != products.revision)
+            });
+        let result = if changed || product_changed {
             runtime.reconcile_authority_locked(false).await
         } else {
             runtime.reconcile_health_locked().await

@@ -1,4 +1,7 @@
 #[cfg(test)]
+#[path = "../comparison_submission_tests.rs"]
+mod comparison_submission_tests;
+#[cfg(test)]
 #[path = "../ide_display_tests.rs"]
 mod ide_display_tests;
 
@@ -23,6 +26,8 @@ use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_app_server_protocol::protocol::session::SessionCreateParams;
 use ash_async_utils::CancellationToken;
 use ash_protocol::CommandId;
+use ash_protocol::ThreadItem;
+use ash_protocol::TurnId;
 use core_api::CoreError;
 use serde_json::Value;
 use serde_json::json;
@@ -171,23 +176,12 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 }
             }
             AppToolOperation::ReadAttemptComparison {} => {
-                return comparison_evidence(&caller, context);
+                return comparison_evidence(&caller.items, &context.turn_id);
             }
             AppToolOperation::CompleteAttemptComparison { verdict_json } => {
-                let evidence = comparison_evidence(&caller, context)?;
-                if !has_successful_comparison_call(&caller, context, "read_attempt_comparison")
-                    || has_successful_comparison_call(
-                        &caller,
-                        context,
-                        "complete_attempt_comparison",
-                    )
-                {
-                    return Err(CoreError::Policy(
-                        "read comparison evidence before submitting one verdict".into(),
-                    ));
-                }
+                let evidence = submission_evidence(&caller.items, &context.turn_id)?;
                 let verdict: Value = serde_json::from_str(&verdict_json).map_err(json_error)?;
-                validate_comparison_verdict(&evidence, &verdict)?;
+                super::comparison_verdict::validate(&evidence, &verdict, cancellation).await?;
                 return Ok(json!({"verdict": verdict}));
             }
             AppToolOperation::ListThreads {
@@ -451,7 +445,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 synthesizer,
             } => {
                 if matches!(caller.origin, ash_protocol::ThreadOrigin::Comparison { .. })
-                    || comparison_evidence(&caller, context).is_ok()
+                    || comparison_evidence(&caller.items, &context.turn_id).is_ok()
                 {
                     return Err(CoreError::Policy(
                         "comparison participants cannot launch further comparisons".into(),
@@ -1022,14 +1016,11 @@ fn comparison_selection(selection: ModelEvaluationSelection) -> ModelComparisonS
 
 // Evidence is frozen in the caller's own turn. Tool arguments cannot select a
 // session, thread, checkout or comparison from another turn.
-fn comparison_evidence(
-    caller: &core_api::ThreadView,
-    context: &AppToolContext,
-) -> Result<Value, CoreError> {
-    let mut attachments = caller.items.iter().filter_map(|item| match item {
-        ash_protocol::ThreadItem::UserContext {
+fn comparison_evidence(items: &[ThreadItem], turn: &TurnId) -> Result<Value, CoreError> {
+    let mut attachments = items.iter().filter_map(|item| match item {
+        ThreadItem::UserContext {
             turn_id, content, ..
-        } if turn_id == &context.turn_id && content.len() <= 160_000 => {
+        } if turn_id == turn && content.len() <= 160_000 => {
             serde_json::from_str::<Value>(content).ok().filter(|value| {
                 value["schema"] == "ash.attempt-comparison.v1"
                     && matches!(value["role"].as_str(), Some("judge" | "synthesis"))
@@ -1046,76 +1037,35 @@ fn comparison_evidence(
     }
 }
 
-fn validate_comparison_verdict(evidence: &Value, verdict: &Value) -> Result<(), CoreError> {
-    let attempts = evidence["evidence"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let completed = |number: &Value| {
-        number.is_u64()
-            && attempts
-                .iter()
-                .any(|attempt| attempt["number"] == *number && attempt["status"] == "completed")
-    };
-    let text = |value: &Value, limit| {
-        value
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty() && text.encode_utf16().count() <= limit)
-    };
-    let decisions_valid = verdict.get("decisions").is_none_or(|decisions| {
-        decisions.as_array().is_some_and(|decisions| {
-            !decisions.is_empty()
-                && decisions.len() <= 6
-                && decisions.iter().all(|decision| {
-                    text(&decision["topic"], 160)
-                        && decision["options"].as_array().is_some_and(|options| {
-                            let mut numbers = std::collections::BTreeSet::new();
-                            options.iter().all(|option| {
-                                completed(&option["attempt"])
-                                    && numbers.insert(option["attempt"].as_u64())
-                                    && text(&option["assessment"], 200)
-                            }) && numbers.contains(&decision["recommended"].as_u64())
-                                && decision["recommended"].is_u64()
-                        })
-                })
-        })
-    });
-    if evidence["role"] != "judge"
-        || !completed(&verdict["winner"])
-        || !decisions_valid
-        || !["comparison", "validation", "quality", "solution"]
-            .iter()
-            .all(|key| text(&verdict[key], 1000))
+fn submission_evidence(items: &[ThreadItem], turn: &TurnId) -> Result<Value, CoreError> {
+    let evidence = comparison_evidence(items, turn)?;
+    if !has_successful_comparison_call(items, turn, "read_attempt_comparison")
+        || has_successful_comparison_call(items, turn, "complete_attempt_comparison")
     {
         return Err(CoreError::Policy(
-            "invalid verdict for this comparison Judge turn".into(),
+            "read comparison evidence before submitting one verdict".into(),
         ));
     }
-    Ok(())
+    Ok(evidence)
 }
 
-fn has_successful_comparison_call(
-    caller: &core_api::ThreadView,
-    context: &AppToolContext,
-    tool: &str,
-) -> bool {
-    let calls: std::collections::BTreeSet<_> = caller
-        .items
+fn has_successful_comparison_call(items: &[ThreadItem], turn: &TurnId, tool: &str) -> bool {
+    let calls: std::collections::BTreeSet<_> = items
         .iter()
         .filter_map(|item| match item {
-            ash_protocol::ThreadItem::ToolCall {
+            ThreadItem::ToolCall {
                 turn_id,
                 tool_call_id,
                 name,
                 ..
-            } if turn_id == &context.turn_id && name.as_str() == tool => Some(tool_call_id),
+            } if turn_id == turn && name.as_str() == tool => Some(tool_call_id),
             _ => None,
         })
         .collect();
-    caller.items.iter().any(|item| {
+    items.iter().any(|item| {
         matches!(item,
-            ash_protocol::ThreadItem::ToolResult { turn_id, tool_call_id, is_error: false, .. }
-                if turn_id == &context.turn_id && calls.contains(tool_call_id)
+            ThreadItem::ToolResult { turn_id, tool_call_id, is_error: false, .. }
+                if turn_id == turn && calls.contains(tool_call_id)
         )
     })
 }

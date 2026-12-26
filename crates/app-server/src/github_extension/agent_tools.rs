@@ -1,3 +1,6 @@
+#[path = "catalog.rs"]
+pub(crate) mod catalog;
+
 use std::sync::Arc;
 
 use ash_async_utils::CancellationToken;
@@ -58,13 +61,16 @@ impl CapabilityToolContributor for GitHubTools {
         if self.provider.check_available().is_err() {
             return Ok(Vec::new());
         }
-        Ok(Operation::ALL
-            .into_iter()
-            .map(|operation| {
+        let catalog = catalog::current();
+        Ok(catalog
+            .tools
+            .iter()
+            .map(|entry| {
+                let operation = entry.operation;
                 CapabilityToolContribution::new(
                     Arc::new(GitHubTool {
                         operation,
-                        definition: operation.definition(),
+                        definition: entry.definition.clone(),
                         credentials: self.credentials.clone(),
                         provider: self.provider.clone(),
                     }),
@@ -118,99 +124,39 @@ impl Operation {
         Self::CreatePullRequest,
     ];
 
-    fn signature(self) -> (&'static str, &'static str, &'static [&'static str]) {
-        use crate::tool_descriptions as descriptions;
+    // The API adapter accepts only these wire argument names. The extension supplies
+    // descriptions, field schemas and group membership, never execution authority.
+    fn binding(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Self::PullRequest => ("github_pr_read", descriptions::GITHUB_PR_READ, &["number"]),
-            Self::Checks => (
-                "github_pr_checks",
-                descriptions::GITHUB_PR_CHECKS,
-                &["head_sha", "page"],
-            ),
+            Self::PullRequest => ("github_pr_read", &["number"]),
+            Self::Checks => ("github_pr_checks", &["head_sha", "page"]),
             Self::CheckDetails => (
                 "github_pr_check_details",
-                descriptions::GITHUB_PR_CHECK_DETAILS,
                 &["number", "head_sha", "check_id", "page"],
             ),
-            Self::Repository => (
-                "github_repository_read",
-                descriptions::GITHUB_REPOSITORY_READ,
-                &[],
-            ),
-            Self::Issues => (
-                "github_issue_list",
-                descriptions::GITHUB_ISSUE_LIST,
-                &["state", "query", "page"],
-            ),
-            Self::Issue => (
-                "github_issue_read",
-                descriptions::GITHUB_ISSUE_READ,
-                &["number"],
-            ),
-            Self::Comments => (
-                "github_issue_comments",
-                descriptions::GITHUB_ISSUE_COMMENTS,
-                &["number", "page"],
-            ),
-            Self::Labels => (
-                "github_issue_labels",
-                descriptions::GITHUB_ISSUE_LABELS,
-                &["page"],
-            ),
-            Self::Assignees => (
-                "github_issue_assignees",
-                descriptions::GITHUB_ISSUE_ASSIGNEES,
-                &["page"],
-            ),
+            Self::Repository => ("github_repository_read", &[]),
+            Self::Issues => ("github_issue_list", &["state", "query", "page"]),
+            Self::Issue => ("github_issue_read", &["number"]),
+            Self::Comments => ("github_issue_comments", &["number", "page"]),
+            Self::Labels => ("github_issue_labels", &["page"]),
+            Self::Assignees => ("github_issue_assignees", &["page"]),
             Self::CreateIssue => (
                 "github_issue_create",
-                descriptions::GITHUB_ISSUE_CREATE,
                 &["title", "body", "labels", "assignees"],
             ),
             Self::UpdateIssue => (
                 "github_issue_update",
-                descriptions::GITHUB_ISSUE_UPDATE,
                 &["number", "title", "body", "state", "labels", "assignees"],
             ),
-            Self::CreateComment => (
-                "github_issue_comment",
-                descriptions::GITHUB_ISSUE_COMMENT,
-                &["number", "body"],
-            ),
-            Self::PullRequests => (
-                "github_pr_list",
-                descriptions::GITHUB_PR_LIST,
-                &["state", "head", "page"],
-            ),
-            Self::Files => (
-                "github_pr_files",
-                descriptions::GITHUB_PR_FILES,
-                &["number", "page"],
-            ),
-            Self::Reviews => (
-                "github_pr_reviews",
-                descriptions::GITHUB_PR_REVIEWS,
-                &["number", "page"],
-            ),
+            Self::CreateComment => ("github_issue_comment", &["number", "body"]),
+            Self::PullRequests => ("github_pr_list", &["state", "head", "page"]),
+            Self::Files => ("github_pr_files", &["number", "page"]),
+            Self::Reviews => ("github_pr_reviews", &["number", "page"]),
             Self::CreatePullRequest => (
                 "github_pr_create",
-                descriptions::GITHUB_PR_CREATE,
                 &["title", "body", "head", "base", "draft"],
             ),
         }
-    }
-
-    fn is_issue_tool(self) -> bool {
-        matches!(
-            self,
-            Self::Issues
-                | Self::Issue
-                | Self::Comments
-                | Self::Labels
-                | Self::Assignees
-                | Self::UpdateIssue
-                | Self::CreateComment
-        )
     }
 
     fn writes(self) -> bool {
@@ -246,9 +192,10 @@ impl Operation {
 }
 
 pub(crate) fn is_issue_tool(name: &ToolName) -> bool {
-    Operation::ALL
-        .into_iter()
-        .any(|op| op.is_issue_tool() && op.signature().0 == name.as_str())
+    catalog::current()
+        .tools
+        .iter()
+        .any(|entry| entry.issue && entry.definition.name() == name)
 }
 
 /// Never transfer a saved grant to a different contribution with the same tool name.
@@ -256,22 +203,23 @@ pub(crate) fn owns_native(
     contribution: &CapabilityToolContribution,
     definition: &ToolDefinition,
 ) -> bool {
-    Operation::ALL.into_iter().any(|operation| {
-        operation.signature().0 == definition.name().as_str()
-            && operation.authority() == *contribution.authority()
-            && operation.definition() == *definition
+    catalog::current().tools.iter().any(|entry| {
+        entry.definition == *definition && entry.operation.authority() == *contribution.authority()
     })
 }
 
 /// The permission editor also needs disabled tools, which are absent from the live catalog.
 pub(crate) fn permission_tools() -> impl ExactSizeIterator<Item = (ToolDefinition, bool)> {
-    Operation::ALL
+    catalog::current()
+        .tools
+        .iter()
+        .map(|entry| (entry.definition.clone(), !entry.operation.writes()))
+        .collect::<Vec<_>>()
         .into_iter()
-        .map(|operation| (operation.definition(), !operation.writes()))
 }
 
 pub(crate) fn definitions() -> impl Iterator<Item = ToolDefinition> {
-    Operation::ALL.into_iter().map(Operation::definition)
+    permission_tools().map(|(definition, _)| definition)
 }
 
 #[derive(Clone)]
@@ -316,6 +264,15 @@ impl ToolExecutor for GitHubTool {
                     "GitHub tools require function arguments",
                 ));
             };
+            if !catalog::current()
+                .tools
+                .iter()
+                .any(|entry| entry.definition == service.definition)
+            {
+                return ToolExecutionOutcome::NotStarted(ToolStartFailure::new(
+                    "The GitHub tool definition changed. Refresh tools before calling it.",
+                ));
+            }
             let arguments = match service.operation.parse(arguments) {
                 Ok(arguments) => arguments,
                 Err(error) => {
@@ -527,7 +484,7 @@ impl GitHubTool {
 
 impl Operation {
     fn parse(self, value: &Value) -> github::Result<Arguments> {
-        let fields = self.signature().2;
+        let fields = self.binding().1;
         let Some(object) = value.as_object() else {
             return Err(invalid("Expected a GitHub tool argument object"));
         };
@@ -723,53 +680,15 @@ impl Operation {
         }
     }
 
+    #[cfg(test)]
     fn definition(self) -> ToolDefinition {
-        let (name, description, fields) = self.signature();
-        let mut properties = json!({
-            "owner": {"type":"string"},
-            "repository": {"type":"string"},
-            "account_id": if self.requires_account() {
-                json!({"type":"string","description":"The exact account_id returned by the preceding GitHub read."})
-            } else {
-                json!({"type":["string","null"],"description":"GitHub account ID, or null to use the primary github.com account."})
-            },
-        });
-        let mut required = vec!["owner", "repository", "account_id"];
-        for &field in fields {
-            required.push(field);
-            let nullable = self == Self::UpdateIssue;
-            properties[field] = match field {
-                "head_sha" => {
-                    json!({"type":"string","description":"The exact 40-character PR head commit SHA."})
-                }
-                "page" => json!({"type":"integer","minimum":1,"maximum":self.max_page()}),
-                "number" | "check_id" => json!({"type":"integer","minimum":1,"maximum":MAX_ID}),
-                "state" if nullable => {
-                    json!({"type":["string","null"],"enum":["open","closed",null]})
-                }
-                "state" => json!({"type":"string","enum":["open","closed"]}),
-                "labels" | "assignees" if nullable => {
-                    json!({"type":["array","null"],"items":{"type":"string"}})
-                }
-                "labels" | "assignees" => json!({"type":"array","items":{"type":"string"}}),
-                "draft" => json!({"type":"boolean"}),
-                "query" => json!({"type":["string","null"]}),
-                "head" if self == Self::PullRequests => json!({"type":["string","null"]}),
-                "title" | "body" if nullable => json!({"type":["string","null"]}),
-                "title" | "body" | "head" | "base" => json!({"type":"string"}),
-                _ => unreachable!("unknown GitHub tool field"),
-            };
-        }
-        ToolDefinition::function(
-            ToolName::new(name).expect("valid GitHub tool name"),
-            description,
-            ToolInputSchema::parse(json!({
-                "type":"object", "properties":properties, "required":required, "additionalProperties":false,
-            })).expect("valid GitHub tool schema"),
-            ToolOutputSchema::Unspecified,
-            ToolSchemaMode::Strict,
-            ToolLoading::Deferred,
-        ).expect("valid GitHub tool definition")
+        catalog::current()
+            .tools
+            .iter()
+            .find(|entry| entry.operation == self)
+            .unwrap()
+            .definition
+            .clone()
     }
 }
 

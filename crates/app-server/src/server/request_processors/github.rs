@@ -541,15 +541,7 @@ impl GitHubRequestProcessor {
         let response = match self.request(method, params, cancellation).await {
             Ok(response) => response,
             Err(error) => {
-                if matches!(
-                    error.message,
-                    AppServerErrorName::InvalidParams
-                        | AppServerErrorName::AccountAuthenticationRequired
-                        | AppServerErrorName::GitHubPermissionDenied
-                        | AppServerErrorName::GitHubRateLimited
-                        | AppServerErrorName::GitHubNotFound
-                        | AppServerErrorName::GitHubConflict
-                ) {
+                if error.message != AppServerErrorName::GitHubSubmissionUncertain {
                     store
                         .finish_artifact_action(&operation_id, false)
                         .await
@@ -1202,11 +1194,12 @@ impl GitHubRequestProcessor {
             ClientMethod::GitHubPullRequestMerge => {
                 operation!(GitHubPullRequestMergeParams, |p, repository| {
                     let merged = client
-                        .merge_pull_request(
+                        .merge_reviewed_pull_request(
                             &repository,
                             p.number,
                             &p.commit,
                             merge_method(p.method),
+                            None,
                         )
                         .await?;
                     Ok::<_, github::Error>(GitHubMergeResult {
@@ -1219,30 +1212,31 @@ impl GitHubRequestProcessor {
             ClientMethod::GitHubPullRequestMarkReady
             | ClientMethod::GitHubPullRequestDisableAutoMerge => {
                 operation!(GitHubPullRequestLifecycleParams, |p, repository| {
-                    let pr = client.pull_request(&repository, p.number).await?;
-                    if !pr.head.sha.eq_ignore_ascii_case(&p.commit) || pr.base.name != p.base_branch
-                    {
-                        return Err(github::Error::Conflict(
-                            "Pull request target changed since review".into(),
-                        ));
-                    }
-                    if method == ClientMethod::GitHubPullRequestMarkReady {
-                        client.mark_ready(&repository, &pr).await
+                    let action = if method == ClientMethod::GitHubPullRequestMarkReady {
+                        github::PullRequestAction::MarkReady {
+                            base_branch: p.base_branch,
+                        }
                     } else {
-                        client.disable_auto_merge(&repository, &pr).await
-                    }
+                        github::PullRequestAction::DisableAutoMerge {
+                            base_branch: p.base_branch,
+                        }
+                    };
+                    client
+                        .update_reviewed_pull_request(&repository, p.number, &p.commit, action)
+                        .await
                 })
             }
             ClientMethod::GitHubPullRequestAutoMerge => {
                 operation!(GitHubPullRequestMergeParams, |p, repository| {
-                    let pull_request = client.pull_request(&repository, p.number).await?;
-                    if !pull_request.head.sha.eq_ignore_ascii_case(&p.commit) {
-                        return Err(github::Error::Conflict(
-                            "PR head changed since review".into(),
-                        ));
-                    }
                     client
-                        .enable_auto_merge(&repository, &pull_request, merge_method(p.method))
+                        .update_reviewed_pull_request(
+                            &repository,
+                            p.number,
+                            &p.commit,
+                            github::PullRequestAction::EnableAutoMerge {
+                                method: merge_method(p.method),
+                            },
+                        )
                         .await
                 })
             }

@@ -17,10 +17,7 @@ impl ash_http_client::HttpClient for CancellableHttp {
                 ));
             }
             self.started.send(()).unwrap();
-            tokio::runtime::Builder::new_current_thread()
-                .build()
-                .unwrap()
-                .block_on(cancellation.cancelled());
+            cancellation.cancelled().await;
             Err(HttpClientError::Transport("private-token".into()))
         })
     }

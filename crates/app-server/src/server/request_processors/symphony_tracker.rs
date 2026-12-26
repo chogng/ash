@@ -144,9 +144,6 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
 }
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
-// GitHub's since is exclusive and has second precision. Anchor it before page
-// one, not at the end of pagination, and replay the boundary idempotently.
-const OVERLAP_MS: u64 = 120_000;
 
 fn sync_queries(
     repo: &str,
@@ -170,14 +167,8 @@ fn sync_queries(
     }
     if full {
         if !workflow.published_only {
-            // GitHub treats commas as separators. The scheduler checks every name.
             queries.push(IssueSyncQuery::Open {
-                labels: workflow
-                    .required_labels
-                    .iter()
-                    .filter(|name| !name.contains(','))
-                    .cloned()
-                    .collect(),
+                labels: workflow.required_labels.clone(),
             });
         }
         // Page boundaries can move. Confirm missing open jobs individually
@@ -210,7 +201,7 @@ async fn poll_issues(
     let queries = sync_queries(repo, workflow, input, previous, started, full)?;
     let mut checkpoint = SyncCheckpoint {
         account_id,
-        since_ms: started.saturating_sub(OVERLAP_MS),
+        since_ms: started,
         last_full_ms: previous
             .filter(|_| !full)
             .map_or(started, |c| c.last_full_ms),
@@ -224,35 +215,23 @@ async fn poll_issues(
         {
             continue;
         }
-        for page in 1..=100 {
+        let mut page = 1;
+        loop {
             cancellation.check().map_err(|_| github::Error::Cancelled)?;
             if batch.retry_at_ms > 0 {
                 return Ok(Err(limited(batch.retry_at_ms)));
             }
             let result = reader.sync_issues(repository, query.clone(), page).await?;
+            cancellation.check().map_err(|_| github::Error::Cancelled)?;
             batch.retry_at_ms = result.retry_at_ms.unwrap_or_default();
             if index == 0 && page == 1 {
-                checkpoint.since_ms = result
-                    .server_time_ms
-                    .unwrap_or(started)
-                    .saturating_sub(OVERLAP_MS);
+                checkpoint.since_ms = result.cursor.since_ms;
+                checkpoint.etag = result.cursor.etag;
             }
-            let (rows, more, etag) = match result.data {
+            let rows = match result.data {
+                IssueSyncData::PageLimit => return Ok(Err("symphony.pullPageLimit".into())),
                 IssueSyncData::RateLimited => return Ok(Err(limited(batch.retry_at_ms))),
-                IssueSyncData::Unchanged => {
-                    let IssueSyncQuery::Changes {
-                        since_ms,
-                        etag: Some(ref etag),
-                    } = query
-                    else {
-                        return Err(github::Error::InvalidResponse(
-                            "Unexpected GitHub 304".into(),
-                        ));
-                    };
-                    checkpoint.since_ms = since_ms;
-                    checkpoint.etag = Some(etag.clone());
-                    break;
-                }
+                IssueSyncData::Unchanged => break,
                 IssueSyncData::Missing => {
                     // An ID alone cannot distinguish an inaccessible repository
                     // from a deleted issue. Require a successful list on this read.
@@ -265,25 +244,9 @@ async fn poll_issues(
                     batch.missing.insert(format!("{repo}#{number}"));
                     break;
                 }
-                IssueSyncData::Page { issues, more, etag } => (issues, more, etag),
+                IssueSyncData::Page { issues, .. } => issues,
             };
-            // Only an empty, single-page delta can be reused without a body.
-            // A validator on the first page says nothing about later pages.
-            if let IssueSyncQuery::Changes { since_ms, .. } = &query
-                && page == 1
-                && !more
-                && rows.is_empty()
-                && etag.is_some()
-            {
-                checkpoint.since_ms = *since_ms;
-                checkpoint.etag = etag;
-            }
             for row in rows {
-                if row.number == 0 || !matches!(row.state.as_str(), "open" | "closed") {
-                    return Err(github::Error::InvalidResponse(
-                        "Invalid issue in sync".into(),
-                    ));
-                }
                 let issue = tracked_issue(repo, row);
                 if !input.tracked.contains(&issue.id)
                     && !input.retired.contains(&issue.id)
@@ -302,12 +265,12 @@ async fn poll_issues(
             if issues.len() > 2000 {
                 return Ok(Err("symphony.pullIssueLimit".into()));
             }
-            if !more {
-                break;
-            }
-            if page == 100 {
+            let Some(next) = result.next_page else { break };
+            // Treat invalid provider continuations as incomplete batches.
+            if next != page + 1 || next > 100 {
                 return Ok(Err("symphony.pullPageLimit".into()));
             }
+            page = next;
         }
     }
     batch.issues = issues.into_values().collect();

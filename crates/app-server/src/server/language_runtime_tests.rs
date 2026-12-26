@@ -118,7 +118,7 @@ fn extension_advertisement_is_lazy_and_respects_language_and_extension_disableme
     fs::create_dir(&package).unwrap();
     fs::write(
         package.join("package.json"),
-        include_str!("../../../../extensions/rust/package.json"),
+        super::super::extension_host_runtime::product::fixture_manifest("rust").to_string(),
     )
     .unwrap();
     let mut catalog = ExtensionPackages::new(vec![ExtensionRoot::built_in(root.path())]);
@@ -477,7 +477,7 @@ async fn acquisition_uses_configured_environment_and_failure_does_not_block_othe
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../extensions/rust/package.json")).unwrap();
+        super::super::extension_host_runtime::product::fixture_manifest("rust");
     let acquisition = ash_lsp_server_provider::LanguageServerAcquisition::from_contribution(
         manifest["ashLanguageServers"].clone(),
     )
@@ -511,6 +511,7 @@ async fn acquisition_uses_configured_environment_and_failure_does_not_block_othe
         super::CatalogLanguageServer {
             acquisition,
             package: None,
+            development_lease: None,
         },
     );
     runtime.reconcile_configuration(&configuration);
@@ -892,6 +893,53 @@ async fn connection_sessions_keep_independent_revisions_saved_text_and_process_l
 }
 
 #[test]
+fn initialization_mapping_requires_opt_in_and_uses_only_the_servers_section() {
+    let fixture = ProviderFixture::new();
+    let mut config = LanguageServersConfig::default();
+    let id = LanguageServerId::new("rust-analyzer").unwrap();
+    let definition = ash_lsp_server_provider::resolve_executable(
+        id.as_str(),
+        &["rust".into()],
+        &fixture.node,
+        fixture.dir.path(),
+    )
+    .unwrap();
+    let launch = |definition, config: &LanguageServersConfig| {
+        configure_definition(definition, config, &BTreeMap::new())
+            .unwrap()
+            .into_launch_parts()
+            .2
+    };
+    let mapped = definition.clone().with_initialization_from_settings();
+    assert_eq!(launch(mapped.clone(), &config), None);
+    config.servers.insert(
+        id.clone(),
+        LanguageServerConfig {
+            settings: BTreeMap::from([
+                ("other".into(), serde_json::json!({"secret":42})),
+                (id.as_str().into(), serde_json::json!({})),
+            ]),
+            ..Default::default()
+        },
+    );
+    assert_eq!(launch(mapped.clone(), &config), Some(serde_json::json!({})));
+    config
+        .servers
+        .get_mut(&id)
+        .unwrap()
+        .settings
+        .insert(id.as_str().into(), serde_json::json!({"checkOnSave":false}));
+    assert_eq!(launch(definition, &config), None);
+    assert_eq!(
+        launch(
+            mapped.with_initialization_options(serde_json::json!({"cargo":{"allTargets":true}})),
+            &config
+        ),
+        Some(serde_json::json!({"cargo":{"allTargets":true},"checkOnSave":false}))
+    );
+}
+
+#[test]
 fn rust_workspace_settings_merge_profile_options_before_initialization_and_stay_directory_local() {
     let fixture = ProviderFixture::new();
     let configuration = configuration(LanguageServerModeConfig::Enabled, None);
@@ -902,6 +950,7 @@ fn rust_workspace_settings_merge_profile_options_before_initialization_and_stay_
         fixture.dir.path(),
     )
     .unwrap();
+    let definition = definition.with_initialization_from_settings();
     let mut config = configuration;
     config.servers.insert(LanguageServerId::new("rust-analyzer").unwrap(), LanguageServerConfig {
         initialization_options: Some(serde_json::json!({"cargo":{"features":["profile-feature"]}})),
@@ -1219,4 +1268,102 @@ async fn request_channel_keeps_early_result_and_closes_on_abandonment() {
     let receiver = requests.take(id).unwrap();
     requests.remove(id);
     assert!(receiver.await.is_err());
+}
+
+#[test]
+fn development_language_publications_are_scoped_verified_and_selectively_retired() {
+    use ash_external_ext::packages::ExtensionPackages;
+    use ash_external_ext::packages::ExtensionPackagesReload;
+    use ash_external_ext::packages::ExtensionRoot;
+    use serde_json::json;
+    use sha2::Digest;
+    use sha2::Sha256;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let runtime_root = root.join("generations").join("a".repeat(64));
+    let extensions = runtime_root.join("ash-resources/extensions");
+    for name in ["rust", "typescript-basics"] {
+        let package = extensions.join(name);
+        fs::create_dir_all(&package).unwrap();
+        let manifest = super::super::extension_host_runtime::product::fixture_manifest(name);
+        fs::write(package.join("package.json"), manifest.to_string()).unwrap();
+    }
+    fs::write(
+        extensions.join("typescript-basics/server.mjs"),
+        "// initial",
+    )
+    .unwrap();
+    let mut catalog = ExtensionPackages::new(vec![ExtensionRoot::built_in(&extensions)]);
+    let snapshot = catalog.list(ExtensionPackagesReload::Cached);
+    let mut runtime = AppServerLanguageRuntime::new(Arc::new(UpdateBroker::default()));
+    runtime.development = Some(super::development::LanguageUpdates::new(&runtime_root));
+    runtime.reconcile_extensions(&snapshot, None).unwrap();
+    let versions = runtime.source_versions.clone();
+    let publish = |name: &str, patch: serde_json::Value, bundle: Option<&str>| {
+        let store = root.join(format!("language-{name}"));
+        let mut files = BTreeMap::from([("ash-resources/language.json", patch.to_string())]);
+        if let Some(contents) = bundle {
+            files.insert("ash-resources/new.mjs", contents.into());
+        }
+        let digests: BTreeMap<_, _> = files
+            .iter()
+            .map(|(name, contents)| (*name, format!("{:x}", Sha256::digest(contents.as_bytes()))))
+            .collect();
+        let data = json!({"base_runtime":"a".repeat(64),"binaries":digests}).to_string();
+        let generation = format!("generations/{:x}", Sha256::digest(data.as_bytes()));
+        let frozen = store.join(&generation);
+        fs::create_dir_all(frozen.join("ash-resources")).unwrap();
+        fs::write(frozen.join("ash-development.json"), format!("{data}\n")).unwrap();
+        for (name, contents) in files {
+            fs::write(frozen.join(name), contents).unwrap();
+        }
+        fs::write(frozen.join(".lease"), "").unwrap();
+        fs::write(store.join("publish.lock"), "").unwrap();
+        fs::write(
+            store.join("current.json"),
+            json!({"version":3,"runtime":generation}).to_string(),
+        )
+        .unwrap();
+        frozen
+    };
+    publish("rust", json!({"initializeFromSettings":false}), None);
+    runtime.reconcile_extensions(&snapshot, None).unwrap();
+    assert_eq!(
+        runtime.source_versions[RUST_ANALYZER_SERVER_ID],
+        versions[RUST_ANALYZER_SERVER_ID] + 1
+    );
+    assert_eq!(
+        runtime.source_versions[TYPESCRIPT_LANGUAGE_SERVER_ID],
+        versions[TYPESCRIPT_LANGUAGE_SERVER_ID]
+    );
+    let entry = json!({"entrypoint":"new.mjs"});
+    let generation = publish("typescript-basics", entry.clone(), Some("// replacement"));
+    runtime.reconcile_extensions(&snapshot, None).unwrap();
+    let version = runtime.source_versions.clone();
+    assert_eq!(
+        version[TYPESCRIPT_LANGUAGE_SERVER_ID],
+        versions[TYPESCRIPT_LANGUAGE_SERVER_ID] + 1
+    );
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(generation.join(".lease"))
+        .unwrap();
+    assert!(lock.try_lock().is_err());
+    publish("rust", json!({"executable":"untrusted"}), None);
+    publish(
+        "typescript-basics",
+        json!({"entrypoint":"../new.mjs"}),
+        Some("// escape"),
+    );
+    runtime.reconcile_extensions(&snapshot, None).unwrap();
+    assert_eq!(runtime.source_versions, version);
+    let corrupt = publish("typescript-basics", entry, Some("// later"));
+    fs::write(corrupt.join("ash-resources/new.mjs"), "// unexpected").unwrap();
+    runtime.reconcile_extensions(&snapshot, None).unwrap();
+    assert_eq!(runtime.source_versions, version);
+    assert!(lock.try_lock().is_err());
+    drop(runtime);
+    lock.try_lock().unwrap();
 }

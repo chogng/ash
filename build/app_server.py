@@ -120,6 +120,26 @@ def parse_arguments(
         "--pdf-worker-bin", type=Path, help="Prebuilt native PDF worker."
     )
     parser.add_argument(
+        "--app-tools-verdict-bin",
+        type=Path,
+        help="Prebuilt app-tools comparison validator.",
+    )
+    parser.add_argument(
+        "--connectors-catalog-bin",
+        type=Path,
+        help="Prebuilt connector action catalog.",
+    )
+    parser.add_argument(
+        "--dictation-policy-bin",
+        type=Path,
+        help="Prebuilt dictation policy.",
+    )
+    parser.add_argument(
+        "--voice-policy-bin",
+        type=Path,
+        help="Prebuilt voice policy.",
+    )
+    parser.add_argument(
         "--code-mode-host-bin",
         type=Path,
         help="Prebuilt isolated Code Mode Host executable. If omitted, Cargo builds it.",
@@ -325,6 +345,10 @@ def build_package(args: argparse.Namespace) -> int:
         "ash-collab-server": None,
         "ash-app-server": args.server_bin,
         "ash-pdf-worker": args.pdf_worker_bin,
+        "ash-app-tools-verdict": args.app_tools_verdict_bin,
+        "ash-connectors-catalog": args.connectors_catalog_bin,
+        "ash-dictation-policy": args.dictation_policy_bin,
+        "ash-voice-policy": args.voice_policy_bin,
         "ash-app-server-daemon": args.app_server_daemon_bin,
         "ash-code-mode-host": args.code_mode_host_bin,
         "ash-git-extension": args.git_extension_bin,
@@ -497,6 +521,10 @@ def build_package(args: argparse.Namespace) -> int:
         collaboration_server_binary=binaries["ash-collab-server"],
         protocol_metadata=protocol_metadata,
         pdf_worker_binary=binaries["ash-pdf-worker"],
+        app_tools_verdict_binary=binaries["ash-app-tools-verdict"],
+        connectors_catalog_binary=binaries["ash-connectors-catalog"],
+        dictation_policy_binary=binaries["ash-dictation-policy"],
+        voice_policy_binary=binaries["ash-voice-policy"],
         update_public_key=args.update_public_key,
         build_profile=args.cargo_profile,
         electron_version=args.electron_version,

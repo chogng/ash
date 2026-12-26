@@ -13,6 +13,7 @@ pub struct LanguageServerDefinition {
     route: LanguageServerRoute,
     command: LanguageServerCommand,
     initialization_options: Option<Value>,
+    initialize_from_settings: bool,
     settings: std::collections::BTreeMap<String, Value>,
     // A manager configuration and its server definitions retain the exact package generation
     // through launch, retries and shutdown. Discovery alone does not acquire a package lease.
@@ -36,6 +37,7 @@ impl LanguageServerDefinition {
         self.route == other.route
             && self.command == other.command
             && self.initialization_options == other.initialization_options
+            && self.initialize_from_settings == other.initialize_from_settings
             && self.settings == other.settings
     }
 
@@ -54,9 +56,24 @@ impl LanguageServerDefinition {
             route,
             command,
             initialization_options: None,
+            initialize_from_settings: false,
             settings: Default::default(),
             lease: None,
         })
+    }
+
+    /// Include the merged server section in initialize, before workspace/configuration.
+    pub fn with_initialization_from_settings(mut self) -> Self {
+        self.initialize_from_settings = true;
+        self
+    }
+
+    pub fn initialization_from_settings(&self) -> bool {
+        self.initialize_from_settings
+    }
+
+    pub fn initialization_options(&self) -> Option<&Value> {
+        self.initialization_options.as_ref()
     }
 
     pub fn with_initialization_options(mut self, options: Value) -> Self {

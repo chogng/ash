@@ -96,12 +96,22 @@ pub enum IssueSyncQuery {
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct IssueSyncPage {
     pub data: IssueSyncData,
+    pub cursor: IssueSyncCursor,
+    pub next_page: Option<u32>,
+    // Retained for v2 hosts during independent extension updates.
     pub server_time_ms: Option<u64>,
     pub retry_at_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct IssueSyncCursor {
+    pub since_ms: u64,
+    pub etag: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub enum IssueSyncData {
+    PageLimit,
     Page {
         issues: Vec<Issue>,
         more: bool,
@@ -118,6 +128,30 @@ pub enum MergeMethod {
     Merge,
     Squash,
     Rebase,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct PullRequestTarget {
+    pub head_repository: String,
+    pub head_branch: String,
+    pub base_branch: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub enum PullRequestAction {
+    Merge {
+        method: MergeMethod,
+        target: Option<PullRequestTarget>,
+    },
+    EnableAutoMerge {
+        method: MergeMethod,
+    },
+    MarkReady {
+        base_branch: String,
+    },
+    DisableAutoMerge {
+        base_branch: String,
+    },
 }
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]

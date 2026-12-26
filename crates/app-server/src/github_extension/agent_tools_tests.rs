@@ -523,7 +523,7 @@ fn github_tool_signatures_dispatch_only_the_declared_provider_operations() {
         "base": "main", "draft": true,
     });
     for operation in Operation::ALL {
-        let (name, _, parameters) = operation.signature();
+        let (name, parameters) = operation.binding();
         let mut input =
             json!({"owner": "ash", "repository": "app", "account_id": "active-account"});
         for &parameter in parameters {

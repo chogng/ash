@@ -43,7 +43,7 @@ async fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
         ash_core_plugins::EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap(),
     );
     let runtime = GitHubExtensionRuntime::open(std::env::current_exe().unwrap(), policy).unwrap();
-    assert!(runtime.supervisor.get().is_none());
+    assert!(runtime.running.lock().unwrap().is_none());
     assert!(!runtime.is_running());
     let credentials = Arc::new(Credentials);
     let grant = credentials.authorization().await.unwrap();

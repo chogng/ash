@@ -93,6 +93,7 @@ mod browser_file_access;
 #[path = "server/request_processors/browser.rs"]
 mod browser_processor;
 mod browser_workspace;
+mod comparison_verdict;
 #[path = "server/request_processors/documents.rs"]
 mod documents_processor;
 #[path = "server/request_processors/pdf.rs"]
@@ -115,6 +116,7 @@ mod computer_use;
 #[path = "server/request_processors/configuration.rs"]
 mod config_operations;
 pub(crate) mod config_runtime;
+mod connector_catalog;
 #[path = "server/request_processors/connectors.rs"]
 mod connector_operations;
 pub(crate) mod connector_runtime;
@@ -123,6 +125,7 @@ mod context_read_tests;
 #[path = "server/request_processors/debug.rs"]
 mod debug_operations;
 mod desktop_capabilities;
+mod development_publication;
 #[path = "server/request_processors/diagnostics.rs"]
 mod diagnostics_operations;
 #[path = "server/request_processors/dictation.rs"]
@@ -135,6 +138,7 @@ mod directory_permissions;
 mod environment_operations;
 mod environment_runtime;
 mod execution_policy;
+mod extension_binary;
 #[path = "server/request_processors/extension_configuration.rs"]
 mod extension_config_operations;
 #[path = "server/request_processors/extension_hosts.rs"]
@@ -287,6 +291,7 @@ mod session_execution_router;
 mod speech_instructions;
 #[cfg(test)]
 mod speech_instructions_tests;
+mod speech_policy;
 mod storage_overview;
 mod storage_watch;
 #[cfg(test)]
@@ -4982,7 +4987,7 @@ impl AppServer {
                     .account_logout(&request.params)
                     .await
             }
-            Some(ClientMethod::ConnectorList) => self.connector_processor.connector_list(),
+            Some(ClientMethod::ConnectorList) => self.connector_processor.connector_list().await,
             Some(ClientMethod::ConnectorApiTokenConnect) => self
                 .connector_processor
                 .connector_api_token_connect(std::mem::take(&mut request.params)),

@@ -1,4 +1,36 @@
 {
+  "languageExtensionFields": {
+    "rust": ["initializeFromSettings", "initializationOptions"],
+    "typescript-basics": ["entrypoint"]
+  },
+  "internalExtensionBinaries": {
+    "app-tools": {
+      "program": "ash-app-tools-verdict",
+      "source": "crates/ext/app-tools/verdict/src/"
+    },
+    "connectors": {
+      "program": "ash-connectors-catalog",
+      "source": "crates/ext/connectors/catalog/src/"
+    },
+    "realtime-voice": {
+      "program": "ash-dictation-policy",
+      "source": "crates/realtime-voice/policy/src/"
+    },
+    "voice-agent": {
+      "program": "ash-voice-policy",
+      "source": "crates/voice-agent/policy/src/"
+    }
+  },
+  "nativeExtensionBinaries": {
+    "github": "ash-github-extension",
+    "git": "ash-git-extension",
+    "markdown-math": "ash-markdown-math",
+    "markdown-language-features": "ash-markdown-language-features",
+    "remote-ssh": "ash-remote-ssh-extension",
+    "debug-javascript": "ash-debug-javascript",
+    "debug-lldb": "ash-debug-lldb",
+    "debug-server-ready": "ash-debug-server-ready"
+  },
   "terminalCrates": [
     "ansi-escape",
     "mermaid",

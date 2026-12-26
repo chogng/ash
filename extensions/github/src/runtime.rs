@@ -17,40 +17,51 @@ impl Extension for GitHubExtension {
         "ash.github"
     }
     fn activate(&mut self, context: &mut ExtensionContext) -> Result<(), ExtensionError> {
-        let client = context.client.clone();
         let managed_settings = Arc::new(ManagedSettingsStore::default());
-        context.data_channels.register_async(
-            "github.api.v2",
-            move |invocation: GitHubInvocation, token| {
-                let client = client.clone();
-                let managed_settings = managed_settings.clone();
-                async move {
-                    token.check_cancelled()?;
-                    let services = Arc::new(CoreServices {
-                        client,
-                        token: token.clone(),
-                        authorization: invocation.authorization.clone(),
-                    });
-                    let provider = ApiProvider::with_managed_settings(
-                        services.clone(),
-                        services,
-                        managed_settings,
-                    );
-                    let source = CancellationSource::new();
-                    let cancellation = source.token();
-                    let call =
-                        provider.call(invocation.authorization, invocation.request, &cancellation);
-                    let result =
-                        match futures::future::select(call, Box::pin(token.cancelled())).await {
+        for channel in ["github.api.v2", "github.api.v3"] {
+            let client = context.client.clone();
+            let managed_settings = managed_settings.clone();
+            context.data_channels.register_async(
+                channel,
+                move |invocation: GitHubInvocation, token| {
+                    let client = client.clone();
+                    let managed_settings = managed_settings.clone();
+                    async move {
+                        token.check_cancelled()?;
+                        let services = Arc::new(CoreServices {
+                            client,
+                            token: token.clone(),
+                            authorization: invocation.authorization.clone(),
+                        });
+                        let provider = ApiProvider::with_managed_settings(
+                            services.clone(),
+                            services,
+                            managed_settings,
+                        );
+                        let source = CancellationSource::new();
+                        let cancellation = source.token();
+                        let call = provider.call(
+                            invocation.authorization,
+                            invocation.request,
+                            &cancellation,
+                        );
+                        let result = match futures::future::select(
+                            call,
+                            Box::pin(token.cancelled()),
+                        )
+                        .await
+                        {
                             futures::future::Either::Left((result, _)) => result,
                             futures::future::Either::Right((_, pending)) => {
                                 source.cancel();
                                 pending.await
                             }
                         };
-                    Ok(result)
-                }
-            },
-        )
+                        Ok(result)
+                    }
+                },
+            )?;
+        }
+        Ok(())
     }
 }

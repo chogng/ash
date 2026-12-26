@@ -63,6 +63,8 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { TestViewDescriptorService, workbenchInstantiationService } from '../../../../test/browser/workbenchTestServices.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IViewDescriptorService, ViewContainerLocation, WorkbenchViewRegistry } from '../../../../common/views.js';
+import { IActivityService } from '../../../activity/common/activity.js';
+import { ActivityService } from '../../../activity/browser/activityService.js';
 import { ITimelineService } from '../../../../contrib/timeline/common/timeline.js';
 import { TimelineService } from '../../../../contrib/timeline/common/timelineService.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -148,6 +150,7 @@ test('a missing tree container isolates one registration while the fleet commits
 	using descriptors = new TestViewDescriptorService({ registry }, services.get(IContextKeyService));
 	using treeServices = services.createChild();
 	treeServices.registerInstance(IViewDescriptorService, descriptors);
+	treeServices.registerSingleton(IActivityService, () => treeServices.createInstance(ActivityService));
 	treeServices.registerSingleton(IMenuService, () => treeServices.createInstance(MenuService));
 	treeServices.registerSingleton(IMarkdownRendererService, () => treeServices.createInstance(MarkdownRendererService));
 	treeServices.registerSingleton(IThemeService, () => new TestThemeService(lightColorTheme));
@@ -1466,6 +1469,49 @@ test('first-use editor commands retain their originating input across asynchrono
 	assert.deepEqual(JSON.parse(JSON.stringify(api.invocations[0]!.payload)), {
 		arguments: [], activeEditor: { resource: inputs[0]!.resource.toJSON(), groupId: group.id, editorIndex: 0 },
 	});
+});
+
+test('a published Git program reactivates once in the connected window and replaces its command', async () => {
+	const command = 'git.refresh';
+	const ready = (generation: number, activationGeneration: number, packageDigest: string): ExtensionHostFleetSnapshot => {
+		const runtime = snapshot(generation, command).extensions[0]!;
+		return { generation, extensions: [{ ...runtime, id: 'ash.git', activationGeneration, packageDigest, registrations: runtime.registrations.slice(0, 1) }] };
+	};
+	const api = new FakeExtensionHostApi(ready(1, 11, DIGEST));
+	const commands = new CommandRegistry();
+	using languages = new LanguageFeaturesService();
+	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
+	using service = services.createInstance(AppServerExtensionHostService, commands, 1_000);
+	await service.start();
+	const previous = commands.getCommand(command)!;
+	await previous({} as ServicesAccessor);
+	const next = ready(3, 12, `sha256:${'c'.repeat(64)}`);
+	const activated = deferred<ExtensionHostFleetSnapshot>();
+	api.activationResult = activated.promise;
+	api.current = {
+		generation: 2,
+		extensions: [{
+			...next.extensions[0]!, incarnation: undefined, lifecycle: 'dormant', registrations: [],
+			activation: { events: ['*'], commands: [{ command, title: 'Refresh' }] },
+		}],
+	};
+	api.emitChanged(2);
+	await waitFor(() => api.activations.length === 1);
+	api.emitChanged(2);
+	await service.reload();
+	assert.equal(api.activations.length, 1);
+	assert.equal(api.activations[0]!.extensionId, 'ash.git');
+	assert.equal(api.activations[0]!.activationGeneration, 12);
+	assert.deepEqual(api.activations[0]!.event, { type: 'startupFinished' });
+	api.current = next;
+	activated.resolve(next);
+	await waitFor(() => service.currentSnapshot.fleetGeneration === 3);
+	const replacement = commands.getCommand(command)!;
+	assert.notEqual(replacement, previous);
+	await replacement({} as ServicesAccessor);
+	assert.deepEqual(api.invocations.map(request => request.activationGeneration), [11, 12]);
+	await service.stop();
+	assert.equal(commands.hasCommand(command), false);
 });
 
 test('already open language models activate matching extensions once while startup awaits restoration', async () => {

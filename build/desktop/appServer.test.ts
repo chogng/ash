@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import childProcess, { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test, { afterEach, beforeEach, mock, type TestContext } from 'node:test';
 
 import { prepareAppServer, relativeWatchedDirectory, shouldRebuildAppServer, shouldRebuildWorkspaceManifest, watchAppServer } from './appServer.ts';
+import { nativeExtensions, isNativeExtensionSource, languageExtensions, languageSourceFilter } from './sourceLayout.ts';
 import { pythonCommand } from '../python.ts';
 import { ProcessRun } from '../processes.ts';
 
@@ -57,6 +59,111 @@ test('a source batch logs one build ID and passes its relative trigger paths to 
 	assert.deepEqual(events.filter(value => value.event !== 'Build watcher started').map(value => ({ event: value.event, buildId: (value.detail as { buildId: string; }).buildId })), [
 		{ event: 'Build started', buildId: context!.buildId }, { event: 'Build completed', buildId: context!.buildId },
 	]);
+});
+
+test('only implementation inputs of native extensions can bypass resource packaging', () => {
+	for (const name of nativeExtensions) {
+		assert.ok(isNativeExtensionSource('extensions/' + name + '/src/nested/command.rs'));
+		assert.equal(isNativeExtensionSource('extensions/' + name + '/package.json'), false);
+	}
+	assert.ok(isNativeExtensionSource('extensions\\git\\src\\commands.rs'));
+	assert.ok(isNativeExtensionSource('extensions/github/agent/tools.yaml'));
+	for (const file of ['github/agent/other.yaml', 'github-authentication/src/lib.rs', 'debug-javascript/src/adapter-runtime.cjs', 'markdown-language-features/src/preview.js', 'git/Cargo.toml']) {
+		assert.equal(isNativeExtensionSource('extensions/' + file), false);
+	}
+});
+
+test('language publication only covers launch fields and bundled scripts', t => {
+	const root = fs.mkdtempSync(join(tmpdir(), 'ash-language-source-'));
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const write = (name: string, server: object) => {
+		fs.mkdirSync(join(root, name), { recursive: true });
+		fs.writeFileSync(join(root, name, 'package.json'), JSON.stringify({ name, ashLanguageServers: { servers: [server] } }));
+	};
+	write('rust', { id: 'rust-analyzer' });
+	write('typescript-basics', { entrypoint: 'server.mjs' });
+	const isLanguage = languageSourceFilter(root);
+	write('rust', { id: 'rust-analyzer', initializeFromSettings: true, initializationOptions: {} });
+	write('typescript-basics', { entrypoint: 'other.mjs' });
+	assert.ok(isLanguage('extensions/rust/package.json'));
+	assert.ok(isLanguage('extensions/typescript-basics/package.json'));
+	assert.ok(isLanguage('extensions\\typescript-basics\\other.mjs'));
+	assert.ok(!isLanguage('extensions/rust/queries/rust.scm'));
+	write('rust', { id: 'other', initializeFromSettings: true });
+	write('typescript-basics', { desktopCapability: 'other', entrypoint: 'other.mjs' });
+	assert.ok(!isLanguage('extensions/rust/package.json'));
+	assert.ok(!isLanguage('extensions/typescript-basics/package.json'));
+	fs.writeFileSync(join(root, 'rust/package.json'), JSON.stringify({ name: 'rust' }));
+	assert.ok(!isLanguage('extensions/rust/package.json'));
+});
+
+test('language edits only publish the affected extensions, without the host build callback', async t => {
+	const completed = Promise.withResolvers<void>();
+	const calls: string[][] = [];
+	const save = mockSourceChanges(t);
+	t.mock.method(childProcess, 'spawn', (_command: string, args: string[]) => {
+		calls.push(args);
+		const child = new ChildProcess();
+		setImmediate(() => child.emit('close', 0, null));
+		return child;
+	});
+	syncBuiltinESMExports();
+	let publications = 0;
+	const stop = await watchAppServer({
+		skipInitial: true, onDidBuild: async () => { publications++; },
+		log: event => { if (event === 'Build completed') completed.resolve(); },
+	});
+	t.after(stop);
+	save('package.json', false, 'extensions/rust');
+	save('package.json', false, 'extensions/typescript-basics');
+	save('server.mjs', false, 'extensions/typescript-basics');
+	await completed.promise;
+	assert.equal(publications, 0);
+	assert.deepEqual(calls, ['rust', 'typescript-basics'].map(name => pythonCommand(['-B', 'build/desktop/develop.py', '--extension-only', name]).args));
+});
+
+test('native code and GitHub catalog edits bypass backend publication while a mixed save keeps it', async t => {
+	const extension = Promise.withResolvers<void>();
+	const runtime = Promise.withResolvers<void>();
+	const calls: string[][] = [];
+	mockProtocolDirectories(t);
+	const save = mockSourceChanges(t);
+	t.mock.method(childProcess, 'spawn', (_command: string, args: string[]) => {
+		calls.push(args);
+		const child = new ChildProcess();
+		setImmediate(() => child.emit('close', 0, null));
+		return child;
+	});
+	syncBuiltinESMExports();
+	let publications = 0;
+	const stop = await watchAppServer({
+		skipInitial: true, onDidBuild: async () => { publications++; runtime.resolve(); },
+		log: (event, detail) => {
+			if (event === 'Build completed' && (detail as { mode?: string; }).mode === 'extension') extension.resolve();
+		},
+	});
+	t.after(stop);
+	save('src/commands.rs', false, 'extensions/git');
+	save('src/timeline.rs', false, 'extensions/git');
+	save('agent/tools.yaml', false, 'extensions/github');
+	save('ext/app-tools/verdict/src/main.rs');
+	save('ext/connectors/catalog/src/main.rs');
+	save('realtime-voice/policy/src/main.rs');
+	save('voice-agent/policy/src/main.rs');
+	await extension.promise;
+	assert.equal(publications, 0);
+	assert.deepEqual(calls, ['app-tools', 'connectors', 'realtime-voice', 'voice-agent', 'git', 'github'].map(name => pythonCommand(['-B', 'build/desktop/develop.py', '--extension-only', name]).args));
+	save('ext/app-tools/verdict/src/main.rs');
+	save('ext/connectors/catalog/src/main.rs');
+	save('realtime-voice/policy/src/main.rs');
+	save('voice-agent/policy/src/main.rs');
+	save('src/commands.rs', false, 'extensions/git');
+	save('ext/app-tools/src/tool.rs');
+	save('ext/connectors/src/oauth.rs');
+	save('voice-agent/src/session.rs');
+	await runtime.promise;
+	assert.equal(publications, 1);
+	assert.deepEqual(calls[6], pythonCommand(['-B', 'build/desktop/develop.py', '--protocol-prepared']).args);
 });
 
 test('a PDF engine edit builds only the worker while a mixed save publishes the runtime', async t => {
@@ -485,7 +592,8 @@ test('macOS backend watching does not subscribe to the repository or its build c
 	syncBuiltinESMExports();
 	const stop = await watchAppServer({ skipInitial: true });
 	t.after(stop);
-	assert.deepEqual(new Set(paths), new Set(['crates', 'sdk/rust', 'remote-server', 'Cargo.toml', 'Cargo.lock'].map(file => join(repositoryRoot, file))));
+	const extensions = Object.keys(JSON.parse(fs.readFileSync(join(repositoryRoot, 'build/source-layout.json'), 'utf8')).nativeExtensionBinaries);
+	assert.deepEqual(new Set(paths), new Set(['crates', 'sdk/rust', 'remote-server', ...[...extensions, ...languageExtensions].map(name => `extensions/${name}`), 'Cargo.toml', 'Cargo.lock'].map(file => join(repositoryRoot, file))));
 	stop();
 	assert.equal(closed, paths.length);
 });

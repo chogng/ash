@@ -6,6 +6,10 @@
   "binaries": {
     "appServer": "bin/ash-app-server{exe}",
     "pdfWorker": "bin/ash-pdf-worker{exe}",
+    "appToolsVerdict": "bin/ash-app-tools-verdict{exe}",
+    "connectorsCatalog": "bin/ash-connectors-catalog{exe}",
+    "dictationPolicy": "bin/ash-dictation-policy{exe}",
+    "voicePolicy": "bin/ash-voice-policy{exe}",
     "remote": "bin/ash-remote{exe}",
     "execServer": "bin/ash-exec-server{exe}",
     "appServerDaemon": "bin/ash-app-server-daemon{exe}",

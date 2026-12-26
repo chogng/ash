@@ -77,6 +77,7 @@ export function prepareBuiltinExtensions(): Promise<boolean> {
 async function preparePackages(): Promise<boolean> {
 	const toolchain = await fingerprintPaths(toolchainFiles);
 	const packages: string[] = [];
+	const rustPackages = new Set<string>();
 	for (const entry of (await readdir(browserExtensionRoots[0], { withFileTypes: true })).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
 		const packageRoot = resolve(browserExtensionRoots[0], entry.name);
 		const files = await readdir(packageRoot);
@@ -92,6 +93,8 @@ async function preparePackages(): Promise<boolean> {
 			if (manifest.ashDistribution !== undefined && manifest.ashDistribution !== 'marketplace') { throw new TypeError('Invalid extension distribution'); }
 			if (manifest.ashRuntime?.client || manifest.ashDistribution === 'marketplace') continue;
 		}
+		// Remote SSH predates the ashRuntime manifest declaration.
+		if (files.includes('Cargo.toml')) rustPackages.add(packageRoot);
 		packages.push(packageRoot);
 	}
 	const builtInCount = packages.length;
@@ -140,6 +143,7 @@ async function preparePackages(): Promise<boolean> {
 		if (index < builtInCount && manifest.engines?.ash && manifest.contributes?.localizations) { continue; }
 		packageNames[id] = basename(packageRoot);
 		if (Object.hasOwn(bundledResources, id)) { throw new Error(`Duplicate browser extension: ${id}`); }
+		const rustPackage = manifest.ashRuntime?.kind === 'rust' || rustPackages.has(packageRoot);
 		const packageResources: Record<string, string> = Object.create(null);
 		let packageBytes = 0;
 		let fileCount = 0;
@@ -156,8 +160,9 @@ async function preparePackages(): Promise<boolean> {
 			for (const entry of (await readdir(resourceDirectory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 				if (entry.name.startsWith('.') || ['node_modules', 'test'].includes(entry.name)) { continue; }
 				if (manifest.ashBuiltinEditor && resourceDirectory === packageRoot && entry.name === 'browser') continue;
-				if (manifest.ashRuntime?.kind === 'rust' && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
-				if (manifest.ashRuntime?.kind === 'rust' && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
+				if (rustPackage && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
+				if (rustPackage && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
+				if (id === 'ash.github' && resourceDirectory === resolve(packageRoot, 'agent') && entry.name === 'tools.yaml') continue;
 				const path = resolve(resourceDirectory, entry.name);
 				if (entry.isDirectory()) {
 					// Rust source projects are build inputs; generated sibling WASM remains a resource.
@@ -408,7 +413,7 @@ function indexDeclaration(manifest: unknown, resources: Readonly<Record<string, 
 }
 
 /** Ship Node servers and the runtime files they load dynamically in the same immutable package. */
-async function bundleLanguageServers(packageRoot: string, servers: unknown): Promise<{ resources: Record<string, Buffer>; files: string[]; }> {
+export async function bundleLanguageServers(packageRoot: string, servers: unknown): Promise<{ resources: Record<string, Buffer>; files: string[]; }> {
 	if (!Array.isArray(servers) || !servers.length || servers.length > 32) throw new TypeError('Invalid bundled language servers');
 	const resources: Record<string, Buffer> = Object.create(null);
 	const files = new Set<string>();

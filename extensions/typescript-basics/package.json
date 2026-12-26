@@ -12,6 +12,7 @@
           "javascriptreact"
         ],
         "runtime": "node",
+        "desktopCapability": "desktop-typescript",
         "entrypoint": "server.mjs",
         "runtimePackages": [
           "typescript"
