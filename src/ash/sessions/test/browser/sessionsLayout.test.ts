@@ -361,6 +361,21 @@ suite('sessions browser component', () => {
 		await expect(title).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
 	});
 
+	test('light sidebar keeps hover lighter than selection on warm and cool backgrounds', async () => {
+		const { page } = browserTests;
+		const navigation = page.locator('.ash-sessions-navigation');
+		const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
+		const search = navigation.getByRole('button', { name: 'Search', exact: true });
+		await projects.click();
+		await expect(projects).toHaveAttribute('aria-current', 'page');
+		for (const value of ['warm', 'cool']) {
+			await page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.backgroundColor', value), value);
+			await search.hover();
+			await expect(search).toHaveCSS('background-color', 'color(srgb 0 0 0 / 0.05)');
+			await expect(projects).toHaveCSS('background-color', 'color(srgb 0 0 0 / 0.1)');
+		}
+	});
+
 	test('sidebar add buttons keep the row highlighted and have their own hover feedback', async () => {
 		const { page, info } = browserTests;
 		const navigation = page.locator('.ash-sessions-navigation');

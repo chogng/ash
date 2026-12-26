@@ -206,7 +206,7 @@ suite('Projects toolbar', () => {
 		await expect(page.getByRole('navigation', { name: 'Project breadcrumbs' }).locator('[aria-current="page"]')).toHaveText('Code project copy');
 	});
 
-	test('only the filled pin stays visible when the pointer leaves a pinned project card', async () => {
+	test('keeps the filled pin visible in the toolbar color and highlights it only on direct hover', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?search');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -222,6 +222,8 @@ suite('Projects toolbar', () => {
 		await row.hover();
 		await expect(more).toHaveCSS('opacity', '1');
 		await expect(pinButton).toHaveCSS('opacity', '1');
+		const actionColor = await more.evaluate(element => getComputedStyle(element).color);
+		const transparent = 'rgba(0, 0, 0, 0)';
 		await pinButton.click();
 		await expect(pinButton.locator('[data-ash-icon-id="pin-filled"]')).toBeVisible();
 		await page.mouse.move(0, 0);
@@ -229,12 +231,17 @@ suite('Projects toolbar', () => {
 		await expect(more).toHaveCSS('pointer-events', 'none');
 		await expect(pinButton).toHaveCSS('opacity', '1');
 		await expect(pinButton).toHaveCSS('pointer-events', 'auto');
-		await expect(pinButton).toHaveCSS('color', await row.locator('time').evaluate(element => getComputedStyle(element).color));
+		await expect(pinButton).toHaveCSS('color', actionColor);
+		await expect(pinButton).toHaveCSS('background-color', transparent);
 		const pinnedBounds = await pinButton.boundingBox();
 		await row.hover();
 		await expect(more).toHaveCSS('opacity', '1');
-		await expect(pinButton).toHaveCSS('color', await more.evaluate(element => getComputedStyle(element).color));
+		await expect(pinButton).toHaveCSS('color', actionColor);
+		await expect(pinButton).toHaveCSS('background-color', transparent);
 		expect(await pinButton.boundingBox()).toEqual(pinnedBounds);
+		await pinButton.hover();
+		await expect(pinButton).toHaveCSS('color', actionColor);
+		await expect(pinButton).not.toHaveCSS('background-color', transparent);
 		await pinButton.click();
 		await page.mouse.move(0, 0);
 		await expect(pinButton).toHaveCSS('opacity', '0');

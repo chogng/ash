@@ -361,6 +361,14 @@
 	);
 }
 
+.ash-workbench[data-color-scheme="light"] .ash-sessions-window {
+	--ash-sidebar-selection-background: color-mix(
+		in srgb,
+		var(--ash-sessions-activityBar-foreground) 10%,
+		transparent
+	);
+}
+
 /* Resolve hover where the docked sidebar may override the window's selection color. */
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	:is(.ash-sessions-window, .ash-sessions-window .ash-workbench-sidebar) {

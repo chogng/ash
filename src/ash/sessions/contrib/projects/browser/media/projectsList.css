@@ -157,7 +157,6 @@
 
 	& button.checked {
 		opacity: 1;
-		color: var(--ash-description-foreground);
 		pointer-events: auto;
 	}
 }
