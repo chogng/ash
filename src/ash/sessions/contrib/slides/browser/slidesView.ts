@@ -1,6 +1,5 @@
 import { addDisposableListener, getActiveElement, h, svg } from '../../../../base/browser/dom.js';
 import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
-import { observeElementSize } from '../../../../base/browser/observer.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
@@ -30,16 +29,18 @@ const zoomMenu = new MenuId('SlidesZoom');
 const prefix = 'sessions.artifacts.slides.';
 const active = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
 const grid = new RawContextKey<boolean>('sessions.artifacts.slides.gridView', false);
-export const slidesThumbnails = new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', true);
+export const slidesThumbnails = new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', false);
 const notes = new RawContextKey<boolean>('sessions.artifacts.slides.showNotes', false);
 const rulers = new RawContextKey<boolean>('sessions.artifacts.slides.showRulers', false);
+export const HasSlides = new RawContextKey<boolean>('sessions.artifacts.slides.hasSlides', false);
+export const activeSlide = ContextKeyExpr.and(active, HasSlides.isEqualTo(true));
 const views = new WeakMap<CanvasEditorWidget, SlidesView>();
 const scrollThreshold = 24;
 const scrollIdleMs = 140;
 
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: slidesViewMenu, title: localize2('sessions.artifacts.slides.view', 'View'),
-	group: 'navigation', order: -1, when: active,
+	group: 'navigation', order: -1, when: activeSlide,
 });
 MenusRegistry.appendMenuItem(slidesViewMenu, {
 	submenu: zoomMenu, title: localize2('sessions.artifacts.slides.zoom', 'Zoom'), group: '3_zoom',
@@ -163,7 +164,6 @@ export class SlidesView extends Disposable {
 	private readonly wheelClassifier = new MouseWheelClassifier();
 	private lastScrollTime = -Infinity;
 	private scrollDistance = 0;
-	private thumbnailsChosen = false;
 	private lastGuides = '';
 
 	constructor(private readonly editor: CanvasEditorWidget, private readonly pages: CanvasFrameNavigator,
@@ -210,12 +210,6 @@ export class SlidesView extends Disposable {
 		this._register(model.onDidChange(sync));
 		this._register(editor.workingCopy.onDidChange(sync));
 		this._register(pages.onDidChangeSelection(() => { group = {}; sync(); this.refresh(); }));
-		this._register(observeElementSize(editor.domNode, size => {
-			// Collapse automatically only until the user chooses a layout.
-			if (!size.width || this.thumbnailsChosen || this.thumbnails.get() === (size.width >= 440)) { return; }
-			this.thumbnails.set(size.width >= 440);
-			this.refresh();
-		}));
 		sync();
 		this.refresh();
 	}
@@ -261,7 +255,6 @@ export class SlidesView extends Disposable {
 		switch (id) {
 			case 'one': case 'grid': this.grid.set(id === 'grid'); break;
 			case 'thumbnails':
-				this.thumbnailsChosen = true;
 				this.thumbnails.set(!this.thumbnails.get());
 				this.grid.set(false);
 				break;

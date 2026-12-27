@@ -1,5 +1,4 @@
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -8,7 +7,7 @@ import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/me
 import { Action2, MenuItemAction, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -23,38 +22,38 @@ import { CanvasFrameNavigator, CanvasPageActionViewItem } from '../../canvasEdit
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
-import { SlidesView, slidesThumbnails, slidesViewMenu } from './slidesView.js';
+import type { SlideLayouts } from './slideLayouts.js';
+import { activeSlide, HasSlides, SlidesView, slidesThumbnails, slidesViewMenu } from './slidesView.js';
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
 import { CanMoveSlideEarlier, CanMoveSlideLater, SlidesTools } from './slidesTools.js';
 import './slides.css';
-
-const HasSlides = new RawContextKey<boolean>('sessions.artifacts.slides.hasSlides', false);
 
 class SlidesWorkspace extends CanvasWorkspace {
 	editorToolbarOptions: IArtifactWorkspace['editorToolbarOptions'];
 	view!: SlidesView;
 	tools!: SlidesTools;
 	private pages!: CanvasFrameNavigator;
+	private layouts!: SlideLayouts;
 	public static registerToolbarActions(): void {
 		const when = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
-		const menu = { id: Menus.ArtifactEditorToolbar, group: 'navigation', when };
+		const menu = { id: Menus.ArtifactEditorToolbar, group: 'navigation', when: activeSlide };
 		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
-		const showPages = ContextKeyExpr.and(when, slidesThumbnails.isEqualTo(false));
+		const showPages = ContextKeyExpr.and(activeSlide, slidesThumbnails.isEqualTo(false));
 		for (const { run, ...desc } of [
 			{
 				id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.add,
 				precondition: editable, menu: { ...menu, order: 0 },
-				run: (workspace: SlidesWorkspace) => workspace.addSlide(),
+				run: (workspace: SlidesWorkspace) => workspace.layouts.addSlide(),
 			},
 			// The overflow menu opens the grid when the inline page picker cannot fit.
 			{
 				id: 'sessions.artifacts.slides.pages', title: localize2('sessions.artifacts.pages', 'Pages'),
-				precondition: ContextKeyExpr.and(editable, showPages, HasSlides.isEqualTo(true)), menu: { ...menu, when: showPages, order: 1 },
+				precondition: ContextKeyExpr.and(editable, showPages), menu: { ...menu, when: showPages, order: 1 },
 				run: (workspace: SlidesWorkspace) => workspace.view.run('grid'),
 			},
 			{
 				id: 'sessions.artifacts.slides.present', title: localize2('sessions.artifacts.slides.present', 'Present'), icon: Lxicon.play,
-				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, order: 2 },
+				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, when, order: 2 },
 				run: (workspace: SlidesWorkspace) => workspace.pages.showPreview(true),
 			},
 		]) {
@@ -72,9 +71,12 @@ class SlidesWorkspace extends CanvasWorkspace {
 		this.pages = this._register(new CanvasFrameNavigator(this.contentDomNode, this.document));
 		this._register(this.pages.onDidChangePresentation(visible => this.setToolbarActive(!visible)));
 		const tools = this.tools = this.editor.getContribution<SlidesTools>(SlidesTools.id)!;
-		tools.pages = this.pages;
-		this.editor.usePageView({ pages: this.pages, add: () => this.addSlide(), scroll: wheel => this.view.scroll(wheel) });
+		this.editor.usePageView({ pages: this.pages, add: () => this.layouts.addSlide(), scroll: wheel => this.view.scroll(wheel) });
 		this.view = this._register(new SlidesView(this.editor, this.pages, contextKeyService));
+		this.layouts = tools.attachPages(this.pages, (children, group) => {
+			this.view.run('one');
+			this.pages.select(this.addFrame(1280, 720, children, group));
+		});
 		this.editorToolbarOptions = {
 			contextKeyService,
 			responsiveBehavior: { enabled: true },
@@ -97,25 +99,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 				return undefined;
 			},
 		};
-		const empty = this._register(new Button(this.editor.domNode, {
-			label: localize('sessions.artifacts.slides.first', 'Create first slide'), icon: Lxicon.add,
-			presentation: 'secondary', onClick: () => this.addSlide(),
-		}));
-		empty.element.classList.add('ash-slides-empty');
-		const update = () => {
-			this.editor.domNode.classList.toggle('ash-slides-has-page', !!this.pages.selectedId);
-			empty.enabled = !this.document.isBusy;
-		};
-		this._register(this.pages.onDidChangeSelection(update));
-		this._register(this.document.onDidChange(update));
-		update();
 		this.bindPresentationMedia(tools, instantiation.get(IOpenerService));
-	}
-
-	private addSlide(): void {
-		this.view.run('one');
-		this.pages.select(this.addFrame(1280, 720));
-		this.editor.focus();
 	}
 
 	private bindPresentationMedia(tools: SlidesTools, opener: IOpenerService): void {
@@ -190,7 +174,7 @@ registerCanvasWorkspace({
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides),
 	description: localize('sessions.artifacts.slides.description', 'Build a slide deck, arrange pages and present your work.'),
 	icon: creationIcons.slides,
-	help: localize('sessions.artifacts.slides.help', 'Add slide creates a 16:9 slide. Use the thumbnails or Pages to switch slides. View switches between one slide and a grid and controls thumbnails, speaker notes, rulers and zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. In fit mode, scroll up or down on the canvas to change slides. The canvas context menu offers Move slide earlier and Move slide later. Undo restores the previous order. During a presentation, scroll or use Left and Right to change slides and press Escape to return to editing.'),
+	help: localize('sessions.artifacts.slides.help', 'Choose Title, Bullets, Image + caption or Blank for the first slide. Add slide creates a 16:9 slide with six layouts to choose from below the canvas. Use Pages to switch slides. View can show slide thumbnails, a grid, speaker notes and rulers and adjust zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. In fit mode, scroll up or down on the canvas to change slides. The canvas context menu offers Move slide earlier and Move slide later. Undo restores the previous order. During a presentation, scroll or use Left and Right to change slides and press Escape to return to editing.'),
 }, SlidesWorkspace);
 
 registerCanvasDocument('slides', () => getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides));

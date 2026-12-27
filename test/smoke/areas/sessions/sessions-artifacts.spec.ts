@@ -409,7 +409,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	workspace = creator.locator('.ash-artifacts-workspace:visible');
 	canvas = workspace.getByRole('region', { name: 'Design canvas' });
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(0);
-	await workspace.getByRole('button', { name: 'Add slide', exact: true }).click();
+	await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 	await expect(canvas.locator('[data-shape-id]').first()).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	const tabs = strip.getByRole('tab');
@@ -551,7 +551,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await commands.runCommand('sessions.artifacts.open.slides');
 	const pages = creator.getByRole('combobox', { name: '页面', exact: true });
 	const addSlide = creator.getByRole('button', { name: '添加幻灯片', exact: true });
-	await addSlide.click();
+	await creator.getByRole('button', { name: '空白', exact: true }).click();
 	await addSlide.click();
 	await expect(pages.locator('option')).toHaveText(['第 1 页', '第 2 页']);
 	await addSlide.click();

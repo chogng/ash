@@ -3,11 +3,8 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import './designWorkspace.css';
 import { h } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize, localize2, onDidChangeLanguage } from '../../../../nls.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { CanvasStartPicker } from '../../canvasEditor/browser/canvasStartPicker.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
@@ -76,48 +73,25 @@ export class DesignWorkspace extends CanvasWorkspace {
 
 	private createFramePicker(): void {
 		const doc = this.ownerDocument;
-		const title = h(doc, 'h2');
-		const hint = h(doc, 'p');
-		const choices = h(doc, 'div', { className: 'ash-design-frame-choices', attributes: { role: 'group' } });
-		const picker = h(doc, 'div', { className: 'ash-design-start' },
-			h(doc, 'div', { className: 'ash-design-start-content' }, title, hint, choices));
-		const cards = framePresets.map(({ id, label, width, height }) => {
-			const size = `${width} × ${height} px`;
-			const button = this._register(new Button(choices, {
-				...defaultButtonStyles, presentation: 'secondary', label: label.value, title: size,
-				onClick: () => {
-					if (picker.hidden) { return; }
-					this.addFrame(width, height);
-					this.editor.focus();
-				},
+		const picker = this._register(new CanvasStartPicker(doc, localize2('sessions.design.chooseFrame', 'Choose a size for the first frame.'),
+			framePresets.map(preset => ({ ...preset, description: `${preset.width} × ${preset.height} px` })),
+			({ id, width, height }) => {
+				const paper = h(doc, 'span', { className: `ash-design-frame-paper ${id}` },
+					h(doc, 'span', { className: 'ash-design-frame-heading' }, localize('sessions.design.preset.heading', 'Heading')));
+				paper.style.aspectRatio = `${width} / ${height}`;
+				return paper;
+			},
+			({ width, height }) => {
+				this.addFrame(width, height);
+				this.editor.focus();
 			}));
-			button.element.setAttribute('aria-description', size);
-			const heading = h(doc, 'span', { className: 'ash-design-frame-heading' });
-			const paper = h(doc, 'span', { className: 'ash-design-frame-paper' }, heading);
-			paper.style.aspectRatio = `${width} / ${height}`;
-			const preview = h(doc, 'span', {
-				className: `ash-design-frame-preview ${id}`, attributes: { 'aria-hidden': 'true' },
-			}, paper);
-			appendIcon(Lxicon.add, preview);
-			button.element.prepend(preview);
-			return { button, label, heading };
-		});
-		const updateLabels = () => {
-			title.textContent = localize('sessions.design.emptyTitle', 'Nothing here yet');
-			hint.textContent = localize('sessions.design.chooseFrame', 'Choose a size for the first frame.');
-			choices.setAttribute('aria-label', hint.textContent);
-			for (const { button, label, heading } of cards) {
-				button.label = label.value;
-				heading.textContent = localize('sessions.design.preset.heading', 'Heading');
-			}
-		};
-		this._register(onDidChangeLanguage(updateLabels));
-		updateLabels();
-		this.editor.addOverlay(picker);
+		picker.element.classList.add('ash-design-start');
+		picker.choices.classList.add('ash-design-frame-choices');
+		this.editor.addOverlay(picker.element);
 		const updateVisibility = () => {
 			const hidden = this.document.isBusy || this.editor.currentMode !== CanvasEditorMode.Design || this.editor.currentTool !== CanvasTool.Select
 				|| this.document.model.value.shapes.length > 0 || this.editor.properties.background !== undefined;
-			if (picker.hidden !== hidden) { picker.hidden = hidden; }
+			if (picker.element.hidden !== hidden) { picker.element.hidden = hidden; }
 		};
 		this._register(this.editor.onDidChangeView(updateVisibility));
 		updateVisibility();

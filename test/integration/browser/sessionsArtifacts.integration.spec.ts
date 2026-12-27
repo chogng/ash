@@ -132,6 +132,8 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await page.keyboard.press('Escape');
 	const slides = tool.locator('[data-artifact-mode="slides"]');
 	await title.getByRole('button', { name: 'Add slide', exact: true }).click();
+	await title.getByRole('button', { name: 'View', exact: true }).click();
+	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
 	const pages = slides.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	await expect(pages).toHaveCount(3);
 	await open('sheet');
@@ -2861,6 +2863,8 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await linkText.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
 	await expect(activeTab).toHaveAccessibleName('Release deck');
 	const workspace = page.locator('[data-artifact-mode="slides"]:visible');
+	await header.getByRole('button', { name: 'View', exact: true }).click();
+	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
 	const pages = workspace.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	await expect(pages).toHaveCount(2);
 	await expect(pages.first()).toHaveAccessibleName('Slide 1 · Studio launch');
@@ -3167,10 +3171,8 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const slides = creator.locator('[data-artifact-mode="slides"].ash-artifacts-workspace');
+	await slides.getByRole('button', { name: 'Blank', exact: true }).click();
 	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
-	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
-	await header.getByRole('button', { name: 'View', exact: true }).click();
-	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
 	const pages = header.getByRole('combobox', { name: 'Pages', exact: true });
 	const selected = await pages.inputValue();
 	const viewport = slides.locator('.ash-canvas-viewport');

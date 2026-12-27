@@ -1,4 +1,5 @@
-import { addDisposableListener, getActiveElement } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h, svg } from '../../../../base/browser/dom.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
@@ -32,6 +33,8 @@ import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfigu
 import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { createCanvasTable } from '../../canvasEditor/common/model/canvasShapes.js';
 import { defaultInteractionTransition, isInteractionUrl } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { SlideLayouts } from './slideLayouts.js';
+import { activeSlide } from './slidesView.js';
 import { SlideShapePicker } from './slideShapePicker.js';
 import { createSlideShape, slideShapes, type SlideShape } from './slideShapes.js';
 
@@ -56,7 +59,8 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	readonly registeredToolKeys = new Set([...shortcuts.values()].map(([key]) => key));
 	readonly toolMenu: ICanvasEditorContribution['toolMenu'];
 	readonly videos: CanvasVideos;
-	pages?: CanvasFrameNavigator;
+	private pages?: CanvasFrameNavigator;
+	private readonly placeholder: SVGForeignObjectElement;
 	private visible = false;
 	private currentShape: SlideShape = 'rectangle';
 	private readonly currentTool;
@@ -77,6 +81,11 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		updateAsk();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateAsk(); }));
 		this.videos = this._register(new CanvasVideos(context));
+		const image = h(context.ownerDocument, 'button', { className: 'ash-slide-import-image', properties: { type: 'button' } });
+		appendIcon(Lxicon.image, image);
+		this.placeholder = svg(context.ownerDocument, 'foreignObject', image);
+		this._register(addDisposableListener(image, 'pointerdown', event => event.stopPropagation()));
+		this._register(addDisposableListener(image, 'click', () => { if (this.enabled) { void this.insertMedia('image'); } }));
 		this.toolMenu = {
 			compact: true,
 			actionViewItemProvider: (action, options) => {
@@ -104,8 +113,17 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		}));
 	}
 
+	attachPages(pages: CanvasFrameNavigator, create: (children: readonly CanvasShape[], group: object) => void): SlideLayouts {
+		this.pages = pages;
+		return this._register(new SlideLayouts(this.context, pages, create));
+	}
+
+	get available(): boolean {
+		return this.visible && !this.isDisposed && !this.pages?.isPresenting && !this.context.workingCopy.isBusy;
+	}
+
 	get enabled(): boolean {
-		return this.visible && !this.isDisposed && !this.pages?.isPresenting && !this.context.workingCopy.isBusy && this.context.getInteraction() === 'edit';
+		return this.available && this.context.getInteraction() === 'edit';
 	}
 
 	setVisible(visible: boolean): void {
@@ -119,6 +137,21 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 			const style = this.context.canvasDomNode.style;
 			style.setProperty('--ash-slide-width', page.width * scale + 'px');
 			style.setProperty('--ash-slide-height', page.height * scale + 'px');
+		}
+		const slot = this.imagePlaceholder;
+		// Keep objects placed on top of the placeholder visible and selectable.
+		const covered = slot && page?.kind === 'frame' && page.children.slice(page.children.indexOf(slot) + 1).some(item =>
+			item.visible !== false && item.x < slot.x + slot.width && item.x + item.width > slot.x && item.y < slot.y + slot.height && item.y + item.height > slot.y);
+		if (page?.kind === 'frame' && slot && !covered && this.context.getTool() === CanvasTool.Select && !this.context.workingCopy.isBusy) {
+			const { x, y, width, height } = slot;
+			this.placeholder.setAttribute('x', String(page.x + x));
+			this.placeholder.setAttribute('y', String(page.y + y));
+			this.placeholder.setAttribute('width', String(width));
+			this.placeholder.setAttribute('height', String(height));
+			this.placeholder.firstElementChild!.setAttribute('aria-label', localize('sessions.design.importImage', 'Import image'));
+			if (!this.placeholder.parentNode) { this.context.overlayDomNode.prepend(this.placeholder); }
+		} else {
+			this.placeholder.remove();
 		}
 		this.videos.update(scale, shapes);
 	}
@@ -157,6 +190,10 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		model.applyEdit(shapes);
 	}
 
+	private get imagePlaceholder() {
+		return this.frame?.children.find(item => item.kind === 'rectangle' && item.imagePlaceholder && item.visible !== false);
+	}
+
 	private get center() {
 		const frame = this.frame;
 		if (frame) return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
@@ -178,7 +215,8 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 
 	async insertMedia(kind: 'image' | 'video'): Promise<void> {
 		this.context.setTool(CanvasTool.Select);
-		const id = await this.context.workingCopy.importMedia(this.center, kind);
+		const slot = kind === 'image' && this.imagePlaceholder;
+		const id = await this.context.workingCopy.importMedia(slot ? { placeholderId: slot.id } : this.center, kind);
 		if (!this.enabled) return;
 		if (id) this.context.selectShape(id);
 		this.context.focusCanvas();
@@ -253,7 +291,7 @@ function register(menu: MenuId, order: number, command: SlideCommand): void {
 			super({
 				id: prefix + command.id, title: command.title, icon: command.icon, toggled: command.toggled,
 				precondition: ContextKeyExpr.and(editable, command.precondition),
-				menu: { id: menu, group: menu === Menus.ArtifactContext ? '2_organize' : 'navigation', order, when: active },
+				menu: { id: menu, group: menu === Menus.ArtifactContext ? '2_organize' : 'navigation', order, when: command.id === 'ask' ? active : activeSlide },
 				keybinding: shortcut && {
 					primary: Keybinding.single(logicalKey(shortcut[0], { shiftKey: shortcut[1] })),
 					when: ContextKeyExpr.has('sessionsDesignCanvasActive'), priority: 1000,
@@ -266,15 +304,15 @@ function register(menu: MenuId, order: number, command: SlideCommand): void {
 				const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
 				target = CanvasEditorWidget.getFocused(focused)?.getContribution<SlidesTools>(SlidesTools.id);
 			}
-			if (target instanceof SlidesTools && target.enabled) return command.run(target, accessor);
+			if (target instanceof SlidesTools && (command.id === 'ask' ? target.available : target.enabled)) return command.run(target, accessor);
 		}
 	});
 }
 
 register(toolbar, 0, { id: 'text', title: localize2('sessions.design.text', 'Text'), icon: Lxicon.text, toggled: tool.isEqualTo(CanvasTool.Text), run: tools => tools.activate('text') });
-MenusRegistry.appendMenuItem(toolbar, { when: active, group: 'navigation', order: 1, submenu: media, title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image });
+MenusRegistry.appendMenuItem(toolbar, { when: activeSlide, group: 'navigation', order: 1, submenu: media, title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image });
 register(toolbar, 2, { id: 'table', title: localize2('sessions.artifacts.whiteboard.table', 'Table'), icon: Lxicon.sheets, run: tools => tools.insertTable() });
-MenusRegistry.appendMenuItem(toolbar, { when: active, group: 'navigation', order: 3, submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true });
+MenusRegistry.appendMenuItem(toolbar, { when: activeSlide, group: 'navigation', order: 3, submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true });
 register(toolbar, 4, { id: 'ask', title: localize2({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chatSession, precondition: canAsk.isEqualTo(true), run: (tools, services) => tools.ask(services.get(IAgentWindowService), services.get(IChatSessionNavigationService)) });
 register(Menus.ArtifactContext, 0, { id: 'earlier', title: localize2('sessions.artifacts.slides.earlier', 'Move slide earlier'), precondition: CanMoveSlideEarlier.isEqualTo(true), run: tools => tools.reorder(-1) });
 register(Menus.ArtifactContext, 1, { id: 'later', title: localize2('sessions.artifacts.slides.later', 'Move slide later'), precondition: CanMoveSlideLater.isEqualTo(true), run: tools => tools.reorder(1) });

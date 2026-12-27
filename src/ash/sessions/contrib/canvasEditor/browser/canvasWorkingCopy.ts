@@ -34,6 +34,8 @@ import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessio
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
+type MediaTarget = CanvasPoint | { readonly placeholderId: string; };
+
 function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
 	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
 }
@@ -264,7 +266,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return this.importMedia(center, 'image');
 	}
 
-	public async importMedia(center: CanvasPoint, kind: 'image' | 'video'): Promise<string | undefined> {
+	public async importMedia(target: MediaTarget, kind: 'image' | 'video'): Promise<string | undefined> {
 		await this.ready;
 		await this.autoSavePromise;
 		if (this.isBusy) { return undefined; }
@@ -289,10 +291,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				return this.insertMedia(generateUuid(), name, {
 					id: generateUuid(), width, height, mediaType: 'image/png', sha256, path: `assets/${sha256}`,
 					video: { mediaType, sha256: hash, path: `assets/${hash}` },
-				}, poster, center, versionToken, read.bytes);
+				}, poster, target, versionToken, read.bytes);
 			}
 			const metadata = await this.assets.importImage({ assetId: generateUuid(), versionId: generateUuid(), name: basename(read.resource), source: read.resource, bytes: read.bytes });
-			return await this.placeImage(metadata, center, versionToken);
+			return await this.placeImage(metadata, target, versionToken);
 		} catch (error) {
 			if (!this.isDisposed) {
 				await this.dialogs.error(kind === 'video' ? localize('sessions.design.importVideoFailed', 'Could not import the video.') : localize('sessions.design.importFailed', 'Could not import the image.'), String(error));
@@ -343,29 +345,41 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 	}
 
-	private async placeImage(metadata: AssetVersion, center: CanvasPoint, versionToken: string): Promise<string | undefined> {
+	private async placeImage(metadata: AssetVersion, target: MediaTarget, versionToken: string): Promise<string | undefined> {
 		const bytes = await this.assets.readVersion(metadata);
 		const sha256 = metadata.sha256;
 		const version: CanvasAssetVersion = { mediaType: metadata.mediaType, width: metadata.width, height: metadata.height, id: metadata.versionId, sha256, path: `assets/${sha256}` };
-		return this.insertMedia(metadata.assetId, metadata.name, version, bytes, center, versionToken);
+		return this.insertMedia(metadata.assetId, metadata.name, version, bytes, target, versionToken);
 	}
 
-	private insertMedia(assetId: string, name: string, version: CanvasAssetVersion, bytes: Uint8Array, center: CanvasPoint, versionToken: string, video?: Uint8Array): string | undefined {
+	private insertMedia(assetId: string, name: string, version: CanvasAssetVersion, bytes: Uint8Array, target: MediaTarget, versionToken: string, video?: Uint8Array): string | undefined {
 		if (this.isDisposed) { return undefined; }
 		if (this.model.version !== versionToken) { throw new Error(localize('sessions.design.importChanged', 'The design changed while importing. Import again at the current location.')); }
 		const existing = this.model.value.assets.find(asset => asset.id === assetId);
 		const versions = existing ? [...existing.versions] : [];
 		if (!versions.some(saved => saved.id === version.id)) { versions.push(version); }
 		const asset = { id: assetId, name, versions };
-		const scale = Math.min(1, 480 / Math.max(version.width, version.height));
-		const width = version.width * scale;
-		const height = version.height * scale;
-		const id = generateUuid();
+		const assets = [...this.model.value.assets.filter(saved => saved.id !== asset.id), asset];
+		const image = { kind: 'image' as const, assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, fill: '#ffffff' };
+		const commands = new DocumentCommands(this.model);
+		let shape: CanvasShape;
+		if ('placeholderId' in target) {
+			const placeholder = flattenCanvasShapes(this.model.value.shapes).find(shape => shape.id === target.placeholderId);
+			if (placeholder?.kind !== 'rectangle' || !placeholder.imagePlaceholder) { return undefined; }
+			const { imagePlaceholder: _, ...geometry } = placeholder;
+			shape = { ...geometry, ...image };
+		} else {
+			const scale = Math.min(1, 480 / Math.max(version.width, version.height));
+			const width = version.width * scale;
+			const height = version.height * scale;
+			shape = { ...image, id: generateUuid(), x: target.x - width / 2, y: target.y - height / 2, width, height, rotation: 0 };
+		}
 		this.media.set(version.sha256, bytes);
 		if (version.video && video) { this.media.set(version.video.sha256, video); }
-		new DocumentCommands(this.model).insertShape({ id, kind: 'image', assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, x: center.x - width / 2, y: center.y - height / 2, width, height, rotation: 0, fill: '#ffffff' }, [...this.model.value.assets.filter(saved => saved.id !== asset.id), asset]);
+		if ('placeholderId' in target) { commands.updateShapes([shape], assets); }
+		else { commands.insertShape(shape, assets); }
 		this.changeEmitter.fire({ message: localize('sessions.design.imageImported', 'Imported {0}', asset.name) });
-		return id;
+		return shape.id;
 	}
 
 	public async save(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); if (this.automaticallySaves) { await this.flushAutoSave(); } else { await this.saveDocument(); } }

@@ -80,7 +80,7 @@ export class DocumentCommands {
 		return frame.id;
 	}
 
-	public updateShapes(shapes: readonly CanvasShape[]): void {
+	public updateShapes(shapes: readonly CanvasShape[], assets?: readonly CanvasAsset[]): void {
 		const updates = new Map(shapes.map(shape => [shape.id, shape]));
 		const update = (current: CanvasShape): CanvasShape => {
 			let shape = updates.get(current.id) ?? current;
@@ -92,7 +92,7 @@ export class DocumentCommands {
 			}
 			return shape;
 		};
-		this.model.applyEdit(this.model.value.shapes.map(update));
+		this.model.applyEdit(this.model.value.shapes.map(update), assets);
 	}
 
 	public updateGeometry(shape: CanvasShape, field: keyof CanvasFrame, value: number): void {

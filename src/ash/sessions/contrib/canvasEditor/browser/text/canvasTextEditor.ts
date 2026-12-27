@@ -74,6 +74,8 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 	}
 	public update(): void {
 		const shape = this.id ? this.context.commands.text.get(this.id) : undefined;
+		// Undo can remove the edited layer. Keep the canvas keyboard shortcuts reachable.
+		if (!shape && this.editor && this.context.ownerDocument.activeElement === this.editor) { this.context.focusCanvas(); }
 		if (!shape || !this.context.selection.ids.has(shape.id) || this.context.selection.ids.size !== 1 || this.context.workingCopy.isBusy || this.context.getInteraction() !== 'edit') { this.finish(false); return; }
 		const entry = getCanvasShapeEntries(this.context.workingCopy.model.value.shapes).find(entry => entry.shape.id === shape.id)!;
 		const world = entry.world;

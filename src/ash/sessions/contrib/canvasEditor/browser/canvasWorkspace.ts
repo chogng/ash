@@ -175,12 +175,12 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 
 	protected createModeContent(_instantiation: IInstantiationService): void { }
 	protected bindToolbarContext?(contextKeys: IContextKeyService): () => void;
-	protected addFrame(width: number, height: number): string {
+	protected addFrame(width: number, height: number, children: readonly CanvasShape[] = [], undoGroup?: object): string {
 		this.editor.setMode(CanvasEditorMode.Design);
 		const frames = this.document.model.value.shapes;
 		const x = Math.max(0, ...frames.map(shape => shape.x + shape.width + 40));
-		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', x, y: 0, width, height, rotation: 0, fill: '#ffffff', clip: true, children: [] };
-		this.commands.insertShape(frame);
+		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', x, y: 0, width, height, rotation: 0, fill: '#ffffff', clip: true, children };
+		this.document.model.applyEdit([...frames, frame], undefined, undefined, undoGroup);
 		this.editor.revealShape(frame.id);
 		return frame.id;
 	}

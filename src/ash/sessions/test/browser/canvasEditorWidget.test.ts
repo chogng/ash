@@ -1538,7 +1538,7 @@ class ArtifactFixture extends Disposable {
 	click(label: string): void {
 		const roots = this.page instanceof ArtifactWorkspaceHost ? [this.page.domNode, this.page.editorToolbarElement] : [this.page.domNode];
 		const buttons = roots.flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
-		const button = buttons.find(element => element.getAttribute('aria-label') === label && !element.closest('[hidden]'));
+		const button = buttons.find(element => (element.getAttribute('aria-label') ?? element.querySelector('.ash-button-label')?.textContent) === label && !element.closest('[hidden]'));
 		assert.ok(button, label);
 		button.click();
 	}
@@ -1777,7 +1777,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
 	assert.equal(design.workingCopy.model.value.shapes.length, 1);
 	for (const [mode, action] of [
-		[ArtifactWorkspaceId.Slides, 'add'],
+		[ArtifactWorkspaceId.Slides, 'present'],
 		[ArtifactWorkspaceId.Brand, 'square'],
 		[ArtifactWorkspaceId.Sites, 'page'],
 	] as const) {
@@ -1788,10 +1788,11 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		const top = fixture.page.editorToolbarElement;
 		const bottom = editor.domNode.querySelector('.ash-floating-toolbar')!;
 		assert.equal(top.querySelector('.ash-floating-toolbar'), null);
-		assert.equal(!!top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), mode === ArtifactWorkspaceId.Slides);
+		assert.equal(top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 		assert.equal(editor.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
 		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
-		assert.equal(!!bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), mode === ArtifactWorkspaceId.Slides);
+		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), null);
+		assert.equal(!!bottom.querySelector('[data-action-id="sessions.artifacts.slides.ask"]'), mode === ArtifactWorkspaceId.Slides);
 		const toolbar = mode === ArtifactWorkspaceId.Slides ? top.querySelector('.ash-artifact-title-actions > .ash-toolbar')! : bottom;
 		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
 		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
@@ -1983,11 +1984,148 @@ test('Artifacts reports generated file open failures and retains the published c
 	assert.equal(fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-home')?.hidden, false);
 });
 
+test('Slides creates a single editable first slide from each quick layout and undo restores the picker', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	const editor = fixture.editors.activeEditor.get()!;
+	const { model } = editor.workingCopy;
+	const picker = editor.domNode.querySelector<HTMLElement>('.ash-slides-empty')!;
+	const choices = [...picker.querySelectorAll('button')];
+	const strip = editor.domNode.querySelector<HTMLElement>('.ash-slide-layouts')!;
+	assert.deepEqual(choices.map(button => button.querySelector('.ash-button-label')?.textContent), ['Title', 'Bullets', 'Image + caption', 'Blank']);
+	assert.equal(model.canUndo, false);
+	for (const [index, expected] of ['Presentation title', 'Heading', 'Caption for the image.', undefined].entries()) {
+		choices[index].click();
+		assert.equal(picker.hidden, true);
+		assert.equal(strip.hidden, !expected);
+		assert.equal(model.value.shapes.length, 1);
+		const [page] = model.value.shapes;
+		assert.ok(page.kind === 'frame');
+		assert.deepEqual([page.width, page.height, page.children.length], [1280, 720, expected ? 2 : 0]);
+		assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
+		if (expected) {
+			assert.equal(editor.domNode.ownerDocument.activeElement?.getAttribute('role'), 'textbox');
+			assert.equal(editor.domNode.ownerDocument.getSelection()?.toString(), expected);
+		} else {
+			assert.equal(editor.domNode.ownerDocument.activeElement, editor.domNode);
+		}
+		if (index === 1) { assert.ok(page.children[1].kind === 'text' && page.children[1].listType === 'bullet'); }
+		if (index === 2) { assert.ok(page.children[0].kind === 'rectangle' && page.children[0].imagePlaceholder); }
+		editor.undo();
+		assert.equal(model.value.shapes.length, 0);
+		assert.equal(picker.hidden, false);
+		assert.equal(strip.hidden, true);
+		editor.redo();
+		assert.deepEqual(model.value.shapes, [page]);
+		assert.equal(picker.hidden, true);
+		editor.undo();
+	}
+});
+
+test('Slides switches layouts on an untouched first slide and never replaces later edits', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	const editor = fixture.editors.activeEditor.get()!;
+	const { model } = editor.workingCopy;
+	fixture.click('Title');
+	const id = model.value.shapes[0].id;
+	const strip = editor.domNode.querySelector<HTMLElement>('.ash-slide-layouts')!;
+	const buttons = [...strip.querySelectorAll('button')];
+	assert.deepEqual(buttons.map(button => button.querySelector('.ash-button-label')?.textContent), ['Title', 'Title + body', 'Bullets', 'Two columns', 'Image + caption', 'Blank']);
+	for (const [index, count] of [2, 2, 2, 5, 2, 0].entries()) {
+		buttons[index].click();
+		assert.equal(model.value.shapes.length, 1);
+		assert.equal(model.value.shapes[0].id, id);
+		assert.equal(editor.editableShapes.length, count);
+		assert.equal(strip.hidden, count === 0);
+	}
+	editor.undo();
+	assert.equal(model.value.shapes.length, 0);
+	fixture.click('Bullets');
+	const heading = editor.editableShapes[0];
+	assert.ok(heading.kind === 'text');
+	new DocumentCommands(model).updateShape({ ...heading, text: 'Launch' });
+	assert.equal(strip.hidden, true);
+	buttons[5].click();
+	const saved = editor.editableShapes[0];
+	assert.ok(saved.kind === 'text' && saved.text === 'Launch');
+});
+
+test('Slides gives each added slide its own layout choices and undo step', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	const editor = fixture.editors.activeEditor.get()!;
+	const { model } = editor.workingCopy;
+	const strip = editor.domNode.querySelector<HTMLElement>('.ash-slide-layouts')!;
+	fixture.click('Title');
+	const [first] = model.value.shapes;
+	fixture.click('Add slide');
+	assert.equal(strip.hidden, false);
+	assert.equal(strip.querySelectorAll('button').length, 6);
+	assert.equal(strip.querySelector('[aria-pressed="true"]'), null);
+	assert.equal(editor.editableShapes.length, 0);
+	const id = model.value.shapes[1].id;
+	fixture.click('Title + body');
+	fixture.click('Two columns');
+	assert.equal(editor.editableShapes.length, 5);
+	assert.equal(model.value.shapes.length, 2);
+	assert.equal(model.value.shapes[1].id, id);
+	assert.deepEqual(model.value.shapes[0], first);
+	const second = model.value.shapes[1];
+	fixture.click('Add slide');
+	fixture.click('Blank');
+	assert.equal(strip.hidden, true);
+	assert.equal(editor.editableShapes.length, 0);
+	editor.undo();
+	assert.deepEqual(model.value.shapes, [first, second]);
+	editor.undo();
+	assert.deepEqual(model.value.shapes, [first]);
+	editor.redo();
+	assert.deepEqual(model.value.shapes, [first, second]);
+});
+
+test('Slides fills the image placeholder in place and undo restores it with the caption', async () => {
+	using child = services.createChild();
+	const source = URI.file('/photo.png');
+	const bytes = new Uint8Array([1, 2, 3]);
+	const asset = { assetId: generateUuid(), versionId: generateUuid(), name: 'Photo', source, sha256: createHash('sha256').update(bytes).digest('hex'), mediaType: 'image/png' as const, size: bytes.length, width: 800, height: 600 };
+	child.registerInstance(IFileDialogService, { ...services.get(IFileDialogService), showOpenDialog: async () => [source] });
+	child.registerSingleton(IFileService, () => createTestFileService({
+		...fileProvider, readFile: async () => ({ resource: source, bytes, revision: '1' }),
+	}));
+	child.registerInstance(IAssetService, { ...services.get(IAssetService), importImage: async () => asset, readVersion: async () => bytes });
+	using fixture = new ArtifactFixture(child);
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.click('Image + caption');
+	const editor = fixture.editors.activeEditor.get()!;
+	const { model } = editor.workingCopy;
+	const before = editor.editableShapes;
+	const [slot, caption] = before;
+	const done = new Promise<void>(resolve => {
+		const listener = editor.workingCopy.onDidChange(() => {
+			if (!editor.workingCopy.isBusy) { listener.dispose(); resolve(); }
+		});
+	});
+	fixture.click('Import image');
+	await done;
+	const [image, text] = editor.editableShapes;
+	assert.ok(image.kind === 'image');
+	assert.deepEqual([image.id, image.x, image.y, image.width, image.height], [slot.id, slot.x, slot.y, slot.width, slot.height]);
+	assert.deepEqual(text, caption);
+	assert.equal(model.value.assets[0].id, asset.assetId);
+	assert.equal(editor.domNode.querySelector('.ash-slide-import-image'), null);
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
+	editor.undo();
+	assert.deepEqual(editor.editableShapes, before);
+	assert.equal(model.value.assets.length, 0);
+	assert.ok(editor.domNode.querySelector('.ash-slide-import-image'));
+});
+
 test('Slides inserts editable tables on the current page and preserves all ten shapes across save and undo', async () => {
 	const { createSlideShape, slideShapes } = await import('../../contrib/slides/browser/slideShapes.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Slides);
-	fixture.click('Add slide');
+	fixture.click('Blank');
 	fixture.click('Add slide');
 	const editor = fixture.editors.activeEditor.get()!;
 	const model = editor.workingCopy.model;
@@ -2033,7 +2171,8 @@ test('Slides inserts editable tables on the current page and preserves all ten s
 test('Slides scrolls one page per trackpad gesture or wheel notch without editing the deck', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Slides);
-	for (let index = 0; index < 4; index++) fixture.click('Add slide');
+	fixture.click('Blank');
+	for (let index = 1; index < 4; index++) fixture.click('Add slide');
 	const editor = fixture.editors.activeEditor.get()!;
 	const model = editor.workingCopy.model;
 	const version = model.version;
@@ -2074,7 +2213,7 @@ test('Artifacts Slides order and Brand variants use their own complete undo hist
 	fixture.openMode(ArtifactWorkspaceId.Slides);
 	assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
 	const toolbar = fixture.page.editorToolbarElement;
-	fixture.click('Add slide');
+	fixture.click('Blank');
 	fixture.click('Add slide');
 	const editor = fixture.editors.activeEditor.get()!;
 	assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.slides.earlier"], [data-action-id="sessions.artifacts.slides.later"]'), null);
@@ -2117,9 +2256,10 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	using listener = commandService.onWillExecuteCommand(event => {
 		if (event.commandId === addSlide) source = event.args[0];
 	});
+	first.click('Blank');
 	first.click('Add slide');
 	assert.ok(source);
-	assert.equal(firstSlides.value.shapes.length, 1);
+	assert.equal(firstSlides.value.shapes.length, 2);
 	assert.equal(secondSlides.value.shapes.length, 0);
 
 	first.click('More Actions');
@@ -2142,9 +2282,9 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	assert.ok(first.page instanceof ArtifactWorkspaceHost);
 	assert.equal(first.page.editorToolbarElement.querySelector(`[data-action-id="${addSlide}"]`), null);
 	assert.equal(first.page.domNode.querySelector('[data-action-id^="sessions.artifacts.slides."]'), null);
-	assert.equal(firstSlides.value.shapes.length, 1);
+	assert.equal(firstSlides.value.shapes.length, 2);
 	assert.equal(secondSlides.value.shapes.length, 0);
-	second.click('Add slide');
+	second.click('Blank');
 	assert.equal(secondSlides.value.shapes.length, 1);
 });
 

@@ -136,7 +136,7 @@ export interface CanvasWidthPoint {
 }
 
 export type CanvasShape = CanvasShapeGeometry & (
-	{ readonly kind: 'rectangle' | 'ellipse'; }
+	{ readonly kind: 'rectangle' | 'ellipse'; readonly imagePlaceholder?: true; }
 	| ({ readonly kind: 'text'; readonly text: string; readonly fontSize: number; } & CanvasTextProperties)
 	| { readonly kind: 'path'; readonly connector?: CanvasConnector; readonly network?: CanvasVectorNetwork; readonly nodes: readonly CanvasPathNode[]; readonly closed: boolean; readonly strokeWidth: number; readonly subpaths?: readonly CanvasPathContour[]; readonly fillRule?: 'nonzero' | 'evenodd'; readonly strokeCap?: 'butt' | 'round' | 'square'; readonly strokeAlignment?: 'center' | 'inside' | 'outside'; readonly cornerSmoothing?: number; readonly strokeJoin?: 'miter' | 'round' | 'bevel'; readonly stroke?: string; readonly dashArray?: readonly number[]; readonly widthPoints?: readonly CanvasWidthPoint[]; }
 	| { readonly kind: 'group'; readonly children: readonly CanvasShape[]; readonly contentWidth: number; readonly contentHeight: number; readonly booleanOperation?: CanvasBooleanOperation; }
@@ -352,7 +352,12 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 	if (value.motion !== undefined) { keys.push('motion'); }
 	let shape: CanvasShape;
 	switch (value.kind) {
-		case 'rectangle': case 'ellipse': shape = { ...geometry, kind: value.kind }; break;
+		case 'rectangle': case 'ellipse':
+			if (value.kind === 'rectangle' && value.imagePlaceholder === true) {
+				keys.push('imagePlaceholder');
+				shape = { ...geometry, kind: value.kind, imagePlaceholder: true };
+			} else { shape = { ...geometry, kind: value.kind }; }
+			break;
 		case 'text':
 			if (typeof value.text !== 'string' || !isPositiveNumber(value.fontSize)) { throw new TypeError(localize('sessions.design.invalidText', 'Invalid design text')); }
 			keys.push('text', ...canvasTextKeys);
