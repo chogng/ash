@@ -19,6 +19,7 @@ pub use manager::ManagedDirProvisionRequest;
 pub use manager::ManagedDirSource;
 pub use manager::ManagedDirTarget;
 pub use manager::ManagedRepositoryBinding;
+pub use manager::SessionSlotInspection;
 pub use manager::Worktree;
 pub use manager::WorktreeAvailability;
 pub use manager::WorktreeKind;

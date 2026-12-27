@@ -250,15 +250,39 @@ impl GitTurnChangesRuntime {
         Ok(())
     }
 
-    pub(super) fn stop_watcher(&self, thread_id: &ThreadId) {
-        self.file_watchers
+    pub(super) fn take_watchers(
+        &self,
+        thread_id: &ThreadId,
+    ) -> (
+        Option<FileSystemWatcher>,
+        Option<crate::host_runtime::Worker>,
+    ) {
+        let files = self
+            .file_watchers
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(thread_id);
-        self.watchers
+        let git = self
+            .watchers
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(thread_id);
+        (files, git)
+    }
+
+    /// Dropping a worker only requests cancellation. Join both workers before
+    /// removing their checkout so Windows has released the directory handles.
+    pub(super) async fn shutdown_watchers(&self, thread_id: &ThreadId) {
+        let (files, git) = self.take_watchers(thread_id);
+        if let Some(git) = &git {
+            git.cancel();
+        }
+        if let Some(files) = files {
+            files.shutdown().await;
+        }
+        if let Some(git) = git {
+            git.shutdown().await;
+        }
     }
 
     pub(super) fn start_file_watcher(

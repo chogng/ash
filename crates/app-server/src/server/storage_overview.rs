@@ -13,6 +13,9 @@ use ash_app_server_protocol::protocol::storage::StorageWorktreeCleanupParams;
 use ash_app_server_protocol::protocol::storage::StorageWorktreeConfigureParams;
 use ash_app_server_protocol::protocol::storage::StorageWorktrees;
 use ash_app_server_protocol::protocol::storage::WorktreePreferencesDto;
+use ash_app_server_protocol::protocol::storage::{
+    StorageDiscardDirectoryParams, StorageRetainedDirectories, StorageRetainedDirectoriesParams,
+};
 use ash_async_utils::CancellationToken;
 use ash_config::{
     ConfigCommandRequest, ConfigRevision, PreferencesUpdate, UserConfigCommand, WorktreePreferences,
@@ -295,6 +298,51 @@ impl AppServer {
                 .then_with(|| left.checkout_root.cmp(&right.checkout_root))
         });
         Ok(items)
+    }
+
+    pub(super) async fn storage_retained_directories(
+        &self,
+        connection: &ConnectionState,
+        params: StorageRetainedDirectoriesParams,
+    ) -> Result<serde_json::Value, RpcError> {
+        require_local_storage(connection)?;
+        let items = self
+            .retained_directories(&params.session_ids)
+            .await
+            .map_err(storage_error)?;
+        result(&StorageRetainedDirectories { items })
+    }
+
+    pub(super) async fn storage_discard_directory(
+        &self,
+        connection: &ConnectionState,
+        params: StorageDiscardDirectoryParams,
+    ) -> Result<serde_json::Value, RpcError> {
+        require_local_storage(connection)?;
+        if !params.confirmed
+            || !Path::new(&params.path).is_absolute()
+            || params.path.len() > 32768
+            || params.path.contains('\0')
+            || params.expected_revision.len() != 64
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        if let core_api::HookEventDecision::Deny { reason } = self
+            .emit_hook_event(&core_api::HookEventRequest {
+                event: HookEvent::WorktreeRemove,
+                scope: core_api::HookEventScope::User,
+                subject: Some(params.path.clone()),
+                tool_name: None,
+            })
+            .await?
+        {
+            return Err(core_error(core_api::CoreError::Policy(reason)));
+        }
+        // Resolve from the profile inventory after the hook, never from a supplied file path.
+        self.discard_directory(&params)
+            .await
+            .map_err(storage_error)?;
+        result(&())
     }
 
     pub(super) async fn storage_worktree_cleanup(

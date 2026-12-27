@@ -84,6 +84,28 @@ function savedUsage() {
 	return { storage, values };
 }
 
+test('retained directory deletion forwards the reviewed revision and never discards a protected directory', async () => {
+	const fixture = storageFixture(Event.None);
+	const calls: unknown[] = [];
+	const directory = { title: 'One', reason: 'changes', discardRevision: 'revision', path: '/checkout' };
+	const connection = {
+		...fixture.connection,
+		request: async (method: { method: string; }, params: unknown) => {
+			calls.push([method.method, params]);
+			return { items: [directory] };
+		},
+	} as unknown as AppServerProtocolClient;
+	using configuration = new InMemoryConfigurationService();
+	using storage = new DesktopProfileStorageService(fixture.desktop, connection, profile, savedUsage().storage, configuration);
+	const [item] = await storage.readRetainedDirectories(['one']);
+	await assert.rejects(storage.discardRetainedDirectory({ ...item, reason: 'shared', discardRevision: null }));
+	await storage.discardRetainedDirectory(item);
+	assert.deepEqual(calls, [
+		['storage/worktree/retained', { sessionIds: ['one'] }],
+		['storage/worktree/discardRetained', { path: '/checkout', expectedRevision: 'revision', confirmed: true }],
+	]);
+});
+
 test('device storage uses server totals without subtracting the library twice', async () => {
 	const fixture = storageFixture(Event.None);
 	using configuration = new InMemoryConfigurationService();

@@ -6,6 +6,21 @@ import { test } from 'mocha';
 import type { DesktopSessionFolder, DesktopStorageRoots } from '../../common/profileStorageService.js';
 import { DesktopStorageChannel } from '../../electron-main/desktopStorageChannel.js';
 
+test('opening a retained directory rejects other windows, relative paths and files', async () => {
+	await using directory = await mkdtempDisposable(join(tmpdir(), 'ash-retained-'));
+	const opened: string[] = [];
+	using channel = new DesktopStorageChannel(directory.path, '', async () => [], context => context === 'agent', undefined, undefined,
+		async path => { opened.push(path); return ''; });
+	const file = join(directory.path, 'note');
+	await writeFile(file, 'keep');
+	await assert.rejects(channel.call('other', 'openWorktreeDirectory', directory.path), TypeError);
+	await assert.rejects(channel.call('agent', 'openWorktreeDirectory', 'relative'), TypeError);
+	await assert.rejects(channel.call('agent', 'openWorktreeDirectory', file), TypeError);
+	assert.deepEqual(opened, []);
+	await channel.call('agent', 'openWorktreeDirectory', directory.path);
+	assert.deepEqual(opened, [directory.path]);
+});
+
 test('desktop chats get isolated directories and changing the parent leaves existing files intact', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ash-chat-folders-'));
 	try {

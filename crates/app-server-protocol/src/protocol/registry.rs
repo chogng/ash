@@ -2696,8 +2696,6 @@ use crate::protocol::speech::SpeechInstructionsWriteParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::speech::SpeechInstructionsWriteResult;
 #[cfg(any(test, feature = "export"))]
-use crate::protocol::storage::ManagedWorktreeDto;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageOverview;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageOverviewParams;
@@ -2711,6 +2709,11 @@ use crate::protocol::storage::StorageWorktreeConfigureParams;
 use crate::protocol::storage::StorageWorktrees;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::WorktreePreferencesDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::storage::{
+    DirectoryRetentionReason, ManagedWorktreeDto, RetainedDirectory, StorageDiscardDirectoryParams,
+    StorageRetainedDirectories, StorageRetainedDirectoriesParams,
+};
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::task_delivery::CodeSnapshot;
 #[cfg(any(test, feature = "export"))]
@@ -4305,6 +4308,8 @@ client_methods! {
     SpeechInstructionsWrite => "speech/instructions/write" { params: SpeechInstructionsWriteParams, response: SpeechInstructionsWriteResult, serialization: GlobalExclusive, },
     StorageOverview => "storage/overview" { params: StorageOverviewParams, response: StorageOverview, serialization: None, },
     StorageWorktrees => "storage/worktree/list" { params: EmptyParams, response: StorageWorktrees, serialization: GlobalSharedRead, },
+    StorageRetainedDirectories => "storage/worktree/retained" { params: StorageRetainedDirectoriesParams, response: StorageRetainedDirectories, serialization: GlobalSharedRead, },
+    StorageDiscardDirectory => "storage/worktree/discardRetained" { params: StorageDiscardDirectoryParams, response: (), serialization: GlobalExclusive, },
     StorageWorktreeConfigure => "storage/worktree/configure" { params: StorageWorktreeConfigureParams, response: (), serialization: GlobalExclusive, },
     StorageWorktreeCleanup => "storage/worktree/cleanup" { params: StorageWorktreeCleanupParams, response: (), serialization: SessionExclusive, },
     VoiceStart => "voice/start" { params: VoiceStartParams, response: VoiceStatus, serialization: ConnectionExclusive("voice"), cancellation: "operationId" => PreserveOutcome, },
@@ -7523,6 +7528,11 @@ typescript_bindings! {
     StorageOverviewParams,
     StorageWorktrees,
     ManagedWorktreeDto,
+    StorageRetainedDirectoriesParams,
+    StorageRetainedDirectories,
+    RetainedDirectory,
+    DirectoryRetentionReason,
+    StorageDiscardDirectoryParams,
     StorageWorktreeConfigureParams,
     WorktreePreferencesDto,
     StorageWorktree,

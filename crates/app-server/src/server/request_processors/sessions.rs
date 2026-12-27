@@ -64,7 +64,7 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         requests: Vec<ash_protocol::AgentRequestEnvelope>,
     );
     async fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId);
-    async fn cleanup_deleted_directories(&self, deleted: &[ThreadId]);
+    async fn cleanup_deleted_directories(&self, deleted: &[ThreadId], title: &str);
     async fn collect_message_checkpoints(
         &self,
         source: &dyn core_api::MessageCheckpointSource,
@@ -1358,8 +1358,18 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         mutation: SessionMutation,
     ) -> Result<SessionId, RpcError> {
         let session_id = mutation.session_id.clone();
+        let title = self
+            .context
+            .agent_runtime()
+            .read_session_catalog(&session_id)
+            .await
+            .map_err(core_error)?
+            .map(|session| session.title)
+            .unwrap_or_default();
         let deleted = self.delete_session_history(mutation).await?;
-        self.context.cleanup_deleted_directories(&deleted).await;
+        self.context
+            .cleanup_deleted_directories(&deleted, &title)
+            .await;
         Ok(session_id)
     }
 

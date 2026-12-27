@@ -39,6 +39,7 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 		private readonly canAccess: (context: string) => boolean,
 		private readonly artifactRoot?: () => string,
 		private readonly chatFolders?: { root(): string; choose(): Promise<string | undefined>; },
+		private readonly openDirectory?: (path: string) => Promise<string>,
 	) { super(); }
 
 	async call<T>(context: string, command: string, value: unknown, token = CancellationToken.None): Promise<T> {
@@ -69,6 +70,13 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 			const artifactRoot = this.artifactRoot?.();
 			const roots: DesktopStorageRoots = { desktopRoot, workbenchStatePath: this.workbenchStatePath, ...(artifactRoot && { artifactRoot }) };
 			return roots as T;
+		}
+		if (command === 'openWorktreeDirectory' && this.openDirectory && this.canAccess(context) && isStorageRoot(value)) {
+			throwIfCancelled(token);
+			if (!(await lstat(value)).isDirectory()) throw new TypeError('Expected a directory');
+			const error = await this.openDirectory(value);
+			if (error) throw new Error(error);
+			return undefined as T;
 		}
 		if (command === 'worktreeAvailableBytes' && this.canAccess(context) && isStorageRoot(value)) {
 			throwIfCancelled(token);

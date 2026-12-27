@@ -2,7 +2,10 @@ import { ISessionsListModelService } from '../../../sessions/browser/sessionsLis
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { IProgressService, ProgressLocation } from '../../../../../platform/progress/common/progress.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, type IConfirmationDialogOptions, type IConfirmationDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IProfileStorageService, type RetainedDirectory } from '../../../../../platform/storage/common/profileStorageService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../sessions/common/agentHostSessionsProvider.js';
+import { parseSessionIdentity } from '../../../../services/sessions/common/session.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -446,6 +449,7 @@ export function registerAgentSessionActions(): void {
 				return;
 			}
 			const requested = getAgentSessionId(argument);
+			const storage = accessor.getOptional(IProfileStorageService);
 			const input = accessor.get(IQuickInputService);
 			await sessions.initialize();
 			const archived = sessions.sessions.filter(session => session.status === 'archived');
@@ -463,17 +467,62 @@ export function registerAgentSessionActions(): void {
 			const plan = await artifacts?.prepare([session.sessionId], 'delete');
 			await confirmSessionDeletion(dialogs, session.title,
 				localize('chatSession.delete.detail', 'This removes the session and its history and cannot be undone. Any resumed work in this session will be stopped. Other sessions and unsent drafts are kept.'),
-				checked => runSessionAction(plan, session.sessionId, checked, () => sessions.deleteSession(session.sessionId)), plan);
+				checked => runSessionAction(plan, session.sessionId, checked, () => sessions.deleteSession(session.sessionId)), { plan, storage, id: session.sessionId });
 		}
 	});
 }
 
-export async function confirmSessionDeletion(dialogs: IDialogService, title: string, detail: string, remove: (checked?: boolean) => Promise<void>, plan?: ISessionArtifactPlan): Promise<void> {
-	const confirmation = await dialogs.confirm({
+export async function confirmSessionDeletion(dialogs: IDialogService, title: string, detail: string, remove: (checked?: boolean) => Promise<void>,
+	session?: { id: string; plan: ISessionArtifactPlan | undefined; storage: IProfileStorageService | undefined; }): Promise<void> {
+	const confirmation = await reviewSessionDeletion(dialogs, {
 		message: localize('chatSession.delete.confirm', 'Permanently delete {0}?', title),
-		...sessionArtifactConfirmation(plan, detail),
+		...sessionArtifactConfirmation(session?.plan, detail),
 		primaryButton: localize('chatSession.delete.button', 'Delete permanently'),
 		destructive: true,
-	});
+	}, session?.storage, session ? [session.id] : []);
 	if (confirmation.confirmed) await remove(confirmation.checkboxChecked);
+}
+
+export async function reviewSessionDeletion(dialogs: IDialogService, options: IConfirmationDialogOptions, storage: IProfileStorageService | undefined, sessionIds: readonly string[], signal?: AbortSignal): Promise<IConfirmationDialogResult> {
+	const local = sessionIds.map(id => parseSessionIdentity(id, LOCAL_AGENT_HOST_PROVIDER_ID))
+		.filter(id => id.providerId === LOCAL_AGENT_HOST_PROVIDER_ID).map(id => id.backendSessionId);
+	if (!storage || !local.length) return dialogs.confirm(options);
+	let retained: readonly RetainedDirectory[];
+	try {
+		retained = await storage.readRetainedDirectories(local, signal);
+	} catch {
+		if (signal?.aborted) return { confirmed: false };
+		return dialogs.confirm({
+			...options,
+			detail: [options.detail, localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.previewFailed' }, 'Could not check the working directories. Check Settings → Worktrees for retained folders after deletion.')].join('\n\n'),
+		});
+	}
+	if (signal?.aborted) return { confirmed: false };
+	if (!retained.length) return dialogs.confirm(options);
+	const first = retained[0];
+	const warning = retained.some(item => item.reason === 'changes')
+		? localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.warning' }, 'Files have changed. These folders will be kept after deletion. Manage them in Settings → Worktrees.')
+		: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.protected' }, 'Shared or unverified directories will be kept. You can find them in Settings → Worktrees.');
+	const paths = retained.slice(0, 5).map(item => item.path);
+	if (retained.length > paths.length) paths.push(localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.others' }, 'And {0} more directories', retained.length - paths.length));
+	const answer = await dialogs.prompt<boolean>({
+		message: options.message, custom: true, checkbox: options.checkbox,
+		detail: [options.detail, warning, paths.join('\n')].join('\n\n'),
+		buttons: [
+			{
+				label: retained.length === 1 ? localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.open' }, 'Open folder') : localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.first' }, 'Open first folder'),
+				run: async () => {
+					try { await storage.openWorktreeDirectory(first.path); }
+					catch { await dialogs.error(localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.openFailed' }, 'Could not open the folder.'), first.path); }
+					return false;
+				},
+			},
+			{
+				label: sessionIds.length === 1
+					? localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.deleteSession' }, 'Delete session')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.retained.deleteSessions' }, 'Delete sessions'), run: () => true
+			},
+		],
+	});
+	return { confirmed: answer.result === true && !signal?.aborted, checkboxChecked: answer.checkboxChecked };
 }

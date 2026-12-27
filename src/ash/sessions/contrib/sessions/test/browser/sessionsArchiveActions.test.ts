@@ -3,6 +3,9 @@ import { SessionsProvider } from '../../../../../workbench/contrib/sessions/comm
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
+import { IProfileStorageService } from '../../../../../platform/storage/common/profileStorageService.js';
+import type { IActionPromptOptions } from '../../../../../platform/dialogs/common/dialogs.js';
+import { reviewSessionDeletion } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
@@ -140,6 +143,67 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 		? services.createInstance(SessionActionsService, catalog) : services.createInstance(actionsDescriptor));
 	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notices, errors, document: dom.window.document });
 }
+
+test('bulk deletion previews only local folders and preserves the artifact choice', async () => {
+	const requests: string[][] = [];
+	const storage = {
+		readRetainedDirectories: async (ids: readonly string[]) => {
+			requests.push([...ids]);
+			return [{ reason: 'shared', path: '/private/shared' }];
+		},
+	} as unknown as IProfileStorageService;
+	const dialogs = {
+		confirm: async () => ({ confirmed: false }),
+		prompt: async (options: IActionPromptOptions<boolean>) => {
+			assert.equal(options.checkbox?.label, 'Include artifacts');
+			assert.equal(options.buttons![1].label, 'Delete sessions');
+			assert.match(options.detail ?? '', /shared/iu);
+			return { result: await options.buttons![1].run({ checkboxChecked: true }), checkboxChecked: true };
+		},
+	} as unknown as IDialogService;
+	const options = { message: 'Delete sessions?', checkbox: { label: 'Include artifacts' } };
+	const remote = 'ash-session:remote/first';
+	assert.deepEqual(await reviewSessionDeletion(dialogs, options, storage, [remote]), { confirmed: false });
+	assert.deepEqual(requests, []);
+	const answer = await reviewSessionDeletion(dialogs, options, storage, ['first', remote, 'second']);
+	assert.deepEqual(requests, [['first', 'second']]);
+	assert.deepEqual(answer, { confirmed: true, checkboxChecked: true });
+});
+
+test('session deletion previews retained files and opening the folder leaves the session intact', async () => {
+	using current = await fixture('archive', true);
+	const opened: string[] = [];
+	const requests: string[][] = [];
+	current.services.registerInstance(IProfileStorageService, {
+		readRetainedDirectories: async (ids: readonly string[]) => {
+			requests.push([...ids]);
+			return [{ reason: 'changes', path: '/private/dirty' }];
+		},
+		openWorktreeDirectory: async (path: string) => { opened.push(path); },
+	} as unknown as IProfileStorageService);
+	let button: number | undefined;
+	let detail: string | undefined;
+	current.services.registerInstance(IDialogService, {
+		prompt: async (options: IActionPromptOptions<boolean>) => {
+			detail = options.detail;
+			assert.equal(options.buttons![1].label, 'Delete session');
+			return { result: button === undefined ? undefined : await options.buttons![button].run({}) };
+		},
+	} as unknown as IDialogService);
+	const remove = () => current.commands.executeCommand('agentSession.delete', 'first');
+	await remove();
+	assert.deepEqual(requests, [['first']]);
+	assert.match(detail ?? '', /Settings → Worktrees/u);
+	assert.match(detail ?? '', /\/private\/dirty/u);
+	assert.equal(current.provider.items.length, 2);
+	button = 0;
+	await remove();
+	assert.deepEqual(opened, ['/private/dirty']);
+	assert.equal(current.provider.items.length, 2);
+	button = 1;
+	await remove();
+	assert.deepEqual(current.provider.items.map(item => item.sessionId), ['second']);
+});
 
 async function historyFixture(wording: 'archive' | 'done', archived = true) {
 	const current = await fixture(wording, archived);

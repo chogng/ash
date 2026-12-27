@@ -802,6 +802,7 @@ export class AshApplication extends Disposable {
 					return folder;
 				},
 			},
+			path => shell.openPath(path),
 		)));
 		const launchServices = this._register(new InstantiationService());
 		launchServices.registerInstance(IStateService, this.services.state);

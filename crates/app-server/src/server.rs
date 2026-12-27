@@ -4018,6 +4018,12 @@ impl AppServer {
                 decode::<ash_app_server_protocol::protocol::common::EmptyParams>(&request.params)?;
                 self.storage_worktrees(connection, cancellation).await
             }
+            Some(ClientMethod::StorageRetainedDirectories) => {
+                Box::pin(self.storage_retained_directories(connection, decode(&request.params)?)).await
+            }
+            Some(ClientMethod::StorageDiscardDirectory) => {
+                Box::pin(self.storage_discard_directory(connection, decode(&request.params)?)).await
+            }
             Some(ClientMethod::StorageWorktreeConfigure) => {
                 self.configure_storage_worktrees(connection, decode(&request.params)?)
             }

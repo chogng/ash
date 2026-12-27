@@ -12,7 +12,7 @@ import type { AppServerProtocolClient } from '../../agentHost/browser/appServerP
 import { artifactFilesLocation } from '../../artifactCatalog/common/artifactFiles.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration } from '../../projects/common/projectMaterialFiles.js';
-import type { DesktopStorageRoots, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
+import type { DesktopStorageRoots, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, RetainedDirectory, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../common/storage.js';
 
 const overviewStorageKey = 'sessions.deviceStorage.usage.v2';
@@ -156,6 +156,22 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 				} : undefined,
 			})),
 		};
+	}
+
+	async readRetainedDirectories(sessionIds: readonly string[], signal?: AbortSignal): Promise<readonly RetainedDirectory[]> {
+		return (await this.connection.request(APP_SERVER_METHODS['storage/worktree/retained'], { sessionIds: [...sessionIds] }, { signal })).items;
+	}
+
+	async openWorktreeDirectory(path: string): Promise<void> {
+		await this.desktop.call('openWorktreeDirectory', path);
+	}
+
+	async discardRetainedDirectory(directory: RetainedDirectory): Promise<void> {
+		if (!directory.discardRevision) throw new Error('Directory is not eligible for removal');
+		await this.connection.request(APP_SERVER_METHODS['storage/worktree/discardRetained'], {
+			path: directory.path, expectedRevision: directory.discardRevision, confirmed: true,
+		});
+		this.invalidate();
 	}
 
 	async configureWorktrees(preferences: WorktreePreferences, expectedRevision: number): Promise<void> {

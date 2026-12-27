@@ -61,6 +61,17 @@ export interface WorktreePreferences {
 	readonly confirmDelete: boolean;
 }
 
+export interface RetainedDirectory {
+	readonly title: string | null;
+	readonly path: string;
+	readonly reason: 'changes' | 'shared' | 'pending' | 'unavailable';
+	readonly sizeBytes: number | null;
+	readonly changes: readonly string[];
+	readonly truncated: boolean;
+	readonly git: boolean;
+	readonly discardRevision: string | null;
+}
+
 export interface ManagedWorktree {
 	readonly path: string;
 	readonly title: string;
@@ -84,6 +95,10 @@ export interface IProfileStorageService {
 	/** Clears Chromium HTTP and generated code caches without clearing site storage or Ash profile data. */
 	clearDesktopCache(): Promise<void>;
 	readWorktrees(signal: AbortSignal): Promise<ManagedWorktrees>;
+	/** Pass local session IDs for a deletion preview, or an empty list for the retained inventory. */
+	readRetainedDirectories(sessionIds: readonly string[], signal?: AbortSignal): Promise<readonly RetainedDirectory[]>;
+	openWorktreeDirectory(path: string): Promise<void>;
+	discardRetainedDirectory(directory: RetainedDirectory): Promise<void>;
 	configureWorktrees(preferences: WorktreePreferences, expectedRevision: number): Promise<void>;
 	cleanWorktree(worktree: WorktreeCleanupTarget): Promise<void>;
 }

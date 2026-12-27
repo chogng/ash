@@ -30,6 +30,7 @@ use crate::settings::WorktreeSettings;
 
 #[path = "session_cleanup.rs"]
 mod session_cleanup;
+pub use session_cleanup::SessionSlotInspection;
 
 pub use ash_git::GitWorktreeAvailability as WorktreeAvailability;
 
@@ -1996,7 +1997,13 @@ fn discover_nested_repository_roots(
 
 pub(crate) fn copy_directory(source: &Path, destination: &Path) -> Result<String> {
     let mut digest = Sha256::new();
-    visit_directory_entries(source, source, Some(destination), &mut digest)?;
+    visit_directory_entries(
+        source,
+        source,
+        Some(destination),
+        &mut digest,
+        &mut |_, _| {},
+    )?;
     Ok(format!("{:x}", digest.finalize()))
 }
 
@@ -2029,6 +2036,7 @@ fn visit_directory_entries(
     source: &Path,
     destination: Option<&Path>,
     digest: &mut Sha256,
+    visit: &mut impl FnMut(&str, u64),
 ) -> Result<()> {
     let mut entries = std::fs::read_dir(source)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(std::fs::DirEntry::file_name);
@@ -2067,11 +2075,12 @@ fn visit_directory_entries(
             if let Some(path) = &destination_path {
                 std::fs::create_dir_all(path)?;
             }
-            visit_directory_entries(root, &source_path, destination, digest)?;
+            visit_directory_entries(root, &source_path, destination, digest, visit)?;
             if let Some(path) = destination_path {
                 std::fs::set_permissions(path, metadata.permissions())?;
             }
         } else if metadata.file_type().is_symlink() {
+            visit(relative_text, metadata.len());
             digest.update(b"symlink");
             let target = std::fs::read_link(&source_path)?;
             let target_bytes = target.as_os_str().as_encoded_bytes();
@@ -2081,6 +2090,7 @@ fn visit_directory_entries(
                 copy_symlink(&source_path, &target, &path)?;
             }
         } else if metadata.is_file() {
+            visit(relative_text, metadata.len());
             digest.update(b"file");
             digest.update(metadata.len().to_le_bytes());
             let mut source_file = std::fs::File::open(&source_path)?;

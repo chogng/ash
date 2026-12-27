@@ -167,7 +167,7 @@ impl GitTurnChangesRuntime {
         // Windows directory capabilities pin their roots. Release the owning services
         // before deletion and restore them on failure so cleanup can be retried.
         for id in &threads {
-            self.stop_watcher(id);
+            self.shutdown_watchers(id).await;
             self.dirs.unbind_services(id);
         }
         if let Err(error) = self
@@ -1121,7 +1121,11 @@ impl GitTurnChangesRuntime {
     }
 
     pub(super) fn release_switched_directory(&self, thread: &ThreadId) {
-        self.stop_watcher(thread);
+        drop(self.take_watchers(thread));
+        self.unbind_directory(thread);
+    }
+
+    pub(super) fn unbind_directory(&self, thread: &ThreadId) {
         self.dirs.unbind_services(thread);
         self.dirs
             .bindings

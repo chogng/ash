@@ -116,3 +116,53 @@ pub struct ManagedWorktreeDto {
     pub active: bool,
     pub cleanup: Option<StorageWorktreeCleanupParams>,
 }
+
+/// Selected sessions preview a deletion. An empty selection lists retained directories.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageRetainedDirectoriesParams {
+    pub session_ids: Vec<SessionId>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StorageRetainedDirectories {
+    pub items: Vec<RetainedDirectory>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum DirectoryRetentionReason {
+    Changes,
+    Shared,
+    Pending,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RetainedDirectory {
+    pub title: Option<String>,
+    pub path: String,
+    pub reason: DirectoryRetentionReason,
+    #[cfg_attr(any(test, feature = "export"), ts(type = "number | null"))]
+    pub size_bytes: Option<u64>,
+    pub changes: Vec<String>,
+    pub truncated: bool,
+    pub git: bool,
+    /// Only verified, unreferenced checkouts are eligible for explicit discard.
+    pub discard_revision: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageDiscardDirectoryParams {
+    pub path: String,
+    pub expected_revision: String,
+    pub confirmed: bool,
+}

@@ -148,6 +148,9 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 		refreshOverview: async () => assert.fail('Unexpected storage refresh'),
 		clearDesktopCache: async () => assert.fail('Unexpected desktop cache cleanup'),
 		readWorktrees: async () => assert.fail('Unexpected worktree preferences read'),
+		readRetainedDirectories: async () => [],
+		openWorktreeDirectory: async () => assert.fail('Unexpected open'),
+		discardRetainedDirectory: async () => assert.fail('Unexpected discard'),
 		configureWorktrees: async () => assert.fail('Unexpected worktree preferences update'),
 		cleanWorktree: async () => assert.fail('Cleanup needs confirmation'),
 	};
@@ -405,6 +408,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { BrowserContextMenuService } = await import('../../../platform/contextview/browser/contextMenuService.js');
 	const { IAccessibleViewService: AccessibleView } = await import('../../../platform/accessibility/browser/accessibleView.js');
 	const copied: string[] = [];
+	const openedDirectories: string[] = [];
 	services.registerInstance(ClipboardService, {
 		triggerPaste: () => undefined,
 		read: async () => [],
@@ -744,6 +748,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			? storageOverview.get() ?? measureStorage() : measureStorage(),
 		refreshOverview: measureStorage,
 		clearDesktopCache: async () => { cacheCleanups++; await measureStorage(); },
+		readRetainedDirectories: async ids => ids.length ? [] : [{
+			title: null, path: '/worktrees/legacy/dir', sizeBytes: 1024, reason: 'changes',
+			changes: ['draft'], truncated: false, git: false, discardRevision: 'reviewed',
+		}],
+		openWorktreeDirectory: async path => { openedDirectories.push(path); },
+		discardRetainedDirectory: async () => assert.fail('Unexpected discard'),
 		readWorktrees: async () => ({
 			revision: worktreeRevision, defaultRoot: '/worktrees',
 			items: [{ title: 'active', path: '/worktrees/active', active: true, cleanup: undefined }, ...archivedWorktrees.map(worktree => ({
@@ -2194,6 +2204,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		management.querySelector<HTMLButtonElement>('button[aria-label="打开工作树设置"]')!.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('worktrees').getAttribute('aria-current'), 'page');
+		assert.ok(window.document.body.textContent?.includes('早期会话 · 1.00KB · 文件有变动'));
+		assert.ok(window.document.body.textContent?.includes('/worktrees/legacy/dir'));
+		window.document.querySelector<HTMLElement>('[aria-label="打开文件夹"]')!.click();
+		assert.deepEqual(openedDirectories, ['/worktrees/legacy/dir']);
 		const worktreePanel = window.document.querySelector<HTMLElement>('.ash-settings-section[aria-labelledby]')!;
 		const fields = worktreePanel.querySelector('.ash-settings-card')!;
 		const changeRoot = fields.querySelector<HTMLButtonElement>('.ash-settings-action-row button')!;

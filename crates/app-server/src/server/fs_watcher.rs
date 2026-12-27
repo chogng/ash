@@ -62,10 +62,14 @@ enum FileSystemWatcherObservers {
 }
 
 pub(super) struct FileSystemWatcher {
-    _worker: crate::host_runtime::Worker,
+    worker: crate::host_runtime::Worker,
 }
 
 impl FileSystemWatcher {
+    pub(super) async fn shutdown(self) {
+        self.worker.shutdown().await;
+    }
+
     pub(super) fn start(
         executor: &Handle,
         dir: Dir,
@@ -202,7 +206,7 @@ impl FileSystemWatcher {
             FileSystemWatcherError(format!("filesystem watcher did not become ready: {error}"))
         })?
         .map_err(FileSystemWatcherError)?;
-        Ok(Self { _worker: worker })
+        Ok(Self { worker })
     }
 }
 

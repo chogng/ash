@@ -743,6 +743,21 @@ async fn deleting_a_session_only_removes_clean_linked_worktrees() {
         assert_eq!(binding.checkout_root().exists(), dirty);
         if dirty {
             assert_eq!(std::fs::read_to_string(tracked).unwrap(), "uncommitted");
+            let mut items = server.retained_directories(&[]).await.unwrap();
+            let item = items.pop().unwrap();
+            assert!(item.git);
+            assert!(item.changes.iter().any(|file| file == "tracked.txt"));
+            server
+                .discard_directory(
+                    &ash_app_server_protocol::protocol::storage::StorageDiscardDirectoryParams {
+                        path: item.path,
+                        expected_revision: item.discard_revision.unwrap(),
+                        confirmed: true,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(!binding.checkout_root().exists());
         }
     }
     assert_eq!(

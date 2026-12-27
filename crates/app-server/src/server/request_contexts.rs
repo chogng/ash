@@ -610,8 +610,8 @@ impl super::session_operations::SessionRequestProcessorContext for AppServer {
     async fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId) {
         AppServer::clear_session_dirs(self, session_id).await
     }
-    async fn cleanup_deleted_directories(&self, deleted: &[ash_protocol::ThreadId]) {
-        self.cleanup_session_directories(deleted).await;
+    async fn cleanup_deleted_directories(&self, deleted: &[ash_protocol::ThreadId], title: &str) {
+        self.cleanup_session_directories(deleted, title).await;
     }
     async fn collect_message_checkpoints(
         &self,
