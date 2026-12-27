@@ -236,5 +236,12 @@
 			min-height: var(--ash-button-icon-size);
 			padding: 0;
 		}
+
+		/* A single icon slot already contains the dropdown's action glyph. */
+		&.icon:not(.ash-dropdown-menu-indicator-visible)
+			> .ash-button
+			> .ash-dropdown-menu-indicator {
+			display: none;
+		}
 	}
 }

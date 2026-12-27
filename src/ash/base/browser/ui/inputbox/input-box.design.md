@@ -12,6 +12,8 @@ component:
     - "shared/TreeAndInput/ash-light"
   api:
     - "InputBoxOptions.presentation"
+    - "InputBoxOptions.actionViewItemProvider"
+    - "InputBox.setActions"
     - "InputBox.enabled"
     - "InputBox.readOnly"
     - "searchBoxOptions"
@@ -30,6 +32,10 @@ An [input box](inputbox.ts) edits text. Its visual boundary tells users whether 
 Give persistent fields a visible boundary. Let an embedded filter share its host's surface. Use the search presets to distinguish a persistent search field from a filter or an expanded toolbar search.
 
 The host owns the draft, validation policy and any actions it supplies. For a growing field, let the host react to measured height changes so the caret and adjacent controls stay visible.
+
+Use `actionViewItemProvider` to render a custom action such as a dropdown on either side of a single-line input. Return `undefined` for actions that use the default button. The action bar owns and disposes each view.
+
+Call `setActions` to update or clear the trailing actions while preserving the text selection and leading controls. A replacement provider applies to subsequent trailing actions. Disabling the field cancels open and pending menus.
 
 Pass the error text to `showValidation`. The field aligns the message with the text column, including when a leading icon or an action takes space. Long errors wrap within the field. An empty message clears the error and its accessible description.
 

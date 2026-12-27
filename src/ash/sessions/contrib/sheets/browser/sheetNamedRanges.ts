@@ -2,7 +2,7 @@ import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -27,6 +27,7 @@ function splitAddress(value: string) {
 }
 
 export interface RangeHost {
+	focusGrid(): void;
 	selection(): SheetRange;
 	select(range: SheetRange): void;
 	activate(index: number): void;
@@ -36,28 +37,43 @@ export interface RangeHost {
 /** The menu can navigate to any visible sheet. Names and formulas belong to the active sheet. */
 export class SheetNamedRanges extends Disposable {
 	readonly element: HTMLElement;
-	private readonly button: Button;
-	private readonly menu: DropdownMenu;
+	readonly address: InputBox;
+	private menu?: DropdownMenuActionViewItem;
+	private addressLabel = '';
 	private readonly controls = this._register(new DisposableStore());
 	private names?: Worksheet['namedRanges'];
 	private readOnly = false;
 	private sheetName = '';
 
-	constructor(bar: HTMLElement, address: HTMLInputElement, menus: IContextMenuProvider,
+	constructor(bar: HTMLElement, menus: IContextMenuProvider,
 		private readonly book: WorkbookModel, private readonly host: RangeHost) {
 		super();
-		this.button = this._register(new Button(bar, { ...small, label: title, title, icon: Lxicon.chevronDown, iconOnly: true }));
-		this.menu = this._register(new DropdownMenu(this.button.element, () => this.actions(), {
-			showContextMenu: request => menus.showContextMenu({
-				...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
-				getAnchor: () => address, focusRestore: this.button.element, iconPlacement: 'none', ariaLabel: title,
-			}),
+		const address = this.address = this._register(new InputBox(bar, {
+			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'address' }, 'Go to cell'),
+			selectOnFocus: true,
+			actions: [{
+				id: 'sheet.namedRanges', label: title, tooltip: title, icon: Lxicon.chevronDownCompact,
+				enabled: true, run: () => this.menu?.show(true),
+			}],
+			actionViewItemProvider: (action, options) => {
+				this.menu = new DropdownMenuActionViewItem(action, () => this.actions(), {
+					showContextMenu: request => menus.showContextMenu({
+						...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
+						getAnchor: () => this.address.element, focusRestore: request.dropdownTrigger, iconPlacement: 'none', ariaLabel: title,
+					}),
+				}, options);
+				return this.menu;
+			},
 		}));
-		this._register(addDisposableListener(address, 'keydown', event => {
+		address.element.classList.add('ash-sheet-address');
+		this._register(address.onDidBlur(() => address.value = this.addressLabel));
+		this._register(address.onKeyDown(event => {
 			if (event.isComposing) return;
-			if (event.key === 'ArrowDown') {
+			if (event.key === 'Escape') {
+				host.focusGrid();
+			} else if (event.key === 'ArrowDown') {
 				stopEvent(event);
-				this.menu.show(true);
+				this.menu?.show(true);
 			} else if (event.key === 'Enter') {
 				stopEvent(event);
 				const target = splitAddress(address.value);
@@ -78,6 +94,11 @@ export class SheetNamedRanges extends Disposable {
 			if (this.element.querySelector('form')) this.show();
 			else this.close();
 		}));
+	}
+
+	updateAddress(label: string): void {
+		this.addressLabel = label;
+		if (!this.address.hasFocus()) this.address.value = label;
 	}
 
 	private navigate(sheet: Worksheet, range: SheetRange): void {
@@ -104,7 +125,7 @@ export class SheetNamedRanges extends Disposable {
 	}
 
 	hide(): void {
-		this.menu.hide();
+		this.menu?.hide();
 		this.controls.clear();
 		this.element.hidden = true;
 		this.element.replaceChildren();
@@ -113,7 +134,7 @@ export class SheetNamedRanges extends Disposable {
 
 	private close(): void {
 		this.hide();
-		this.button.focus();
+		this.menu?.focus();
 	}
 
 	refresh(): void {

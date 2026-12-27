@@ -1,5 +1,5 @@
 import './inputbox.css';
-import { ActionBar } from '../actionbar/actionbar.js';
+import { ActionBar, type ActionViewItemProvider } from '../actionbar/actionbar.js';
 import type { IAction } from '../../../common/actions.js';
 import { addDisposableListener, h, scheduleAtNextAnimationFrame } from '../../dom.js';
 import { SmoothScrollableElement } from '../scrollbar/scrollableElement.js';
@@ -18,7 +18,7 @@ import { HistoryNavigator, type IHistory } from '../../../common/history.js';
 import type { Icon } from '../../../common/icon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { IME } from '../../../common/ime.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
+import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
@@ -42,6 +42,8 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly actions?: Flexible extends true ? never : readonly IAction[];
 	/** Caller-owned icon actions preceding a single-line input. */
 	readonly leadingActions?: Flexible extends true ? never : readonly IAction[];
+	/** Custom views for actions on either side of a single-line input. */
+	readonly actionViewItemProvider?: Flexible extends true ? never : ActionViewItemProvider;
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
 	/** Form fields have additional room for text. Filters share their containing surface and keep a boundary only in high contrast. */
@@ -78,7 +80,8 @@ type InputElement<Flexible extends boolean> = Flexible extends true ? HTMLTextAr
 export class InputBox<Flexible extends boolean = false> extends Disposable {
 	readonly element: HTMLDivElement;
 	readonly inputElement: InputElement<Flexible>;
-	private readonly actionBars: ActionBar[] = [];
+	private actionBars?: DisposableMap<'leading' | 'trailing', ActionBar>;
+	private actionViewItemProvider?: ActionViewItemProvider;
 	private readonly measureInput: HTMLTextAreaElement | undefined;
 	private readonly scrollable: Scrollable | undefined;
 	private readonly maxHeight: number;
@@ -200,9 +203,10 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 				this._register(toDisposable(() => observer.disconnect()));
 			}
 		} else {
-			this.addActions(options.leadingActions, 'leading');
+			this.actionViewItemProvider = options.actionViewItemProvider;
+			if (options.leadingActions?.length) this.createActionBar('leading', options.leadingActions);
 			this.element.append(this.inputElement);
-			this.addActions(options.actions, 'trailing');
+			if (options.actions?.length) this.setActions(options.actions);
 			this.element.append(this.message);
 			if (options.leadingIcon) {
 				this.element.classList.add('ash-input-box-with-leading-icon');
@@ -287,17 +291,35 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		this.syncReadOnly();
 	}
 
-	private addActions(actions: readonly IAction[] | undefined, side: 'leading' | 'trailing'): void {
-		if (!actions?.length) return;
+	private createActionBar(side: 'leading' | 'trailing', actions: readonly IAction[]): void {
+		const bars = this.actionBars ??= this._register(new DisposableMap<'leading' | 'trailing', ActionBar>());
 		this.element.classList.add('ash-input-box-with-actions');
-		const bar = this._register(new ActionBar(this.element, {
+		const bar = bars.set(side, new ActionBar(this.element, {
 			actions,
+			actionViewItemProvider: this.actionViewItemProvider,
 			ariaLabel: actions.map(action => action.label).join(', '),
 			actionViewItemOptions: { iconOnly: true, buttonPresentation: 'secondary' },
 		}));
 		bar.domNode.classList.add('ash-input-box-' + side);
 		bar.domNode.inert = !this.enabled;
-		this.actionBars.push(bar);
+	}
+
+	/** Replace the trailing actions without disturbing the field or its leading controls. */
+	setActions(actions: InputBoxOptions<Flexible>['actions'], actionViewItemProvider = this.actionViewItemProvider): void {
+		if (this.isDisposed) return;
+		if (!actions?.length) {
+			this.actionBars?.deleteAndDispose('trailing');
+			if (!this.actionBars?.size) this.element.classList.remove('ash-input-box-with-actions');
+			return;
+		}
+		const bar = this.actionBars?.get('trailing');
+		if (bar && this.actionViewItemProvider === actionViewItemProvider) {
+			bar.setAriaLabel(actions.map(action => action.label).join(', '));
+			bar.setActions(actions);
+		} else {
+			this.actionViewItemProvider = actionViewItemProvider;
+			this.createActionBar('trailing', actions);
+		}
 	}
 
 	get enabled(): boolean {
@@ -307,7 +329,12 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 	set enabled(value: boolean) {
 		this.inputElement.disabled = !value;
 		this.element.classList.toggle('is-disabled', !value);
-		for (const bar of this.actionBars) bar.domNode.inert = !value;
+		if (this.actionBars) {
+			for (const [, bar] of this.actionBars) {
+				bar.domNode.inert = !value;
+				if (!value) bar.hideDropdown();
+			}
+		}
 	}
 
 	get ariaActiveDescendant(): string | undefined {

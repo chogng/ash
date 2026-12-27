@@ -4,6 +4,7 @@ import { expect } from '@playwright/test';
 import { JSDOM } from 'jsdom';
 import { Action } from '../../common/actions.js';
 import { Lxicon } from '../../common/lxicons.js';
+import { DropdownMenuActionViewItem } from '../../browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { HistoryInputBox, InputBox } from '../../browser/ui/inputbox/inputbox.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 
@@ -164,6 +165,90 @@ test('InputBox hosts caller-owned actions on either side and preserves their ena
 	assert.deepEqual(bars.map(bar => bar.querySelector<HTMLButtonElement>('.ash-button-secondary')?.disabled), [true, false]);
 	box.dispose();
 	assert.equal(dom.window.document.body.childElementCount, 0);
+	dom.window.close();
+});
+
+test('InputBox supports custom dropdowns and default buttons in the same field', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using back = new Action('back', 'Back');
+	using more = new Action('more', 'More');
+	back.icon = Lxicon.chevronLeft;
+	more.icon = Lxicon.chevronDownCompact;
+	const supplied: string[] = [];
+	let cancelled = 0;
+	using box = new InputBox(dom.window.document.body, {
+		leadingActions: [back], actions: [more],
+		actionViewItemProvider: (action, options) => {
+			supplied.push(action.id);
+			if (action === back) return undefined;
+			return new DropdownMenuActionViewItem(action, [back], {
+				showContextMenu: request => {
+					request.cancellationToken?.onCancellationRequested(() => {
+						cancelled++;
+						request.onHide?.(true);
+					});
+				},
+			}, options);
+		},
+	});
+	assert.deepEqual(supplied, ['back', 'more']);
+	const [previous, dropdown] = box.element.querySelectorAll<HTMLButtonElement>('button');
+	assert.equal(previous.getAttribute('aria-label'), 'Back');
+	assert.equal(previous.hasAttribute('aria-haspopup'), false);
+	assert.equal(dropdown.getAttribute('aria-haspopup'), 'menu');
+	dropdown.click();
+	assert.equal(dropdown.getAttribute('aria-expanded'), 'true');
+	box.enabled = false;
+	assert.equal(cancelled, 1);
+	assert.equal(dropdown.getAttribute('aria-expanded'), 'false');
+	box.enabled = true;
+	dropdown.click();
+	box.dispose();
+	assert.equal(cancelled, 2);
+	assert.equal(more.isDisposed, false);
+	dom.window.close();
+});
+
+test('InputBox updates trailing actions without replacing the draft, selection or leading controls', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using back = new Action('back', 'Back');
+	using more = new Action('more', 'More');
+	using next = new Action('next', 'Next');
+	using box = new InputBox(dom.window.document.body, { leadingActions: [back], actions: [more] });
+	const leading = box.element.querySelector('button')!;
+	box.value = 'B2:C4';
+	box.focus();
+	box.select({ start: 3, end: 5 });
+	box.setActions([more], (action, options) => new DropdownMenuActionViewItem(action, [back], { showContextMenu() { } }, options));
+	const dropdown = box.element.querySelector('[aria-haspopup="menu"]')!;
+	assert.equal(dropdown.getAttribute('aria-label'), 'More');
+	box.setActions([next]);
+	assert.equal(dropdown.isConnected, false);
+	assert.equal(box.element.querySelector('[aria-haspopup="menu"]')?.getAttribute('aria-label'), 'Next');
+	box.setActions(undefined);
+	assert.deepEqual([...box.element.querySelectorAll('button')], [leading]);
+	assert.ok(box.hasFocus());
+	assert.equal(box.value, 'B2:C4');
+	assert.deepEqual([box.inputElement.selectionStart, box.inputElement.selectionEnd], [3, 5]);
+	dom.window.close();
+});
+
+test('Disabling an InputBox cancels pending dropdown actions even if the field is immediately re-enabled', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using more = new Action('more', 'More');
+	using box = new InputBox(dom.window.document.body);
+	let shown = false;
+	box.setActions([more], (action, options) => new DropdownMenuActionViewItem(action, async () => [more], {
+		showContextMenu() { shown = true; },
+	}, options));
+	box.element.querySelector('button')!.click();
+	box.enabled = false;
+	box.enabled = true;
+	await Promise.resolve();
+	assert.equal(shown, false);
+	box.setActions([]);
+	assert.equal(box.element.querySelector('button'), null);
+	assert.equal(box.element.classList.contains('ash-input-box-with-actions'), false);
 	dom.window.close();
 });
 

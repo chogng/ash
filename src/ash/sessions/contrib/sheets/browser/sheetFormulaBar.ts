@@ -1,5 +1,5 @@
 import './sheetFormulaBar.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { h } from '../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -12,7 +12,6 @@ import type { SheetGrid } from './sheetGrid.js';
 import { SheetNamedRanges, type RangeHost } from './sheetNamedRanges.js';
 
 export interface FormulaBarHost extends RangeHost {
-	focusGrid(): void;
 	cancelEdit(): void;
 }
 
@@ -23,8 +22,6 @@ export class SheetFormulaBar extends Disposable {
 	readonly editor: SheetFormulaEditor;
 	private readonly names: SheetNamedRanges;
 	private readonly functions: SheetFunctionPicker;
-	private readonly address: HTMLInputElement;
-	private addressLabel = '';
 
 	constructor(
 		document: Document, private readonly source: WorkbookModel, grid: SheetGrid, host: FormulaBarHost,
@@ -34,18 +31,7 @@ export class SheetFormulaBar extends Disposable {
 		super();
 		const bar = this.element = h(document, 'div', { className: 'ash-sheet-formula-bar' });
 		this._register(toDisposable(() => bar.remove()));
-		const address = this.address = h(document, 'input', {
-			className: 'ash-sheet-address', attributes: {
-				'aria-label': localize({ bundle: 'ash.artifacts', key: 'address' }, 'Go to cell'), spellcheck: 'false',
-			}
-		});
-		bar.append(address);
-		this.names = this._register(new SheetNamedRanges(bar, address, menus, source, host));
-		this._register(addDisposableListener(address, 'focus', () => address.select()));
-		this._register(addDisposableListener(address, 'blur', () => address.value = this.addressLabel));
-		this._register(addDisposableListener(address, 'keydown', event => {
-			if (!event.isComposing && event.key === 'Escape') host.focusGrid();
-		}));
+		this.names = this._register(new SheetNamedRanges(bar, menus, source, host));
 
 		this.input = h(document, 'input', {
 			className: 'ash-sheet-formula', attributes: {
@@ -64,8 +50,8 @@ export class SheetFormulaBar extends Disposable {
 	insertFunction(): void { this.functions.toggle(); }
 
 	focusAddress(): void {
-		this.address.focus();
-		this.address.select();
+		this.names.address.focus();
+		this.names.address.select();
 	}
 
 	keyDown(event: KeyboardEvent, active: CellAddress): boolean {
@@ -73,8 +59,7 @@ export class SheetFormulaBar extends Disposable {
 	}
 
 	update(address: string, value: string): void {
-		this.addressLabel = address;
-		if (this.address.ownerDocument.activeElement !== this.address) this.address.value = address;
+		this.names.updateAddress(address);
 		if (this.input.value !== value) this.input.value = value;
 	}
 

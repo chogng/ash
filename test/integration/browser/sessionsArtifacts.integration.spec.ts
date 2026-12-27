@@ -1880,7 +1880,21 @@ test('Sheet named ranges navigate across tabs and keep formulas intact on rename
 	};
 	await go('C2:C4');
 	await expect(cell('C2')).toBeFocused();
+	await address.focus();
+	await address.press('Tab');
+	await expect(menu).toBeFocused();
+	const icon = menu.locator('.ash-icon:visible');
+	await expect(icon).toHaveCount(1);
+	const trigger = (await menu.boundingBox())!;
+	const arrow = (await icon.boundingBox())!;
+	expect(arrow.x + arrow.width / 2).toBeCloseTo(trigger.x + trigger.width / 2, 0);
+	await expect(menu).toHaveAttribute('aria-expanded', 'false');
 	await menu.press('ArrowDown');
+	await expect(menu).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('menuitem', { name: 'Name this range' })).toBeVisible();
+	const popup = page.getByRole('menu', { name: 'Named ranges', exact: true });
+	await expect(popup).toBeVisible();
+	expect(Math.abs((await popup.boundingBox())!.x - (await address.boundingBox())!.x)).toBeLessThan(3);
 	await page.getByRole('menuitem', { name: 'Name this range' }).press('Enter');
 	await expect(name).toBeFocused();
 	await expect(range).toHaveValue('Sheet1!C2:C4');
@@ -1917,6 +1931,7 @@ test('Sheet named ranges navigate across tabs and keep formulas intact on rename
 	await menu.click();
 	await page.screenshot({ path: testInfo.outputPath('sheet-named-ranges.png') });
 	await page.keyboard.press('Escape');
+	await expect(menu).toHaveAttribute('aria-expanded', 'false');
 	await expect(menu).toBeFocused();
 	await panel.getByRole('button', { name: 'Delete name 销售额' }).click();
 	await expect(address).toHaveValue('C2:C4');
@@ -1966,6 +1981,16 @@ test('Sheet named ranges support Chinese labels, selection changes and narrow wi
 	await save.click();
 	await expect(page.getByRole('textbox', { name: '转到单元格' })).toHaveValue('成本');
 	await panel.getByRole('button', { name: '关闭命名区域' }).press('Escape');
+	await expect(menu).toBeFocused();
+	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+	const address = page.getByRole('textbox', { name: '转到单元格' });
+	await address.focus();
+	await expect(address).toHaveCSS('outline-style', 'solid');
+	await expect(address).toBeInViewport({ ratio: 1 });
+	await expect(menu).toBeInViewport({ ratio: 1 });
+	await address.press('ArrowDown');
+	await expect(page.getByRole('menuitem', { name: /成本/u })).toBeVisible();
+	await page.keyboard.press('Escape');
 	await expect(menu).toBeFocused();
 });
 

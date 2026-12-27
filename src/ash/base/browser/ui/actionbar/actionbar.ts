@@ -52,7 +52,7 @@ export interface ActionBarOptions {
 interface ActionBarEntry {
 	action: IAction;
 	readonly container: HTMLElement;
-	item: ActionViewItem;
+	item: DropdownActionViewItem;
 	store: DisposableStore;
 }
 
@@ -266,9 +266,9 @@ export class ActionBar extends Disposable implements IActionRunner {
 		}
 	}
 
-	/** Close only menus owned by this bar, including the menu half of a split button. */
+	/** Cancel pending menu requests as well as visible menus owned by this bar. */
 	hideDropdown(): void {
-		for (const item of this.visibleDropdowns) {
+		for (const { item } of this.entries) {
 			if (item instanceof DropdownMenuActionViewItem) item.hide();
 			else item.hideDropdown?.();
 		}

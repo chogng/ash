@@ -20,9 +20,12 @@
 }
 
 .ash-sheet-address {
+	min-inline-size: min(64px, 55%);
+	max-inline-size: min(188px, 60%);
+}
+
+.ash-sheet-address > input {
 	field-sizing: content;
-	min-inline-size: min(48px, 34%);
-	max-inline-size: min(164px, 40%);
 	text-align: center;
 	text-overflow: ellipsis;
 	font-variant-numeric: tabular-nums;
