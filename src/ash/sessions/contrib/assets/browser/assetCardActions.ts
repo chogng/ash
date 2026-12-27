@@ -4,7 +4,7 @@ import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { registerLibraryCardMenu } from '../../library/browser/libraryCardWidget.js';
+import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js';
 
 const commands = {
 	pin: { id: 'sessions.assets.pin', title: localize2('sessions.assets.pin', 'Pin'), icon: Lxicon.pin },
@@ -16,7 +16,7 @@ const commands = {
 type AssetTarget = Partial<Record<keyof typeof commands, () => Promise<void>>>;
 
 export function registerAssetCardActions(): void {
-	registerLibraryCardMenu(Menus.AssetCardToolbar, Menus.AssetCardContext);
+	registerLibraryItemMenu(Menus.AssetCardToolbar, Menus.AssetCardContext);
 	for (const [key, group] of [['pin', '2_organize'], ['unpin', '2_organize'], ['removeMember', '4_manage'], ['remove', '4_manage']] as const) {
 		const command = commands[key];
 		CommandsRegistry.register(command.id, (_accessor, target) => {

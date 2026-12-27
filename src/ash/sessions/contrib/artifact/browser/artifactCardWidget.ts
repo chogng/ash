@@ -3,7 +3,7 @@ import { observeIntersection } from '../../../../base/browser/observer.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorunWithStore } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { LibraryCardWidget } from '../../library/browser/libraryCardWidget.js';
+import { LibraryItemWidget } from '../../library/browser/libraryWidgets.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ArtifactCardActions } from './artifactCardActions.js';
@@ -28,7 +28,7 @@ export interface ArtifactCardWidgetOptions {
 	readonly preview?: CardPreview;
 }
 
-export class ArtifactCardWidget extends LibraryCardWidget {
+export class ArtifactCardWidget extends LibraryItemWidget {
 	readonly id: string;
 	private readonly date: HTMLTimeElement;
 	private readonly coverPreview?: ArtifactCardPreview;

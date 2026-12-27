@@ -8,7 +8,7 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 ## 设计流程
 
 1. 从 Ash 的真实入口追到执行位置。确认谁注册并创建对象、谁持有状态或 DOM、谁在窗口、编辑器、会话或组件关闭时释放资源。
-2. 按职责归属和运行环境确定模块落位。先找调用方和已有的职责模块。修正反向依赖时，先核对允许依赖的模块能否承接这段逻辑。多个调用方共享一个函数，不能单独作为新建文件的理由。
+2. 按职责归属和运行环境确定模块落位。先找调用方和已有的职责模块。修正反向依赖时，先核对允许依赖的模块能否承接这段逻辑。
 3. 在 `../vscode/src/vs` 找同层、同运行环境的对应职责，沿注册、创建和调用链核对分工。对应职责沿用其目录层级和公开名称。Ash 专属功能借鉴最接近的分工，用本功能的术语命名。
 4. 从生产入口验证注册、创建和调用。移动文件时更新静态和动态 import、注册入口、fixture 和相关测试引用。用 `rg` 查旧路径和旧符号，再运行类型检查和定向测试。
 
@@ -46,8 +46,12 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 
 ## 用名称表达边界
 
+按功能归属、宿主、状态和生命周期划分文件。局部渲染、交互和辅助函数优先留在所属模块，即使有多个调用方。用 `Card`、`Catalog`、`Page`、`Dialog` 等界面名词单独建文件前，先确认它有独立的输入、行为或生命周期。
+
+- Library 的 [libraryEditor.ts](../../../src/ash/sessions/contrib/library/browser/libraryEditor.ts) 管理标签切换和页面生命周期，[libraryActions.ts](../../../src/ash/sessions/contrib/library/browser/libraryActions.ts) 注册命令和菜单，[libraryWidgets.ts](../../../src/ash/sessions/contrib/library/browser/libraryWidgets.ts) 渲染工具栏和网格、列表共用的条目。
+- 简单确认、输入和选择直接在操作流程中调用 `IDialogService` 或 `IQuickInputService`。[ArtifactVersionDialog](../../../src/ash/sessions/contrib/artifact/browser/artifactVersionDialog.ts) 自己管理版本选择、异步差异预览和恢复操作，可以独立成文件。
 - `Part` 表达真实的 Part 宿主。用户要求复用现有 Part 时，沿调用链确认创建的是原类。左右位置由宿主传入，业务内容挂进各自的内容区。
-- `Pane`、`Control`、`Viewer`、`Widget` 从相邻实现和实际契约选用。单独的内容文件应当有独立的输入、行为或生命周期。局部辅助逻辑留在拥有它的模块里。
+- `Pane`、`Control`、`Viewer`、`Widget` 从相邻实现和实际契约选用。
 - 借鉴 Chat 的宿主与内容分工时，各内容模块分别按自己的职责命名。专门承载虚拟行、选中和滚动的组件可参照 `TerminalTabList` 或 `MultiDiffEditorFileList`。
 - `layout.ts`、`actions.ts` 等职责文件从实际内容判断。布局模块负责尺寸、位置或布局状态。动作模块负责命令、菜单或动作定义。工具栏文件负责组装和渲染操作控件。
 - 同时检查目录、文件、公开符号和 CSS 归属。目录已提供功能上下文时，参照相邻实现决定文件是否还需要功能前缀。

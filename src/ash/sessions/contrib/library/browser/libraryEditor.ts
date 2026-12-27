@@ -11,10 +11,10 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { createCatalogPage } from '../../../browser/parts/catalogPage.js';
-import { getLibraryPages, type ILibraryPage, type LibraryLayout, type LibraryPageDescriptor, type LibraryPageHost } from './libraryPage.js';
-import './library.css';
+import { getLibraryPages, type ILibraryPage, type LibraryLayout, type LibraryPageDescriptor, type LibraryPageHost } from './library.js';
+import './media/library.css';
 
-const views = new WeakMap<Element, LibraryView>();
+const editors = new WeakMap<Element, LibraryEditor>();
 const panelIds = new IdGenerator('ash-library-panel-');
 
 interface MountedPage {
@@ -23,9 +23,9 @@ interface MountedPage {
 }
 
 /** One retained editor owns navigation and the slots for each contributed page. */
-export class LibraryView extends EditorPane {
+export class LibraryEditor extends EditorPane {
 	public static readonly ID = 'sessions.editor.artifactsHome';
-	public readonly id = LibraryView.ID;
+	public readonly id = LibraryEditor.ID;
 	public domNode!: HTMLElement;
 	private readonly mounted = new Map<string, MountedPage>();
 	private active?: MountedPage;
@@ -37,7 +37,7 @@ export class LibraryView extends EditorPane {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IAccessibleViewService private readonly accessibleViews: IAccessibleViewService,
 	) {
-		super(LibraryView.ID, themeService, storageService);
+		super(LibraryEditor.ID, themeService, storageService);
 	}
 
 	public override create(parent: HTMLElement): void {
@@ -46,7 +46,7 @@ export class LibraryView extends EditorPane {
 		const title = localize('sessions.library.title', 'Your library');
 		const scope = this.domNode = h(doc, 'section', { className: 'ash-library', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
 		parent.append(scope);
-		views.set(scope, this);
+		editors.set(scope, this);
 		this._register(this.contextKeys.createScoped(scope)).createKey('sessionsLibraryFocused', true);
 		const hint = this.accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Library);
 		if (hint) scope.setAttribute('aria-description', hint);
@@ -96,9 +96,9 @@ export class LibraryView extends EditorPane {
 
 	public getPage(id: string): ILibraryPage | undefined { return this.mounted.get(id)?.page; }
 
-	public static getFocused(element: HTMLElement): LibraryView | undefined {
+	public static getFocused(element: HTMLElement): LibraryEditor | undefined {
 		const root = element.closest('.ash-library');
-		return root ? views.get(root) : undefined;
+		return root ? editors.get(root) : undefined;
 	}
 
 	public override async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> { signal.throwIfAborted(); }
@@ -129,7 +129,7 @@ export class LibraryView extends EditorPane {
 	public getAccessibleContent(): string { return this.active?.page.getAccessibleContent() ?? ''; }
 
 	protected override disposeCore(): void {
-		views.delete(this.domNode);
+		editors.delete(this.domNode);
 		super.disposeCore();
 		this.domNode?.remove();
 	}

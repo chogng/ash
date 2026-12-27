@@ -17,7 +17,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
-import { registerLibraryCardMenu } from '../../library/browser/libraryCardWidget.js';
+import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js';
 import { artifactCardId } from './artifactCatalog.js';
 import { ArtifactFolders } from './artifactFolders.js';
 import { IArtifactPinService } from './artifactPinService.js';
@@ -34,7 +34,7 @@ const cardCommands = {
 type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>>;
 
 export function registerArtifactCardActions(): void {
-	registerLibraryCardMenu(Menus.ArtifactCardToolbar, Menus.ArtifactCardContext);
+	registerLibraryItemMenu(Menus.ArtifactCardToolbar, Menus.ArtifactCardContext);
 	const placements = [
 		['pin', 1, 'P'], ['unpin', 1, 'P'], ['rename', 2, 'R'], ['duplicate', 3],
 		['copyLink', 4, 'C'], ['share', 5], ['delete', 1, menuDeleteKey],

@@ -22,8 +22,7 @@ import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { LibraryCardWidget, type LibraryCardOptions } from '../../library/browser/libraryCardWidget.js';
-import { createLibraryMenuButton, type LibraryCatalogToolbar } from '../../library/browser/libraryCatalogToolbar.js';
+import { createLibraryMenuButton, LibraryItemWidget, type LibraryItemOptions, type LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { bindAssetCardActions } from './assetCardActions.js';
 import { AssetCollectionsView } from './assetCollectionsView.js';
 import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';
@@ -31,7 +30,7 @@ import './savedAssetsView.css';
 
 type Filter = 'all' | SavedAsset['kind'];
 interface Catalog {
-	readonly toolbar: LibraryCatalogToolbar;
+	readonly toolbar: LibraryToolbar;
 	readonly scope: HTMLElement;
 	readonly search: SessionsSearchBox;
 	readonly tools: HTMLElement;
@@ -46,7 +45,7 @@ export interface AssetPicker {
 /** One catalog for the full library and the in-editor picker. */
 export class SavedAssetsView extends Disposable {
 	private readonly tiles = this._register(new DisposableStore());
-	private readonly cards = new Map<string, LibraryCardWidget>();
+	private readonly cards = new Map<string, LibraryItemWidget>();
 	private readonly editing = this._register(new DisposableStore());
 	private readonly collections: AssetCollectionsView;
 	private addMenu?: DropdownMenu;
@@ -385,7 +384,7 @@ export class SavedAssetsView extends Disposable {
 	}
 
 	private renderFolder(folder: AssetCollection, keepFilters: boolean): void {
-		const { button, illustration } = this.tiles.add(this.instantiation.createInstance(LibraryCardWidget, this.grid, {
+		const { button, illustration } = this.tiles.add(this.instantiation.createInstance(LibraryItemWidget, this.grid, {
 			title: folder.name,
 			detail: localize('sessions.assets.groupDetail', 'Collection · {0}', folder.assetIds.size),
 			onOpen: () => this.collections.openFolder(folder.id, keepFilters),
@@ -420,7 +419,7 @@ export class SavedAssetsView extends Disposable {
 		const group = this.collections.current;
 		const source = asset.origin?.title || (asset.kind === 'image' ? asset.width + ' × ' + asset.height
 			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
-		const card = this.tiles.add(this.instantiation.createInstance(LibraryCardWidget, this.grid, {
+		const card = this.tiles.add(this.instantiation.createInstance(LibraryItemWidget, this.grid, {
 			title: asset.title, ariaLabel: localize('sessions.assets.edit', 'Edit {0}', asset.title),
 			detail: asset.pinned ? localize('sessions.assets.pinnedDetail', 'Pinned · {0}', source) : source,
 			onOpen: () => {
@@ -436,7 +435,7 @@ export class SavedAssetsView extends Disposable {
 						: { remove: () => this.removeAsset(asset) }),
 				}),
 			},
-		} satisfies LibraryCardOptions));
+		} satisfies LibraryItemOptions));
 		this.cards.set(asset.id, card);
 		const { element, button, illustration } = card;
 		element.classList.add('ash-asset-card', asset.kind);

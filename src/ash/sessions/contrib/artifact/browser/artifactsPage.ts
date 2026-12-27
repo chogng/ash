@@ -10,8 +10,6 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
-import { LibraryCardWidget } from '../../library/browser/libraryCardWidget.js';
-import { LibraryCatalogToolbar, registerLibraryCatalog } from '../../library/browser/libraryCatalogToolbar.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactCardPreview, ArtifactCardWidget, type ArtifactCardWidgetOptions } from './artifactCardWidget.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
@@ -27,14 +25,16 @@ import { NewArtifactWidget } from './newArtifactWidget.js';
 import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import type { ILibraryPage, LibraryPageHost } from '../../library/browser/libraryPage.js';
+import type { ILibraryPage, LibraryPageHost } from '../../library/browser/library.js';
+import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
+import { LibraryItemWidget, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import './artifactsPage.css';
 
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
 const filterId = 'sessions.artifacts.sortAndFilter';
 
 export function registerArtifactCatalogActions(): void {
-	registerLibraryCatalog(Menus.ArtifactCatalogToolbar, filterId, localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), localize2('sessions.artifacts.layout', 'Artifact view'));
+	registerLibraryToolbarActions(Menus.ArtifactCatalogToolbar, filterId, localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), localize2('sessions.artifacts.layout', 'Artifact view'));
 }
 
 export class ArtifactsPage extends Disposable implements ILibraryPage {
@@ -49,7 +49,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	private readonly cardWidgets: ArtifactCardWidget[] = [];
 	private readonly observePreview: ArtifactCardWidgetOptions['observe'];
 	private resultsDirty = true;
-	private readonly catalogToolbar: LibraryCatalogToolbar;
+	private readonly toolbar: LibraryToolbar;
 	private readonly catalog: ArtifactCatalog;
 	private readonly cardActions: ArtifactCardActions;
 	private readonly creation: NewArtifactWidget;
@@ -90,7 +90,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		actions.classList.add('ash-catalog-tools');
 		this.artifactSearch = this._register(new SessionsSearchBox(search, localize('sessions.artifacts.search', 'Search artifacts'), { ariaControls: panelId }));
 		this.artifactsDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-results', attributes: { id: artifactResultsIds.nextId(), 'aria-live': 'polite' } });
-		this.catalogToolbar = this._register(instantiation.createInstance(LibraryCatalogToolbar, actions, this.artifactsDomNode, layout, {
+		this.toolbar = this._register(instantiation.createInstance(LibraryToolbar, actions, this.artifactsDomNode, layout, {
 			menu: Menus.ArtifactCatalogToolbar, filterId, buttonClassName: 'ash-artifacts-sort',
 			ariaLabel: localize('sessions.artifacts.actions', 'Artifact actions'),
 			activeLabel: localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active'),
@@ -209,7 +209,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		this.cardWidgets.length = 0;
 		this.folderDates = [];
 		const hasFilters = this.owner !== 'anyone' || this.kind !== 'any' || !!this.folder;
-		this.catalogToolbar.setFiltered(hasFilters);
+		this.toolbar.setFiltered(hasFilters);
 		this.creation.setFiltered(hasFilters || !!this.artifactSearch.value.trim());
 		this.artifactsDomNode.replaceChildren();
 		const cards = this.filteredCards();
@@ -278,7 +278,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		const document = grid.ownerDocument;
 		const label = localize('sessions.artifacts.folder', 'Folder');
 		const detail = modifiedAt === undefined ? label : this.folderDate(modifiedAt, label + ' · ');
-		const { button, illustration } = this.cardStore.add(this.instantiation.createInstance(LibraryCardWidget, grid, {
+		const { button, illustration } = this.cardStore.add(this.instantiation.createInstance(LibraryItemWidget, grid, {
 			title: name, ariaLabel: name + ', ' + label, detail,
 			onOpen: () => {
 				this.folder = name;
@@ -320,7 +320,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		if (!visible) {
 			this.dateTimer.cancel();
 			this.creation.hide();
-			this.catalogToolbar.hide();
+			this.toolbar.hide();
 			for (const widget of this.cardWidgets) widget.hideMenu();
 			return;
 		}

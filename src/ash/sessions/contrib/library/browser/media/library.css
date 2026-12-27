@@ -1,3 +1,84 @@
+.ash-library {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+	min-width: 0;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	outline: none;
+}
+.ash-library[hidden],
+.ash-library-home[hidden] {
+	display: none;
+}
+.ash-library-home > .ash-scrollbar-viewport > .ash-scrollbar-content {
+	display: flex;
+}
+.ash-library .ash-catalog-toolbar {
+	flex-basis: 100%;
+}
+.ash-library .ash-catalog-header {
+	row-gap: var(--ash-spacing-size160);
+	margin-bottom: var(--ash-spacing-size240);
+}
+.ash-library-search {
+	width: min(240px, 100%);
+	min-width: 0;
+	margin-inline-start: auto;
+}
+/* Reserve the tallest single row of actions across all three tabs. */
+.ash-library-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	min-height: 30px;
+}
+.ash-catalog-tools:not([hidden]) {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-library.narrow .ash-library-actions {
+	flex-basis: 100%;
+}
+.ash-library-search > [hidden],
+.ash-library-actions > [hidden],
+.ash-library-panel > [hidden] {
+	display: none;
+}
+.ash-library.compact .ash-library-search {
+	width: 100%;
+}
+.ash-library-actions .ash-catalog-filters .ash-segmented-control-icon {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+	--ash-description-foreground: var(--ash-foreground);
+}
+
+.ash-catalog-filters {
+	--ash-actionBar-gap: var(--ash-spacing-size80);
+
+	align-items: center;
+}
+.ash-catalog-filter {
+	position: relative;
+}
+.ash-catalog-filters.filtered .ash-catalog-filter::after {
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size40);
+	inset-inline-end: var(--ash-spacing-size40);
+	width: var(--ash-spacing-size60);
+	height: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-focusBorder);
+	content: "";
+	pointer-events: none;
+}
+
 .ash-library-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));

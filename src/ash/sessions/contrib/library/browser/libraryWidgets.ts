@@ -1,0 +1,234 @@
+import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
+import type { IAction } from '../../../../base/common/actions.js';
+import { IdGenerator } from '../../../../base/common/idGenerator.js';
+import { Disposable, type DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun } from '../../../../base/common/observable.js';
+import { localize } from '../../../../nls.js';
+import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import type { LibraryPageHost } from './library.js';
+import { libraryLayoutCommands, type LibraryToolbarContext } from './libraryActions.js';
+import './media/library.css';
+
+/** Present the registered layout commands as a single, keyboard-navigable toolbar item. */
+class LibraryLayoutActionViewItem extends ActionViewItem {
+	private control!: SegmentedControl<string>;
+
+	constructor(private readonly layout: SubmenuItemAction, options: ActionViewItemOptions, private readonly panel: HTMLElement, private readonly selection: LibraryPageHost['layout']) {
+		super(layout, options);
+	}
+
+	override render(container: HTMLElement): void {
+		const actions = this.layout.actions;
+		this.control = this._register(new SegmentedControl(container, {
+			ariaLabel: this.layout.label, ariaControls: this.panel.id, presentation: 'icon', inToolbar: true,
+			items: actions.map(({ id, label, icon, enabled }) => ({ id, label, icon, disabled: !enabled })),
+			selectedId: libraryLayoutCommands[this.selection.get()].id,
+			onActivate: id => this.runActionWithContext(actions.find(item => item.id === id)!),
+		}));
+		this._register(autorun(reader => {
+			const layout = this.selection.read(reader);
+			this.panel.classList.toggle('list-view', layout === 'list');
+			this.control.setSelection(libraryLayoutCommands[layout].id);
+		}));
+	}
+
+	override focus(): void { this.control.focus(); }
+	override setTabbable(tabbable: boolean): void { this.control.setTabbable(tabbable); }
+}
+
+class LibraryFilterActionViewItem extends DropdownMenuActionViewItem {
+	override render(container: HTMLElement): void {
+		super.render(container);
+		container.classList.add('ash-catalog-filter');
+	}
+}
+
+export function createLibraryMenuButton(parent: HTMLElement, label: string): Button {
+	const trigger = new Button(parent, { ...defaultButtonStyles, presentation: 'primary', label });
+	const indicator = h(parent.ownerDocument, 'span', { className: 'ash-dropdown-menu-indicator' });
+	appendIcon(Lxicon.chevronDownCompact, indicator);
+	trigger.element.append(indicator);
+	return trigger;
+}
+
+interface LibraryToolbarOptions {
+	readonly menu: MenuId;
+	readonly filterId: string;
+	readonly ariaLabel: string;
+	readonly activeLabel: string;
+	readonly buttonClassName: string;
+	readonly actions: () => readonly IAction[];
+}
+
+/** Each page supplies its own filters. The toolbar keeps their visual and accessible state in sync. */
+export class LibraryToolbar extends Disposable {
+	private readonly toolbar: MenuWorkbenchToolBar;
+	private filter!: LibraryFilterActionViewItem;
+
+	constructor(
+		parent: HTMLElement, panel: HTMLElement, layout: LibraryPageHost['layout'],
+		private readonly options: LibraryToolbarOptions,
+		@IInstantiationService instantiation: IInstantiationService,
+	) {
+		super();
+		const menus = instantiation.get(IContextMenuService);
+		const target: LibraryToolbarContext = {
+			grid: () => layout.set('grid'),
+			list: () => layout.set('list'),
+			filter: () => this.filter.show(true),
+		};
+		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, parent, options.menu, {
+			ariaLabel: options.ariaLabel,
+			menuOptions: { arg: target },
+			actionViewItemProvider: (action, itemOptions) => {
+				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.LibraryCatalogLayout) {
+					return new LibraryLayoutActionViewItem(action, itemOptions, panel, layout);
+				}
+				if (action.id !== options.filterId) return undefined;
+				return this.filter = new LibraryFilterActionViewItem(action, options.actions, {
+					showContextMenu: delegate => menus.showContextMenu({
+						...delegate, iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
+					}),
+				}, { ...itemOptions, iconOnly: true, buttonClassName: options.buttonClassName });
+			},
+		} satisfies IMenuWorkbenchToolBarOptions));
+		this.toolbar.element.classList.add('ash-catalog-filters');
+		this._register(this.toolbar.onDidChangeMenuItems(() => this.updateLabel()));
+	}
+
+	setFiltered(filtered: boolean): void {
+		if (this.toolbar.element.classList.contains('filtered') === filtered) return;
+		this.toolbar.element.classList.toggle('filtered', filtered);
+		this.updateLabel();
+	}
+
+	private updateLabel(): void {
+		const label = this.filter.action.label;
+		this.filter.setLabel(label, this.toolbar.element.classList.contains('filtered') ? this.options.activeLabel : label);
+	}
+
+	hide(): void { this.filter.hide(); }
+}
+
+const detailIds = new IdGenerator('ash-library-card-detail-');
+
+interface LibraryItemMenu extends Pick<IContextMenuDelegate, 'getActionViewItem' | 'submenuClassName'> {
+	readonly toolbar: MenuId;
+	bind(item: HTMLElement, context: IContextKeyService, store: DisposableStore): unknown;
+	getActions?(actions: readonly IAction[]): readonly IAction[];
+	isAvailable?(): boolean;
+}
+
+export interface LibraryItemOptions {
+	readonly title: string;
+	readonly ariaLabel?: string;
+	readonly detail: HTMLElement | string;
+	readonly menu?: LibraryItemMenu;
+	readonly onOpen: () => void;
+}
+
+/** The same entry stays mounted when the layout switches between grid and list. */
+export class LibraryItemWidget extends Disposable {
+	readonly element: HTMLElement;
+	readonly button: HTMLButtonElement;
+	readonly illustration: HTMLElement;
+	private menu?: SubmenuEntryActionViewItem;
+
+	constructor(
+		parent: HTMLElement,
+		options: LibraryItemOptions,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+	) {
+		super();
+		const doc = parent.ownerDocument;
+		const { title, ariaLabel, onOpen, menu } = options;
+		this.element = h(doc, 'div', { className: 'ash-library-item' });
+		parent.append(this.element);
+		this._register(toDisposable(() => this.element.remove()));
+		this.button = this._register(new Button(this.element, {
+			...defaultButtonStyles, presentation: 'secondary', label: title, title, ariaLabel: ariaLabel ?? title, onClick: onOpen,
+		})).element;
+		this.button.classList.add('ash-library-card');
+		this.illustration = h(doc, 'span', { className: 'ash-library-illustration', attributes: { 'aria-hidden': 'true' } });
+		this.button.prepend(this.illustration);
+		const detail = typeof options.detail === 'string' ? h(doc, 'span', {}, options.detail) : options.detail;
+		detail.classList.add('ash-library-card-detail');
+		detail.id = detailIds.nextId();
+		this.button.setAttribute('aria-describedby', detail.id);
+		this.button.append(detail);
+		if (menu) this.createToolbar(title, menu);
+	}
+
+	createCover(layout: 'frame' | 'page' = 'frame'): HTMLElement {
+		const cover = h(this.element.ownerDocument, 'span', { className: 'ash-library-cover' });
+		cover.dataset.layout = layout;
+		this.illustration.append(cover);
+		return cover;
+	}
+
+	get focusedPart(): 'card' | 'more' | undefined {
+		const active = this.element.ownerDocument.activeElement;
+		if (!active || !this.element.contains(active)) return undefined;
+		if (active === this.button) return 'card';
+		return active.closest('.ash-library-card-toolbar') ? 'more' : undefined;
+	}
+
+	focus(part: 'card' | 'more' = 'card'): void {
+		if (part === 'more' && this.menu) this.menu.focus();
+		else this.button.focus();
+	}
+
+	hideMenu(): void { this.menu?.hide(); }
+
+	private createToolbar(title: string, menu: LibraryItemMenu): void {
+		const { element: item, instantiation } = this;
+		const contextMenus = instantiation.get(IContextMenuService);
+		const context = this._register(instantiation.get(IContextKeyService).getContextKeyService(item).createScoped(item));
+		const target = menu.bind(item, context, this._store);
+		const toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, item, menu.toolbar, {
+			ariaLabel: title, contextKeyService: context,
+			menuOptions: { arg: target, preserveEmptySubmenus: true },
+			actionViewItemProvider: (action, options) => {
+				if (!(action instanceof SubmenuItemAction)) return undefined;
+				return this.menu = new SubmenuEntryActionViewItem(action, {
+					showContextMenu: delegate => contextMenus.showContextMenu({
+						...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading-with-trailing-check',
+						menuTarget: { element: item }, getActionViewItem: menu.getActionViewItem,
+						getMenuClassName: () => 'ash-library-card-menu', submenuClassName: menu.submenuClassName,
+					}),
+				}, { ...options, iconOnly: true, buttonPresentation: 'secondary', buttonClassName: 'ash-library-more' },
+					() => menu.getActions?.(action.actions) ?? action.actions);
+			},
+		} satisfies IMenuWorkbenchToolBarOptions));
+		toolbar.element.classList.add('ash-library-card-toolbar');
+		const updateLabel = () => this.menu?.setLabel(this.menu.action.label, localize('sessions.artifacts.more', 'More actions for {0}', title));
+		updateLabel();
+		this._register(toolbar.onDidChangeMenuItems(updateLabel));
+		this._register(addDisposableListener(item, 'contextmenu', event => {
+			if (menu.isAvailable?.() === false) return;
+			stopEvent(event);
+			this.menu?.show();
+		}));
+		this._register(addDisposableListener(item, 'keydown', event => {
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			if (menu.isAvailable?.() === false) return;
+			stopEvent(event);
+			this.menu?.show(true);
+		}));
+	}
+}

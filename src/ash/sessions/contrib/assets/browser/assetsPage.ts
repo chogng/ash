@@ -4,14 +4,15 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { LibraryCatalogToolbar, registerLibraryCatalog } from '../../library/browser/libraryCatalogToolbar.js';
-import type { ILibraryPage, LibraryPageHost } from '../../library/browser/libraryPage.js';
+import type { ILibraryPage, LibraryPageHost } from '../../library/browser/library.js';
+import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
+import { LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { SavedAssetsView } from './savedAssetsView.js';
 
 const filterId = 'sessions.assets.filterMenu';
 
 export function registerAssetCatalogActions(): void {
-	registerLibraryCatalog(Menus.AssetCatalogToolbar, filterId, localize2('sessions.assets.filterMenu', 'Filter assets'), localize2('sessions.assets.layout', 'Asset view'));
+	registerLibraryToolbarActions(Menus.AssetCatalogToolbar, filterId, localize2('sessions.assets.filterMenu', 'Filter assets'), localize2('sessions.assets.layout', 'Asset view'));
 }
 
 /** The library supplies the slots. The page retains its own search, filters and edit state between visits. */
@@ -30,7 +31,7 @@ export class AssetsPage extends Disposable implements ILibraryPage {
 		this.results = content;
 		content.id = panelId + '-asset-results';
 		const input = this._register(new SessionsSearchBox(search, localize('sessions.assets.search', 'Search assets'), { ariaControls: panelId }));
-		const toolbar = this._register(instantiation.createInstance(LibraryCatalogToolbar, tools, content, layout, {
+		const toolbar = this._register(instantiation.createInstance(LibraryToolbar, tools, content, layout, {
 			menu: Menus.AssetCatalogToolbar, filterId, buttonClassName: 'ash-assets-filter',
 			ariaLabel: localize('sessions.assets.actions', 'Asset actions'),
 			activeLabel: localize('sessions.assets.filterActive', 'Filter assets, filter active'),

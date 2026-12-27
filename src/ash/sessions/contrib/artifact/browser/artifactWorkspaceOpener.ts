@@ -4,7 +4,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { activeChatDraft } from '../../chat/browser/chatDraftContext.js';
-import { LibraryView } from '../../library/browser/libraryView.js';
+import { LibraryEditor } from '../../library/browser/libraryEditor.js';
 import { showLibraryCommand } from '../../library/common/library.js';
 import { ArtifactsPage } from './artifactsPage.js';
 import { readArtifactState } from './artifactStorage.js';
@@ -12,14 +12,14 @@ import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 
 export const activeModeKey = 'sessions.artifacts.activeMode';
 
-function catalog(view: LibraryView): ArtifactsPage | undefined {
-	const page = view.getPage(ArtifactsPage.id);
+function catalog(editor: LibraryEditor): ArtifactsPage | undefined {
+	const page = editor.getPage(ArtifactsPage.id);
 	return page instanceof ArtifactsPage ? page : undefined;
 }
 
 export function libraryDraftTarget(accessor: ServicesAccessor) {
-	const view = accessor.getOptional(IEditorService)?.activeEditorPane;
-	if (view instanceof LibraryView && view.isVisible() && view.domNode.checkVisibility()) return catalog(view)?.draftTarget;
+	const editor = accessor.getOptional(IEditorService)?.activeEditorPane;
+	if (editor instanceof LibraryEditor && editor.isVisible() && editor.domNode.checkVisibility()) return catalog(editor)?.draftTarget;
 	return undefined;
 }
 
@@ -27,12 +27,12 @@ export function prepareArtifactCatalog(accessor: ServicesAccessor, options?: IAg
 	const storage = accessor.get(IStorageService);
 	const editors = accessor.get(IEditorService);
 	const current = editors.activeEditorPane;
-	const origin = options?.source ? undefined : current instanceof LibraryView && current.isVisible()
+	const origin = options?.source ? undefined : current instanceof LibraryEditor && current.isVisible()
 		? catalog(current)?.draftTarget : activeChatDraft(accessor);
 	return () => {
 		storage.remove(activeModeKey, StorageScope.WORKSPACE);
-		const view = editors.activeEditorPane;
-		const page = view instanceof LibraryView && catalog(view);
+		const editor = editors.activeEditorPane;
+		const page = editor instanceof LibraryEditor && catalog(editor);
 		if (page) page.draftTarget = origin;
 	};
 }
