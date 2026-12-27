@@ -1018,7 +1018,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.activeElement, manageShortcuts());
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
 	await preferences.open({ section: 'appearance' });
-	assert.deepEqual(groupKeys('appearance.group.layout'), ['sessions.showSessionActivityBar']);
+	assert.deepEqual(groupKeys('appearance.group.layout'), []);
 	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
 	assert.deepEqual(groupKeys('appearance.group.chat'), ['chat.maxContentWidth', 'sessions.chat.inputLayout']);
 	assert.deepEqual(groupKeys('appearance.group.editor'), []);
@@ -1110,6 +1110,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ section: 'agents' });
 	await commands.executeCommand('sessions.manage.symphony');
 	assert.ok(issueToggle('autoSync'));
+	await commands.executeCommand('sessions.manage.code');
+	assert.equal(categoryButton('code').getAttribute('aria-current'), 'page');
+	assert.equal(categoryButton('code').closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
+	assert.deepEqual(groupKeys('code.group.layout'), ['sessions.showSessionActivityBar', 'sessions.sessionActivityBar.fixedColumn']);
 	await commands.executeCommand('sessions.manage.hooks');
 	assert.equal(settingsPage(), unifiedPage, 'the Hooks command navigates inside the open Settings page');
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
@@ -1945,6 +1949,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.match(tool('read_file')?.textContent ?? '', /读取文件.*内置工具.*直接提供/u);
 		assert.equal(tool('read_file')?.querySelector('.ash-tools-description')?.textContent, '读取文件内容并标出行号。');
 		assert.match(tool('read_file')?.querySelector('.ash-tools-metadata')?.textContent ?? '', /Read authorized files/u);
+		await preferences.open({ section: 'code' });
+		assert.equal(categoryButton('code').textContent, 'Code');
+		assert.equal(settingsPage()!.querySelector('[data-settings-item-id="sessions.showSessionActivityBar"] .ash-configuration-setting-title')?.textContent, '会话活动栏');
+		assert.deepEqual([...settingsPage()!.querySelectorAll('[data-settings-item-id="sessions.sessionActivityBar.fixedColumn"] [role="toolbar"] button')].map(button => button.textContent), ['浮动', '停靠']);
 		await preferences.open({ section: 'code-intelligence' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		await Promise.resolve();

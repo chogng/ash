@@ -188,6 +188,7 @@ const settingsCategories = () => localize('sessions.settings.categories', 'Setti
 const apiKeysTitle = localize2('sessions.settings.apiKeys', 'API Keys');
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
 const toolCatalogTitle = localize2({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
+const codeTitle = localize2({ bundle: 'ash', key: 'windowMode.code' }, 'Code');
 const computerUseTitle = localize2('sessions.settings.computerUse', 'Computer Use');
 const supportsComputerUse = isWindows && environment.arch === 'x64';
 export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>('sessionsPreferences');
@@ -269,6 +270,7 @@ const sessionSettingsActions = [
 	['agents', localize2('sessions.settings.agents', 'Agents')],
 	['symphony', localize2('symphony.openSettings', 'Symphony settings')],
 	['chat-tools', toolCatalogTitle],
+	['code', codeTitle],
 	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
 	[chatDebugSettingsId, chatDebugTitle],
 	['github', localize2('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
@@ -981,18 +983,35 @@ export class SessionsPreferences extends Disposable {
 				defaults.get(PROMPT_TIMELINE_DISPLAY_SETTING),
 			],
 		}];
-		const appearanceGroups: readonly ISettingsGroup[] = [{
+		const layoutTitle = localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout');
+		const positionKey = SessionsConfiguration.sessionActivityBarFixedColumn;
+		const activityBarPosition: ISelectSetting = {
+			id: positionKey,
+			configuration: Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(positionKey) as ISelectSetting['configuration'],
+			valueType: 'select',
+			control: 'segmented',
+			title: localize('sessions.sessionActivityBar.positionTitle', 'Activity bar position'),
+			description: localize('sessions.sessionActivityBar.positionDescription', 'Float beside the conversation or dock at the right edge of the window.'),
+			options: [
+				{ value: false, label: localize('sessions.sessionActivityBar.floating', 'Floating') },
+				{ value: true, label: localize('sessions.sessionActivityBar.docked', 'Docked') },
+			],
+		};
+		const codeGroups: readonly ISettingsGroup[] = [{
 			id: 'layout',
-			title: localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout'),
+			title: layoutTitle,
+			description: '',
+			settings: [defaults.get(SessionsConfiguration.showSessionActivityBar), activityBarPosition],
+		}];
+		const appearanceGroups: readonly ISettingsGroup[] = [...environment.runtime === 'electron' ? [{
+			id: 'layout',
+			title: layoutTitle,
 			description: '',
 			settings: [
-				defaults.get(SessionsConfiguration.showSessionActivityBar),
-				...(environment.runtime === 'electron' ? [
-					defaults.get(WorkbenchConfiguration.modernUIFrostedGlass),
-					defaults.get(WorkbenchConfiguration.modernUIFrostedGlassOpacity),
-				] : []),
+				defaults.get(WorkbenchConfiguration.modernUIFrostedGlass),
+				defaults.get(WorkbenchConfiguration.modernUIFrostedGlassOpacity),
 			],
-		}, {
+		}] : [], {
 			id: 'colors',
 			title: localize('sessions.settings.colors', 'Colors'),
 			description: '',
@@ -1139,6 +1158,7 @@ export class SessionsPreferences extends Disposable {
 						...defaults.all.filter(setting => setting.id === 'workbench.browser.autoReloadOnFileChange'
 							|| setting.id === 'workbench.browser.autoReloadLocalhostOnFileChange')],
 				},
+				{ id: 'code', title: codeTitle.value, icon: Lxicon.code, settings: [], settingGroups: codeGroups },
 			],
 		}, {
 			title: localize('sessions.settings.section.coding', 'Coding'),

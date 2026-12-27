@@ -13,6 +13,7 @@ export const Menus = {
 	ActivityBarContext: new MenuId('SessionsActivityBarContext'),
 	SessionActivityBar: new MenuId('SessionActivityBar'),
 	SessionActivityBarContext: new MenuId('SessionActivityBarContext'),
+	SessionActivityBarPosition: new MenuId('SessionActivityBarPosition'),
 	ScheduledNewTask: new MenuId('ScheduledNewTask'),
 	CustomViewCanvas: new MenuId('CustomViewCanvas'),
 	SidebarBotContext: new MenuId('SidebarBotContext'),

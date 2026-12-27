@@ -85,6 +85,13 @@ html[data-window-material]
 	inset: 0;
 }
 
+.ash-session-activity-column {
+	position: absolute;
+	z-index: 1;
+	inset: var(--ash-sessions-titlebar-height) 0 0 auto;
+	display: flex;
+}
+
 .ash-sessions-window .ash-sessions-chat-input-card {
 	--stanza-suggest-top-inset: var(--ash-sessions-titlebar-height, 0px);
 }

@@ -97,9 +97,81 @@
 	flex: 1 1 20ch;
 }
 
-.ash-workbench-sessions.desktop-chat-source .ash-session-comparison-controls,
-.ash-workbench-sessions.desktop-chat-source
-	.ash-sessions-chat-view
-	> .ash-menu-activity-bar {
+.ash-workbench-sessions.desktop-chat-source .ash-session-comparison-controls {
 	display: none;
+}
+
+.ash-session-activity-strip {
+	display: flex;
+	flex-direction: column;
+	align-self: flex-start;
+	flex: none;
+	max-height: 100%;
+	box-sizing: border-box;
+	margin-inline: var(--ash-spacing-size20);
+	border: var(--ash-strokeThickness) solid transparent;
+	-webkit-app-region: no-drag;
+}
+
+.ash-session-activity-strip > .ash-toolbar.ash-menu-activity-bar {
+	flex: 0 1 auto;
+	min-height: 0;
+	padding: var(--ash-spacing-size20);
+}
+
+.ash-session-activity-strip:has(> [hidden]),
+.ash-session-activity-column .ash-session-activity-grip {
+	display: none;
+}
+
+.ash-session-activity-column > .ash-session-activity-strip {
+	align-self: stretch;
+}
+
+.ash-sessions-chat-view > .ash-session-activity-strip {
+	position: relative;
+	z-index: 17;
+	padding-top: var(--ash-spacing-size20);
+	border-color: var(--ash-contrastBorder, var(--ash-widget-border));
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-editor-background);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+}
+
+.ash-session-activity-grip {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	height: var(--ash-spacing-size120);
+	margin-inline: var(--ash-spacing-size20);
+	border-radius: var(--ash-cornerRadius-small);
+	color: var(--ash-foreground);
+	cursor: grab;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.ash-session-activity-grip::before {
+	content: '';
+	width: 12px;
+	height: 8px;
+	background: radial-gradient(circle, currentColor 1px, transparent 1.2px)
+		0 0 / 4px 4px;
+	opacity: 0.55;
+}
+
+.ash-session-activity-grip:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-session-activity-grip.dragging {
+	cursor: grabbing;
+	background: var(--ash-actionBar-toggledBackground);
+}
+
+.ash-session-activity-grip:is(:hover, .dragging)::before,
+.ash-workbench:is(.hc-black, .hc-light) .ash-session-activity-grip::before {
+	opacity: 1;
 }

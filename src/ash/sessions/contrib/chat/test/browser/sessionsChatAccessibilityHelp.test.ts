@@ -21,6 +21,8 @@ suite('Sessions Chat accessibility help', () => {
 			const content = page.locator('.ash-accessible-view-content');
 			await expect(content).toBeVisible();
 			const text = await content.inputValue();
+			expect(text).toContain(locale === 'en' ? 'In Settings, open Code and turn on Session Activity Bar' : '在设置中打开 Code，开启“会话活动栏”');
+			expect(text).toContain(locale === 'en' ? 'In the sessions list, press Home or End to move to the first or last row.' : '在会话列表中，按 Home 或 End 可移到第一行或最后一行。');
 			expect(text).toMatch(locale === 'en' ? /Upload for files and photos or Add folder/ : /「上传」可添加文件和照片，选择「添加文件夹」/);
 			expect(text).toMatch(locale === 'en' ? /dropping or pasting local files and folders attaches their paths/ : /拖入或粘贴本地文件和文件夹会引用路径/);
 			expect(text).toMatch(locale === 'en' ? /Pasting a path as text grants no access/ : /粘贴纯文本路径不会授权/);
