@@ -183,6 +183,10 @@ class SnowDrift {
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
+const windGain = 2;
+const windRadiusSquared = 60 ** 2;
+const windDecaySeconds = .25;
+
 export function createSnow() {
 	const drift = new SnowDrift();
 	const flakes: Flake[] = [];
@@ -209,14 +213,17 @@ export function createSnow() {
 					const dx = point.x - lastPointer.x, dy = point.y - lastPointer.y;
 					const speed = Math.hypot(dx, dy);
 					if (speed > 2) {
-						const scale = Math.min(12, 280 / speed);
+						const scale = Math.min(windGain, 280 / speed);
 						wind.push({ x: point.x, y: point.y, vx: dx * scale, vy: dy * scale, energy: 1 });
 					}
 				}
 			}
 			lastPointer = point.kind === 'leave' ? undefined : { ...point, time: age };
 		}
-		if (wind.length) wind = wind.filter(gust => (gust.energy *= Math.exp(-dt / .8)) > .05).slice(-18);
+		if (wind.length) {
+			const decay = Math.exp(-dt / windDecaySeconds);
+			wind = wind.filter(gust => (gust.energy *= decay) > .05).slice(-18);
+		}
 		const storm = clamp((idle - 300) / 3300, 0, 1);
 		const count = Math.min(1800, maxParticles, Math.round(width * height / (dark ? 11000 : 5000) * (1 + storm * 6)));
 		while (flakes.length < count) {
@@ -235,10 +242,10 @@ export function createSnow() {
 			let vy = 30 * storm;
 			for (const gust of wind) {
 				const dx = flake.x - gust.x, dy = flake.y - gust.y;
-				const d = (dx * dx + dy * dy) / (105 * 105);
+				const d = (dx * dx + dy * dy) / windRadiusSquared;
 				if (d > 9) continue;
 				const influence = gust.energy * Math.exp(-d * .5);
-				const curl = (gust.vx * dy - gust.vy * dx) / (105 * 105);
+				const curl = (gust.vx * dy - gust.vy * dx) / windRadiusSquared;
 				vx += influence * (gust.vx - curl * dy);
 				vy += influence * (gust.vy + curl * dx);
 			}

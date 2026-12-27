@@ -1,24 +1,24 @@
 ---
 name: ash-mod-creator
-description: Build, edit and test Ash Mods, including built-in theme packs, scene coverage, slash commands, keyword search, dependent argument suggestions, UI slots and event callbacks.
+description: Build, edit and test Ash Mods, including built-in homeEffect renderers, theme packs, scene coverage, slash commands, keyword search, dependent argument suggestions, UI slots and event callbacks.
 metadata:
   author: Ash
   composer-visibility: hidden
-  version: "1.9.1"
+  version: "1.10.0"
   activation-context: "ash|agent window|contributes mods|ash sdk"
-  activation-intent: "mod|scene pack|theme plugin|ui place|ui slot|slash command"
+  activation-intent: "mod|scene pack|theme plugin|ui place|ui slot|slash command|homeEffect|home effect|new chat effect"
 ---
 
 # Author an Ash Mod
 
-For an interactive command, slot or button callback, build a local plugin unless the user wants an Ash built-in. For a reusable scene pack, see the draft and package sections. For one personal background use `ash-theme-creator`. For unrelated editor commands or tools use `ash-extension-development`.
+For an interactive command, slot or button callback, build a local plugin unless the user wants an Ash built-in. For an interactive New Chat background, see **Build a New Chat effect**. For a reusable scene pack, see the draft and package sections. For one personal background use `ash-theme-creator`. For unrelated editor commands or tools use `ash-extension-development`.
 
 ## Change a theme pack’s defaults
 
 - For a personal preference, use the native `/theme` picker. For a change to a pack, edit its source manifest. In the Ash checkout, the built-in scenes live in `extensions/theme-examples/package.json` under `contributes.mods[].scenes[]`. Match the requested scene IDs, using `package.nls*.json` to resolve translated labels. Change only their `coverage` fields. Keep IDs, artwork and user preferences intact.
 - Run `pnpm test:unit src/ash/sessions/test/browser/conversationScenes.test.ts` from the Ash root to refresh the built-in catalog and verify the manifest and picker. When a requested default changes, update the corresponding default assertions. In the picker check **Theme default**, switch to the other area and cancel. A saved user override takes precedence until the user chooses **Theme default** again.
 
-## Implement an interactive Mod
+## Implement a command or interactive view
 
 Preserve existing contributions. Chat fences cannot install executable code. Use the installed SDK contract and inspect `examples/extensions/mod-slots` when available.
 
@@ -128,6 +128,34 @@ export function activate() {
 - A `band` has a single-line title (80 characters), optional text (512) and up to eight distinct buttons (48 per label). Keep title bar and status text short. Use stable ASCII IDs up to 64 characters. Keep application, permission and confirmation controls host-owned.
 - For a gallery use `$.ui.place({ id: 'picker', kind: 'scenes', source: 'mod', title: 'Themes', query: e.args })`. Include scenes in the same Mod. Use `source: 'all'` for the host catalog. The host owns preview, confirmation, accessibility and persistence. Use plain data only. Avoid DOM, HTML, CSS, URLs and scripts in placements.
 - For built-ins run `node build/builtin/extensions.ts` and exercise the resulting Agent Window build. Check Enter and click in an empty chat, the action callback and teardown. Report what actually ran. For theme packs try `/theme`, then `/theme <name>` and `/theme <name> <project name>`. Only the native command applies named themes directly. A Mod placement can preview a query and requires confirmation.
+
+## Build a New Chat effect
+
+`homeEffect` runs only in a standalone built-in Agent Window extension. Local plugins and chat drafts cannot install one. For a visual approximation, offer a declarative scene and explain that its particles ignore pointer movement.
+
+In the Ash checkout, follow `extensions/snow/package.json`. Set `ashUiTargets` to `["agents"]`, supply a `browser` entry and omit `main` and `ashRuntime`. Declare only `contributes.mods` with one entry containing `id`, `apiVersion: 1` and `homeEffect`. Give the title bar toggle registered `icon` and `offIcon` names and localized `turnOn`, `turnOff`, `onMessage` and `offMessage` strings.
+
+The Worker loads the named export `createHomeEffect` directly. Use type-only SDK imports and keep state per mount. This example moves a dot across the upper part of the view.
+
+```ts
+import type { HomeEffectSurface } from '@ash/sdk';
+
+export function createHomeEffect(surface: HomeEffectSurface) {
+  let elapsed = 0;
+  return surface.scene({
+    update({ layout, delta }) {
+      elapsed += delta;
+      const x = layout.width * (0.5 + 0.35 * Math.sin(elapsed / 5));
+      const color = layout.dark ? '#BCDFFF' : '#49729B';
+      return { layers: [{ kind: 'dots', color, points: [x, layout.height * 0.2, 2, 0.7] }] };
+    }
+  });
+}
+```
+
+- `surface.scene` paints ordered layers in local CSS pixels. Use `surface.animate` for custom drawing. Ash schedules frames, masks `layout.composer` and supplies `delta` in seconds, zero for reduced motion. Keep simulations within `budget.maxParticles` and release resources in `dispose`. See `sdk/typescript/README.md` under **Animated home effects**.
+- Read `pointers` during `update`. Keep hover responses local and short-lived. Return small draggable `handles` where needed, end drags on `up` or `leave` and set `moving` only while an interaction settles. See `extensions/snow/browser/snow.ts` for an interactive example.
+- Run `pnpm test:unit src/ash/workbench/api/test/worker/homeEffectAnimation.test.ts src/ash/sessions/test/browser/conversationScenes.test.ts` and the effect's own tests. In **Select New Chat Effect**, switch providers. Check the title bar toggle, typing, reduced motion and teardown when the conversation starts.
 
 ## Preview declarative scene artwork in chat
 

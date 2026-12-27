@@ -49,6 +49,9 @@ async fn built_in_theme_creator_matches_desktop_requests_in_chinese_and_english(
         "Add dependent choices to my Ash slash command",
         "帮我开发一个 Ash Mod，包含两个场景",
         "Create a reusable Ash Mod with a scene gallery",
+        "给 Ash 做一个跟随鼠标的新对话特效",
+        "调整 Ash 的 homeEffect，让飘雪对鼠标更不敏感",
+        "Build a new chat effect for the Agent Window",
     ] {
         let input = [UserInput::Text { text: text.into() }];
         let selected = registry
@@ -88,6 +91,8 @@ async fn built_in_theme_creator_matches_desktop_requests_in_chinese_and_english(
         ("给我的游戏做一个 Mod", false),
         ("请修复侧边栏的滚动问题", false),
         ("给网站做一个动态背景", false),
+        ("给网站做一个首页特效", false),
+        ("Open a new chat in Ash", false),
         ("给网站做一个纯色主题", false),
         ("Create a solid color theme for a website", false),
         ("给 Bash 演示页做个动态背景", false),

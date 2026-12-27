@@ -191,9 +191,10 @@ export function activate(context: ash.ExtensionContext): void {
 }
 `);
 		const guide = await readFile(join(repository, 'crates/skills/assets/ash-mod-creator/SKILL.md'), 'utf8');
-		const counter = /```ts\r?\n([^]*?)\r?\n```/u.exec(guide);
+		const examples = Array.from(guide.matchAll(/```ts\r?\n([^]*?)\r?\n```/gu), match => match[1]);
+		const counter = examples.find(code => code.includes('export function activate('));
 		assert.ok(counter, 'The Mod authoring guide must include the TypeScript counter');
-		await writeFile(join(project, 'counter.ts'), counter[1]);
+		await writeFile(join(project, 'counter.ts'), counter);
 		await writeFile(join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', types: [], lib: ['ES2022'], outDir: 'dist' }, include: ['extension.ts', 'counter.ts'] }));
 		const require = createRequire(import.meta.url);
 		const compiler = resolve(dirname(require.resolve('@ash/typescript-compiler/package.json')), 'bin/tsc');
@@ -207,6 +208,9 @@ export function activate(context: ash.ExtensionContext): void {
 		// Compile the real home effect against the same package with only Worker globals.
 		const snow = join(project, 'snow');
 		await cp(join(repository, 'extensions/snow/browser'), snow, { recursive: true });
+		const homeEffect = examples.find(code => code.includes('export function createHomeEffect('));
+		assert.ok(homeEffect, 'The Mod authoring guide must include the Worker entry');
+		await writeFile(join(snow, 'homeEffect.ts'), homeEffect);
 		const sdkGuide = await readFile(join(installed, 'README.md'), 'utf8');
 		const virtualScene = /### Virtual scenes[^]*?```ts\r?\n([^]*?)\r?\n```/u.exec(sdkGuide);
 		assert.ok(virtualScene, 'The packed SDK must include the virtual scene example');
