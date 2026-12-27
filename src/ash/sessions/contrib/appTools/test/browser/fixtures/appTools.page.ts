@@ -48,7 +48,7 @@ import { ISessionGroupsService, SessionGroupsService } from '../../../../../../w
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { SessionsList } from '../../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
-import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { DialogService } from '../../../../../../workbench/services/dialogs/common/dialogService.js';
 import { ISecretStorageService, BaseSecretStorageService } from '../../../../../../platform/secrets/common/secrets.js';
@@ -66,6 +66,7 @@ import { BrowserTerminalProfileResolverService } from '../../../../../../workben
 import { ITerminalProcessService, type ITerminalProcessCreateOptions, type TerminalProcessProfileSelection } from '../../../../../../platform/terminal/common/terminal.js';
 import { OperatingSystem } from '../../../../../../base/common/platform.js';
 import { URI } from '../../../../../../base/common/uri.js';
+import { saveArtifactSessionBinding } from '../../../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { TestWorkspaceService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
@@ -152,6 +153,10 @@ const terminalCreations: ITerminalProcessCreateOptions[] = [];
 const profileSelections: TerminalProcessProfileSelection[] = [];
 const terminalViews: Array<{ id: string; focus: boolean | undefined; }> = [];
 const fixtureOptions = new URLSearchParams(location.search);
+if (fixtureOptions.has('artifacts')) {
+	await saveArtifactSessionBinding(storage, { sessionId: 'session-1', threadId: 'thread-1', kind: 'sheet', resource: URI.file('/report.csv') });
+	await saveArtifactSessionBinding(storage, { sessionId: 'session-2', threadId: 'follow-up', kind: 'docs', resource: URI.file('/notes.docx') });
+}
 if (fixtureOptions.has('leadingIcons')) document.body.classList.add('ash-workbench');
 const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(id => createSession({
 	sessionId: `session-${id}`, title: id === 2 ? fixtureOptions.get('rootTitle') ?? 'Task 2' : `Task ${id}`, status: 'active', nextApprovalMode: 'manual',
@@ -171,6 +176,7 @@ const container = document.createElement('main');
 if (fixtureOptions.has('leadingIcons')) container.classList.add('ash-sessions-window');
 document.body.append(container);
 const listModel = new SessionsListModelService(storage);
+if (fixtureOptions.has('legacyIcon')) storage.store('sessions.list.rowIcon.session:session-1', 'shuffle', StorageScope.PROFILE, StorageTarget.MACHINE);
 const services = resources.add(new InstantiationService());
 services.registerInstance(IStorageService, storage);
 services.registerInstance(IOpenerService, { open: async (resource: { toString(): string; }) => { openedUrls.push(resource.toString()); return true; } } as unknown as IOpenerService);

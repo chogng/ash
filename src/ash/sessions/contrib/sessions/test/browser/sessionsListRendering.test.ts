@@ -69,6 +69,14 @@ suite('Sessions list rendering', () => {
 			expect(duration).toBeLessThan(1);
 			await expect(project).toHaveAttribute('aria-expanded', String(chat));
 			await expect(tree.locator('[data-parent-project-id]')).toHaveCount(chat ? 1 : 0);
+			if (!chat) await project.click();
+			const child = tree.locator('.ash-sessions-list-row[data-parent-project-id]');
+			await expect(child).toBeVisible();
+			await expect(child.locator('.ash-session-leading-icon')).toHaveCount(0);
+			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
+			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
+			expect(childStart).toBeGreaterThan(start);
+			expect(childStart).toBeCloseTo((await project.locator('.ash-sessions-list-section-label').boundingBox())!.x, 0);
 		});
 	}
 

@@ -3833,7 +3833,16 @@ suite('sessions browser component', () => {
 		const list = page.locator('.ash-sessions-list:visible');
 		const indicator = list.getByRole('button', { name: '定时消息 (1)' });
 		await expect(indicator).toHaveCount(1);
-		await expect(indicator.locator('..')).toContainText('Task from Host A');
+		const row = list.locator('.ash-sessions-list-row').filter({ hasText: 'Task from Host A' });
+		const trailing = row.locator('.ash-sessions-list-trailing');
+		await expect(trailing.locator('.ash-session-scheduled-indicator')).toHaveCount(1);
+		const initial = (await indicator.boundingBox())!;
+		expect((await trailing.boundingBox())!.width).toBeCloseTo(initial.width, 0);
+		await row.hover();
+		const more = trailing.locator('.ash-sessions-list-actions');
+		await expect(more).toHaveCSS('opacity', '1');
+		const clock = (await indicator.boundingBox())!;
+		expect(clock.x + clock.width).toBeLessThanOrEqual((await more.boundingBox())!.x);
 		await indicator.press('Enter');
 		const card = page.locator('.ash-session-scheduled-card');
 		await expect(card).toContainText('Check the pending build');

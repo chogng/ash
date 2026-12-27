@@ -9,7 +9,6 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService, StorageScope, StorageTarget, type IStorageValueChangeEvent } from '../../../../../platform/storage/common/storage.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ChatListCatalog, groupChatList, type ChatListEntry, type ChatListForkEvidence, type ChatListForkReference, type ChatListSnapshot, type ChatListSource } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { ChatListForks } from '../../../../../workbench/contrib/sessions/browser/chat/chatListForks.js';
 
@@ -47,9 +46,7 @@ suite('Ash chat list model', () => {
 			}
 		}
 		const { storage } = forkRecoveryStorage();
-		const list = new SessionsListModelService(storage);
 		using services = new InstantiationService();
-		services.registerInstance(ISessionsListModelService, list);
 		services.registerInstance(IStorageService, storage);
 		using catalog = services.createInstance(ChatListCatalog, [new SyncDescriptor(Source)]);
 		const window = {} as Window & typeof globalThis;
@@ -67,34 +64,6 @@ suite('Ash chat list model', () => {
 		assert.equal(detached, 0);
 		chat.dispose();
 		assert.equal(detached, 1);
-	});
-
-	test('owns catalog icon storage and moves an icon when a source replaces an identity', () => {
-		using retired = new Emitter<{ key: string; replacementKey?: string; }>();
-		class Source implements ChatListSource {
-			readonly snapshot = constObservable({ entries: [] });
-			readonly onDidRetirePreferenceIdentity = retired.event;
-		}
-		const values = new Map([['sessions.chat.icon:opaque-original', 'folder']]);
-		const storage = {
-			keys: () => [...values.keys()], remove: (key: string) => values.delete(key),
-			get: (key: string) => values.get(key),
-			store: (key: string, value: string | undefined) => value === undefined ? values.delete(key) : values.set(key, value),
-			onDidChangeValue: Event.None,
-		} as unknown as IStorageService;
-		const list = new SessionsListModelService(storage);
-		using services = new InstantiationService();
-		services.registerInstance(ISessionsListModelService, list);
-		services.registerInstance(IStorageService, storage);
-		using catalog = services.createInstance(ChatListCatalog, [new SyncDescriptor(Source)]);
-
-		assert.equal(list.getRowIcon('opaque-original', 'catalog'), 'folder');
-		retired.fire({ key: 'opaque-original', replacementKey: 'opaque-replacement' });
-		assert.equal(list.getRowIcon('opaque-original', 'catalog'), undefined);
-		assert.equal(list.getRowIcon('opaque-replacement', 'catalog'), 'folder');
-		list.setRowIcon('opaque-next', 'chat', 'catalog');
-		retired.fire({ key: 'opaque-replacement', replacementKey: 'opaque-next' });
-		assert.equal(list.getRowIcon('opaque-next', 'catalog'), 'chat');
 	});
 
 	test('groups records by membership and pin state regardless of which catalog supplied them', () => {

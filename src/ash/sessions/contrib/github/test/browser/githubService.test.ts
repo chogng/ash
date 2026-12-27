@@ -789,10 +789,11 @@ suite('sessionGitHub browser component', () => {
 		await page.goto('/sessionGitHub.html');
 		const pills = page.locator('.ash-session-chat-input-pr');
 		const first = pills.filter({ hasText: 'one #7' });
-		const sidebar = page.locator('.ash-sessions-list-item');
+		const sidebar = page.locator('.ash-sessions-list-row .ash-sessions-list-status');
 		await expect(pills).toHaveCount(2);
 		await expect(first).toHaveAccessibleName(/Changes in one · Open/);
 		await expect(sidebar.locator('[data-ash-icon-id="git-pull-request"]')).toHaveCount(1);
+		await expect(page.locator('.ash-sessions-list-item [data-ash-icon-id]')).toHaveCount(0);
 		await expect.poll(() => pills.locator('.ash-icon').evaluateAll(elements => elements.map(element => element.getAttribute('aria-hidden')))).toEqual(['true', 'true']);
 		await first.focus();
 		await page.keyboard.press('Enter');
@@ -821,7 +822,7 @@ suite('sessionGitHub browser component', () => {
 		expect(await first.evaluate(element => element.getBoundingClientRect().right <= element.parentElement!.getBoundingClientRect().right)).toBe(true);
 		await page.evaluate(() => window.ashSessionGitHub.changeBranch());
 		await expect(pills).toHaveCount(0);
-		await expect(sidebar.locator('.ash-sessions-list-pr')).toBeHidden();
+		await expect(sidebar.locator('[data-ash-icon-id]')).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionGitHub.dispose());
 		await expect(page.locator('.ash-session-chat-input-prs')).toHaveCount(0);
 		expect(errors).toEqual([]);

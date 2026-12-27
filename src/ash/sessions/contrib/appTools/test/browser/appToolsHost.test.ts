@@ -18,7 +18,6 @@ suite('appTools browser component', () => {
 			const list = page.locator('.ash-sessions-list');
 			await list.evaluate(node => {
 				node.style.inlineSize = '260px';
-				node.style.blockSize = '320px';
 			});
 			const short = list.getByRole('button', { name: 'Task 1', exact: true });
 			for (const title of [rootTitle, nestedTitle]) {
@@ -51,50 +50,70 @@ suite('appTools browser component', () => {
 		});
 	}
 
-	test('Code and Agent lists share the leading icon picker and saved row icons', async function () {
+	test('Code and Chat ignore previously saved session icons', async () => {
 		const { page } = browserTests;
-		await page.goto('/appTools.html?leadingIcons&locale=zh-CN');
-		const row = page.locator('[data-item="session:session-1"]');
-		const trigger = row.getByRole('button', { name: '更换「Task 1」的图标' });
-		const picker = page.getByRole('dialog', { name: '更换图标', exact: true });
-		await expect(trigger.locator('[data-ash-icon-id="circle"]')).toBeVisible();
-		await trigger.press('Enter');
-		// This glyph is only present in the Agent Window font.
-		const search = picker.getByRole('combobox', { name: '搜索图标' });
-		await search.fill('shuffle');
-		await expect(picker.getByRole('option', { name: 'shuffle', exact: true }).locator('.ash-icon-shuffle')).toHaveCSS('font-family', /Ash UI Variable/);
-		await search.fill('folder');
-		await picker.getByRole('option', { name: 'folder', exact: true }).click();
-		await expect(trigger).toBeFocused();
-		await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
-		await page.goto('/appTools.html?leadingIcons&chatMode&locale=zh-CN');
-		await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
-		await page.goto('/appTools.html?leadingIcons&working&locale=zh-CN');
-		await expect(trigger.locator('.ash-pixel-spinner')).toBeVisible();
-		await page.goto('/appTools.html?leadingIcons&locale=zh-CN');
-		await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
-		await trigger.press('Enter');
-		const reset = picker.getByRole('button', { name: '恢复默认图标' });
-		await reset.press('Escape');
-		await expect(picker).toHaveCount(0);
-		await expect(trigger).toBeFocused();
-		await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
-		await trigger.press('Enter');
-		await reset.click();
-		await expect(trigger.locator('[data-ash-icon-id="circle"]')).toBeVisible();
+		for (const mode of ['Code', 'Chat']) {
+			await page.goto(`/appTools.html?leadingIcons&legacyIcon&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
+			const row = page.locator('[data-item="session:session-1"]');
+			await expect(row.getByRole('button', { name: 'Task 1', exact: true })).toBeVisible();
+			await expect(row.locator('.ash-session-leading-icon')).toHaveCount(0);
+		}
 	});
 
 	for (const mode of ['Code', 'Chat']) {
-		test(`${mode} working session keeps the pixel animation and pauses it offscreen`, async () => {
+		test(`${mode} shares the More position with artifacts and branches without shifting the title`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/appTools.html?leadingIcons&nested&artifacts&locale=en${mode === 'Chat' ? '&chatMode' : ''}`);
+			const list = page.locator('.ash-sessions-list');
+			await list.evaluate(node => { node.style.inlineSize = '260px'; });
+			const start = (await list.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
+			for (const [name, icon, detail] of [['Task 1', 'sheet'], ['Task 2', 'git-branch'], ['Follow-up', 'fork', 'docs']]) {
+				const button = page.getByRole('button', { name, exact: true });
+				const row = list.locator('.ash-sessions-list-row').filter({ has: button });
+				const title = button.locator('.ash-sessions-list-label');
+				const trailing = row.locator('.ash-sessions-list-trailing');
+				const status = trailing.locator('.ash-sessions-list-status:not(.ash-sessions-list-secondary)');
+				const secondary = trailing.locator('.ash-sessions-list-secondary');
+				await expect(status).toHaveCSS('opacity', '1');
+				await expect(status.locator('[data-ash-icon-id]')).toHaveAttribute('data-ash-icon-id', icon);
+				await expect(button.locator('[data-ash-icon-id]')).toHaveCount(0);
+				const left = (await title.boundingBox())!.x;
+				expect(left).toBeCloseTo(start + (name === 'Follow-up' ? 12 : 0), 0);
+				const bounds = (await status.boundingBox())!;
+				const group = (await trailing.boundingBox())!;
+				expect(group.x + group.width).toBeCloseTo(bounds.x + bounds.width, 0);
+				expect(group.width).toBeCloseTo(bounds.width * (detail ? 2 : 1), 0);
+				if (detail) {
+					await expect(secondary.locator('[data-ash-icon-id]')).toHaveAttribute('data-ash-icon-id', detail);
+					await expect(secondary).toHaveCSS('opacity', '1');
+				}
+				await button.hover();
+				await expect(status).toHaveCSS('opacity', '0');
+				if (detail) {
+					await expect(secondary).toHaveCSS('opacity', '1');
+					expect((await secondary.boundingBox())!.x).toBeCloseTo(group.x, 0);
+				}
+				await expect(row.locator('.ash-sessions-list-actions button')).toHaveCount(1);
+				const more = (await row.getByRole('button', { name: 'More actions', exact: true }).boundingBox())!;
+				expect(bounds.x + bounds.width / 2).toBeCloseTo(more.x + more.width / 2, 0);
+				expect(bounds.y + bounds.height / 2).toBeCloseTo(more.y + more.height / 2, 0);
+				expect((await title.boundingBox())!.x).toBeCloseTo(left, 0);
+			}
+		});
+
+		test(`${mode} working status shares a grid cell with More and pauses its animation offscreen`, async () => {
 			const { page } = browserTests;
 			await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
-			await page.goto(`/appTools.html?leadingIcons&working&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
-			const trigger = page.getByRole('button', { name: '更换「Task 1」的图标' });
-			const spinner = trigger.locator('.ash-pixel-spinner');
+			await page.goto(`/appTools.html?leadingIcons&working&artifacts&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
+			const row = page.locator('[data-item="session:session-1"]');
+			const status = row.locator('.ash-sessions-list-status:not(.ash-sessions-list-secondary)');
+			const secondary = row.locator('.ash-sessions-list-secondary');
+			const spinner = status.locator('.ash-pixel-spinner');
+			const toolbar = row.locator('.ash-sessions-list-actions');
+			const more = toolbar.locator('[data-action-id="sessions.list.more"] button');
 			const list = page.locator('.ash-sessions-list');
 			await list.evaluate(node => {
 				node.style.inlineSize = '260px';
-				node.style.blockSize = '320px';
 			});
 			await expect(spinner).toBeInViewport();
 			await expect(spinner).toHaveCSS('background-image', 'none');
@@ -105,9 +124,44 @@ suite('appTools browser component', () => {
 			await expect(pixel).toHaveCSS('animation-name', 'ash-pixel-spinner-pulse');
 			await expect(pixel).toHaveCSS('animation-play-state', 'running');
 			await list.screenshot({ path: browserTests.info.outputPath(`session-working-${mode}.png`) });
-			await trigger.evaluate(node => { node.style.transform = 'translateY(-100vh)'; });
+			await expect(status).toHaveCSS('opacity', '1');
+			await expect(toolbar).toHaveCSS('opacity', '0');
+			const trailing = row.locator('.ash-sessions-list-trailing');
+			await expect(trailing).toHaveCSS('display', 'grid');
+			await expect(secondary.locator('[data-ash-icon-id="sheet"]')).toHaveCount(1);
+			await expect(secondary).toHaveCSS('opacity', '1');
+			await expect(secondary).toHaveCSS('pointer-events', 'none');
+			await expect(secondary).toHaveJSProperty('inert', true);
+			const left = (await secondary.boundingBox())!;
+			await expect(status).toHaveCSS('pointer-events', 'none');
+			await expect(status).toHaveJSProperty('inert', true);
+			await expect(toolbar).toHaveCSS('pointer-events', 'none');
+			const bounds = (await status.boundingBox())!;
+			expect(left.x + left.width).toBeLessThanOrEqual(bounds.x);
+			const title = row.locator('.ash-sessions-list-title-viewport');
+			const viewport = (await title.boundingBox())!;
+			expect(viewport.x + viewport.width).toBeLessThan(left.x);
+			const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+			expect(await row.locator('.ash-sessions-list-item').evaluate((button, { x, y }) =>
+				button.contains(button.ownerDocument.elementFromPoint(x, y)), center)).toBe(true);
+			await row.hover();
+			await expect(status).toHaveCSS('opacity', '0');
+			await expect(toolbar).toHaveCSS('opacity', '1');
+			await expect(secondary).toHaveCSS('opacity', '1');
+			expect(await secondary.boundingBox()).toEqual(left);
+			expect(await title.boundingBox()).toEqual(viewport);
+			await page.mouse.move(center.x, center.y);
+			await expect(more).toBeVisible();
+			expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
+			expect(await status.evaluate(node => node.matches(':hover'))).toBe(false);
+			const action = (await more.boundingBox())!;
+			expect(center.x).toBeCloseTo(action.x + action.width / 2, 0);
+			expect(center.y).toBeCloseTo(action.y + action.height / 2, 0);
+			await page.mouse.move(0, 0);
+			await expect(status).toHaveCSS('opacity', '1');
+			await status.evaluate(node => { node.style.transform = 'translateY(-100vh)'; });
 			await expect(pixel).toHaveCSS('animation-play-state', 'paused');
-			await trigger.evaluate(node => { node.style.transform = ''; });
+			await status.evaluate(node => { node.style.transform = ''; });
 			await expect(pixel).toHaveCSS('animation-play-state', 'running');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
 			await expect(pixel).toHaveCSS('animation-name', 'none');

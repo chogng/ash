@@ -582,17 +582,22 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assertProjectConversations(1, '1 session');
 	const member = (section: string) => list.domNode.querySelector(`[data-parent-section="${section}"][data-row-order-id="member"]`);
 	const circle = `[data-ash-icon-id="${Lxicon.circle.id}"]`;
-	assert.ok(member('recent')?.querySelector(circle));
+	assert.ok(member('recent'));
+	assert.equal(member('recent')?.querySelector(circle), null);
 	const projectRow = list.domNode.querySelector('[data-parent-project-id="release"][data-row-order-id="member"]')!;
 	assert.equal(projectRow.querySelector(circle), null);
 	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 10 } });
 	sessionsChanged.fire();
-	assert.ok(projectRow.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
+	assert.ok(projectRow.querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.question.id}"]`));
 	projectButton.click();
 	assert.ok(member('recent'));
 	assert.equal(projectStatus(projectButton), 'Needs input');
 	assert.ok(projectButton.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
-	currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 11 } });
+	currentSession = copySession(session, { management: { status: 'completed', statusChangedAtUnixMs: 11 } });
+	sessionsChanged.fire();
+	assert.ok(member('recent')?.querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.check.id}"]`));
+	assert.equal(projectStatus(projectButton), '');
+	currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 12 } });
 	sessionsChanged.fire();
 	assert.equal(projectStatus(projectButton), 'Working');
 	projectButton.click();
@@ -789,20 +794,20 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, false);
 });
 
-test('Chat sidebar groups artifacts by type and shows them when ready for review', async () => {
+test('Chat sidebar keeps the artifact icon separate from the conversation status', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-icons', flushInterval: 0 });
 	const owner = { sessionId: 'chat', threadId: 'root' };
 	const row: SessionsCatalogRow = {
-		id: 'chat', sessionId: owner.sessionId, rootThreadId: owner.threadId, sidebarIcon: Lxicon.chatSession,
-		title: 'Sales', selected: false, setIcon() { }, organization: () => undefined, getActions: () => [], open() { },
+		id: 'chat', sessionId: owner.sessionId, rootThreadId: owner.threadId,
+		title: 'Sales', selected: false, organization: () => undefined, getActions: () => [], open() { },
 	};
 	const catalog = (entry: SessionsCatalogRow): SessionsCatalogSnapshot => ({
 		sections: [{ key: 'recent', rows: [entry], projects: [] }],
 		loading: false,
 	});
-	const withStatus = (status: 'readyForReview' | 'needsInput' | 'failed' | 'working') => {
+	const withStatus = (status: 'readyForReview' | 'needsInput' | 'failed' | 'working' | 'completed') => {
 		const management = { status, statusChangedAtUnixMs: 1 };
 		return { ...row, status: getSessionListStatus(management, sessionManagementLabel(management)) };
 	};
@@ -817,38 +822,53 @@ test('Chat sidebar groups artifacts by type and shows them when ready for review
 		accessibility: chatCatalogAccessibility,
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
-	const icon = () => list.domNode.querySelector('.ash-session-status-icon-layer [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
-	assert.equal(icon(), Lxicon.sheet.id);
-	assert.match(list.domNode.querySelector('.ash-sessions-list-item')!.getAttribute('aria-label')!, /Ready for review/);
+	const icon = () => list.domNode.querySelector('.ash-sessions-list-status:not(.ash-sessions-list-secondary) [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
+	const secondary = () => list.domNode.querySelector('.ash-sessions-list-secondary [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
+	const button = list.domNode.querySelector('.ash-sessions-list-item')!;
+	assert.equal(list.domNode.querySelector('.ash-session-leading-icon'), null);
+	assert.equal(button.querySelector('[data-ash-icon-id]'), null);
+	assert.equal(icon(), Lxicon.codeReview.id);
+	assert.equal(secondary(), Lxicon.sheet.id);
+	assert.match(button.getAttribute('aria-label')!, /Ready for review/);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/second.csv') });
+	assert.equal(icon(), Lxicon.codeReview.id);
+	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.sheet.id);
+	assert.equal(secondary(), undefined);
 	const doc = URI.file('/report.docx');
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'docs', resource: doc });
 	assert.equal(icon(), Lxicon.artifacts.id);
-	assert.match(list.domNode.querySelector('.ash-session-leading-icon button')!.getAttribute('aria-label')!, /Sheets × 2 · Docs × 1/);
+	assert.equal(button.getAttribute('aria-description'), 'Sheets × 2 · Docs × 1');
 	snapshot.set(catalog(withStatus('needsInput')), undefined);
+	assert.equal(secondary(), Lxicon.artifacts.id);
 	removeArtifactSessionBindings(storage, owner.sessionId, new Set([doc.toString()]));
 	assert.equal(icon(), Lxicon.question.id);
-	snapshot.set(catalog(review), undefined);
+	assert.equal(secondary(), Lxicon.sheet.id);
+	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.sheet.id);
 	removeArtifactSessionBindings(storage, owner.sessionId);
-	assert.equal(icon(), Lxicon.codeReview.id);
+	assert.equal(icon(), undefined);
+	assert.equal(button.hasAttribute('aria-description'), false);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	assert.equal(icon(), Lxicon.slides.id);
 	snapshot.set(catalog(withStatus('failed')), undefined);
 	assert.equal(icon(), Lxicon.error.id);
 	snapshot.set(catalog(withStatus('working')), undefined);
 	assert.equal(icon(), Lxicon.sync.id);
-	snapshot.set(catalog(review), undefined);
-	assert.equal(icon(), Lxicon.slides.id);
+	assert.equal(secondary(), Lxicon.slides.id);
+	snapshot.set(catalog(withStatus('completed')), undefined);
+	assert.equal(icon(), Lxicon.check.id);
+	assert.equal(secondary(), Lxicon.slides.id);
 	snapshot.set(catalog(row), undefined);
+	assert.equal(icon(), Lxicon.slides.id);
+	assert.equal(secondary(), undefined);
 	removeArtifactSessionBindings(storage, owner.sessionId);
-	assert.equal(icon(), Lxicon.chatSession.id);
+	assert.equal(icon(), undefined);
 	registerUntitledArtifact(storage, doc, () => true);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'docs', resource: doc });
 	assert.equal(icon(), Lxicon.docs.id);
 	resolveUntitledArtifact(storage, doc, false);
-	assert.equal(icon(), Lxicon.chatSession.id);
+	assert.equal(icon(), undefined);
 });
 
 test('recycling a conversation cancels pending menu actions and binds the button to its new target', async () => {
@@ -890,15 +910,15 @@ test('recycling a conversation cancels pending menu actions and binds the button
 	assert.deepEqual(opened, ['Second']);
 });
 
-test('Chat sidebar reuses the session preview and updates it when the catalog changes', () => {
+test('Chat sidebar updates the session preview and keeps only More in the toolbar across pin changes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-preview', flushInterval: 0 });
 	const updatedAt = new Date('2026-01-05T14:00:00Z');
 	const createdAt = new Date('2026-01-04T13:00:00Z');
 	const row: SessionsCatalogRow = {
-		id: 'chat-preview', sidebarIcon: Lxicon.chatSession, title: 'Chat conversation', selected: false,
-		createdAt: createdAt.getTime(), updatedAt: updatedAt.getTime(), pinned: true,
+		id: 'chat-preview', title: 'Chat conversation', selected: false,
+		createdAt: createdAt.getTime(), updatedAt: updatedAt.getTime(), pinned: true, setPinned() { },
 		organization: () => undefined, getActions: () => [], open() { },
 	};
 	const catalog = (conversation: SessionsCatalogRow, projectTitle: string, projectUpdatedAt?: number, projectRows = [conversation]): SessionsCatalogSnapshot => ({
@@ -937,6 +957,8 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="chat-preview"] .ash-sessions-list-item')!;
+	const rowActions = (section: string) => [...list.domNode.querySelectorAll<HTMLElement>(`[data-parent-section="${section}"] .ash-sessions-list-actions [data-action-id]`)].map(action => action.dataset.actionId);
+	assert.deepEqual(rowActions('pinned'), ['sessions.list.more']);
 	const preview = (target = button) => {
 		const render = hovers.get(target);
 		assert.ok(typeof render === 'function');
@@ -967,15 +989,14 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	assert.equal(updatedProject.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, updatedAt.toISOString());
 	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '1 chat']);
 	assert.equal(list.domNode.querySelector('[data-parent-project="project:research"]'), null);
-	const bubble = `[data-ash-icon-id="${Lxicon.chatSession.id}"]`;
-	assert.ok(list.domNode.querySelector(`[data-item="chat-preview"] ${bubble}`));
+	assert.equal(list.domNode.querySelector('[data-item="chat-preview"] .ash-session-leading-icon'), null);
 	const unpinned = { ...row, pinned: false };
 	snapshot.set(catalog(unpinned, 'Research'), undefined);
+	assert.deepEqual(rowActions('recent'), ['sessions.list.more']);
 	if (project().getAttribute('aria-expanded') === 'false') project().click();
 	const child = () => list.domNode.querySelector('[data-parent-project="project:research"]')!;
-	assert.ok(list.domNode.querySelector(`[data-parent-section="recent"] ${bubble}`));
-	assert.ok(child().querySelector('.ash-session-leading-icon'));
-	assert.equal(child().querySelector(bubble), null);
+	assert.equal(list.domNode.querySelector('[data-parent-section="recent"] .ash-session-leading-icon'), null);
+	assert.equal(child().querySelector('.ash-session-leading-icon'), null);
 	const active: SessionsCatalogRow = { ...unpinned, selected: true, status: { kind: 'static', label: 'Question', icon: Lxicon.question } };
 	const projectChat = () => child().querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	const recentChat = () => list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="recent"] .ash-sessions-list-item')!;
@@ -1079,9 +1100,10 @@ test('Conversation branches expand independently and keep their state through re
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using locale = toDisposable(resetNlsResolver);
+	let openedSource: string | undefined;
 	const row = (id: string, title: string, source?: SessionsCatalogRow): SessionsCatalogRow => ({
 		id, title, selected: false,
-		forkSource: source && { id: source.id, title: source.title },
+		forkSource: source && { id: source.id, title: source.title, open() { openedSource = source.id; } },
 		organization: () => undefined, getActions: () => [], open() { },
 	});
 	const first = row('first', 'First root');
@@ -1095,21 +1117,23 @@ test('Conversation branches expand independently and keep their state through re
 	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
 	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
+	let menu: IContextMenuDelegate | undefined;
+	const contextMenus = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const makeList = () => new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
 		accessibility: chatCatalogAccessibility,
-	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
+	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, contextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
 	using list = makeList();
 	const item = (list: TestSessionsList, id: string) => [...list.domNode.querySelectorAll<HTMLElement>('[data-item]')].find(row => row.dataset.item === id);
-	const toggle = (list: TestSessionsList, id: string) => item(list, id)?.querySelector<HTMLButtonElement>('button[aria-label="聊天分支"]');
+	const branch = (list: TestSessionsList, id: string) => item(list, id)?.querySelector<HTMLButtonElement>('.ash-sessions-list-item');
 	const shortcut = (root: SessionsCatalogRow, child: SessionsCatalogRow) => JSON.stringify(['fork', root.id, child.id]);
 	const press = (button: HTMLElement, key: string) => {
 		button.focus();
 		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 	};
 	const title = () => item(list, first.id)!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
-	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'false');
+	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
 	title().focus();
 	title().dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
@@ -1120,32 +1144,42 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(item(list, second.id), undefined);
 	press(find, 'Escape');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
-	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'false');
+	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(title().getAttribute('aria-label'), 'First root. 需要回应');
 	assert.ok(item(list, first.id)?.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	press(title(), 'ArrowRight');
-	toggle(list, second.id)!.click();
-	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'true');
+	press(branch(list, second.id)!, 'ArrowRight');
+	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(title().getAttribute('aria-label'), 'First root');
-	assert.equal(toggle(list, second.id)?.getAttribute('aria-expanded'), 'true');
+	assert.equal(branch(list, second.id)?.getAttribute('aria-expanded'), 'true');
 	assert.ok(item(list, shortcut(second, secondChild)));
 	assert.ok(item(list, shortcut(first, nested)));
+	const nestedRow = item(list, shortcut(first, nested))!;
+	assert.equal(nestedRow.querySelector('.ash-session-leading-icon'), null);
+	assert.ok(nestedRow.querySelector('.ash-sessions-list-status [data-ash-icon-id="question"]'));
+	assert.ok(item(list, shortcut(second, secondChild))!.querySelector('.ash-sessions-list-status [data-ash-icon-id="fork"]'));
+	press(branch(list, shortcut(first, nested))!, 'ContextMenu');
+	const source = menu!.getActions().find(action => action.id === 'sessions.openForkSource')!;
+	assert.equal(source.label, '转到来源会话');
+	source.run();
+	assert.equal(openedSource, firstChild.id);
+	menu!.onHide?.(false);
 	const childTitle = () => item(list, shortcut(first, firstChild))!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	press(title(), 'ArrowRight');
 	assert.equal(dom.window.document.activeElement, childTitle());
 	press(childTitle(), 'ArrowLeft');
-	assert.equal(toggle(list, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
+	assert.equal(branch(list, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, nested)), undefined);
 	assert.equal(childTitle().getAttribute('aria-label'), 'First branch. 需要回应');
 	press(childTitle(), 'ArrowLeft');
 	assert.equal(dom.window.document.activeElement, title());
 
 	snapshot.set({ ...snapshot.get(), sections: [{ key: 'recent', rows: [{ ...first, setPinned() { } }, second], projects: [] }] }, undefined);
-	assert.equal(toggle(list, first.id)?.getAttribute('aria-expanded'), 'true');
+	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'true');
 	using restored = makeList();
-	assert.equal(toggle(restored, first.id)?.getAttribute('aria-expanded'), 'true');
-	assert.equal(toggle(restored, second.id)?.getAttribute('aria-expanded'), 'true');
-	assert.equal(toggle(restored, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
+	assert.equal(branch(restored, first.id)?.getAttribute('aria-expanded'), 'true');
+	assert.equal(branch(restored, second.id)?.getAttribute('aria-expanded'), 'true');
+	assert.equal(branch(restored, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
 });
 
 test('SessionsList retains explicit fork rows and focus while refreshing', async () => {
@@ -1400,20 +1434,26 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(button.parentElement?.querySelector('[aria-live="polite"]')?.textContent, 'Needs input');
 	assert.equal(summaries.get(button), renderPreview);
 	assert.equal(button.getAttribute('aria-label'), 'Background session. Needs input. fixture/repo #7 · Synthetic PR · Open · Checks failed');
-	assert.equal(button.querySelector('[data-ash-icon-id="git-pull-request-error"]')?.getAttribute('aria-hidden'), 'true');
+	assert.equal(button.querySelector('[data-ash-icon-id]'), null);
+	assert.ok(button.parentElement?.querySelector('.ash-sessions-list-status [data-ash-icon-id="question"]'));
+	assert.ok(button.parentElement?.querySelector('.ash-sessions-list-secondary [data-ash-icon-id="git-pull-request-error"]'));
+	assert.equal(button.parentElement?.querySelectorAll('.ash-sessions-list-status:not(:empty)').length, 2);
 	assert.equal(button.getAttribute('aria-current'), 'false');
 	assert.equal(dom.window.document.activeElement, button);
 	assert.equal(list.getViewState().top, 37);
 	assert.deepEqual(opened, []);
-	const toggle = list.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.list.threads"] button')!;
-	assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-	toggle.click();
-	assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+	assert.equal(button.getAttribute('aria-expanded'), 'true');
+	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+	const collapse = menu!.getActions().find(action => action.id === 'sessions.list.toggleBranches')!;
+	assert.equal(collapse.label, 'Collapse branches');
+	collapse.run();
+	menu!.onHide?.(false);
+	assert.equal(button.getAttribute('aria-expanded'), 'false');
 	assert.equal(list.domNode.querySelector('[data-item^="chat:"]'), null);
 	assert.equal(new SessionsListStateStorage('chat', storage).getSavedCollapseState('session:background'), true);
 	button.focus();
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-	assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+	assert.equal(button.getAttribute('aria-expanded'), 'true');
 	assert.ok(list.domNode.querySelector('[data-item^="chat:"]'));
 	assert.deepEqual(opened, []);
 	const more = list.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.list.more"] button')!;
@@ -1425,7 +1465,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(menu!.iconPlacement, 'none');
 	assert.deepEqual(actions.map(action => action.menuShortcut).filter(Boolean), ['P', 'R', 'A', menuDeleteKey]);
 	assert.deepEqual(actions.map(action => action.id), [
-		'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject', 'agentSession.moveToGroup',
+		'sessions.list.toggleBranches', 'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject', 'agentSession.moveToGroup',
 		'sessions.copyConversation', 'agentSession.archive', 'agentSession.delete',
 	]);
 	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);

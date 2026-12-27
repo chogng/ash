@@ -277,11 +277,10 @@ for (const locale of ['en', 'zh-CN']) {
 			if (await auto.isChecked()) await auto.press('Space');
 			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 			await search.fill(model.model); await expect(picker.getByRole('menuitemradio')).toHaveCount(1); await search.press('Enter');
-			// Keep row order stable while status changes update the last activity time.
-			await page.locator('.ash-tree-row[data-tree-id="section:projects"]').hover();
-			await page.locator('.ash-sessions-list-more').getByRole('button', { name: locale === 'zh-CN' ? '更多会话操作' : 'More Sessions Actions', exact: true }).click();
+			// Keep the background row in the virtual viewport while its last activity changes.
+			await page.locator('.ash-sessions-list:visible .ash-sessions-list-more').getByRole('button', { name: locale === 'zh-CN' ? '更多会话操作' : 'More Sessions Actions', exact: true }).press('Enter');
 			await page.getByRole('menuitem', { name: locale === 'zh-CN' ? '排序方式 最近更新' : 'Sort By Last Updated', exact: true }).press('ArrowRight');
-			await page.getByRole('menuitemradio', { name: locale === 'zh-CN' ? '创建日期' : 'Date Created', exact: true }).click();
+			await page.getByRole('menuitemradio', { name: locale === 'zh-CN' ? '名称' : 'Name', exact: true }).click();
 			await expect(active().locator('.ash-chat-input-model-action')).toHaveText(model.model);
 			await editor.waitForEditorFocus();
 			await editor.waitForTypeInEditor('Keep the unsent management draft');
@@ -289,10 +288,14 @@ for (const locale of ['en', 'zh-CN']) {
 			await active().hover();
 			await page.evaluate(observeDetails);
 			const row = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-list-item').filter({ hasText: 'Background management' });
-			const assertStatus = (label: string, glyph: string): Promise<void> => test.step(`Verify sidebar status icon for ${label}`, async () => {
+			const assertStatus = (label: string, glyph?: string): Promise<void> => test.step(`Verify sidebar status icon for ${label}`, async () => {
 				await expect(row()).toHaveAccessibleName(new RegExp(`^Background management\\. ${label}(?:\\.|$)`, 'u'));
 				await expect(row()).toHaveText('Background management');
-				const layer = row().locator('..').locator('.ash-session-status-icon-layer');
+				const layer = row().locator('..').locator('.ash-sessions-list-status .ash-session-status-icon-layer');
+				if (!glyph) {
+					await expect(layer).toHaveCount(0);
+					return;
+				}
 				await expect(layer).toHaveCount(1);
 				if (glyph === 'working') {
 					await expect(layer.locator('.ash-pixel-spinner, [data-ash-icon-id="sync"]')).toBeVisible();
@@ -300,7 +303,7 @@ for (const locale of ['en', 'zh-CN']) {
 					await expect(layer.locator(`[data-ash-icon-id="${glyph}"]`)).toBeVisible();
 				}
 			});
-			await assertStatus(copy.idle, 'circle');
+			await assertStatus(copy.idle);
 			const rowHeight = (await row().boundingBox())!.height;
 			// Keep the row focused and dismiss its accessible preview for the passive assertions.
 			await row().press('Escape');
@@ -341,7 +344,7 @@ for (const locale of ['en', 'zh-CN']) {
 			const stopped = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: root.threadId });
 			await client.request(APP_SERVER_METHODS['session/request'], interrupt);
 			expect((await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: root.threadId })).thread).toEqual(stopped.thread);
-			await assertStatus(copy.stopped, 'circle'); await preserve();
+			await assertStatus(copy.stopped); await preserve();
 			await start(root.threadId, 'fixture-failure');
 			await expect.poll(() => branchState(root.threadId), { timeout: 30_000 }).toBe('failed');
 			await assertStatus(copy.failed, 'error'); await preserve();
@@ -375,7 +378,7 @@ for (const locale of ['en', 'zh-CN']) {
 			}
 			await workbench.page.locator('[data-action-id="ash.chat.input.interrupt"] button:visible').click();
 			await expect.poll(() => branchState(root.threadId)).toBe('stopped');
-			await assertStatus(copy.stopped, 'circle');
+			await assertStatus(copy.stopped);
 			const finalRequests = await page.evaluate(() => (window as Window & { sessionStateRequests?: { method: string; sessionId?: string; }[]; }).sessionStateRequests!);
 			expect(finalRequests.filter(request => request.sessionId === sessionId && ['session/read', 'session/subscribe', 'session/thread/read'].includes(request.method))).toEqual([]);
 			await writeFile(testInfo.outputPath('management-transitions.json'), JSON.stringify({ locale, session: await read(), productRequests: finalRequests, stoppedReplay: stopped.thread }, null, 2));
@@ -394,7 +397,7 @@ for (const locale of ['en', 'zh-CN']) {
 			} else {
 				page = await agentsWorkbench.reopenAgentsWindow(application, page);
 			}
-			await assertStatus(copy.stopped, 'circle');
+			await assertStatus(copy.stopped);
 			await expect(active()).toHaveAttribute('data-untitled-session-id', draftId!);
 			await new Editor(active()).waitForEditorContents(text => text === 'Keep the unsent management draft');
 			await row().click();
