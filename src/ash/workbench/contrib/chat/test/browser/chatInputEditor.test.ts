@@ -1125,8 +1125,8 @@ test('Chat slash provider finds description text without preselecting it', async
 	using model = new TextModel('/workspace');
 	const result = await createChatCommandCompletionProvider(catalog).provideCompletionItems(model, new Position(1, 11), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
 	assert.deepEqual(result?.suggestions.map(item => [item.label, item.preselect, item.detailMatchIndices]), [
-		['/config', false, [5, 6, 7, 8, 9, 10, 11, 12, 13]],
-		['/doctor', false, [8, 9, 10, 11, 12, 13, 14, 15, 16]],
+		['config', false, [5, 6, 7, 8, 9, 10, 11, 12, 13]],
+		['doctor', false, [8, 9, 10, 11, 12, 13, 14, 15, 16]],
 	]);
 });
 
@@ -1177,14 +1177,14 @@ test('Chat input completes slash commands before submitting', async () => {
 
 	input.dispatchEvent(beforeInputEvent(dom.window, '/'));
 	assert.equal(editor.value, '/');
-	await waitFor(() => completionLabels(editor.element).includes('/config'));
-	for (const command of ['/new', '/config']) assert.ok(completionLabels(editor.element).includes(command));
-	assert.ok(!completionLabels(editor.element).includes('/history'));
+	await waitFor(() => completionLabels(editor.element).includes('config'));
+	for (const command of ['new', 'config']) assert.ok(completionLabels(editor.element).includes(command));
+	assert.ok(!completionLabels(editor.element).includes('history'));
 	assert.equal(editor.element.querySelector('.stanza-editor-line-number'), null);
 
 	input.dispatchEvent(beforeInputEvent(dom.window, 'n'));
 	await waitFor(() => completionLabels(editor.element).length === 1);
-	assert.deepEqual(completionLabels(editor.element), ['/new']);
+	assert.deepEqual(completionLabels(editor.element), ['new']);
 
 	const accept = keyboardEvent(dom.window, 'Enter');
 	input.dispatchEvent(accept);
@@ -1215,14 +1215,14 @@ test('Chat input shows a missing-character match without choosing it', async () 
 	const input = requiredElement<HTMLTextAreaElement>(editor.element, '.stanza-editor-input');
 	editor.focus();
 	input.dispatchEvent(beforeInputEvent(dom.window, '/'));
-	await waitFor(() => completionLabels(editor.element).includes('/config'));
+	await waitFor(() => completionLabels(editor.element).includes('config'));
 	for (const character of 'cofig') {
 		input.dispatchEvent(beforeInputEvent(dom.window, character));
 	}
 
 	assert.equal(editor.value, '/cofig');
 	await waitFor(() => completionLabels(editor.element).length > 0);
-	assert.deepEqual(completionLabels(editor.element), ['/config']);
+	assert.deepEqual(completionLabels(editor.element), ['config']);
 	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused'), null);
 	assert.deepEqual([...editor.element.querySelectorAll('.stanza-editor-completion-label .ash-icon-label-highlight')].map(element => element.textContent).join(''), 'cofig');
 	assert.equal(submissions, 0);
@@ -1230,7 +1230,7 @@ test('Chat input shows a missing-character match without choosing it', async () 
 	const navigate = keyboardEvent(dom.window, 'ArrowDown');
 	input.dispatchEvent(navigate);
 	assert.equal(navigate.defaultPrevented, true);
-	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused .stanza-editor-completion-label')?.textContent, '/config');
+	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused .stanza-editor-completion-label')?.textContent, 'config');
 	const accept = keyboardEvent(dom.window, 'Enter');
 	input.dispatchEvent(accept);
 	assert.equal(accept.defaultPrevented, true);
@@ -1253,10 +1253,10 @@ test('Chat input emphasizes a description-only command match', async () => {
 	const input = requiredElement<HTMLTextAreaElement>(editor.element, '.stanza-editor-input');
 	editor.focus();
 	input.dispatchEvent(beforeInputEvent(dom.window, '/'));
-	await waitFor(() => completionLabels(editor.element).includes('/config'));
+	await waitFor(() => completionLabels(editor.element).includes('config'));
 	for (const character of 'settings') input.dispatchEvent(beforeInputEvent(dom.window, character));
-	await waitFor(() => completionLabels(editor.element).includes('/config'));
-	assert.deepEqual(completionLabels(editor.element), ['/config']);
+	await waitFor(() => completionLabels(editor.element).includes('config'));
+	assert.deepEqual(completionLabels(editor.element), ['config']);
 	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused'), null);
 	assert.deepEqual([...editor.element.querySelectorAll('.stanza-editor-completion-detail .ash-icon-label-highlight')].map(element => element.textContent).join(''), 'settings');
 	dom.window.close();
@@ -1317,8 +1317,8 @@ test('Chat command completion replaces the whole command and preserves arguments
 		input.dispatchEvent(keyboardEvent(dom.window, 'ArrowRight'));
 	}
 	await services.get(ICommandService).executeCommand('editor.action.triggerSuggest');
-	await waitFor(() => completionLabels(editor.element)[0] === '/config');
-	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused .stanza-editor-completion-label')?.textContent, '/config');
+	await waitFor(() => completionLabels(editor.element)[0] === 'config');
+	assert.equal(editor.element.querySelector('.stanza-editor-completion-option.focused .stanza-editor-completion-label')?.textContent, 'config');
 	input.dispatchEvent(keyboardEvent(dom.window, 'Enter'));
 	assert.equal(editor.value, '/config argument');
 });
@@ -1344,9 +1344,9 @@ test('Command hints follow catalog updates without entering the draft or undo hi
 	resources.add(editor.onDidSubmit(() => submissions++));
 	editor.focus();
 	input.dispatchEvent(beforeInputEvent(dom.window, '/'));
-	await waitFor(() => completionLabels(editor.element).includes('/review'));
+	await waitFor(() => completionLabels(editor.element).includes('review'));
 	for (const character of 'rev') input.dispatchEvent(beforeInputEvent(dom.window, character));
-	await waitFor(() => completionLabels(editor.element).includes('/review'));
+	await waitFor(() => completionLabels(editor.element).includes('review'));
 	input.dispatchEvent(keyboardEvent(dom.window, 'Enter'));
 	assert.equal(editor.value, '/review ');
 	assert.equal(submissions, 0);
@@ -1669,20 +1669,23 @@ suite('Chat command hint browser behavior', () => {
 			const scrollbar = parseFloat(getComputedStyle(list).getPropertyValue('--ash-list-scrollbar-inset'));
 			return { left: highlight.left - viewport.left, right: viewport.right - highlight.right - scrollbar };
 		});
-		await expect(highlightedItem).toHaveCSS('border-radius', '6px');
-		await expect.poll(highlightInsets).toEqual({ left: 8, right: 8 });
+		await expect(highlightedItem).toHaveCSS('border-radius', '8px');
+		await expect.poll(highlightInsets).toEqual({ left: 4, right: 4 });
 		const firstOption = listbox.getByRole('option').first();
-		await expect(firstOption.locator('.stanza-editor-completion-kind')).toBeHidden();
+		await expect(firstOption.locator('.ash-icon')).toBeVisible();
+		await expect(firstOption.locator('.ash-icon')).toHaveAttribute('aria-hidden', 'true');
 		const commandLayout = await firstOption.locator('.stanza-editor-completion-label').evaluate(label => {
 			const row = label.parentElement!;
+			const icon = row.querySelector('.ash-icon')!;
 			const detail = row.querySelector('.stanza-editor-completion-detail')!;
 			return {
-				inset: label.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingLeft),
+				inset: icon.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingLeft),
+				iconGap: label.getBoundingClientRect().left - icon.getBoundingClientRect().right,
 				gap: detail.getBoundingClientRect().left - label.getBoundingClientRect().right,
 				padding: getComputedStyle(row.closest('.stanza-editor-completion')!).paddingBlock,
 			};
 		});
-		expect(commandLayout).toEqual({ inset: 0, gap: 8, padding: '4px' });
+		expect(commandLayout).toEqual({ inset: 0, iconGap: 8, gap: 8, padding: '4px' });
 		const secondOption = listbox.getByRole('option').nth(1);
 		const secondOptionId = (await secondOption.getAttribute('id'))!;
 		const secondItem = secondOption.locator('.stanza-editor-completion-item');
@@ -1714,7 +1717,7 @@ suite('Chat command hint browser behavior', () => {
 		await expect.poll(bounds).toMatchObject({ fits: true, fillsComposer: true, above: true, scrollable: true });
 		await composer.evaluate(element => Object.assign(element.style, { width: '245px', minHeight: '96px' }));
 		await expect.poll(bounds).toMatchObject({ fits: true, fillsComposer: true, above: true, scrollable: true });
-		await expect.poll(highlightInsets).toEqual({ left: 8, right: 8 });
+		await expect.poll(highlightInsets).toEqual({ left: 4, right: 4 });
 
 		const viewport = popup.locator('.ash-scrollbar-viewport');
 		const scrollbar = popup.locator('.ash-scrollbar-track-vertical');
@@ -1759,13 +1762,14 @@ suite('Chat command hint browser behavior', () => {
 		await expect(popup).toBeVisible();
 		await secondOption.click();
 		await expect(popup).toHaveCount(0);
-		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe(`${hoveredCommand} `);
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe(`/${hoveredCommand} `);
 		await expect(page.getByRole('status', { name: 'Submission' })).toBeEmpty();
 	});
 
 	test('Slash completion fits ten full rows on a tall screen and shrinks to one filtered command', async () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?inlineCode=1&locale=en');
+		await page.waitForFunction(() => !!window.ashChatInputIntegration);
 		await page.evaluate(() => window.ashChatInputIntegration.setSlashCommands(
 			Array.from({ length: 12 }, (_, index) => ({ name: `review-${index}`, description: 'Review code', argumentMode: 'none' })),
 		));
@@ -1788,7 +1792,14 @@ suite('Chat command hint browser behavior', () => {
 		await message.pressSequentially('review-11');
 		await expect(popup.getByRole('option')).toHaveCount(1);
 		await expect(popup).toHaveCSS('height', '42px');
-		await expect(popup.getByRole('option', { selected: true })).toContainText('/review-11');
+		const selected = popup.getByRole('option', { selected: true });
+		await expect(selected.locator('.stanza-editor-completion-label')).toHaveText('review-11');
+		await expect(selected.locator('.ash-icon-command')).toBeVisible();
+		await expect.poll(() => popup.evaluate(element => {
+			const frame = element.getBoundingClientRect();
+			const row = element.querySelector('.stanza-editor-completion-item')!.getBoundingClientRect();
+			return [row.left - frame.left, frame.right - row.right, row.top - frame.top, frame.bottom - row.bottom];
+		})).toEqual([5, 5, 5, 5]);
 		await message.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('/review-11 ');
 	});
@@ -1803,7 +1814,7 @@ suite('Chat command hint browser behavior', () => {
 			]), hint);
 			const message = page.getByRole('textbox', { name: 'Chat message', exact: true });
 			await message.pressSequentially('/rev');
-			await expect(page.locator('.stanza-editor-completion-option').filter({ hasText: '/review' })).toBeVisible();
+			await expect(page.locator('.stanza-editor-completion-label').filter({ hasText: /^review$/ })).toBeVisible();
 			await message.press('Enter');
 			const placeholder = page.locator('.ash-chat-command-argument-hint');
 			await expect(placeholder).toHaveText(hint);

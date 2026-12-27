@@ -1424,6 +1424,8 @@ export interface LanguageCompletionItem {
 	readonly id: string;
 	readonly label: string;
 	readonly labelMatchIndices?: readonly number[];
+	/** Registered icon to show in place of the kind label. */
+	readonly iconId?: string;
 	readonly kind: CompletionItemKind;
 	readonly range: Range;
 	readonly insertText: string;
@@ -1570,6 +1572,7 @@ export function normalizeLanguageCompletionResult(
 		}
 		identities.add(identity);
 		assertNonEmptyText(item.label, 'Language completion item label');
+		if (item.iconId !== undefined) assertIdentifier(item.iconId, 'Language completion item icon ID');
 		const labelMatchIndices = normalizeCompletionMatchIndices(item.labelMatchIndices, item.label, 'label');
 		const detailMatchIndices = normalizeCompletionMatchIndices(item.detailMatchIndices, item.detail ?? '', 'detail');
 		if (!Number.isInteger(item.kind) || item.kind < CompletionItemKind.Method || item.kind > CompletionItemKind.Snippet) {
@@ -1614,6 +1617,7 @@ export function normalizeLanguageCompletionResult(
 			id: item.id,
 			label: item.label,
 			...(labelMatchIndices === undefined ? {} : { labelMatchIndices }),
+			...(item.iconId === undefined ? {} : { iconId: item.iconId }),
 			kind: item.kind,
 			range: item.range,
 			insertText: normalizeTextLineEndings(item.insertText),

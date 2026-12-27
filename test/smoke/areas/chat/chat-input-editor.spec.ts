@@ -267,9 +267,9 @@ for (const host of ['IDE', 'Agents Window'] as const) {
 		const input = composer.locator('.stanza-editor-input');
 		const completion = composer.locator('.stanza-editor-completion-label');
 		await input.pressSequentially('/');
-		await expect(completion.getByText('/config', { exact: true })).toBeVisible();
-		await expect(completion.getByText('/permission', { exact: true })).toBeVisible();
-		await expect(completion.getByText('/history', { exact: true })).toHaveCount(0);
+		await expect(completion.getByText('config', { exact: true })).toBeVisible();
+		await expect(completion.getByText('permission', { exact: true })).toBeVisible();
+		await expect(completion.getByText('history', { exact: true })).toHaveCount(0);
 		const run = async (command: string) => {
 			await input.focus();
 			await input.press('ControlOrMeta+a');
@@ -309,20 +309,20 @@ test('Desktop Code composers share the same slash command catalog', { tag: ['@el
 		await input.press('Backspace');
 		return commands;
 	};
-	const ideCommands = await readCommands(page.locator('.ash-chat-view-pane:visible .ash-chat-input-part').first(), '/team');
-	expect(ideCommands).toEqual(expect.arrayContaining(['/ask', '/btw', '/side', '/debug', '/plan', '/swarm', '/config', '/permission', '/init', '/team']));
-	expect(ideCommands).not.toContain('/history');
-	expect(ideCommands).not.toContain('/develop');
+	const ideCommands = await readCommands(page.locator('.ash-chat-view-pane:visible .ash-chat-input-part').first(), 'team');
+	expect(ideCommands).toEqual(expect.arrayContaining(['ask', 'btw', 'side', 'debug', 'plan', 'swarm', 'config', 'permission', 'init', 'team']));
+	expect(ideCommands).not.toContain('history');
+	expect(ideCommands).not.toContain('develop');
 
 	await workbench.quickaccess.runCommand('workbench.action.openQuickChat');
 	const quickChat = page.getByRole('dialog', { name: 'Quick Chat', exact: true });
-	expect(await readCommands(quickChat.locator('.ash-chat-input-part'), '/team')).toEqual(ideCommands);
+	expect(await readCommands(quickChat.locator('.ash-chat-input-part'), 'team')).toEqual(ideCommands);
 	await quickChat.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(quickChat).toBeHidden();
 
 	const agents = await workbench.openAgentsWindow(target.kind, 'code');
-	const agentsCommands = await readCommands(agents.locator('.ash-sessions-chat-slot.active:visible .ash-chat-input-part').first(), '/review');
-	expect(agentsCommands.filter(command => command !== '/review')).toEqual(ideCommands);
+	const agentsCommands = await readCommands(agents.locator('.ash-sessions-chat-slot.active:visible .ash-chat-input-part').first(), 'review');
+	expect(agentsCommands.filter(command => command !== 'review')).toEqual(ideCommands);
 });
 
 test('Chat completes catalog commands from the keyboard and restores the empty input', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
@@ -340,9 +340,9 @@ test('Chat completes catalog commands from the keyboard and restores the empty i
 	const labels = editor.locator('.stanza-editor-completion-label');
 	await expect(async () => {
 		await input.press('Control+Space');
-		await expect(labels.getByText('/new', { exact: true })).toBeVisible({ timeout: 1_000 });
+		await expect(labels.getByText('new', { exact: true })).toBeVisible({ timeout: 1_000 });
 	}).toPass({ timeout: 10_000 });
-	await labels.getByText('/config', { exact: true }).click();
+	await labels.getByText('config', { exact: true }).click();
 	await expect(editor.locator('.stanza-editor-line-text')).toHaveText('/config argument');
 	await input.press('ControlOrMeta+a');
 	await input.press('Backspace');
@@ -357,8 +357,8 @@ test('Chat completes catalog commands from the keyboard and restores the empty i
 	await input.press('Backspace');
 	await input.press('Shift+Enter');
 	await input.pressSequentially('  /');
-	await expect(editor.locator('.stanza-editor-completion-label').getByText('/new', { exact: true })).toBeVisible();
-	await editor.locator('.stanza-editor-completion-label').getByText('/new', { exact: true }).click();
+	await expect(editor.locator('.stanza-editor-completion-label').getByText('new', { exact: true })).toBeVisible();
+	await editor.locator('.stanza-editor-completion-label').getByText('new', { exact: true }).click();
 	await expect(editor.locator('.stanza-editor-line-text')).toHaveText(['', '  /new ']);
 	await input.press('Backspace');
 	await expect(editor.locator('.stanza-editor-line-text')).toHaveText(['', '  ']);

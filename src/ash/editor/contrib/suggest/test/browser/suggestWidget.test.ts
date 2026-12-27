@@ -87,6 +87,18 @@ test('Completion highlights translate code points into contiguous UTF-16 ranges'
 	assert.deepEqual([...matches].map(node => node.textContent), ['con', 'e', '😀b']);
 });
 
+test('A registered completion icon replaces the kind label and an unknown icon keeps it', () => {
+	using fixture = createFixture('con');
+	accept(fixture.store, fixture.model, 1, [
+		{ ...completion('config', 'config', CompletionItemKind.Function), iconId: 'gear' },
+		{ ...completion('connect', 'connect', CompletionItemKind.Function), iconId: 'missing-test-icon' },
+	]);
+	const options = fixture.suggest.widget.element.querySelectorAll('.stanza-editor-completion-option');
+	assert.equal(options[0]!.querySelector('.ash-icon-gear')?.getAttribute('aria-hidden'), 'true');
+	assert.equal(options[0]!.textContent, 'config');
+	assert.equal(options[1]!.querySelector('.stanza-editor-completion-kind')?.textContent, 'Function');
+});
+
 test('File and folder completions use resource icon classes in the Editor widget', () => {
 	using fixture = createFixture('con');
 	accept(fixture.store, fixture.model, 1, [

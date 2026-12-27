@@ -271,7 +271,7 @@
 		place-items: center;
 		inline-size: var(--ash-spacing-size280);
 		block-size: var(--ash-spacing-size280);
-		border-radius: 50%;
+		border-radius: var(--ash-cornerRadius-circle);
 		font-size: var(--ash-fontSize-label1);
 		background: var(--ash-list-hoverBackground);
 	}

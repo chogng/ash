@@ -1,6 +1,8 @@
 import { IAgentHostInputCompletionService } from '../../../../../../../platform/agentHost/common/agentService.js';
 import { ITextModel, TrackedRangeStickiness } from '../../../../../../../editor/common/model.js';
 import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
+import type { Icon } from '../../../../../../../base/common/icon.js';
+import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { canceled } from '../../../../../../../base/common/errors.js';
 import { withAbortSignal, CancellationToken, CancellationTokenSource } from '../../../../../../../base/common/cancellation.js';
 import { generateUuid } from '../../../../../../../base/common/uuid.js';
@@ -108,11 +110,13 @@ export class ChatConversationCompletions extends Disposable {
 				// existing users who already typed a prefix such as '#sess'.
 				if (token === '#') {
 					if (!getSources(destination, false).length) return undefined;
-					return { incomplete: true, suggestions: [{
-						id: 'session', label: '#session', kind: CompletionItemKind.Reference, range, insertText: '#session:',
-						detail: localize('chat.input.completion.attachSession', 'Attach a chat session'), sortText: 'z', preselect: false,
-						command: { id: 'ash.chat.completeSession', title: localize('chat.context.add', 'Add context'), arguments: [destination, start] },
-					}] };
+					return {
+						incomplete: true, suggestions: [{
+							id: 'session', label: '#session', kind: CompletionItemKind.Reference, range, insertText: '#session:',
+							detail: localize('chat.input.completion.attachSession', 'Attach a chat session'), sortText: 'z', preselect: false,
+							command: { id: 'ash.chat.completeSession', title: localize('chat.context.add', 'Add context'), arguments: [destination, start] },
+						}]
+					};
 				}
 				const sources = getSources(destination, mention).sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
 				const items = sources.flatMap(source => {
@@ -160,6 +164,31 @@ export class ChatConversationCompletions extends Disposable {
 				});
 			},
 		}));
+	}
+}
+
+export function chatCommandIcon(name: string): Icon {
+	switch (name) {
+		case 'theme': return Lxicon.symbolColor;
+		case 'new': return Lxicon.add;
+		case 'config': return Lxicon.gear;
+		case 'plugins': return Lxicon.extensions;
+		case 'skills': return Lxicon.skill;
+		case 'lsp': return Lxicon.languageServer;
+		case 'permission': return Lxicon.lock;
+		case 'guardian': return Lxicon.verified;
+		case 'ask': return Lxicon.question;
+		case 'plan': return Lxicon.plan;
+		case 'debug': return Lxicon.bug;
+		case 'swarm': return Lxicon.swarm;
+		case 'side': return Lxicon.chat;
+		case 'btw': return Lxicon.comment;
+		case 'advisor': return Lxicon.commentDiscussion;
+		case 'compact': return Lxicon.fold;
+		case 'init': return Lxicon.fileText;
+		case 'team': return Lxicon.collab;
+		case 'review': return Lxicon.codeReview;
+		default: return Lxicon.command;
 	}
 }
 
@@ -224,8 +253,9 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 						id: command.name,
 						...(run ? { command: { id: 'ash.chat.acceptUICommand', title: command.description, arguments: [command.name] } }
 							: retrigger && catalog.parameters(command.name)?.length ? { command: next(command.name) } : {}),
-						label: `/${command.name}`,
-						labelMatchIndices: matchedCharacterIndices(command.name, query).map(position => position + 1),
+						label: command.name,
+						labelMatchIndices: matchedCharacterIndices(command.name, query),
+						iconId: chatCommandIcon(catalog.get(command.name)?.name ?? command.name).id,
 						kind: CompletionItemKind.Function,
 						range,
 						insertText: `/${command.name} `,

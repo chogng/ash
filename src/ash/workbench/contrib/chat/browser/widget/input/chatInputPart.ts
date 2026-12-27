@@ -10,7 +10,7 @@ import { ChatOtherClientToolProgressPart } from '../chatContentParts/toolInvocat
 import { ToolConfirmationSubPart } from '../chatContentParts/toolInvocationParts/chatToolConfirmationSubPart.js';
 import { ChatToolPostExecuteConfirmationPart } from '../chatContentParts/toolInvocationParts/chatToolPostExecuteConfirmationPart.js';
 import { ChatTerminalToolConfirmationSubPart } from '../chatContentParts/toolInvocationParts/chatTerminalToolConfirmationSubPart.js';
-import { BuiltinDynamicCompletions, ChatConversationCompletions, type ChatConversationCompletionHost } from './editor/chatInputCompletions.js';
+import { BuiltinDynamicCompletions, chatCommandIcon, ChatConversationCompletions, type ChatConversationCompletionHost } from './editor/chatInputCompletions.js';
 import { InputEditorDecorations } from './editor/chatInputEditorContrib.js';
 import { IChatSlashCommandService } from '../../../common/participants/chatSlashCommands.js';
 import { IChatService, type QueuedMessage } from '../../../../../services/chat/common/chatService.js';
@@ -180,12 +180,12 @@ interface ChatInputToolbarState {
 	readonly canSelectAgent: boolean;
 }
 
-function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selectedTaskCommand']>; label: string; description: string; icon: Icon; }[] {
+function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selectedTaskCommand']>; label: string; description: string; }[] {
 	return [
-		{ command: 'plan', label: localize('chat.agentPicker.plan', 'Plan'), description: localize('chat.agentPicker.planDescription', 'Propose an implementation plan'), icon: Lxicon.plan },
-		{ command: 'debug', label: localize('chat.agentPicker.debug', 'Debug'), description: localize('chat.agentPicker.debugDescription', 'Find the root cause'), icon: Lxicon.bug },
-		{ command: 'swarm', label: localize('chat.agentPicker.swarm', 'Multitask'), description: localize('chat.agentPicker.swarmDescription', 'Coordinate work across multiple agents'), icon: Lxicon.swarm },
-		{ command: 'ask', label: localize('chat.agentPicker.ask', 'Ask'), description: localize('chat.agentPicker.askDescription', 'Answer questions without editing'), icon: Lxicon.question },
+		{ command: 'plan', label: localize('chat.agentPicker.plan', 'Plan'), description: localize('chat.agentPicker.planDescription', 'Propose an implementation plan') },
+		{ command: 'debug', label: localize('chat.agentPicker.debug', 'Debug'), description: localize('chat.agentPicker.debugDescription', 'Find the root cause') },
+		{ command: 'swarm', label: localize('chat.agentPicker.swarm', 'Multitask'), description: localize('chat.agentPicker.swarmDescription', 'Coordinate work across multiple agents') },
+		{ command: 'ask', label: localize('chat.agentPicker.ask', 'Ask'), description: localize('chat.agentPicker.askDescription', 'Answer questions without editing') },
 	];
 }
 
@@ -2165,7 +2165,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				'ash.chat.input.agent',
 				agentLabel,
 				selectedTask || agentName ? localize('chat.agentPicker.selected', 'Agent: {0}', agentLabel) : selectAgentLabel,
-				selectedTask?.icon ?? Lxicon.unlimited,
+				selectedTask ? chatCommandIcon(selectedTask.command) : Lxicon.unlimited,
 				'mode',
 				async () => {
 					let agents: readonly ChatAgent[] = [];
@@ -2183,7 +2183,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 							if (hasWorkspaceAgentCatalog) this.focus();
 						}, !this.state.selectedAgent && !this.state.selectedTaskCommand));
 						agentOptions.push(...taskModes.map(mode => new ChatInputAction(
-							`ash.chat.input.agent.${mode.command}`, mode.label, mode.description, mode.icon, true, 'mode',
+							`ash.chat.input.agent.${mode.command}`, mode.label, mode.description, chatCommandIcon(mode.command), true, 'mode',
 							() => {
 								this.delegate.selectAgent(undefined, mode.command);
 								this.focus();

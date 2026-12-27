@@ -83,6 +83,11 @@
 	border-radius: inherit;
 }
 
+.stanza-editor-completion-icon {
+	display: flex;
+	margin-inline-end: var(--ash-spacing-size80);
+}
+
 .stanza-editor-completion-kind {
 	min-width: 64px;
 	margin-inline-end: var(--ash-spacing-size80);

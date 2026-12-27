@@ -295,6 +295,8 @@ suite('sessions browser component', () => {
 			const rail = scroll.locator(':scope > .ash-scrollbar-track-vertical');
 			await viewport.hover({ position: { x: 10, y: 20 } });
 			await expect(rail).toBeVisible();
+			const circle = await rail.evaluate(node => getComputedStyle(node).getPropertyValue('--ash-cornerRadius-circle').trim());
+			await expect(rail.locator('.ash-scrollbar-thumb')).toHaveCSS('border-radius', circle);
 			const track = (await rail.boundingBox())!;
 			const frame = (await slot.boundingBox())!;
 			expect(track.x + track.width).toBeCloseTo(frame.x + frame.width);
@@ -1907,7 +1909,7 @@ suite('sessions browser component', () => {
 		const work = dialog.getByRole('checkbox', { name: /work@example\.com/u });
 		const box = (await work.boundingBox())!;
 		expect(box).toMatchObject({ width: 20, height: 20 });
-		await expect(work).toHaveCSS('border-radius', '25%');
+		await expect(work).toHaveCSS('border-radius', '6px');
 		const border = await work.evaluate(input => getComputedStyle(input).borderTopColor);
 		await work.hover();
 		await expect(work).not.toHaveCSS('border-top-color', border);
@@ -1939,7 +1941,7 @@ suite('sessions browser component', () => {
 	});
 
 	async function expectMenuSurface(surface: Locator): Promise<void> {
-		await expect(surface).toHaveCSS('border-radius', '14px');
+		await expect(surface).toHaveCSS('border-radius', '12px');
 		const theme = await surface.page().locator('html').getAttribute('data-color-scheme');
 		await expect(surface).toHaveCSS('border-width', theme === 'light' ? '0px' : '1px');
 		if (theme === 'hcDark' || theme === 'hcLight') {
@@ -4746,14 +4748,14 @@ suite('sessions browser component', () => {
 		const appMenu = page.locator('.ash-sessions-window .ash-context-view-menu:not([hidden]) > .ash-menu[aria-label="Application menu"]');
 		await expect(appMenu).toBeVisible();
 		await expect(appMenu).toHaveClass(/ash-menu-indicators-trailing/);
-		await expect(appMenu.locator('xpath=..')).toHaveCSS('border-radius', '14px');
+		await expectMenuSurface(appMenu.locator('xpath=..'));
 		const fileItem = appMenu.getByRole('menuitem', { name: 'File', exact: true });
 		await expect(fileItem).toHaveCSS('border-radius', '8px');
 		await fileItem.click();
 		const fileSubmenu = page.locator('.ash-sessions-window .ash-context-view-menu:not([hidden]) > .ash-menu[aria-label="File"]');
 		await expect(fileSubmenu).toBeVisible();
 		await expect(fileSubmenu).toHaveClass(/ash-menu-indicators-trailing/);
-		await expect(fileSubmenu.locator('xpath=..')).toHaveCSS('border-radius', '14px');
+		await expectMenuSurface(fileSubmenu.locator('xpath=..'));
 		const appMenuBox = (await appMenu.locator('xpath=..').boundingBox())!;
 		const fileSubmenuBox = (await fileSubmenu.locator('xpath=..').boundingBox())!;
 		const fileRowBox = (await fileItem.boundingBox())!;

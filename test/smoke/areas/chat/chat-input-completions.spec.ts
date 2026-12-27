@@ -88,12 +88,12 @@ for (const surface of ['workbench', 'sessions']) {
 			await page.waitForFunction(() => performance.getEntriesByName('code/didCreateWorkbenchContribution/4/workbench.contrib.agentHostInputCompletions').length > 0);
 			const input = composer.locator('.ash-chat-input-editor').getByRole('textbox');
 			await input.pressSequentially('/adv');
-			await expect(composer.locator('.stanza-editor-completion-label').filter({ hasText: '/advisor' })).toBeVisible();
+			await expect(composer.locator('.stanza-editor-completion-label').filter({ hasText: 'advisor' })).toBeVisible();
 			await input.press('Escape');
 			await input.press('ControlOrMeta+a');
 			await input.press('Backspace');
 			await input.pressSequentially('/');
-			await expect(composer.locator('.stanza-editor-completion-label').filter({ hasText: '/config' })).toBeVisible();
+			await expect(composer.locator('.stanza-editor-completion-label').filter({ hasText: 'config' })).toBeVisible();
 			await input.press('Escape');
 			await input.press('ControlOrMeta+a');
 			await input.press('Backspace');

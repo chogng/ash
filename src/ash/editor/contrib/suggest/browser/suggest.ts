@@ -419,6 +419,7 @@ function createProviderResolveItem(item: languages.LanguageCompletionItem, resol
 	return Object.freeze({
 		id: item.id,
 		label: item.label,
+		...(item.iconId === undefined ? {} : { iconId: item.iconId }),
 		kind: item.kind,
 		range: item.range,
 		insertText: item.insertText,
@@ -443,6 +444,7 @@ function createCompletionResultItem(provider: languages.RegisteredLanguageComple
 		providerId: provider.id,
 		id: item.id,
 		label: item.label,
+		...(item.iconId === undefined ? {} : { iconId: item.iconId }),
 		kind: item.kind,
 		range: item.range,
 		insertText: item.insertText,

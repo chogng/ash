@@ -9,6 +9,7 @@ import { observeResize } from '../../../../base/browser/observer.js';
 import { HighlightedLabel } from '../../../../base/browser/ui/highlightedlabel/highlightedLabel.js';
 import type { IMatch } from '../../../../base/common/filters.js';
 import { List } from '../../../../base/browser/ui/list/listWidget.js';
+import { appendIcon, getRegisteredIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { applyFontInfo } from '../../../browser/config/domFontInfo.js';
 import { ContentWidgetPositionPreference, contentWidgetViewportVerticalPadding, type ICodeEditor, type IContentWidget, type IContentWidgetPosition } from '../../../browser/editorBrowser.js';
@@ -211,9 +212,11 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		else row.removeAttribute('aria-busy');
 
 		const contents = renderCompletionItem(row, item, details ? details.detail ?? '' : item.detail);
-		const kind = h(ownerDocument, 'span', { className: 'stanza-editor-completion-kind', attributes: { 'aria-hidden': 'true' } });
-		kind.textContent = completionKindLabel(item.kind);
-		if (item.kind === CompletionItemKind.File || item.kind === CompletionItemKind.Folder) {
+		const icon = item.iconId && getRegisteredIcon(item.iconId, ownerDocument);
+		const kind = h(ownerDocument, 'span', { className: icon ? 'stanza-editor-completion-icon' : 'stanza-editor-completion-kind', attributes: { 'aria-hidden': 'true' } });
+		if (icon) appendIcon(icon, kind);
+		else kind.textContent = completionKindLabel(item.kind);
+		if (!icon && (item.kind === CompletionItemKind.File || item.kind === CompletionItemKind.Folder)) {
 			const fileKind = item.kind === CompletionItemKind.File ? FileKind.File : FileKind.Directory;
 			const resource = URI.from({ scheme: 'fake', path: '/' + item.label.replace(/^\/+/, '') });
 			const detail = item.detail ? URI.from({ scheme: 'fake', path: '/' + item.detail.replace(/^\/+/, '') }) : undefined;

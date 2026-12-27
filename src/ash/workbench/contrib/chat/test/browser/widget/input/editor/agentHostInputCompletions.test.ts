@@ -378,7 +378,7 @@ suite('Agent host completion browser input', () => {
 		await expect(active.locator('.stanza-editor-completion-label')).toHaveText('#src/nested.txt');
 		const item = active.locator('.stanza-editor-completion-item');
 		await expect(item).toHaveCSS('height', '32px');
-		await expect(item).toHaveCSS('border-radius', '6px');
+		await expect(item).toHaveCSS('border-radius', '8px');
 		const card = (await page.locator('.ash-chat-interaction').filter({ has: answer }).boundingBox())!;
 		const panel = (await options.boundingBox())!;
 		expect(panel.width).toBeCloseTo(card.width, 0);

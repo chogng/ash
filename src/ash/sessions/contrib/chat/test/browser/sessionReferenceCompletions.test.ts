@@ -9,7 +9,7 @@ suite('Session reference completions', () => {
 	for (const mode of ['Chat', 'Code']) {
 		async function openComposer(extra = '') {
 			const { page } = browser;
-			await page.goto(`/sessions.html?multiHost&sideThreads&locale=zh-CN${extra}`);
+			await page.goto(`/sessions.html?multiHost&sideThreads&sessionMode=${mode.toLowerCase()}&locale=zh-CN${extra}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
@@ -23,11 +23,11 @@ suite('Session reference completions', () => {
 				return panel.evaluate(element => {
 					const anchor = element.closest('form')!.getBoundingClientRect();
 					const box = element.getBoundingClientRect();
-					const label = element.querySelector('.stanza-editor-completion-label')!;
+					const leading = element.querySelector('.stanza-editor-completion-icon, .stanza-editor-completion-label')!;
 					return {
 						width: box.width === anchor.width, gap: Math.round(anchor.top - box.bottom),
 						radius: getComputedStyle(element).borderRadius, padding: getComputedStyle(element).paddingBlock,
-						row: label.parentElement!.getBoundingClientRect().height, inset: label.getBoundingClientRect().left - box.left,
+						row: leading.parentElement!.getBoundingClientRect().height, inset: leading.getBoundingClientRect().left - box.left,
 					};
 				});
 			};
@@ -51,6 +51,7 @@ suite('Session reference completions', () => {
 				await input.press('Escape');
 			}
 			await input.press('ControlOrMeta+a');
+			await page.waitForFunction(() => performance.getEntriesByName('code/didCreateWorkbenchContribution/4/workbench.contrib.agentHostInputCompletions').length > 0);
 			const anchor = await form.boundingBox();
 			await input.pressSequentially('$');
 			await expect(options.locator('.stanza-editor-completion-label')).toHaveText(['$host-a-skill']);
@@ -78,7 +79,7 @@ suite('Session reference completions', () => {
 			const { page, form, input, panel, options, metrics } = await openComposer();
 			await input.pressSequentially('/');
 			const slash = await metrics();
-			expect(slash).toEqual({ width: true, gap: 8, radius: '12px', padding: '4px', row: 32, inset: 17 });
+			expect(slash).toEqual({ width: true, gap: 8, radius: '12px', padding: '4px', row: 32, inset: 13 });
 			await input.press('Escape');
 			await input.press('ControlOrMeta+a');
 			await input.pressSequentially('#session:');

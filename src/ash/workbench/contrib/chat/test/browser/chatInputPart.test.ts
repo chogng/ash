@@ -2136,7 +2136,7 @@ suite('chatInput browser component', () => {
 		});
 		const input = page.locator('.ash-chat-input-editor').getByRole('textbox');
 		await input.pressSequentially('/pla');
-		const option = page.getByRole('option').filter({ has: page.locator('.stanza-editor-completion-label', { hasText: '/plan' }) });
+		const option = page.getByRole('option').filter({ has: page.locator('.stanza-editor-completion-label', { hasText: 'plan' }) });
 		await expect(option).toBeVisible();
 		await input.press('Tab');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('/plan ');

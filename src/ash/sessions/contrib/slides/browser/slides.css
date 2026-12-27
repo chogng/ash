@@ -1,5 +1,7 @@
 .ash-artifacts-workspace[data-artifact-mode="slides"] .ash-assets-panel {
-	padding-block-start: calc(var(--ash-spacing-size400) + var(--ash-spacing-size200));
+	padding-block-start: calc(
+		var(--ash-spacing-size400) + var(--ash-spacing-size200)
+	);
 }
 .ash-slides-grid ~ .ash-assets-panel:not([hidden]),
 .ash-artifacts-frame-preview:not([hidden]) ~ .ash-assets-panel:not([hidden]) {
@@ -504,7 +506,7 @@
 		visibility: hidden;
 		color: var(--ash-editor-background);
 		background: var(--ash-foreground);
-		border-radius: 50%;
+		border-radius: var(--ash-cornerRadius-circle);
 		padding: 0.5em;
 		--ash-icon-font-size: 36px;
 	}

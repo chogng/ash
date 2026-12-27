@@ -111,7 +111,7 @@ Scale corners to the size and role of the surface. Small labels and inline contr
 
 **Pair an 8px row radius with a 6px radius for independent icon buttons inside it.** Both compact 32px and roomy 36px single-line navigation rows use `cornerRadius.large`. Their inline actions use `cornerRadius.medium`, like the More button in the [sidebar](../../../src/ash/sessions/browser/media/style.css).
 
-The full-row click target shares the row’s radius. For borders and focus rings that follow the same contour, [derive the radius from the offset](../design-system/foundations/shape.design.md#shape-nesting).
+The full-row click target shares the row’s radius. **Use only the [predefined `cornerRadius` tokens](../../../src/ash/platform/theme/common/sizes/baseSizes.ts) for rounded corners and never derive additional values from padding, borders, or focus ring offsets.**
 
 ### Icons and targets
 

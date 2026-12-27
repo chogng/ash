@@ -240,7 +240,7 @@
 	min-width: var(--ash-toolbar-actionSize);
 	padding: 4px;
 	color: var(--ash-description-foreground);
-	border-radius: 50%;
+	border-radius: var(--ash-cornerRadius-circle);
 }
 
 .ash-native-chat-input-mic-action.disabled {
@@ -276,7 +276,7 @@
 	width: var(--ash-toolbar-actionSize);
 	min-width: var(--ash-toolbar-actionSize);
 	padding: 4px;
-	border-radius: 50%;
+	border-radius: var(--ash-cornerRadius-circle);
 	color: var(--ash-button-primaryForeground);
 	background: var(--ash-button-primaryBackground);
 }

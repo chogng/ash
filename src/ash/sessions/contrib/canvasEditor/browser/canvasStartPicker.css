@@ -66,7 +66,7 @@
 	visibility: hidden;
 	width: var(--ash-spacing-size320);
 	height: var(--ash-spacing-size320);
-	border-radius: 50%;
+	border-radius: var(--ash-cornerRadius-circle);
 	background: var(--ash-foreground);
 	color: var(--ash-editor-background);
 }

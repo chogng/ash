@@ -22,8 +22,14 @@
 		10 * var(--stanza-suggest-row-height)
 	);
 	--stanza-suggest-label-width: fit-content(60%);
-	--stanza-suggest-row-inset: var(--ash-spacing-size80);
-	--stanza-suggest-row-radius: var(--ash-cornerRadius-medium);
+	--stanza-suggest-row-inset: var(--stanza-suggest-padding-block);
+	--stanza-suggest-row-radius: var(--ash-cornerRadius-large);
+}
+
+:is(.ash-chat-input-editor, .ash-chat-answer-completions)
+	.stanza-editor-completion-list:has(> .ash-scrollbar-track-vertical[hidden])
+	.ash-list {
+	--ash-list-scrollbar-inset: 0px;
 }
 
 .ash-chat-input-editor .stanza-editor-completion-kind,

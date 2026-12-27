@@ -903,10 +903,12 @@ suite('Agent Window conversation scenes', () => {
 		const strip = page.locator('.ash-scene-gallery');
 		await field.focus();
 		await page.keyboard.type('/');
-		await expect(page.getByText('/theme', { exact: true })).toHaveCount(1);
-		await expect(page.getByText('/custom-theme', { exact: true })).toHaveCount(0);
-		await expect(page.getByText('/scene', { exact: true })).toHaveCount(0);
-		await page.getByText('/theme', { exact: true }).click();
+		const popup = page.locator('.stanza-editor-completion.visible');
+		const labels = popup.locator('.stanza-editor-completion-label');
+		const theme = popup.getByRole('option').filter({ has: page.getByText('theme', { exact: true }) });
+		await expect(labels.filter({ hasText: /^(?:theme|custom-theme|scene)$/ })).toHaveText(['theme']);
+		await expect(theme.locator('.ash-icon-symbol-color')).toBeVisible();
+		await theme.click();
 		await expect(strip.locator('code')).toHaveText('/theme');
 		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
 		await page.keyboard.press('Escape');
