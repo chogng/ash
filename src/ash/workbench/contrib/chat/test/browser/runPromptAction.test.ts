@@ -93,6 +93,16 @@ for (const current of [false, true]) test(`Run ${current ? 'current' : 'selected
 	assert.equal(fixture.focused, 1);
 });
 
+test('Run Skill omits hidden entries from the picker and still accepts an exact current reference', async () => {
+	using fixture = new RunFixture();
+	fixture.model.inputState.skillSelectors = [{ ...selection, hidden: true }];
+	await fixture.run();
+	assert.deepEqual(fixture.attached, []);
+	assert.equal(fixture.notices.length, 1);
+	await fixture.run(true);
+	assert.deepEqual(fixture.attached, [reference]);
+});
+
 test('A current Skill never falls back from an undiscovered local file or another host with the same name', async () => {
 	using fixture = new RunFixture();
 	fixture.activeResource = URI.file('/project/.ash/skills/review/SKILL.md');

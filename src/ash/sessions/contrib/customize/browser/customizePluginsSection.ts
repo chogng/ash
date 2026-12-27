@@ -9,12 +9,12 @@ import { IExtensionApi } from '../../../../platform/extensions/common/extensionA
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
 import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
-import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { installPluginArchive } from '../../../../workbench/contrib/extensions/browser/pluginArchive.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/common/skillResources.js';
 import { installedPackageInput, type CustomizeItem } from './customizeItems.js';
 import { marketplaceItem, readMarketplace } from './customizeMarketplace.js';
 import type { CustomizeImporter } from './customizeImport.js';
@@ -232,7 +232,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				verified: extension.id.startsWith('ash.'),
 				// Only the full official identity is superseded by the bundled integration.
 				registryIds: builtInPluginRegistry.get(extension.id)?.registryIds,
-				skillOwners: skillOwners(builtInSkillOwner(plugin)),
+				skillOwners: skillOwners(builtInSkillOwner(plugin.skills)),
 				name: summary.displayName,
 				description: summary.description,
 				getInput: () => new ExtensionsInput(summary, undefined, ExtensionsInputSource.BuiltIn),

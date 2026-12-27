@@ -700,20 +700,31 @@ if (new URL(location.href).searchParams.has('search') || new URL(location.href).
 }
 let completeCustomizeDetails = (): void => { };
 let setNativeGitHubEnabled: (enabled: boolean) => void;
-let customizeDetailsRead: 'ready' | 'hold' | 'fail' = 'ready';
+type CustomizeReadMode = 'ready' | 'hold' | 'fail' | 'offline';
+let customizeDetailsRead: CustomizeReadMode = 'ready';
 window.addEventListener('pagehide', () => completeCustomizeDetails(), { once: true });
 // Synthetic catalogs exercise the real Sessions composition without using a personal profile.
 if (new URL(location.href).searchParams.has('customize')) {
-	const skillNames = ['research-notes', 'code-review', 'writing-guide'];
+	const skillNames = ['research-notes', 'writing-guide'];
 	const catalog = { generation: 1, skills: skillNames.map((name): SkillDescriptor => ({
-		id: { source: name === 'code-review' ? 'builtin:skill-source:ash-release' : 'fixture', name },
-		sourceKind: name === 'code-review' ? 'builtIn' : 'user',
-		firstInstalledAt: name === 'code-review' ? undefined : name === 'research-notes' ? 300 : 100,
-		description: name === 'writing-guide' ? 'Reusable writing instructions.' : name === 'research-notes' ? 'Reusable research instructions.'
-			: `Reusable ${name.toLowerCase()} instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.`,
-		metadata: name === 'code-review' ? { author: 'Ash', version: '1.0.0', 'updated-at': '2026-10-22' } : { author: 'Ash', verified: 'true' },
+		id: { source: 'fixture', name }, sourceKind: 'user',
+		firstInstalledAt: name === 'research-notes' ? 300 : 100,
+		description: name === 'writing-guide' ? 'Reusable writing instructions.' : 'Reusable research instructions.',
+		metadata: { author: 'Ash', verified: 'true' },
 		contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
 	})) };
+	catalog.skills.push({
+		id: { source: 'extension_packages-ash.pr-review@ash:skill-source:pr-review', name: 'pr-review' }, sourceKind: 'extensions',
+		package: { id: 'ash.pr-review@ash', loadRelease: async () => ({ developer: { name: 'Ash', verified: true }, version: '1.0.0', updatedAt: '2026-10-22' }) },
+		description: 'Reusable pr-review instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.',
+		contentDigest: 'b'.repeat(64), enabled: true, compatible: true,
+	});
+	for (const name of ['code-review', 'skill-creator']) {
+		catalog.skills.push({
+			id: { source: 'builtin:skill-source:ash-release', name }, sourceKind: 'builtIn',
+			description: 'Bundled instructions.', contentDigest: 'c'.repeat(64), enabled: name === 'code-review', compatible: true,
+		});
+	}
 	const nativeGitHub = new URL(location.href).searchParams.get('nativeGitHub');
 	let providerEnabled = nativeGitHub === 'enabled';
 	let providerRevision = 1;
@@ -761,12 +772,14 @@ if (new URL(location.href).searchParams.has('customize')) {
 	}
 	if (new URL(location.href).searchParams.has('builtInSkillListing')) {
 		summaries.unshift({ id: 'ash.code-review@ash', version: '1.0.3', packageType: 'skill', displayName: 'Code Review', description: 'Review a code change.' });
+		catalog.skills.push({ ...catalog.skills[0]!, id: { source: 'fixture', name: 'code-review' }, description: 'My own review checklist.' });
 	}
 	const githubIdentity = { name: 'github', publisher: 'ash', version: '0.1.0', displayName: 'GitHub' };
 	const manifestJson = JSON.stringify({
 		...githubIdentity, author: 'Ash', description: 'Native GitHub tools', ashUiTargets: ['agents'], ashRuntime: { kind: 'rust' },
 		ashAgentPlugin: {
 			icon: 'github', updatedAt: '2026-12-12', overview: 'Native GitHub overview',
+			skills: ['code-review'],
 			connector: { accountProvider: 'github', apiUrl: 'https://api.github.com', toolSet: 'core.github',
 				mcp: { connectorId: 'builtin:ash.github:connector:github', url: 'https://api.githubcopilot.com/mcp/' } },
 		},
@@ -862,6 +875,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			...disconnectedApi.skills, list: async () => catalog,
 			read: async () => {
 				const mode = customizeDetailsRead;
+				if (mode === 'offline') throw new Error('Skill inventory unavailable');
 				customizeDetailsRead = 'ready';
 				if (mode === 'fail') throw new Error('Synthetic detail failure');
 				if (mode === 'hold') await new Promise<void>(resolve => { completeCustomizeDetails = resolve; });
@@ -978,7 +992,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			searchPage: async ({ query, cursor, packageType }) => {
 				if (query === 'error') throw new Error('Synthetic catalog failure');
 				const matches = summaries.filter(item => (!packageType || item.packageType === packageType) && item.displayName.toLowerCase().includes(query.toLowerCase()));
-				return { packages: matches.slice(cursor ? 2 : 0, cursor ? 4 : 2), total: BigInt(matches.length), nextCursor: !cursor && matches.length > 2 ? 'page-two' : null };
+				return { packages: cursor ? matches.slice(2) : matches.slice(0, 2), total: BigInt(matches.length), nextCursor: !cursor && matches.length > 2 ? 'page-two' : null };
 			},
 			get: async ({ packageId }) => {
 				const summary = summaries.find(item => item.id === packageId);
@@ -1158,7 +1172,7 @@ declare global {
 			openInstalledCatalog(category: string): Promise<void>;
 			completeCustomizeDetails(): void;
 			setNativeGitHubEnabled(enabled: boolean): void;
-			setCustomizeDetailsRead(mode: 'hold' | 'fail'): void;
+			setCustomizeDetailsRead(mode: CustomizeReadMode): void;
 			readonly errors: readonly string[];
 			readonly multiHost?: ReturnType<typeof installMultiHostSessionsFixture>;
 			readonly errorDetails: readonly string[];

@@ -47,6 +47,7 @@ import { ViewPane, type IViewPaneOptions } from '../../../browser/parts/views/vi
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IChatSessionNavigationService } from '../../../services/chat/common/chatSessionNavigationService.js';
 import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsService.js';
+import { queryVisibleMarketplace } from '../../chat/common/skillVisibility.js';
 import { ExtensionsInput, ExtensionsCapabilityInput, type ExtensionsCapabilityTarget, ExtensionsInputSource, getExtensionFallbackIcon, getPackageDisplayIdentity } from '../common/extensionsInput.js';
 import { getExtensionAttribution } from '../common/extensionAttribution.js';
 import { IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
@@ -744,11 +745,16 @@ export class SkillsViewPane extends ExtensionsListViewPane {
 		this._register(editors.onDidActiveEditorChange(() => this.invalidate()));
 	}
 
-	protected async readItems(signal: AbortSignal): Promise<ExtensionsListSnapshot> {
-		if (this.isDiscovering) { return readMarketplaceItems(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, this.searchQuery, signal, this.marketplaceOptions); }
-		const sessionId = this.sessions.getActiveConversation()?.sessionId;
+	private async readInventory(sessionId: string | undefined) {
 		const snapshot = await this.prompts.readSkillManagement(sessionId);
 		if (sessionId !== this.sessions.getActiveConversation()?.sessionId) { throw new Error(localize({ bundle: 'ash.extensions', key: 'skillScopeChanged' }, 'The active session changed. Refresh Skills.')); }
+		return snapshot;
+	}
+
+	protected async readItems(signal: AbortSignal): Promise<ExtensionsListSnapshot> {
+		const sessionId = this.sessions.getActiveConversation()?.sessionId;
+		if (this.isDiscovering) { return readMarketplaceItems(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, this.searchQuery, signal, this.marketplaceOptions, this.readInventory(sessionId)); }
+		const snapshot = await this.readInventory(sessionId);
 		return {
 			note: snapshot.diagnostics.map(entry => `${entry.source}${entry.subject ? ` / ${entry.subject}` : ''}: ${entry.message}`).join('\n'), items: snapshot.catalog.skills.map(skill => ({
 				target: { kind: 'skill', source: skill.id.source, name: skill.id.name, sessionId }, name: skill.name, description: getSkillSummary(skill),
@@ -887,7 +893,7 @@ export class McpServersViewPane extends ExtensionsListViewPane {
 }
 
 /** Discovery carries inert identities and current installation labels; opening a row resolves reviewed package details. */
-async function readMarketplaceItems(marketplace: ICustomizationMarketplaceService, extensions: IExtensionManagementService, mediaType: CustomizationMarketplaceMediaType, query: string, signal: AbortSignal, options: Pick<ICustomizationMarketplaceQuery, 'sourceIds' | 'cursor'>): Promise<ExtensionsListSnapshot> {
+async function readMarketplaceItems(marketplace: ICustomizationMarketplaceService, extensions: IExtensionManagementService, mediaType: CustomizationMarketplaceMediaType, query: string, signal: AbortSignal, options: Pick<ICustomizationMarketplaceQuery, 'sourceIds' | 'cursor'>, inventory?: ReturnType<IPromptsService['readSkillManagement']>): Promise<ExtensionsListSnapshot> {
 	if (signal.aborted) { throw new CancellationError(); }
 	using lifetime = new DisposableStore();
 	const cancellation = new CancellationTokenSource();
@@ -895,10 +901,7 @@ async function readMarketplaceItems(marketplace: ICustomizationMarketplaceServic
 	const cancel = () => cancellation.cancel();
 	signal.addEventListener('abort', cancel, { once: true });
 	lifetime.add(toDisposable(() => signal.removeEventListener('abort', cancel)));
-	const [page, installed] = await Promise.all([
-		marketplace.query({ ...options, query, mediaType, pageSize: 30 }, cancellation.token),
-		extensions.listInstalled(),
-	]);
+	const { page, installed } = await queryVisibleMarketplace(marketplace, extensions, { ...options, query, mediaType, pageSize: 30 }, cancellation.token, inventory);
 	if (signal.aborted) { throw new CancellationError(); }
 	const installedById = groupByMap(installed, entry => entry.package.id);
 	const items = page.items.map(resource => {

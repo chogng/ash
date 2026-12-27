@@ -1,8 +1,8 @@
 import type { Icon } from '../../../../base/common/icon.js';
 import { type ExtensionsInstalledPackage, type ExtensionsPackageSummary, canUpdatePackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import type { PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import type { AshVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import type { PluginSkillOwner } from '../../../../workbench/contrib/extensions/common/skillResources.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 
 export type CustomizeInstallTarget = Pick<ExtensionsPackageSummary, 'id' | 'version'> & { readonly update?: ExtensionsInstalledPackage; };

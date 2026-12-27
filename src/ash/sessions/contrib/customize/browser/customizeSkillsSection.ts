@@ -5,10 +5,10 @@ import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } f
 import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { belongsToPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { getSkillSummary } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
 import { ashSkillVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import { getStandaloneSkillResources } from '../../../../workbench/contrib/extensions/common/skillResources.js';
 import type { CustomizeImporter } from './customizeImport.js';
 import { readMarketplace } from './customizeMarketplace.js';
 import { pluginsSection } from './customizePluginsSection.js';
@@ -48,13 +48,13 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 			this.host.readInstalled(pluginsSection),
 		]);
 		const owners = plugins.items.flatMap(item => item.skillOwners ?? []);
-		const standalone = snapshot.catalog.skills.filter(skill => !owners.some(owner => belongsToPlugin(owner, skill)));
+		const resources = getStandaloneSkillResources(snapshot.catalog.skills, owners);
 		return {
-			items: standalone.map(skill => ({
+			hiddenRegistryIds: snapshot.hiddenRegistryIds,
+			items: resources.map(({ skill, registryId }) => ({
 				id: JSON.stringify(skill.id),
-				registryIds: skill.sourceKind === 'extensions' && skill.package ? [skill.package.id]
-					: skill.sourceKind === 'builtIn' && skill.id.source === 'builtin:skill-source:ash-release' ? [`ash.${skill.id.name}@ash`] : undefined,
-				name: skill.name,
+				registryIds: registryId ? [registryId] : undefined,
+				name: skill.id.name,
 				firstInstalledAt: skill.firstInstalledAt,
 				verified: ashSkillVerification(skill),
 				description: getSkillSummary(skill),

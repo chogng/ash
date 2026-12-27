@@ -156,10 +156,11 @@ const emptyPrompts = { findAgentSkills: async () => { throw new Error('Unexpecte
 const emptyInstructions = { isAvailable: false, list: async () => { throw new Error('Unexpected Instructions catalog read'); } };
 
 
-test('Agent Skill value completion uses enabled catalog names, removes duplicates and replaces the full token', async () => {
+test('Agent Skill value completion uses visible enabled names, removes duplicates and replaces the full token', async () => {
 	using tools = createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('Unexpected tool read'); } });
 	const prompts = {
 		findAgentSkills: async () => [
+			{ name: 'review-guide', sourceKind: 'builtIn', enabled: true, compatible: true },
 			{ name: 'review', enabled: true, compatible: true },
 			{ name: 'review', enabled: true, compatible: true },
 			{ name: 'retired', enabled: false, compatible: true },

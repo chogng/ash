@@ -103,11 +103,11 @@ suite('AgentHostInputCompletions', () => {
 		assert.deepEqual(value.accepted, [skill]);
 	});
 
-	test('host and local dollar completions omit the same internal guide', async () => {
+	test('host and local dollar completions omit built-ins with and without visibility metadata', async () => {
 		using resources = new DisposableStore();
 		const skills = new SkillSelectorCatalog();
-		const selectors = toSkillSelectors(['guide', 'code-review'].map(name => ({
-			id: { name, source: 'builtin:skill-source:ash-release' }, sourceKind: 'builtIn',
+		const selectors = toSkillSelectors(['guide', 'code-review', 'notes'].map(name => ({
+			id: { name, source: name === 'notes' ? 'user' : 'builtin:skill-source:ash-release' }, sourceKind: name === 'notes' ? 'user' : 'builtIn',
 			description: name, enabled: true, compatible: true, contentDigest: 'sha256:' + name,
 			metadata: name === 'guide' ? { 'composer-visibility': 'hidden' } : undefined,
 		})));
@@ -120,16 +120,18 @@ suite('AgentHostInputCompletions', () => {
 			const result = await value.provider.provideCompletionItems(value.model, new Position(1, 2), value.request().context, CancellationToken.None);
 			return result?.suggestions.map(item => [item.label, item.insertText]);
 		};
-		assert.deepEqual(await complete(), [['Code review', '$code-review ']]);
+		assert.deepEqual(await complete(), [['$notes', '$notes ']]);
 		value.changeTriggers(['#']);
-		assert.deepEqual(await complete(), [['Code review', '$code-review ']]);
+		assert.deepEqual(await complete(), [['$notes', '$notes ']]);
 	});
 
 	test('keeps attachment aliases local and falls back to enabled Skills only when the host does not advertise them', async () => {
 		using resources = new DisposableStore();
 		const skills = new SkillSelectorCatalog();
-		skills.setSkills([{ name: 'review', source: 'user', description: 'Review changes',
-			skill: { id: { name: 'review', source: 'user:skill-source:test' }, version: { type: 'pinnedDigest', digest: 'sha256:review' } } }]);
+		skills.setSkills([{
+			name: 'review', source: 'user', description: 'Review changes',
+			skill: { id: { name: 'review', source: 'user:skill-source:test' }, version: { type: 'pinnedDigest', digest: 'sha256:review' } }
+		}]);
 		const requests: string[] = [];
 		const value = fixture(resources, async request => { requests.push(request.text); return []; }, { skills: true, fallbackSkills: skills });
 		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));

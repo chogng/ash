@@ -491,32 +491,33 @@ test.describe('Offline Agent plugins', () => {
 test.describe('Built-in Agent plugins', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'screenshot.globalShortcut': false } });
 
-	test('Built-in skill details use the release identity and keep the original invocation name', { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
+	test('Customize keeps bundled skills out of the installed resource list, search and plugin details', { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('tab', { name: '我的', exact: true }).click();
+		await expect(root.getByRole('button', { name: 'GitHub', exact: true })).toBeVisible();
+		await expect(root.getByRole('button', { name: 'create-instructions', exact: true })).toHaveCount(0);
+		await page.screenshot({ path: testInfo.outputPath('installed-resources.png') });
+		await root.getByRole('button', { name: '搜索', exact: true }).click();
+		await root.getByRole('searchbox').fill('create-instructions');
+		await expect(root.getByRole('status')).toContainText('没有匹配的资源');
+		await root.getByRole('searchbox').fill('GitHub');
+		await root.getByRole('button', { name: 'GitHub', exact: true }).click();
+		const detail = root.locator('.ash-customize-resource-details');
+		await expect(detail.getByRole('switch', { name: '启用扩展' })).toBeChecked();
+		await expect(detail.getByRole('tab', { name: '功能', exact: true })).toBeVisible();
+		await expect(detail.getByRole('tab', { name: '技能', exact: true })).toHaveCount(0);
 		await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
-		await page.getByRole('tabpanel', { name: '你的技能' }).getByRole('button', { name: 'create-instructions', exact: true }).press('Enter');
-		const detail = page.locator('.ash-customize-resource-details');
-		const info = detail.getByRole('complementary');
-		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
-		await expect(info.locator('dt')).toHaveText(['开发者', '标识符', '版本', '更新日期', '来源', '兼容性']);
-		await expect(info.locator('dd').nth(1)).toHaveText('ash.create-instructions');
-		await expect(info.getByText('内置', { exact: true })).toBeVisible();
-		await expect(detail.getByRole('switch', { name: '启用技能' })).toBeChecked();
-		await page.screenshot({ path: testInfo.outputPath('create-instructions.png') });
-		await detail.getByRole('tab', { name: '诊断', exact: true }).click();
-		await expect(detail.getByRole('tabpanel', { name: '诊断' })).toContainText('$create-instructions');
-		await detail.getByRole('tab', { name: '说明', exact: true }).click();
-		await expect(detail.getByRole('tabpanel', { name: '说明' })).toContainText('Create instructions');
+		const installedSkills = page.getByRole('tabpanel', { name: '你的技能', exact: true });
+		await expect(installedSkills.getByRole('status')).toContainText('这里还没有内容');
+		await expect(installedSkills.getByRole('button', { name: 'code-review', exact: true })).toHaveCount(0);
+		await expect(installedSkills.getByRole('button', { name: 'github-workflow', exact: true })).toHaveCount(0);
 	});
 
 	test('GitHub starts enabled in Customize and retains explicit disablement after restart', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, reloadWorkbench }) => {
 		const openPlugins = async (page: Page) => {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
-			const installedSkills = page.getByRole('tabpanel', { name: '你的技能', exact: true });
-			await expect(installedSkills.getByRole('button', { name: 'code-review', exact: true })).toBeVisible();
-			await expect(installedSkills.getByRole('button', { name: 'github-workflow', exact: true })).toHaveCount(0);
 			await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
 			const plugins = page.getByRole('tabpanel', { name: '你的插件', exact: true });
 			const row = plugins.getByRole('button', { name: 'GitHub', exact: true });
@@ -569,7 +570,8 @@ test.describe('Built-in Agent plugins', () => {
 		await test.info().attach('ash.github-details.png', { body: await info.screenshot(), contentType: 'image/png' });
 		await expect(info.getByRole('link', { name: 'README.md' })).toHaveCount(0);
 		await expect(info.getByRole('heading', { name: '资源' })).toHaveCount(0);
-		await expect(detail.getByRole('tab')).toHaveText(['概览', '功能', '权限', '技能']);
+		await expect(detail.getByRole('tab', { name: '权限', exact: true })).toBeVisible();
+		await expect(detail.getByRole('tab')).toHaveText(['概览', '功能', '权限']);
 		const overview = detail.getByRole('tabpanel', { name: '概览' });
 		await expect(overview).toContainText('在聊天中粘贴拉取请求链接');
 		await expect(overview).not.toContainText('处理议题和拉取请求，查看 CI 状态。');
@@ -748,28 +750,8 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(disabledDetails).toHaveAttribute('aria-expanded', 'false');
 		await disabledDetails.press('Enter');
 		await expect(page.locator('.plugin-tool-fields summary')).toBeVisible();
-		await page.getByRole('tab', { name: '技能', exact: true }).click();
-		const skills = page.getByRole('tabpanel', { name: '技能' });
-		await expect(skills.getByRole('article')).toHaveCount(1);
-		const workflow = skills.getByRole('button', { name: 'github-workflow', exact: true });
-		await expect(workflow).toContainText('查看 GitHub 议题、拉取请求和 CI 检查结果');
-		await expect(workflow.locator(':scope > [data-ash-icon-id="skill"]')).toHaveCSS('border-width', '0px');
-		await expect(skills.getByRole('article')).toHaveCSS('border-width', '0px');
-		await expect(workflow.locator('[data-ash-icon-id="skill"]')).toHaveCSS('width', '32px');
-		const openWorkflow = skills.getByRole('toolbar', { name: 'github-workflow' }).getByRole('button', { name: '查看“github-workflow”的详情' });
-		await expect(openWorkflow.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
-		await workflow.hover();
-		await openWorkflow.hover();
-		await expect(openWorkflow).not.toHaveCSS('background-color', await workflow.evaluate(row => getComputedStyle(row).backgroundColor));
-		await expect(workflow.locator('.ash-customize-row-metadata')).toHaveCount(0);
-		await openWorkflow.click();
-		await expect(page.getByRole('heading', { name: 'github-workflow', exact: true })).toBeVisible();
-		const skillInfo = page.locator('.ash-customize-resource-details:visible .extension-detail-info');
-		await expect(skillInfo.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
-		await expect(skillInfo.getByText('ash.github-workflow', { exact: true })).toBeVisible();
-		await expect(page.getByRole('switch', { name: '启用技能' })).toBeVisible();
-		await page.getByRole('tab', { name: '说明', exact: true }).click();
-		await expect(page.getByRole('tabpanel', { name: '说明' })).toContainText('GitHub workflow');
+		await expect(page.getByRole('tab', { name: '技能', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'github-workflow', exact: true })).toHaveCount(0);
 		await page.getByRole('button', { name: '返回插件' }).click();
 		await expect(restartedRow).toBeVisible();
 	});

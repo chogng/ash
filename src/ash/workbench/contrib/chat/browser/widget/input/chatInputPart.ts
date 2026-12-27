@@ -27,7 +27,6 @@ import { markLocalAttachment, restoreChatVariableEntry } from '../../../common/a
 import type { IWorkspacePickerDelegate } from '../../chat.js';
 import { WorkspacePickerActionItem } from './workspacePickerActionItem.js';
 import { captureChatDraft } from '../../../../../services/chat/common/chatContextService.js';
-import { disabledChatTools } from '../../../../../services/chat/common/chatToolScope.js';
 import { IChatContextService } from '../../contextContrib/chatContextService.js';
 import { OPEN_CHAT_PERMISSIONS_COMMAND_ID, type ChatChangedFileTarget } from '../../../common/chat.js';
 import type { IChatAcceptInputOptions } from '../../chat.js';
@@ -112,8 +111,7 @@ import type { ChatContextAttachment, ChatImageCapture, IChatComposerDraft } from
 import type { ModelRef } from '../../../../../services/chat/common/chatService.js';
 import { DesktopSlashCommands, parseSlashCommandInput, SlashCommandCatalog, type SlashCommandInput } from '../../../common/slashCommands.js';
 import { SkillSelectorCatalog } from '../../../common/skillSelectors.js';
-import { ILanguageModelToolsService, type ILanguageModelToolCatalog } from '../../../common/tools/languageModelToolsService.js';
-import { ISessionProviderScopeService } from '../../../../sessions/browser/sessionProviderScope.js';
+import { ILanguageModelToolsService } from '../../../common/tools/languageModelToolsService.js';
 import { ChatElicitationContentPart } from '../chatContentParts/chatElicitationContentPart.js';
 import { ChatQuestionCarouselPart } from '../chatContentParts/chatQuestionCarouselPart.js';
 import { ChatPlanReviewPart, type PlanReviewDraft } from '../chatContentParts/chatPlanReviewPart.js';
@@ -404,8 +402,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly inputDecorations: InputEditorDecorations | undefined;
 	private readonly pickerResponsiveLayout: ChatInputPickerResponsiveLayout | undefined;
 	private readonly slashCommands: SlashCommandCatalog;
-	private readonly skills: SkillSelectorCatalog;
-	private readonly skillTools = this._register(new MutableDisposable<ILanguageModelToolCatalog>());
+	private readonly skills = new SkillSelectorCatalog();
 	readonly queueHost?: HTMLElement;
 	private inputQueue: ChatInputQueue | undefined;
 	private state: ChatInputState = { queuedMessages: 0, approvalMode: 'manual', phase: 'loading', canInterrupt: false, models: [], isAutomaticModel: false, slashCommands: [], skillSelectors: [], canSelectAgent: false };
@@ -460,17 +457,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		@ILanguageModelToolsService readonly languageModelTools: ILanguageModelToolsService,
 	) {
 		super();
-		this.skills = new SkillSelectorCatalog(context => {
-			const tools = this.skillTools.value;
-			if (!tools) return false;
-			if (context === 'ide') {
-				return isNative && !contextKeys.getValue(IsSessionsWindowContext.key) && !!tools.getToolByFullReferenceName('ash_extension_create');
-			}
-			return !!tools.getToolByFullReferenceName('core.github');
-		});
-		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(disabledChatTools)) this.refreshSkillTools(this.state);
-		}));
 		// Client commands have their own host-neutral handlers; product and server commands belong to Code.
 		const localCommands = () => delegate.executeServerCommand
 			? DesktopSlashCommands.filter(command => delegate.isLocalSlashActionAvailable?.(command.actionId) !== false)
@@ -1790,22 +1776,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 	}
 
-	private refreshSkillTools(state: ChatInputState): void {
-		this.skillTools.clear();
-		if (!this.languageModelTools.isAvailable || !state.skillSelectors.some(skill => skill.visibility === 'ide' || skill.visibility === 'github')) return;
-		const sessionId = state.conversation?.sessionId;
-		try {
-			const scopes = this.instantiationService.getOptional(ISessionProviderScopeService);
-			const backendId = sessionId && scopes ? scopes.getScope(sessionId).backendIdentity(sessionId) : sessionId;
-			const tools = this.languageModelTools.createSessionCatalog(backendId, this.executionContext().widget?.model?.toolScope);
-			this.skillTools.value = tools;
-			void tools.refresh().catch(() => { /* Unconditional suggestions remain available offline. */ });
-		} catch (error) {
-			// A provider can disappear while the composer is switching sessions.
-			if (!isCancellationError(error)) throw error;
-		}
-	}
-
 	render(state: ChatInputState): void {
 		if (state.draftIdentity?.id !== this.state.draftIdentity?.id
 			|| state.draftIdentity?.generation !== this.state.draftIdentity?.generation
@@ -1820,10 +1790,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.slashCommands.setServerCommands(this.delegate.executeServerCommand ? state.slashCommands : []);
 			this.serverSlashCommands = state.slashCommands;
 		}
-		if (this.skillSelectors !== state.skillSelectors || state.conversation?.sessionId !== this.state.conversation?.sessionId) {
+		if (this.skillSelectors !== state.skillSelectors) {
 			this.skills.setSkills(state.skillSelectors);
 			this.skillSelectors = state.skillSelectors;
-			this.refreshSkillTools(state);
 		}
 		const previousDraft = this.state.draft;
 		this.state = state;

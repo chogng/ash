@@ -36,6 +36,19 @@ suite('extensions browser component', () => {
 		await expect(search).toBeFocused();
 	});
 
+	test('IDE Skills hides built-ins and their official listings while keeping same-name resources', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html?marketplace&builtInSkills');
+		const pane = page.locator('[data-view-id="ash.extensions.skills"]');
+		await page.evaluate(() => window.ashExtensionsIntegration.open({ view: 'skills', mode: 'installed' }));
+		await expect(pane.getByRole('option')).toHaveCount(1);
+		await expect(pane.getByRole('option')).toContainText('Review changes.');
+		await page.evaluate(() => window.ashExtensionsIntegration.open({ view: 'skills', mode: 'browse' }));
+		await expect(pane.getByRole('option').filter({ hasText: 'Review from team' })).toBeVisible();
+		await expect(pane.getByRole('option')).toHaveCount(1);
+		await expect(pane.getByRole('status')).toHaveText('Showing 1 of 1 results');
+	});
+
 	test('display language keeps the marketplace source, loaded pages and continuation', async () => {
 		const { page } = browserTests;
 		await page.goto('/extensions.html?marketplace&pagedDiscovery');

@@ -54,6 +54,29 @@ test('Prompt management uses the same discovered URIs and backend revision autho
 	assert.deepEqual(backend.calls.at(-1), ['set', id, false, 7, 'first']);
 });
 
+test('management hides bundled skills by origin while exact references still resolve', async () => {
+	using backend = new Backend();
+	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => [] });
+	const release = 'builtin:skill-source:ash-release';
+	const base = catalog.skills[0]!;
+	const mixed: SkillCatalog = {
+		generation: 4, skills: [
+			{ ...base, id: { source: release, name: 'review' }, sourceKind: 'builtIn' },
+			{ ...base, id: { source: 'other-bundle', name: 'internal' }, sourceKind: 'builtIn', enabled: false },
+			{ ...base, id: { source: release, name: 'local' }, sourceKind: 'directory', enabled: false },
+			base,
+		]
+	};
+	backend.list = async () => mixed;
+	backend.read = async () => ({ revision: 7, catalog: mixed, diagnostics: [] });
+	const snapshot = await prompts.readSkillManagement('first');
+	assert.deepEqual(snapshot.catalog.skills.map(skill => skill.id), [{ source: release, name: 'local' }, id]);
+	assert.deepEqual([...snapshot.hiddenRegistryIds], ['ash.review@ash']);
+	const all = await prompts.findAgentSkills(CancellationToken.None, 'first');
+	assert.deepEqual(all.map(skill => skill.id), mixed.skills.map(skill => skill.id));
+	assert.deepEqual((await prompts.resolveSkill(all[0]!.uri, CancellationToken.None))?.id, mixed.skills[0]!.id);
+});
+
 test('Prompt URIs from another window or a changed catalog cannot open instructions', async () => {
 	using backend = new Backend();
 	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });

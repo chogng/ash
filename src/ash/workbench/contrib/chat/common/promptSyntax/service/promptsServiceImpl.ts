@@ -8,6 +8,7 @@ import { AppServerRemoteError } from '../../../../../../platform/agentHost/commo
 import { CancellationError } from '../../../../../../base/common/errors.js';
 import { IAppServerHookApi, IAppServerSkillApi, type HookSource, type SkillDescriptor, type SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { PromptFileParser, type ParsedPromptFile } from '../promptFileParser.js';
+import { getVisibleSkills } from '../../skillVisibility.js';
 import { SkillManagementConflictError, type IAgentSkill, type IPromptsService, type SkillManagementSnapshot } from './promptsService.js';
 
 /** Owns discovered Prompt identities and readable snapshots; Rust owns catalog and enablement. */
@@ -77,7 +78,8 @@ export class PromptsService extends Disposable implements IPromptsService {
 			const snapshot = await this.backend.read(sessionId);
 			if (this.isDisposed) throw new CancellationError();
 			if (epoch !== this.epoch) continue;
-			return { ...snapshot, catalog: { generation: snapshot.catalog.generation, skills: Object.freeze(snapshot.catalog.skills.map(skill => this.discover(skill, sessionId))) } };
+			const { skills, hiddenRegistryIds } = getVisibleSkills(snapshot.catalog.skills);
+			return { ...snapshot, hiddenRegistryIds, catalog: { generation: snapshot.catalog.generation, skills: Object.freeze(skills.map(skill => this.discover(skill, sessionId))) } };
 		}
 		throw new CancellationError();
 	}

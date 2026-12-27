@@ -256,6 +256,11 @@ if (partialDiscoveryFailure) { sources.push({ id: 'offline-source', kind: 'ash',
 if (new URLSearchParams(location.search).has('pagedDiscovery')) { sources.push({ id: 'other', kind: 'ash', enabled: true, productOwned: false }); }
 function discoveryPackages(sourceId: string, kind: 'skill' | 'mcp') {
 	const base = kind === 'mcp' ? mcpDetails : packageDetails;
+	if (kind === 'skill' && new URLSearchParams(location.search).has('builtInSkills')) {
+		return ['ash', 'team'].map(registry => ({
+			...base, package: { ...base.package, id: `ash.review@${registry}` }, displayName: `Review from ${registry}`,
+		}));
+	}
 	if (!new URLSearchParams(location.search).has('pagedDiscovery')) { return [base]; }
 	return Array.from({ length: 73 }, (_, index) => ({
 		...base,
@@ -414,12 +419,16 @@ let enabled = true;
 let holdSkillEnablement = false;
 let completeSkillEnablement: (() => void) | undefined;
 const skillId = { source: 'marketplace:example/web', name: 'review' };
+const builtInSkills = new URLSearchParams(location.search).has('builtInSkills') ? [{
+	id: { source: 'builtin:skill-source:ash-release', name: 'review' }, sourceKind: 'builtIn' as const,
+	description: 'Bundled review.', enabled: false, compatible: true, contentDigest: 'bundled',
+}] : [];
 const skillChanges = disposables.add(new Emitter<void>());
 services.registerInstance(IAppServerSkillApi, {
 	onDidChangeSkills: skillChanges.event,
 	readTextResource: async (_reference, _path, signal) => { instructionSignal = signal; if (holdInstructions) { return new Promise<string>(resolve => { completeInstructions = resolve; }); } return '---\r\nname: review\r\ndescription: Review changes\r\nmetadata:\r\n  author: Acme\r\n  version: "2.1.0"\r\n  updated-at: "2026-10-20"\r\n---\r\n# Review\r\nReview changes carefully.'; },
 	list: async () => ({ generation: 1, skills: [] }),
-	read: async () => (managementReads.skills++, { revision, catalog: { generation: 1, skills: [{ id: skillId, sourceKind: 'user', description: 'Review changes. Use when reviewing a project before release.', metadata: { author: 'Acme', version: '2.1.0', 'updated-at': '2026-10-20' }, enabled, compatible: true, contentDigest: 'digest' }] }, diagnostics: [{ source: 'workspace', subject: 'bad-skill', message: 'Invalid metadata' }] }),
+	read: async () => (managementReads.skills++, { revision, catalog: { generation: 1, skills: [...builtInSkills, { id: skillId, sourceKind: 'user', description: 'Review changes. Use when reviewing a project before release.', metadata: { author: 'Acme', version: '2.1.0', 'updated-at': '2026-10-20' }, enabled, compatible: true, contentDigest: 'digest' }] }, diagnostics: [{ source: 'workspace', subject: 'bad-skill', message: 'Invalid metadata' }] }),
 	registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async (id, value, expectedRevision, sessionId) => { if (holdSkillEnablement) { await new Promise<void>(resolve => { completeSkillEnablement = resolve; }); } requests.push(sessionId ? ['skill', id, value, expectedRevision, sessionId] : ['skill', id, value, expectedRevision]); if (expectedRevision !== revision) { throw new Error('Configuration changed. Refresh before saving.'); } enabled = value; revision++; skillChanges.fire(); },
 });
 const connectorChanges = disposables.add(new Emitter<number>());

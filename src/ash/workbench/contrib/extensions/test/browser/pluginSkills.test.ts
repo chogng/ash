@@ -8,8 +8,9 @@ import { URI } from '../../../../../base/common/uri.js';
 import type { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import type { IAgentSkill, IPromptsService, SkillManagementSnapshot } from '../../../chat/common/promptSyntax/service/promptsService.js';
-import { PluginSkills, type PluginSkillOwner } from '../../browser/agentPluginEditor/pluginSkills.js';
+import { PluginSkills } from '../../browser/agentPluginEditor/pluginSkills.js';
 import { ExtensionsInputSource, type ExtensionsCapabilityTarget } from '../../common/extensionsInput.js';
+import { getStandaloneSkillResources, type PluginSkillOwner } from '../../common/skillResources.js';
 
 const contextMenus: IContextMenuService = {
 	contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
@@ -22,8 +23,20 @@ function skill(source: string, sourceKind: IAgentSkill['sourceKind'], name = 're
 }
 
 function snapshot(skills: IAgentSkill[]): SkillManagementSnapshot {
-	return { revision: 1, catalog: { generation: 1, skills }, diagnostics: [] };
+	return { revision: 1, hiddenRegistryIds: new Set(), catalog: { generation: 1, skills }, diagnostics: [] };
 }
+
+test('standalone resources group plugin skills by owner and keep unrelated same-name resources', () => {
+	const release = 'builtin:skill-source:ash-release';
+	const workspace = skill(release, 'directory');
+	const community = skill('team', 'extensions', 'review', 'ash.review@team');
+	const catalog = [
+		workspace, community, skill('plugin', 'plugin', 'review', 'local'),
+	];
+	const resources = getStandaloneSkillResources(catalog, [{ source: ExtensionsInputSource.Local, id: 'local' }]);
+	assert.deepEqual(resources.map(entry => entry.skill), [workspace, community]);
+	assert.deepEqual(resources.map(entry => entry.registryId), [undefined, 'ash.review@team']);
+});
 
 test('plugin skills keep disabled entries, isolate sources and open the exact session skill', async () => {
 	const { window } = new JSDOM();
@@ -31,7 +44,6 @@ test('plugin skills keep disabled entries, isolate sources and open the exact se
 	using notifications = new TestNotificationService();
 	const panel = window.document.body;
 	const cases: [PluginSkillOwner, string, IAgentSkill['sourceKind']][] = [
-		[{ source: ExtensionsInputSource.BuiltIn, names: ['review'] }, 'builtin:skill-source:ash-release', 'builtIn'],
 		[{ source: ExtensionsInputSource.Local, id: 'example' }, 'plugin-example:skill-source:review', 'plugin'],
 		[{ source: ExtensionsInputSource.Registry, id: 'example', names: ['review'] }, 'extension_packages-example:skill-source:review', 'extensions'],
 	];
@@ -39,7 +51,6 @@ test('plugin skills keep disabled entries, isolate sources and open the exact se
 		...cases.map(([owner, source, kind]) => skill(source, kind, 'review', 'id' in owner ? owner.id : undefined)),
 		...cases.map(([, source]) => skill(source, 'user')),
 		skill('plugin-example2:skill-source:review', 'plugin', 'review', 'example2'),
-		skill('builtin:skill-source:ash-release', 'builtIn', 'unrelated'),
 		skill('extension_packages-example:skill-source:other', 'extensions', 'other', 'example'),
 	]);
 	for (const [owner, source] of cases) {
@@ -66,9 +77,9 @@ test('plugin skills share keyboard navigation and retain focus by identity acros
 	using cleanup = { [Symbol.dispose]: () => window.close() };
 	using notifications = new TestNotificationService();
 	const panel = window.document.body;
-	const source = 'builtin:skill-source:ash-release';
-	const entries = [skill(source, 'builtIn'), skill(source, 'builtIn', 'notes')];
-	using view = new PluginSkills(panel, { source: ExtensionsInputSource.BuiltIn, names: ['review', 'notes'] }, undefined,
+	const source = 'plugin-example:skill-source:review';
+	const entries = [skill(source, 'plugin', 'review', 'example'), skill(source, 'plugin', 'notes', 'example')];
+	using view = new PluginSkills(panel, { source: ExtensionsInputSource.Local, id: 'example' }, undefined,
 		async () => assert.fail('unexpected navigation'), () => { }, {
 			onDidChangeSkills: Event.None, readSkillManagement: async () => snapshot(entries),
 		} as Partial<IPromptsService> as IPromptsService, notifications, contextMenus);

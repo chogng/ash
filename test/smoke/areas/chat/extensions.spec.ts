@@ -331,45 +331,49 @@ for (const window of ['Code', 'Agents']) {
 	});
 }
 
-for (const window of ['Code', 'Agents']) {
-	test(`Skills command shows metadata and readonly instructions from the shared backend in ${window}`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
-		const page = window === 'Code' ? workbench.page : await workbench.openAgentsWindow(target.kind, 'code');
-		await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
-		if (window === 'Agents') {
-			await expect(page.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
-			await expect(page.getByRole('tree', { name: 'Customize', exact: true })).toHaveCount(0);
-			const skill = page.getByRole('tabpanel', { name: 'Your skills' }).getByRole('button', { name: 'skill-creator', exact: true });
-			await expect(skill).toBeVisible();
-			await page.locator('.ash-customize').getByRole('button', { name: 'Refresh', exact: true }).click();
-			await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
-			await expect(skill).toHaveAccessibleDescription('Create and update Ash skills.');
-			await skill.click();
-		} else {
-			const row = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('option').filter({ hasText: 'skill-creator' });
-			await expect(row.locator('.extension-description')).toHaveText('Create and update Ash skills.');
-			await expect(row.locator('.extension-metadata')).toHaveText('Ash');
-			await expect(row).not.toContainText('builtin:skill-source:ash-release');
-			await row.click();
+test('Skills command opens personal resources without built-in skills in the Agent Window', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
+	await expect(page.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	const panel = page.getByRole('tabpanel', { name: 'Your skills' });
+	await expect(panel.getByRole('status')).toContainText('Nothing here yet.');
+	await expect(panel.getByRole('button', { name: 'skill-creator', exact: true })).toHaveCount(0);
+});
+
+const personalSkillsTest = test.extend({
+	backendConfiguration: async ({ testWorkspace }, use) => {
+		const root = join(testWorkspace.directory, 'personal-skills');
+		for (const name of ['my-checklist', 'my-notes']) {
+			await mkdir(join(root, name), { recursive: true });
+			await writeFile(join(root, name, 'SKILL.md'), `---\nname: ${name}\ndescription: Personal ${name} instructions.\n---\n# Personal guide\nFollow the checklist.\n`);
 		}
-		const agents = window === 'Agents';
-		const editor = resourceDetails(page, agents);
-		if (agents) {
-			await expect(editor.locator('.extension-summary')).toHaveText('Create and update Ash skills.');
-			await expect(editor.getByRole('complementary').locator('dd')).toHaveText(['Ash', 'skill-creator', '1.0.0', '2026-10-22', 'Built-in', 'Compatible']);
-		} else {
-			await expect(editor.locator('.extension-metadata')).toHaveText('Developer: Ash · Version: 1.0.0 · Updated: 2026-10-22');
-		}
-		await expect(editor.getByRole('tabpanel', { name: agents ? 'Overview' : 'Details', exact: true })).toContainText('Creates or updates concise, valid Agent Skills for Ash.');
-		await expect(editor.getByRole('switch', { name: 'Enable skill' })).toBeChecked();
-		await expect(editor.locator('.extension-actions')).toBeHidden();
-		await editor.getByRole('tab', { name: 'Instructions', exact: true }).focus();
-		await editor.getByRole('tab', { name: 'Instructions', exact: true }).press('Enter');
-		const instructions = editor.getByRole('tabpanel', { name: 'Instructions', exact: true });
-		await expect(instructions.getByRole('heading', { name: 'Skill creator', exact: true })).toBeVisible();
-		await expect(instructions).toContainText('Create a Skill that adds reusable procedural knowledge');
-		await expect(instructions.locator('textarea, input, [contenteditable="true"]')).toHaveCount(0);
-	});
-}
+		await use(`schemaVersion = 10
+[skills.sources."user:skill-source:personal"]
+id = "user:skill-source:personal"
+rootReference = ${JSON.stringify(root)}
+enablement = "enabled"
+`);
+	},
+});
+
+personalSkillsTest('Skills command hides bundled skills and opens personal instructions in the IDE', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }, testInfo) => {
+	const page = workbench.page;
+	await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
+	const rows = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('option');
+	await expect(rows).toHaveCount(2);
+	const row = rows.filter({ hasText: 'my-checklist' });
+	await expect(row.locator('.extension-description')).toHaveText('Personal my-checklist instructions.');
+	await expect(rows.filter({ hasText: 'my-notes' })).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('ide-skills.png') });
+	await row.click();
+	const editor = resourceDetails(page, false);
+	await expect(editor.getByRole('switch', { name: 'Enable skill' })).toBeChecked();
+	await editor.getByRole('tab', { name: 'Instructions', exact: true }).press('Enter');
+	const instructions = editor.getByRole('tabpanel', { name: 'Instructions', exact: true });
+	await expect(instructions.getByRole('heading', { name: 'Personal guide', exact: true })).toBeVisible();
+	await expect(instructions).toContainText('Follow the checklist.');
+	await expect(instructions.locator('textarea, input, [contenteditable="true"]')).toHaveCount(0);
+});
 
 test('Skills command opens Extensions with keyboard help and no Settings management', async ({ workbench }) => {
 	const page = workbench.page;
@@ -390,12 +394,12 @@ test('Skills command opens Extensions with keyboard help and no Settings managem
 	await expect(search).toBeFocused();
 });
 
-test('Skill enablement updates Chat completion and survives a window reload', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
+personalSkillsTest('Skill enablement updates Chat completion and survives a window reload', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
 	const page = workbench.page;
 	await workbench.quickaccess.runCommand('workbench.action.chat.configure.skills');
 	const skills = page.locator('.ash-extension-editor:visible');
 	const list = page.locator('[data-view-id="ash.extensions.skills"]').getByRole('listbox');
-	await list.getByRole('option').filter({ hasText: 'skill-creator' }).click();
+	await list.getByRole('option').filter({ hasText: 'my-checklist' }).click();
 	await skills.getByRole('switch').press('Space');
 	await expect(skills.getByRole('switch')).not.toBeChecked();
 	await expect(skills.getByRole('switch')).toBeEnabled();
@@ -406,12 +410,12 @@ test('Skill enablement updates Chat completion and survives a window reload', { 
 	await editor.locator('.stanza-editor-input').focus();
 	await page.keyboard.insertText('$');
 	await page.keyboard.press('Control+Space');
-	await expect(editor.getByRole('option', { name: /^\$create-instructions /u })).toBeVisible();
-	await expect(editor.getByRole('option', { name: /^\$skill-creator /u })).toHaveCount(0);
+	await expect(editor.getByRole('option', { name: /^\$my-notes /u })).toBeVisible();
+	await expect(editor.getByRole('option', { name: /^\$my-checklist /u })).toHaveCount(0);
 	await workbench.reloadWindow();
 	await workbench.quickaccess.runCommand('workbench.action.chat.configure.skills');
-	await expect(list.getByRole('option').filter({ hasText: 'skill-creator' })).toContainText('Disabled');
-	await list.getByRole('option').filter({ hasText: 'skill-creator' }).click();
+	await expect(list.getByRole('option').filter({ hasText: 'my-checklist' })).toContainText('Disabled');
+	await list.getByRole('option').filter({ hasText: 'my-checklist' }).click();
 	await skills.getByRole('switch').press('Space');
 	await expect(skills.getByRole('switch')).toBeChecked();
 	await expect(skills.getByRole('switch')).toBeEnabled();
@@ -423,7 +427,7 @@ test('Skill enablement updates Chat completion and survives a window reload', { 
 	await page.keyboard.press('Backspace');
 	await page.keyboard.insertText('$');
 	await page.keyboard.press('Control+Space');
-	await expect(editor.getByRole('option', { name: /^\$skill-creator /u })).toBeVisible();
+	await expect(editor.getByRole('option', { name: /^\$my-checklist /u })).toBeVisible();
 });
 
 test('Extensions view tab uses the extensions icon', async ({ workbench }) => {

@@ -368,7 +368,7 @@ test('Agent picker ignores a late load and reloads when shown again', async () =
 	assert.equal(document.querySelector('.ash-chat-input-agent-menu'), null);
 });
 
-test('Skills menu hides internal guides, keeps user skills and attaches the original reference behind a friendly label', async () => {
+test('Skills menu hides all built-ins and attaches the selected user skill', async () => {
 	const sent: unknown[] = [];
 	using part = inputPart(sharedNotifications, undefined, { send: async (text, skills) => { sent.push({ text, skills }); } });
 	const selectors = toSkillSelectors(['guide', 'code-review', 'ash-custom'].map(name => ({
@@ -381,13 +381,13 @@ test('Skills menu hides internal guides, keeps user skills and attaches the orig
 	document.querySelector<HTMLButtonElement>('.ash-menu[aria-label="Add content or context"] button[aria-label="Skills"]')!.click();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const menu = document.querySelector<HTMLElement>('.ash-menu[aria-label="Skills"]')!;
-	assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Code review', 'ash-custom', 'Browse skills…']);
-	menu.querySelector<HTMLButtonElement>('button[aria-label="Code review"]')!.click();
+	assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['ash-custom', 'Browse skills…']);
+	menu.querySelector<HTMLButtonElement>('button[aria-label="ash-custom"]')!.click();
 	await part.acceptInput();
-	assert.deepEqual(sent, [{ text: '$code-review', skills: [selectors[1]!.skill] }]);
+	assert.deepEqual(sent, [{ text: '$ash-custom', skills: [selectors[2]!.skill] }]);
 });
 
-test('the Skills menu follows GitHub tool availability across sessions', async () => {
+test('the Skills menu hides built-in workflows even when GitHub tools are connected', async () => {
 	using services = new InstantiationService();
 	services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
 	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
@@ -415,7 +415,7 @@ test('the Skills menu follows GitHub tool availability across sessions', async (
 		part.openAttachMenu();
 		return labels;
 	};
-	assert.deepEqual(await suggestions('connected'), ['GitHub workflow', 'Browse skills…']);
+	assert.deepEqual(await suggestions('connected'), ['Browse skills…']);
 	assert.deepEqual(await suggestions('offline'), ['Browse skills…']);
 });
 

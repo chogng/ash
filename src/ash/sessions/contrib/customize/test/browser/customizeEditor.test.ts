@@ -77,7 +77,7 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: '添加', exact: true })).toBeVisible();
 		await expect(root.getByRole('button', { name: '安装 Data explorer' })).toBeVisible();
 		await openInstalledSkills(page);
-		await root.getByRole('button', { name: 'code-review', exact: true }).click();
+		await root.getByRole('button', { name: 'pr-review', exact: true }).click();
 		const detail = root.locator('.ash-customize-resource-details');
 		await detail.getByRole('tab', { name: '诊断' }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.setDisplayLanguage('en'));
@@ -172,7 +172,7 @@ suite('Customize page', () => {
 		}
 		await root.getByRole('tab', { name: 'Yours' }).click();
 		await expect(types.getByRole('button')).toHaveText(['All', 'Plugins', 'Skills']);
-		await expect(names).toHaveText(['Standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await expect(names).toHaveText(['Standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'pr-review', 'Team library']);
 		await types.getByRole('button', { name: 'Skills' }).click();
 		await expect(root.getByRole('button', { name: 'Team library', exact: true })).toHaveCount(0);
 	});
@@ -201,11 +201,14 @@ suite('Customize page', () => {
 		await root.getByRole('tab', { name: 'Yours' }).click();
 		await expect(root.getByRole('button', { name: 'Standalone', exact: true })).toContainText('Reusable instructions');
 		await expect(root.getByRole('button', { name: 'GitHub', exact: true })).toContainText('Work with repositories');
-		await expect(root.getByRole('button', { name: 'Code Review', exact: true })).toContainText('Review a code change.');
+		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toContainText('My own review checklist.');
 		expect(await calls.evaluate(read => read())).toEqual({
-			batches: [['ash.code-review@ash', 'ash.github@ash', 'fixture.skill@ash', 'marketplace.github@ash']], searches: 0, skillDetails: 0,
+			batches: [['ash.github@ash', 'ash.pr-review@ash', 'fixture.skill@ash', 'marketplace.github@ash']], searches: 0, skillDetails: 0,
 		});
 		await calls.dispose();
+		await root.getByRole('button', { name: 'GitHub', exact: true }).click();
+		await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
+		await expect(root.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
 	});
 
 	test('a failed batch lookup keeps the installed native resource usable offline', async () => {
@@ -237,7 +240,7 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: 'Details for Linear', exact: true })).toBeVisible();
 		await expect(names).toHaveText(order);
 		await root.getByRole('tab', { name: 'Yours' }).click();
-		await expect(names).toHaveText(['Linear', 'Standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await expect(names).toHaveText(['Linear', 'Standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'pr-review', 'Team library']);
 		await root.getByRole('tab', { name: 'Discover' }).click();
 		await expect(names).toHaveText(order);
 	});
@@ -619,7 +622,7 @@ suite('Customize page', () => {
 	test('icon buttons and badges wait for a pause while Add keeps its visible label only', async () => {
 		const { page } = browser;
 		await openInstalledSkills(page);
-		const badge = page.getByRole('button', { name: 'code-review', exact: true }).locator('[data-ash-icon-id="verified"]');
+		const badge = page.getByRole('button', { name: 'pr-review', exact: true }).locator('[data-ash-icon-id="verified"]');
 		const search = page.locator('.ash-customize-actions').getByRole('button', { name: 'Search', exact: true });
 		const tooltip = page.getByRole('tooltip');
 		const now = Date.now();
@@ -692,7 +695,7 @@ suite('Customize page', () => {
 		await expect(root.locator('.ash-customize-row-name')).toHaveText([
 			'research-notes',
 			'writing-guide',
-			'code-review',
+			'pr-review',
 		]);
 		const search = root.getByRole('button', { name: 'Search', exact: true });
 		await expect(root.getByRole('searchbox')).toBeHidden();
@@ -707,7 +710,7 @@ suite('Customize page', () => {
 		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
 		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
 		await page.keyboard.press('Escape');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'code-review']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'pr-review']);
 		await expect(root.getByRole('button', { name: 'Filter and sort resources' })).toBeFocused();
 		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 		await expect(root).toBeVisible();
@@ -942,7 +945,7 @@ suite('Customize page', () => {
 			const installed = root.locator('.ash-customize-row-name');
 			await expect(installed.filter({ hasText: /^GitHub$/ })).toHaveCount(1);
 			await expect(installed.filter({ hasText: 'marketplace.github@ash' })).toHaveCount(0);
-			await expect(installed.filter({ hasText: 'code-review' })).toHaveCount(1);
+			await expect(installed.filter({ hasText: 'code-review' })).toHaveCount(0);
 			const description = enabled ? 'GitHub via MCP' : 'Work with repositories, issues, pull requests and workflow checks.';
 			const yours = root.getByRole('button', { name: 'GitHub', exact: true });
 			await expect(yours).toContainText(description);
@@ -1014,24 +1017,24 @@ suite('Customize page', () => {
 			const names = root.locator('.ash-customize-row-name');
 			await expect(names).toHaveCount(3);
 			await select(chinese ? '已验证' : 'Verified');
-			await expect(names).toHaveText(['code-review']);
+			await expect(names).toHaveText(['pr-review']);
 			await select(chinese ? '社区' : 'Community');
 			await expect(names).toHaveCount(2);
-			await expect(root.getByRole('button', { name: 'code-review', exact: true })).toHaveCount(0);
+			await expect(root.getByRole('button', { name: 'pr-review', exact: true })).toHaveCount(0);
 			await select(chinese ? '全部' : 'All');
 			await expect(names).toHaveCount(3);
 			await expect(root.locator('.ash-customize-row-title [data-ash-icon-id="verified"]')).toHaveCount(1);
 			await expect(root.getByRole('button', { name: 'writing-guide', exact: true }).locator('[data-ash-icon-id="verified"]')).toHaveCount(0);
-			await root.getByRole('button', { name: 'code-review', exact: true }).click();
+			await root.getByRole('button', { name: 'pr-review', exact: true }).click();
 			const info = root.locator('.extension-detail-info');
 			const developer = info.locator('.extension-info-developer');
 			await expect(info.locator('dt').first()).toHaveText(chinese ? '开发者' : 'Developer');
 			await expect(developer.locator(':scope > span')).toHaveText(['Ash', chinese ? '已验证' : 'Verified']);
 			await expect(developer.locator('.extension-info-verified [data-ash-icon-id="verified"]')).toBeVisible();
-			await expect(info.locator('dd').nth(1)).toHaveText('ash.code-review');
+			await expect(info.locator('dd').nth(1)).toHaveText('ash.pr-review');
 			await expect(info.locator('dd').nth(2)).toHaveText('1.0.0');
 			await expect(info.locator('dd').nth(3)).toHaveText('2026-10-22');
-			await expect(info.locator('dd').nth(4)).toHaveText(chinese ? '内置' : 'Built-in');
+			await expect(info.getByText(chinese ? '内置' : 'Built-in', { exact: true })).toHaveCount(0);
 			await expect(info.getByRole('link', { name: 'SKILL.md' })).toBeVisible();
 			await root.getByRole('button', { name: chinese ? '返回技能' : 'Back to Skills' }).click();
 			await root.getByRole('button', { name: 'writing-guide', exact: true }).click();
@@ -1320,20 +1323,40 @@ suite('Customize page', () => {
 		await expect(page.locator('body')).not.toHaveAttribute('data-docs-released', 'true');
 	});
 
-	test('an official listing for a built-in skill keeps the local command and has no install action', async () => {
+	test('retries a failed skill inventory instead of offering bundled skills for installation', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&builtInSkillListing&pluginSkills');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const standalone = root.getByRole('button', { name: 'Standalone', exact: true });
+		await expect(standalone).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('offline'));
+		await root.getByRole('button', { name: 'Search', exact: true }).click();
+		await root.getByRole('searchbox').fill('e');
+		await expect(root.getByRole('status')).toContainText('Skill inventory unavailable');
+		await expect(root.getByRole('button', { name: 'Linear', exact: true })).toBeVisible();
+		await expect(standalone).toHaveCount(0);
+		await expect(root.getByRole('button', { name: 'Code Review', exact: true })).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('ready'));
+		await root.getByRole('button', { name: 'Retry', exact: true }).click();
+		await expect(standalone).toBeVisible();
+		await expect(root.getByRole('button', { name: 'Code Review', exact: true })).toHaveCount(0);
+	});
+
+	test('hides built-in skills and their official listings but keeps a same-name personal skill', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&builtInSkillListing');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
 		const root = page.locator('.ash-customize');
-		const row = root.getByRole('button', { name: 'Code Review', exact: true });
-		await expect(row).toContainText('Review a code change.');
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills' }).click();
+		await root.getByRole('button', { name: 'Search', exact: true }).click();
+		await root.getByRole('searchbox').fill('Code Review');
+		await expect(root.getByRole('status')).toContainText('No matching resources');
 		await expect(root.getByRole('button', { name: 'Install Code Review' })).toHaveCount(0);
-		await row.click();
-		await root.getByRole('tab', { name: 'Diagnostics' }).click();
-		await expect(root.getByRole('tabpanel')).toContainText('$code-review');
 		await openInstalled(page, 'skills');
-		await expect(row).toContainText('Review a code change.');
-		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toHaveCount(0);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'code-review', 'writing-guide', 'pr-review']);
+		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toContainText('My own review checklist.');
 	});
 
 	test('a standalone skill shares the listing and artwork across both collections and opens its own instructions', async () => {
@@ -1370,8 +1393,8 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		const item = (name: string) => root.getByRole('button', { name, exact: true });
 		await openInstalled(page, 'skills');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Standalone', 'research-notes', 'writing-guide', 'code-review']);
-		await expect(item('code-review')).toHaveCount(1);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Standalone', 'research-notes', 'writing-guide', 'pr-review']);
+		await expect(item('code-review')).toHaveCount(0);
 		await expect(item('local-notes')).toHaveCount(0);
 		await expect(item('Standalone')).toBeVisible();
 		await expect(item('fixture.skill@ash')).toHaveCount(0);
@@ -1682,15 +1705,15 @@ suite('Customize page', () => {
 		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
 		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
 		await page.keyboard.press('Escape');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'code-review']);
-		const open = root.getByRole('button', { name: 'code-review', exact: true });
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'pr-review']);
+		const open = root.getByRole('button', { name: 'pr-review', exact: true });
 		await open.evaluate(element => element.scrollIntoView({ block: 'center' }));
 		await open.focus();
 		const scrollTop = await catalog.evaluate(element => element.scrollTop);
 		expect(scrollTop).toBeGreaterThan(0);
 		await open.press('Enter');
 		const detail = root.locator('.ash-customize-resource-details');
-		await expect(detail.getByRole('heading', { name: 'code-review', exact: true })).toBeVisible();
+		await expect(detail.getByRole('heading', { name: 'pr-review', exact: true })).toBeVisible();
 		await expect(detail.getByRole('tab')).toHaveText(['Overview', 'Instructions', 'Diagnostics']);
 		await expect(catalog).toBeHidden();
 		const back = root.getByRole('button', { name: 'Back to Skills', exact: true });
@@ -1712,7 +1735,7 @@ suite('Customize page', () => {
 		await expect(detail).toHaveCount(0);
 		await expect(open).toBeFocused();
 		await expect(root.getByRole('searchbox')).toHaveValue('instructions');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'code-review']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'pr-review']);
 		expect(await catalog.evaluate(element => element.scrollTop)).toBe(scrollTop);
 		await open.press('Enter');
 		await expect(root.locator('.ash-customize-resource-details')).toHaveCount(1);
@@ -1864,7 +1887,7 @@ suite('Customize page', () => {
 		const grid = page.locator('.ash-customize-grid');
 		const rows = grid.locator('.ash-customize-row');
 		await expect(rows).toHaveCount(3);
-		const review = grid.getByRole('button', { name: 'code-review', exact: true });
+		const review = grid.getByRole('button', { name: 'pr-review', exact: true });
 		const description = review.locator('.ash-customize-row-description');
 		const summary = (await description.textContent())!;
 		await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
@@ -1878,7 +1901,7 @@ suite('Customize page', () => {
 		const icon = review.locator('[data-ash-icon-id="skill"]');
 		await expect(icon).toHaveCSS('width', '28px');
 		await expect(icon).toHaveCSS('height', '28px');
-		const arrow = grid.getByRole('button', { name: 'Details for code-review', exact: true });
+		const arrow = grid.getByRole('button', { name: 'Details for pr-review', exact: true });
 		await expect(arrow.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 		await rows.first().press('Tab');
 		await expect(rows.nth(1)).toBeFocused();
@@ -1920,7 +1943,7 @@ suite('Customize page', () => {
 			await page.screenshot({ path: browser.info.outputPath(`customize-skills-${width}.png`) });
 		}
 		await description.click();
-		await expect(page.locator('.ash-customize-resource-details').getByRole('heading', { name: 'code-review', exact: true })).toBeVisible();
+		await expect(page.locator('.ash-customize-resource-details').getByRole('heading', { name: 'pr-review', exact: true })).toBeVisible();
 	});
 
 	test('keeps search editing and focus in the shared toolbar slot', async () => {
@@ -1964,7 +1987,7 @@ suite('Customize page', () => {
 		await collapseSidebar(page);
 		const root = page.locator('.ash-customize');
 		await root.getByRole('tab', { name: 'Yours', exact: true }).click();
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'Local productivity', 'writing-guide', 'pr-review', 'Team library']);
 		await root.getByRole('tab', { name: 'Discover', exact: true }).click();
 		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 		await expect(root.locator('.ash-customize-item')).toHaveCount(4);

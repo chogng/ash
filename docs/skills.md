@@ -67,7 +67,13 @@ Ash 的打包测试会离线校验副本。构建和启动都不依赖旁边的�
 
 TUI 与 Desktop 只为已启用、兼容且名称无歧义的 Skill 提供 `$name` 补全。判断重名时使用完整的可用目录，避免隐藏一个来源后误选另一个来源。
 
-内置 Skill 可在 `metadata` 中声明 `composer-visibility`。`hidden` 隐藏输入框 Skills 菜单和 `$` 补全中的条目，`ide` 仅在具备扩展开发工具的桌面 IDE 中显示。桌面端还根据当前工具目录中的 `core.github` 决定是否推荐内置 `github-workflow`。这些规则只影响候选，不影响管理页面、显式引用、角色依赖或自动加载。用户、工作区和插件提供的 Skill 不受内置规则影响。
+独立 IDE 和 Agent Window 共用 [Skill 可见性规则](../src/ash/workbench/contrib/chat/common/skillVisibility.ts)。宿主标记为 `sourceKind: builtIn` 的 Skill 在资源列表、插件详情、选择器、输入框菜单和补全中都隐藏。窗口类型、可用工具和 `composer-visibility` 元数据不会改变桌面端的结果。
+
+管理入口直接读取 `IPromptsService.readSkillManagement()` 返回的可见目录，包含已禁用的用户技能。Customize 按归属将插件提供的 Skill 放在插件详情中。两端的 Discover 按完整包 ID 跳过内置 Skill 对应的官方条目，保留另行安装的包。用户、工作区或其他市场提供的同名 Skill 仍可见。
+
+`findAgentSkills()` 提供解析引用所需的完整目录。输入框先检查启用状态、兼容性和重名冲突，再生成可见候选。隐藏不影响无歧义的显式 `$name` 引用、角色依赖或自动加载。
+
+读取本地技能目录失败时，Discover 提示重试，避免把内置技能列为可安装的包。其他来源已返回的插件仍可浏览。
 
 选择 `$commit` 后，客户端保留用户可见的 `$commit …` 文本，同时提交 exact pinned `SkillRef`；目录发现阶段不读取正文。Skill 与 Slash Command 使用不同前缀，因此同名不会冲突。`skills/changed` 和 `config/changed` 都会刷新 `$` 候选列表，后者也覆盖仅影响会话目录 Skill 的启停变化。
 
@@ -77,7 +83,7 @@ Desktop 前端文件归属与 VS Code 对应情况：
 
 | 职责                     | 当前文件与调用路径                                                                                                                                                                                                         | 对应情况                                                                                                                                        |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 配置 Skill 命令          | `workbench/contrib/chat/browser/promptSyntax/skillActions.ts` 导出 `CONFIGURE_SKILLS_ACTION_ID` 与 `registerSkillActions`，由 Chat contribution 注册；两种窗口的 `/skills` 使用 `workbench.action.chat.configure.skills`。 | 使用 VS Code 同路径与公开入口；打开 Extensions 的 Skills 窗格；选择技能后在右侧详情管理启停、查看诊断，并惰性打开只读 `SKILL.md` 快照。         |
+| 配置 Skill 命令          | `workbench/contrib/chat/browser/promptSyntax/skillActions.ts` 导出 `CONFIGURE_SKILLS_ACTION_ID` 与 `registerSkillActions`，由 Chat contribution 注册；两种窗口的 `/skills` 使用 `workbench.action.chat.configure.skills`。 | Agent Window 打开 Customize 的 Yours → Skills。独立 IDE 打开 Extensions 的 Skills 窗格。两端使用同一份可见目录。                                |
 | `$name` 解析与补全       | `workbench/contrib/chat/common/skillSelectors.ts` 与 `browser/widget/input/chatSkillCompletion.ts` 各提供一份共享实现；Cowork 指定自己的输入语言和 provider 标识。                                                         | Ash 的独立 `$` 选择器与 Stanza 适配，未对齐为 VS Code 的完整 ChatRequestParser 或 AgentHost completion provider。                               |
 | Prompt 发现与解析        | `workbench/contrib/chat/common/promptSyntax/service/promptsService.ts`、`promptsServiceImpl.ts` 由每个窗口注册，Code/Cowork/Extensions 消费；`promptFileParser.ts` 保留 exact 文件并分离 Markdown 正文。                   | VS Code 同路径，按真实调用逐步实现：已支持 Skill 元数据、可读 URI、启停和正文快照；完整 Prompt API 与 YAML 语法工具仍待实现。                   |
 | 后端目录、启停与资源访问 | `platform/agentHost/common/appServerApi.ts` 提供前端契约，`browser/appServerApi.ts` 独占 wire 归一化、协议请求及共享资源读取。                                                                                             | Ash App Server 接入；source-qualified ID、digest、revision 与 TUI 共用同一 Rust authority。TS `platform/skills` 已退出，UI 不直接调用后端端口。 |
@@ -203,7 +209,7 @@ pub enum SkillVersionSelector {
 }
 ```
 
-详情页把包的显示标识和来源分开。内置技能显示 `ash.<name>`，市场和本地插件提供的技能显示所属包的标识。
+详情页把包的显示标识和来源分开。市场和本地插件提供的技能显示所属包的标识。
 例如，签名清单中的 `ash/commit` 在详情中显示为 `ash.commit`，安装记录使用 `ash.commit@ash`，
 聊天中仍用 `$commit` 调用。选择和启停始终使用完整的 `SkillId`。
 

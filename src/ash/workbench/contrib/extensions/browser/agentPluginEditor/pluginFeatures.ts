@@ -4,9 +4,10 @@ import { ExtensionUiTarget, IExtensionManagementService } from '../../../../../p
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
 import { ExtensionsInputSource } from '../../common/extensionsInput.js';
+import { builtInSkillOwner, localSkillOwner, registrySkillOwner } from '../../common/skillResources.js';
 import { extensionFeaturesRegistry, type ExtensionPackage } from '../extensionFeatures.js';
 import { describeExtensionCapabilities } from '../extensionPackageActions.js';
-import { builtInSkillOwner, localSkillOwner, PluginSkills, registrySkillOwner } from './pluginSkills.js';
+import { PluginSkills } from './pluginSkills.js';
 import { installedToolModel, type PluginToolModel } from './agentPluginItems.js';
 import { PluginToolPermissions } from './pluginToolPermissions.js';
 import { PluginConnections } from './pluginConnections.js';
@@ -82,7 +83,7 @@ export function registerPluginFeatures(): void {
 	extensionFeaturesRegistry.register({
 		id: 'skills',
 		resolve(pkg, input, context, service) {
-			const owner = pkg.source === ExtensionsInputSource.BuiltIn ? builtInSkillOwner(pkg.plugin)
+			const owner = pkg.source === ExtensionsInputSource.BuiltIn ? builtInSkillOwner(pkg.plugin?.skills)
 				: pkg.source === ExtensionsInputSource.Local ? localSkillOwner(pkg.plugin)
 					: (pkg.details?.packageType ?? input.summary.packageType) === 'skill' ? undefined : registrySkillOwner(pkg.installation);
 			if (!owner) { return undefined; }

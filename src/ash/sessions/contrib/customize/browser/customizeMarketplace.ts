@@ -6,6 +6,7 @@ import {
 } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { findPackageInstallation, type ExtensionsBrowseSnapshot, type ExtensionsInstalledPackage, type ExtensionsPackageSummary, type IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
+import { queryVisibleMarketplace } from '../../../../workbench/contrib/chat/common/skillVisibility.js';
 import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget, installedPackageInput, type CustomizeItem } from './customizeItems.js';
 import type { CustomizeCatalog, CustomizeDiscoveryQuery } from './customizeSectionRegistry.js';
@@ -75,13 +76,10 @@ export async function readMarketplace(
 	{ query, sourceId, cursor, forceRefresh, token }: CustomizeDiscoveryQuery,
 	local?: Promise<CustomizeCatalog>,
 ): Promise<CustomizeCatalog> {
-	const [page, installed, catalog] = await Promise.all([
-		marketplace.query({
-			query, mediaType, sourceIds: sourceId ? [sourceId] : undefined, pageSize: 30, cursor, forceRefresh,
-			standaloneOnly: mediaType === CustomizationMarketplaceMediaType.McpServer,
-		}, token),
-		extensions.listInstalled(), local?.catch(() => undefined),
-	]);
+	const { page, installed, catalog } = await queryVisibleMarketplace(marketplace, extensions, {
+		query, mediaType, sourceIds: sourceId ? [sourceId] : undefined, pageSize: 30, cursor, forceRefresh,
+		standaloneOnly: mediaType === CustomizationMarketplaceMediaType.McpServer,
+	}, token, local);
 	return {
 		items: page.items.map(resource => {
 			const id = resource.installation.selectionId;

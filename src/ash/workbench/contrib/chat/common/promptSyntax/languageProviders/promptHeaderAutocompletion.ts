@@ -3,6 +3,7 @@ import { Position } from '../../../../../../editor/common/core/position.js';
 import { ITextModel } from '../../../../../../editor/common/model.js';
 import { ILanguageModelsService } from '../../languageModels.js';
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
+import { isSkillVisible } from '../../skillVisibility.js';
 import { IPromptsService } from '../service/promptsService.js';
 import { IInstructionService } from '../../../../../../platform/instructions/common/instructionService.js';
 import { ILanguageModelToolsService, isToolSet } from '../../tools/languageModelToolsService.js';
@@ -97,7 +98,7 @@ export class PromptHeaderAutocompletion implements CompletionProviderRegistratio
 				try {
 					entries = field.key === 'instructions'
 						? this.instructions.isAvailable ? await this.instructions.list() : []
-						: (await this.prompts.findAgentSkills(cancellation)).filter(skill => skill.enabled && skill.compatible);
+						: (await this.prompts.findAgentSkills(cancellation)).filter(skill => skill.enabled && skill.compatible && isSkillVisible(skill));
 				} catch (error) {
 					if (cancellation.isCancellationRequested) return undefined;
 					throw error;

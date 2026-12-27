@@ -17,6 +17,7 @@ export interface IAgentSkill extends SkillDescriptor {
 
 export interface SkillManagementSnapshot {
 	readonly revision: number;
+	readonly hiddenRegistryIds: ReadonlySet<string>;
 	readonly catalog: { readonly generation: number; readonly skills: readonly IAgentSkill[]; };
 	readonly diagnostics: readonly { readonly source: string; readonly subject: string | undefined; readonly message: string; }[];
 }
@@ -27,10 +28,14 @@ export interface IPromptsService extends IDisposable {
 	readonly onDidChangeHooks: Event<void>;
 	/** Reads authoritative TOML declarations, including disabled and legacy Hooks. */
 	getHooks(token: CancellationToken, sessionId?: string): Promise<readonly HookSource[]>;
+	/** Full cached catalog for resolving references and detecting ambiguous names, including hidden skills. */
 	findAgentSkills(token: CancellationToken, sessionId?: string): Promise<readonly IAgentSkill[]>;
 	/** Resolves an owned readable Skill snapshot in its original Session and current catalog. */
 	resolveSkill(resource: URI, token: CancellationToken): Promise<IAgentSkill | undefined>;
-	/** Refreshes metadata with one bounded retry when that refresh invalidates its own response. */
+	/**
+	 * Visible resources for all management surfaces, including disabled and plugin-owned skills.
+	 * Refreshes metadata with one bounded retry when that refresh invalidates its own response.
+	 */
 	readSkillManagement(sessionId?: string): Promise<SkillManagementSnapshot>;
 	/** Uses the displayed backend revision, with no automatic mutation retry on conflict. */
 	setSkillEnablement(skillId: SkillIdentity, enabled: boolean, expectedRevision: number, sessionId?: string): Promise<void>;

@@ -17,6 +17,7 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import type { SkillSelectorDefinition } from '../../../../services/chat/common/chatService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
+import { visibleSkillSelectors } from '../../common/skillSelectors.js';
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
 import { IChatWidgetService } from '../chat.js';
 
@@ -79,7 +80,7 @@ async function runSkill(accessor: ServicesAccessor, current: boolean): Promise<v
 	}
 	assertCurrent();
 	if (!validTarget() || !model.inputState.canSelectAgent) throw new CancellationError();
-	const available = model.inputState.skillSelectors;
+	const available = required ? model.inputState.skillSelectors : visibleSkillSelectors(model.inputState.skillSelectors);
 	let selected = required ? available.find(skill => sameSkill(skill.skill, required)) : undefined;
 	if (!required && available.length) {
 		const picker = lifetime.add(quickInput.createQuickPick<SkillPick>());

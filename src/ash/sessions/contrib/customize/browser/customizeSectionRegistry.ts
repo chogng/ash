@@ -9,6 +9,8 @@ import type { CustomizeItem } from './customizeItems.js';
 
 export interface CustomizeCatalog {
 	readonly items: readonly CustomizeItem[];
+	/** Marketplace aliases of bundled resources that should not be offered for installation. */
+	readonly hiddenRegistryIds?: ReadonlySet<string>;
 	readonly note?: string;
 	/** An incomplete read can be retried. A disabled source is an intentional change. */
 	readonly sourceFailed?: boolean;

@@ -41,22 +41,17 @@ test('only built-in guides opt out of suggestions, while exact references remain
 	assert.deepEqual(toSkillSelectors([guide, { ...custom, id: { ...custom.id, name: guide.id.name } }]), []);
 });
 
-test('contextual suggestions follow the currently available tools without changing skill references', () => {
-	let context: 'ide' | 'github' | undefined;
-	const catalog = new SkillSelectorCatalog(key => context === key);
+test('built-ins stay callable without being suggested regardless of tool metadata', () => {
+	const catalog = new SkillSelectorCatalog();
 	const selectors = toSkillSelectors(['ash-extension-development', 'github-workflow'].map(name => ({
 		id: { name, source: 'builtin:skill-source:ash-release' }, sourceKind: 'builtIn', enabled: true, compatible: true,
 		description: name, contentDigest: 'sha256:' + name, metadata: name === 'github-workflow' ? undefined : { 'composer-visibility': 'ide' },
 	})));
 	catalog.setSkills(selectors);
 	assert.deepEqual(catalog.matching(''), []);
-	context = 'ide';
-	assert.deepEqual(catalog.matching('ash').map(skill => skill.displayName), ['Develop an extension']);
-	assert.deepEqual(catalog.suggestionFor(selectors[0]!.skill), selectors[0]);
-	context = 'github';
-	assert.deepEqual(catalog.matching('').map(skill => skill.displayName), ['GitHub workflow']);
 	assert.equal(catalog.suggestionFor(selectors[0]!.skill), undefined);
-	assert.deepEqual(catalog.suggestionFor(selectors[1]!.skill), selectors[1]);
+	assert.equal(catalog.suggestionFor(selectors[1]!.skill), undefined);
+	assert.deepEqual(catalog.referencesIn('$ash-extension-development $github-workflow'), selectors.map(entry => entry.skill));
 });
 
 test('Skill selector ignores unknown names and embedded dollar text', () => {
