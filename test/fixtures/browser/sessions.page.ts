@@ -475,7 +475,7 @@ if (pinnedProjects.length) {
 	});
 }
 if (new URL(location.href).searchParams.has('projectCreation')) {
-	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js');
+	const { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource } = await import('../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js');
 	const { getSessionListStatus } = await import('../../../src/ash/workbench/contrib/sessions/browser/views/sessionsListHelpers.js');
 	const review = { status: 'readyForReview', statusChangedAtUnixMs: Date.now() } as const;
 	const question = { status: 'needsInput', statusChangedAtUnixMs: Date.now() } as const;
@@ -491,12 +491,14 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			return {
 				entries: projectRecents ? [{
 					id: 'older', externalConversationId: 'older', title: 'Older chat', updatedAt: Date.now() - 3600000,
+					...(projectRecents === 'groups' && { sessionId: sessionIdentity('Host A', 'same', 'local-agent-host') }),
 					...getSessionListStatus(question, 'chat'),
 					selected: false, defaultIcon: Lxicon.chatSession, open: async () => {},
 				}, {
 					id: 'recent', externalConversationId: 'recent', projectId: projectRecents === 'remote' && this.member.read(reader) ? 'g-p-research' : undefined,
 					title: projectRecents === 'artifacts' ? 'Create a spreadsheet with multiple worksheets, formulas and a monthly summary' : 'Recent chat',
 					...(projectRecents === 'artifacts' && { sessionId: 'layout', rootThreadId: 'thread' }),
+					...(projectRecents === 'groups' && { sessionId: sessionIdentity('Host B', 'same', 'local-agent-host') }),
 					...getSessionListStatus(review, 'chat'),
 					selected: false, defaultIcon: Lxicon.chatSession, updatedAt: Date.now(), pinned: true,
 					rename: async () => {}, setPinned: () => {},
@@ -511,7 +513,9 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			};
 		});
 	});
-	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [[remote]]);
+	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [
+		projectRecents === 'groups' ? [new SyncDescriptor(NativeChatCatalogSource), remote] : [remote],
+	]);
 	const projects = new Map<string, Project & { scope?: ProjectScope; }>();
 	if (new URL(location.href).searchParams.has('chatProject')) {
 		projects.set('chat-project', { id: 'chat-project', name: 'Chat project', scope: 'chat', description: '', materials: [], revision: 1, archived: false, sessionCount: 0, sessionIds: [] });

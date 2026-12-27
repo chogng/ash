@@ -6,7 +6,7 @@ import type { Workbench } from '../../../automation/workbench.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
 
-export async function seedNativeChatShare(application: PlaywrightApplication, workbench: Workbench, workspace: string) {
+export async function seedNativeChatShare(application: PlaywrightApplication, workbench: Workbench, workspace: string, access: 'profile' | 'workspace' = 'profile') {
 	const tag = randomUUID().slice(0, 8).toUpperCase();
 	const request = 'Synthetic Ash share request ' + tag;
 	const reply = 'Synthetic Ash share response ' + tag;
@@ -27,19 +27,19 @@ export async function seedNativeChatShare(application: PlaywrightApplication, wo
 	try {
 		const config = await client.request(APP_SERVER_METHODS['config/read'], {});
 		await client.request(APP_SERVER_METHODS['provider/configure'], {
-			commandId: 'native-share-model', expectedRevision: config.revision, config: {
+			commandId: randomUUID(), expectedRevision: config.revision, config: {
 				connection: model.provider, provider: model.provider, baseUrl: `http://127.0.0.1:${address.port}/v1`,
 				custom: { name: 'Synthetic share fixture', protocol: 'chatCompletions', order: 0, contextWindow: 272000 },
 				modelContext: { [model.model]: { contextWindow: 272000 } },
 			}
 		});
 		await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: model.provider, apiKey: 'isolated-fixture-key' });
-		const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: 'native-share-session', title, access: 'profile', executionTarget: { type: 'local', root: workspace }, agent: { type: 'default' } });
+		const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), title, access, executionTarget: { type: 'local', root: workspace }, agent: { type: 'default' } });
 		sessionId = session.sessionId;
 		threadId = session.threads[0]!.threadId;
 		const read = () => client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });
 		await client.request(APP_SERVER_METHODS['session/request'], {
-			commandId: 'native-share-turn', sessionId, request: {
+			commandId: randomUUID(), sessionId, request: {
 				type: 'startTurn', threadId, expectedSequence: (await read()).thread.sequence, model, approvalMode: 'manual',
 				input: [{ type: 'text', text: request }, { type: 'context', name: 'Fixture context', content: privateContext }],
 			}

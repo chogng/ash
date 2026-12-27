@@ -31,6 +31,7 @@ import { IDialogService, type IConfirmationDialogResult } from '../../../../../p
 import { IAgentSessionActionsService, IAgentSessionsService, ISessionArtifactLifecycle } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { BrowserLayoutService, ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
@@ -98,6 +99,7 @@ function session(id: string): ISession {
 async function fixture(wording: 'archive' | 'done', archived = false, catalog?: IChatListCatalog) {
 	const resources = new DisposableStore();
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	dom.window.HTMLElement.prototype.scrollTo = () => { };
 	resources.add(toDisposable(() => dom.window.close()));
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
@@ -120,7 +122,9 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 		getActiveConversation: () => sessions.activeUntitledSession ? undefined : sessions.active && { sessionId: sessions.active.session.sessionId, threadId: sessions.active.threadId },
 		openConversation: async (sessionId, threadId) => { opened.push(`${sessionId}/${threadId}`); await sessions.openThread(sessionId, threadId); },
 	});
-	const quickInput = resources.add(new TestQuickInputService({ container: dom.window.document.body, instantiationService: services }));
+	const layout = resources.add(new BrowserLayoutService({ root: dom.window.document.body }));
+	services.registerInstance(ILayoutService, layout);
+	const quickInput = resources.add(new TestQuickInputService({ container: layout.mainContainer, layoutService: layout, instantiationService: services }));
 	services.registerInstance(IQuickInputService, quickInput);
 	const errors: string[] = [];
 	const notices: import('../../../../../platform/notification/common/notification.js').INotification[] = [];
@@ -132,7 +136,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerSingleton(IAgentSessionActionsService, () => catalog
 		? services.createInstance(SessionActionsService, catalog) : services.createInstance(actionsDescriptor));
-	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notices, errors });
+	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notices, errors, document: dom.window.document });
 }
 
 async function historyFixture(wording: 'archive' | 'done', archived = true) {
@@ -588,17 +592,72 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	assert.deepEqual(added, [[9, 'second']]);
 	assert.deepEqual(projectRequests, [['code'], ['project', 'code']]);
 	const groupAction = current.commands.executeCommand('agentSession.moveToGroup', 'second');
-	const groupPicker = await pickerFor(current.quickInput);
-	groupPicker.activeItems = [groupPicker.items[2] as IQuickPickItem];
-	groupPicker.accept();
+	chooseGroup(current.document, 'Test group');
 	await groupAction;
 	assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['second']);
 	const cancelled = current.commands.executeCommand('agentSession.moveToGroup', 'first');
-	(await pickerFor(current.quickInput)).hide();
+	current.document.querySelector<HTMLDialogElement>('dialog[open]')!.dispatchEvent(new current.document.defaultView!.Event('cancel'));
 	await cancelled;
 	assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['second']);
+	const ungroup = current.commands.executeCommand('agentSession.moveToGroup', 'second');
+	chooseGroup(current.document, 'No group');
+	await ungroup;
+	assert.deepEqual(groups.getGroups()[0]!.sessionIds, []);
 });
 
+function chooseGroup(document: Document, label: string): void {
+	const option = [...document.querySelectorAll<HTMLElement>('dialog[open] [role="option"]')].find(row => row.textContent === label);
+	assert.ok(option, label);
+	option.click();
+}
+
+test('moving to the first group opens a name form directly and only accepts a valid name', async () => {
+	using current = await fixture('archive');
+	const groups = current.services.get(ISessionGroupsService);
+	const move = current.commands.executeCommand('agentSession.moveToGroup', 'second');
+	const dialog = current.document.querySelector<HTMLDialogElement>('dialog[open]')!;
+	assert.equal(current.quickInput.currentQuickInput, undefined);
+	assert.equal(dialog.querySelector('h2')?.textContent, 'New group');
+	const name = dialog.querySelector('input')!;
+	const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	assert.equal(submit.disabled, true);
+	const fill = (value: string) => {
+		name.value = value;
+		name.dispatchEvent(new current.document.defaultView!.Event('input', { bubbles: true }));
+	};
+	for (const value of ['  ', 'x'.repeat(129)]) {
+		fill(value);
+		assert.equal(submit.disabled, true);
+		assert.match(dialog.querySelector('[role="alert"]')!.textContent, /128/);
+	}
+	fill('  Review  ');
+	assert.equal(submit.disabled, false);
+	submit.click();
+	await move;
+	assert.equal(dialog.isConnected, false);
+	assert.deepEqual(groups.getGroups().map(({ name, sessionIds }) => ({ name, sessionIds })), [{ name: 'Review', sessionIds: ['second'] }]);
+});
+
+test('a rejected group move keeps the name editable and retry creates only one group', async () => {
+	using current = await fixture('archive');
+	const groups = current.services.get(ISessionGroupsService);
+	const move = current.commands.executeCommand('agentSession.moveToGroup', 'first');
+	const form = current.document.querySelector<HTMLFormElement>('dialog[open] form')!;
+	const name = form.querySelector('input')!;
+	name.value = 'Release';
+	name.dispatchEvent(new current.document.defaultView!.Event('input', { bubbles: true }));
+	await current.sessions.archiveSession('first');
+	form.requestSubmit();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(groups.getGroups(), []);
+	assert.equal(name.value, 'Release');
+	assert.equal(name.readOnly, false);
+	assert.match(form.querySelector('[role="alert"]')!.textContent, /archived/);
+	await current.sessions.unarchiveSession('first');
+	form.requestSubmit();
+	await move;
+	assert.deepEqual(groups.getGroups().map(group => group.sessionIds), [['first']]);
+});
 
 for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSession.archive', 'agentSession.addToProject', 'agentSession.moveToGroup']) {
 	test(`unsent item supports ${action} without submitting or changing another chat`, async () => {
@@ -622,12 +681,14 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 			archive: async () => { throw new Error('Unexpected project archive'); }, restore: async () => { throw new Error('Unexpected project restore'); }, remove: async () => { throw new Error('Unexpected project deletion'); },
 		});
 		const groups = services.get(ISessionGroupsService);
-		await groups.createGroup('Group');
+		const group = await groups.createGroup('Group');
 		const target = { untitledSessionId: draft.untitledSessionId };
-		const operation = commands.executeCommand(action, target);
-		if (action === 'agentSession.addToProject' || action === 'agentSession.moveToGroup') {
+		const operation = action === 'agentSession.moveToGroup'
+			? commands.executeCommand(action, target, group.sectionId)
+			: commands.executeCommand(action, target);
+		if (action === 'agentSession.addToProject') {
 			const picker = await pickerFor(quickInput);
-			picker.activeItems = [picker.items[action === 'agentSession.addToProject' ? 0 : 2] as IQuickPickItem];
+			picker.activeItems = [picker.items[0] as IQuickPickItem];
 			picker.accept();
 		}
 		await operation;
@@ -660,8 +721,9 @@ test('cancelling unsent-item organization leaves its identity and draft untouche
 	await current.commands.executeCommand('agentSession.rename', target);
 	await current.commands.executeCommand('agentSession.archive', target);
 	const grouping = current.commands.executeCommand('agentSession.moveToGroup', target);
-	(await pickerFor(current.quickInput)).hide();
+	current.document.querySelector<HTMLButtonElement>('dialog[open] button[type="button"]')!.click();
 	await grouping;
+	assert.deepEqual(current.services.get(ISessionGroupsService).getGroups(), []);
 	assert.deepEqual(current.provider.created, []);
 	assert.equal(current.sessions.activeUntitledSession, draft);
 });

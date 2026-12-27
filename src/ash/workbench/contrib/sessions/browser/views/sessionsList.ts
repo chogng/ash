@@ -68,7 +68,7 @@ import { cancelOnDispose, CancellationToken } from '../../../../../base/common/c
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { conversationMenuActions, createConversationForkAction, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
+import { conversationMenuActions, conversationMenuPresentation, createConversationForkAction, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { SessionListPreviewContent } from '../sessionHoverContent.js';
@@ -755,7 +755,7 @@ export class SessionsList extends DomWidget {
 		if (delegate.cancellationToken) menu.add(delegate.cancellationToken.onCancellationRequested(() => menu.dispose()));
 		this.contextMenus.showContextMenu({
 			...delegate, cancellationToken,
-			menuTarget: { element: view.domNode }, iconPlacement: 'none',
+			menuTarget: { element: view.domNode }, ...conversationMenuPresentation,
 			onHide: (cancelled, reason) => {
 				if (this.rowMenu.value === menu) this.rowMenu.clear();
 				delegate.onHide?.(cancelled, reason);
@@ -963,7 +963,7 @@ export class SessionsList extends DomWidget {
 		if (!this.menuContext) return branches;
 		using context = this.menuContext.createScoped(view.domNode);
 		const { target, catalog: row } = options;
-		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.configuration, {
+		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.groups, this.configuration, {
 			...options, groups: [['navigation', branches], ...options.groups ?? []],
 		}).map(action => {
 			if (action.id === 'agentSession.archive') return {

@@ -2,6 +2,7 @@ import { type ISession, chatExecutionWorkspace, type IActiveSessionThread } from
 import { Separator, type IAction, SubmenuAction } from '../../../../../base/common/actions.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import type { ISessionsListModelService, SessionSortDirection, SessionSortMode, SessionsListMode } from '../sessionsListModelService.js';
+import { getSessionGroupDestinations, type ISessionGroupsService } from '../sessionGroupsService.js';
 import { getSessionById, type ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -143,11 +144,11 @@ function registerSessionActions(menuId: MenuId): void {
 	const organize = ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), draft);
 	const canPin = SessionMenuCanPin.isEqualTo(true);
 	MenusRegistry.appendMenuItems([
-		{ id: menuId, item: { when: ContextKeyExpr.and(canPin, SessionsMenuConversationPinnedContext.isEqualTo(false)), group: '2_organize', order: 1, menuShortcut: 'P', command: pin() } },
-		{ id: menuId, item: { when: ContextKeyExpr.and(canPin, SessionsMenuConversationPinnedContext.isEqualTo(true)), group: '2_organize', order: 1, menuShortcut: 'P', command: { ...pin(), ...unpin() } } },
-		{ id: menuId, item: { when: SessionMenuCanRename.isEqualTo(true), group: '2_organize', order: 2, menuShortcut: 'R', command: rename() } },
-		{ id: menuId, item: { when: organize, group: '2_organize', order: 3, command: addToProject() } },
-		{ id: menuId, item: { when: organize, group: '2_organize', order: 4, command: moveToGroup() } },
+		{ id: menuId, item: { when: ContextKeyExpr.and(canPin, SessionsMenuConversationPinnedContext.isEqualTo(false)), group: '1_state', order: 1, menuShortcut: 'P', command: pin() } },
+		{ id: menuId, item: { when: ContextKeyExpr.and(canPin, SessionsMenuConversationPinnedContext.isEqualTo(true)), group: '1_state', order: 1, menuShortcut: 'P', command: { ...pin(), ...unpin() } } },
+		{ id: menuId, item: { when: SessionMenuCanRename.isEqualTo(true), group: '1_state', order: 2, menuShortcut: 'R', command: rename() } },
+		{ id: menuId, item: { when: organize, group: '2_organize', order: 1, command: moveToGroup() } },
+		{ id: menuId, item: { when: organize, group: '2_organize', order: 2, command: addToProject() } },
 		{ id: menuId, item: { when: SessionMenuCanArchive.isEqualTo(true), group: '4_manage', order: 1, menuShortcut: 'A', command: archive() } },
 		{ id: menuId, item: { when: SessionMenuCanDelete.isEqualTo(true), group: '4_manage', order: 2, menuShortcut: menuDeleteKey, command: remove() } },
 		// Discarding an unsaved draft skips the confirmation dialog.
@@ -158,10 +159,10 @@ function registerSessionActions(menuId: MenuId): void {
 export interface ChatMenuEntry {
 	/** Workspace changes apply to the root thread even when a different version is selected. */
 	readonly rootThreadId?: string;
-	/** Fork follows the displayed version or the exact branch shortcut. */
+	/** Fork and Open in new window follow the displayed version or branch. */
 	readonly forkTarget?: IActiveSessionThread;
 	readonly copy?: ConversationCopyOperations;
-	/** Provider navigation, including versions and continuing a chat in Code. */
+	/** Provider navigation, including chat versions. */
 	readonly getActions?: (signal: AbortSignal, sidebarContainerId?: string) => readonly IAction[] | Promise<readonly IAction[]>;
 	readonly setPinned?: (pinned: boolean) => void | Promise<void>;
 	readonly rename?: (title: string) => Promise<void>;
@@ -173,6 +174,32 @@ export interface ChatMenuEntry {
 }
 
 type ConversationMenuTarget = { readonly sessionId: string; readonly threadId?: string; } | { readonly catalogId: string; } | { readonly untitledSessionId: string; };
+
+const groupDestinationPrefix = 'sessions.list.moveToGroup.';
+
+export const conversationMenuPresentation = {
+	iconPlacement: 'none',
+	submenuClassName: 'ash-conversation-submenu',
+	getCheckedActionsRepresentation: (action: IAction): 'radio' | 'checkbox' => action.id.startsWith(groupDestinationPrefix) ? 'radio' : 'checkbox',
+} as const;
+
+function createMoveToGroupMenu(action: IAction, target: ConversationMenuTarget, groups: ISessionGroupsService, commands: ICommandService): SubmenuAction {
+	const { available, current } = getSessionGroupDestinations(groups, 'sessionId' in target ? target.sessionId : undefined);
+	const destination = (sectionId: string | null, label: string): IAction => ({
+		id: groupDestinationPrefix + (sectionId === null ? 'ungrouped' : `group.${sectionId}`),
+		label, tooltip: label, enabled: true, checked: sectionId === current,
+		run: () => sectionId === current ? undefined : commands.executeCommand(action.id, target, sectionId),
+	});
+	const create: IAction = {
+		id: 'sessions.list.createGroup', label: localize('sessions.list.newGroup', 'New group…'), tooltip: '', enabled: true,
+		run: () => commands.executeCommand(action.id, target, { choice: 'new' }),
+	};
+	const items = available.length ? Separator.join(
+		available.map(group => destination(group.sectionId, group.name)),
+		[destination(null, localize('sessions.list.ungrouped', 'Ungrouped')), create],
+	) : [create];
+	return new SubmenuAction(action.id, action.label, items, action.icon);
+}
 
 export interface ConversationMenuOptions {
 	readonly target: ConversationMenuTarget;
@@ -187,7 +214,7 @@ export interface ConversationMenuOptions {
 /** Resolve the same command placements against the captured row or title, never the current selection. */
 export function conversationMenuActions(
 	mode: 'chat' | 'code', menus: IMenuService, commands: ICommandService, context: IContextKeyService,
-	sessions: ISessionsManagementService, configuration: IConfigurationService, options: ConversationMenuOptions,
+	sessions: ISessionsManagementService, groups: ISessionGroupsService, configuration: IConfigurationService, options: ConversationMenuOptions,
 ): IAction[] {
 	const { target, catalog, continuation, projectMenu } = options;
 	const saved = 'sessionId' in target;
@@ -213,16 +240,25 @@ export function conversationMenuActions(
 	});
 	const menu = mode === 'code' ? Menus.SidebarCodeSessionContext : Menus.SidebarChatSessionContext;
 	const copy = createConversationCopyMenu(catalog?.copy ?? options.copy);
-	const forkTarget = catalog?.forkTarget ?? (session && thread ? { session, threadId: thread.threadId } : undefined);
-	const fork = forkTarget && createConversationForkAction(mode, forkTarget, commands);
+	const conversation = catalog?.forkTarget ?? (session && thread ? { session, threadId: thread.threadId } : undefined);
+	const fork = conversation && createConversationForkAction(mode, conversation, commands);
 	return joinContextMenuGroups([
 		...menus.getMenuActions(menu, { arg: thread ?? target }, context).map(([group, actions]): MenuActionGroup => [
-			group, actions.flatMap(action => action.id === 'agentSession.addToProject'
-				? projectMenu?.actions ?? (local || draft ? [action] : []) : [action]),
+			group, actions.flatMap(action => {
+				if (action.id === 'agentSession.moveToGroup') return [createMoveToGroupMenu(action, target, groups, commands)];
+				if (action.id === 'agentSession.addToProject') return projectMenu?.actions ?? (local || draft ? [action] : []);
+				if (action.id === 'sessions.openInNewWindow' && mode === 'chat') {
+					if (!conversation || session?.isArchived.get() !== false || session.getChat(conversation.threadId)?.isArchived.get() !== false) return [];
+					const target = { sessionId: session.sessionId, threadId: conversation.threadId };
+					return [{ ...action, run: () => commands.executeCommand(action.id, target) }];
+				}
+				return [action];
+			}),
 		]),
+		['1_state', copy ? [copy] : []],
 		['2_organize', !saved && !draft && projectMenu ? projectMenu.actions : []],
 		...(options.groups ?? []),
-		['3_copy', [copy, fork].filter(action => action !== undefined)],
+		['3_fork', fork ? [fork] : []],
 	]).map(action => {
 		if (action.id === continuation?.id) return { ...action, run: () => continuation.run() };
 		if (workspace && (action.id === 'agentSession.changeDirectory' || action.id === 'agentSession.clearDirectory')) {

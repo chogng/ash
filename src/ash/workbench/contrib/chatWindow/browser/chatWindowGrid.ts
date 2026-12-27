@@ -87,7 +87,7 @@ export class ChatWindowGrid extends Disposable {
 
 	observeComposer(): void {
 		this.composerObserver.clear();
-		const input = this.chat.domNode.querySelector<HTMLElement>('.ash-chat-window-editor:not([hidden]) .ash-chat:not([hidden]) > .ash-chat-input-part');
+		const input = this.chat.domNode.querySelector<HTMLElement>('.ash-chat-window-editor:not([hidden]) :is(.ash-chat, .ash-native-chat):not([hidden]) > .ash-chat-input-part');
 		const measure = () => {
 			const chrome = this.chat.domNode.offsetHeight - (input?.closest<HTMLElement>('.ash-chat-window-editor')?.offsetHeight ?? 0);
 			const height = input?.offsetHeight ? input.offsetHeight + Math.max(0, chrome) : 0;

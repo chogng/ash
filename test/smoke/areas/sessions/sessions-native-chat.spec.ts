@@ -163,7 +163,7 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(page.locator('.ash-sessions-native-chat-input .ash-chat-code-reference')).toHaveText('brief.txt');
 });
 
-test('Chat stops a reply and continues in Code without changing directories or creating a project', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+test('Chat stops a reply and opens in a new window without changing directories or creating a project', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const { promise: firstReply, resolve: release } = Promise.withResolvers<void>();
 	await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
@@ -208,13 +208,25 @@ test('Chat stops a reply and continues in Code without changing directories or c
 		await expect(chat).toContainText('Answer from Ash');
 		await expect.poll(async () => (await read()).thread.turns.map(turn => turn.status)).toEqual(['interrupted', 'completed']);
 		await expect(changes).toHaveCount(0);
+		const library = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
+		await library.click();
 		const row = page.locator('.ash-chat-navigation-list:visible [data-parent-section="recent"] .ash-chat-navigation-item:visible').first();
 		await row.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Continue in Code', exact: true }).click();
-		const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
-		await expect(code).toHaveAttribute('data-thread-id', threadId);
-		await expect(code).toContainText('Answer from Ash');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
+		await page.getByRole('menu').screenshot({ path: testInfo.outputPath('chat-menu.png') });
+		const [popup] = await Promise.all([
+			application.waitForEvent('window'),
+			page.getByRole('menuitem', { name: 'Open in new window', exact: true }).click(),
+		]);
+		const detached = popup.locator('.ash-chat-window-editor .ash-native-chat');
+		await expect(detached).toHaveAttribute('data-session-id', sessionId);
+		await expect(detached).toHaveAttribute('data-thread-id', threadId);
+		await expect(detached.getByText('Answer from Ash', { exact: true })).toBeInViewport();
+		await expect(detached.getByRole('textbox', { name: 'Chat message' })).toBeInViewport();
+		await popup.screenshot({ path: testInfo.outputPath('detached-chat.png'), scale: 'css' });
+		await expect(library).toHaveAttribute('aria-current', 'page');
+		await popup.getByRole('button', { name: 'Return to main window', exact: true }).click();
+		await expect.poll(() => popup.isClosed()).toBe(true);
+		await expect(widget).toBeVisible();
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);
 		await expect(chat.locator('.ash-session-workspace-status')).toBeHidden();
 		expect((await read()).directory).toEqual(snapshot.directory);

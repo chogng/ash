@@ -1098,7 +1098,14 @@ export abstract class Workbench extends Disposable {
 				conversationVisible,
 				() => this.sessionsPart?.focus(),
 			),
-			returnToGrid: selection => view.activateSelection(selection),
+			returnToGrid: selection => {
+				if (selection.kind === 'session' && getSessionWindowMode(selection.active.session) === 'chat'
+					&& selection.active.session.backendSessionId === undefined && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+					void this.openAshChat(selection.active.session.sessionId, selection.active.threadId).catch(onUnexpectedError);
+				} else {
+					view.activateSelection(selection);
+				}
+			},
 			markVisibleThreadViewed: entry => view.markVisibleThreadViewed(entry),
 			closeSelection: selection => {
 				view.closeVisibleSelection(selection);

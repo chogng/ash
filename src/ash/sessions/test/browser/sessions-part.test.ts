@@ -845,6 +845,31 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	publishActivity(Date.now() + 60_000);
 	assert.equal(viewService.getLastViewedAt(entry), lastViewedAfterClose);
 
+	const chat = createSession({
+		sessionId: 'compact', windowMode: 'chat', title: 'Compact Chat', status: 'active', nextApprovalMode: 'manual',
+		chats: [
+			{ threadId: 'original', origin: { type: 'root' }, status: 'active' },
+			{ threadId: 'version', origin: { type: 'fork', parentThreadId: 'original', parentSequence: 1 }, status: 'active' },
+		],
+	});
+	catalog = [chat];
+	const retainedSelection = viewService.codeHost.selection.get();
+	const openChat = (threadId: string) => commands.executeCommand('sessions.openInNewWindow', { sessionId: chat.sessionId, threadId });
+	await openChat('original');
+	const originalWindow = openedPopups.at(-1)!;
+	await openChat('version');
+	const versionWindow = openedPopups.at(-1)!;
+	assert.notEqual(versionWindow, originalWindow);
+	assert.equal(viewService.codeHost.selection.get(), retainedSelection);
+	assert.equal(originalWindow.document.querySelector('.ash-native-chat')?.getAttribute('data-thread-id'), 'original');
+	assert.equal(versionWindow.document.querySelector('.ash-native-chat')?.getAttribute('data-thread-id'), 'version');
+	originalWindow.close();
+	const focusCount = versionWindow.focusCount;
+	await openChat('version');
+	assert.equal(versionWindow.focusCount, focusCount + 1);
+	versionWindow.close();
+	await assert.rejects(openChat('missing'), /Choose a valid session/);
+
 	const conversations = ['a', 'b', 'c', 'd'].map(id => ({
 		kind: 'session' as const,
 		active: {

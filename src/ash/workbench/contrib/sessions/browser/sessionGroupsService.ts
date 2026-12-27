@@ -31,6 +31,14 @@ export interface ISessionGroup extends ISessionGroupAppearance {
 	readonly sessionIds: readonly string[];
 }
 
+export type SessionGroupDestination = string | null | { readonly newGroup: string; };
+
+export function getSessionGroupDestinations(groups: ISessionGroupsService, sessionId?: string) {
+	const available = groups.getGroups().filter(group => !group.kind);
+	const current = sessionId ? available.find(group => group.sessionIds.includes(sessionId))?.sectionId ?? null : null;
+	return { available, current };
+}
+
 /** Profile presentation state; session lifecycle and history remain in the product backend. */
 export interface ISessionGroupsService {
 	getGroups(): readonly ISessionGroup[];
@@ -40,7 +48,7 @@ export interface ISessionGroupsService {
 	/** Omitted fields retain their values. An explicit undefined clears a field. */
 	setGroupAppearance(sectionId: string, patch: ISessionGroupAppearance): Promise<void>;
 	deleteGroup(sectionId: string, signal?: AbortSignal): Promise<void | (() => Promise<void>)>;
-	move(sessionId: string, sectionId: string | null, signal?: AbortSignal): Promise<void>;
+	move(sessionId: string, destination: SessionGroupDestination, signal?: AbortSignal): Promise<void>;
 	reorder(sectionId: string, sessionIds: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 export const ISessionGroupsService = createServiceIdentifier<ISessionGroupsService>('sessionGroupsService');
@@ -155,16 +163,22 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 			return [...groups.slice(0, index), restored, ...groups.slice(index)];
 		}).then(() => { restoredOnce = true; });
 	}
-	async move(sessionId: string, sectionId: string | null, signal?: AbortSignal): Promise<void> {
+	async move(sessionId: string, destination: SessionGroupDestination, signal?: AbortSignal): Promise<void> {
 		if (!sessionId) throw new Error('Session ID is required');
 		await this.change(groups => {
-			if (sectionId !== null && getSessionById(this.sessions, sessionId)?.isArchived.get() === true) throw new Error('Restore the archived task before assigning a group');
-			if (sectionId !== null) {
-				const target = findGroup(groups, sectionId);
+			if (destination !== null && getSessionById(this.sessions, sessionId)?.isArchived.get() === true) throw new Error('Restore the archived task before assigning a group');
+			if (typeof destination === 'string') {
+				const target = findGroup(groups, destination);
 				if (target.sessionIds.includes(sessionId)) return groups;
 				if (target.sessionIds.length >= 1000) throw new Error('Maximum group membership reached');
 			}
-			return groups.map(group => ({ ...group, sessionIds: [...group.sessionIds.filter(id => id !== sessionId), ...(group.sectionId === sectionId ? [sessionId] : [])] }));
+			const updated = groups.map(group => group.sectionId === destination
+				? { ...group, sessionIds: [...group.sessionIds, sessionId] }
+				: group.sessionIds.includes(sessionId) ? { ...group, sessionIds: group.sessionIds.filter(id => id !== sessionId) } : group);
+			// Publish the new group and its first member in a single change.
+			if (destination === null || typeof destination === 'string') return updated;
+			if (updated.length >= 100) throw new Error('Maximum session groups reached');
+			return [...updated, { sectionId: generateUuid(), name: validName(destination.newGroup), sessionIds: [sessionId] }];
 		}, signal);
 	}
 	async reorder(sectionId: string, sessionIds: readonly string[], signal?: AbortSignal): Promise<void> {

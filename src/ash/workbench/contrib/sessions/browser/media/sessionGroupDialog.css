@@ -1,0 +1,35 @@
+.ash-dialog.ash-session-group-dialog {
+	width: 400px;
+
+	& > .ash-dialog-header {
+		margin-block-end: var(--ash-spacing-size200);
+	}
+
+	& .ash-list-scrollable {
+		margin-block-start: var(--ash-spacing-size80);
+		max-height: min(320px, 45vh);
+	}
+
+	& .ash-list-row.focused {
+		background: var(--ash-list-hoverBackground);
+		border-radius: var(--ash-cornerRadius-large);
+		outline: var(--ash-strokeThickness) solid
+			var(--ash-contrastBorder, transparent);
+		outline-offset: calc(-1 * var(--ash-strokeThickness));
+	}
+}
+
+.ash-session-group-choice {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	min-height: var(--ash-spacing-size320);
+	padding-inline: var(--ash-spacing-size80);
+
+	& > span:not(.ash-icon) {
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}

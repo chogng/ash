@@ -33,7 +33,8 @@ import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { sessionListProjectActions, sessionProjectOrganization } from '../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
-import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
+import { conversationMenuActions, conversationMenuPresentation, sessionCopyOperations, type ConversationMenuOptions } from '../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
+import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
 import { sessionNameLabel, validateSessionName } from '../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { setupRenameTitleHover } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
@@ -92,6 +93,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		@ISessionsListModelService listModel: ISessionsListModelService,
 		@IBlockedSessionsIndicatorService indicator: IBlockedSessionsIndicatorService,
 		@ISessionsManagementService management: ISessionsManagementService,
+		@ISessionGroupsService groups: ISessionGroupsService,
 		@IChatListCatalog catalog: IChatListCatalog,
 		@ISessionsConversationService conversation: ISessionsConversationService,
 		@IConfigurationService configuration: IConfigurationService,
@@ -249,7 +251,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			} else return [];
 			const rename = getRenameAction();
 			using context = contextKeys.createScoped(moreButton.element);
-			const actions = conversationMenuActions(surface, menus, commands, context, management, configuration, { ...options, projectMenu });
+			const actions = conversationMenuActions(surface, menus, commands, context, management, groups, configuration, { ...options, projectMenu });
 			return actions.map(action => action instanceof Separator || action instanceof SubmenuAction ? action : {
 				...action, run: () => {
 					if (activeKey() !== key) return;
@@ -272,7 +274,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		moreButton.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-more');
 		const dropdown = this._register(new DropdownMenu(moreButton.element, getMenuActions, {
 			showContextMenu: delegate => contextMenus.showContextMenu({
-				...delegate, iconPlacement: 'none',
+				...delegate, ...conversationMenuPresentation,
 			}),
 		}));
 		const actions = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });

@@ -6,7 +6,7 @@ import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
 import { Color } from '../../../base/common/color.js';
 import { URI } from '../../../base/common/uri.js';
 import { StorageTarget } from '../../../platform/storage/common/storage.js';
-import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
+import { chatCreationKinds, sessionIdentity, threadIdentity } from '../../../workbench/services/sessions/common/session.js';
 import { suite, test, setup, teardown } from 'mocha';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 import { expectCenteredIcon, expectIconLayout } from '../../../../../test/unit/browser/iconAlignment.js';
@@ -809,6 +809,109 @@ suite('sessions browser component', () => {
 		await expect(search).toHaveValue('RECENT');
 		await recent.click();
 		await expect(page.locator('body')).toHaveAttribute('data-opened-conversation', 'recent');
+	});
+
+	test('Your library moves a chat through the Move to group submenu', async () => {
+		const { page, info } = browserTests;
+		const viewport = { width: 1214, height: 798 };
+		await page.setViewportSize(viewport);
+		await page.goto('/sessions.html?compactChat&multiHost&sessionMode=chat&artifacts&projectCreation&projectRecents=groups');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library' }).click();
+		const home = page.locator('.ash-library-home');
+		await home.getByRole('tab', { name: 'Chats' }).click();
+		const more = (title: string) => home.getByRole('toolbar', { name: title }).getByRole('button', { name: 'More chat actions' });
+		const move = page.getByRole('menuitem', { name: 'Move to group', exact: true });
+		const submenu = page.getByRole('menu', { name: 'Move to group', exact: true });
+		const newGroup = submenu.getByRole('menuitem', { name: 'New group…' });
+		const review = submenu.getByRole('menuitemradio', { name: 'Review', exact: true });
+		const ungrouped = submenu.getByRole('menuitemradio', { name: 'Ungrouped' });
+		const openGroups = async (title: string, keyboard = false) => {
+			await home.getByRole('button', { name: title, exact: true }).hover();
+			await more(title).click();
+			if (keyboard) await move.press('ArrowRight');
+			else await move.hover();
+			await expect(submenu).toBeVisible();
+		};
+		await openGroups('Recent chat');
+		await expect(submenu.getByRole('menuitemradio')).toHaveCount(0);
+		await expect(submenu.getByRole('menuitem')).toHaveText(['New group…']);
+		await page.screenshot({ path: info.outputPath('move-to-first-group.png') });
+		await newGroup.click();
+		const create = page.getByRole('dialog', { name: 'New group' });
+		const name = create.getByRole('textbox', { name: 'Group name' });
+		await expect(name).toBeFocused();
+		const box = (await create.boundingBox())!;
+		await expect(create).toHaveClass(/\bash-dialog-form\b/);
+		await expect(create.locator('.ash-input-box-form')).toBeVisible();
+		expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
+		expect(box.y + box.height / 2).toBeCloseTo(viewport.height / 2, 0);
+		await expect(create.getByRole('button', { name: 'Create group' })).toBeDisabled();
+		await expect(name).toBeFocused();
+		await name.fill('Review');
+		await page.screenshot({ path: info.outputPath('new-group.png') });
+		await name.press('Enter');
+		await expect(create).toBeHidden();
+
+		await openGroups('Older chat', true);
+		await expect(submenu.getByRole('menuitemradio')).toHaveText(['Review', 'Ungrouped']);
+		await expect(ungrouped).toBeChecked();
+		await expect(review).toBeFocused();
+		await review.press('Enter');
+		await expect(submenu).toBeHidden();
+		await openGroups('Older chat');
+		await expect(review).toBeChecked();
+		await expect(ungrouped).not.toBeChecked();
+		await page.screenshot({ path: info.outputPath('move-to-group.png') });
+		await ungrouped.click();
+		await openGroups('Older chat');
+		await expect(ungrouped).toBeChecked();
+		await newGroup.click();
+		await expect(name).toBeFocused();
+		await name.press('Escape');
+		await expect(more('Older chat')).toBeFocused();
+		await openGroups('Recent chat');
+		await expect(review).toBeChecked();
+		await newGroup.click();
+		await expect(name).toBeFocused();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await page.setViewportSize({ width: 360, height: 640 });
+		await name.fill('Design');
+		await expect(create.getByRole('button', { name: 'Create group' })).toBeInViewport();
+		await expect(create.getByRole('button', { name: 'Cancel' })).toBeInViewport();
+		await page.screenshot({ path: info.outputPath('new-group-narrow.png') });
+		await name.press('Escape');
+		await expect(create).toBeHidden();
+	});
+
+	test('Code sidebar and title bar share the Move to group submenu for the targeted session in Chinese', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const active = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const other = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		await active.click();
+		const move = page.getByRole('menuitem', { name: '移动到分组', exact: true });
+		await other.press('Shift+F10');
+		await move.press('ArrowRight');
+		await page.getByRole('menuitem', { name: '新建分组…' }).press('Enter');
+		const name = page.getByRole('textbox', { name: '分组名称' });
+		await name.fill('链路');
+		await name.press('Enter');
+		await expect(name).toBeHidden();
+		await expect(active).toHaveAttribute('aria-current', 'page');
+		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');
+		await move.press('ArrowRight');
+		await expect(page.getByRole('menuitemradio', { name: '未分组' })).toBeChecked();
+		const group = page.getByRole('menuitemradio', { name: '链路' });
+		await group.press('Enter');
+		await active.press('Shift+F10');
+		await move.press('ArrowRight');
+		await expect(group).toBeChecked();
+		await group.press('ArrowLeft');
+		await expect(move).toBeFocused();
 	});
 
 	test('Your library shows the bound artifact beside its chat and tracks edits and removal', async () => {
@@ -2246,6 +2349,27 @@ suite('sessions browser component', () => {
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 		await expect(sidebar.locator('[data-action-id="sessions.newSession"] button')).not.toHaveAttribute('aria-current');
+	});
+
+	test('Open in new window opens the clicked sidebar chat while Your library stays visible', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?multiHost&sessionMode=chat&sidebarGroups&projectPicker');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const sidebar = page.locator('[data-part="sidebar"]');
+		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
+		const library = page.locator('.ash-library-home');
+		await expect(library).toBeVisible();
+		const row = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		await row.press('Shift+F10');
+		const open = page.getByRole('menu').getByRole('menuitem').first();
+		await expect(open).toHaveAccessibleName('Open in new window');
+		await page.screenshot({ path: info.outputPath('chat-menu.png') });
+		const [popup] = await Promise.all([page.waitForEvent('popup'), open.click()]);
+		const chat = popup.locator('.ash-chat-window-editor:visible .ash-native-chat:visible');
+		await expect(chat).toHaveAttribute('data-session-id', sessionIdentity('Host B', 'same', 'local-agent-host'));
+		await expect(chat).toHaveAttribute('data-thread-id', threadIdentity('Host B', 'same', 'local-agent-host'));
+		await expect(library).toBeVisible();
+		await popup.close();
 	});
 
 	test('Top navigation keeps search reachable when collapsed and scrolls above the sidebar list', async () => {

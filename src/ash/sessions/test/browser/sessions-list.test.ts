@@ -91,7 +91,9 @@ const listCustomViews = { activeCustomView: observableValue('testCustomView', un
 const projectPreferences = { state: constObservable(undefined), isPinned: () => false } as unknown as IProjectsViewService;
 const listLog = new NullLoggerService();
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
-const emptyGroups = { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService;
+const emptyGroups = {
+	getGroups: () => [], onDidChange: Event.None,
+} as unknown as ISessionGroupsService;
 const emptyProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
 const listCommands = { executeCommand: async () => undefined } as unknown as ICommandService;
 const menuContexts = new ContextKeyService();
@@ -160,7 +162,7 @@ test('catalog menus expose only supported shortcuts and retain the clicked profi
 	const commands = { executeCommand: async (...args: unknown[]) => { executed.push(args); } } as ICommandService;
 	const menus = new MenuService(commands, context);
 	const target = { catalogId: 'remote' };
-	const actions = conversationMenuActions('chat', menus, commands, context, {} as ISessionsManagementService, configuration, {
+	const actions = conversationMenuActions('chat', menus, commands, context, {} as ISessionsManagementService, emptyGroups, configuration, {
 		target, pinned: true,
 		catalog: {
 			setPinned: pinned => { executed.push(['pin', pinned]); },
@@ -174,12 +176,12 @@ test('catalog menus expose only supported shortcuts and retain the clicked profi
 	await actions[0]!.run();
 	await actions.at(-1)!.run();
 	assert.deepEqual(executed, [['pin', false], ['agentSession.delete', { catalogId: 'remote', preferenceKey: 'profile' }]]);
-	assert.deepEqual(conversationMenuActions('chat', menus, commands, context, {} as ISessionsManagementService, configuration, {
+	assert.deepEqual(conversationMenuActions('chat', menus, commands, context, {} as ISessionsManagementService, emptyGroups, configuration, {
 		target, catalog: {},
 	}), []);
 });
 
-test('Chat puts a direct Fork after Copy and branches the displayed version without a worktree menu', async () => {
+test('Chat groups the menu and opens or forks the displayed version', async () => {
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	const calls: unknown[][] = [];
@@ -194,21 +196,33 @@ test('Chat puts a direct Fork after Copy and branches the displayed version with
 	});
 	const session = copySession(original, { capabilities: { ...original.capabilities.get(), supportsFork: true } });
 	const sessions = { ...testSessionLookup, sessions: [session] } as unknown as ISessionsManagementService;
-	const actions = conversationMenuActions('chat', new MenuService(commands, context), commands, context, sessions, configuration, {
+	const actions = conversationMenuActions('chat', new MenuService(commands, context), commands, context, sessions, emptyGroups, configuration, {
 		target: { sessionId: 'chat' },
-		catalog: { rootThreadId: 'chat', forkTarget: { session, threadId: 'version' }, copy: { link: async () => { } } },
+		catalog: {
+			rootThreadId: 'chat', forkTarget: { session, threadId: 'version' }, copy: { link: async () => { } },
+			setPinned: () => { }, rename: async () => { },
+		},
 	});
-	const copy = actions.findIndex(item => item.label === 'Copy');
-	assert.ok(copy >= 0);
-	const fork = actions[copy + 1]!;
+	assert.deepEqual(actions.map(action => action.id), [
+		'sessions.openInNewWindow', 'ash.actions.separator',
+		'sessions.list.togglePin', 'agentSession.rename', 'sessions.copyConversation', 'ash.actions.separator',
+		'agentSession.moveToGroup', 'agentSession.addToProject', 'ash.actions.separator',
+		'sessions.forkConversation', 'ash.actions.separator',
+		'agentSession.archive', 'agentSession.delete',
+	]);
+	await actions[0]!.run();
+	const fork = actions.find(action => action.id === 'sessions.forkConversation')!;
 	assert.equal(fork.label, 'Fork');
 	assert.equal(fork instanceof SubmenuAction, false);
 	assert.equal(fork.enabled, true);
 	await fork.run();
-	assert.deepEqual(calls, [['workbench.action.chat.forkConversation', { sessionId: 'chat', threadId: 'version', destination: 'chat' }]]);
+	assert.deepEqual(calls, [
+		['sessions.openInNewWindow', { sessionId: 'chat', threadId: 'version' }],
+		['workbench.action.chat.forkConversation', { sessionId: 'chat', threadId: 'version', destination: 'chat' }],
+	]);
 });
 
-test('Code places Fork beside Copy and branches the captured chat with its own workspace', async () => {
+test('Code keeps Fork in its own group and branches the captured chat with its own workspace', async () => {
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	const calls: unknown[][] = [];
@@ -224,7 +238,7 @@ test('Code places Fork beside Copy and branches the captured chat with its own w
 	});
 	let session = original;
 	const sessions = { ...testSessionLookup, get sessions() { return [session]; } } as unknown as ISessionsManagementService;
-	const actions = (threadId: string) => conversationMenuActions('code', menus, commands, context, sessions, configuration, {
+	const actions = (threadId: string) => conversationMenuActions('code', menus, commands, context, sessions, emptyGroups, configuration, {
 		target: { sessionId: 'source', threadId }, copy: { link: async () => { } },
 	});
 	assert.equal(actions('child').some(item => item.id === 'sessions.forkConversation'), false);
@@ -232,10 +246,12 @@ test('Code places Fork beside Copy and branches the captured chat with its own w
 	const items = actions('child');
 	const copy = items.findIndex(item => item.label === 'Copy');
 	assert.ok(copy >= 0);
-	assert.deepEqual(items.slice(copy, copy + 4).map(item => item.id), [
-		'sessions.copyConversation', 'sessions.forkConversation', 'ash.actions.separator', 'agentSession.archive',
+	assert.deepEqual(items.slice(copy - 1, copy + 8).map(item => item.id), [
+		'agentSession.rename', 'sessions.copyConversation', 'ash.actions.separator',
+		'agentSession.moveToGroup', 'agentSession.addToProject', 'ash.actions.separator',
+		'sessions.forkConversation', 'ash.actions.separator', 'agentSession.archive',
 	]);
-	const fork = items[copy + 1];
+	const fork = items.find(item => item.id === 'sessions.forkConversation');
 	assert.ok(fork instanceof SubmenuAction);
 	assert.equal(fork.label, 'Fork');
 	assert.deepEqual(fork.actions.map(item => [item.label, item.enabled]), [['Branch chat', true], ['Branch chat in a new worktree', true]]);
@@ -250,6 +266,37 @@ test('Code places Fork beside Copy and branches the captured chat with its own w
 	assert.equal(actions('child').some(item => item.id === fork.id), false);
 });
 
+test('Chat and Code group destinations reflect the clicked session and exclude comparison groups', async () => {
+	using context = new ContextKeyService();
+	using configuration = new InMemoryConfigurationService();
+	const calls: unknown[][] = [];
+	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
+	const menus = new MenuService(commands, context);
+	const target = { sessionId: 'source', threadId: 'branch' };
+	const sessions = { ...testSessionLookup, sessions: [createSession({ sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService;
+	const groups: ISessionGroupsService = {
+		...emptyGroups, getGroups: () => [
+			{ sectionId: 'review', name: 'Review', sessionIds: ['other'] },
+			{ sectionId: 'comparison', name: 'Compare', kind: 'comparison', sessionIds: [] },
+			{ sectionId: 'design', name: 'Design', sessionIds: ['source'] },
+		]
+	};
+	for (const mode of ['chat', 'code'] as const) {
+		const actions = conversationMenuActions(mode, menus, commands, context, sessions, groups, configuration, { target });
+		const move = actions.find(action => action.id === 'agentSession.moveToGroup');
+		assert.ok(move instanceof SubmenuAction);
+		assert.deepEqual(move.actions.map(item => [item.label, item.checked]), [
+			['Review', false], ['Design', true], ['', undefined], ['Ungrouped', false], ['New group…', undefined],
+		]);
+		for (const item of move.actions) if (item.enabled) await item.run();
+		assert.deepEqual(calls.splice(0), [
+			['agentSession.moveToGroup', target, 'review'],
+			['agentSession.moveToGroup', target, null],
+			['agentSession.moveToGroup', target, { choice: 'new' }],
+		]);
+	}
+});
+
 test('Chat and Code use the same project actions for an unbound local conversation', async () => {
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
@@ -261,7 +308,7 @@ test('Chat and Code use the same project actions for an unbound local conversati
 		const target = { sessionId: 'root', threadId: 'root' };
 		const organization = sessionProjectOrganization(commands, 'root', undefined, [{ id: 'shared', name: 'Shared' }]);
 		const projectMenu = sessionListProjectActions(listCommands, organization, run => run());
-		const actions = conversationMenuActions(mode, menus, listCommands, context, sessions, configuration, { target, projectMenu });
+		const actions = conversationMenuActions(mode, menus, listCommands, context, sessions, emptyGroups, configuration, { target, projectMenu });
 		const project = actions.filter(action => action.id === 'agentSession.addToProject');
 		assert.equal(project.length, 1);
 		assert.equal(actions.some(action => action.id === 'agentSession.changeDirectory' || action.id === 'sessions.list.moveToProject'), false);
@@ -283,7 +330,7 @@ test('Chat and Code keep working directory actions for remote hosts', async () =
 		const options = mode === 'chat'
 			? { target: { sessionId: 'root' }, catalog: { rootThreadId: 'root', rename: async () => { } } }
 			: { target: { sessionId: 'root', threadId: 'root' } };
-		const actions = conversationMenuActions(mode, menus, commands, context, sessions, configuration, options);
+		const actions = conversationMenuActions(mode, menus, commands, context, sessions, emptyGroups, configuration, options);
 		const workspace = actions.findIndex(action => action.id === 'agentSession.changeDirectory');
 		assert.ok(workspace > actions.findIndex(action => action.id === 'agentSession.rename'));
 		assert.equal(actions.at(-1)?.id, 'agentSession.delete');
@@ -703,7 +750,7 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	const indicator = new BlockedSessionsIndicatorModel(management, view, github, storage);
 	const model = new SessionsListModelService(storage);
 	model.pinSession(pinned);
-	const groups = { onDidChange: Event.None, getGroups: () => [{ sectionId: 'work', name: 'Work', sessionIds: ['waiting'] }] } as unknown as ISessionGroupsService;
+	const groups = { ...emptyGroups, getGroups: () => [{ sectionId: 'work', name: 'Work', sessionIds: ['waiting'] }] } as unknown as ISessionGroupsService;
 	const catalogRow = (session: ISession, title: string): SessionsCatalogRow => ({
 		id: `session:${session.sessionId}`, sessionId: session.sessionId, title, selected: false,
 		organization: () => undefined, getActions: () => [],
@@ -1246,7 +1293,7 @@ test('Chat restores focus to a fork draft across refreshes and opens it from ano
 	list.domNode.querySelector<HTMLButtonElement>('[data-item="untitled:first"] .ash-sessions-list-actions button')!.click();
 	const actions = menu!.getActions().filter(action => action.id !== 'ash.actions.separator');
 	assert.deepEqual(actions.map(action => action.id), [
-		'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject', 'agentSession.moveToGroup',
+		'sessions.list.togglePin', 'agentSession.rename', 'agentSession.moveToGroup', 'agentSession.addToProject',
 		'agentSession.archive', 'agentSession.delete',
 	]);
 	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);
@@ -1254,13 +1301,16 @@ test('Chat restores focus to a fork draft across refreshes and opens it from ano
 	assert.equal(menu!.iconPlacement, 'none');
 	assert.deepEqual(actions.map(action => action.menuShortcut).filter(Boolean), ['P', 'R', 'A']);
 	assert.equal(actions.at(-1)?.menuShortcut, undefined, 'discarding an unconfirmed draft has no shortcut');
-	for (const action of actions.slice(0, 4)) await action.run();
+	const group = actions[2];
+	assert.ok(group instanceof SubmenuAction);
+	assert.deepEqual(group.actions.map(action => action.label), ['New group…']);
+	for (const action of [actions[0]!, actions[1]!, group.actions[0]!, actions[3]!]) await action.run();
 	const target = { untitledSessionId: 'first' };
 	assert.deepEqual(executed, [
 		['sessions.list.togglePin', target],
 		['agentSession.rename', target],
+		['agentSession.moveToGroup', target, { choice: 'new' }],
 		['agentSession.addToProject', target],
-		['agentSession.moveToGroup', target],
 	]);
 	menu!.onHide?.(false);
 
@@ -1497,8 +1547,8 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(menu!.iconPlacement, 'none');
 	assert.deepEqual(actions.map(action => action.menuShortcut).filter(Boolean), ['P', 'R', 'A', menuDeleteKey]);
 	assert.deepEqual(actions.map(action => action.id), [
-		'sessions.list.toggleBranches', 'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject', 'agentSession.moveToGroup',
-		'sessions.copyConversation', 'agentSession.archive', 'agentSession.delete',
+		'sessions.openInNewWindow', 'sessions.list.toggleBranches', 'sessions.list.togglePin', 'agentSession.rename', 'sessions.copyConversation',
+		'agentSession.moveToGroup', 'agentSession.addToProject', 'agentSession.archive', 'agentSession.delete',
 	]);
 	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);
 	const projectMenu = actions.find(action => action.id === 'agentSession.addToProject');

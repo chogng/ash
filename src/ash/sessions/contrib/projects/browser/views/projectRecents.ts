@@ -23,7 +23,8 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { SessionStatusIcon } from '../../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { conversationMenuActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
+import { conversationMenuActions, conversationMenuPresentation } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
+import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IChatWorkspaceListModel } from '../../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { SessionsCatalogRow } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../../workbench/browser/parts/views/inlineEditInputBox.js';
@@ -86,6 +87,7 @@ export class RecentChats extends Disposable {
 		@ICommandService private readonly commands: ICommandService,
 		@IContextKeyService private readonly keys: IContextKeyService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
+		@ISessionGroupsService private readonly groups: ISessionGroupsService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -194,7 +196,7 @@ export class RecentChats extends Disposable {
 		const cancellationToken = cancelOnDispose(menu);
 		if (delegate.cancellationToken) menu.add(delegate.cancellationToken.onCancellationRequested(() => menu.dispose()));
 		this.contextMenus.showContextMenu({
-			...delegate, iconPlacement: 'none', menuTarget: { element: item }, cancellationToken,
+			...delegate, ...conversationMenuPresentation, menuTarget: { element: item }, cancellationToken,
 			onHide: (cancelled, reason) => {
 				delegate.onHide?.(cancelled, reason);
 				if (cancelled && reason !== ContextViewHideReason.OutsidePointer) trigger.focus();
@@ -220,7 +222,7 @@ export class RecentChats extends Disposable {
 				try { await run(); } catch (error) { report(error); } finally { restore(); }
 			}, creator ? () => this.dialogs.showChatProjectDialog(item, restore, undefined, creator) : undefined);
 			const context = menu.add(this.keys.createScoped(item));
-			const actions = conversationMenuActions('chat', this.menus, this.commands, context, this.sessions, this.configuration, {
+			const actions = conversationMenuActions('chat', this.menus, this.commands, context, this.sessions, this.groups, this.configuration, {
 				target: row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id },
 				catalog: row, pinned: row.pinned, projectMenu, groups: [['navigation', navigation ?? []]],
 			}).map(action => {

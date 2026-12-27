@@ -267,9 +267,9 @@ test('switching modes preserves local projects and conversations with mode-speci
 			}
 			await expect(page.getByRole('menuitem', { name: 'Compare Agents…', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
 			await expect(page.getByRole('menuitem', { name: 'Show Session Recap', exact: true })).toHaveCount(0);
-			await expect(page.getByRole('menuitem', { name: 'Open in new window', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
+			await expect(items.first()).toHaveAccessibleName('Open in new window');
+			await expect(page.getByRole('menuitem', { name: 'Continue in Code', exact: true })).toHaveCount(0);
 			if (mode === 'code') {
-				await expect(page.getByRole('menuitem', { name: 'Continue in Code', exact: true })).toHaveCount(0);
 				await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
 			}
 		};

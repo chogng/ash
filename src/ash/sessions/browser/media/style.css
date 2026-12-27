@@ -754,6 +754,10 @@
 	max-width: 320px;
 }
 
+.ash-sessions-window .ash-conversation-submenu [role="menuitemradio"] {
+	--ash-menu-check-foreground: var(--ash-accent-foreground);
+}
+
 .ash-sessions-window .ash-select-box-option-separator-before::before {
 	inset-inline: max(
 		0px,

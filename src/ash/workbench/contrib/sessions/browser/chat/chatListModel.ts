@@ -388,8 +388,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					copy: sessionCopyOperations(conversation, commands),
 					getActions: (signal, sidebarContainerId) => {
 						const saved = getSessionById(management, id);
-						const codeThreadId = conversation.threadId;
-						const codeThread = saved?.getChat(codeThreadId);
 						const navigation: IAction[] = [];
 						// The catalog projects both forks and rewrites as branches.
 						const branches = saved?.chats.get().filter(chat => chat.isArchived.get() === false && (chat.origin.get().type === 'fork' || chat.origin.get().type === 'rewind')) ?? [];
@@ -401,14 +399,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 									tooltip: '', enabled: true, checked: version.threadId === selectedThreadId,
 									run: () => open(signal, version.threadId, sidebarContainerId),
 								}))));
-						}
-						if (saved?.isArchived.get() === false && codeThread?.isArchived.get() === false) {
-							navigation.push({
-								id: 'sessions.workspace.continueInCode',
-								label: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.continueInCode' }, 'Continue in Code'),
-								tooltip: '', enabled: true,
-								run: () => view.openSession(id, codeThreadId, { reveal: 'code' }),
-							});
 						}
 						return navigation;
 					},

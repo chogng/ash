@@ -20,14 +20,17 @@ import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contex
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext, getAgentWindowMode } from '../../common/sessionContextKeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
+import { IHostService } from '../../../../services/host/browser/host.js';
 import { pointerNavigation } from '../../../../services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { projectFolders, IProjectService } from '../../../../../platform/projects/common/projectService.js';
-import { ISessionGroupsService } from '../sessionGroupsService.js';
+import { getSessionGroupDestinations, ISessionGroupsService, type SessionGroupDestination } from '../sessionGroupsService.js';
+import { pickSessionGroup, showNewSessionGroupDialog } from './sessionGroupDialog.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
 import { ITerminalProcessService } from '../../../../../platform/terminal/common/terminal.js';
@@ -35,7 +38,7 @@ import { IWorkingCopyService } from '../../../../services/workingCopy/common/wor
 import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
+import { getSessionWindowMode, sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
@@ -69,14 +72,6 @@ function registerSessionNavigation(command: string, target: SessionListTarget, k
 
 function sessionActionTarget(accessor: ServicesAccessor, argument: unknown, useActive = false) {
 	return captureSessionActionTarget(accessor.get(ISessionsManagementService), accessor.get(IStorageService), accessor.get(IChatSessionNavigationService), argument, useActive);
-}
-
-async function promptForSessionGroupName(input: IQuickInputService): Promise<string | undefined> {
-	const name = await input.input({
-		title: localize('sessions.list.groupName', 'Group name'),
-		validateInput: async value => !value.trim() || value.trim().length > 128 ? localize('sessions.list.invalidGroup', 'Enter a name with 1 to 128 characters.') : undefined,
-	});
-	return name?.trim();
 }
 
 function resolveWorkspaceSessionId(sessions: ISessionsManagementService, argument: unknown): string | undefined {
@@ -326,22 +321,28 @@ export function registerSessionsViewActions(): void {
 	registerAction2(class MoveSessionToGroupAction extends Action2 {
 		constructor() { super({ id: 'agentSession.moveToGroup', title: localize2('sessions.list.moveToGroup', 'Move to group') }); }
 
-		override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
+		override async run(accessor: ServicesAccessor, argument?: unknown, destination?: unknown): Promise<void> {
 			const target = sessionActionTarget(accessor, argument);
 			const groups = accessor.get(ISessionGroupsService);
-			const input = accessor.get(IQuickInputService);
-			const selected = await pickSessionDestination(input, localize('sessions.list.moveToGroup', 'Move to group'), [
-				{ label: localize('sessions.list.newGroup', 'New group…'), id: 'new', create: true },
-				{ label: localize('sessions.list.noGroup', 'No group'), id: '' },
-				...groups.getGroups().map(group => ({ label: group.name, id: group.sectionId })),
-			]);
-			if (!selected) return;
-			if (selected.create) {
-				const name = await promptForSessionGroupName(input);
-				if (name === undefined) return;
+			const { available, current } = getSessionGroupDestinations(groups, target.sessionId);
+			const container = accessor.get(ILayoutService).activeContainer;
+			const host = accessor.getOptional(IHostService);
+			const move = async (to: SessionGroupDestination) => {
 				const session = await target.resolve();
-				await groups.move(session.sessionId, (await groups.createGroup(name)).sectionId);
-			} else await groups.move((await target.resolve()).sessionId, selected.id || null);
+				await groups.move(session.sessionId, to);
+			};
+			if (destination === undefined && available.length) {
+				const selected = await pickSessionGroup(container, host, available.map(({ sectionId, name }) => ({ sectionId, label: name })), current);
+				if (!selected) return;
+				destination = selected.sectionId;
+			}
+			if (typeof destination === 'string' || destination === null) {
+				if (destination === current || destination !== null && !available.some(group => group.sectionId === destination)) return;
+				await move(destination);
+				return;
+			}
+			if (destination !== undefined && !(isRecord(destination) && destination.choice === 'new')) return;
+			await showNewSessionGroupDialog(container, host, name => move({ newGroup: name }));
 		}
 	});
 
@@ -405,6 +406,7 @@ export function registerSessionsViewActions(): void {
 				id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.linkExternal,
 				menu: [
 					{ id: MenuId.CommandPalette, when: canOpenCodeConversationInNewWindow },
+					{ id: Menus.SidebarChatSessionContext, group: 'navigation', order: 1, when: SessionsMenuActiveConversationContext.isEqualTo(true) },
 					{ id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 1, when: ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), SessionsMenuDraftContext.isEqualTo(true)) },
 				],
 			});
@@ -431,7 +433,9 @@ export function registerSessionsViewActions(): void {
 				} else selection = resolveSessionThreadSelection(sessions, argument);
 			}
 			if (!selection) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-			view.activateSelection(selection);
+			if (selection.kind === 'untitled' || getSessionWindowMode(selection.active.session) === 'code') {
+				view.activateSelection(selection);
+			}
 			await conversations.openInNewWindow(selection);
 		}
 	});

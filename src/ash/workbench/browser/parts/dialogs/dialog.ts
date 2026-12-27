@@ -30,7 +30,7 @@ export const enum FormDialogButton {
 	Secondary,
 }
 
-export interface WorkbenchFormDialogOptions extends Pick<WorkbenchDialogOptions, 'extraClasses' | 'modal' | 'closeOnBackdropClick' | 'canClose' | 'shouldConfirmDiscard' | 'renderFooter'> {
+export interface WorkbenchFormDialogOptions extends Pick<WorkbenchDialogOptions, 'extraClasses' | 'modal' | 'disableCloseButton' | 'closeOnBackdropClick' | 'canClose' | 'shouldConfirmDiscard' | 'renderFooter'> {
 	readonly primaryButton: string;
 	readonly secondaryButton?: { readonly label: string; readonly run: () => void; };
 }

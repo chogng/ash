@@ -33,7 +33,7 @@ import { Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisp
 import { observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { WELCOME_COMPLETE_KEY } from '../../../../services/sessions/common/welcome.js';
-import { getMainChat, type SessionId } from '../../../../services/sessions/common/session.js';
+import { getMainChat, getSessionWindowMode, type SessionId } from '../../../../services/sessions/common/session.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
@@ -302,9 +302,27 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	async openInNewWindow(selection: SessionsViewSelection): Promise<void> {
 		await this.switching;
 		if (this.isDisposed) return;
-		const view = this.entries.get(sessionViewSelectionKey(selection));
+		let view = this.entries.get(sessionViewSelectionKey(selection));
+		if (selection.kind === 'session' && getSessionWindowMode(selection.active.session) === 'chat') {
+			// Compact Chat has no grid slot. Keep different versions of the same chat in separate windows.
+			const side = { ...selection, sideThread: true } as const;
+			const current = view?.currentSelection;
+			const otherVersion = current?.kind === 'session' && current.active.threadId !== selection.active.threadId;
+			view = this.entries.get(sessionViewSelectionKey(side)) ?? this.getOrCreateView(otherVersion ? side : selection);
+		}
 		if (!view) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-		await this.chatWindows.open(getSessionChatResource(view.currentSelection));
+		try {
+			await this.chatWindows.open(getSessionChatResource(view.currentSelection));
+		} finally {
+			this.releaseWindowView(view);
+		}
+	}
+
+	private releaseWindowView(view: AgentSessionView): void {
+		const key = sessionViewSelectionKey(view.currentSelection);
+		if (this.detachedViews.has(view) || this.mountedPanes.has(key) || this.entries.get(key) !== view) return;
+		this.entries.delete(key);
+		view.dispose();
 	}
 
 	private getChatWindowContent(view: AgentSessionView): IChatWindowContent {
@@ -353,6 +371,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		});
 		resources.add(toDisposable(() => {
 			this.detachedViews.delete(view);
+			this.releaseWindowView(view);
 			// Return the same pane before the popup document and its listeners go away.
 			if (this.isDisposed || view.isDisposed || ![...this.entries.values()].includes(view)) return;
 			this.reconcileGrid();
@@ -572,7 +591,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 						? session.chats.get().find(chat => chat.isArchived.get() === false && chat.threadId === selection.active.threadId)
 						: getMainChat(session, session.chats.get().filter(chat => chat.isArchived.get() === false));
 					if (thread) {
-						view.openSession({ kind: 'session', active: { session, threadId: thread.threadId } });
+						const sideThread = selection.kind === 'session' ? selection.sideThread : undefined;
+						view.openSession({ kind: 'session', active: { session, threadId: thread.threadId }, sideThread });
 						popup.setTitle(session.title.get());
 						continue;
 					}
@@ -638,11 +658,13 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const id = sessionViewSelectionKey(selection);
 		const existing = this.entries.get(id);
 		if (existing) return existing;
+		const kind = !this.mountedPanes.has(id) && selection.kind === 'session' && getSessionWindowMode(selection.active.session) === 'chat'
+			? 'chat' : this.kind;
 		const recent = this.recentViews.get(id);
 		if (recent) {
 			this.recentViews.delete(id);
 			if (recent.currentSelection.kind === 'session' && selection.kind === 'session' && recent.currentSelection.active.threadId === selection.active.threadId) {
-				recent.setConversationKind(this.kind);
+				recent.setConversationKind(kind);
 				this.entries.set(id, recent);
 				return recent;
 			}
@@ -650,7 +672,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}
 		const view = new SessionView(this.content, {
 			selection,
-			kind: this.kind,
+			kind,
 			contentWidth: this.chatContentWidth,
 			createPane: (kind, container, panelId, selected) => this.createPane(kind, container, panelId, selected),
 			bindPane: bindAgentSession,
