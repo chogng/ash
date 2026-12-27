@@ -1,0 +1,135 @@
+.ash-dialog.ash-share-dialog {
+	--ash-dialog-form-padding: var(--ash-spacing-size200);
+	--ash-dialog-form-radius: var(--ash-cornerRadius-xxLarge);
+
+	inline-size: 472px;
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-share-row,
+.ash-share-url,
+.ash-share-manage,
+.ash-share-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-share-dialog [hidden],
+.ash-share-feedback:empty {
+	display: none;
+}
+
+.ash-share-summary {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-share-preview,
+.ash-share-symbol {
+	display: grid;
+	place-items: center;
+	flex: none;
+	background: var(--ash-toolbar-hoverBackground);
+	border-radius: var(--ash-cornerRadius-circle);
+	inline-size: 32px;
+	block-size: 32px;
+}
+
+.ash-share-preview {
+	inline-size: 82px;
+	block-size: 50px;
+	overflow: hidden;
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-share-preview img {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: contain;
+}
+
+.ash-share-detail,
+.ash-share-feedback,
+.ash-share-address {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	line-height: 1.5;
+}
+
+.ash-share-detail {
+	margin-block-start: var(--ash-spacing-size40);
+}
+
+.ash-share-controls,
+.ash-share-actions {
+	margin-inline: calc(-1 * var(--ash-dialog-form-padding));
+	padding: var(--ash-spacing-size160) var(--ash-dialog-form-padding);
+	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-share-controls {
+	margin-block-start: var(--ash-spacing-size200);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--ash-spacing-size120);
+	padding-block-end: 0;
+}
+
+.ash-share-preview-text {
+	max-block-size: min(30vh, 240px);
+	overflow: auto;
+	white-space: pre-wrap;
+	line-height: 1.5;
+	padding: var(--ash-spacing-size120);
+	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-share-preview-text,
+.ash-share-feedback {
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.ash-share-actions {
+	margin-block-end: calc(-1 * var(--ash-dialog-form-padding));
+	background: color-mix(in srgb, var(--ash-foreground) 3%, transparent);
+}
+
+.ash-share-actions,
+.ash-share-manage,
+.ash-share-url {
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40);
+	justify-content: space-between;
+}
+
+.ash-share-row .ash-button,
+.ash-share-actions .ash-button-primary {
+	margin-inline-start: auto;
+}
+
+.ash-share-controls .ash-share-stop {
+	color: var(--ash-error-foreground);
+}
+
+.ash-share-address {
+	flex: 1 1 10em;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	user-select: all;
+}
+
+@media (max-width: 440px) {
+	.ash-dialog.ash-share-dialog {
+		--ash-dialog-form-padding: var(--ash-spacing-size120);
+	}
+
+	.ash-share-row:has(.ash-button) {
+		flex-wrap: wrap;
+		gap: var(--ash-spacing-size40);
+	}
+}

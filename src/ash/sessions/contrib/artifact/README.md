@@ -42,10 +42,10 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 窗口顶栏的标签显示作品图标和名称，旁边是加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactEditorToolbar`](browser/artifactEditorToolbar.ts) 交给编辑组，在标签下方显示当前作品的操作。工具栏不重复显示作品名。支持重命名的作品可从「作品菜单」打开名称输入框。导出操作也在该菜单中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
-每种作品在自己的 `browser/xxxPropertiesView.ts` 中实现 `XxxPropertiesViewPane`，由同目录的 `*.contribution.ts` 注册。静态 `properties` 只声明类型、标题和本地化键。具体视图负责选择和排列属性组件，处理专属交互，并提供对应的键盘帮助。打开或恢复标签时，作品入口用 `detailsContainerId` 指定容器。编辑器工具栏的属性按钮控制当前容器。同类型标签共用视图，视图只绑定当前编辑器。
+The contribution registers a properties pane or a shared preset. Its metadata specifies the kind, title and localization key. The entry's `detailsContainerId` identifies the view container when opening or restoring a tab. Tabs of the same kind share a pane bound to the active editor.
 
 - [Docs](../docs/browser/docsPropertiesView.ts)、[Sheets](../sheets/browser/sheetPropertiesView.ts) 和 [Data](../data/browser/dataPropertiesView.ts) 调用 [`registerArtifactProperties`](browser/artifactProperties.ts) 注册。Docs 复用正文的字体和页面宽度设置。Sheets 显示行列数、当前单元格及其值。Data 显示当前数据源、上次加载时间、行列数、字段类型、匹配记录数和仪表盘项目数。
-- 画布类作品继承 [`CanvasPropertiesViewPane`](../canvasEditor/browser/canvasPropertiesView.ts)，调用 [`registerCanvasProperties`](../canvasEditor/browser/canvasProperties.ts) 注册。各自的 `renderProperties` 直接组合页面、选区、资源和导出等控件。编辑器保留选区、预览、快捷键及控件状态。组件、资源、布局参考线和导出控件在视图首次使用时创建。[Motion](../motion/browser/motionPropertiesView.ts) 和 [Design](../design/browser/designPropertiesView.ts) 共用画布工作区，各自注册属性视图。Motion 借用时间线的关键帧控件，收起属性栏后控件回到时间线。
+- [registerCanvasProperties](../canvasEditor/browser/canvasProperties.ts) accepts a preset or a [CanvasPropertiesViewPane](../canvasEditor/browser/canvasPropertiesView.ts) constructor. Slides and Whiteboard use `basic` for page, selection and export controls. Brand uses `layout` to add components, resources and layout guides. [Design](../design/browser/designPropertiesView.ts) and [Motion](../motion/browser/motionPropertiesView.ts) own their specialized sections and help. Motion returns keyframe controls to the timeline when the pane closes.
 - Design 的导出区下方是[交互设置](../design/browser/interactions/interactionEditor.ts)。关闭属性栏后，画板上的播放按钮和已显示的连线仍可用。
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`CanvasEditorView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
@@ -70,17 +70,20 @@ Sheets 默认单表沿用 `rows`，新增工作表、改名、合并单元格、
 
 ## 画布工作区
 
-Brand、Sites 也可以通过命令面板打开。画布工作空间各自拥有文档、保存基准和撤销历史，选区、视口及编辑工具由各自的编辑器实例持有。各画布模式复用图层和通用属性控件，以及现有的配置、主题、快捷键、文件访问、对话框和窗口生命周期服务。
+Brand is available from the command palette. Each canvas working copy owns its document, save baseline and undo history. Selection, viewport and tools belong to the editor instance.
 
-| 模式       | 当前操作                                                                                       |
-| ---------- | ---------------------------------------------------------------------------------------------- |
-| Design     | 画板、图片和图形编辑，交互连线与播放预览，代码查看、HTML 预览与 Agent 对话，草稿自动保存与恢复 |
-| Whiteboard | 便签、自由绘图、流程图、分区、表格、图片、视频和随对象移动的箭头，支持 PNG、SVG 导出           |
-| Slides     | 16:9 页面、排序、插入文本、媒体、表格、形状和演示                                              |
-| Brand      | 常用素材尺寸、整批尺寸变体                                                                     |
-| Sites      | 网页画板、页面预览和包含导航的 HTML 导出                                                       |
+| 模式       | 当前操作                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Design     | Frames, images, vectors, interaction playback, code, HTML preview, website export and publishing, Agent drafts and automatic recovery |
+| Whiteboard | 便签、自由绘图、流程图、分区、表格、图片、视频和随对象移动的箭头，支持 PNG、SVG 导出                                                  |
+| Slides     | 16:9 页面、排序、插入文本、媒体、表格、形状和演示                                                                                     |
+| Brand      | 常用素材尺寸、整批尺寸变体                                                                                                            |
 
-Sites 尚不支持网站布局重排、页面路由和发布。Design 的 Agent 操作保留当前设计页，打开共享对话并附上当前 HTML 草稿。预览和生成代码由同一文档派生。
+[Design](../design/browser/designWorkspace.ts) derives preview, generated code and Agent drafts from the current document. **Export website** saves `site.html` with navigation and one SVG per visible top-level frame. The file scales the artwork and omits the editable project data included in code export. Existing `ash-artifacts:/sites` resources retain their own autosave location and open in Design. Legacy packages save back in Design format.
+
+The toolbar and library card both invoke the [Share command](../share/browser/shareActions.ts). Each artifact provides an [IShareSource](../share/browser/shareService.ts) with the same resource identity in either view. Opening the panel and choosing **Export** keep the draft local. The export menu reuses the artifact’s title actions, bound to the selected document even when its editor is closed. [Canvas export](../canvasEditor/browser/canvasShare.ts) renders visible Design and Brand frames, Slides without speaker notes, an entire Whiteboard or an animated Motion scene. [Docs](../docs/browser/docsShare.ts) uses the document export projection. [Sheets](../sheets/browser/sheetShare.ts) renders visible worksheets with calculated values. [Data](../data/browser/dataShare.ts) renders dashboard visuals using filtered query results. The local `ash://artifact/open/` route opens a document within its workspace. **Copy link** is available only inside **Share** and always copies the public URL.
+
+**Create and copy link** asks [ShareService](../share/browser/shareService.ts) to share the current version with the chosen lifetime and copies its public URL. **Copy link** reuses that URL and keeps later edits private. **Update shared copy** replaces the content without changing the address or expiration. The [share service](../../../../../services/share/README.md) deletes expired pages even when Ash is closed. New links default to 7 days. The owner can change the deadline, choose **No expiration** or select **Stop sharing** to revoke the link.
 
 上表是画布工作区的当前操作。[设计方案](DESIGN.md#画布工作区的-part-分工)记录这些工作区的目标布局和验收要求。
 
@@ -105,9 +108,9 @@ Slides contributes View, Add slide, page selection and presentation to the share
 
 Slides 和聊天时间线共用 [IndexRail](../../../workbench/contrib/indexRail/browser/indexRail.ts)。单页视图默认显示左侧导航。编辑区宽度达到 752 像素时，左侧常驻一列缩略图。较窄时，左侧显示翻页箭头和当前页标记。悬停或点击短线可展开缩略图，页面的位置和缩放比例保持不变。键盘聚焦短线后按 Enter 展开列表，按 Escape 收起。在「视图」中关闭缩略图后，顶部工具栏显示页码选择器，调整窗口大小会保留此选择。
 
-[SlidesView](../slides/browser/slidesView.ts) 管理单页和网格视图、标尺、缩略图及缩放。演讲者备注随页面保存，视图状态留在当前编辑器中。单页编辑通过 `CanvasEditorWidget.usePageView` 限制显示、选区和插入范围，沿用画布的绘制、坐标换算和撤销历史。适应窗口或放映时，触控板和滚轮上下滚动可翻页。手动缩放后，滚动平移画布。滚动翻页、缩略图、页码选择器和放映共用 `CanvasFrameNavigator`。
+[SlidesWorkspace](../slides/browser/slidesWorkspace.ts) assembles the page navigator, layout picker, tools and [SlidesView](../slides/browser/slidesView.ts). It commits page order and speaker notes to the document. The view owns the grid, rulers, thumbnails, notes UI and zoom. `CanvasEditorWidget.usePageView` scopes rendering, selection and insertion to the current slide. Scrolling changes pages in fit mode or during a presentation and pans the canvas after manual zoom.
 
-[SlidesTools](../slides/browser/slidesTools.ts) 在浮动工具栏注册文本、媒体、表格、形状和「询问 Ash」。形状主按钮沿用上次选择，展开按钮打开四列网格。工具提示从已注册的快捷键读取按键。媒体菜单可插入图片、视频、视频链接或其他画布作品的静态快照。放映时点击视频链接会在外部打开网址。「询问 Ash」将选中内容或当前页的文字放入对话草稿。
+[Slides actions](../slides/browser/slidesActions.ts) dispatch edits to the originating workspace and [SlidesTools](../slides/browser/slidesTools.ts). [View actions](../slides/browser/slidesViewActions.ts) operate on its view. Slides and [Whiteboard](../whiteboard/browser/whiteboardTools.ts) reuse the [shape picker](../canvasEditor/browser/widget/canvasShapePicker.ts). Slides inserts a shape immediately and remembers it for the primary button. Whiteboard selects a drawing tool. Slides supports images, videos, links and snapshots of other canvas documents. Ask Ash sends the selection or current slide text to a draft through the [shared conversation action](browser/artifactConversationActions.ts).
 
 Canvas workspaces, Sheets and Docs register their comment actions in the fixed top row through `Menus.ArtifactEditorToolbar`. Canvas and Sheets use [ResourceComments](../../../workbench/contrib/comments/browser/resourceComments.ts) for threads, replies, resolution and pin visibility. Canvas comments refer to shapes, pages or coordinates. Sheets stores comments by worksheet and cell. Docs keeps its text anchors and sidebar. Selection tools can still add a comment directly. Ask Ash adds a thread or all open threads and their locations to the chat draft. Posting a comment leaves the draft untouched.
 

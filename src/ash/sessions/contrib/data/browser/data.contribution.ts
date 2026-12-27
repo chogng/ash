@@ -1,3 +1,4 @@
+import { dataShareSource } from './dataShare.js';
 import '../../artifact/browser/artifactDrafts.contribution.js';
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { DataPropertiesViewPane } from './dataPropertiesView.js';
@@ -10,7 +11,7 @@ import { previewDashboard } from './dataCharts.js';
 import { DataEditor } from './dataEditor.js';
 
 registerArtifactProperties(DataPropertiesViewPane);
-registerArtifactDraftCatalog('data', previewDashboard);
+registerArtifactDraftCatalog('data', previewDashboard, dataShareSource);
 
 registerEditorPane({
 	id: DataEditor.ID,

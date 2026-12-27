@@ -28,7 +28,7 @@ interface WordInput {
 	readonly original?: Uint8Array;
 }
 
-async function decode(bytes: Uint8Array, managed: boolean, owner: Document, signal: AbortSignal): Promise<WordInput> {
+export async function decodeDocsDocument(bytes: Uint8Array, managed: boolean, owner: Document, signal: AbortSignal): Promise<WordInput> {
 	const document = await DocsDocument.open(bytes, owner, signal);
 	signal.throwIfAborted();
 	if (managed) {
@@ -108,7 +108,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 		const [stat, data] = await Promise.all([files.stat(resource), files.readFileBytes(resource, { size: limit })]);
 		signal.throwIfAborted();
-		const input = await decode(data.bytes, managed, owner, signal);
+		const input = await decodeDocsDocument(data.bytes, managed, owner, signal);
 		signal.throwIfAborted();
 		return new DocsWorkingCopy(resource, files, owner, data.revision, input, managed, stat.readonly);
 	}
@@ -116,7 +116,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 	get supportsVersions(): boolean { return this.managed && !this.input.original; }
 
 	static async versionSource(bytes: Uint8Array, owner: Document, signal: AbortSignal): Promise<string> {
-		const input = await decode(bytes, true, owner, signal);
+		const input = await decodeDocsDocument(bytes, true, owner, signal);
 		if (input.original) throw fileChanged();
 		return input.source;
 	}
@@ -167,7 +167,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 			if (this.isDisposed || id !== this.checkId) return;
 			if (data.revision === this.revision) return this.setExternal(false);
 			if (this.isDirty) return this.setExternal(true);
-			const model = await decode(data.bytes, this.managed, this.owner, this.lifetime.signal);
+			const model = await decodeDocsDocument(data.bytes, this.managed, this.owner, this.lifetime.signal);
 			if (this.isDisposed || id !== this.checkId) return;
 			if (this.isDirty) return this.setExternal(true);
 			this.reset(model, data.revision);
@@ -286,7 +286,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		if (!this.revision) return this.reset({ source: '', protectedDocument: false }, '');
 		const version = this.editVersion;
 		const data = await this.files.readFileBytes(this.resource, { size: limit });
-		const model = await decode(data.bytes, this.managed, this.owner, signal);
+		const model = await decodeDocsDocument(data.bytes, this.managed, this.owner, signal);
 		signal.throwIfAborted();
 		if (this.isDisposed || version !== this.editVersion) throw fileChanged();
 		this.checkId++;

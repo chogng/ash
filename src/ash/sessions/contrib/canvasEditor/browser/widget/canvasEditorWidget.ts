@@ -1,3 +1,4 @@
+import type { ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import { describeCanvasShape } from '../canvasShapeDescription.js';
 import { CanvasComments } from '../canvasComments.js';
 import '../../../../../base/browser/ui/edgeFade.css';
@@ -76,6 +77,7 @@ export class CanvasEditorWidget extends Disposable {
 	private readonly drawing: ICanvasDrawingContribution;
 	private readonly contributions: ICanvasEditorExtensions;
 	private visible = true;
+	private readonly scopedContext: IContextKeyService;
 	private tool = CanvasTool.Select;
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
@@ -93,7 +95,7 @@ export class CanvasEditorWidget extends Disposable {
 		super();
 		this.commands = new DocumentCommands(workingCopy.model, () => this.pageView?.pages.selectedId);
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-sessions-design-view', attributes: { role: 'region', 'aria-label': localize('sessions.design.canvas', 'Design canvas'), tabindex: '0' } });
-		const scopedContext = this._register(contextKeys.createScoped(this.domNode));
+		const scopedContext = this.scopedContext = this._register(contextKeys.createScoped(this.domNode));
 		focusedViews.set(this.domNode, this);
 		this._register(toDisposable(() => {
 			this.cancelGesture();
@@ -404,6 +406,10 @@ export class CanvasEditorWidget extends Disposable {
 
 	public addOverlay(element: Element): void {
 		this.canvas.domNode.after(element);
+	}
+
+	public canRun(precondition: ContextKeyExpression | undefined): boolean {
+		return this.visible && !this.isDisposed && this.scopedContext.contextMatchesRules(precondition);
 	}
 
 	public static getFocused(element: HTMLElement): CanvasEditorWidget | undefined {

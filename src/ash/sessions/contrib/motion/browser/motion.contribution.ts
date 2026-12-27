@@ -17,6 +17,7 @@ registerCanvasEditorContribution(DesignMotionWidget.ID, {
 });
 
 registerCanvasDocumentOptions('motion', {
+	share: 'motion',
 	untitled: localize2({ bundle: 'ash.artifacts', key: 'untitledMotion' }, 'Untitled motion'),
 	initialMode: CanvasEditorMode.Motion,
 });

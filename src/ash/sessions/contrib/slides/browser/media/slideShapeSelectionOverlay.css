@@ -1,0 +1,75 @@
+.ash-slide-shape-handles {
+	position: absolute;
+	inset: 0 auto auto 0;
+	pointer-events: none;
+
+	[data-canvas-resize] {
+		position: absolute;
+		inset: 0 auto auto 0;
+		width: 16px;
+		height: 16px;
+		translate: -50% -50%;
+		pointer-events: auto;
+		cursor: nwse-resize;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset: 2px;
+			background: var(--ash-editor-background);
+			border: 2px solid var(--ash-focusBorder);
+			border-radius: var(--ash-cornerRadius-small);
+		}
+	}
+
+	[data-canvas-resize$="e"] {
+		left: 100%;
+	}
+
+	[data-canvas-resize^="s"] {
+		top: 100%;
+	}
+
+	[data-canvas-resize="ne"],
+	[data-canvas-resize="sw"] {
+		cursor: nesw-resize;
+	}
+}
+
+.ash-sessions-design-stage > .ash-floating-toolbar.ash-slide-shape-toolbar {
+	position: absolute;
+	margin: 0;
+	z-index: 1;
+	gap: 0;
+	--ash-actionBar-gap: 0px;
+
+	.ash-color-picker-input {
+		background: transparent;
+		border: none;
+		min-height: var(--ash-toolbar-actionSize);
+		flex: none;
+	}
+
+	.ash-color-picker-input-fields {
+		display: none;
+	}
+
+	.ash-color-picker-input-swatch {
+		width: var(--ash-toolbar-actionSize);
+		min-width: 0;
+		border-radius: var(--ash-cornerRadius-small);
+	}
+
+	.ash-color-picker-input-swatch:focus-visible {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	}
+
+	.ash-color-picker-input-preview {
+		width: var(--ash-spacing-size200);
+		height: var(--ash-spacing-size200);
+	}
+}
+
+.ash-canvas-viewport.moving ~ .ash-slide-shape-toolbar {
+	visibility: hidden;
+}

@@ -1,3 +1,4 @@
+import { sheetShareSource } from './sheetShare.js';
 import './sheetEditorWidget.css';
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -17,10 +18,9 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { maxImportSize, parseTableText } from '../../../common/delimitedText.js';
 import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
+import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
@@ -65,6 +65,7 @@ function headerAxis(target: HTMLElement): keyof CellAddress | undefined {
 }
 
 export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget {
+	readonly shareSource;
 	readonly domNode: HTMLElement;
 	readonly activeCell = observableValue<CellAddress>(this, origin);
 	readonly viewCell = observableValue<CellAddress | undefined>(this, undefined);
@@ -96,10 +97,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IConfigurationService private readonly config: IConfigurationService,
-		@IAgentWindowService private readonly entries: IAgentWindowService,
-		@IChatSessionNavigationService private readonly chats: IChatSessionNavigationService,
 	) {
 		super();
+		this.shareSource = sheetShareSource(instantiation, source, () => !this.isDisposed);
 		this.domNode = h(document, 'section', { className: 'ash-sheets-editor', attributes: { 'data-artifact-mode': 'sheet' } });
 		this._register(toDisposable(() => this.domNode.remove()));
 		const bar = h(document, 'div', { className: 'ash-sheet-bar' });
@@ -969,8 +969,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	async ask(request = ''): Promise<void> {
 		const selection = this.source.sheet.name + '!' + this.selectionName;
 		const text = this.selectionText();
-		await this.entries.setConversationVisible(true);
-		if (!this.isDisposed) await this.chats.appendToActiveDraft(selection + '\n' + (text ? text + '\n' : '') + request);
+		const sheet = this.source.sheet;
+		await this.instantiation.invokeFunction(appendArtifactToChatDraft, selection + '\n' + (text ? text + '\n' : '') + request,
+			() => !this.isDisposed && this.source.sheet === sheet);
 	}
 
 	insertLine(axis: keyof CellAddress, index: number): void {
@@ -1020,10 +1021,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			const prompt = localize({ bundle: 'ash.artifacts', key: 'dynamicPrompt' },
 				'Build a scenario model in “{0}” using the copy of {1}. Put adjustable numbers in labeled cells and reference them in a formula on this sheet.',
 				result.sheet.name, source.name + '!' + rangeLabel(result.range));
-			await this.entries.setConversationVisible(true);
-			if (this.isDisposed || this.source.sheet !== result.sheet) return;
 			const rows = this.source.exportText();
-			await this.chats.appendToActiveDraft(prompt + (rows.length <= 8192 ? '\n' + rows : '') + '\n');
+			await this.instantiation.invokeFunction(appendArtifactToChatDraft, prompt + (rows.length <= 8192 ? '\n' + rows : '') + '\n',
+				() => !this.isDisposed && this.source.sheet === result.sheet);
 		}
 	}
 

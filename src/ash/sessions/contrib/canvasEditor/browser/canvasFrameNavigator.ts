@@ -11,7 +11,7 @@ import { renderCanvasShape } from './rendering/canvasSvgRenderer.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 
-/** Slides and website pages share frame selection and read-only scene playback. */
+/** Frame selection and read-only presentation belong to one editor instance. */
 export class CanvasFrameNavigator extends Disposable {
 	public readonly domNode: HTMLElement;
 	public readonly previewDomNode: HTMLElement;
@@ -31,7 +31,7 @@ export class CanvasFrameNavigator extends Disposable {
 	private presenting = false;
 	private renderedFrames: readonly CanvasShape[] = [];
 
-	constructor(content: HTMLElement, private readonly document: CanvasWorkingCopy, private readonly reveal?: (id: string) => void) {
+	constructor(content: HTMLElement, private readonly document: CanvasWorkingCopy) {
 		super();
 		const ownerDocument = content.ownerDocument;
 		this.editorDomNode = content.firstElementChild as HTMLElement;
@@ -80,7 +80,7 @@ export class CanvasFrameNavigator extends Disposable {
 	public get selectedId(): string | undefined { return this.frameId; }
 	public get isPresenting(): boolean { return this.presenting; }
 	public focus(): void { this.previewDomNode.focus(); }
-	public select(id: string): void { this.setSelectedId(id); this.update(); this.reveal?.(id); }
+	public select(id: string): void { this.setSelectedId(id); this.update(); }
 	public showPreview(visible: boolean): void {
 		this.presenting = visible;
 		this.editorDomNode.inert = visible;

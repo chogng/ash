@@ -4,6 +4,7 @@ import { canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasP
 import { parseCanvasVectorNetwork, freezeCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from './canvasVector.js';
 import { canvasTextKeys, parseCanvasTextProperties, type CanvasTextProperties } from './canvasText.js';
+import { legacySitesResource } from '../canvasKinds.js';
 import { ArtifactWorkspaceId, isArtifactName } from '../../../artifact/common/artifactWorkspace.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -276,8 +277,8 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 		});
 	}
 	if (artifact.background !== undefined && (typeof artifact.background !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(artifact.background))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
-	// Make canvases use the same composition format as Design, which now opens them.
-	const mode = artifact.mode === undefined || artifact.mode === 'make' ? ArtifactWorkspaceId.Design : artifact.mode;
+	// Design reads composition files from retired workspaces.
+	const mode = artifact.mode === undefined || artifact.mode === 'make' || artifact.mode === legacySitesResource ? ArtifactWorkspaceId.Design : artifact.mode;
 	if (!Object.values(ArtifactWorkspaceId).includes(mode as ArtifactWorkspaceId)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
 	const objects = artifact.objects;
 	const visited = new Set<string>();

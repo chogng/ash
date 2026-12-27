@@ -1,15 +1,12 @@
+import type { IShareSource } from '../../share/browser/shareService.js';
 import type { ArtifactVersionTarget } from './artifactVersionHistory.js';
 import { ArtifactVersionController } from './artifactVersionController.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
-import { Action } from '../../../../base/common/actions.js';
 import { MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
-import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
@@ -32,6 +29,7 @@ const panes = new WeakMap<Element, ArtifactDraftEditor>();
 export interface ArtifactDraftWidget extends IDisposable {
 	readonly domNode: HTMLElement;
 	readonly source: ArtifactDraft;
+	readonly shareSource: IShareSource;
 	layout?(width: number): void;
 	canInsertAssetText(): boolean;
 	insertAssetText(text: string): void;
@@ -46,7 +44,6 @@ export interface ArtifactDraftWidget extends IDisposable {
 export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = ArtifactDraftWidget> extends EditorPane {
 	protected readonly editorToolbarOptions?: IArtifactWorkspace['editorToolbarOptions'];
 	protected abstract readonly kind: ArtifactDraft['kind'];
-	protected abstract readonly exportFormat: { readonly name: string; readonly label: string; readonly extension: string; };
 	protected abstract createWidget(document: Document, title: string, source: ArtifactDraft): W;
 	protected abstract versions(source: ArtifactDraft): ArtifactVersionTarget;
 	private body!: HTMLElement;
@@ -62,9 +59,6 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		public readonly id: string,
 		@IInstantiationService protected readonly instantiation: IInstantiationService,
 		@IArtifactDraftService protected readonly store: IArtifactDraftService,
-		@IFileDialogService private readonly dialogs: IFileDialogService,
-		@IFileService private readonly files: IFileService,
-		@INotificationService private readonly notifications: INotificationService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
 		@IEditorPartsService private readonly editorParts: IEditorPartsService,
 		@IThemeService theme: IThemeService,
@@ -82,8 +76,6 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		panes.set(this.body, this);
 		panes.set(this.artifactEditorToolbar.domNode, this);
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
-		const exportDraft = this._register(new Action(this.id + '.export',
-			this.exportFormat.label, '', true, () => this.exportDraft()));
 		this._register(titleActions.onDidChangeHandoffAvailability(() => {
 			this.artifactEditorToolbar.closeTitleMenu();
 			this.artifactEditorToolbar.refreshTitleActions();
@@ -92,10 +84,10 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			const source = this.source;
 			if (!source) return [];
 			return titleActions.getActions({
-				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id },
-				exportActions: [exportDraft],
+				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, shareResource: this.store.resource(source),
+				exportActions: this.widget.value?.shareSource.exportActions,
 				showVersions: () => this.instantiation.createInstance(ArtifactVersionController).show(this.getDocumentTitle(source), this.versions(source)),
-				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${this.exportFormat.extension}`, content: source.exportText() }),
+				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),
 				rename: () => this.artifactEditorToolbar.beginRename(),
 				popOut: async () => {
 					const editor = this.group?.editors.find(editor => extUri.isEqual(editor.input.resource, this.store.resource(source)));
@@ -135,6 +127,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			layout: () => widget.layout?.(widget.domNode.clientWidth - 48),
 		} satisfies IAssetPickerTarget);
 		this.artifactEditorToolbar.toolbar.context = widget;
+		this.artifactEditorToolbar.setShareSource(widget.shareSource);
 		this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, source.kind);
 		widget.layout?.(this.body.clientWidth - 48);
 		this.titleObserver.value = autorun(reader => {
@@ -151,6 +144,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			this.artifactEditorToolbar.resetTitleInteraction();
 			this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, undefined);
 			this.artifactEditorToolbar.toolbar.context = undefined;
+			this.artifactEditorToolbar.setShareSource(undefined);
 		}
 		this.titleObserver.clear();
 		this.assets.clear();
@@ -181,20 +175,5 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 
 	private getDocumentTitle(source: ArtifactDraft): string {
 		return source.title.get() ?? localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(source.kind));
-	}
-	private async exportDraft(): Promise<void> {
-		const source = this.source;
-		if (!source) return;
-		try {
-			const resource = await this.dialogs.showSaveDialog({
-				title: this.exportFormat.label,
-				filters: [{ name: this.exportFormat.name, extensions: [this.exportFormat.extension] }],
-			});
-			if (!resource || this.isDisposed) return;
-			if (extUri.isEqual(resource, this.store.resource(source))) {
-				throw new Error(localize('document.output.sourceTarget', 'Choose a separate output file to preserve the open document.'));
-			}
-			await this.files.writeFile({ resource, content: source.exportText() });
-		} catch (error) { this.notifications.error(error instanceof Error ? error : String(error)); }
 	}
 }

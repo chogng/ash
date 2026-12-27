@@ -1,3 +1,4 @@
+import type { IShareSource } from '../../share/browser/shareService.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -18,6 +19,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 export interface IArtifactWorkspace extends IDisposable {
+	readonly shareSource?: IShareSource;
 	readonly domNode: HTMLElement;
 	readonly comments?: ArtifactComments;
 	/** Local scope and item renderers for contributions to Menus.ArtifactEditorToolbar. */
@@ -59,6 +61,7 @@ export interface ArtifactWorkspaceContribution {
 
 /** Catalog sources supply content and commands for the shared ArtifactCardWidget. */
 export interface ArtifactCard {
+	readonly shareSource?: IShareSource;
 	readonly title: string;
 	readonly kind: ChatCreationKind | 'project';
 	readonly detail: string;

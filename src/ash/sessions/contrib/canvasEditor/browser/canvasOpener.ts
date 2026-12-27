@@ -30,11 +30,12 @@ registerArtifactEditorRestorer(ArtifactEditor.ID, async (services, input) => {
 function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy): IAgentWindowEntry {
 	const storage = accessor.get(IStorageService);
 	const id = document.artifactKind ? document.model.value.documentId : undefined;
+	const entryId = id ?? document.resource.path.slice(1);
 	const labels = observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.name);
 	const title = derived(reader => labels.read(reader));
 	return {
 		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, document.resource),
-		id: `artifacts.workspace.${id ?? document.mode}`,
+		id: `artifacts.workspace.${entryId}`,
 		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
 		detailsContainerId: artifactPropertiesContainerId(document.kind),
 		editorInput: {
@@ -43,6 +44,6 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy): I
 			getIcon: () => document.artifactKind ? creationIcons[document.artifactKind] : getArtifactWorkspace(document.mode)?.icon,
 			onDidChangeLabel: Event.map(title.onDidChange, () => undefined),
 		},
-		onDidActivateEditor: () => rememberArtifact(storage, id ? activeCanvasKey : activeModeKey, document.resource, id ?? document.mode),
+		onDidActivateEditor: () => rememberArtifact(storage, id ? activeCanvasKey : activeModeKey, document.resource, entryId),
 	};
 }

@@ -1,7 +1,7 @@
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { BrandPropertiesViewPane } from './brandPropertiesView.js';
+import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -73,7 +73,12 @@ class BrandWorkspace extends CanvasWorkspace {
 }
 
 BrandWorkspace.registerToolbarActions();
-registerCanvasProperties(BrandPropertiesViewPane);
+registerCanvasDocumentOptions(ArtifactWorkspaceId.Brand, { share: 'pages' });
+registerCanvasProperties({
+	kind: ArtifactWorkspaceId.Brand,
+	title: 'Brand properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.brand.properties' },
+	preset: 'layout',
+});
 
 registerCanvasWorkspace({
 	id: ArtifactWorkspaceId.Brand,

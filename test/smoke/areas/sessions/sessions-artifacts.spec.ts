@@ -1320,13 +1320,11 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(artifactTitle).toBeFocused();
 		await artifactTitle.press('Enter');
 		const actions = page.getByRole('menuitem');
-		await expect(actions).toHaveText(['Copy link', 'Export', 'Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
-		await actions.getByText('Copy link', { exact: true }).click();
-		const link = await application.evaluate(({ clipboard }) => clipboard.readText());
-		expect(link).toMatch(/^ash:\/\/artifact\/open\/canvas\//u);
-		const parsedLink = new URL(link);
-		expect(parsedLink.searchParams.get('workspace')).toBe(workspaceId);
-		expect(parsedLink.searchParams.get('folder')).toBe(URI.file(workspaceRoot).toString());
+		await expect(actions).toHaveText(['Export', 'Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
+		await page.keyboard.press('Escape');
+		await expect(heading.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+		const query = new URLSearchParams({ workspace: workspaceId, folder: URI.file(workspaceRoot).toString() });
+		const link = `ash://artifact/open/canvas/${id}?${query}`;
 		const codePage = await workbench.openAgentsWindow(target.kind, 'code');
 		const draft = codePage.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(draft).toHaveAttribute('data-untitled-session-id', /.+/u);
@@ -1390,9 +1388,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const chatInput = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 		await chatInput.focus();
 		await page.keyboard.insertText('Keep this unsent draft while opening the artifact.');
-		const legacyQuery = new URLSearchParams({ workspace: JSON.stringify({ id: workspaceId, uri: URI.file(workspaceRoot).toString() }) });
-		const legacyLink = `ash://artifact${parsedLink.pathname}?${legacyQuery.toString().replaceAll('%', '%25')}`;
-		await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, legacyLink);
+		await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, link);
 		await expect(reopenedPages).toHaveCount(3);
 		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 		await expect(page.locator('[data-part="sessions"] .stanza-editor:visible'))

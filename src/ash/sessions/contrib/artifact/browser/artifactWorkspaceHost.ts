@@ -48,14 +48,15 @@ export class ArtifactWorkspaceHost extends Disposable {
 		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
 		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.artifactEditorToolbar.closeTitleMenu()));
 		const header = this.artifactEditorToolbar.domNode;
+		pages.set(workspace.domNode, this);
 		pages.set(header, this);
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
-		this._register(toDisposable(() => { pages.delete(header); }));
+		this._register(toDisposable(() => { pages.delete(header); pages.delete(workspace.domNode); }));
 		const identity = document.workspaceKey ? parseArtifactKey(document.workspaceKey) : undefined;
 		this.artifactEditorToolbar.setTitleActions(() => {
 			const remove = workspace.delete;
 			return this.titleActions.getActions({
-				title: workspace.title, identity, exportActions: workspace.exportActions, showVersions: workspace.showVersions,
+				title: workspace.title, identity, shareResource: workspace.shareSource?.resource, exportActions: workspace.exportActions, showVersions: workspace.showVersions,
 				getCodeAttachment: workspace.getCodeAttachment?.bind(workspace),
 				popOut: () => this.popOut(workspace),
 				rename: workspace.rename && (() => this.artifactEditorToolbar.beginRename()),
@@ -80,8 +81,16 @@ export class ArtifactWorkspaceHost extends Disposable {
 	}
 
 	public static getFocused(element: HTMLElement): ArtifactWorkspaceHost | undefined {
-		const root = element.closest('.ash-artifacts, .ash-artifact-editor-header');
-		return root ? pages.get(root) : undefined;
+		// The workspace and its toolbar can move to a different window.
+		for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+			const host = pages.get(node);
+			if (host) return host;
+		}
+		return undefined;
+	}
+
+	public static getWorkspaceForElement(element: HTMLElement): IArtifactWorkspace | undefined {
+		return this.getFocused(element)?.workspace;
 	}
 
 	public setVisible(visible: boolean): void {
@@ -127,6 +136,8 @@ export class ArtifactWorkspaceHost extends Disposable {
 			const header = h(document, 'header', { className: 'ash-artifact-popout-header' });
 			const title = h(document, 'h1');
 			header.append(title);
+			pages.set(header, this);
+			resources.add(toDisposable(() => { pages.delete(header); }));
 			resources.add(this.artifactEditorToolbar.moveActionsTo(header));
 			const updateTitle = () => { title.textContent = title.title = document.title = workspace.title; };
 			updateTitle();

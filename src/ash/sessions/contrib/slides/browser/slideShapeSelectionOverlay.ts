@@ -15,9 +15,10 @@ import { canvasAlignmentOptions, canvasLayerOrderOptions } from '../../canvasEdi
 import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
+import './media/slideShapeSelectionOverlay.css';
 
 /** Handles receive canvas pointer capture. The toolbar sits outside the viewport so its buttons never start a drag. */
-export class SlideShapeControls extends Disposable {
+export class SlideShapeSelectionOverlay extends Disposable {
 	private readonly handles: HTMLElement;
 	private readonly toolbar: FloatingToolbar;
 
@@ -110,6 +111,6 @@ export class SlideShapeControls extends Disposable {
 		const lastTop = limit - bar.offsetHeight - gap;
 		const preferred = bottom + gap <= lastTop ? bottom + gap : top - bar.offsetHeight - gap;
 		bar.style.left = Math.round(Math.max(gap, left)) + 'px';
-		bar.style.top = `max(${gap}px, ${Math.round(Math.min(preferred, lastTop))}px)`;
+		bar.style.top = Math.round(Math.max(gap, Math.min(preferred, lastTop))) + 'px';
 	}
 }

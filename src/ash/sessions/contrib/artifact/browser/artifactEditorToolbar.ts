@@ -1,3 +1,7 @@
+import type { IShareSource } from '../../share/browser/shareService.js';
+import { autorun, observableValue } from '../../../../base/common/observable.js';
+import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { shareCommand, sharingResources } from '../../share/browser/shareActions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
@@ -23,6 +27,13 @@ import { artifactMenuPresentation } from './widget/artifactContextMenu.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { artifactCommentsAction, ArtifactCommentsActionViewItem } from './artifactComments.js';
 
+const hasShare = new RawContextKey<boolean>('sessions.artifacts.canShare', false);
+const sharing = new RawContextKey<boolean>('sessions.artifacts.sharing', false);
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+	command: { ...shareCommand, precondition: sharing.isEqualTo(false) },
+	group: 'navigation', order: 80, when: hasShare.isEqualTo(true),
+});
+
 const titleMenu = new MenuId('sessions.artifacts.titleActions');
 const showTitle = new RawContextKey<boolean>('sessions.artifacts.showTitleMenu', false);
 const title = localize2('sessions.artifacts.titleActions', 'Artifact menu');
@@ -43,6 +54,7 @@ export class ArtifactEditorToolbar extends Disposable {
 	private titleMenu: TitleMenuActionViewItem | undefined;
 	private commentsItem: ArtifactCommentsActionViewItem | undefined;
 	readonly scope: IContextKeyService;
+	private readonly shareSource = observableValue<IShareSource | undefined>(this, undefined);
 	private readonly showTitle: IContextKey<boolean>;
 	private detached = false;
 	private readonly heading: HTMLElement;
@@ -84,6 +96,13 @@ export class ArtifactEditorToolbar extends Disposable {
 		const scope = this.scope = toolbarOptions?.contextKeyService ?? this._register(contextKeys.createScoped(actionsHost));
 		if (!toolbarOptions?.contextKeyService) ArtifactKindContext.bindTo(scope).set(kind);
 		this.showTitle = showTitle.bindTo(scope);
+		const available = hasShare.bindTo(scope);
+		const busy = sharing.bindTo(scope);
+		this._register(autorun(reader => {
+			const source = workspace?.shareSource ?? this.shareSource.read(reader);
+			available.set(!!source);
+			busy.set(!!source && sharingResources.read(reader).has(source.resource.toString()));
+		}));
 		const isTitle = (action: IAction) => action instanceof SubmenuItemAction && action.item.submenu === titleMenu;
 		const options: IMenuWorkbenchToolBarOptions = {
 			ariaLabel, presentation: 'inherit-foreground', highlightToggledItems: true, contextKeyService: scope,
@@ -98,6 +117,9 @@ export class ArtifactEditorToolbar extends Disposable {
 			},
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			actionViewItemProvider: (action, options) => {
+				if (action instanceof MenuItemAction && action.id === shareCommand.id) {
+					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'primary' });
+				}
 				if (action instanceof MenuItemAction && action.id === artifactCommentsAction) {
 					return this.commentsItem = new ArtifactCommentsActionViewItem(action, options);
 				}
@@ -110,6 +132,11 @@ export class ArtifactEditorToolbar extends Disposable {
 		};
 		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
 		workspace?.comments?.bindToolbar(this);
+	}
+
+	/** Draft and Docs panes reuse a toolbar when the active document changes. */
+	setShareSource(source: IShareSource | undefined): void {
+		this.shareSource.set(source, undefined);
 	}
 
 	get commentsAnchor(): HTMLElement | undefined {

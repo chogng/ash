@@ -9,3 +9,6 @@ export const canvasModes = {
 } as const;
 
 export type CanvasKind = keyof typeof canvasModes;
+
+/** Retired standalone resources keep their own URI and autosave pointer when opened in Design. */
+export const legacySitesResource = 'sites';

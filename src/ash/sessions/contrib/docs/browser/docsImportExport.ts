@@ -391,8 +391,19 @@ export async function projectDocsPackage({ files, body, rels, parse }: DocxPacka
 	return convertHtmlToMarkdown(output.innerHTML, owner);
 }
 
-/** A detached, presentation-only snapshot shared by the two binary codecs. */
-async function createDocsExportContent(source: string, typography: DocsTypography, owner: Document, signal: AbortSignal, workingFile: boolean): Promise<HTMLElement> {
+export async function renderSharedDocument(source: string, owner: Document, signal: AbortSignal): Promise<HTMLElement> {
+	const typography = readDocsTypography(source)?.value ?? defaultDocsTypography;
+	const content = await createDocsExportContent(source, typography, owner, signal, true);
+	for (const link of content.querySelectorAll('a[href]')) {
+		const url = URL.parse(link.getAttribute('href')!);
+		if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) link.removeAttribute('href');
+		else link.setAttribute('rel', 'noopener noreferrer');
+	}
+	return content;
+}
+
+/** A detached snapshot shared by document exports and public pages. */
+async function createDocsExportContent(source: string, typography: DocsTypography, owner: Document, signal: AbortSignal, embeddedImagesOnly: boolean): Promise<HTMLElement> {
 	const { loadArkdown } = await import('../../../../workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js');
 	const runtime = await loadArkdown();
 	signal.throwIfAborted();
@@ -443,7 +454,7 @@ async function createDocsExportContent(source: string, typography: DocsTypograph
 		}
 		if (node.kind === 'image') {
 			if (!node.destination || !isArkdownImageSource(node.destination)) throw new Error(localize({ bundle: 'ash.docs', key: 'exportImageFailed' }, 'An image could not be included in the exported document.'));
-			if (workingFile && !node.destination.startsWith('data:')) { parent.append(text(node)); return; }
+			if (embeddedImagesOnly && !node.destination.startsWith('data:')) { parent.append(text(node)); return; }
 			const layout = readArkdownImageLayout(node.title);
 			const image = owner.createElement('img');
 			image.src = node.destination; image.alt = text(node);

@@ -32,6 +32,6 @@ rail.setActive(currentSectionId);
 普通文本列表使用 `getLabel`。富内容列表使用 `createItem`。组件按 ID 复用已挂载和已缓存的行，移除条目或淘汰缓存时释放 `store` 中的资源。同一 ID 再次进入视口时可能重新创建渲染器。`update(item, index, previous)` 接收新数据、当前顺序和该渲染器上一次的数据。
 
 - [聊天时间线](../chat/browser/promptTimeline/promptTimelineRail.ts) 在展开后读取提问和改动统计。[提问条目](../chat/browser/promptTimeline/promptTimelineCard.ts) 返回包含主按钮和辅助操作的 `element`。通过 `action` 创建的按钮会收起列表并执行自己的回调。左右方向键在主按钮和辅助操作之间移动。
-- [Slides](../../../sessions/contrib/slides/browser/slideThumbnails.ts) 在浮层和网格中使用同一个渲染器绘制页码和缩略图。启用 `selectOnNavigate` 后，方向键会同步切页。将 `setInlineHost` 的第一个参数设为 `undefined` 可切回浮层。
+- [Slides](../../../sessions/contrib/slides/browser/slidesView.ts) uses one renderer for slide numbers and thumbnails in the popup and grid. With `selectOnNavigate` enabled, arrow keys change slides. Pass `undefined` as the first argument to `setInlineHost` to restore the popup.
 
 `onSelect(id, source)` 的来源为 `activate`（确认条目）、`navigate`（方向键导航）或 `step`（前后翻页按钮）。视图可据此决定何时返回编辑器。

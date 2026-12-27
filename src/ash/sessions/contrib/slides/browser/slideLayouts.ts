@@ -11,6 +11,7 @@ import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSv
 import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasTextProperties } from '../../canvasEditor/common/model/canvasText.js';
+import './media/slideLayouts.css';
 
 const layouts = [
 	{ id: 'title', label: localize2('sessions.artifacts.slides.layoutTitle', 'Title'), quick: true },
@@ -72,7 +73,7 @@ function preview(doc: Document, layout: Layout): SVGSVGElement {
 }
 
 /** Only the newly added slide can change layout, until an edit or a page switch. */
-export class SlideLayouts extends Disposable {
+export class SlideLayoutPicker extends Disposable {
 	readonly addSlide: (layout?: Layout) => void;
 
 	constructor(context: CanvasEditorContributionContext, pages: CanvasFrameNavigator,

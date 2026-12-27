@@ -1,72 +1,61 @@
-import { addDisposableListener, getActiveElement, h, svg } from '../../../../base/browser/dom.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
+import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
+import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import type { Icon } from '../../../../base/common/icon.js';
-import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import type { IAction } from '../../../../base/common/actions.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
+import { localize } from '../../../../nls.js';
+import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { Action2, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { ContextKeyExpr, RawContextKey, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
-import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasEditorContributionContext, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
-import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { describeCanvasShape } from '../../canvasEditor/browser/canvasShapeDescription.js';
-import { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
+import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
 import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
-import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
+import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { defaultInteractionTransition } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { createCanvasTable } from '../../canvasEditor/common/model/canvasShapes.js';
-import { defaultInteractionTransition, isInteractionUrl } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { SlideLayouts } from './slideLayouts.js';
-import { activeSlide } from './slidesView.js';
-import { SlideShapePicker } from './slideShapePicker.js';
-import { SlideShapeControls } from './slideShapeControls.js';
-import { createSlideShape, slideShapes, type SlideShape } from './slideShapes.js';
+import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
+import { createSlideShape, type SlideShape, shapeIconPath } from './slideShapes.js';
+import './media/slidesTools.css';
 
-const toolbar = Menus.ArtifactFloatingToolbar;
-const media = new MenuId('SlidesMedia');
-const shapes = new MenuId('SlidesShapes');
-const tool = new RawContextKey<CanvasTool>('sessions.artifacts.slides.tool', CanvasTool.Select);
-const shape = new RawContextKey<SlideShape>('sessions.artifacts.slides.shape', 'rectangle');
-const canAsk = new RawContextKey<boolean>('sessions.artifacts.slides.canAsk', true);
-export const CanMoveSlideEarlier = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveEarlier', false);
-export const CanMoveSlideLater = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveLater', false);
-const active = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
-const editable = ContextKeyExpr.and(active, ArtifactWorkspaceCanEdit.isEqualTo(true));
-const prefix = 'sessions.artifacts.slides.';
-const shapeFills = ['#cc7e60', '#5e5d59', '#3d3d3a', '#9ba1a6'];
-const insertionStep = 20;
-const shortcuts = new Map<string, [string, boolean]>([
+export const SlidesToolContext = {
+	Tool: new RawContextKey<CanvasTool>('sessions.artifacts.slides.tool', CanvasTool.Select),
+	Shape: new RawContextKey<SlideShape>('sessions.artifacts.slides.shape', 'rectangle'),
+	CanAsk: new RawContextKey<boolean>('sessions.artifacts.slides.canAsk', true),
+};
+
+// The canvas leaves these keys to the registered Slides keybindings.
+export const slideToolShortcuts = new Map<string, [key: string, shift: boolean]>([
 	['text', ['t', false]], ['rectangle', ['r', false]], ['roundedRectangle', ['r', true]],
 	['ellipse', ['o', false]], ['line', ['l', false]], ['connector', ['l', true]],
 ]);
 
+const shapeFills = ['#cc7e60', '#5e5d59', '#3d3d3a', '#9ba1a6'];
+const insertionStep = 20;
+
 export class SlidesTools extends Disposable implements ICanvasEditorContribution {
-	static readonly id = 'slides.tools';
-	readonly registeredToolKeys = new Set([...shortcuts.values()].map(([key]) => key));
+	static readonly ID = 'slides.tools';
+
+	readonly registeredToolKeys = new Set([...slideToolShortcuts.values()].map(([key]) => key));
 	readonly toolMenu: ICanvasEditorContribution['toolMenu'];
 	readonly videos: CanvasVideos;
-	private pages?: CanvasFrameNavigator;
-	private controls?: SlideShapeControls;
-	openAssets?: () => void;
+	private pages?: Pick<CanvasFrameNavigator, 'selectedFrame' | 'isPresenting'>;
+	private updateOverlay?: (entries: readonly ShapeEntry[]) => void;
 	private readonly placeholder: SVGForeignObjectElement;
 	private visible = false;
 	private currentShape: SlideShape = 'rectangle';
@@ -74,17 +63,16 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	private readonly selectedShape;
 
 	constructor(
-		private readonly context: CanvasEditorContributionContext,
+		readonly context: CanvasEditorContributionContext,
 		@IContextKeyService contexts: IContextKeyService,
 		@IContextMenuService menus: IContextMenuService,
 		@IContextViewService views: IContextViewService,
 		@IConfigurationService config: IConfigurationService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
-		this.currentTool = tool.bindTo(contexts);
-		this.selectedShape = shape.bindTo(contexts);
-		const ask = canAsk.bindTo(contexts);
+		this.currentTool = SlidesToolContext.Tool.bindTo(contexts);
+		this.selectedShape = SlidesToolContext.Shape.bindTo(contexts);
+		const ask = SlidesToolContext.CanAsk.bindTo(contexts);
 		const updateAsk = () => ask.set(!config.getValue<boolean>(ChatAIDisabledSettingId));
 		updateAsk();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateAsk(); }));
@@ -94,25 +82,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		this.placeholder = svg(context.ownerDocument, 'foreignObject', image);
 		this._register(addDisposableListener(image, 'pointerdown', event => event.stopPropagation()));
 		this._register(addDisposableListener(image, 'click', () => { if (this.enabled) { void this.insertMedia('image'); } }));
-		this.toolMenu = {
-			compact: true,
-			actionViewItemProvider: (action, options) => {
-				if (action instanceof SubmenuItemAction) {
-					if (action.item.submenu === shapes) {
-						return new SlideShapePicker(action, context.getTool() === CanvasTool.Rectangle, options, views);
-					}
-					if (action.item.submenu === media) {
-						return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
-							...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
-						});
-					}
-				}
-				if (action instanceof MenuItemAction && action.id === prefix + 'ask') {
-					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'secondary', buttonClassName: 'ash-slides-ask' });
-				}
-				return undefined;
-			},
-		};
+		this.toolMenu = createSlidesToolMenu(context, menus, views);
 		this._register(addDisposableListener(context.editorDomNode, 'keydown', event => {
 			if (event.target === context.editorDomNode && event.key === 'Escape' && context.getTool() !== CanvasTool.Select && this.enabled) {
 				event.preventDefault();
@@ -121,16 +91,17 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		}));
 	}
 
-	attachPages(editor: CanvasEditorWidget, pages: CanvasFrameNavigator, openAssets: () => void, create: (children: readonly CanvasShape[], group: object) => void): SlideLayouts {
+	bindPage(pages: Pick<CanvasFrameNavigator, 'selectedFrame' | 'isPresenting'>, updateOverlay: (entries: readonly ShapeEntry[]) => void): void {
 		this.pages = pages;
-		this.controls = this._register(this.instantiation.createInstance(SlideShapeControls, this.context, editor));
-		this._register(pages.onDidChangePresentation(() => this.context.renderCanvas()));
-		this.openAssets = openAssets;
-		return this._register(new SlideLayouts(this.context, pages, create));
+		this.updateOverlay = updateOverlay;
+	}
+
+	private get active(): boolean {
+		return this.visible && !this.isDisposed && !this.pages?.isPresenting;
 	}
 
 	get available(): boolean {
-		return this.visible && !this.isDisposed && !this.pages?.isPresenting && !this.context.workingCopy.isBusy;
+		return this.active && !this.context.workingCopy.isBusy;
 	}
 
 	get enabled(): boolean {
@@ -140,11 +111,11 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	setVisible(visible: boolean): void {
 		this.visible = visible;
 		if (!visible) this.videos.close();
-		if (this.controls && this.context.selection.ids.size) this.context.renderCanvas();
+		if (this.updateOverlay && this.context.selection.ids.size) this.context.renderCanvas();
 	}
 
 	afterRender(scale: number, shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void {
-		this.controls?.update(this.enabled && this.context.getTool() === CanvasTool.Select ? entries : []);
+		this.updateOverlay?.(this.enabled && this.context.getTool() === CanvasTool.Select ? entries : []);
 		const page = shapes[0];
 		if (page?.kind === 'frame') {
 			const style = this.context.canvasDomNode.style;
@@ -200,20 +171,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		return this.pages?.selectedFrame;
 	}
 
-	reorder(offset: -1 | 1): void {
-		if (!this.pages) return;
-		const { frames, selectedId } = this.pages;
-		const index = frames.findIndex(frame => frame.id === selectedId);
-		const adjacent = frames[index + offset];
-		if (!adjacent || index < 0) return;
-		const { model } = this.context.workingCopy;
-		const shapes = [...model.value.shapes];
-		const source = shapes.indexOf(frames[index]);
-		const target = shapes.indexOf(adjacent);
-		[shapes[source], shapes[target]] = [shapes[target], shapes[source]];
-		model.applyEdit(shapes);
-	}
-
 	private get imagePlaceholder() {
 		return this.frame?.children.find(item => item.kind === 'rectangle' && item.imagePlaceholder && item.visible !== false);
 	}
@@ -246,7 +203,10 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 
 	private get mediaPosition() {
 		const frame = this.frame;
-		return frame && { frameId: frame.id, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+		return frame && {
+			frameId: frame.id, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2,
+			isCurrent: () => this.active && this.frame?.id === frame.id && this.context.getInteraction() === 'edit',
+		};
 	}
 
 	insertTable(): void {
@@ -258,19 +218,13 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		if (!position) return;
 		this.context.setTool(CanvasTool.Select);
 		const slot = kind === 'image' && this.imagePlaceholder;
-		const id = await this.context.workingCopy.importMedia(slot ? { placeholderId: slot.id } : position, kind);
-		if (!this.enabled || this.frame?.id !== position.frameId) return;
+		const id = await this.context.workingCopy.importMedia(slot ? { placeholderId: slot.id, isCurrent: position.isCurrent } : position, kind);
+		if (!position.isCurrent()) return;
 		if (id) this.context.selectShape(id);
 		this.context.focusCanvas();
 	}
 
-	async insertLink(input: IQuickInputService): Promise<void> {
-		const valid = (value: string) => value.length <= 2048 && /^https?:\/\//iu.test(value) && isInteractionUrl(value);
-		const url = await input.input({
-			title: localize('sessions.artifacts.slides.videoLinkPrompt', 'Enter a video URL to open during the presentation.'),
-			validateInput: async value => valid(value) ? undefined : localize('sessions.artifacts.slides.invalidUrl', 'Enter an HTTP or HTTPS URL.'),
-		});
-		if (!url || !valid(url) || !this.enabled) return;
+	insertLink(url: string): void {
 		this.insert(400, 48, bounds => ({
 			id: generateUuid(), kind: 'text', ...bounds, rotation: 0,
 			text: '▶  ' + new URL(url).hostname, textAlign: 'center', textVerticalAlign: 'center', fontSize: 24, fill: '#285eb7',
@@ -278,98 +232,90 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		}));
 	}
 
-	async insertArtifact(input: IQuickInputService, copies: ICanvasWorkingCopyService): Promise<void> {
-		await copies.loadArtifactDocuments();
-		if (!this.enabled) return;
-		const documents = copies.managedDocuments.filter(copy => copy !== this.context.workingCopy && copy.model.value.shapes.length);
-		using store = new DisposableStore();
-		const picker = store.add(input.createQuickPick<{ label: string; index: number; }>());
-		picker.items = documents.map((copy, index) => ({ label: copy.name, index }));
-		picker.placeholder = picker.ariaLabel = documents.length
-			? localize('sessions.artifacts.slides.pickArtifact', 'Insert a snapshot of a canvas artifact')
-			: localize('sessions.artifacts.slides.noArtifacts', 'No other canvas artifacts have content yet.');
-		const picked = await new Promise<number | undefined>(resolve => {
-			store.add(picker.onDidAccept(() => { resolve((picker.selectedItems[0] ?? picker.activeItems[0])?.index); picker.hide(); }));
-			store.add(picker.onDidHide(() => resolve(undefined)));
-			picker.show();
-		});
+	async insertSnapshot(document: CanvasWorkingCopy): Promise<void> {
 		const position = this.mediaPosition;
-		if (picked === undefined || !position || !this.enabled) return;
+		if (!position || !this.enabled) return;
 		this.context.setTool(CanvasTool.Select);
-		const id = await this.context.workingCopy.insertSnapshot(documents[picked], position);
-		if (id && this.enabled && this.frame?.id === position.frameId) {
+		const id = await this.context.workingCopy.insertSnapshot(document, position);
+		if (id && position.isCurrent()) {
 			this.context.selectShape(id);
 			this.context.focusCanvas();
 		}
 	}
+}
 
-	async ask(entries: IAgentWindowService, chats: IChatSessionNavigationService): Promise<void> {
-		this.context.finishEditing();
-		const { workingCopy, selection } = this.context;
-		const frame = this.frame;
-		const selected = flattenCanvasShapes(workingCopy.model.value.shapes).filter(item => selection.ids.has(item.id));
-		const objects = selected.length ? selected : frame ? [frame] : [];
-		const page = frame && localize('sessions.artifacts.pageNumber', 'Page {0}', this.pages!.frames.indexOf(frame) + 1);
-		const text = flattenCanvasShapes(objects).map((item, index) => {
-			if (item.kind === 'text') return item.text;
-			if (selection.ids.has(item.id) && (item.kind === 'rectangle' || item.kind === 'ellipse' || item.kind === 'path')) return describeCanvasShape(item, index);
-			return item.name;
-		}).filter(Boolean);
-		const draft = [workingCopy.name, page, ...text].filter(Boolean).join('\n');
-		await entries.setConversationVisible(true);
-		if (!this.isDisposed) await chats.appendToActiveDraft(draft + '\n');
+function createSlidesToolMenu(context: CanvasEditorContributionContext, menus: IContextMenuService, views: IContextViewService): ICanvasEditorContribution['toolMenu'] {
+	return {
+		compact: true,
+		actionViewItemProvider: (action, options) => {
+			if (action instanceof SubmenuItemAction) {
+				if (action.item.submenu === Menus.SlidesShapes) {
+					return new SlideShapeActionViewItem(action, context.getTool() === CanvasTool.Rectangle, options, views);
+				}
+				if (action.item.submenu === Menus.SlidesMedia) {
+					return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
+						...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
+					});
+				}
+			}
+			if (action instanceof MenuItemAction && action.id === 'sessions.artifacts.slides.ask') {
+				return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'secondary', buttonClassName: 'ash-slides-ask' });
+			}
+			return undefined;
+		},
+	};
+}
+
+function shapeIcon(owner: Document, action: IAction): SVGSVGElement {
+	const kind = action.id.split('.').at(-1) as SlideShape;
+	return svg(owner, 'svg', { className: 'ash-slide-shape-icon', attributes: { viewBox: '0 0 20 20', 'aria-hidden': 'true' } },
+		svg(owner, 'path', { attributes: { d: shapeIconPath(kind) } }));
+}
+
+/** Keep the toolbar's split-button navigation and dismissal, replacing just the list with a grid. */
+class SlideShapeActionViewItem extends DropdownWithPrimaryActionViewItem {
+	constructor(menu: SubmenuItemAction, active: boolean, options: ActionViewItemOptions, views: IContextViewService) {
+		const current = menu.actions.find(action => action.checked) ?? menu.actions[0];
+		super({
+			id: current.id, icon: menu.icon, label: current.label, tooltip: current.tooltip,
+			enabled: current.enabled, checked: active, run: context => current.run(context),
+		}, menu, menu.actions, {
+			showContextMenu: request => showShapeGrid(views, request, menu.label),
+		}, { ...options, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true });
+	}
+
+	override render(container: HTMLElement): void {
+		super.render(container);
+		this.primaryButton!.replaceChildren(shapeIcon(container.ownerDocument, this.action));
 	}
 }
 
-interface SlideCommand {
-	id: string;
-	title: ILocalizedString;
-	icon?: Icon;
-	toggled?: ContextKeyExpression;
-	precondition?: ContextKeyExpression;
-	run(tools: SlidesTools, accessor: ServicesAccessor, source: 'menu' | 'shortcut'): unknown;
-}
-
-function register(menu: MenuId, order: number, command: SlideCommand): void {
-	const shortcut = shortcuts.get(command.id);
-	registerAction2(class extends Action2 {
-		constructor() {
-			super({
-				id: prefix + command.id, title: command.title, icon: command.icon, toggled: command.toggled,
-				precondition: ContextKeyExpr.and(editable, command.precondition),
-				menu: { id: menu, group: menu === Menus.ArtifactContext ? '2_organize' : 'navigation', order, when: command.id === 'ask' ? active : activeSlide },
-				keybinding: shortcut && {
-					primary: Keybinding.single(logicalKey(shortcut[0], { shiftKey: shortcut[1] })),
-					when: ContextKeyExpr.has('sessionsDesignCanvasActive'), priority: 1000,
-				},
-			});
-		}
-		override run(accessor: ServicesAccessor, workspace?: { tools?: SlidesTools; } | CanvasEditorWidget) {
-			let target = workspace instanceof CanvasEditorWidget ? workspace.getContribution<SlidesTools>(SlidesTools.id) : workspace?.tools;
-			if (!target && shortcut) {
-				const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
-				target = CanvasEditorWidget.getFocused(focused)?.getContribution<SlidesTools>(SlidesTools.id);
-			}
-			if (target instanceof SlidesTools && (command.id === 'ask' ? target.available : target.enabled)) return command.run(target, accessor, workspace ? 'menu' : 'shortcut');
-		}
+function showShapeGrid(views: IContextViewService, request: IContextMenuDelegate, label: string): void {
+	const trigger = request.dropdownTrigger!;
+	const owner = trigger.ownerDocument;
+	const grid = h(owner, 'div', { className: 'ash-slide-shapes', attributes: { role: 'toolbar', 'aria-label': label } });
+	let selected = false;
+	const { store, focus } = renderCanvasShapePicker(grid, {
+		items: request.getActions(), columns: 4, navigation: 'clamp', createIcon: shapeIcon,
+		onPick: action => {
+			selected = true;
+			const source = request.getActionsContext?.();
+			views.hide();
+			if (request.actionRunner) { void request.actionRunner.run(action, source); }
+			else { void action.run(source); }
+		},
+		onCancel: () => views.hide(),
 	});
+	if (views.show({
+		anchor: trigger.closest('.ash-split-action') ?? trigger, dropdownTrigger: trigger,
+		content: grid, presentation: 'menu', closeOnTab: true,
+		anchorPosition: AnchorPosition.Above, anchorAlignment: AnchorAlignment.Center, gap: 6,
+		onHide: reason => { store.dispose(); request.onHide?.(!selected, reason); },
+	})) {
+		if (request.cancellationToken) store.add(request.cancellationToken.onCancellationRequested(() => views.hide()));
+		focus();
+	} else {
+		store.dispose();
+		request.onHide?.(true);
+	}
 }
-
-register(toolbar, 0, { id: 'text', title: localize2('sessions.design.text', 'Text'), icon: Lxicon.text, toggled: tool.isEqualTo(CanvasTool.Text), run: tools => tools.activate('text') });
-MenusRegistry.appendMenuItem(toolbar, { when: activeSlide, group: 'navigation', order: 1, submenu: media, title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image });
-register(toolbar, 2, { id: 'table', title: localize2('sessions.artifacts.whiteboard.table', 'Table'), icon: Lxicon.sheets, run: tools => tools.insertTable() });
-MenusRegistry.appendMenuItem(toolbar, { when: activeSlide, group: 'navigation', order: 3, submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true });
-register(toolbar, 4, { id: 'ask', title: localize2({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat, precondition: canAsk.isEqualTo(true), run: (tools, services) => tools.ask(services.get(IAgentWindowService), services.get(IChatSessionNavigationService)) });
-register(Menus.ArtifactContext, 0, { id: 'earlier', title: localize2('sessions.artifacts.slides.earlier', 'Move slide earlier'), precondition: CanMoveSlideEarlier.isEqualTo(true), run: tools => tools.reorder(-1) });
-register(Menus.ArtifactContext, 1, { id: 'later', title: localize2('sessions.artifacts.slides.later', 'Move slide later'), precondition: CanMoveSlideLater.isEqualTo(true), run: tools => tools.reorder(1) });
-register(media, 0, { id: 'image', title: localize2('sessions.design.image', 'Image'), icon: Lxicon.image, run: tools => tools.insertMedia('image') });
-register(media, 1, { id: 'video', title: localize2('sessions.artifacts.whiteboard.video', 'Video'), icon: Lxicon.play, run: tools => tools.insertMedia('video') });
-register(media, 2, { id: 'videoLink', title: localize2('sessions.artifacts.slides.videoLink', 'Embed a video link'), icon: Lxicon.link, run: (tools, services) => tools.insertLink(services.get(IQuickInputService)) });
-register(media, 3, { id: 'artifact', title: localize2('sessions.artifacts.slides.artifact', 'Artifact'), icon: Lxicon.artifacts, run: (tools, services) => tools.insertArtifact(services.get(IQuickInputService), services.get(ICanvasWorkingCopyService)) });
-register(media, 4, { id: 'fromLibrary', title: localize2('sessions.assets.fromLibrary', 'From library'), icon: Lxicon.library, run: tools => tools.openAssets?.() });
-(Object.keys(slideShapes) as SlideShape[]).forEach((kind, order) => {
-	register(shapes, order, {
-		id: kind, title: slideShapes[kind], toggled: shape.isEqualTo(kind),
-		run: (tools, _accessor, source) => source === 'shortcut' ? tools.activate(kind) : tools.insertShape(kind),
-	});
-});

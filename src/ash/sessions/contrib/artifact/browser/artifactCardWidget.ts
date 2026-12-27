@@ -46,7 +46,7 @@ export class ArtifactCardWidget extends LibraryItemWidget {
 			title: card.title, ariaLabel: `${card.title}, ${card.detail}`, detail: date, onOpen,
 			menu: actions && {
 				toolbar: Menus.ArtifactCardToolbar,
-				bind: (item, context, store) => actions.bind(card, item, context, store),
+				bind: (_item, context, store) => actions.bind(card, context, store),
 				getActions: items => actions.getActions(card, items),
 				getActionViewItem: folderSearchViewItem, submenuClassName: 'ash-artifacts-folder-menu',
 			},

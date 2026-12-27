@@ -67,6 +67,7 @@ export interface DraftCodec<K extends DraftKind = DraftKind> {
 	readonly restoreCommand: string;
 	readonly entryId: string;
 	readonly paneClass: string;
+	readonly exportFormat: { readonly name: string; readonly label: string; readonly extension: string; };
 	read(file: Record<string, unknown>): unknown;
 	create(id: string, content: unknown, revision: string | undefined, save: (draft: ArtifactDraft) => void, title?: string, createdAt?: number): ArtifactDraftModels[K];
 }

@@ -1,4 +1,3 @@
-import { getWindow } from '../../../../base/browser/dom.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -17,6 +16,8 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
+import { shareCommand } from '../../share/browser/shareActions.js';
+import type { IShareSource } from '../../share/browser/shareService.js';
 import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js';
 import { artifactCardId } from './artifactCatalog.js';
 import { ArtifactFolders } from './artifactFolders.js';
@@ -28,16 +29,15 @@ import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
 const cardCommands = {
 	...artifactCommands,
 	duplicate: { id: 'sessions.artifacts.duplicate', title: localize2('sessions.artifacts.duplicate', 'Duplicate'), icon: Lxicon.copy },
-	share: { id: 'sessions.artifacts.share', title: localize2('sessions.artifacts.share', 'Share'), icon: Lxicon.collab },
 };
 
-type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>>;
+type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>> & { shareSource?: IShareSource; };
 
 export function registerArtifactCardActions(): void {
 	registerLibraryItemMenu(Menus.ArtifactCardToolbar, Menus.ArtifactCardContext);
 	const placements = [
 		['pin', 1, 'P'], ['unpin', 1, 'P'], ['rename', 2, 'R'], ['duplicate', 3],
-		['copyLink', 4, 'C'], ['share', 5], ['delete', 1, menuDeleteKey],
+		['delete', 1, menuDeleteKey],
 	] as const;
 	for (const [key, order, menuShortcut] of placements) {
 		const command = cardCommands[key];
@@ -50,6 +50,9 @@ export function registerArtifactCardActions(): void {
 			when: ContextKeyExpr.has(`artifactCard.${key}`),
 		});
 	}
+	MenusRegistry.appendMenuItem(Menus.ArtifactCardContext, {
+		command: shareCommand, group: '2_organize', order: 5, when: ContextKeyExpr.has('artifactCard.shareSource'),
+	});
 	MenusRegistry.appendMenuItem(Menus.ArtifactCardContext, {
 		submenu: Menus.ArtifactCardMoveTo, title: localize2('sessions.artifacts.moveTo', 'Move to'),
 		icon: Lxicon.moveTo, group: '2_organize', order: 6,
@@ -73,7 +76,7 @@ export class ArtifactCardActions {
 		this.folders = instantiation.createInstance(ArtifactFolders);
 	}
 
-	bind(card: ArtifactCard, trigger: HTMLElement, context: IContextKeyService, store: DisposableStore): CardTarget {
+	bind(card: ArtifactCard, context: IContextKeyService, store: DisposableStore): CardTarget {
 		const identity = card.workspaceKey ? parseArtifactKey(card.workspaceKey) : undefined;
 		const target: CardTarget = {};
 		const { title } = card;
@@ -96,11 +99,7 @@ export class ArtifactCardActions {
 			await card.duplicate?.(name);
 			this.accessibility.status(localize('sessions.artifacts.duplicated', 'Created {0}.', name));
 		};
-		if (identity || card.resource?.scheme === 'file') {
-			const link = () => identity ? this.shared.link(identity) : card.resource!.toString();
-			target.copyLink = () => this.shared.copyLink(link());
-			target.share = () => this.share(title, link(), getWindow(trigger).navigator);
-		}
+		if (card.shareSource) target.shareSource = card.shareSource;
 		if (card.delete) target.delete = () => this.shared.delete(title, async () => {
 			const resource = card.editorResource ?? card.resource;
 			if (resource) {
@@ -124,7 +123,7 @@ export class ArtifactCardActions {
 				if (this.storage.get(activeKey, StorageScope.WORKSPACE) === value) this.storage.remove(activeKey, StorageScope.WORKSPACE);
 			}
 			this.folders.move(artifactCardId(card));
-		});
+		}, card.shareSource?.resource);
 
 		for (const key of Object.keys(target)) context.setContext(`artifactCard.${key}`, true);
 		if (identity) {
@@ -150,19 +149,5 @@ export class ArtifactCardActions {
 			action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCardMoveTo
 				? new SubmenuAction(action.id, action.label, this.folders.actions(artifactCardId(card)), action.icon)
 				: action));
-	}
-
-	private async share(title: string, link: string, navigator: Navigator): Promise<void> {
-		const message = localize('sessions.artifacts.shareTitle', 'Share “{0}”', title);
-		const detail = localize('sessions.artifacts.shareDetail', 'This link opens in the original workspace. It does not grant access to the file.');
-		const buttons = [{ label: artifactCommands.copyLink.title.value, run: () => this.shared.copyLink(link) }];
-		if (navigator.share) buttons.unshift({
-			label: cardCommands.share.title.value,
-			run: async () => {
-				try { await navigator.share({ title, text: link }); }
-				catch (error) { if (!(error instanceof Error && error.name === 'AbortError')) throw error; }
-			},
-		});
-		await this.dialogs.prompt({ message, detail, buttons });
 	}
 }

@@ -30,7 +30,7 @@ import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { darkColorTheme, lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { TestConfigurationService as WorkbenchConfigurationService, TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
-import { CanvasConfiguration, CanvasEditorMode } from '../../contrib/canvasEditor/common/config/canvasEditorConfiguration.js';
+import { CanvasConfiguration, CanvasEditorMode, CanvasTool } from '../../contrib/canvasEditor/common/config/canvasEditorConfiguration.js';
 import { Emitter, Event as AshEvent, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
 import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
@@ -93,7 +93,6 @@ const { CanvasEditorService, ICanvasEditorService } = await import('../../contri
 const { CanvasLayersViewPane } = await import('../../contrib/canvasEditor/browser/canvasLayersView.js');
 const { CanvasPropertiesViewPane } = await import('../../contrib/canvasEditor/browser/canvasPropertiesView.js');
 const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/designPropertiesView.js');
-const { SlidesPropertiesViewPane } = await import('../../contrib/slides/browser/slidesPropertiesView.js');
 const { SessionsViewRegistry } = await import('../../common/views.js');
 const { ArtifactWorkspaceId, artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
 const { EditorPanes } = await import('../../../workbench/browser/editor.js');
@@ -111,7 +110,6 @@ await import('../../contrib/whiteboard/browser/whiteboard.contribution.js');
 await import('../../contrib/slides/browser/slides.contribution.js');
 await import('../../contrib/motion/browser/motion.contribution.js');
 await import('../../contrib/brand/browser/brand.contribution.js');
-await import('../../contrib/sites/browser/sites.contribution.js');
 const { createSlides } = await import('./fixtures/artifactExampleShapes.js');
 const DESIGN_EDITOR_RESOURCE = URI.parse('ash-artifacts:/design');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
@@ -1174,7 +1172,6 @@ test('Registered properties panes only borrow their own active canvas and releas
 	using design = createPropertiesPane(child, host, 'design');
 	using slides = createPropertiesPane(child, host, 'slides');
 	assert.ok(design instanceof DesignPropertiesViewPane);
-	assert.ok(slides instanceof SlidesPropertiesViewPane);
 	using first = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('slides', createSlides()));
 	using second = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('slides', createSlides()));
 	first.create(host);
@@ -1780,7 +1777,6 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	for (const [mode, action] of [
 		[ArtifactWorkspaceId.Slides, 'present'],
 		[ArtifactWorkspaceId.Brand, 'square'],
-		[ArtifactWorkspaceId.Sites, 'page'],
 	] as const) {
 		fixture.openMode(mode);
 		const editor = fixture.editors.activeEditor.get()!;
@@ -1809,28 +1805,122 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(fixture.editors.activeEditor.get(), design);
 });
 
-test('Sites uses the editor toolbar for page selection and retains preview navigation', () => {
+test('Design exports visible frames as navigable pages without embedding editable project data', async () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Sites);
-	assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
-	const { domNode, editorToolbarElement } = fixture.page;
-	assert.equal(domNode.querySelector('.ash-floating-toolbar select'), null);
-	const selector = () => editorToolbarElement.querySelector<HTMLSelectElement>('[data-action-id="sessions.artifacts.sites.pages"] select')!;
-	assert.equal(selector().disabled, true);
-	fixture.click('Add web page');
-	fixture.click('Add web page');
-	assert.equal(selector().options.length, 2);
-	assert.equal(selector().selectedIndex, 1);
-	selector().selectedIndex = 0;
-	selector().dispatchEvent(new browser.window.Event('change'));
-	fixture.click('Preview pages');
-	assert.equal(domNode.querySelector('.ash-artifacts-preview-controls [role="status"]')?.textContent, '1 of 2');
-	const preview = domNode.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
-	assert.equal(preview.hidden, false);
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
-	assert.equal(selector().selectedIndex, 1);
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape' }));
-	assert.equal(preview.hidden, true);
+	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.sites'), false);
+	fixture.openMode(ArtifactWorkspaceId.Design);
+	const copy = fixture.copies.getDocument(ArtifactWorkspaceId.Design);
+	fixture.click('Artifact menu');
+	const submenu = contextMenu!.getActions().find(action => action.label === 'Export');
+	assert.ok(submenu instanceof SubmenuAction);
+	const website = submenu.actions.find(action => action.id === 'sessions.artifacts.design.exportWebsite')!;
+	assert.equal(website.enabled, false);
+	services.get(IContextMenuService).hideContextMenu();
+	const commands = new DocumentCommands(copy.model);
+	commands.addFrame({ x: 0, y: 0 });
+	commands.addFrame({ x: 1000, y: 0 });
+	commands.addFrame({ x: 2000, y: 0 });
+	const label = 'Details & <script>hidden</script>';
+	copy.model.applyEdit(copy.model.value.shapes.map((shape, index) => index === 2 ? { ...shape, visible: false } : { ...shape, name: label }));
+	assert.equal(website.enabled, true);
+	await copy.flushAutoSave();
+	await website.run();
+	const html = new browser.window.DOMParser().parseFromString(fileContent, 'text/html');
+	assert.deepEqual(Array.from(html.querySelectorAll('nav a'), a => a.getAttribute('href')), ['#page-1', '#page-2']);
+	assert.equal(html.querySelector('nav a')?.textContent, label);
+	assert.equal(html.querySelectorAll('main section > svg').length, 2);
+	assert.equal(html.querySelectorAll('script').length, 0);
+	assert.ok(!fileContent.includes(copy.model.value.documentId));
+});
+
+test('Design publishes only visible content with unique routes and safe click destinations', async () => {
+	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { defaultInteractionTransition: transition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { text } = await import('./fixtures/artifactExampleShapes.js');
+	const { home, detail, dialog } = interactionScreens();
+	const label = (value: string) => text(12, 12, 120, value, 16, '#000000');
+	const link = (url: string): CanvasShape => ({
+		...label('Read more'), interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url, transition }] }],
+	});
+	const snapshot = documentFromShapes([
+		{
+			...home, children: [
+				{ ...label('Continue'), interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition }] }] },
+				{ ...label('Private notes'), visible: false },
+				{ ...dialog, id: generateUuid(), children: [{ ...label('Invisible notes'), opacity: 0 }] },
+				link('https://example.org/guide'), link('javascript:alert(1)'), link('https://username:password@example.org/'),
+			]
+		},
+		{ ...detail, name: 'More info' },
+		{ ...dialog, name: 'More info' },
+		{ ...home, id: generateUuid(), name: 'Hidden draft', visible: false },
+		label('Outside frames'),
+	]);
+	const files = generateCanvasShareFiles(snapshot, new Map(), 'pages');
+	assert.deepEqual(files.map(file => file.path), ['index.html', 'more-info/index.html', 'more-info-2/index.html']);
+	const html = files.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
+	assert.deepEqual(Array.from(html[0].querySelectorAll('svg a'), a => a.getAttribute('href')), ['./more-info/', 'https://example.org/guide']);
+	assert.deepEqual(Array.from(html[1].querySelectorAll('nav a'), a => a.getAttribute('href')), ['../', '../more-info/', '../more-info-2/']);
+	assert.equal(html[1].querySelector('nav a[aria-current]')?.textContent, 'More info');
+	assert.ok(!files.some(file => file.content.includes(snapshot.documentId) || /Private notes|Invisible notes|Hidden draft|Outside frames|javascript:|password|data-shape-id|<script/u.test(file.content)));
+});
+
+test('Slides paginate visible frames without notes, and Whiteboard keeps loose objects on a single page', async () => {
+	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { text, frame } = await import('./fixtures/artifactExampleShapes.js');
+	const label = (value: string, x = 0) => text(x, 12, 120, value, 16, '#000000');
+	const first = frame(0, 200, 180, '#ffffff', 'First', [label('Intro'), { ...label('Hidden child'), visible: false }]);
+	assert.ok(first.kind === 'frame');
+	const snapshot = documentFromShapes([
+		{ ...first, speakerNotes: 'Speaker only' },
+		{ ...frame(220, 200, 180, '#ffffff', 'Hidden', [label('Hidden slide')]), visible: false },
+		label('Loose note', -240),
+		frame(440, 200, 180, '#ffffff', 'Last', [label('Closing')]),
+		{ ...label('Invisible note'), opacity: 0 },
+	]);
+	const slides = generateCanvasShareFiles(snapshot, new Map(), 'presentation');
+	assert.deepEqual(slides.map(file => file.path), ['index.html', 'slide-2/index.html']);
+	const pages = slides.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
+	assert.equal(pages[0].querySelector('a[rel="next"]')?.getAttribute('href'), './slide-2/');
+	assert.equal(pages[1].querySelector('a[rel="prev"]')?.getAttribute('href'), '../');
+	assert.deepEqual(pages.map(page => page.querySelector('main')?.textContent?.trim()), ['Intro', 'Closing']);
+	const board = generateCanvasShareFiles(snapshot, new Map(), 'board');
+	assert.deepEqual(board.map(file => file.path), ['index.html']);
+	const page = new browser.window.DOMParser().parseFromString(board[0].content, 'text/html');
+	assert.equal(page.querySelector('nav'), null);
+	assert.match(page.querySelector('main')!.textContent!, /Intro.*Loose note.*Closing/su);
+	assert.match(page.querySelector('main svg')!.getAttribute('viewBox')!, /^-/u);
+	for (const file of [...slides, ...board]) {
+		assert.ok(!file.content.includes(snapshot.documentId));
+		assert.doesNotMatch(file.content, /Speaker only|Invisible note|Hidden child|Hidden slide|data-shape-id|<script/u);
+	}
+});
+
+test('A legacy website resource resolves in Design without replacing its separate working copy', async () => {
+	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
+	const { resolveArtifactWorkspaceDocument } = await import('../../contrib/artifact/browser/artifactWorkspaceRegistry.js');
+	const oldUri = URI.parse('ash-artifacts:/sites');
+	const old = await resolveArtifactWorkspaceDocument(child, oldUri);
+	assert.ok(old instanceof CanvasWorkingCopy);
+	assert.equal(old.mode, ArtifactWorkspaceId.Design);
+	assert.equal(old.resource.toString(), oldUri.toString());
+	assert.equal(await copies.resolve(oldUri), old);
+	const design = copies.getDocument(ArtifactWorkspaceId.Design);
+	assert.notEqual(old, design);
+	const { activeModeKey, restoreArtifactMode } = await import('../../contrib/artifact/browser/artifactWorkspaceOpener.js');
+	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 });
+	child.registerInstance(IStorageService, storage);
+	let restored: string | undefined;
+	child.registerInstance(IAgentWindowService, {
+		...services.get(IAgentWindowService),
+		openEntry: async entry => { restored = entry.editorInput?.resource.toString(); },
+	});
+	for (const resource of [oldUri, design.resource]) {
+		storage.store(activeModeKey, resource.path.slice(1), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		await child.invokeFunction(restoreArtifactMode);
+		assert.equal(restored, resource.toString());
+	}
 });
 
 test('Design creates a first frame in the existing canvas and undo restores its size choices', () => {
@@ -2122,6 +2212,31 @@ test('Slides fills the image placeholder in place and undo restores it with the 
 	assert.ok(editor.domNode.querySelector('.ash-slide-import-image'));
 });
 
+test('Slides discards an image import if its editor is hidden while the file dialog is open', async () => {
+	using child = services.createChild();
+	const messages: string[] = [];
+	child.registerInstance(IDialogService, { ...services.get(IDialogService), error: async message => { messages.push(message); } });
+	child.registerInstance(IFileDialogService, {
+		...services.get(IFileDialogService),
+		showOpenDialog: async () => { fixture.openMode(ArtifactWorkspaceId.Whiteboard); return [URI.file('/photo.png')]; },
+	});
+	using fixture = new ArtifactFixture(child);
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.click('Image + caption');
+	const { workingCopy } = fixture.editors.activeEditor.get()!;
+	const original = workingCopy.model.value;
+	const done = new Promise<void>(resolve => {
+		const listener = workingCopy.onDidChange(() => {
+			if (!workingCopy.isBusy) { listener.dispose(); resolve(); }
+		});
+	});
+	fixture.click('Import image');
+	await done;
+	assert.equal(fixture.editors.activeEditor.get()?.workingCopy.mode, ArtifactWorkspaceId.Whiteboard);
+	assert.equal(workingCopy.model.value, original);
+	assert.deepEqual(messages, []);
+});
+
 test('Slides attaches inserted objects to the slide even when a nested frame covers the center', async () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Slides);
@@ -2315,6 +2430,20 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	assert.equal(secondSlides.value.shapes.length, 0);
 	second.click('Blank');
 	assert.equal(secondSlides.value.shapes.length, 1);
+
+	// A stale explicit source cannot redirect a shape action to the focused deck.
+	const focused = second.editors.activeEditor.get()!;
+	focused.focus();
+	const rectangle = 'sessions.artifacts.slides.rectangle';
+	await second.runCommand(rectangle, menuContext);
+	const whiteboard = first.editors.activeEditor.get();
+	assert.ok(whiteboard);
+	await second.runCommand(rectangle, whiteboard);
+	assert.equal(focused.currentTool, CanvasTool.Select);
+	assert.equal(focused.editableShapes.length, 0);
+	await second.runCommand(rectangle);
+	assert.equal(focused.currentTool, CanvasTool.Rectangle);
+	assert.equal(focused.editableShapes.length, 0);
 });
 
 test('Artifacts saves workspace identity and refuses to replace another mode with its file or backup', async () => {
@@ -3591,15 +3720,15 @@ test('Slides opens packages and rejects standalone JSON', async () => {
 	assert.deepEqual(opened.model.value, source.model.value);
 });
 
-test('Design opens and resaves a legacy Make package', async () => {
+for (const mode of ['make', 'sites']) test(`Design opens and resaves a legacy ${mode} package`, async () => {
 	using fixture = new AutoSaveFixture();
 	const document = fixture.createDocument();
 	await document.ready;
 	const original = documentFromShapes([
 		{ id: generateUuid(), kind: 'rectangle', x: 10, y: 20, width: 100, height: 80, rotation: 0, fill: '#004488' },
-	], { ...document.model.value, title: 'Saved in Make' });
+	], { ...document.model.value, title: 'Saved in ' + mode });
 	const legacy = JSON.parse(serializeCanvasDocument(original));
-	legacy.artifacts[original.artifactId].mode = 'make';
+	legacy.artifacts[original.artifactId].mode = mode;
 	const content = JSON.stringify(legacy);
 	const manifest = fixture.copyResource.joinPathSegment('manifest.json');
 	await fixture.files.createDirectory(fixture.copyResource);

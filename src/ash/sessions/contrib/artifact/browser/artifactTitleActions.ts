@@ -1,25 +1,25 @@
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
-import { buildArtifactLink, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
+import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
+import { IShareService } from '../../share/browser/shareService.js';
 import { IArtifactPinService } from './artifactPinService.js';
 
 export const artifactCommands = {
 	pin: { id: 'sessions.artifacts.pin', title: localize2('sessions.artifacts.pin', 'Pin to sidebar'), icon: Lxicon.pin },
 	unpin: { id: 'sessions.artifacts.unpin', title: localize2('sessions.artifacts.unpin', 'Unpin from sidebar'), icon: Lxicon.unpin },
 	rename: { id: 'sessions.artifacts.rename', title: localize2('sessions.artifacts.rename', 'Rename'), icon: Lxicon.edit },
-	copyLink: { id: 'sessions.artifacts.copyLink', title: localize2('sessions.artifacts.copyLink', 'Copy link'), icon: Lxicon.link },
 	delete: { id: 'sessions.artifacts.delete', title: localize2('sessions.artifacts.deleteAction', 'Delete…'), icon: Lxicon.trash, destructive: true },
 } as const;
 
@@ -31,6 +31,7 @@ function titleAction(key: keyof typeof artifactCommands, run: IAction['run']): I
 export interface ArtifactTitleTarget {
 	readonly title: string;
 	readonly identity?: ArtifactIdentity;
+	readonly shareResource?: URI;
 	readonly exportActions?: readonly IAction[];
 	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; };
 	readonly showVersions?: () => Promise<void>;
@@ -45,13 +46,12 @@ export class ArtifactTitleActions {
 
 	constructor(
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
-		@IClipboardService private readonly clipboard: IClipboardService,
 		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IDialogService private readonly dialogs: IDialogService,
-		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		this.onDidChangeHandoffAvailability = Event.any(
 			listener => contextKeys.onDidChangeContext(event => {
@@ -67,9 +67,6 @@ export class ArtifactTitleActions {
 		const { identity, getCodeAttachment, popOut, rename, delete: deleteArtifact } = target;
 		const openActions: IAction[] = [];
 		const editActions: IAction[] = [];
-		if (identity) {
-			openActions.push(titleAction('copyLink', () => this.copyLink(this.link(identity))));
-		}
 		if (target.exportActions?.length) {
 			openActions.push(new SubmenuAction('sessions.artifacts.export', localize('sessions.artifacts.export', 'Export'), target.exportActions, Lxicon.downloadTray));
 		}
@@ -98,27 +95,23 @@ export class ArtifactTitleActions {
 			editActions.push(titleAction(pinned ? 'unpin' : 'pin', () => this.pins.setPinned(identity, !pinned)));
 		}
 		if (rename) editActions.push(titleAction('rename', rename));
-		const deleteActions = deleteArtifact ? [titleAction('delete', () => this.delete(target.title, deleteArtifact))] : [];
+		const deleteActions = deleteArtifact ? [titleAction('delete', () => this.delete(target.title, deleteArtifact, target.shareResource))] : [];
 		return Separator.join(openActions, editActions, deleteActions);
 	}
 
-	link(identity: ArtifactIdentity): string {
-		return buildArtifactLink(identity, this.workspace.getWorkspace()).toString();
-	}
-
-	async copyLink(link: string): Promise<void> {
-		await this.clipboard.writeText(link);
-		this.accessibility.status(localize('sessions.artifacts.linkCopied', 'Artifact link copied to clipboard.'));
-	}
-
-	async delete(title: string, deleteArtifact: () => Promise<void>): Promise<void> {
+	async delete(title: string, deleteArtifact: () => Promise<void>, shareResource?: URI): Promise<void> {
+		const sharing = shareResource && this.instantiation.get(IShareService);
+		const link = sharing && shareResource && await sharing.getShareLink(shareResource);
 		const result = await this.dialogs.confirm({
 			message: localize('sessions.artifacts.deleteConfirm', 'Delete artifact “{0}”?', title),
-			detail: localize('sessions.artifacts.deleteDetail', 'The artifact and its saved content will be permanently deleted.'),
-			primaryButton: localize('sessions.artifacts.delete', 'Delete'),
+			detail: link
+				? localize('sessions.artifacts.deleteSharedDetail', 'The public copy and the saved artifact will be deleted. This link will stop working.\n{0}', link.url)
+				: localize('sessions.artifacts.deleteDetail', 'The artifact and its saved content will be permanently deleted.'),
+			primaryButton: link ? localize('sessions.artifacts.deleteShared', 'Stop sharing and delete') : localize('sessions.artifacts.delete', 'Delete'),
 			destructive: true,
 		});
 		if (!result.confirmed) return;
+		if (link && shareResource) await sharing.stopSharing(shareResource, link);
 		await deleteArtifact();
 		this.accessibility.status(localize('sessions.artifacts.deleted', 'Deleted artifact {0}.', title));
 	}

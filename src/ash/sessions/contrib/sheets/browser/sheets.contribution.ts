@@ -1,4 +1,5 @@
 import '../../artifact/browser/artifactDrafts.contribution.js';
+import { sheetShareSource } from './sheetShare.js';
 import './sheetPreview.css';
 import { h } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -40,7 +41,7 @@ registerArtifactDraftCatalog('sheet', (owner, draft) => {
 		table.append(h(owner, 'span', {}, ...cells));
 	}
 	return table;
-});
+}, sheetShareSource);
 
 registerEditorPane({
 	id: SheetsEditor.ID,

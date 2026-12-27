@@ -6,7 +6,7 @@ import { localize } from '../../../../../nls.js';
 import { flattenCanvasShapes, serializeCanvasDocument, type CanvasDocument, type CanvasGridTrack, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
 import { getCanvasGridCells } from '../../../canvasEditor/common/model/layout.js';
 import type { CanvasImageSource } from '../../../canvasEditor/browser/rendering/canvasMedia.js';
-import { getCanvasRenderBounds, renderCanvasShape } from '../../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { canvasAnimation, getCanvasRenderBounds, renderCanvasShape } from '../../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 
 /** Generates runnable source from committed data, retaining IDs and JSON for agent edits. */
 export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map()): string {
@@ -130,12 +130,7 @@ export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap
 		}
 		const legacyShadow = shape.effects && 'x' in shape.effects ? shape.effects : undefined;
 		appearance += ` opacity: ${shape.opacity ?? 1};${shape.visible === false ? ' display: none;' : ''}${legacyShadow || !stackedEffects && shape.blendMode && shape.blendMode !== 'pass-through' && shape.blendMode !== 'plus-darker' ? ` filter: ${legacyShadow ? `drop-shadow(${legacyShadow.x}px ${legacyShadow.y}px ${legacyShadow.blur / 2}px ${legacyShadow.color}) ` : ''}opacity(1);` : ''}`;
-		if (shape.motion) {
-			const motion = shape.motion;
-			appearance += ` animation: ${className}-motion ${motion.duration}ms linear ${motion.loop ? 'infinite' : '1'} both;`;
-			const keyframes = motion.keyframes.map(frame => `  ${frame.offset * 100}% { transform: translate(${frame.x - shape.x}px, ${frame.y - shape.y}px) rotate(${frame.rotation}deg); opacity: ${frame.opacity}; }`);
-			rules.push(`@keyframes ${className}-motion {\n${keyframes.join('\n')}\n}`);
-		}
+		if (shape.motion) appearance += ` animation: ${canvasAnimation(shape, className, rules)};`;
 		rules.push(`.${className} { ${geometry}${appearance} }`);
 		return node;
 	}

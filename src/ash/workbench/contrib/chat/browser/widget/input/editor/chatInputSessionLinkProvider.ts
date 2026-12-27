@@ -12,7 +12,7 @@ import { isArtifactLink, parseArtifactLink } from '../../../../../../../platform
 import { ChatContextKeys } from '../../../../common/actions/chatContextKeys.js';
 import { CHAT_INPUT_LANGUAGE_ID } from './chatInputCompletions.js';
 
-const chatLinkPattern = new RegExp(`(?:${OPEN_SESSION_LINK_SCHEME}://|ash://artifact/|ash-artifact://open/)[^\\s<>"'\x60]+`, 'gu');
+const chatLinkPattern = new RegExp(`(?:${OPEN_SESSION_LINK_SCHEME}://|ash://artifact/)[^\\s<>"'\x60]+`, 'gu');
 const closingBrackets = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
 
 /** Detects internal conversation and artifact links in the composer. */

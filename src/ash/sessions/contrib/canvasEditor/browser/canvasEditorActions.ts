@@ -1,5 +1,4 @@
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -48,8 +47,8 @@ export const currentTool = new RawContextKey<CanvasTool | undefined>('sessions.d
 export const canSelectTool = new RawContextKey<boolean>('sessions.design.toolbar.canSelectTool', false);
 export const canEditCanvas = new RawContextKey<boolean>('sessions.design.toolbar.canEdit', false);
 const active = ContextKeyExpr.has(currentMode.key);
-const standard = ContextKeyExpr.and(active, ContextKeyExpr.notEquals(ArtifactKindContext.key, 'whiteboard'));
-export const whiteboard = ContextKeyExpr.and(active, ArtifactKindContext.isEqualTo('whiteboard'));
+export const CustomCanvasTools = new RawContextKey<boolean>('sessions.design.toolbar.customTools', false);
+const standard = ContextKeyExpr.and(active, ContextKeyExpr.notEquals(CustomCanvasTools.key, true));
 const toolbar = Menus.ArtifactFloatingToolbar;
 const pointers = new MenuId('sessions.design.tool.pointer');
 const shapes = new MenuId('sessions.design.tool.shape');
@@ -96,19 +95,19 @@ MenusRegistry.appendMenuItems([
 	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
 ]);
 
-for (const [tool, title, icon] of canvasToolActions) {
-	const whiteboardOrder = [CanvasTool.Select, CanvasTool.Hand, CanvasTool.Text, CanvasTool.Pen].indexOf(tool);
+export const canvasToolCommands = new Map(canvasToolActions.map(([tool, title, icon]) => [tool, {
+	id: `sessions.design.tool.${tool}`, title, icon, toggled: currentTool.isEqualTo(tool), precondition: canSelectTool.isEqualTo(true),
+}] as const));
+
+for (const [tool, command] of canvasToolCommands) {
 	const group = tool === CanvasTool.Select || tool === CanvasTool.Hand ? pointers
 		: tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse ? shapes : undefined;
 	registerAction2(class SelectCanvasTool extends Action2 {
 		constructor() {
 			super({
-				id: `sessions.design.tool.${tool}`, title, icon, toggled: currentTool.isEqualTo(tool), precondition: canSelectTool.isEqualTo(true),
-				menu: [
-					group ? { id: group, group: 'navigation', order: tool === CanvasTool.Select || tool === CanvasTool.Rectangle ? 0 : 1 }
-						: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
-					...(whiteboardOrder < 0 ? [] : [{ id: toolbar, group: 'navigation_1', order: whiteboardOrder, when: whiteboard }]),
-				],
+				...command,
+				menu: group ? { id: group, group: 'navigation', order: tool === CanvasTool.Select || tool === CanvasTool.Rectangle ? 0 : 1 }
+					: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
 			});
 		}
 		override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.setTool(tool); }

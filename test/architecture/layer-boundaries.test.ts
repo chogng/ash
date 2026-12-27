@@ -445,10 +445,23 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 	assert.deepEqual(violations, []);
 });
 
+test('Share consumes sources without importing their contributions', () => {
+	const root = join(sourceRoot, 'sessions/contrib/share');
+	const violations: string[] = [];
+	for (const file of productionTypeScriptFiles(root)) {
+		for (const target of localImports(file).map(sourceName)) {
+			if (target.startsWith('sessions/contrib/') && !target.startsWith('sessions/contrib/share/')) {
+				violations.push(sourceName(file) + ' -> ' + target);
+			}
+		}
+	}
+	assert.deepEqual(violations, []);
+});
+
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
-	const shared = ['artifact', 'canvasEditor'].map(name => join(contributions, name));
-	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'artifactProjects'];
+	const shared = ['share', 'artifact', 'canvasEditor'].map(name => join(contributions, name));
+	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'artifactProjects'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(join(contributions, 'appTools'))) {
@@ -457,7 +470,7 @@ test("Artifacts host consumes mode contracts and modes do not import each other'
 		}
 	}
 	for (const root of shared) {
-		const forbidden = [...roots, ...shared.filter(other => other !== root && other !== shared[0])];
+		const forbidden = [...roots, ...shared.slice(shared.indexOf(root) + 1)];
 		for (const file of productionTypeScriptFiles(root)) {
 			for (const target of localImports(file)) {
 				if (forbidden.some(other => target.startsWith(other + sep))) violations.push(sourceName(file) + ' -> ' + sourceName(target));

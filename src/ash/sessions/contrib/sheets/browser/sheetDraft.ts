@@ -1,3 +1,4 @@
+import { csvExport } from '../../../common/delimitedText.js';
 import { worksheetEdits } from './tools/worksheetEdits.js';
 import { resolveDraftForEdit } from '../../artifact/browser/artifactDraftService.js';
 import { localize } from '../../../../nls.js';
@@ -13,6 +14,7 @@ declare module '../../artifact/common/artifactDraftService.js' {
 export const sheetEditorId = 'sessions.editor.sheets';
 
 registerDraftCodec('sheet', {
+	exportFormat: csvExport,
 	directory: 'sheets', restoreCommand: 'sessions.restore.artifactsSheets',
 	editorId: sheetEditorId, entryId: 'artifacts.sheets.sheet', paneClass: 'ash-sheets-editor-pane',
 	read: file => file.workbook ?? file.rows,

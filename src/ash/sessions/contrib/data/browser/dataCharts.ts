@@ -31,7 +31,7 @@ export function visualTitle(model: DataModel, widget: DataWidget): string {
 	return field + ' · ' + profile.columns[query.group - 1].name;
 }
 
-export function renderVisual(container: HTMLElement, model: DataModel, widget: DataWidget, start: number, size: number, seriesStart = 0): number {
+export function renderVisual(container: HTMLElement, model: DataModel, widget: DataWidget, start: number, size: number, seriesStart: number | 'all' = 0): number {
 	const doc = container.ownerDocument;
 	const query = model.queryFor(widget);
 	if (!query) {
@@ -44,7 +44,7 @@ export function renderVisual(container: HTMLElement, model: DataModel, widget: D
 	const aggregate = query.aggregate === 'count' ? field : field + ' · ' + labels[query.aggregate];
 	const dataset = model.datasets.find(item => item.id === query.sourceId)!;
 	const caption = [
-		model.datasets.length > 1 && (dataset.source?.name ?? labels.manual),
+		seriesStart !== 'all' && model.datasets.length > 1 && (dataset.source?.name ?? labels.manual),
 		widget.title ? aggregate : widget.type !== 'metric' && query.aggregate !== 'count' && labels[query.aggregate],
 		query.grain && labels[query.grain], query.comparison && labels[query.comparison],
 		query.limit && 'N = ' + query.limit, (query.filters.length || profile.filters.length) && labels.filterCount + ' · ' + (query.filters.length + profile.filters.length),
@@ -61,7 +61,7 @@ export function renderVisual(container: HTMLElement, model: DataModel, widget: D
 	const keys = new Set(categories);
 	// Keep the DOM bounded even when every record belongs to a different series.
 	const available = result.series.filter(line => line.points.some(point => keys.has(point.label)));
-	const series = available.slice(seriesStart, seriesStart + seriesPageSize).map((line, index) => ({
+	const series = (seriesStart === 'all' ? available : available.slice(seriesStart, seriesStart + seriesPageSize)).map((line, index) => ({
 		index: result.series.length <= seriesPageSize ? result.series.indexOf(line) : index, name: line.name === null ? '' : line.name || labels.blank,
 		values: new Map(line.points.filter(p => keys.has(p.label)).map(p => [p.label, p.value])),
 	}));

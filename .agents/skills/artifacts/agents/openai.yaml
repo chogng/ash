@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ash Artifacts"
+  short_description: "Design and review shared Ash artifact editor boundaries"
+  default_prompt: "Use $artifacts to trace an Ash editor workflow, identify reusable interfaces, and show the affected modules and runtime calls."

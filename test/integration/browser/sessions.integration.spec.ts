@@ -1831,7 +1831,7 @@ test.describe('Sessions settings components', () => {
 		});
 		const closeSharedSettings = page.getByRole('toolbar', { name: 'Close Ash Settings', exact: true }).getByRole('button', { name: 'Close', exact: true });
 		const search = sharedSettings.getByRole('searchbox');
-		for (const id of ['sessions.chat.shareServiceUrl', 'sessions.chat.privateShareServiceUrl']) {
+		for (const id of ['sessions.share.serviceUrl', 'sessions.chat.privateShareServiceUrl']) {
 			await search.fill(`@id:${id}`);
 			await expect(sharedSettings.locator(`[data-settings-item-id="${id}"]`).getByRole('textbox')).toBeVisible();
 		}

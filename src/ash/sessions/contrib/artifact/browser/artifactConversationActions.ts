@@ -5,6 +5,8 @@ import { AppServerAvailableContext } from '../../../../workbench/common/contextk
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../platform/workspace/common/workspace.js';
@@ -17,6 +19,19 @@ import { IAgentWindowService } from '../../../../workbench/services/sessions/com
 import { isRecord } from '../../../../base/common/types.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+
+export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean): Promise<void> {
+	const config = accessor.get(IConfigurationService);
+	const chats = accessor.get(IChatSessionNavigationService);
+	const canAppend = () => isSourceCurrent() && !config.getValue<boolean>(ChatAIDisabledSettingId);
+	if (!canAppend()) return;
+	const target = chats.getActiveConversation();
+	await accessor.get(IAgentWindowService).setConversationVisible(true);
+	if (!canAppend()) return;
+	const current = chats.getActiveConversation();
+	if (target?.sessionId !== current?.sessionId || target?.threadId !== current?.threadId) return;
+	await chats.appendToActiveDraft(text);
+}
 
 export function registerConversationCommands(services: InstantiationService, lifetime: DisposableStore, host: IConversationHost): void {
 	lifetime.add(CommandsRegistry.register(handoffArtifactToCodeCommand, async (accessor, value) => {

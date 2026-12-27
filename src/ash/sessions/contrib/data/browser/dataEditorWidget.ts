@@ -1,3 +1,4 @@
+import { dataShareSource } from './dataShare.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
@@ -122,6 +123,7 @@ class DataSourceMenu extends ToolBarMenu {
 }
 
 export class DataEditorWidget extends Disposable {
+	readonly shareSource;
 	public readonly domNode: HTMLElement;
 	private refreshing = false;
 	private readonly dashboard: HTMLElement;
@@ -151,6 +153,7 @@ export class DataEditorWidget extends Disposable {
 		@IActionViewItemService views: IActionViewItemService,
 	) {
 		super();
+		this.shareSource = dataShareSource(instantiation, source, () => !this.isDisposed);
 		this.domNode = h(doc, 'section', { className: 'ash-data-workspace', attributes: { 'data-artifact-mode': 'data', 'aria-label': title } });
 		this._register(toDisposable(() => this.domNode.remove()));
 		const scope = this.scope = this._register(contextKeys.createScoped(this.domNode));

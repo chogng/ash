@@ -16,7 +16,7 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
-import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
+import { canvasModes, legacySitesResource, type CanvasKind } from '../common/canvasKinds.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 
 /**
@@ -37,7 +37,7 @@ export interface ICanvasWorkingCopyService {
 export const ICanvasWorkingCopyService = createServiceIdentifier<ICanvasWorkingCopyService>('artifactCanvasWorkingCopyService');
 
 export class CanvasWorkingCopyService extends Disposable implements ICanvasWorkingCopyService {
-	private readonly documents = new Map<ArtifactWorkspaceId, CanvasWorkingCopy>();
+	private readonly documents = new Map<ArtifactWorkspaceId | typeof legacySitesResource, CanvasWorkingCopy>();
 	private readonly artifacts = observableValue<ReadonlyMap<string, CanvasWorkingCopy>>(this, new Map());
 	private readonly artifactLifetimes = this._register(new DisposableMap<string, DisposableStore>());
 	public readonly artifactDocuments: IObservable<ReadonlyMap<string, CanvasWorkingCopy>> = this.artifacts;
@@ -83,7 +83,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 	public async resolve(resource: URI): Promise<CanvasWorkingCopy | undefined> {
 		if (resource.scheme !== 'ash-artifacts') { return undefined; }
 		const [, kind, id] = resource.path.split('/');
-		const mode = Object.values(ArtifactWorkspaceId).find(mode => mode === kind);
+		const mode = kind === legacySitesResource ? legacySitesResource : Object.values(ArtifactWorkspaceId).find(mode => mode === kind);
 		const document = id ? await this.resolveArtifactDocument(id) : mode && this.getDocument(mode);
 		return document?.resource.toString() === resource.toString() ? document : undefined;
 	}
@@ -174,7 +174,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		});
 	}
 
-	public getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy {
+	public getDocument(mode: ArtifactWorkspaceId | typeof legacySitesResource): CanvasWorkingCopy {
 		let document = this.documents.get(mode);
 		if (!document) {
 			document = this._register(this.instantiation.createInstance(CanvasWorkingCopy, mode));

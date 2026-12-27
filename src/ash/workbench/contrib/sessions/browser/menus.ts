@@ -43,6 +43,11 @@ export const Menus = {
 	/** Editing tools floating over the artifact content. */
 	ArtifactFloatingToolbar: new MenuId('ArtifactFloatingToolbar'),
 	ArtifactContext: new MenuId('ArtifactContext'),
+	WhiteboardMedia: new MenuId('sessions.artifacts.whiteboard.media'),
+	SlidesView: new MenuId('SlidesView'),
+	SlidesZoom: new MenuId('SlidesZoom'),
+	SlidesMedia: new MenuId('SlidesMedia'),
+	SlidesShapes: new MenuId('SlidesShapes'),
 	ArtifactCatalogToolbar: new MenuId('ArtifactCatalogToolbar'),
 	AssetCatalogToolbar: new MenuId('AssetCatalogToolbar'),
 	LibraryCatalogLayout: new MenuId('LibraryCatalogLayout'),

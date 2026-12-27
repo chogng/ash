@@ -1136,10 +1136,10 @@ export class ChatListItemRenderer extends Disposable {
 				sanitizerConfig: {
 					allowedLinkSchemes: {
 						augment: [
-							...(externalLinks ? [] : [OPEN_SESSION_LINK_SCHEME, 'ash', 'ash-artifact']),
+							...(externalLinks ? [] : [OPEN_SESSION_LINK_SCHEME, 'ash']),
 							...(canEditWriting ? [CHAT_RESPONSE_WRITING_SCHEME] : []),
 						],
-						accepts: (resource: URI) => resource.scheme !== 'ash' && resource.scheme !== 'ash-artifact' || !!parseArtifactLink(resource),
+						accepts: (resource: URI) => resource.scheme !== 'ash' || !!parseArtifactLink(resource),
 					},
 					resolveFileLink: !externalLinks && item.type === 'agentMessage' && this.options.onDidRequestLink
 						? (href: string) => parseInlineFileReference(href) ? href : undefined

@@ -176,9 +176,35 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 	return paintShape(element, shape, images, backdrop);
 }
 
-export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0): string {
+export function canvasAnimation(shape: CanvasShape, className: string, rules: string[]): string {
+	const motion = shape.motion;
+	if (!motion) return 'none';
+	const keyframes = motion.keyframes.map(frame => `  ${frame.offset * 100}% { transform: translate(${frame.x - shape.x}px, ${frame.y - shape.y}px) rotate(${frame.rotation}deg); opacity: ${frame.opacity}; }`);
+	rules.push(`@keyframes ${className}-motion {\n${keyframes.join('\n')}\n}`);
+	return `${className}-motion ${motion.duration}ms linear ${motion.loop ? 'infinite' : '1'} both`;
+}
+
+function animateCanvasSvg(svg: SVGSVGElement, shapes: readonly CanvasShape[]): void {
+	const moving = new Map(flattenCanvasShapes(shapes).filter(shape => shape.motion).map(shape => [shape.id, shape]));
+	if (!moving.size) return;
+	const rules: string[] = [];
+	for (const element of svg.querySelectorAll<SVGGraphicsElement>('[data-shape-id]')) {
+		const shape = moving.get(element.dataset.shapeId!);
+		if (!shape) continue;
+		const name = 'layer-' + rules.length;
+		element.classList.add(name);
+		const animation = canvasAnimation(shape, name, rules);
+		rules.push(`.${name}{transform-origin:${shape.x + shape.width / 2}px ${shape.y + shape.height / 2}px;animation:${animation}}`);
+	}
+	const style = mainWindow.document.createElementNS(SVG_NAMESPACE, 'style');
+	style.textContent = `@media (prefers-reduced-motion: no-preference){${rules.join('\n')}}`;
+	svg.prepend(style);
+}
+
+export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0, links?: ReadonlyMap<string, string>, animate = false): string {
 	const svg = mainWindow.document.createElementNS(SVG_NAMESPACE, 'svg');
-	const bounds = getCanvasRenderBounds(document.shapes);
+	const bounds = getCanvasRenderBounds(animate ? document.shapes.flatMap(shape =>
+		[shape, ...(shape.motion?.keyframes.map(frame => ({ ...shape, ...frame })) ?? [])]) : document.shapes);
 
 	const padding = margin + Math.max(0, ...document.shapes.map(shape => renderStrokePadding(shape) + canvasEffectPadding(shape)));
 	svg.setAttribute('viewBox', `${bounds.x - padding} ${bounds.y - padding} ${bounds.width + padding * 2} ${bounds.height + padding * 2}`);
@@ -187,7 +213,18 @@ export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<st
 	const backdrop: SVGGraphicsElement[] = [];
 	for (const shape of document.shapes) { const rendered = renderCanvasShape(shape, undefined, images, backdrop); svg.append(rendered); backdrop.push(rendered); }
 	for (const guide of svg.querySelectorAll('[data-layout-guide], [data-design-hit-area]')) { guide.remove(); }
-	for (const element of svg.querySelectorAll('[data-shape-id], [data-paint-id], [data-design-fills]')) { for (const attribute of ['data-shape-id', 'data-paint-id', 'data-design-fills']) { element.removeAttribute(attribute); } }
+	if (animate) animateCanvasSvg(svg, document.shapes);
+	for (const element of svg.querySelectorAll('[data-shape-id], [data-paint-id], [data-design-fills]')) {
+		const href = links?.get(element.getAttribute('data-shape-id') ?? '');
+		if (href && !element.closest('a, defs, mask, clipPath, filter')) {
+			const anchor = mainWindow.document.createElementNS(SVG_NAMESPACE, 'a');
+			anchor.setAttribute('href', href);
+			anchor.setAttribute('rel', 'noreferrer noopener');
+			element.replaceWith(anchor);
+			anchor.append(element);
+		}
+		for (const attribute of ['data-shape-id', 'data-paint-id', 'data-design-fills']) element.removeAttribute(attribute);
+	}
 	return new mainWindow.XMLSerializer().serializeToString(svg) + '\n';
 }
 

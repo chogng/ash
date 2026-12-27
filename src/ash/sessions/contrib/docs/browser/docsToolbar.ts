@@ -4,7 +4,7 @@ import { Action2, type IAction2Options, IMenuService, MenuId, MenuItemAction, Me
 import { MenuEntryActionViewItem, getActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { artifactCommentsMenu, artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
@@ -25,7 +25,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { basename } from '../../../../base/common/resources.js';
 import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
@@ -88,7 +88,7 @@ export class DocsToolbar extends Disposable {
 		private readonly getTitle: () => string,
 		private readonly showComments: () => void,
 		@IDialogService private readonly dialogs: IDialogService,
-		@IChatSessionNavigationService private readonly chats: IChatSessionNavigationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IAgentWindowService private readonly entries: IAgentWindowService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -355,9 +355,8 @@ export class DocsToolbar extends Disposable {
 		if (!widget || this.configuration.getValue<boolean>(ChatAIDisabledSettingId) === true) return;
 		const content = widget.getSelectedText() || widget.getText();
 		const prompt = localize({ bundle: 'ash.docs', key: 'askPrompt' }, 'Help with this document: {0}\n\n{1}\n\nRequest: ', this.getTitle(), content);
-		await this.entries.setConversationVisible(true);
-		if (widget !== this.editor.getControl() || this.isDisposed) return;
-		await this.chats.appendToActiveDraft(prompt);
+		await this.instantiation.invokeFunction(appendArtifactToChatDraft, prompt,
+			() => !this.isDisposed && !widget.isDisposed && widget === this.editor.getControl());
 	}
 }
 

@@ -10,6 +10,7 @@ import { SessionSideChatEditor } from './sessionSideChatEditor.js';
 import { SessionSideChatEditorInput } from './sessionSideChatEditorInput.js';
 import './agentHostDelegation.js';
 import './chatRunAnotherVersionActions.js';
+import './chatShareActions.js';
 import './chatCompareResultsActions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { ChatViewFactory, IChatViewFactory } from '../../../../workbench/contrib/sessions/browser/chatViewFactory.js';

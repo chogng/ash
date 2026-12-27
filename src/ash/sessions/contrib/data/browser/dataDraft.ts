@@ -1,3 +1,4 @@
+import { csvExport } from '../../../common/delimitedText.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -16,6 +17,7 @@ declare module '../../artifact/common/artifactDraftService.js' {
 export const dataEditorId = 'sessions.editor.data';
 
 registerDraftCodec('data', {
+	exportFormat: csvExport,
 	directory: 'data', restoreCommand: 'sessions.restore.artifactsData',
 	editorId: dataEditorId, entryId: 'artifacts.data', paneClass: 'ash-data-editor-pane',
 	read: file => file.data,

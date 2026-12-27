@@ -4,7 +4,7 @@ import { test } from 'mocha';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { observableValue, autorun } from '../../../base/common/observable.js';
 import { URI } from '../../../base/common/uri.js';
-import { buildArtifactLink, parseArtifactKey, parseArtifactLink } from '../../../platform/artifactIntegrations/common/artifactLink.js';
+import { parseArtifactKey, parseArtifactLink } from '../../../platform/artifactIntegrations/common/artifactLink.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
 import { ArtifactCatalog } from '../../contrib/artifact/browser/artifactCatalog.js';
@@ -19,16 +19,19 @@ const card = (title: string, fields: Partial<ArtifactCard> = {}): ArtifactCard =
 test('Artifact links accept draft and published document IDs but never document paths', () => {
 	for (const id of ['78a69096-9427-4e7d-b968-bcf3a3cec3ff', 'a'.repeat(64)]) {
 		const identity = { type: 'docs' as const, id };
-		const link = buildArtifactLink(identity, { id: 'work', folders: [] });
-		assert.deepEqual(parseArtifactLink(URI.parse(link.toString())), { identity, workspace: { id: 'work' } });
+		const link = URI.parse(`ash://artifact/open/docs/${id}?workspace=work`);
+		assert.deepEqual(parseArtifactLink(link), { identity, workspace: { id: 'work' } });
 	}
 	const id = '78a69096-9427-4e7d-b968-bcf3a3cec3ff';
 	for (const type of ['sheet', 'data'] as const) {
 		const identity = { type, id };
 		assert.deepEqual(parseArtifactKey(`${type}:${id}`), identity);
-		assert.deepEqual(parseArtifactLink(buildArtifactLink(identity, { id: 'work', folders: [] }))?.identity, identity);
+		assert.deepEqual(parseArtifactLink(URI.parse(`ash://artifact/open/${type}/${id}?workspace=work`))?.identity, identity);
 		assert.equal(parseArtifactKey(type + ':' + 'a'.repeat(64)), undefined);
 	}
+	assert.equal(parseArtifactLink(URI.parse(`ash-artifact://open/canvas/${id}?workspace=work`)), undefined);
+	const encodedWorkspace = encodeURIComponent(encodeURIComponent(JSON.stringify({ id: 'work' })));
+	assert.equal(parseArtifactLink(URI.parse(`ash://artifact/open/canvas/${id}?workspace=${encodedWorkspace}`)), undefined);
 	assert.equal(parseArtifactKey('table:' + id), undefined);
 	assert.equal(parseArtifactLink(URI.parse('ash://artifact/open/table/' + id + '?workspace=work')), undefined);
 	for (const value of ['file:///notes.docx', '../notes.docx', 'notes.docx', 'a'.repeat(63)]) {

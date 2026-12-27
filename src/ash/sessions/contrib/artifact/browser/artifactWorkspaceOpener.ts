@@ -1,14 +1,16 @@
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { URI } from '../../../../base/common/uri.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { restoreArtifactEntry } from '../../../common/artifactEditors.js';
+import { ArtifactEditor } from './artifactEditor.js';
+import { IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { activeChatDraft } from '../../chat/browser/chatDraftContext.js';
 import { LibraryEditor } from '../../library/browser/libraryEditor.js';
 import { showLibraryCommand } from '../../library/common/library.js';
 import { ArtifactsWidget } from './artifactsWidget.js';
 import { readArtifactState } from './artifactStorage.js';
-import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 
 export const activeModeKey = 'sessions.artifacts.activeMode';
 
@@ -37,9 +39,16 @@ export function prepareArtifactCatalog(accessor: ServicesAccessor, options?: IAg
 	};
 }
 
-export function restoreArtifactMode(accessor: ServicesAccessor): Promise<void> {
+export async function restoreArtifactMode(accessor: ServicesAccessor): Promise<void> {
 	const mode = readArtifactState(accessor.get(IStorageService), activeModeKey);
-	const contribution = mode && getArtifactWorkspace(mode);
-	return contribution ? contribution.open(accessor, { source: 'restore' })
-		: accessor.get(ICommandService).executeCommand(showLibraryCommand, 'restore');
+	const commands = accessor.get(ICommandService);
+	if (mode && !mode.includes('/')) {
+		// A retired resource can share an editor with a current mode but retain its own autosave.
+		const window = accessor.get(IAgentWindowService);
+		const entry = await restoreArtifactEntry(accessor.get(IInstantiationService), {
+			editorId: ArtifactEditor.ID, resource: URI.from({ scheme: 'ash-artifacts', path: '/' + mode }),
+		});
+		if (entry) return window.openEntry(entry, undefined, { source: 'restore' });
+	}
+	return commands.executeCommand(showLibraryCommand, 'restore');
 }

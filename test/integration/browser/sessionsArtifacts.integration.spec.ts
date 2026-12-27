@@ -4429,6 +4429,7 @@ test('Artifact details share the conversation and dock their views in the editor
 		await expect(page.getByRole('menuitem', { name: format, exact: true })).toBeVisible();
 		if (kind === 'design') {
 			await expect(page.getByRole('menuitem', { name: 'Save a copy', exact: true })).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: 'Export website', exact: true })).toBeVisible();
 			await page.screenshot({ path: testInfo.outputPath('design-export-menu.png') });
 		}
 		await page.keyboard.press('Escape');
@@ -4481,18 +4482,16 @@ test('Artifact details share the conversation and dock their views in the editor
 		await toggle.click();
 		await expect(dock).toBeHidden();
 	}
-	for (const mode of ['brand', 'sites']) {
-		await commands.runCommand(`sessions.artifacts.open.${mode}`);
-		await expect(editor.locator(`[data-artifact-mode="${mode}"]:visible`)).toBeVisible();
-		await showProperties.click();
-		const pane = dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${mode}Properties.view"]`);
-		await expect(pane).toBeVisible();
-		await expect(pane.locator('.ash-design-resources')).toBeVisible();
-		await expect(pane.locator('.ash-design-guide-row')).toHaveCount(1);
-		await expect(pane.locator('.ash-interaction-properties')).toHaveCount(0);
-		await expect(header.getByRole('heading')).toBeVisible();
-		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
-	}
+	await commands.runCommand('sessions.artifacts.open.brand');
+	await expect(editor.locator('[data-artifact-mode="brand"]:visible')).toBeVisible();
+	await showProperties.click();
+	const brandPane = dock.locator('[data-view-id="workbench.sessions.auxiliaryBar.brandProperties.view"]');
+	await expect(brandPane).toBeVisible();
+	await expect(brandPane.locator('.ash-design-resources')).toBeVisible();
+	await expect(brandPane.locator('.ash-design-guide-row')).toHaveCount(1);
+	await expect(brandPane.locator('.ash-interaction-properties')).toHaveCount(0);
+	await expect(header.getByRole('heading')).toBeVisible();
+	await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 	await commands.runCommand('workbench.action.document.new');
 	await expect(editor.locator('.stanza-arkdown-prose:visible')).toBeVisible();
 	await expect(conversation).toBeVisible();
@@ -4531,8 +4530,8 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await expect(title.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 	await title.press('Shift+F10');
 	const actions = page.getByRole('menu').getByRole('menuitem');
-	await expect(actions).toHaveCount(7);
-	for (const [index, name] of ['复制链接', '导出', '版本历史', '在新窗口中打开', '固定到侧栏', '重命名', '删除…'].entries()) {
+	await expect(actions).toHaveCount(6);
+	for (const [index, name] of ['导出', '版本历史', '在新窗口中打开', '固定到侧栏', '重命名', '删除…'].entries()) {
 		await expect(actions.nth(index)).toHaveAccessibleName(name);
 		const icon = actions.nth(index).locator('.ash-menu-leading-slot .ash-menu-action-icon');
 		await expect(icon).toBeVisible();
@@ -4595,8 +4594,7 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await expect(conversation).toBeVisible();
 });
 
-test('Saved artifact title actions keep the same document across link, pin, rename, pop out and delete', { tag: '@artifact-examples' }, async ({ page, context }) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('Saved artifact title actions keep the same document across link, pin, rename, pop out and delete', { tag: '@artifact-examples' }, async ({ page }) => {
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 	const menu = header.getByRole('button', { name: 'Artifact menu' });
@@ -4607,11 +4605,14 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 		await page.getByRole('menuitem', { name, exact: true }).click();
 	};
 	await home.click();
-	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides').click();
+	// Exercise local workspace navigation independently of the public Share action.
+	const grid = page.locator('.ash-artifacts-work-grid');
+	const card = grid.locator('.ash-artifacts-card.slides');
+	const id = (await card.getAttribute('data-artifact-workspace'))!.split(':')[1];
+	const link = `ash://artifact/open/canvas/${id}?workspace=sessions`;
+	await card.click();
 	await expect(activeTab).toHaveAccessibleName('Studio launch');
-	await chooseAction('Copy link');
-	const link = await page.evaluate(() => navigator.clipboard.readText());
-	expect(link).toMatch(/^ash:\/\/artifact\/open\/canvas\//u);
+	await expect(header.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
 	await chooseAction('Pin to sidebar');
 	await expect(sidebar.getByRole('button', { name: 'Studio launch', exact: true })).toBeVisible();
 	await chooseAction('Rename');
@@ -4682,6 +4683,272 @@ async function openArtifactDetails(page: Page): Promise<Locator> {
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
 	return page.locator('[data-part="auxiliarybar"]');
 }
+
+for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', 'motion'] as const) {
+	test(`${kind} shares one public link from the library and editor and uploads edits only on request`, { tag: '@artifact-examples' }, async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		const operations: string[] = [];
+		const uploads: { path: string; content: string; }[][] = [];
+		let owner: string | undefined, endpoint = '', expiresAt: number | undefined = Date.now() + 7 * 86_400_000;
+		await page.route('https://*/v1/shares/**', async route => {
+			const request = route.request();
+			const method = request.method();
+			const headers = { 'Access-Control-Allow-Origin': '*', 'X-Ash-Share-Protocol': '1', 'Access-Control-Expose-Headers': 'X-Ash-Share-Protocol' };
+			const authorization = request.headers().authorization;
+			owner ??= authorization;
+			endpoint ||= request.url();
+			expect(!!owner && owner === authorization && request.url().split('?')[0] === endpoint).toBe(true);
+			operations.push(method);
+			if (method === 'DELETE') return route.fulfill({ status: 204, headers });
+			if (method === 'PATCH') {
+				expect(request.headers()['if-match']).toBe('a'.repeat(64));
+				expect(new URL(request.url()).searchParams.get('ttl')).toBe('0');
+				expiresAt = undefined;
+				return route.fulfill({ headers, json: { version: 'a'.repeat(64), sharedAt: Date.now(), expiresAt } });
+			}
+			expect(method).toBe('PUT');
+			expect(request.headers()['if-match']).toBe(uploads.length ? 'a'.repeat(64) : undefined);
+			uploads.push(request.postDataJSON());
+			await route.fulfill({ status: uploads.length === 1 ? 201 : 200, headers, json: { version: (uploads.length === 1 ? 'a' : 'b').repeat(64), sharedAt: Date.now(), expiresAt } });
+		});
+		const library = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
+		await library.click();
+		const card = page.locator(`.ash-artifacts-work-grid .ash-artifacts-card.${kind}`);
+		await card.click({ button: 'right' });
+		await expect(page.getByRole('menuitem', { name: 'Copy link', exact: true })).toHaveCount(0);
+		await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+		const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
+		const action = (name: string) => page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name, exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
+		await expect(dialog).toContainText('No public link yet');
+		await expect(dialog.getByRole('button', { name: '7 days' })).toBeVisible();
+		const checkExports = async () => {
+			await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+			const formats = kind === 'docs' ? ['Word document (.docx)', 'Markdown file (.md)', 'PDF document (.pdf)']
+				: kind === 'sheet' || kind === 'data' ? ['Export CSV']
+					: kind === 'design' ? ['Export SVG', 'Export website']
+						: kind === 'whiteboard' ? ['Export PNG', 'Export SVG'] : ['Export SVG'];
+			for (const name of formats) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(dialog).toBeVisible();
+		};
+		await checkExports();
+		expect(operations).toEqual([]);
+		await dialog.getByRole('button', { name: 'Create and copy link' }).click();
+		await expect(dialog).toContainText('Share link copied to clipboard.');
+		expect(operations).toEqual(['PUT']);
+		const url = endpoint.replace('/v1/shares/', '/s/') + '/';
+		await expect(dialog).toContainText(url);
+		expect(uploads[0].map(file => file.path)).toEqual(kind === 'slides' ? ['index.html', 'slide-2/index.html'] : ['index.html']);
+		for (const file of uploads[0]) expect(file.content).not.toMatch(/<script|data-shape-id|ash-design-document|speakerNotes/);
+		if (kind === 'slides') {
+			expect(uploads[0][0].content).toContain('Studio launch');
+			expect(uploads[0][1].content).toContain('Launch schedule');
+		} else if (kind === 'whiteboard') {
+			expect(uploads[0][0].content).toContain('Invite five teammates');
+			expect(uploads[0][0].content).toContain('Share the release checklist');
+		} else if (kind === 'sheet') {
+			expect(uploads[0][0].content).toContain('<table');
+			expect(uploads[0][0].content).toContain('Mina');
+			expect(uploads[0][0].content).toContain('2400');
+		} else if (kind === 'docs') {
+			expect(uploads[0][0].content).toContain('Studio launch brief');
+			expect(uploads[0][0].content).toContain('Public launch');
+		} else if (kind === 'data') {
+			expect(uploads[0][0].content).toContain('Visits');
+			expect(uploads[0][0].content).toContain('ash-data-value');
+			expect(uploads[0][0].content).not.toMatch(/activeSourceId|queryId|sourceId/);
+		} else if (kind === 'motion') {
+			expect(uploads[0][0].content).toContain('Studio launch');
+			expect(uploads[0][0].content).toContain('@keyframes');
+			expect(uploads[0][0].content).toContain('prefers-reduced-motion');
+		} else {
+			expect(uploads[0][0].content).toContain('STUDIO / 01');
+		}
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+		await page.reload();
+		await page.locator('body[data-ready="true"]').waitFor();
+		if (!await card.isVisible()) await library.click();
+		await card.click();
+		await expect(action('Share')).toBeVisible();
+		for (const name of ['Publish', 'Publish update', 'Manage website']) await expect(action(name)).toHaveCount(0);
+		await action('Artifact menu').click();
+		await expect(page.getByRole('menuitem', { name: 'Copy link', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await action('Share').click();
+		await expect(dialog).toContainText(url);
+		expect(operations).toEqual(['PUT']);
+		await checkExports();
+		await dialog.getByRole('button', { name: 'Copy link', exact: true }).click();
+		await expect(dialog).toContainText('Share link copied to clipboard.');
+		await dialog.getByRole('button', { name: /^Expires / }).click();
+		await page.getByText('No expiration', { exact: true }).click();
+		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		if (kind === 'design') await canvas.press('f');
+		if (kind === 'sheet') await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 3, '=C2*3'));
+		if (kind === 'docs') {
+			await action('Comments').click();
+			const panel = page.getByRole('complementary', { name: 'Comments', exact: true });
+			await panel.getByRole('button', { name: 'New comment', exact: true }).click();
+			await panel.getByRole('textbox', { name: 'Comment text' }).fill('Private reviewer note');
+			await panel.getByRole('button', { name: 'Post comment' }).click();
+			await expect(panel.locator('.ash-docs-comment-body')).toHaveText('Private reviewer note');
+			await panel.getByRole('button', { name: 'Close comments' }).click();
+		}
+		expect(operations).toEqual(['PUT', 'PATCH']);
+		await action('Share').click();
+		await expect(dialog).toContainText(url);
+		expect(operations).toEqual(['PUT', 'PATCH']);
+		await dialog.getByRole('button', { name: 'Update shared copy' }).click();
+		await page.getByRole('button', { name: 'Update', exact: true }).click();
+		await expect(dialog).toContainText('Shared copy updated.');
+		await expect(dialog).toContainText(url);
+		expect(uploads[1]).toHaveLength(kind === 'design' || kind === 'slides' ? 2 : 1);
+		if (kind === 'sheet') {
+			expect(uploads[1][0].content).toContain('7200');
+			expect(uploads[1][0].content).not.toContain('=C2*3');
+		}
+		if (kind === 'docs') expect(uploads[1][0].content).not.toMatch(/Private reviewer note|ash-comments/);
+		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await action('Share').click();
+		await dialog.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+		await page.getByRole('dialog').filter({ hasText: 'Stop sharing?' }).getByRole('button', { name: 'Stop sharing', exact: true }).click();
+		await expect(dialog).toContainText('Sharing stopped.');
+		await expect(dialog).not.toContainText(url);
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+		await expect(action('Share')).toBeEnabled();
+		expect(operations).toEqual(['PUT', 'PATCH', 'PUT', 'DELETE']);
+	});
+}
+
+test('Brand uses the common Share panel for export and only enables creation with visible content', async ({ page }) => {
+	const requests: string[] = [];
+	await page.route('https://*/v1/shares/**', route => {
+		requests.push(route.request().method());
+		return route.abort();
+	});
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.brand');
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const share = header.getByRole('button', { name: 'Share', exact: true });
+	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
+	const create = dialog.getByRole('button', { name: 'Create and copy link' });
+	await share.click();
+	await expect(create).toBeDisabled();
+	await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Export SVG', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await page.getByRole('button', { name: 'Square asset', exact: true }).click();
+	await share.click();
+	await expect(create).toBeEnabled();
+	await expect(dialog.locator('.ash-share-preview img')).toBeVisible();
+	expect(requests).toEqual([]);
+});
+
+test('Share exports the selected Docs draft from the library without creating a link', { tag: '@artifact-examples' }, async ({ page }) => {
+	const requests: string[] = [];
+	await page.route('https://*/v1/shares/**', route => {
+		requests.push(route.request().method());
+		return route.abort();
+	});
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.docs').click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
+	await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+	const download = page.waitForEvent('download');
+	await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
+	const file = await download;
+	expect(file.suggestedFilename()).toMatch(/\.md$/u);
+	const stream = await file.createReadStream();
+	let markdown = '';
+	for await (const chunk of stream) markdown += chunk.toString();
+	expect(markdown).toContain('# Studio launch brief');
+	await expect(dialog).toHaveCount(0);
+	expect(requests).toEqual([]);
+});
+
+test('Share keeps the chosen lifetime on retry and never publishes just by opening or dismissing the panel', { tag: '@artifact-examples' }, async ({ page, context }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	const operations: string[] = [];
+	let endpoint: string | undefined;
+	await page.route('https://*/v1/shares/**', async route => {
+		const request = route.request();
+		const uri = new URL(request.url());
+		operations.push(request.method());
+		endpoint ??= uri.pathname;
+		expect(uri.pathname).toBe(endpoint);
+		const headers = { 'Access-Control-Allow-Origin': '*', 'X-Ash-Share-Protocol': '1', 'Access-Control-Expose-Headers': 'X-Ash-Share-Protocol' };
+		if (request.method() === 'PUT') expect(uri.searchParams.get('ttl')).toBe('3600');
+		// Simulate unreadable responses until a retry recovers the already-created link.
+		if (operations.length <= 2) return route.fulfill({ headers, json: {} });
+		const sharedAt = Date.now();
+		await route.fulfill({ headers, json: { version: 'c'.repeat(64), sharedAt, expiresAt: sharedAt + 3600000 } });
+	});
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides').click();
+	const share = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Share', exact: true });
+	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
+	await share.click();
+	await expect(dialog).toContainText('Speaker notes excluded');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await share.click();
+	await dialog.getByRole('button', { name: '7 days' }).click();
+	await page.getByText('1 hour', { exact: true }).click();
+	expect(operations).toEqual([]);
+	const create = dialog.getByRole('button', { name: 'Create and copy link' });
+	await create.click();
+	await expect(dialog).toContainText('The sharing service is unavailable');
+	await expect(dialog.getByRole('button', { name: '1 hour' })).toBeVisible();
+	await create.click();
+	await expect(dialog).toContainText('Share link copied to clipboard.');
+	expect(operations).toEqual(['PUT', 'GET', 'GET']);
+});
+
+test('Deleting a shared design requires confirmation and removes its public website', { tag: '@artifact-examples' }, async ({ page }) => {
+	const operations: string[] = [];
+	await page.route('https://*/v1/shares/**', async route => {
+		const method = route.request().method();
+		operations.push(method);
+		const headers = { 'Access-Control-Allow-Origin': '*', 'X-Ash-Share-Protocol': '1', 'Access-Control-Expose-Headers': 'X-Ash-Share-Protocol' };
+		if (method === 'DELETE') return route.fulfill({ status: 204, headers });
+		expect(method).toBe('PUT');
+		expect(new URL(route.request().url()).searchParams.get('ttl')).toBe('0');
+		await route.fulfill({ status: 201, headers, json: { version: 'b'.repeat(64), sharedAt: Date.now() } });
+	});
+	const library = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
+	const card = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design');
+	await library.click();
+	await card.click();
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	await header.getByRole('button', { name: 'Share', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('button', { name: '7 days' }).click();
+	await page.getByText('No expiration', { exact: true }).click();
+	await dialog.getByRole('button', { name: 'Create and copy link' }).click();
+	await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
+	await expect(dialog).toContainText('Anyone with the link can view');
+	await page.keyboard.press('Escape');
+	for (const choice of ['Cancel', 'Stop sharing and delete']) {
+		if (choice === 'Cancel') {
+			await header.getByRole('button', { name: 'Artifact menu' }).click();
+		} else {
+			await library.click();
+			await card.click({ button: 'right' });
+		}
+		await page.getByRole('menuitem', { name: 'Delete…', exact: true }).click();
+		await expect(dialog).toContainText('The public copy and the saved artifact will be deleted.');
+		expect(operations).toEqual(['PUT']);
+		await dialog.getByRole('button', { name: choice, exact: true }).click();
+	}
+	await expect(card).toHaveCount(0);
+	expect(operations).toEqual(['PUT', 'DELETE']);
+});
 
 test('Sessions Design interaction expressions, ordered conditional actions and custom springs run without changing variables', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
@@ -4918,29 +5185,6 @@ test('Whiteboard opens the shape picker from More Actions and returns focus on E
 	await page.keyboard.press('Escape');
 	await expect(picker).toBeHidden();
 	await expect(more).toBeFocused();
-});
-
-test('Sites selects pages in the editor toolbar and synchronizes local preview controls', async ({ page }) => {
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.sites');
-	const header = page.locator('.ash-artifact-editor-header:visible');
-	const pages = header.getByRole('combobox', { name: 'Pages', exact: true });
-	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="sites"]');
-	const tools = workspace.locator('.ash-floating-toolbar');
-	await expect(pages).toBeDisabled();
-	await expect(tools.getByRole('combobox', { name: 'Pages' })).toHaveCount(0);
-	const add = tools.getByRole('button', { name: 'Add web page', exact: true });
-	await add.click();
-	await add.click();
-	const second = await pages.inputValue();
-	await pages.selectOption({ index: 0 });
-	await tools.getByRole('button', { name: 'Preview pages', exact: true }).click();
-	const preview = workspace.getByRole('region', { name: 'Presentation preview' });
-	await expect(preview.getByRole('status')).toHaveText('1 of 2');
-	await preview.getByRole('button', { name: 'Next page' }).click();
-	await expect(pages).toHaveValue(second);
-	await preview.getByRole('button', { name: 'Close preview' }).click();
-	await expect(preview).toBeHidden();
-	await expect(pages).toBeFocused();
 });
 
 test('Sessions Artifacts Slides presents reordered pages and Brand undoes an entire variant batch', async ({ page }) => {

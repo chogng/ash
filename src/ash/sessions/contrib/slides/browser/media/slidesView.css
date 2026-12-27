@@ -1,231 +1,3 @@
-.ash-slides-grid ~ .ash-asset-picker:not([hidden]),
-.ash-artifacts-frame-preview:not([hidden]) ~ .ash-asset-picker:not([hidden]) {
-	display: none;
-}
-
-.ash-artifacts-workspace[data-artifact-mode="slides"] {
-	--ash-slide-sidebar-width: 160px;
-}
-
-/* The preview fills the editor up to the tab strip. */
-.ash-editor-title-control:has(
-	+ .ash-editor-group-content
-		.ash-artifacts-workspace[data-artifact-mode="slides"]
-		.ash-artifacts-frame-preview:not([hidden])
-),
-.ash-artifact-editor-header:has(
-	+ .ash-artifacts .ash-artifacts-frame-preview:not([hidden])
-) {
-	display: none;
-}
-
-.ash-artifact-title-actions[data-toolbar-kind="slides"] {
-	container-type: inline-size;
-	flex: 1 1 0;
-	min-width: 0;
-
-	.ash-artifacts-frame-selector {
-		font-size: 0;
-		gap: 0;
-
-		> select {
-			background: transparent;
-			border: none;
-			font-size: var(--ash-fontSize-label1);
-		}
-	}
-
-	@container (width < 530px) {
-		[data-action-id="sessions.artifacts.assets"] .ash-button-label {
-			display: none;
-		}
-	}
-
-	@container (width < 360px) {
-		[data-action-id="sessions.artifacts.slides.add"] .ash-button-label {
-			display: none;
-		}
-	}
-}
-
-.ash-slides-view-menu .ash-slides-zoom {
-	--ash-list-rowHeight: var(--ash-sessions-inline-action-size);
-	--ash-button-icon-font-size: var(--ash-lxiconFontSize);
-
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size40);
-	padding-inline-start: var(--ash-menu-content-inset);
-
-	> .ash-action-bar {
-		flex: none;
-		margin-inline-start: auto;
-		align-items: center;
-		gap: inherit;
-	}
-
-	.ash-action-bar > span {
-		min-width: var(--ash-spacing-size400);
-		text-align: center;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.ash-button.icon-only {
-		width: var(--ash-toolbar-actionSize);
-		padding: 0;
-		justify-content: center;
-	}
-}
-
-/* Only the active control takes the menu highlight. */
-.ash-slides-view-menu.pointer-navigation
-	.ash-slides-zoom
-	.ash-button:not(:hover),
-.ash-slides-view-menu:not(.pointer-navigation)
-	.ash-slides-zoom
-	.ash-button:not(:focus) {
-	color: inherit;
-	background: transparent;
-	outline: none;
-}
-
-.ash-slides-view-menu.pointer-navigation .ash-slides-zoom .icon-only:hover,
-.ash-slides-view-menu:not(.pointer-navigation)
-	.ash-slides-zoom
-	.icon-only:focus {
-	color: var(--ash-menu-selectionForeground);
-	background: var(--ash-menu-selectionBackground);
-}
-
-.ash-artifacts-workspace[data-artifact-mode="slides"]
-	.ash-sessions-design-stage
-	> .ash-floating-toolbar:not(.ash-slide-shape-toolbar) {
-	--ash-actionBar-gap: var(--ash-spacing-size40);
-
-	.ash-slides-ask {
-		border-color: transparent;
-		padding-inline: var(--ash-spacing-size80);
-
-		&:not(:hover, :active) {
-			background: color-mix(in srgb, currentColor 6%, transparent);
-		}
-	}
-}
-
-.ash-slide-shape-handles {
-	position: absolute;
-	inset: 0 auto auto 0;
-	pointer-events: none;
-
-	[data-canvas-resize] {
-		position: absolute;
-		inset: 0 auto auto 0;
-		width: 16px;
-		height: 16px;
-		translate: -50% -50%;
-		pointer-events: auto;
-		cursor: nwse-resize;
-
-		&::before {
-			content: "";
-			position: absolute;
-			inset: 2px;
-			background: var(--ash-editor-background);
-			border: 2px solid var(--ash-focusBorder);
-			border-radius: var(--ash-cornerRadius-small);
-		}
-	}
-
-	[data-canvas-resize$="e"] {
-		left: 100%;
-	}
-
-	[data-canvas-resize^="s"] {
-		top: 100%;
-	}
-
-	[data-canvas-resize="ne"],
-	[data-canvas-resize="sw"] {
-		cursor: nesw-resize;
-	}
-}
-
-.ash-sessions-design-stage > .ash-floating-toolbar.ash-slide-shape-toolbar {
-	position: absolute;
-	margin: 0;
-	z-index: 1;
-	gap: 0;
-	--ash-actionBar-gap: 0px;
-
-	.ash-color-picker-input {
-		background: transparent;
-		border: none;
-		min-height: var(--ash-toolbar-actionSize);
-		flex: none;
-	}
-
-	.ash-color-picker-input-fields {
-		display: none;
-	}
-
-	.ash-color-picker-input-swatch {
-		width: var(--ash-toolbar-actionSize);
-		min-width: 0;
-		border-radius: var(--ash-cornerRadius-small);
-	}
-
-	.ash-color-picker-input-swatch:focus-visible {
-		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	}
-
-	.ash-color-picker-input-preview {
-		width: var(--ash-spacing-size200);
-		height: var(--ash-spacing-size200);
-	}
-}
-
-.ash-canvas-viewport.moving ~ .ash-slide-shape-toolbar {
-	visibility: hidden;
-}
-
-.ash-slide-shapes {
-	display: grid;
-	grid-template-columns: repeat(4, 28px);
-	padding: var(--ash-spacing-size60);
-	gap: var(--ash-spacing-size40);
-
-	.ash-button.ash-button-standard {
-		width: 28px;
-		height: 28px;
-		padding: 0;
-	}
-
-	.ash-button.checked {
-		color: var(--ash-menu-check-foreground, currentColor);
-		background: color-mix(in srgb, currentColor 12%, transparent);
-	}
-}
-
-.ash-slide-shape-icon {
-	width: 20px;
-	height: 20px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.3;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-}
-
-.ash-artifacts-workspace[data-artifact-mode="slides"]
-	.ash-artifacts-preview-scene
-	[tabindex="0"] {
-	cursor: pointer;
-
-	&:focus-visible {
-		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	}
-}
-
 .ash-artifacts-workspace[data-artifact-mode="slides"] {
 	--ash-fade-surface: color-mix(
 		in srgb,
@@ -235,6 +7,8 @@
 	background-color: var(--ash-fade-surface);
 
 	.ash-sessions-design-view {
+		position: relative;
+		anchor-scope: --slide-fit;
 		container-type: inline-size;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -294,12 +68,16 @@
 		}
 	}
 
+	/* Keep the rail centered on the slide when the toolbar or notes change height. */
 	.ash-slide-navigation {
-		grid-area: 1 / 1;
+		position: absolute;
+		position-anchor: --slide-fit;
+		inset-inline: 0;
+		top: anchor(top);
+		bottom: anchor(bottom);
 		container-type: size;
 		display: flex;
 		align-items: center;
-		margin-block: var(--ash-spacing-size120) 58px;
 		margin-inline: var(--ash-spacing-size40);
 		z-index: 1;
 		pointer-events: none;
@@ -391,6 +169,7 @@
 		}
 
 		> .ash-canvas-page-fit {
+			anchor-name: --slide-fit;
 			flex: 1;
 			pointer-events: none;
 		}
@@ -518,73 +297,6 @@
 	}
 }
 
-.ash-slide-layout-preview {
-	display: block;
-	width: 100%;
-	aspect-ratio: 16 / 9;
-	border-radius: var(--ash-cornerRadius-large);
-	color-scheme: light;
-	background: Canvas;
-	overflow: hidden;
-	pointer-events: none;
-}
-
-.ash-slides-empty {
-	.ash-canvas-start-preview {
-		padding: var(--ash-spacing-size60);
-	}
-
-	p {
-		margin-bottom: var(--ash-spacing-size240);
-	}
-}
-
-.ash-slide-layouts:not([hidden]) {
-	display: flex;
-	z-index: 1;
-	align-self: center;
-	max-inline-size: calc(100% - var(--ash-spacing-size240));
-	/* Keep layout names legible when a zoomed slide extends underneath them. */
-	background: var(--ash-fade-surface);
-	border-radius: var(--ash-cornerRadius-xLarge);
-	justify-content: safe center;
-	gap: var(--ash-spacing-size60);
-	margin-block: calc(-1 * var(--ash-spacing-size120)) auto;
-	padding: var(--ash-spacing-size80);
-	overflow-x: auto;
-	scroll-padding-inline: var(--ash-spacing-size80);
-	flex: none;
-
-	.ash-button {
-		flex: 0 1 88px;
-		flex-direction: column;
-		gap: var(--ash-spacing-size80);
-		font-size: var(--ash-fontSize-label2);
-		color: var(--ash-description-foreground);
-		padding: var(--ash-spacing-size40);
-	}
-
-	.ash-slide-layout-preview {
-		width: 74px;
-		border-radius: var(--ash-cornerRadius-medium);
-		outline: var(--ash-strokeThickness) solid var(--ash-border);
-	}
-
-	.ash-button:is(:hover, :focus-visible, [aria-pressed="true"]) {
-		color: var(--ash-foreground);
-		background: transparent;
-	}
-
-	.ash-button:hover .ash-slide-layout-preview {
-		outline-color: var(--ash-description-foreground);
-	}
-
-	.ash-button[aria-pressed="true"] .ash-slide-layout-preview {
-		outline: 2px solid var(--ash-focusBorder);
-		outline-offset: 1px;
-	}
-}
-
 .ash-slide-import-image {
 	display: grid;
 	place-items: center;
@@ -615,4 +327,53 @@
 		outline: 3px solid var(--ash-focusBorder);
 		outline-offset: -3px;
 	}
+}
+
+.ash-slides-view-menu .ash-slides-zoom {
+	--ash-list-rowHeight: var(--ash-sessions-inline-action-size);
+	--ash-button-icon-font-size: var(--ash-lxiconFontSize);
+
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	padding-inline-start: var(--ash-menu-content-inset);
+
+	> .ash-action-bar {
+		flex: none;
+		margin-inline-start: auto;
+		align-items: center;
+		gap: inherit;
+	}
+
+	.ash-action-bar > span {
+		min-width: var(--ash-spacing-size400);
+		text-align: center;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ash-button.icon-only {
+		width: var(--ash-toolbar-actionSize);
+		padding: 0;
+		justify-content: center;
+	}
+}
+
+/* Only the active control takes the menu highlight. */
+.ash-slides-view-menu.pointer-navigation
+	.ash-slides-zoom
+	.ash-button:not(:hover),
+.ash-slides-view-menu:not(.pointer-navigation)
+	.ash-slides-zoom
+	.ash-button:not(:focus) {
+	color: inherit;
+	background: transparent;
+	outline: none;
+}
+
+.ash-slides-view-menu.pointer-navigation .ash-slides-zoom .icon-only:hover,
+.ash-slides-view-menu:not(.pointer-navigation)
+	.ash-slides-zoom
+	.icon-only:focus {
+	color: var(--ash-menu-selectionForeground);
+	background: var(--ash-menu-selectionBackground);
 }

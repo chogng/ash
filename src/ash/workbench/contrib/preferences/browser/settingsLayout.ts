@@ -769,7 +769,7 @@ export const SettingsNavigation = [
 						id: 'chat-share-services',
 						label: localize('settings.chatSharing.label', 'Sharing'),
 						description: '',
-						settings: ['sessions.chat.shareServiceUrl', 'sessions.chat.privateShareServiceUrl'],
+						settings: ['sessions.share.serviceUrl', 'sessions.chat.privateShareServiceUrl'],
 					},
 				],
 			},

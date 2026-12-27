@@ -3,7 +3,6 @@ import { SubmenuItemAction } from '../../../../platform/actions/common/actions.j
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
-import { csvExport } from '../../../common/delimitedText.js';
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
 import type { ArtifactDraft } from '../../artifact/common/artifactDraftService.js';
 import { DataEditorWidget, DataViewItem, sourceOptions, sourcesMenu, viewMenu } from './dataEditorWidget.js';
@@ -30,7 +29,6 @@ export class DataEditor extends ArtifactDraftEditor<DataEditorWidget> {
 		},
 	};
 	protected override readonly kind = 'data' as const;
-	protected override readonly exportFormat = csvExport;
 
 	protected override createWidget(document: Document, title: string, source: ArtifactDraft): DataEditorWidget {
 		if (source.kind !== 'data') throw new TypeError('Unexpected artifact kind');

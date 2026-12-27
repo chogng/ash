@@ -6,7 +6,7 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { getActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { type MenuId, MenuItemAction, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
-import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IFileService } from '../../../../../platform/files/common/files.js';
@@ -16,9 +16,9 @@ import type { ArkdownEditorPane } from '../../../../../workbench/contrib/markdow
 import { defaultDocsTypography, DocsFontFamily, type DocsTypography } from '../../../../../workbench/contrib/markdown/common/arkdownTypography.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactKindContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import type { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
-import type { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import { artifactFloatingToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
 import { DocsToolbar } from '../../browser/docsToolbar.js';
 
@@ -36,6 +36,7 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 		{ id: 'arkdown.editor.toggleMode', label: 'Show Markdown source', tooltip: 'Show Markdown source', enabled: true, run: () => { } },
 	];
 	const widget = {
+		getSelectedText: () => 'selected passage',
 		hasTableSelection: options.tableSelection === true,
 		get isPageWide() { return wide; }, togglePageWidth: () => { wide = !wide; },
 		getMode: () => 'rich', getSelectionFormatting: () => ({ list: 'task', heading: 0 }), canIndentList: () => true,
@@ -46,14 +47,16 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 	const store = new DisposableStore();
 	const context = store.add(new ContextKeyService());
 	ArtifactKindContext.bindTo(context).set('docs');
-	const menus = new MenuService(store.add(new CommandService(store.add(new InstantiationService()))), context);
+	const services = store.add(new InstantiationService());
+	const menus = new MenuService(store.add(new CommandService(services)), context);
 	const configuration = { onDidChangeConfiguration: Event.None, getValue: () => false } as unknown as IConfigurationService;
-	const toolbar = store.add(new DocsToolbar(editor, () => 'Document', () => { }, {} as IDialogService, {} as IChatSessionNavigationService, {} as IAgentWindowService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService, context, menus));
+	services.registerInstance(IConfigurationService, configuration);
+	const toolbar = store.add(new DocsToolbar(editor, () => 'Document', () => { }, {} as IDialogService, services, {} as IAgentWindowService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService, context, menus));
 	toolbar.update();
 	const read = () => getActionBarActions(menus.getMenuActions(Menus.ArtifactFloatingToolbar,
 		{ arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }), artifactFloatingToolbarOptions.primaryGroup);
 	return {
-		toolbar, dispose: () => store.dispose(),
+		toolbar, services, dispose: () => store.dispose(),
 		actions: () => read().primary,
 		comments: (menu: MenuId) => menus.getMenuActions(menu).flatMap(([, actions]) => actions).find(item => item.id === 'sessions.docs.comments'),
 		typography: () => toolbar.getContextActions().find(action => action.id === 'sessions.docs.typography')!,
@@ -83,6 +86,30 @@ test('shared menu contributions retain the originating document and its scoped s
 		assert.notEqual(width().label, before);
 		assert.equal(other().label, before);
 	} finally { first.dispose(); second.dispose(); }
+});
+
+test('Ask Ash appends only to the original thread while the document remains open', async () => {
+	const value = fixture();
+	try {
+		let threadId = 'first';
+		const drafts: string[] = [];
+		let onShow = () => { };
+		value.services.registerInstance(IAgentWindowService, {
+			setConversationVisible: async () => onShow(),
+		} as unknown as IAgentWindowService);
+		value.services.registerInstance(IChatSessionNavigationService, {
+			getActiveConversation: () => ({ sessionId: 'session', threadId }),
+			appendToActiveDraft: (text: string) => drafts.push(text),
+		} as unknown as IChatSessionNavigationService);
+		const ask = value.actions().find(action => action.id === 'sessions.docs.askAsh')!;
+		await ask.run();
+		assert.match(drafts[0], /selected passage/u);
+		onShow = () => { threadId = 'second'; };
+		await ask.run();
+		onShow = () => value.toolbar.dispose();
+		await ask.run();
+		assert.equal(drafts.length, 1);
+	} finally { value.dispose(); }
 });
 
 test('text style dropdown omits the inline actions already visible in the selection toolbar', () => {

@@ -1,3 +1,4 @@
+import { docsExportActions, docsShareSource } from './docsShare.js';
 import '../../../../base/browser/ui/edgeFade.css';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
@@ -9,7 +10,7 @@ import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/brows
 import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IArtifactAutoSaveService } from '../../../../workbench/services/sessions/common/artifactAutoSaveService.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
-import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
+import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -63,9 +64,10 @@ export class DocsEditorPane extends EditorPane {
 	private status!: HTMLElement;
 	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly copyListeners = this._register(new MutableDisposable<DisposableStore>());
+	public shareSource?: ReturnType<typeof docsShareSource>;
 	private documentInput: IResourceEditorInput | undefined;
 	private readonly autoSaveScope = this._register(new MutableDisposable());
-	private exportActions: readonly Action[] = [];
+	private exportActions: readonly IAction[] = [];
 	private toolbar!: FloatingToolbar;
 	docsToolbar!: DocsToolbar;
 	private contextMenu!: ArtifactContextMenu;
@@ -177,11 +179,7 @@ export class DocsEditorPane extends EditorPane {
 		}));
 		super.create(this.root);
 		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.root);
-		this.exportActions = getDocsExportFormats().map(format => {
-			const action = this._register(new Action(`sessions.docs.export.${format.id}`, format.label, '', true, () => this.exportFile(format.id)));
-			action.icon = format.icon;
-			return action;
-		});
+		this.exportActions = docsExportActions(format => this.exportFile(format));
 		this.refreshActions();
 	}
 
@@ -214,6 +212,9 @@ export class DocsEditorPane extends EditorPane {
 		this.root.dataset.docsFormat = word ? 'docx' : 'markdown';
 		this.updateStatus();
 		this.documentInput = input;
+		this.shareSource = docsShareSource(input.resource, () => input.label ?? basename(input.resource),
+			() => this.exportText('markdown'), this.exportActions, () => this.documentInput === input && this.isVisible() && !this.isDisposed);
+		this.artifactEditorToolbar.setShareSource(this.shareSource);
 		this.artifactEditorToolbar.toolbar.context = this;
 		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, this, this.main, {
 			documentId: assetDocumentId(input.resource),
@@ -246,7 +247,11 @@ export class DocsEditorPane extends EditorPane {
 		this.refreshActions();
 	}
 
-	override clearInput(): void { this.assets.clear(); this.copyListeners.clear(); this.hidePreview(); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
+	override clearInput(): void {
+		this.shareSource = undefined;
+		this.artifactEditorToolbar?.setShareSource(undefined);
+		this.assets.clear(); this.copyListeners.clear(); this.hidePreview(); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput();
+	}
 	override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
 		this.root.style.height = `${dimension.height}px`;

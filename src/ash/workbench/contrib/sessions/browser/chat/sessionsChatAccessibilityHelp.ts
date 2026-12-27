@@ -7,7 +7,7 @@ export function getChatBrowserAccessibilityHelp(): string {
 }
 
 export function getAshShareAccessibilityHelp(): string {
-	return localize('sessions.chat.shareAccessibilityHelp', 'For a saved Ash chat, choose Share in the title bar to preview a read-only snapshot. Use Tab to reach Valid for and choose a duration, then choose Create Link. The same dialog shows the link. Choose Copy Link to copy it or press Escape to close the dialog. Choose Share again to copy the link or change its duration. To revoke a link, use Revoke Ash Share Link from the Command Palette.');
+	return localize('sessions.chat.shareAccessibilityHelp', 'For a saved Ash chat, choose Share in the title bar to preview the read-only snapshot. Tab to the expiration button to choose a duration, then choose Create and copy link. Press Escape to close the dialog. Choose Share again to copy the link, change its expiration or stop sharing. Revoke Ash Share Link in the Command Palette lists links for other chats.');
 }
 
 /** Product-specific help appended by the shared input's accessibility provider. */
