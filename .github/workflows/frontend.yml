@@ -96,7 +96,8 @@ jobs:
 
   check:
     name: ${{ matrix.surface }} (${{ matrix.runner }})
-    needs: contracts
+    # The desktop report must survive unrelated frontend contract failures.
+    # Both jobs still contribute to the blocking CI verdict.
     strategy:
       fail-fast: false
       matrix:
@@ -178,6 +179,27 @@ jobs:
         with:
           path: .build/desktop-addons
           key: ${{ steps.desktop-addons.outputs.cache-primary-key }}
+      - name: Prepare connected Electron
+        if: matrix.surface == 'electron'
+        run: pnpm run prepare:backend
+      - name: Measure Workflow list latency on the PR merge
+        id: workflow-retest
+        if: runner.os == 'macOS' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ASH_WORKFLOW_SAMPLES: ${{ runner.temp }}/ash-workflow-samples.json
+        run: |
+          : > "$ASH_WORKFLOW_SAMPLES"
+          pnpm run test:smoke:desktop:no-compile test/smoke/areas/sessions/symphony.spec.ts --grep 'Workflow repairs an accepted Symphony issue'
+          python3 -B scripts/workflow_retest.py
+      - name: Retain the verified Workflow list latency for this PR
+        if: steps.workflow-retest.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ash-workflow-retest
+          path: ${{ runner.temp }}/retest.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - name: Test browser integration
         if: matrix.surface == 'browser'
         run: pnpm run test:browser:integration:prepared --project=chromium --project=chrome-gpu
@@ -202,30 +224,13 @@ jobs:
         if: matrix.surface == 'electron'
         run: pnpm run bundle:web:full
       - name: Test connected Electron
-        id: connected-electron
         if: matrix.surface == 'electron'
-        env:
-          ASH_WORKFLOW_RETEST: ${{ runner.os == 'macOS' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '' }}
         run: |
-          pnpm run prepare:backend
-          if [[ "$ASH_WORKFLOW_RETEST" == 1 ]]; then
-            export ASH_WORKFLOW_SAMPLES="$RUNNER_TEMP/ash-workflow-samples.json"
-            : > "$ASH_WORKFLOW_SAMPLES"
+          exclude="Mock Agent Task loop"
+          if [[ "${{ steps.workflow-retest.outcome }}" == success ]]; then
+            exclude="$exclude|Workflow repairs an accepted Symphony issue"
           fi
-          pnpm run test:smoke:desktop:no-compile --grep-invert "Mock Agent Task loop"
-          if [[ "$ASH_WORKFLOW_RETEST" == 1 ]]; then
-            python3 -B scripts/workflow_retest.py
-            echo "retest=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Retain the verified Workflow list latency for this PR
-        if: steps.connected-electron.outputs.retest == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ash-workflow-retest
-          path: ${{ runner.temp }}/retest.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
+          pnpm run test:smoke:desktop:no-compile --grep-invert "$exclude"
       - name: Test mock Agent process and shell Task execution
         if: matrix.surface == 'electron'
         # Real Agent/Core, approval, TaskService, exec-server and Desktop UI;
