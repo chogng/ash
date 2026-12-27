@@ -30,7 +30,7 @@
 }
 
 .ash-chat-answer-error {
-	color: var(--ash-errorForeground);
+	color: var(--ash-error-foreground);
 }
 
 .ash-chat-question-answer > div:not([hidden]) {
