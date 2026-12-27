@@ -10,9 +10,11 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IExtensionResourceLoaderService } from '../../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ColorScheme } from '../../../../platform/theme/common/theme.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -38,6 +40,7 @@ import { encodeScene, normalizeThemeName, recipeId, resolveScene, resolveThemeCo
 import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
 const prefix = 'sessions.scene.';
+const selectedEffect = 'sessions.homeEffect.selected';
 const defaults = SessionsConfiguration.conversationScene;
 const homeContexts = [ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext];
 
@@ -91,15 +94,55 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private readonly surfaces = this._register(new ModSlots());
 	private readonly homeEffect = this._register(new MutableDisposable<HomeEffect>());
 	private readonly effects = new Map<string, ModHomeEffect>();
+	private readonly effectCommand = this._register(new MutableDisposable());
 
 	registerHomeEffect(effect: ModHomeEffect) {
 		this.effects.set(effect.key, effect);
+		if (!this.effectCommand.value) {
+			const pickEffect = (quickInput: IQuickInputService) => this.pickHomeEffect(quickInput);
+			this.effectCommand.value = registerAction2(class extends Action2 {
+				constructor() {
+					super({ id: 'sessions.selectHomeEffect', title: localize2('sessions.homeEffect.select', 'Select New Chat Effect'), f1: true });
+				}
+				run(accessor: ServicesAccessor) { return pickEffect(accessor.get(IQuickInputService)); }
+			});
+		}
 		this.schedule();
 		return toDisposable(() => {
 			if (this.effects.get(effect.key) !== effect) return;
 			this.effects.delete(effect.key);
+			if (!this.effects.size) this.effectCommand.clear();
 			if (this.homeEffect.value?.provider === effect) this.homeEffect.clear();
 			this.schedule();
+		});
+	}
+
+	// A window leases its animation budget to one provider at a time. An absent
+	// choice falls back without overwriting the user's preference during reload.
+	private selectedHomeEffect(): ModHomeEffect | undefined {
+		const key = this.storage.get(selectedEffect, StorageScope.PROFILE);
+		return (key && this.effects.get(key)) || this.effects.values().next().value;
+	}
+
+	private async pickHomeEffect(quickInput: IQuickInputService): Promise<void> {
+		using lifetime = new DisposableStore();
+		const picker = lifetime.add(quickInput.createQuickPick<IQuickPickItem & { effect: ModHomeEffect; }>());
+		picker.placeholder = picker.ariaLabel = localize('sessions.homeEffect.select', 'Select New Chat Effect');
+		const selected = this.selectedHomeEffect();
+		picker.items = Array.from(this.effects.values(), effect => ({
+			effect, label: effect.label, description: selected === effect ? localize('sessions.homeEffect.current', 'Current') : undefined,
+		}));
+		await new Promise<void>(resolve => {
+			lifetime.add(picker.onDidHide(() => resolve()));
+			lifetime.add(picker.onDidAccept(() => {
+				const effect = picker.selectedItems[0]?.effect;
+				if (effect && this.effects.get(effect.key) === effect) {
+					this.storage.store(selectedEffect, effect.key, StorageScope.PROFILE, StorageTarget.USER);
+					this.storage.store(HomeEffect.preferenceKey(effect), true, StorageScope.PROFILE, StorageTarget.USER);
+				}
+				picker.hide();
+			}));
+			picker.show();
 		});
 	}
 
@@ -169,6 +212,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		this._register(storage.onDidChangeValue(e => {
 			if (e.scope !== StorageScope.PROFILE) return;
 			if (e.external && ThemeLibrary.isEntry(e.key)) this.picker?.hide();
+			if (e.key === selectedEffect) this.schedule();
 			if (!e.key.startsWith(prefix)) return;
 			if (e.external && e.key.startsWith(prefix + 'project')) void this.refreshProjects();
 			this.schedule();
@@ -317,7 +361,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		const inherited = new Set<HTMLElement>();
 		const root = this.layout.mainContainer;
 		const active = this.target(this.views.activePane.get());
-		const provider = this.effects.values().next().value;
+		const provider = this.selectedHomeEffect();
 		const home = provider && active?.draft && (scheme === ColorScheme.Light || scheme === ColorScheme.Dark)
 			&& (this.contexts.getValue(ChatConversationPageContext.key) || this.contexts.getValue(CodeConversationPageContext.key))
 			&& !this.contexts.getValue(ConversationCoveredContext.key) && !this.contexts.getValue(SessionsPartHiddenContext.key)

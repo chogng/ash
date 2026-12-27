@@ -1,4 +1,6 @@
 import type { HomeEffectAlternateCanvas, HomeEffectRenderer, HomeEffectSurface } from '@ash/sdk';
+import { createHomeEffectScene } from './homeEffectScene.js';
+import { createHomeEffectAnimation } from './homeEffectAnimation.js';
 import type { HomeEffectEvent, HomeEffectReply, HomeEffectTransfer } from '../../services/extensions/browser/homeEffectProtocol.js';
 import type { BrowserExtensionHostRequest } from '../../services/extensions/common/extensionHostProtocol.js';
 import type { JsonValue } from '../../../platform/extensions/common/extensionHostApi.js';
@@ -30,6 +32,8 @@ function attachHomeEffect(canvas: OffscreenCanvas, port: MessagePort): void {
 	try {
 		const surface: HomeEffectSurface = {
 			canvas,
+			scene: scene => surface.animate(createHomeEffectScene(scene)),
+			animate: animation => createHomeEffectAnimation(surface, animation),
 			getAlternateCanvas: () => alternate ??= new Promise<HomeEffectAlternateCanvas | undefined>(resolve => {
 				resolveAlternate = resolve;
 				reply({ type: 'requestAlternateCanvas' });

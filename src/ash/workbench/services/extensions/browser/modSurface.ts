@@ -8,6 +8,7 @@ export interface HomeEffectHost {
 	attachHomeEffect(source: ExtensionClientSource, registrationId: string, canvas: OffscreenCanvas, port: MessagePort): void;
 }
 export interface ModHomeEffect {
+	readonly label: string;
 	readonly key: string;
 	readonly toggle: HomeEffectToggle;
 	attach(canvas: OffscreenCanvas, port: MessagePort): void;

@@ -1,10 +1,9 @@
-import type { HomeEffectBounds, HomeEffectLayout, HomeEffectPointer } from '@ash/sdk';
+import type { HomeEffectBounds, HomeEffectLayer as Layer, HomeEffectLayout, HomeEffectPointer } from '@ash/sdk';
 
 type Point = { x: number; y: number; };
 type Velocity = { vx: number; vy: number; };
 type Ball = Point & { radius: number; vy: number; base?: Ball; };
 type Flake = Point & Velocity & { phase: number; depth: number; };
-export type Layer = { kind: 'dots' | 'polygon'; color: string; points: number[]; };
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
@@ -159,14 +158,14 @@ class SnowDrift {
 			edge.push(x + i * spacing, y - round(this.depths[i]));
 		}
 		edge.push(x + box.width, y);
-		layers.push({ kind: 'polygon', color: shade, points: edge });
+		layers.push({ kind: 'area', color: shade, points: edge });
 		if (peak > 1.5) {
 			const height = Math.ceil(peak) + 7;
 			handles.push({ x: x + 10, y: y - height, width: Math.max(0, box.width - 20), height });
 			const cap = [x, y - 1];
 			for (let i = 0; i < this.depths.length; i++) cap.push(x + i * spacing, y - Math.max(1, round(this.depths[i] - 1)));
 			cap.push(x + box.width, y - 1);
-			layers.push({ kind: 'polygon', color: body, points: cap });
+			layers.push({ kind: 'area', color: body, points: cap });
 		}
 		for (const ball of this.balls) {
 			const cx = x + ball.x, cy = y + ball.y, r = ball.radius;
@@ -175,7 +174,7 @@ class SnowDrift {
 			dots(body, [cx - r * .08, cy - r * .13, r * .84, .95]);
 			if (ball.base && !this.balls.some(other => other.base === ball)) {
 				dots('#445673', [cx - r * .34, cy - r * .15, r * .12, 1, cx + r * .34, cy - r * .15, r * .12, 1]);
-				layers.push({ kind: 'polygon', color: '#ec8942', points: [cx - 1, cy, cx + r * .68, cy + r * .16, cx - 1, cy + r * .28] });
+				layers.push({ kind: 'triangle', color: '#ec8942', points: [cx - 1, cy, cx + r * .68, cy + r * .16, cx - 1, cy + r * .28] });
 			}
 		}
 		if (this.spray.length) dots(shade, this.spray.flatMap(grain => [x + round(grain.x), y + round(grain.y), 1, 1]));
@@ -187,10 +186,11 @@ const round = (n: number) => Math.round(n * 10) / 10;
 export function createSnow() {
 	const drift = new SnowDrift();
 	const flakes: Flake[] = [];
+	let points = new Float32Array(0);
 	let wind: (Point & Velocity & { energy: number; })[] = [];
 	let age = 0, idle = 0, lastHeight = Infinity;
 	let lastPointer: (Point & { time: number; }) | undefined;
-	return ({ width, height, composer, dark, reducedMotion }: HomeEffectLayout, delta: number, pointers: readonly HomeEffectPointer[]) => {
+	return ({ width, height, composer, dark, reducedMotion }: HomeEffectLayout, delta: number, pointers: readonly HomeEffectPointer[], maxParticles = 1800) => {
 		const layers: Layer[] = [], handles: HomeEffectBounds[] = [];
 		const dt = reducedMotion ? 0 : delta;
 		age += dt;
@@ -216,9 +216,9 @@ export function createSnow() {
 			}
 			lastPointer = point.kind === 'leave' ? undefined : { ...point, time: age };
 		}
-		wind = wind.filter(gust => (gust.energy *= Math.exp(-dt / .8)) > .05).slice(-18);
+		if (wind.length) wind = wind.filter(gust => (gust.energy *= Math.exp(-dt / .8)) > .05).slice(-18);
 		const storm = clamp((idle - 300) / 3300, 0, 1);
-		const count = Math.min(1800, Math.round(width * height / (dark ? 11000 : 5000) * (1 + storm * 6)));
+		const count = Math.min(1800, maxParticles, Math.round(width * height / (dark ? 11000 : 5000) * (1 + storm * 6)));
 		while (flakes.length < count) {
 			flakes.push({
 				x: Math.random() * width, y: Math.random() * height, vx: 0, vy: 0,
@@ -226,7 +226,9 @@ export function createSnow() {
 			});
 		}
 		flakes.length = count;
-		const points: number[] = [];
+		// Two packed dots per visible flake. Ash consumes this view before the next step.
+		if (points.length < count * 8) points = new Float32Array(Math.ceil(count / 64) * 64 * 8);
+		let offset = 0;
 		for (const flake of flakes) {
 			const { phase, depth } = flake;
 			let vx = storm ** 2 * (62 + 24 * Math.sin(age / 2.3));
@@ -259,13 +261,19 @@ export function createSnow() {
 			if (opacity > 0) {
 				const radius = (.92 + depth * .63) * (dark ? 1 : 1.26);
 				const alpha = opacity * (dark ? .4 + .27 * depth : 1);
-				points.push(round(x), round(y), round(radius), round(alpha));
+				points[offset++] = round(x);
+				points[offset++] = round(y);
+				points[offset++] = round(radius);
+				points[offset++] = round(alpha);
 				// A smaller offset lobe breaks up the circular silhouette as the flake tumbles.
 				const angle = phase + age * (phase - 3.5) * .2;
-				points.push(round(x + Math.cos(angle) * radius * .8), round(y + Math.sin(angle) * radius * .8), round(radius * .61), round(alpha * .6));
+				points[offset++] = round(x + Math.cos(angle) * radius * .8);
+				points[offset++] = round(y + Math.sin(angle) * radius * .8);
+				points[offset++] = round(radius * .61);
+				points[offset++] = round(alpha * .6);
 			}
 		}
-		const flurry: Layer = { kind: 'dots', color: dark ? '#ffffff' : '#aac5e6', points };
+		layers.push({ kind: 'dots', color: dark ? '#ffffff' : '#aac5e6', points: points.subarray(0, offset) });
 		if (!reducedMotion) {
 			drift.step(dt, clamp(composer.y - 22, 0, 18));
 			drift.draw(layers, handles, composer, dark);
@@ -277,10 +285,10 @@ export function createSnow() {
 					ground.push(round(x), round(height - depth * (.6 + .19 * Math.cos(i / 8) + .08 * Math.cos(i / 3))));
 				}
 				ground.push(width, height);
-				layers.push({ kind: 'polygon', color: dark ? '#e9e9e8' : '#ddeaf9', points: ground });
+				layers.push({ kind: 'area', color: dark ? '#e9e9e8' : '#ddeaf9', points: ground });
 			}
 		}
 		const moving = wind.length > 0 || drift.spray.length > 0 || !!drift.held || drift.balls.some(ball => ball.vy !== 0);
-		return { layers, flurry, handles, count, moving };
+		return { layers, handles, particleCount: count, moving };
 	};
 }

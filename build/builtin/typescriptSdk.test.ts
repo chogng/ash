@@ -207,6 +207,10 @@ export function activate(context: ash.ExtensionContext): void {
 		// Compile the real home effect against the same package with only Worker globals.
 		const snow = join(project, 'snow');
 		await cp(join(repository, 'extensions/snow/browser'), snow, { recursive: true });
+		const sdkGuide = await readFile(join(installed, 'README.md'), 'utf8');
+		const virtualScene = /### Virtual scenes[^]*?```ts\r?\n([^]*?)\r?\n```/u.exec(sdkGuide);
+		assert.ok(virtualScene, 'The packed SDK must include the virtual scene example');
+		await writeFile(join(snow, 'virtualScene.ts'), virtualScene[1]);
 		await writeFile(join(snow, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.json', compilerOptions: { lib: ['ES2022', 'WebWorker'], noEmit: true }, include: ['*.ts'] }));
 		const worker = spawnSync(process.execPath, [compiler, '--project', join(snow, 'tsconfig.json')], { cwd: snow, encoding: 'utf8', timeout: 30_000 });
 		assert.ifError(worker.error);

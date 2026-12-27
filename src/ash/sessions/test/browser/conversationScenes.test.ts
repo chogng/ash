@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { JSDOM } from 'jsdom';
@@ -241,6 +242,56 @@ suite('Agent Window conversation scenes', () => {
 		await page.keyboard.press('Enter');
 	}
 
+	test('the selected home effect owns the only canvas, survives reload and releases its virtual tiles', async () => {
+		const { page } = browser;
+		await page.route(/\/fixture(?:-[^/]+)?\.json$/, async route => {
+			const response = await route.fetch();
+			const fixture = await response.json();
+			const snow = fixture.catalog.extensions.find((item: { id: string; }) => item.id === 'ash.snow');
+			const manifest = JSON.parse(snow.manifestJson);
+			Object.assign(manifest, { name: 'firefly', publisher: 'test', displayName: 'Firefly' });
+			manifest.contributes.mods[0].id = 'firefly';
+			manifest.contributes.mods[0].homeEffect.turnOff = 'Turn firefly off';
+			const manifestJson = JSON.stringify(manifest);
+			const manifestSha256 = 'sha256:' + createHash('sha256').update(manifestJson).digest('hex');
+			fixture.catalog.extensions.push({ ...snow, name: 'firefly', id: 'test.firefly', publisher: 'test', displayName: 'Firefly', manifestJson, manifestSha256, packageSha256: manifestSha256 });
+			const code = `
+				export function createHomeEffect(surface) {
+					globalThis.liveTiles = 0;
+					return surface.scene({
+						grid: { columns: 1000, rows: 1000, size: 64,
+							create() { globalThis.liveTiles++; return 1; },
+							dispose() { globalThis.liveTiles--; }
+						},
+						update({tiles}) {
+							return { layers: [{kind:'dots', color:'#ff0000', points:tiles.flatMap(t=>[t.x+20,t.y+20,4,1])}] };
+						}
+					});
+				}
+			`;
+			fixture.resources['test.firefly'] = { 'browser/extension.ts': Buffer.from(code).toString('base64') };
+			await route.fulfill({ response, json: fixture });
+		});
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const toggle = page.locator('.ash-sessions-titlebar-right [data-action-id="sessions.homeEffect"] button');
+		await expect(toggle).toHaveAccessibleName('Turn snow off');
+		const picker = new QuickAccess(page);
+		await picker.runCommand('sessions.selectHomeEffect');
+		await picker.select('Firefly');
+		await expect(toggle).toHaveAccessibleName('Turn firefly off');
+		await expect(canvas).toHaveCount(1);
+		await page.reload();
+		await expect(toggle).toHaveAccessibleName('Turn firefly off');
+		const workers = () => Promise.all(page.workers().map(worker => worker.evaluate(() => Reflect.get(globalThis, 'liveTiles') ?? 0)));
+		await expect.poll(async () => (await workers()).some(count => count > 0 && count < 2048)).toBe(true);
+		await picker.runCommand('sessions.selectHomeEffect');
+		await picker.items.filter({ hasText: /snow/i }).click();
+		await expect(toggle).toHaveAccessibleName('Turn snow off');
+		await expect(canvas).toHaveCount(1);
+		await expect.poll(async () => (await workers()).every(count => count === 0)).toBe(true);
+	});
+
 	test('the built-in home effect draws in its Worker and stays on the new chat page', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
@@ -290,6 +341,86 @@ suite('Agent Window conversation scenes', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await expect(toggle).toHaveCount(0);
 		await expect(canvas).toHaveCount(0);
+	});
+
+	test('a Canvas 2D home effect animates and masks the composer without its own frame loop', async () => {
+		const { page } = browser;
+		// Replace only the test package's entry, keeping the real mount, Worker and input.
+		const firefly = `
+			export function createHomeEffect(surface) {
+				let x = 0;
+				return surface.animate({
+					update({ layout, delta }) {
+						x = (x + delta * 60) % 80;
+						return { state: layout.reducedMotion ? 0 : x };
+					},
+					draw2D(ctx, x, { layout }) {
+						ctx.fillStyle = '#ffcf40';
+						ctx.fillRect(x, 2, 4, 4);
+						ctx.fillRect(layout.composer.x, layout.composer.y, 16, 16);
+					},
+				});
+			}
+		`;
+		await page.route(/\/fixture(?:-[^/]+)?\.json$/, async route => {
+			const response = await route.fetch();
+			const fixture = await response.json();
+			fixture.resources['ash.snow']['browser/extension.ts'] = Buffer.from(firefly).toString('base64');
+			await route.fulfill({ response, json: fixture });
+		});
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const sample = () => canvas.evaluate(node => {
+			const source = node as HTMLCanvasElement;
+			const box = source.parentElement!.querySelector('form.ash-sessions-chat-input-card')!.getBoundingClientRect();
+			const bounds = source.getBoundingClientRect();
+			const copy = document.createElement('canvas');
+			copy.width = source.clientWidth;
+			copy.height = source.clientHeight;
+			const ctx = copy.getContext('2d')!;
+			ctx.drawImage(source, 0, 0, copy.width, copy.height);
+			const pixels = ctx.getImageData(0, 3, 84, 1).data;
+			const index = pixels.findIndex((alpha, i) => i % 4 === 3 && alpha > 128);
+			return {
+				x: Math.floor(index / 4),
+				inside: ctx.getImageData(box.left - bounds.left + 5, box.top - bounds.top + 5, 1, 1).data[3],
+			};
+		});
+		await expect.poll(async () => (await sample()).x).toBeGreaterThan(3);
+		assert.equal((await sample()).inside, 0);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect.poll(sample).toEqual({ x: 0, inside: 0 });
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await expect.poll(async () => (await sample()).x).toBeGreaterThan(3);
+	});
+
+	test('the home effect reuses the same two canvases as snow density changes', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-light'));
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		await expect(canvas).toBeVisible();
+		const primary = await canvas.elementHandle();
+		const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;
+		const supported = await worker.evaluate(() => {
+			const probe = new OffscreenCanvas(1, 1).getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+			probe?.getExtension('WEBGL_lose_context')?.loseContext();
+			return !!probe;
+		});
+		const large = { width: 2400, height: 1400 };
+		await page.setViewportSize(large);
+		await expect.poll(() => canvas.evaluate(node => (node as HTMLCanvasElement).width)).toBeGreaterThan(1800);
+		if (supported) await expect.poll(() => primary!.evaluate(node => node.isConnected)).toBe(false);
+		const second = await canvas.elementHandle();
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await expect.poll(() => primary!.evaluate(node => node.isConnected)).toBe(true);
+		await page.setViewportSize(large);
+		await expect.poll(() => second!.evaluate(node => node.isConnected)).toBe(true);
+		await expect(canvas).toHaveCount(1);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect.poll(() => primary!.evaluate(node => node.isConnected)).toBe(true);
 	});
 
 	test('a home effect settles a pending alternate canvas request on failure or disposal', async () => {
@@ -660,6 +791,43 @@ suite('Agent Window conversation scenes', () => {
 		await enter('/theme lagoon --coverage default');
 		await expect(page.locator('.ash-sessions-window > .ash-scene-backdrop')).toHaveCount(0);
 		await expect(page.locator('.ash-sessions-chat-slot.active > .ash-scene-backdrop .ash-scene-sprite')).toHaveCount(2);
+	});
+
+	test('a large theme gallery virtualizes columns and retains keyboard focus across distant jumps', async () => {
+		const { page } = browser;
+		await page.route(/\/fixture(?:-[^/]+)?\.json$/, async route => {
+			const response = await route.fetch();
+			const fixture = await response.json();
+			const pack = fixture.catalog.extensions.find((item: { id: string; }) => item.id === 'ash.theme-examples');
+			const manifest = JSON.parse(pack.manifestJson);
+			manifest.contributes.mods = Array.from({ length: 4 }, (_, group) => ({
+				id: 'pack' + group, apiVersion: 1, scenes: Array.from({ length: 32 }, (_, index) => ({
+					id: 'scene' + index, label: 'Theme ' + (group * 32 + index), coverage: 'content',
+					art: { palette: ['#111111', '#222222', '#333333', '#444444'], effect: 'gradient', particles: 'none', speed: 'slow' },
+				})),
+			}));
+			pack.manifestJson = JSON.stringify(manifest);
+			pack.manifestSha256 = 'sha256:' + createHash('sha256').update(pack.manifestJson).digest('hex');
+			await route.fulfill({ response, json: fixture });
+		});
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await new QuickAccess(page).runCommand('sessions.browseConversationScenes');
+		const strip = page.locator('.ash-scene-gallery-grid');
+		const tiles = strip.locator('.ash-scene-tile');
+		await expect(strip).toBeVisible();
+		await expect.poll(() => strip.evaluate(node => node.scrollWidth)).toBeGreaterThan(9000);
+		assert.ok(await tiles.count() < 24);
+		await page.keyboard.press('End');
+		await expect(strip.locator('.is-preview')).toBeFocused();
+		await expect(strip.locator('.is-preview')).toBeInViewport();
+		await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(8000);
+		await page.keyboard.press('Home');
+		await expect(strip.locator('.is-preview')).toBeFocused();
+		await expect(strip.locator('.is-preview')).toBeInViewport();
+		await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeLessThan(20);
+		assert.ok(await tiles.count() < 24);
+		await page.keyboard.press('Escape');
 	});
 
 	test('the gallery tracks the selected scene and a narrow composer', async () => {

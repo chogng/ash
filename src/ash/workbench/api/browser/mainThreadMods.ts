@@ -149,6 +149,7 @@ export class MainThreadMods extends Disposable {
 				if (mod.homeEffect) {
 					lifetime.add(this.surface.registerHomeEffect({
 						key: JSON.stringify([declaration.description.id, mod.id]),
+						label: declaration.description.displayName,
 						toggle: mod.homeEffect,
 						attach: (canvas, port) => this.runtime.attachHomeEffect!(source, registrationId, canvas, port),
 					}));

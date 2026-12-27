@@ -1021,6 +1021,8 @@
     "sessions.sidebarMica.invalid": "请选择是否启用半透明侧边栏。",
     "sessions.backgroundColor.title": "背景色",
     "sessions.mod.dismiss": "关闭所有 Mod 面板",
+    "sessions.homeEffect.select": "选择新对话特效",
+    "sessions.homeEffect.current": "当前特效",
     "mod.close": "关闭{0}",
     "mod.unavailable": "当前视图不支持 Mod 插槽“{0}”。",
     "sessions.scene.browse": "浏览动态主题",

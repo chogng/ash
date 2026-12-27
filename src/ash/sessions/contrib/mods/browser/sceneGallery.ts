@@ -2,6 +2,7 @@ import type { ThemeScope } from './themeRecipe.js';
 import { selectScene, type CoverageChoice, type SceneSelection, type ThemeChoice } from './themeCatalog.js';
 import { ComposerBand } from './composerBand.js';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { GridColumnLayout, VirtualGrid } from '../../../../base/browser/ui/list/virtualGrid.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -20,7 +21,6 @@ export interface GalleryScene extends ThemeChoice {
 interface GalleryOptions {
 	readonly title: string;
 	readonly query?: string;
-	readonly preferredId?: string;
 	readonly command: string;
 	readonly scenes: readonly GalleryScene[];
 	readonly anchor?: HTMLElement;
@@ -77,18 +77,27 @@ export class SceneGallery extends ComposerBand {
 			...reset, id: 'inherit', key: 'inherit', label: localize('sessions.scene.inherit', 'Inherit background'),
 		};
 		const items = [inherit, reset, ...options.scenes];
+		const indexes = new Map(items.map((item, index) => [item, index]));
+		const first = () => scope === 'global' ? 1 : 0;
+		const column = (item: GalleryScene) => indexes.get(item)! - first();
 		let override: CoverageChoice | undefined;
 		const value = (item: GalleryScene) => selectScene(item === inherit ? undefined : item.id, original, override);
-		const buttons: HTMLButtonElement[] = [];
+		const buttons = new Map<GalleryScene, { button: HTMLButtonElement; lifetime: DisposableStore; }>();
+		const renamed = new Map<GalleryScene, string>();
+		const columns = new GridColumnLayout();
+		const virtualGrid = new VirtualGrid(columns);
+		const virtual = items.length > 32;
+		const tileWidth = 72;
+		let current: GalleryScene | undefined;
 		const query = options.query?.toLowerCase();
-		const match = options.preferredId ? items.find(item => item.id === options.preferredId)
-			: query ? items.slice(1).find(item => item.key === query || item.label.toLowerCase() === query) : undefined;
+		const match = query ? items.slice(1).find(item => item.key === query || item.label.toLowerCase() === query) : undefined;
 		let active: GalleryScene | undefined;
 		const activate = (item: GalleryScene, focus: boolean) => {
-			const button = buttons[items.indexOf(item)];
+			const button = buttons.get(item)?.button ?? createTile(item);
+			const previous = active;
 			if (active !== item) {
 				active = item;
-				for (const tile of buttons) {
+				for (const { button: tile } of buttons.values()) {
 					tile.tabIndex = tile === button ? 0 : -1;
 					tile.classList.toggle('is-preview', tile === button);
 				}
@@ -102,6 +111,7 @@ export class SceneGallery extends ComposerBand {
 				button.focus({ preventScroll: true });
 				if (focus) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 			}
+			if (virtual && previous !== active) renderWindow();
 		};
 		this._register(coverage.onDidSelect(event => {
 			if (!active || event.value !== 'default' && !isSceneCoverage(event.value)) return;
@@ -111,8 +121,10 @@ export class SceneGallery extends ComposerBand {
 		}));
 		// A keyboard selection can move while the composer is still shrinking.
 		const resize = new ResizeObserver(() => {
-			if (!this.isDisposed && active && grid.contains(doc.activeElement)) {
-				buttons[items.indexOf(active)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+			if (this.isDisposed) return;
+			if (virtual) renderWindow();
+			if (active && grid.contains(doc.activeElement)) {
+				buttons.get(active)?.button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 			}
 		});
 		resize.observe(grid);
@@ -146,14 +158,28 @@ export class SceneGallery extends ComposerBand {
 		}));
 		const menus = new CancellationTokenSource();
 		this._register(toDisposable(() => menus.dispose(true)));
-		for (const item of items) {
-			const button = h(doc, 'button', { className: 'ash-scene-tile', attributes: { type: 'button', title: item.label, 'aria-label': item.label } });
+		const createTile = (item: GalleryScene) => {
+			const lifetime = new DisposableStore();
+			const label = renamed.get(item) ?? item.label;
+			const button = h(doc, 'button', { className: 'ash-scene-tile', attributes: { type: 'button', title: label, 'aria-label': label } });
 			const image = h(doc, 'span', { className: 'ash-theme-thumbnail' });
 			const caption = h(doc, 'span', { className: 'ash-scene-tile-label' });
-			caption.textContent = item.label;
+			caption.textContent = label;
 			button.append(image, caption);
-			grid.append(button);
-			buttons.push(button);
+			button.tabIndex = -1;
+			button.setAttribute('aria-pressed', String(current === item));
+			if (virtual) button.style.gridColumnStart = String(column(item) + 1);
+			if (item === inherit) grid.prepend(button);
+			else grid.append(button);
+			buttons.set(item, { button, lifetime });
+			lifetime.add(toDisposable(() => {
+				observer?.unobserve(image);
+				mounted.get(image)?.dispose();
+				mounted.delete(image);
+				hosts.delete(image);
+				buttons.delete(item);
+				button.remove();
+			}));
 			hosts.set(image, item);
 			if (observer) observer.observe(image);
 			else mount(image, item);
@@ -164,18 +190,18 @@ export class SceneGallery extends ComposerBand {
 					const change = await options.manage(item, action);
 					if (this.isDisposed) return;
 					if (change && 'deleted' in change) {
-						const index = items.indexOf(item);
-						observer?.unobserve(image);
-						mounted.get(image)?.dispose();
-						mounted.delete(image);
-						hosts.delete(image);
+						const index = indexes.get(item);
+						if (index === undefined) return;
+						buttons.get(item)?.lifetime.dispose();
+						renamed.delete(item);
 						items.splice(index, 1);
-						buttons.splice(index, 1);
-						button.remove();
+						indexes.delete(item);
+						for (let i = index; i < items.length; i++) indexes.set(items[i], i);
 						if (original?.id === item.id) original = options.current(scope);
 						activate(refresh() ?? reset, true);
 					} else {
 						if (change) {
+							renamed.set(item, change.name);
 							button.title = caption.textContent = change.name;
 							button.setAttribute('aria-label', change.name);
 						}
@@ -196,23 +222,48 @@ export class SceneGallery extends ComposerBand {
 						],
 					});
 				};
-				this._register(addDisposableListener(button, 'contextmenu', showMenu));
-				this._register(addDisposableListener(button, 'keydown', event => {
+				lifetime.add(addDisposableListener(button, 'contextmenu', showMenu));
+				lifetime.add(addDisposableListener(button, 'keydown', event => {
 					if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') showMenu(event);
 				}));
 			}
 			// Opening the strip underneath a stationary pointer must keep the keyboard selection.
-			this._register(addDisposableListener(button, 'pointermove', event => {
+			lifetime.add(addDisposableListener(button, 'pointermove', event => {
 				if (event.pointerType === 'mouse') activate(item, false);
 			}));
-			this._register(addDisposableListener(button, 'focus', () => activate(item, false)));
-			this._register(addDisposableListener(button, 'click', () => options.apply(value(item), scope, original)));
-		}
+			lifetime.add(addDisposableListener(button, 'focus', () => activate(item, false)));
+			lifetime.add(addDisposableListener(button, 'click', () => options.apply(value(item), scope, original)));
+			return button;
+		};
+		// Preserve the current tab stop across scrolling. Large strips use the
+		// same minimum width as the normal grid, with two extra columns on each side.
+		const renderWindow = () => {
+			const offset = first();
+			const count = items.length - offset;
+			let start = 0, end = count;
+			if (virtual) {
+				const gap = parseFloat(getWindow(grid).getComputedStyle(grid).columnGap) || 0;
+				columns.setColumns(count, tileWidth, gap);
+				({ start, end } = virtualGrid.visibleColumns(Math.abs(grid.scrollLeft), grid.clientWidth, 2));
+			}
+			const visible = new Set(items.slice(start + offset, end + offset));
+			if (active && (active !== inherit || !offset) && buttons.has(active)) visible.add(active);
+			for (const [item, tile] of buttons) if (!visible.has(item)) tile.lifetime.dispose();
+			for (const item of visible) if (!buttons.has(item)) createTile(item);
+		};
+		if (virtual) this._register(addDisposableListener(grid, 'scroll', renderWindow));
+		this._register(toDisposable(() => {
+			for (const tile of buttons.values()) tile.lifetime.dispose();
+		}));
 		const refresh = () => {
-			if (scope === 'global') buttons[0].remove();
-			else grid.prepend(buttons[0]);
-			const current = original === undefined ? (scope === 'global' ? reset : inherit) : items.find(item => item.id === original?.id);
-			items.forEach((item, i) => buttons[i].setAttribute('aria-pressed', String(item === current)));
+			current = original === undefined ? (scope === 'global' ? reset : inherit) : items.find(item => item.id === original?.id);
+			const offset = first();
+			if (virtual) grid.style.gridTemplateColumns = `repeat(${items.length - offset}, ${tileWidth}px)`;
+			renderWindow();
+			for (const [item, { button }] of buttons) {
+				if (virtual) button.style.gridColumnStart = String(column(item) + 1);
+				button.setAttribute('aria-pressed', String(item === current));
+			}
 			return current;
 		};
 		this._register(scopes.onDidSelect(event => {
@@ -227,20 +278,20 @@ export class SceneGallery extends ComposerBand {
 		}));
 		this._register(addDisposableListener(grid, 'keydown', event => {
 			if (event.isComposing || event.defaultPrevented || !active) return;
-			const visible = scope === 'global' ? items.slice(1) : items;
-			const index = visible.indexOf(active);
+			const count = items.length - first();
+			const index = column(active);
 			if (event.key === 'Enter' || event.key === ' ') {
 				event.preventDefault();
 				options.apply(value(active), scope, original);
 			} else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'Home' || event.key === 'End') {
 				event.preventDefault();
-				const next = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1
-					: (index + (event.key === 'ArrowRight' ? 1 : -1) + visible.length) % visible.length;
-				activate(visible[next], true);
+				const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
+					: (index + (event.key === 'ArrowRight' ? 1 : -1) + count) % count;
+				activate(items[next + first()], true);
 			}
 		}));
 		this.show();
-		const current = refresh();
+		refresh();
 		activate(match ?? current ?? options.scenes[0] ?? reset, true);
 	}
 }

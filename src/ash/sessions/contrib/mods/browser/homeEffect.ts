@@ -15,6 +15,8 @@ import type { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
 
 /** The action belongs to the window, never to a menu or the command service. */
 export class HomeEffect extends Disposable {
+	static preferenceKey(provider: ModHomeEffect): string { return 'sessions.homeEffect.' + provider.key; }
+
 	private readonly drawing = this._register(new MutableDisposable<HomeCanvas>());
 	private readonly action: Action;
 	private readonly preference: string;
@@ -32,7 +34,7 @@ export class HomeEffect extends Disposable {
 		editor: ICodeEditor | undefined,
 	) {
 		super();
-		this.preference = 'sessions.homeEffect.' + provider.key;
+		this.preference = HomeEffect.preferenceKey(provider);
 		this.action = this._register(new Action('sessions.homeEffect', '', '', true, () => {
 			const enabled = !this.enabled;
 			storage.store(this.preference, enabled, StorageScope.PROFILE, StorageTarget.USER);

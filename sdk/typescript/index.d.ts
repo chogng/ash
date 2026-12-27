@@ -167,7 +167,116 @@ export interface HomeEffectPointer {
 type HomeEffectNative<K extends string> = typeof globalThis extends Record<K, { prototype: infer T }> ? T : never;
 type HomeEffectCanvas = HomeEffectNative<'OffscreenCanvas'>;
 
+/** Per-mount limits chosen by Ash. Recheck these as the display or workload changes. */
+export interface HomeEffectBudget {
+	readonly maxPixels: number;
+	readonly maxParticles: number;
+	readonly maxScale: number;
+}
+export interface HomeEffectFrame {
+	readonly budget: HomeEffectBudget;
+	/** The Worker has observed sustained high-refresh callbacks. Idle timers do not change this hint. */
+	readonly highRefresh?: boolean;
+	readonly layout: HomeEffectLayout;
+	/** Seconds since the last visible frame. Zero on resume and for reduced motion. */
+	readonly delta: number;
+	/** Backing pixels per CSS pixel after applying the host's drawing budget. */
+	readonly scale: number;
+	/** Background events since the previous frame. Valid only during update. */
+	readonly pointers: readonly HomeEffectPointer[];
+}
+export interface HomeEffectAnimation<State> {
+	/** Advance once even when the preferred renderer is unavailable. */
+	update(frame: HomeEffectFrame): {
+		readonly state: State;
+		/** Keep full refresh while an interaction is still moving. */
+		readonly moving?: boolean;
+		readonly handles?: readonly HomeEffectBounds[];
+		readonly preferWebGL2?: boolean;
+	};
+	/** Draw in CSS pixels on a cleared canvas. The Worker masks the composer after drawing. */
+	draw2D(context: HomeEffectNative<'OffscreenCanvasRenderingContext2D'>, state: State, frame: HomeEffectFrame): void;
+	/** Optional accelerated path. Return undefined to use Canvas 2D for this mount. */
+	createWebGL2?(gl: HomeEffectNative<'WebGL2RenderingContext'>): HomeEffectWebGL2<State> | undefined;
+	dispose?(): void;
+}
+export interface HomeEffectWebGL2<State> {
+	/** The Worker clears the canvas and sets the viewport. Leave the default framebuffer
+	 * bound, with all color channels writable and the clear color transparent for masking. */
+	draw(state: State, frame: HomeEffectFrame): void;
+	dispose(): void;
+}
+
+/** Geometry in local CSS pixels. Use #RRGGBB colors. The Worker consumes points synchronously. */
+export interface HomeEffectLayer {
+	/** Dots use x,y,radius,opacity. A triangle uses three x,y pairs. An area
+	 * follows a sampled curve between two endpoints on a horizontal baseline. */
+	readonly kind: 'dots' | 'triangle' | 'area';
+	readonly color: string;
+	readonly points: readonly number[] | Float32Array;
+	/** Optional local bounds for culling a whole layer before submission. */
+	readonly bounds?: HomeEffectBounds;
+}
+
+export interface HomeEffectGrid<T> {
+	readonly columns: number;
+	readonly rows: number;
+	/** Square tile size in CSS pixels. */
+	readonly size: number;
+	/** Additional rows and columns on each side, from 0 to 2. Defaults to 1. */
+	readonly overscan?: number;
+	create(column: number, row: number): T;
+	/** Called on eviction and unmount. Keep durable changes separately by row and column. */
+	dispose?(state: T): void;
+}
+export interface HomeEffectTile<T> {
+	readonly column: number;
+	readonly row: number;
+	/** Tile origin relative to the visible canvas. */
+	readonly x: number;
+	readonly y: number;
+	readonly state: T;
+}
+export interface HomeEffectSceneFrame<T> extends HomeEffectFrame {
+	/** World coordinates. Pointer events, tile origins, handles and layers are canvas-local. */
+	readonly viewport: HomeEffectBounds;
+	/** Visible and overscan tiles only. Valid until the next update. */
+	readonly tiles: readonly HomeEffectTile<T>[];
+}
+export interface HomeEffectScene<T = never> {
+	/** Prefer WebGL2 even at low particle counts on high-refresh displays. */
+	readonly accelerateOnHighRefresh?: boolean;
+	readonly grid?: HomeEffectGrid<T>;
+	/** Defaults to (0,0). A finite grid clamps the origin to its edges. */
+	origin?(frame: HomeEffectFrame): { readonly x: number; readonly y: number };
+	update(frame: HomeEffectSceneFrame<T>): {
+		readonly layers: readonly HomeEffectLayer[];
+		/** Logical count for automatic renderer selection, e.g. one particle may use two dots. */
+		readonly particleCount?: number;
+		readonly handles?: readonly HomeEffectBounds[];
+		readonly moving?: boolean;
+	};
+	dispose?(): void;
+}
+export interface HomeEffectManagedRenderer extends HomeEffectRenderer {
+	/** Local snapshot on demand. Draw time measures Worker work, excluding presentation. */
+	readonly stats: {
+		readonly backend: '2d' | 'webgl2';
+		readonly frames: number;
+		readonly drawMs: number;
+		readonly scale: number;
+		readonly budget: HomeEffectBudget;
+	};
+}
+
+/** A standalone built-in homeEffect exports createHomeEffect(surface) from its browser entry.
+ * The Worker owns rendering and its animation clock. All coordinates are CSS pixels.
+ */
 export interface HomeEffectSurface {
+	/** Ash renders ordered layers and optionally manages a virtual tile grid. */
+	scene<T = never>(scene: HomeEffectScene<T>): HomeEffectManagedRenderer;
+	/** Return this renderer from createHomeEffect to use Worker scheduling and managed canvases. */
+	animate<State>(animation: HomeEffectAnimation<State>): HomeEffectManagedRenderer;
 	readonly canvas: HomeEffectCanvas;
 	/** One additional canvas per mount. Resolves to undefined if transfer fails or the mount ends first. */
 	getAlternateCanvas?(): Promise<HomeEffectAlternateCanvas | undefined>;

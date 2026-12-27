@@ -794,4 +794,78 @@ Declare `ashUiTargets` in an editor extension's `package.json` as `["ide"]`, `["
 
 A standalone, built-in Agent Window extension can declare a single `homeEffect` as its only contribution. Its browser entry runs in a Worker and imports types from `@ash/sdk`. The TypeScript project needs the `WebWorker` or `DOM` library. Declarative scene packs continue to supply data only.
 
+Use **Select New Chat Effect** to choose the provider for the active new chat. Ash remembers the selection in the profile. Switching providers disposes the old mount before transferring a canvas to the new one. Each window gives one effect the drawing budget. Inactive providers do not own drawing buffers or receive edit hints. The title bar toggle still works independently for each provider.
+
+### Virtual scenes
+
+`surface.scene()` lets Ash paint a list of layers in submission order. [Snow](../../extensions/snow/browser/extension.ts) fills the current viewport, so it submits a dense batch of dots and a few solid shapes. A world larger than its viewport can also declare a grid. The following scene has a million possible tiles. It only creates state for visible tiles and a small margin.
+
+```ts
+import type { HomeEffectSurface } from '@ash/sdk';
+
+export function createHomeEffect(surface: HomeEffectSurface) {
+    let x = 0;
+    return surface.scene({
+        grid: {
+            columns: 1000, rows: 1000, size: 64,
+            create(column, row) {
+                return { radius: 1 + (column + row) % 3 };
+            },
+        },
+        origin({ delta, layout }) {
+            if (!layout.reducedMotion) x += delta * 24;
+            return { x, y: 0 };
+        },
+        update({ tiles }) {
+            const points = tiles.flatMap(tile => [
+                tile.x + 32, tile.y + 32, tile.state.radius, 0.8,
+            ]);
+            return { layers: [{ kind: 'dots', color: '#ffcf40', points }] };
+        },
+    });
+}
+```
+
+`origin` moves the viewport through the world. `viewport` gives the clamped world rectangle. Tile origins, input, handles, layer points and optional culling bounds use local CSS pixels. Supply integer grid dimensions and tile size. Choose a size that keeps the visible rectangle plus overscan within 2,048 tiles. Overscan defaults to one tile per edge and accepts 0–2. Ash keeps up to one additional viewport of recently used tile state. It calls `grid.dispose(state)` on eviction and unmount. Keep persistent edits separately by tile coordinates. An effect without a grid receives an empty tile list.
+
+| Layer kind | Points                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------- |
+| `dots`     | Repeated x, y, radius, opacity (0–1)                                                    |
+| `triangle` | Three x, y pairs                                                                        |
+| `area`     | Left baseline point, sampled x, y curve with at least two samples, right baseline point |
+
+Use `#RRGGBB` colors and reuse arrays or `Float32Array` buffers between updates. Each frame supports up to 128 submitted layers and 65,536 numeric coordinates. Layer bounds allow Ash to skip offscreen and fully masked geometry. Report the logical `particleCount` when one particle contains multiple dots. The renderer normally counts dots, chooses WebGL2 at 512 and returns to Canvas 2D at 384. Reduced motion uses a static Canvas 2D frame.
+
+Set `accelerateOnHighRefresh: true` to prefer WebGL2 at lower particle counts on fast displays. Snow opts in to keep a steady stream of compositor frames while editing. The Worker infers `frame.highRefresh` from the smoothed interval between active frame callbacks. It enters below 10 ms, exits at 12.5 ms or longer and ignores idle timers. A single edit does not trigger a backend swap. Particle density thresholds still apply independently. If acceleration fails, the effect continues on Canvas 2D.
+
+### Resource scheduling
+
+The Worker measures draw time, including simulation and submission. Under sustained pressure it lowers resolution before reducing the particle allowance. It restores quality gradually with spare time. Limit simulation to `frame.budget.maxParticles`. Ash enforces `maxScale` and `maxPixels` on managed canvases. The initial limits are 4,096 particles, scale 2 and 8 million pixels. Hiding the page suspends scheduling and shrinks both backing stores. Read `renderer.stats` on demand inside the Worker to inspect the current backend, frame count, last draw time in milliseconds, scale and budget. GPU completion and presentation time are outside that measurement.
+
+### Custom drawing
+
+`surface.animate()` returns a renderer with a Worker-owned clock and drawing buffers. A simple effect needs two callbacks.
+
+```ts
+import type { HomeEffectRenderer, HomeEffectSurface } from '@ash/sdk';
+
+export function createHomeEffect(surface: HomeEffectSurface): HomeEffectRenderer {
+    let x = 0;
+    return surface.animate({
+        update({ delta, layout }) {
+            x = (x + delta * 60) % layout.width;
+            return { state: layout.reducedMotion ? 0 : x };
+        },
+        draw2D(ctx, x) {
+            ctx.fillStyle = '#ffcf40';
+            ctx.fillRect(x, 2, 4, 4);
+        },
+    });
+}
+```
+
+The Worker calls `update` once per frame. The frame supplies the latest layout, elapsed seconds, pixel scale and queued background pointer events. The Worker calls `draw2D` with a cleared canvas context in CSS coordinates, the resulting state and the frame. It clears the composer area after drawing. A hidden effect pauses. With reduced motion the Worker draws a static frame on layout changes. Editing and background interaction wake display-rate drawing. After five seconds of inactivity the Worker targets 30 FPS. Returning `moving: true` keeps full refresh while motion settles.
+
+An update can also return draggable `handles` and select `preferWebGL2` for that frame. The optional `createWebGL2(gl)` builds a renderer with `draw(state, frame)` and `dispose()`. Leave the default framebuffer bound, all color channels writable and the clear color transparent so the Worker can clear the composer area. The Worker requests a second canvas lazily and uses the 2D renderer while waiting. Failed initialization or context loss selects 2D for the rest of the mount. An optional animation `dispose()` releases theme resources at unmount.
+
 Custom renderers can still manage `surface.canvas` directly. Calls to `surface.getAlternateCanvas?.()` share one request per mount. The original canvas remains available if the method is absent or a failed transfer or unmount resolves the request to `undefined`.
