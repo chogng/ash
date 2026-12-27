@@ -4,32 +4,27 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { addDisposableListener, getWindow, h, stopEvent, type IDimension } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, autorunWithStore, observableValue } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
-import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
-import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
-import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { LibraryCatalogToolbar } from './artifactCatalogToolbar.js';
+import { ArtifactCardWidget, type ArtifactCardWidgetOptions } from './artifactCardWidget.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
-import { artifactFoldersKey, folderSearchViewItem } from './artifactFolders.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { artifactFoldersKey } from './artifactFolders.js';
 import { ArtifactCatalog, artifactCardId } from './artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwner } from './artifactCatalogFilter.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
-import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
 import { SavedAssetsView } from './savedAssetsView.js';
@@ -53,12 +48,13 @@ export class ArtifactsView extends EditorPane {
 	public domNode!: HTMLElement;
 	private readonly catalogSources: readonly ArtifactCatalogSource[];
 	private artifactsDomNode!: HTMLElement;
-	private readonly artifactCards = this._register(new DisposableStore());
+	private readonly cardStore = this._register(new DisposableStore());
+	private readonly cardWidgets: ArtifactCardWidget[] = [];
+	private observePreview: ArtifactCardWidgetOptions['observe'];
 	private resultsDirty = true;
 	private catalogToolbar!: LibraryCatalogToolbar;
 	private readonly catalog: ArtifactCatalog;
 	private readonly cardActions: ArtifactCardActions;
-	private openCardMenu: SubmenuEntryActionViewItem | undefined;
 	private tab: LibraryTab = 'artifacts';
 	private creation!: NewArtifactWidget;
 	private artifactSearch!: SessionsSearchBox;
@@ -70,9 +66,7 @@ export class ArtifactsView extends EditorPane {
 	private descending = true;
 	private owner: ArtifactOwner = 'anyone';
 	private kind: ArtifactCard['kind'] | 'any' = 'any';
-	private readonly displayedPreviews = new Map<string, { content: Element; version: string | number | undefined; }>();
 	private readonly dateTimer = this._register(new IntervalTimer());
-	private dates: { element: HTMLTimeElement; timestamp: number | undefined; prefix: string; }[] = [];
 	private returnToCard: string | undefined;
 
 	constructor(
@@ -83,7 +77,6 @@ export class ArtifactsView extends EditorPane {
 		@IAccessibleViewService private readonly accessibleViews: IAccessibleViewService,
 		@ICommandService private readonly commands: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
 		super(ArtifactsView.ID, themeService, storageService);
 		this.catalogSources = createArtifactCatalogSources(instantiation);
@@ -107,6 +100,7 @@ export class ArtifactsView extends EditorPane {
 		const title = localize('sessions.library.title', 'Your library');
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
 		parent.append(this.domNode);
+		this.observePreview = this.createPreviewObserver();
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
 		const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Artifacts);
@@ -165,7 +159,7 @@ export class ArtifactsView extends EditorPane {
 			if (tab !== 'artifacts') {
 				this.creation.hide();
 				this.catalogToolbar.hide();
-				this.openCardMenu?.hide();
+				for (const widget of this.cardWidgets) widget.hideMenu();
 			} else if (this.resultsDirty) {
 				this.renderArtifacts();
 			}
@@ -212,12 +206,7 @@ export class ArtifactsView extends EditorPane {
 	}
 
 	private updateDates(): void {
-		for (const { element, timestamp, prefix } of this.dates) {
-			const formatted = artifactDate(timestamp);
-			const label = prefix + formatted.label;
-			if (element.textContent !== label) element.textContent = label;
-			if (element.title !== formatted.title) element.title = formatted.title;
-		}
+		for (const widget of this.cardWidgets) widget.updateDate();
 	}
 
 	private getCatalogActions(): readonly IAction[] {
@@ -259,58 +248,22 @@ export class ArtifactsView extends EditorPane {
 		];
 	}
 
-	private createIllustration(kind: ArtifactCard['kind']): HTMLElement {
-		const preview = h(this.domNode.ownerDocument, 'span', {
-			className: 'ash-artifacts-illustration ash-artifact-type',
-			attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind },
-		});
-		appendArtifactIcon(kind, preview);
-		return preview;
-	}
-
-	private observePreviews(covers: ReadonlyMap<Element, ArtifactCard>): void {
+	private createPreviewObserver(): ArtifactCardWidgetOptions['observe'] {
+		const listeners = new Map<Element, (visible: boolean) => void>();
 		const Observer = getWindow(this.domNode).IntersectionObserver;
-		if (!Observer || !covers.size) return;
-		const visible = this.artifactCards.add(new DisposableMap<Element>());
+		if (!Observer) return undefined;
 		const observer = new Observer(entries => {
-			if (visible.isDisposed) return;
-			for (const { target, isIntersecting } of entries) {
-				const card = covers.get(target)!;
-				const key = artifactCardId(card);
-				if (!isIntersecting) {
-					visible.deleteAndDispose(target);
-					this.displayedPreviews.delete(key);
-					target.replaceChildren();
-					continue;
-				}
-				visible.set(target, autorunWithStore((reader, store) => {
-					const version = card.previewVersion?.read(reader);
-					if (target.firstChild && this.displayedPreviews.get(key)?.version === version) return;
-					const controller = new AbortController();
-					store.add(toDisposable(() => controller.abort()));
-					void this.loadPreview(card, target, version, controller.signal);
-				}));
-			}
+			for (const { target, isIntersecting } of entries) listeners.get(target)?.(isIntersecting);
 		});
-		this.artifactCards.add(toDisposable(() => observer.disconnect()));
-		for (const cover of covers.keys()) observer.observe(cover);
-	}
-
-	private async loadPreview(card: ArtifactCard, cover: Element, version: string | number | undefined, signal: AbortSignal): Promise<void> {
-		try {
-			const content = await this.catalog.getPreview(card, cover.ownerDocument, signal);
-			if (signal.aborted) return;
-			const key = artifactCardId(card);
-			if (content) {
-				this.displayedPreviews.set(key, { content, version });
-				cover.replaceChildren(content);
-			} else {
-				this.displayedPreviews.delete(key);
-				cover.replaceChildren();
-			}
-		} catch {
-			// A missing or unsupported preview must not prevent opening the artifact.
-		}
+		this._register(toDisposable(() => observer.disconnect()));
+		return (cover, onVisibility) => {
+			listeners.set(cover, onVisibility);
+			observer.observe(cover);
+			return toDisposable(() => {
+				observer.unobserve(cover);
+				listeners.delete(cover);
+			});
+		};
 	}
 
 	private filteredCards(): readonly ArtifactCard[] {
@@ -327,13 +280,15 @@ export class ArtifactsView extends EditorPane {
 	private renderArtifacts(): void {
 		this.resultsDirty = !this.isVisible() || this.tab !== 'artifacts';
 		if (this.resultsDirty) return;
-		const active = this.domNode.ownerDocument.activeElement;
-		const focusedItem = this.artifactsDomNode.contains(active) ? active?.closest('.ash-artifacts-item') : undefined;
-		const focusedCard = focusedItem?.querySelector<HTMLElement>('[data-artifact-id]')?.dataset.artifactId;
-		const focusedMore = active?.classList.contains('ash-artifacts-more');
-		this.artifactCards.clear();
-		this.openCardMenu = undefined;
-		this.dates = [];
+		const focused = this.cardWidgets.find(widget => widget.focusedPart);
+		const part = focused?.focusedPart;
+		// Keep mounted covers through the next IntersectionObserver delivery.
+		const previous = new Map<string, ArtifactCardWidget['preview']>();
+		for (const widget of this.cardWidgets) {
+			if (widget.preview) previous.set(widget.id, widget.preview);
+		}
+		this.cardStore.clear();
+		this.cardWidgets.length = 0;
 		const hasFilters = this.owner !== 'anyone' || this.kind !== 'any';
 		this.catalogToolbar.setFiltered(hasFilters);
 		this.creation.setFiltered(hasFilters || !!this.artifactSearch.value.trim());
@@ -345,98 +300,26 @@ export class ArtifactsView extends EditorPane {
 			const error = source.error?.get();
 			if (error) this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty', attributes: { role: 'status' } }, error));
 		}
-		// Keep visible previews mounted through the next IntersectionObserver delivery.
-		const previous = new Map(this.displayedPreviews);
-		this.displayedPreviews.clear();
 		if (cards.length) {
 			const grid = h(this.domNode.ownerDocument, 'div', { className: 'ash-artifacts-work-grid' });
 			this.artifactsDomNode.append(grid);
-			const previews = new Map<Element, ArtifactCard>();
 			for (const card of cards) {
-				const cover = this.renderCard(card, grid);
-				if (!card.createPreview) continue;
-				const key = artifactCardId(card);
-				const preview = previous.get(key);
-				if (preview) {
-					cover.append(preview.content);
-					this.displayedPreviews.set(key, preview);
-				}
-				previews.set(cover, card);
+				const id = artifactCardId(card);
+				const widget = this.cardStore.add(this.instantiation.createInstance(ArtifactCardWidget, grid, card, {
+					actions: this.cardActions, catalog: this.catalog, observe: this.observePreview, preview: previous.get(id),
+					onOpen: () => {
+						this.returnToCard = id;
+						void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error));
+					},
+				}));
+				this.cardWidgets.push(widget);
 			}
-			this.observePreviews(previews);
+			if (focused) this.cardWidgets.find(widget => widget.id === focused.id)?.focus(part);
 		} else {
 			const message = restoring ? localize('sessions.artifacts.loading', 'Loading artifacts…')
 				: this.artifactSearch.value.trim() || hasFilters ? localize('sessions.artifacts.noMatches', 'No artifacts match these filters.') : localize('sessions.artifacts.empty', 'Your work will appear here.');
 			this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty' }, message));
 		}
-		if (focusedCard) {
-			const card = Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-id]')).find(card => card.dataset.artifactId === focusedCard);
-			(focusedMore ? card?.parentElement?.querySelector<HTMLElement>('.ash-artifacts-more') : card)?.focus();
-		}
-	}
-
-	private renderCardToolbar(card: ArtifactCard, item: HTMLElement): void {
-		const context = this.artifactCards.add(this.contextKeys.getContextKeyService(item).createScoped(item));
-		const target = this.cardActions.bind(card, item, context, this.artifactCards);
-		let menu: SubmenuEntryActionViewItem;
-		const toolbar = this.artifactCards.add(this.instantiation.createInstance(MenuWorkbenchToolBar, item, Menus.ArtifactCardToolbar, {
-			ariaLabel: card.title, contextKeyService: context,
-			menuOptions: { arg: target, preserveEmptySubmenus: true },
-			actionViewItemProvider: (action, options) => {
-				if (!(action instanceof SubmenuItemAction) || action.item.submenu !== Menus.ArtifactCardContext) return undefined;
-				return menu = new SubmenuEntryActionViewItem(action, {
-					showContextMenu: delegate => this.contextMenus.showContextMenu({
-						...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading-with-trailing-check',
-						menuTarget: { element: item }, getActionViewItem: folderSearchViewItem,
-						getMenuClassName: () => 'ash-artifacts-card-menu', submenuClassName: 'ash-artifacts-folder-menu',
-					}),
-				}, { ...options, iconOnly: true, buttonPresentation: 'secondary', buttonClassName: 'ash-artifacts-more' },
-					() => this.cardActions.getActions(card, action.actions));
-			},
-		} satisfies IMenuWorkbenchToolBarOptions));
-		toolbar.element.classList.add('ash-artifacts-card-toolbar');
-		const updateLabel = () => menu.setLabel(menu.action.label, localize('sessions.artifacts.more', 'More actions for {0}', card.title));
-		updateLabel();
-		this.artifactCards.add(toolbar.onDidChangeMenuItems(updateLabel));
-		this.artifactCards.add(toolbar.onDidChangeDropdownVisibility(visible => {
-			this.openCardMenu = visible ? menu : undefined;
-		}));
-		this.artifactCards.add(addDisposableListener(item, 'contextmenu', event => {
-			stopEvent(event);
-			menu.show();
-		}));
-		this.artifactCards.add(addDisposableListener(item, 'keydown', event => {
-			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-			stopEvent(event);
-			menu.show(true);
-		}));
-	}
-
-	private renderCard(card: ArtifactCard, container: HTMLElement): HTMLElement {
-		const item = h(container.ownerDocument, 'div', { className: 'ash-artifacts-item' });
-		container.append(item);
-		const button = this.artifactCards.add(new Button(item, { ...defaultButtonStyles, presentation: 'secondary', label: card.title, title: card.title, onClick: () => { this.returnToCard = artifactCardId(card); void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
-		button.element.classList.add('ash-artifacts-card', card.kind);
-		this.renderCardToolbar(card, item);
-		button.element.setAttribute('aria-label', `${card.title}, ${card.detail}`);
-		button.element.dataset.artifactId = artifactCardId(card);
-		if (card.workspaceKey) { button.element.dataset.artifactWorkspace = card.workspaceKey; }
-		if (card.artifactResource) button.element.dataset.artifactResource = card.artifactResource;
-		const illustration = this.createIllustration(card.kind);
-		const cover = h(illustration.ownerDocument, 'span', { className: 'ash-artifacts-cover' });
-		illustration.append(cover);
-		button.element.prepend(illustration);
-		const timestamp = card.modifiedAt ?? card.createdAt;
-		const date = h(this.domNode.ownerDocument, 'time', { className: 'ash-artifacts-card-detail', attributes: { id: artifactResultsIds.nextId() } }) as HTMLTimeElement;
-		if (timestamp !== undefined) date.dateTime = new Date(timestamp).toISOString();
-		const formatted = artifactDate(timestamp);
-		const prefix = (card.showDetailWithDate ? card.detail + ' · ' : '') + (card.folder ? card.folder + ' · ' : '');
-		date.textContent = prefix + formatted.label;
-		date.title = formatted.title;
-		button.element.setAttribute('aria-describedby', date.id);
-		button.element.append(date);
-		this.dates.push({ element: date, timestamp, prefix });
-		return cover;
 	}
 
 	public static getFocused(element: HTMLElement): ArtifactsView | undefined {
@@ -456,7 +339,7 @@ export class ArtifactsView extends EditorPane {
 			this.draftTarget = undefined;
 			this.creation.hide();
 			this.catalogToolbar.hide();
-			this.openCardMenu?.hide();
+			for (const widget of this.cardWidgets) widget.hideMenu();
 		}
 		this.dateTimer.cancel();
 		if (visible) {
@@ -476,9 +359,9 @@ export class ArtifactsView extends EditorPane {
 		}
 		const key = this.returnToCard;
 		this.returnToCard = undefined;
-		const card = key ? Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-id]'))
-			.find(card => card.dataset.artifactId === key || card.dataset.artifactWorkspace === key) : undefined;
-		(card ?? this.domNode).focus();
+		const widget = key ? this.cardWidgets.find(widget => widget.id === key || widget.card.workspaceKey === key) : undefined;
+		if (widget) widget.focus();
+		else this.domNode.focus();
 	}
 	public getWorkspaceAccessibilityHelp(): undefined { return undefined; }
 	public getAccessibleContent(): string {
@@ -488,5 +371,10 @@ export class ArtifactsView extends EditorPane {
 		const shortcuts = this.creation.domNode.hidden ? [localize('sessions.library.new', 'New')] : chatCreationKinds.map(getArtifactTitle);
 		return [localize('sessions.artifacts.title', 'Artifacts'), ...shortcuts, ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
-	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode?.remove(); }
+	protected override disposeCore(): void {
+		pages.delete(this.domNode);
+		this.cardWidgets.length = 0;
+		super.disposeCore();
+		this.domNode?.remove();
+	}
 }

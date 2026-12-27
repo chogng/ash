@@ -55,10 +55,13 @@ export interface ArtifactWorkspaceContribution {
 	mount(instantiation: IInstantiationService, container: HTMLElement, document: IArtifactWorkspaceDocument): IArtifactWorkspace;
 }
 
+/** Catalog sources supply content and commands for the shared ArtifactCardWidget. */
 export interface ArtifactCard {
 	readonly title: string;
 	readonly kind: ChatCreationKind | 'project';
 	readonly detail: string;
+	/** The default frame shows the full preview. A page shows the top of a taller document. */
+	readonly previewLayout?: 'frame' | 'page';
 	/** Build a read-only cover only when the card is visible in the grid. */
 	readonly createPreview?: (owner: Document, signal: AbortSignal) => Element | undefined | Promise<Element | undefined>;
 	/** File-backed covers need a watch while the preview is cached. */

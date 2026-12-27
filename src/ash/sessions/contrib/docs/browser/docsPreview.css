@@ -1,0 +1,16 @@
+.ash-artifacts-document {
+	display: flex;
+	flex-direction: column;
+	padding: 6%;
+	gap: 2cqw;
+	color: var(--ash-foreground);
+	font-size: 2.65cqw;
+	line-height: 1.5;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.ash-artifacts-document > :first-child {
+	font-size: 4.4cqw;
+	font-weight: var(--ash-fontWeight-semiBold);
+	line-height: 1.3;
+}

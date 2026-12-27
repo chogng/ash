@@ -941,6 +941,10 @@ suite('sessions browser component', () => {
 		const grid = artifacts.locator('.ash-artifacts-work-grid');
 		await expect(grid.locator('.ash-artifacts-document')).toContainText('工作室发布简报');
 		await expect(grid.locator('.sheet .ash-artifacts-table')).toContainText('Mina');
+		for (const kind of ['docs', 'sheet', 'data']) {
+			await expect(grid.locator(`.${kind} .ash-artifacts-cover`)).toHaveCSS('aspect-ratio', '4 / 3');
+		}
+		await expect(grid.locator('.slides .ash-artifacts-cover')).toHaveCSS('aspect-ratio', '16 / 9');
 		const slide = grid.locator('.slides .ash-artifacts-cover img');
 		await expect(slide).toBeVisible();
 		expect(await slide.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
@@ -5307,7 +5311,7 @@ suite('sessions browser component', () => {
 		await page.setViewportSize({ width: 1232, height: 870 });
 		await page.goto('/sessions.html?artifacts&artifactExamples');
 		await page.locator('body[data-ready="true"]').waitFor();
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-artifacts-card.slides').click();
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		const rail = canvas.locator('.ash-index-rail');

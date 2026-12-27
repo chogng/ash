@@ -28,6 +28,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import './docsPreview.css';
 
 export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArtifactCatalogService, docs: IDocsService): boolean {
 	const { resource } = input;
@@ -124,7 +125,7 @@ registerArtifactCatalogSource(accessor => {
 		const id = basename(dirname(resource));
 		const draft = isUUID(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
 		return {
-			...card, watchPreviewResource: true, createPreview, rename, duplicate,
+			...card, previewLayout: 'page', watchPreviewResource: true, createPreview, rename, duplicate,
 			title: storage.get(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE) ?? card.title,
 			workspaceKey: draft ? `docs:${id}` : card.workspaceKey,
 			delete: draft ? remove : card.delete,

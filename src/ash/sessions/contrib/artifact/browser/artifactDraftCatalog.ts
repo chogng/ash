@@ -49,7 +49,7 @@ export function registerArtifactDraftCatalog<K extends ArtifactDraft['kind']>(ki
 					rename: (title: string) => store.rename(draft, title),
 					duplicate: async (title: string) => { await store.create(kind, structuredClone(draft.content), title); },
 					delete: () => store.delete(draft),
-					previewVersion: draft.version,
+					previewLayout: 'page' as const, previewVersion: draft.version,
 					createPreview: (owner: Document) => preview(owner, draft),
 					command: { id: openDraftCommand, args: [resource.toString()] },
 				};
