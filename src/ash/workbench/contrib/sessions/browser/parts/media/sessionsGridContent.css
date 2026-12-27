@@ -154,11 +154,11 @@
 }
 
 .ash-session-activity-grip::before {
-	content: '';
+	content: "";
 	width: 12px;
 	height: 8px;
-	background: radial-gradient(circle, currentColor 1px, transparent 1.2px)
-		0 0 / 4px 4px;
+	background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0
+		0 / 4px 4px;
 	opacity: 0.55;
 }
 

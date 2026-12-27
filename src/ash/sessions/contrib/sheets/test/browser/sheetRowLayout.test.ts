@@ -23,9 +23,11 @@ function fixture() {
 		renderRow: index => list.row(index) ?? Object.assign(host.ownerDocument.createElement('button'), { textContent: String(index + 1) }),
 		disposeItem: id => removed.push(id),
 	});
-	return { list, host, removed, layout: new SheetRowLayout(list),
+	return {
+		list, host, removed, layout: new SheetRowLayout(list),
 		render(rows: typeof range, additionalRows?: Iterable<number>) { range = rows; extra = additionalRows; list.layout(120); },
-		[Symbol.dispose]() { list.dispose(); configurationService.dispose(); dom.window.close(); } };
+		[Symbol.dispose]() { list.dispose(); configurationService.dispose(); dom.window.close(); }
+	};
 }
 
 test('A fixed row keeps tracking its content and restores the latest measurement', () => {

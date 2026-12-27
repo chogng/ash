@@ -11,7 +11,8 @@
 	scrollbar-width: thin;
 	background: var(--ash-editor-background);
 	border: var(--ash-strokeThickness) solid var(--ash-border);
-	border-radius: var(--ash-cornerRadius-xLarge) var(--ash-cornerRadius-xLarge) 0 0;
+	border-radius: var(--ash-cornerRadius-xLarge) var(--ash-cornerRadius-xLarge)
+		0 0;
 }
 
 .ash-chat-input-queue-row {
@@ -33,7 +34,10 @@
 }
 
 .ash-chat-input-queue-row:only-child > .ash-chat-pending-drag-handle,
-.ash-chat-input-queue-row:not(:only-child):has(> .ash-chat-pending-drag-handle:not([hidden])) > .ash-icon {
+.ash-chat-input-queue-row:not(:only-child):has(
+		> .ash-chat-pending-drag-handle:not([hidden])
+	)
+	> .ash-icon {
 	display: none;
 }
 
@@ -54,7 +58,8 @@
 	font-size: var(--ash-fontSize-label1);
 }
 
-.ash-chat-input-queue-row.failed > :is(.ash-icon, .ash-chat-input-queue-detail) {
+.ash-chat-input-queue-row.failed
+	> :is(.ash-icon, .ash-chat-input-queue-detail) {
 	color: var(--ash-error-foreground);
 }
 
@@ -63,6 +68,7 @@
 	color: inherit;
 }
 
-.ash-chat-input-queue-row > .ash-button-quiet:not(:hover, :active, [aria-expanded="true"]) {
+.ash-chat-input-queue-row
+	> .ash-button-quiet:not(:hover, :active, [aria-expanded="true"]) {
 	background: transparent;
 }

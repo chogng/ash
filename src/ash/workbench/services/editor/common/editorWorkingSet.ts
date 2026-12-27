@@ -30,14 +30,14 @@ export interface EditorGroupWorkingSet {
 }
 
 export type EditorLayoutNode =
-	| { type: 'leaf'; data: { groupId: number }; size: number; visible?: boolean; maximized?: boolean }
-	| { type: 'branch'; data: EditorLayoutNode[]; size: number; visible?: boolean };
+	| { type: 'leaf'; data: { groupId: number; }; size: number; visible?: boolean; maximized?: boolean; }
+	| { type: 'branch'; data: EditorLayoutNode[]; size: number; visible?: boolean; };
 
 export interface EditorWorkingSetLayout {
 	orientation: 0 | 1;
 	width: number;
 	height: number;
-	root: Extract<EditorLayoutNode, { type: 'branch' }>;
+	root: Extract<EditorLayoutNode, { type: 'branch'; }>;
 }
 
 /** Read legacy trees only at the storage boundary, before creating any live groups. */

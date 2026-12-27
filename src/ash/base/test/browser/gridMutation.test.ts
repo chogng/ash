@@ -47,7 +47,8 @@ class TestView {
 	}
 
 	layout(width: number, height: number, top: number, left: number): void {
-		const bounds = { width, height, top, left }; this.bounds = bounds; }
+		const bounds = { width, height, top, left }; this.bounds = bounds;
+	}
 }
 
 class SerializableTestView extends TestView {
@@ -112,14 +113,16 @@ test('Grid addresses topology mutations by view identity', () => {
 	const editor = new TestView(dom.window.document, 100);
 	const panel = new TestView(dom.window.document, 100);
 	const auxiliary = new TestView(dom.window.document, 100);
-	const grid = new Grid<TestView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: left, size: 200 },
-			{ type: 'leaf', data: editor, size: 600 },
-		],
-	} }, { fromJSON: data => data as TestView }));
+	const grid = new Grid<TestView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: left, size: 200 },
+				{ type: 'leaf', data: editor, size: 600 },
+			],
+		}
+	}, { fromJSON: data => data as TestView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 
@@ -157,7 +160,7 @@ test('SerializableGrid persists a mutated GridView topology', () => {
 	const restored = SerializableGrid.deserialize(snapshot,
 		{
 			fromJSON(data) {
-				const { id } = data as { id: string };
+				const { id } = data as { id: string; };
 				if (typeof id !== 'string') {
 					throw new TypeError('Serialized test view ID must be a string');
 				}
@@ -190,24 +193,26 @@ test('Grid maximization restores nested geometry, hidden caches and the focused 
 	const input = dom.window.document.createElement('input');
 	input.value = 'retained document';
 	files!.element.append(input);
-	const grid = SerializableGrid.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch', size: 900, data: [
-			{ type: 'leaf', data: navigation!, size: 100 },
-			{
-				type: 'branch', size: 700, data: [
-					{ type: 'leaf', data: chat!, size: 350 },
-					{
-						type: 'branch', size: 250, data: [
-							{ type: 'leaf', data: files!, size: 450 },
-							{ type: 'leaf', data: terminal!, size: 250 },
-						],
-					},
-				],
-			},
-			{ type: 'leaf', data: info!, size: 180, visible: false },
-			{ type: 'leaf', data: outside!, size: 100 },
-		],
-	} }, { fromJSON: data => data as SerializableTestView });
+	const grid = SerializableGrid.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 900, data: [
+				{ type: 'leaf', data: navigation!, size: 100 },
+				{
+					type: 'branch', size: 700, data: [
+						{ type: 'leaf', data: chat!, size: 350 },
+						{
+							type: 'branch', size: 250, data: [
+								{ type: 'leaf', data: files!, size: 450 },
+								{ type: 'leaf', data: terminal!, size: 250 },
+							],
+						},
+					],
+				},
+				{ type: 'leaf', data: info!, size: 180, visible: false },
+				{ type: 'leaf', data: outside!, size: 100 },
+			],
+		}
+	}, { fromJSON: data => data as SerializableTestView });
 	dom.window.document.body.append(grid.element);
 	try {
 		grid.layout(900, 600);
@@ -241,7 +246,7 @@ test('Grid maximization restores nested geometry, hidden caches and the focused 
 		assert.equal(dom.window.document.activeElement, input);
 		const saved = grid.serialize();
 		assert.match(JSON.stringify(saved), /"maximized":true/);
-		using restored = SerializableGrid.deserialize(saved, { fromJSON: data => new SerializableTestView(dom.window.document, (data as { id: string }).id) });
+		using restored = SerializableGrid.deserialize(saved, { fromJSON: data => new SerializableTestView(dom.window.document, (data as { id: string; }).id) });
 		restored.layout(900, 600);
 		assert.ok(restored.hasMaximizedView());
 		restored.exitMaximizedView();
@@ -308,17 +313,19 @@ test('Grid rotates nested splits while retaining views, hidden sizes and focus',
 	const input = dom.window.document.createElement('textarea');
 	input.value = 'unsaved document';
 	editor.element.append(input);
-	const grid = SerializableGrid.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch', size: 1000, data: [
-			{ type: 'leaf', data: navigation, size: 250 },
-			{
-				type: 'branch', size: 750, data: [
-					{ type: 'leaf', data: editor, size: 200 },
-					{ type: 'leaf', data: preview, size: 400 },
-				],
-			},
-		],
-	} }, { fromJSON: data => data as SerializableTestView });
+	const grid = SerializableGrid.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 1000, data: [
+				{ type: 'leaf', data: navigation, size: 250 },
+				{
+					type: 'branch', size: 750, data: [
+						{ type: 'leaf', data: editor, size: 200 },
+						{ type: 'leaf', data: preview, size: 400 },
+					],
+				},
+			],
+		}
+	}, { fromJSON: data => data as SerializableTestView });
 	dom.window.document.body.append(grid.element);
 	try {
 		grid.layout(1000, 600);
@@ -372,12 +379,14 @@ test('Grid accepts an orientation before its first layout and ignores unchanged 
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const editor = new TestView(dom.window.document);
 	const preview = new TestView(dom.window.document);
-	const grid = new Grid<TestView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch', size: 1, data: [
-			{ type: 'leaf', data: editor, size: 600 },
-			{ type: 'leaf', data: preview, size: 200, visible: false },
-		],
-	} }, { fromJSON: data => data as TestView }));
+	const grid = new Grid<TestView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 1, data: [
+				{ type: 'leaf', data: editor, size: 600 },
+				{ type: 'leaf', data: preview, size: 200, visible: false },
+			],
+		}
+	}, { fromJSON: data => data as TestView }));
 	dom.window.document.body.append(grid.element);
 	try {
 		let changes = 0;
@@ -405,17 +414,19 @@ test('Grid relays completed nested sash gestures and resets independently of cod
 	const navigation = new TestView(dom.window.document);
 	const editor = new TestView(dom.window.document);
 	const preview = new TestView(dom.window.document);
-	const gridview = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch', size: 600, data: [
-			{ type: 'leaf', data: navigation, size: 200 },
-			{
-				type: 'branch', size: 400, data: [
-					{ type: 'leaf', data: editor, size: 180 },
-					{ type: 'leaf', data: preview, size: 220 },
-				],
-			},
-		],
-	} }, { fromJSON: data => data as TestView });
+	const gridview = GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 600, data: [
+				{ type: 'leaf', data: navigation, size: 200 },
+				{
+					type: 'branch', size: 400, data: [
+						{ type: 'leaf', data: editor, size: 180 },
+						{ type: 'leaf', data: preview, size: 220 },
+					],
+				},
+			],
+		}
+	}, { fromJSON: data => data as TestView });
 	dom.window.document.body.append(gridview.element);
 	using grid = new Grid<TestView>(gridview);
 	try {
@@ -479,12 +490,14 @@ test('An aligned 2x2 grid shares the stricter constraints and restores proportio
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		const views = [350, 100, 100, 200].map(min => new TestView(dom.window.document, min));
-		using grid = new Grid<TestView>(GridView.deserialize({ orientation: Orientation.VERTICAL, width: 800, height: 600, root: {
-			type: 'branch', size: 600, data: [0, 2].map(index => ({
-				type: 'branch', size: 300,
-				data: views.slice(index, index + 2).map(view => ({ type: 'leaf', data: view, size: 400 })),
-			})),
-		} }, { fromJSON: data => data as TestView }));
+		using grid = new Grid<TestView>(GridView.deserialize({
+			orientation: Orientation.VERTICAL, width: 800, height: 600, root: {
+				type: 'branch', size: 600, data: [0, 2].map(index => ({
+					type: 'branch', size: 300,
+					data: views.slice(index, index + 2).map(view => ({ type: 'leaf', data: view, size: 400 })),
+				})),
+			}
+		}, { fromJSON: data => data as TestView }));
 		dom.window.document.body.append(grid.element);
 		grid.layout(800, 600);
 		assert.equal(grid.minimumWidth, 550);

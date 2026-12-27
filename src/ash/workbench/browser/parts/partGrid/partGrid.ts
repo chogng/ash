@@ -31,7 +31,7 @@ export interface IPartGridPartFactory {
 	removeIfEmpty(part: IEditorPart): void;
 }
 
-type PartDescriptor = GridNodeDescriptor<ISerializableView> & { orientation?: Orientation };
+type PartDescriptor = GridNodeDescriptor<ISerializableView> & { orientation?: Orientation; };
 
 interface EdgeCell extends PartGridLocation {
 	size: number;

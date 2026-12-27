@@ -11,11 +11,11 @@ const layoutStorageKey = 'sessions.gridState';
 const legacyLayoutStorageKeys = ['sessions.gridState.code', 'sessions.gridState.chat'] as const;
 
 export type SessionGridNode =
-	| (ISerializedLeafNode & { data: { id: string } })
-	| (Omit<ISerializedBranchNode, 'data'> & { data: SessionGridNode[] });
+	| (ISerializedLeafNode & { data: { id: string; }; })
+	| (Omit<ISerializedBranchNode, 'data'> & { data: SessionGridNode[]; });
 
 export interface SessionGridSnapshot extends ISerializedGrid {
-	root: Extract<SessionGridNode, { type: 'branch' }>;
+	root: Extract<SessionGridNode, { type: 'branch'; }>;
 }
 
 export interface ISessionGridRestoreState {

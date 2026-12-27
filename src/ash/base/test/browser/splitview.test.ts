@@ -1081,7 +1081,7 @@ test('SplitView keeps fixed panes stable, swaps live panes and reveals the overf
 		const { document } = dom.window;
 		using split = new SplitView<number>(document.body, { orientation: Orientation.HORIZONTAL, scrollbarVisibility: ScrollbarVisibility.Auto });
 		const views = [false, true, true].map(proportionalLayout => ({
-			element: document.createElement('input'), onDidChange: AshEvent.None, minimumSize: 100, maximumSize: Infinity, proportionalLayout, layout() {},
+			element: document.createElement('input'), onDidChange: AshEvent.None, minimumSize: 100, maximumSize: Infinity, proportionalLayout, layout() { },
 		}));
 		split.addViews(views.map((view, index) => ({ view, sizing: (index + 1) * 100 })));
 		split.layout(600, 300);

@@ -122,7 +122,7 @@ export class ChatQuestionCarouselPart extends Disposable {
 			localize('chat.interaction.submit', 'Submit answers'),
 			() => resolve({ type: 'cancelUserInput' }),
 			() => {
-				const entries: [string, { value: string }][] = [];
+				const entries: [string, { value: string; }][] = [];
 				for (const { id, select, custom, editor } of answers) {
 					const active = !select || custom?.selected ? editor : undefined;
 					if (active && !active.reportValidity()) return Promise.resolve();

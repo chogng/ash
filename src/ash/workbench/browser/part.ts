@@ -179,7 +179,7 @@ export class PartView<TPartId extends string = WorkbenchPartId> implements ISeri
 		target.style.paddingLeft = `${insets.left}px`;
 	}
 
-	toJSON(): { id: TPartId } {
+	toJSON(): { id: TPartId; } {
 		return { id: this.partId };
 	}
 }

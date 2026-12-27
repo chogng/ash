@@ -191,7 +191,7 @@ suite('ListView dynamic heights in document flow', () => {
 		let buffer = 0;
 		let adjacent = 0;
 		let pinned: number[] = [];
-		let range: { start: number; end: number; additionalRows?: number[] } | undefined;
+		let range: { start: number; end: number; additionalRows?: number[]; } | undefined;
 		const removed: string[] = [];
 		const list: ListView<string> = new ListView<string>(host, {
 			supportDynamicHeights: true, viewport: host, userSelection: true, getId: id => id, getHeight: () => height, onDidResize,
@@ -222,14 +222,16 @@ suite('ListView dynamic heights in document flow', () => {
 	}
 
 	test('reconciles changed identities inside the same viewport and observes only attached rows', () => {
-		using view = fixture(10, () => {});
+		using view = fixture(10, () => { });
 		const { list, host, render, contents } = view;
 		const observed = new Set<Element>();
-		Object.defineProperty(host.ownerDocument.defaultView!, 'ResizeObserver', { value: class {
-			observe(row: Element) { observed.add(row); }
-			unobserve(row: Element) { observed.delete(row); }
-			disconnect() { observed.clear(); }
-		} });
+		Object.defineProperty(host.ownerDocument.defaultView!, 'ResizeObserver', {
+			value: class {
+				observe(row: Element) { observed.add(row); }
+				unobserve(row: Element) { observed.delete(row); }
+				disconnect() { observed.clear(); }
+			}
+		});
 		list.items = ['a', 'b', 'c'];
 		render(0, 9, 0);
 		assert.equal(list.hasUnrenderedNeighbor('a', 'previous'), false);

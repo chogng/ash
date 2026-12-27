@@ -3,7 +3,7 @@ import type { LanguagePackCatalog, LanguagePackCatalogSource, LanguagePackMetada
 async function readCatalog(url: URL): Promise<LanguagePackCatalog> {
 	// Node's fetch cannot read file URLs. Sandboxed renderers only use the browser loader.
 	const { process } = globalThis as typeof globalThis & {
-		process?: { getBuiltinModule?(name: 'fs'): { promises: { readFile(path: URL, encoding: 'utf8'): Promise<string> } } };
+		process?: { getBuiltinModule?(name: 'fs'): { promises: { readFile(path: URL, encoding: 'utf8'): Promise<string>; }; }; };
 	};
 	const fs = url.protocol === 'file:' ? process?.getBuiltinModule?.('fs') : undefined;
 	if (fs) return JSON.parse(await fs.promises.readFile(url, 'utf8'));

@@ -123,8 +123,8 @@ class ToolPartView extends PartView<DesktopEditorTool> {
 }
 
 // Placement operations carry each cut's axis while moving subtrees between levels.
-type ToolBranch = { type: 'branch'; size: number; orientation: Orientation; children: ToolNode[] };
-type ToolLeaf = { type: 'leaf'; size: number; data: unknown; visible: boolean };
+type ToolBranch = { type: 'branch'; size: number; orientation: Orientation; children: ToolNode[]; };
+type ToolLeaf = { type: 'leaf'; size: number; data: unknown; visible: boolean; };
 export type ToolNode = ToolBranch | ToolLeaf;
 
 export function toolTree(grid: ISerializedGrid): ToolNode {
@@ -685,7 +685,7 @@ export class EditorArea extends Part {
 		const focused = this.domNode.ownerDocument.activeElement as HTMLElement | null;
 		const restoreFocus = focused && this.domNode.contains(focused);
 		const previous = this.grid.value;
-		const next = SerializableGrid.deserialize(this.serializeTools(layout), { fromJSON: data => this.views.get((data as { id: DesktopEditorTool }).id)! }, toolGridOptions);
+		const next = SerializableGrid.deserialize(this.serializeTools(layout), { fromJSON: data => this.views.get((data as { id: DesktopEditorTool; }).id)! }, toolGridOptions);
 		this.setGrid(next);
 		previous?.element.remove();
 		if (restoreFocus && focused.isConnected && !focused.closest('[hidden]')) focused.focus({ preventScroll: true });

@@ -192,9 +192,11 @@ export class SessionGridLayout extends Disposable {
 					const total = widths.reduce((sum, width) => sum + width, 0);
 					this.savedLayout = {
 						...this.dimension!, orientation: Orientation.HORIZONTAL,
-						root: { type: 'branch', size: this.dimension!.height, data: this.items.map((item, index) => ({
-							type: 'leaf', data: { id: item.entry.id }, size: widths[index]! / total * this.dimension!.width,
-						})) },
+						root: {
+							type: 'branch', size: this.dimension!.height, data: this.items.map((item, index) => ({
+								type: 'leaf', data: { id: item.entry.id }, size: widths[index]! / total * this.dimension!.width,
+							}))
+						},
 					};
 					this.legacyWidths = undefined;
 				}
@@ -239,8 +241,10 @@ class SessionGridItem implements ISerializableView {
 }
 
 function horizontalLayout(items: readonly SessionGridItem[], width: number): ISerializedGrid {
-	return { orientation: Orientation.HORIZONTAL, width, height: 1,
-		root: { type: 'branch', size: 1, data: items.map(data => ({ type: 'leaf', data, size: width / items.length })) } };
+	return {
+		orientation: Orientation.HORIZONTAL, width, height: 1,
+		root: { type: 'branch', size: 1, data: items.map(data => ({ type: 'leaf', data, size: width / items.length })) }
+	};
 }
 
 function bindLayout(layout: SessionGridSnapshot, bindings: ReadonlyMap<string, SessionGridItem>): ISerializedGrid | undefined {

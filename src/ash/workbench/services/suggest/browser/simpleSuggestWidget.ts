@@ -30,12 +30,12 @@ interface CursorPosition {
 /** A listbox for suggestions whose input retains DOM focus and owns text edits. */
 export class SimpleSuggestWidget<
 	TModel extends SimpleCompletionModel<TItem>,
-	TItem extends { readonly label: string; readonly detail?: string; readonly description?: string } = TModel['items'][number],
+	TItem extends { readonly label: string; readonly detail?: string; readonly description?: string; } = TModel['items'][number],
 > extends Disposable {
 	readonly element: ResizableHTMLElement;
 	readonly list: List<TItem>;
 	private model: TModel | undefined;
-	private trigger: { explicitlyInvoked: boolean; cursorPosition?: CursorPosition } | undefined;
+	private trigger: { explicitlyInvoked: boolean; cursorPosition?: CursorPosition; } | undefined;
 	private previousAria: Map<string, string | null> | undefined;
 	private readonly _onDidSelect = this._register(new Emitter<ISimpleSelectedSuggestion<TItem>>());
 	readonly onDidSelect = this._onDidSelect.event;

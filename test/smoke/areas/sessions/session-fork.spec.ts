@@ -28,9 +28,11 @@ test('Chat row Fork branches the chat directly and works again on a branch short
 		await expect(page.getByRole('menuitem', { name: /Branch chat/ })).toHaveCount(0);
 		const box = (await row.boundingBox())!;
 		const lastItem = (await page.getByRole('menuitem', { name: 'Delete', exact: true }).boundingBox())!;
-		await page.screenshot({ path: testInfo.outputPath('chat-fork-menu.png'), clip: {
-			x: 0, y: box.y - 32, width: box.x + box.width + 32, height: lastItem.y + lastItem.height - box.y + 62,
-		} });
+		await page.screenshot({
+			path: testInfo.outputPath('chat-fork-menu.png'), clip: {
+				x: 0, y: box.y - 32, width: box.x + box.width + 32, height: lastItem.y + lastItem.height - box.y + 62,
+			}
+		});
 		await fork.click();
 		await expect(active).not.toHaveAttribute('data-thread-id', root);
 		await expect(active).toHaveAttribute('data-thread-id', /.+/);
@@ -77,9 +79,11 @@ test('Code row Fork opens a child chat or an independent session in a new Git wo
 		const box = (await row.boundingBox())!;
 		const submenu = (await menuItem('Branch chat in a new worktree').boundingBox())!;
 		const lastItem = (await menuItem('Delete').boundingBox())!;
-		await page.screenshot({ path: testInfo.outputPath('fork-menu.png'), clip: {
-			x: 0, y: box.y - 32, width: submenu.x + submenu.width + 32, height: lastItem.y + lastItem.height - box.y + 62,
-		} });
+		await page.screenshot({
+			path: testInfo.outputPath('fork-menu.png'), clip: {
+				x: 0, y: box.y - 32, width: submenu.x + submenu.width + 32, height: lastItem.y + lastItem.height - box.y + 62,
+			}
+		});
 		await menuItem('Branch chat').click();
 		await expect(active).not.toHaveAttribute('data-thread-id', root);
 		await expect(active).toHaveAttribute('data-thread-id', /.+/);

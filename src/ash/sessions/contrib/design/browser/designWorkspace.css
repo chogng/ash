@@ -109,7 +109,10 @@
 .ash-design-html-preview[hidden] {
 	display: none;
 }
-.ash-design-workspace.narrow > .ash-artifacts-workspace-content:not(:has(> .ash-assets-panel:not([hidden]))) {
+.ash-design-workspace.narrow
+	> .ash-artifacts-workspace-content:not(
+		:has(> .ash-assets-panel:not([hidden]))
+	) {
 	flex-direction: column;
 }
 .ash-design-workspace.narrow .ash-design-html-preview {

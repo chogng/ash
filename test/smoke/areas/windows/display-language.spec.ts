@@ -56,7 +56,7 @@ test.describe('signed language pack installation', () => {
 		const registry = backendFixture as SignedExtensionRegistry;
 		if ('windows' in application) { expect(await application.evaluate(() => process.env.ASH_PRODUCT_SERVICES_PATH)).toBe(registry.productServicesPath); }
 		const [installedRelease, updatedRelease] = registry.releases;
-		type InstalledCatalog = { bundles: Record<string, Record<string, string>> };
+		type InstalledCatalog = { bundles: Record<string, Record<string, string>>; };
 		await expect.poll(() => registry.installations()).toEqual([]);
 		await expect(registry.installedCatalog(installedRelease.version)).rejects.toThrow(/ENOENT/u);
 		await workbench.quickaccess.runCommand('ash.extensions.open');

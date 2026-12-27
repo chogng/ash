@@ -518,9 +518,11 @@ export class GridView extends Disposable {
 		try {
 			grid.rebuild({ ...json, root });
 			if (maximized) {
-				grid.maximized = { view: maximized, restore: [() => {
-					for (const leaf of [...grid.leaves.values()].reverse()) grid.updateVisibility(leaf, true);
-				}] };
+				grid.maximized = {
+					view: maximized, restore: [() => {
+						for (const leaf of [...grid.leaves.values()].reverse()) grid.updateVisibility(leaf, true);
+					}]
+				};
 			}
 			return grid;
 		} catch (error) {
@@ -663,7 +665,7 @@ export class GridView extends Disposable {
 		}
 	}
 
-	removeView(location: GridLocation, sizing?: Extract<Sizing, { type: 'distribute' | 'auto' }>): IView {
+	removeView(location: GridLocation, sizing?: Extract<Sizing, { type: 'distribute' | 'auto'; }>): IView {
 		const distribute = sizing?.type === 'auto' ? 'auto' : sizing?.type === 'distribute';
 		this.exitMaximizedView();
 		const leaf = this.leafAt(location);

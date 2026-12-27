@@ -35,10 +35,10 @@ export function isGridBranchNode<T extends IView>(node: GridNode<T>): node is Gr
 	return 'children' in node;
 }
 
-export type GridLeafNodeDescriptor<T> = { size?: number; data?: T };
-export type GridBranchNodeDescriptor<T> = { size?: number; groups: GridNodeDescriptor<T>[] };
+export type GridLeafNodeDescriptor<T> = { size?: number; data?: T; };
+export type GridBranchNodeDescriptor<T> = { size?: number; groups: GridNodeDescriptor<T>[]; };
 export type GridNodeDescriptor<T> = GridLeafNodeDescriptor<T> | GridBranchNodeDescriptor<T>;
-export type GridDescriptor<T> = GridBranchNodeDescriptor<T> & { orientation: Orientation };
+export type GridDescriptor<T> = GridBranchNodeDescriptor<T> & { orientation: Orientation; };
 
 export enum Direction {
 	Up,
@@ -47,10 +47,10 @@ export enum Direction {
 	Right,
 }
 
-export type DistributeSizing = { type: 'distribute' };
-export type SplitSizing = { type: 'split' };
-export type AutoSizing = { type: 'auto' };
-export type InvisibleSizing = { type: 'invisible'; cachedVisibleSize: number };
+export type DistributeSizing = { type: 'distribute'; };
+export type SplitSizing = { type: 'split'; };
+export type AutoSizing = { type: 'auto'; };
+export type InvisibleSizing = { type: 'invisible'; cachedVisibleSize: number; };
 export type Sizing = DistributeSizing | SplitSizing | AutoSizing | InvisibleSizing;
 
 export const Sizing = {

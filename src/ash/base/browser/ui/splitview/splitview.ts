@@ -50,7 +50,7 @@ export interface IIndependentSplitViewLayout {
 
 export interface ISplitViewDescriptor<TLayoutContext = undefined, TView extends IView<TLayoutContext> = IView<TLayoutContext>> {
 	readonly size: number;
-	readonly views: readonly { readonly view: TView; readonly size: number; readonly visible?: boolean }[];
+	readonly views: readonly { readonly view: TView; readonly size: number; readonly visible?: boolean; }[];
 }
 
 export interface ISplitViewOptions<TLayoutContext = undefined, TView extends IView<TLayoutContext> = IView<TLayoutContext>> {
@@ -101,10 +101,10 @@ export interface IView<TLayoutContext = undefined> {
 }
 
 /** Controls the initial placement of a newly added SplitView view. */
-export type DistributeSizing = { type: 'distribute' };
-export type SplitSizing = { type: 'split'; index: number };
-export type AutoSizing = { type: 'auto'; index: number };
-export type InvisibleSizing = { type: 'invisible'; cachedVisibleSize: number };
+export type DistributeSizing = { type: 'distribute'; };
+export type SplitSizing = { type: 'split'; index: number; };
+export type AutoSizing = { type: 'auto'; index: number; };
+export type InvisibleSizing = { type: 'invisible'; cachedVisibleSize: number; };
 export type Sizing = DistributeSizing | SplitSizing | AutoSizing | InvisibleSizing;
 
 export const Sizing = {
@@ -321,8 +321,8 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 		for (const [, item] of this.sashesByIndex) item.sash.orthogonalEndSash = sash;
 	}
 
-	get sashItems(): { sash: Sash; disposable: IDisposable }[] {
-		const items: { sash: Sash; disposable: IDisposable }[] = [];
+	get sashItems(): { sash: Sash; disposable: IDisposable; }[] {
+		const items: { sash: Sash; disposable: IDisposable; }[] = [];
 		for (const [index, item] of this.sashesByIndex) items[index] = { sash: item.sash, disposable: item };
 		return items;
 	}

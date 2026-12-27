@@ -80,22 +80,24 @@ test('Grid lays out a nested SplitView tree in two dimensions', () => {
 	const session = new TestGridView(dom.window.document, 120, Infinity, 36, 36);
 	const editor = new TestGridView(dom.window.document, 120, Infinity, 84);
 	const right = new TestGridView(dom.window.document, 100, 600);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: left, size: 200 },
-			{
-				type: 'branch',
-				size: 400,
-				data: [
-					{ type: 'leaf', data: session, size: 36 },
-					{ type: 'leaf', data: editor, size: 564 },
-				],
-			},
-			{ type: 'leaf', data: right, size: 200 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: left, size: 200 },
+				{
+					type: 'branch',
+					size: 400,
+					data: [
+						{ type: 'leaf', data: session, size: 36 },
+						{ type: 'leaf', data: editor, size: 564 },
+					],
+				},
+				{ type: 'leaf', data: right, size: 200 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 
 	grid.layout(800, 600);
@@ -129,15 +131,17 @@ test('Grid keeps hidden leaves mounted and restores their pixel size', () => {
 	const left = new TestGridView(dom.window.document, 100, 600);
 	const editor = new TestGridView(dom.window.document, 120, Infinity);
 	const right = new TestGridView(dom.window.document, 100, 600);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: left, size: 200 },
-			{ type: 'leaf', data: editor, size: 400 },
-			{ type: 'leaf', data: right, size: 200 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: left, size: 200 },
+				{ type: 'leaf', data: editor, size: 400 },
+				{ type: 'leaf', data: right, size: 200 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 
@@ -164,22 +168,24 @@ test('Grid wires nested SplitView intersections as corner sashes', () => {
 	const top = new TestGridView(dom.window.document, 100, 600, 100, 600);
 	const bottom = new TestGridView(dom.window.document, 100, 600, 100, 600);
 	const right = new TestGridView(dom.window.document, 100, 600, 100, 600);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: left, size: 200 },
-			{
-				type: 'branch',
-				size: 400,
-				data: [
-					{ type: 'leaf', data: top, size: 300 },
-					{ type: 'leaf', data: bottom, size: 300 },
-				],
-			},
-			{ type: 'leaf', data: right, size: 200 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: left, size: 200 },
+				{
+					type: 'branch',
+					size: 400,
+					data: [
+						{ type: 'leaf', data: top, size: 300 },
+						{ type: 'leaf', data: bottom, size: 300 },
+					],
+				},
+				{ type: 'leaf', data: right, size: 200 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 	const horizontalSash = grid.element.querySelector<HTMLElement>('.ash-sash-horizontal');
@@ -204,36 +210,38 @@ test('Grid wires nested SplitView intersections as corner sashes', () => {
 test('Grid recursively projects inherited boundary sashes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const view = () => new TestGridView(dom.window.document, 50, 1_000, 50, 1_000);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: view(), size: 100 },
-			{
-				type: 'branch',
-				size: 600,
-				data: [
-					{
-						type: 'branch',
-						size: 300,
-						data: [
-							{
-								type: 'branch',
-								size: 300,
-								data: [
-									{ type: 'leaf', data: view(), size: 150 },
-									{ type: 'leaf', data: view(), size: 150 },
-								],
-							},
-							{ type: 'leaf', data: view(), size: 300 },
-						],
-					},
-					{ type: 'leaf', data: view(), size: 300 },
-				],
-			},
-			{ type: 'leaf', data: view(), size: 100 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: view(), size: 100 },
+				{
+					type: 'branch',
+					size: 600,
+					data: [
+						{
+							type: 'branch',
+							size: 300,
+							data: [
+								{
+									type: 'branch',
+									size: 300,
+									data: [
+										{ type: 'leaf', data: view(), size: 150 },
+										{ type: 'leaf', data: view(), size: 150 },
+									],
+								},
+								{ type: 'leaf', data: view(), size: 300 },
+							],
+						},
+						{ type: 'leaf', data: view(), size: 300 },
+					],
+				},
+				{ type: 'leaf', data: view(), size: 100 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 	const horizontalSashes = [...grid.element.querySelectorAll<HTMLElement>('.ash-sash-horizontal')];
@@ -266,11 +274,13 @@ test('Grid links aligned sashes in a 2 by 2 layout', () => {
 			{ type: 'leaf' as const, data: right, size: 400 },
 		],
 	});
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.VERTICAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 600,
-		data: [row(topLeft, topRight), row(bottomLeft, bottomRight)],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.VERTICAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 600,
+			data: [row(topLeft, topRight), row(bottomLeft, bottomRight)],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 	const handle = grid.element.querySelector<HTMLElement>('.ash-sash-vertical .ash-sash-orthogonal-handle-end');
@@ -292,14 +302,16 @@ test('Grid edge snapping allows collapse but gates outer-edge restore', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const sidebar = new TestGridView(dom.window.document, 100, 400, 0, Infinity, true);
 	const editor = new TestGridView(dom.window.document, 100, Infinity);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 600,
-		data: [
-			{ type: 'leaf', data: sidebar, size: 100 },
-			{ type: 'leaf', data: editor, size: 500 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 600,
+			data: [
+				{ type: 'leaf', data: sidebar, size: 100 },
+				{ type: 'leaf', data: editor, size: 500 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(600, 300);
 	assert.equal(grid.edgeSnapping, false);
@@ -322,14 +334,16 @@ test('Grid resets a visible sash by distributing its sibling sizes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const left = new TestGridView(dom.window.document, 100, 600);
 	const right = new TestGridView(dom.window.document, 100, 600);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 600,
-		data: [
-			{ type: 'leaf', data: left, size: 200 },
-			{ type: 'leaf', data: right, size: 400 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 600,
+			data: [
+				{ type: 'leaf', data: left, size: 200 },
+				{ type: 'leaf', data: right, size: 400 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(600, 400);
 	const sash = grid.element.querySelector<HTMLElement>('.ash-sash');
@@ -348,15 +362,17 @@ test('Grid resets the entire parent split when neither adjacent view has a prefe
 	const left = new TestGridView(dom.window.document, 100, 600);
 	const middle = new TestGridView(dom.window.document, 100, 600);
 	const right = new TestGridView(dom.window.document, 100, 600);
-	const grid = new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 600,
-		data: [
-			{ type: 'leaf', data: left, size: 100 },
-			{ type: 'leaf', data: middle, size: 300 },
-			{ type: 'leaf', data: right, size: 200 },
-		],
-	} }, { fromJSON: data => data as TestGridView }));
+	const grid = new Grid<TestGridView>(GridView.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 600,
+			data: [
+				{ type: 'leaf', data: left, size: 100 },
+				{ type: 'leaf', data: middle, size: 300 },
+				{ type: 'leaf', data: right, size: 200 },
+			],
+		}
+	}, { fromJSON: data => data as TestGridView }));
 	dom.window.document.body.append(grid.element);
 	grid.layout(600, 400);
 	const sashes = grid.element.querySelectorAll<HTMLElement>(':scope > .ash-split-view > .ash-sash');
@@ -376,14 +392,16 @@ test('Grid rejects duplicate views in its descriptor', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const view = new TestGridView(dom.window.document, 0, Infinity);
 	assert.throws(
-		() => new Grid<TestGridView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-			type: 'branch',
-			size: 200,
-			data: [
-				{ type: 'leaf', data: view, size: 100 },
-				{ type: 'leaf', data: view, size: 100 },
-			],
-		} }, { fromJSON: data => data as TestGridView })),
+		() => new Grid<TestGridView>(GridView.deserialize({
+			orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+				type: 'branch',
+				size: 200,
+				data: [
+					{ type: 'leaf', data: view, size: 100 },
+					{ type: 'leaf', data: view, size: 100 },
+				],
+			}
+		}, { fromJSON: data => data as TestGridView })),
 		/same view twice/,
 	);
 	dom.window.close();
@@ -396,10 +414,12 @@ test('createSerializedGrid infers the cross axis without writing an unspecified 
 	});
 	assert.deepEqual(JSON.parse(JSON.stringify(descriptor)), {
 		orientation: Orientation.HORIZONTAL, width: 800, height: 600,
-		root: { type: 'branch', data: [
-			{ type: 'leaf', data: 'left', size: 200 },
-			{ type: 'branch', size: 600, data: [{ type: 'leaf', data: 'top', size: 200 }, { type: 'leaf', data: 'bottom', size: 400 }] },
-		] },
+		root: {
+			type: 'branch', data: [
+				{ type: 'leaf', data: 'left', size: 200 },
+				{ type: 'branch', size: 600, data: [{ type: 'leaf', data: 'top', size: 200 }, { type: 'leaf', data: 'bottom', size: 400 }] },
+			]
+		},
 	});
 });
 
@@ -414,16 +434,18 @@ test('SerializableGrid restores the saved proportions on the first layout in ano
 	const saved = grid.serialize();
 	assert.deepEqual(saved, {
 		orientation: Orientation.HORIZONTAL, width: 800, height: 400,
-		root: { type: 'branch', size: 400, data: [
-			{ type: 'leaf', size: 200, data: { id: 'left' } },
-			{ type: 'leaf', size: 600, data: { id: 'right' } },
-		] },
+		root: {
+			type: 'branch', size: 400, data: [
+				{ type: 'leaf', size: 200, data: { id: 'left' } },
+				{ type: 'leaf', size: 600, data: { id: 'right' } },
+			]
+		},
 	});
 
 	const first = view('left');
 	const second = view('right');
 	using restored = SerializableGrid.deserialize(saved, {
-		fromJSON: data => (data as { id: string }).id === 'left' ? first : second,
+		fromJSON: data => (data as { id: string; }).id === 'left' ? first : second,
 	});
 	assert.deepEqual(restored.serialize(), saved);
 	assert.equal(first.layouts.length, 0);
@@ -440,14 +462,16 @@ test('SerializableGrid preserves split weights through a constrained resize', ()
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const left = new SerializableTestGridView(dom.window.document, 'left', 100, Infinity);
 	const right = new SerializableTestGridView(dom.window.document, 'right', 200, Infinity);
-	const grid = SerializableGrid.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: left, size: 600 },
-			{ type: 'leaf', data: right, size: 200 },
-		],
-	} }, { fromJSON: data => data as SerializableTestGridView }, { preserveSplitWeights: true });
+	const grid = SerializableGrid.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: left, size: 600 },
+				{ type: 'leaf', data: right, size: 200 },
+			],
+		}
+	}, { fromJSON: data => data as SerializableTestGridView }, { preserveSplitWeights: true });
 	dom.window.document.body.append(grid.element);
 
 	try {
@@ -460,7 +484,7 @@ test('SerializableGrid preserves split weights through a constrained resize', ()
 		assert.equal(grid.getViewSize(right).width, 200);
 
 		const restored = SerializableGrid.deserialize(grid.serialize(), {
-			fromJSON: data => (data as { id: string }).id === 'left' ? left : right,
+			fromJSON: data => (data as { id: string; }).id === 'left' ? left : right,
 		}, { preserveSplitWeights: true });
 		try {
 			restored.layout(800, 400);
@@ -482,15 +506,17 @@ test('SerializableGrid restores view identity and runtime geometry', () => {
 	const editor = new SerializableTestGridView(dom.window.document, 'editor', 120, Infinity);
 	Object.assign(editor, { priority: LayoutPriority.High });
 	const right = new SerializableTestGridView(dom.window.document, 'right', 100, 600);
-	const grid = SerializableGrid.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
-		type: 'branch',
-		size: 800,
-		data: [
-			{ type: 'leaf', data: left, size: 200 },
-			{ type: 'leaf', data: editor, size: 400 },
-			{ type: 'leaf', data: right, size: 200 },
-		],
-	} }, { fromJSON: data => data as SerializableTestGridView });
+	const grid = SerializableGrid.deserialize({
+		orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch',
+			size: 800,
+			data: [
+				{ type: 'leaf', data: left, size: 200 },
+				{ type: 'leaf', data: editor, size: 400 },
+				{ type: 'leaf', data: right, size: 200 },
+			],
+		}
+	}, { fromJSON: data => data as SerializableTestGridView });
 	dom.window.document.body.append(grid.element);
 	grid.layout(900, 600);
 	grid.resizeView(right, { width: 250, height: 600 });
@@ -501,7 +527,7 @@ test('SerializableGrid restores view identity and runtime geometry', () => {
 	const restored = SerializableGrid.deserialize(snapshot,
 		{
 			fromJSON: (data) => {
-				const { id } = data as { id: string };
+				const { id } = data as { id: string; };
 				if (typeof id !== 'string') {
 					throw new TypeError('Serialized test view ID must be a string');
 				}

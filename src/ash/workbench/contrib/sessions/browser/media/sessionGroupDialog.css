@@ -13,7 +13,8 @@
 	& .ash-list-row.focused {
 		background: var(--ash-list-hoverBackground);
 		border-radius: var(--ash-cornerRadius-large);
-		outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder, transparent);
+		outline: var(--ash-strokeThickness) solid
+			var(--ash-contrastBorder, transparent);
 		outline-offset: calc(-1 * var(--ash-strokeThickness));
 	}
 }
