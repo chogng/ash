@@ -1,0 +1,42 @@
+{
+  "name": "snow",
+  "type": "module",
+  "publisher": "ash",
+  "version": "1.0.0",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "ashUiTargets": [
+    "agents"
+  ],
+  "engines": {
+    "ash": "*"
+  },
+  "categories": [
+    "Themes"
+  ],
+  "contributes": {
+    "mods": [
+      {
+        "id": "snow",
+        "apiVersion": 1,
+        "homeEffect": {
+          "icon": "snowflake",
+          "offIcon": "snowflake-off",
+          "turnOn": "%turnOn%",
+          "turnOff": "%turnOff%",
+          "onMessage": "%onMessage%",
+          "offMessage": "%offMessage%"
+        }
+      }
+    ]
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "browser": "./browser/extension.ts",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  }
+}

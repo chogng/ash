@@ -1,5 +1,5 @@
 import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalization.js';
-import type { ExtensionHostReconcileMode, IExtensionHostApi, ExtensionHostClientHandler, ExtensionHostFleetSnapshot, ExtensionHostRuntime, JsonValue } from '../../../../platform/extensions/common/extensionHostApi.js';
+import type { ExtensionClientSource, ExtensionHostReconcileMode, IExtensionHostApi, ExtensionHostClientHandler, ExtensionHostFleetSnapshot, ExtensionHostRuntime, JsonValue } from '../../../../platform/extensions/common/extensionHostApi.js';
 import { normalizeExtensionHostInvocationRequest, normalizeExtensionHostPayload, normalizeExtensionHostSnapshot, normalizeExtensionHostRegistrations } from '../../../../platform/extensions/browser/extensionHostProtocol.js';
 import { decodeAppServerServerRequestParams } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 import { Disposable, DisposableMap, combinedDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -9,6 +9,8 @@ import { Emitter } from '../../../../base/common/event.js';
 import type { IExtensionApi, ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { ExtensionClientHandler, ExtensionClientOperation } from '../../../api/common/extHost.protocol.js';
+import type { HomeEffectHost, HomeEffectTransfer } from './modSurface.js';
+import { modsExtensionPoint, validateHomeEffectPackage } from '../common/extensionManifest.js';
 import type { BrowserExtensionHostRequest } from '../common/extensionHostProtocol.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { CancellationError } from '../../../../base/common/errors.js';
@@ -17,7 +19,7 @@ import { ILifecycleService, LifecyclePhase } from '../../lifecycle/common/lifecy
 const BUILT_IN_SSH_EXTENSION_ID = 'ash.remote-ssh';
 
 /** A package snapshot is executed in a window-owned Worker, never in the Workbench realm. */
-export class WebWorkerExtensionHost extends Disposable implements IExtensionHostApi {
+export class WebWorkerExtensionHost extends Disposable implements IExtensionHostApi, HomeEffectHost {
 	public registerClientHandler(handler: ExtensionHostClientHandler): ReturnType<IExtensionHostApi['registerClientHandler']> {
 		if (this.clientHandler) throw new Error('An extension client handler is already registered');
 		const remote = this.remote.registerClientHandler(handler);
@@ -183,13 +185,23 @@ export class WebWorkerExtensionHost extends Disposable implements IExtensionHost
 		return this.list();
 	}
 
+	public attachHomeEffect(source: ExtensionClientSource, registrationId: string, canvas: OffscreenCanvas, port: MessagePort): void {
+		const worker = this.workers.get(source.extensionId);
+		const owner = this.snapshot.extensions.find(extension => extension.id === source.extensionId);
+		if (!worker || worker.homeRegistration !== registrationId || owner?.lifecycle !== 'ready'
+			|| owner.activationGeneration !== source.activationGeneration || owner.incarnation !== source.incarnation) {
+			throw new Error(localize('extensionHost.browser.retired', 'Browser extension invocation belongs to a retired activation'));
+		}
+		worker.attachHomeEffect(canvas, port);
+	}
+
 	public async invoke(request: Parameters<IExtensionHostApi['invoke']>[0], signal: AbortSignal): Promise<JsonValue> {
 		this.assertNotDisposed();
 		const normalized = normalizeExtensionHostInvocationRequest(request);
 		if (this.remoteSnapshot.extensions.some(extension => extension.id === normalized.extensionId)) return this.remote.invoke(normalized, signal);
 		const worker = this.workers.get(normalized.extensionId);
 		const runtime = this.snapshot.extensions.find(extension => extension.id === normalized.extensionId);
-		if (!worker || runtime?.lifecycle !== 'ready' || runtime.activationGeneration !== normalized.activationGeneration || runtime.incarnation !== normalized.incarnation) {
+		if (!worker || worker.homeRegistration || runtime?.lifecycle !== 'ready' || runtime.activationGeneration !== normalized.activationGeneration || runtime.incarnation !== normalized.incarnation) {
 			throw new Error(localize('extensionHost.browser.retired', 'Browser extension invocation belongs to a retired activation'));
 		}
 		return worker.request({ type: 'invoke', request: normalized }, normalized.deadlineUnixMillis, signal);
@@ -262,6 +274,9 @@ export class WebWorkerExtensionHost extends Disposable implements IExtensionHost
 			let worker: BrowserExtensionWorker | undefined;
 			try {
 				if (extension.id === BUILT_IN_SSH_EXTENSION_ID) { throw new TypeError(localize('extensionHost.browser.productSsh', 'The product SSH extension must execute as a Rust provider')); }
+				const homeRegistration = manifest.contributes?.mods
+					? validateHomeEffectPackage(manifest, manifest.contributes, modsExtensionPoint.validate(manifest.contributes.mods))
+					: undefined;
 				const path = manifest.browser.replace(/^\.\//, '');
 				const source = await this.extensions.resources.readExtensionResourceBytes({ generation: catalog.generation, extensionId: extension.id, path });
 				this.assertNotDisposed();
@@ -299,7 +314,7 @@ export class WebWorkerExtensionHost extends Disposable implements IExtensionHost
 						this.snapshotGeneration++;
 					}
 					return result;
-				});
+				}, homeRegistration);
 				this.workers.set(extension.id, worker);
 				if (!supportsUntrustedWorkspace(manifest)) { this.trustRequiredPackages.add(extension.id); }
 				worker.onDidChangeRegistrations(() => {
@@ -317,14 +332,29 @@ export class WebWorkerExtensionHost extends Disposable implements IExtensionHost
 						this.changes.fire(++this.snapshotGeneration);
 					} catch (error) { this.retire(extension.id, generation, error as Error); }
 				});
-				if (!this.clientHandler) throw new Error('No extension client handler is registered');
-				const initialized = await this.clientHandler({ operation: 'readInitialization' }, new AbortController().signal, { extensionId: extension.id, activationGeneration, incarnation: generation });
-				if (initialized.result !== 'initialization') throw new Error('Invalid extension initialization');
-				if (this.workers.get(extension.id) !== worker) { continue; }
-				const registrations = await worker.request({ type: 'activate', entryPoint: worker.entryPoint, language: getNLSLanguage(), extensionId: extension.id, initialization: normalizeExtensionHostPayload(initialized.initialization), configuration: normalizeExtensionHostPayload({ commands: manifest.contributes?.commands ?? [], extensionId: extension.id, extensionPath: '/', pathSeparator: '/', manifest, debuggers: manifest.contributes?.debuggers ?? [] }) }, Date.now() + 30_000);
+				let initialization: JsonValue = null, configuration: JsonValue = null;
+				if (!homeRegistration) {
+					if (!this.clientHandler) throw new Error('No extension client handler is registered');
+					const initialized = await this.clientHandler({ operation: 'readInitialization' }, new AbortController().signal, { extensionId: extension.id, activationGeneration, incarnation: generation });
+					if (initialized.result !== 'initialization') throw new Error('Invalid extension initialization');
+					if (this.workers.get(extension.id) !== worker) { continue; }
+					initialization = normalizeExtensionHostPayload(initialized.initialization);
+					configuration = normalizeExtensionHostPayload({
+						commands: manifest.contributes?.commands ?? [], extensionId: extension.id, extensionPath: '/', pathSeparator: '/',
+						manifest, debuggers: manifest.contributes?.debuggers ?? [],
+					});
+				}
+				const registrations = await worker.request({
+					type: 'activate', homeRegistration, entryPoint: worker.entryPoint, language: getNLSLanguage(), extensionId: extension.id, initialization, configuration,
+				}, Date.now() + 30_000);
 				this.assertNotDisposed();
 				if (this.workers.get(extension.id) !== worker) { continue; }
 				const runtime = normalizeExtensionHostSnapshot({ generation, extensions: [{ ...runtimeIdentity(extension, generation), activationGeneration, lifecycle: 'ready', failure: null, registrations }] }).extensions[0]!;
+				const [registration] = runtime.registrations;
+				if (homeRegistration && (runtime.registrations.length !== 1 || registration?.kind !== 'dataChannel'
+					|| registration.registrationId !== homeRegistration || registration.channelId !== 'mod.ui.v1')) {
+					throw new TypeError('Invalid home effect registration');
+				}
 				assertRemoteResolverOwnership(runtime, false);
 				worker.onDidFail(error => this.retire(extension.id, generation, error));
 				this.packageIdentities.set(extension.id, packages.get(extension.id)!);
@@ -426,7 +456,7 @@ class BrowserExtensionWorker extends Disposable {
 	private nextId = 1;
 	private readonly pending = new Map<number, { resolve(value: JsonValue): void; reject(error: Error): void; }>();
 
-	constructor(extensionId: string, source: Uint8Array, clientHandler: (operation: unknown, signal: AbortSignal) => ReturnType<ExtensionHostClientHandler>) {
+	constructor(extensionId: string, source: Uint8Array, clientHandler: (operation: unknown, signal: AbortSignal) => ReturnType<ExtensionHostClientHandler>, readonly homeRegistration: string | undefined) {
 		super();
 		const clients = new Map<number, AbortController>();
 		const webviewResources = this._register(new DisposableMap<string>());
@@ -442,6 +472,11 @@ class BrowserExtensionWorker extends Disposable {
 		}));
 		const onMessage = (event: MessageEvent): void => {
 			const message = event.data;
+			// A decoration can only acknowledge activation and teardown. Its port carries hit regions.
+			if (homeRegistration && message?.type !== undefined) {
+				this.fail(new TypeError('Home effects cannot request extension host operations'));
+				return;
+			}
 			if (message?.type === 'registrationsChanged') {
 				try {
 					const payload = normalizeExtensionHostPayload(message.snapshot);
@@ -517,6 +552,11 @@ class BrowserExtensionWorker extends Disposable {
 		this.worker.addEventListener('message', onMessage);
 		this.worker.addEventListener('error', onError);
 		this._register(toDisposable(() => { this.worker.removeEventListener('message', onMessage); this.worker.removeEventListener('error', onError); }));
+	}
+
+	attachHomeEffect(canvas: OffscreenCanvas, port: MessagePort): void {
+		this.assertNotDisposed();
+		this.worker.postMessage({ type: 'homeEffect', canvas, port } satisfies HomeEffectTransfer, [canvas, port]);
 	}
 
 	public async close(): Promise<void> {

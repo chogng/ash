@@ -1,3 +1,5 @@
+import type { HomeEffectRenderer, HomeEffectSurface } from '@ash/sdk';
+import type { HomeEffectEvent, HomeEffectHandles, HomeEffectTransfer } from '../../services/extensions/browser/modSurface.js';
 import type { BrowserExtensionHostRequest } from '../../services/extensions/common/extensionHostProtocol.js';
 import type { JsonValue } from '../../../platform/extensions/common/extensionHostApi.js';
 
@@ -8,6 +10,34 @@ interface BrowserRuntime {
 	deactivate(): Promise<void>;
 }
 let runtime: BrowserRuntime | undefined;
+let createHomeEffect: ((surface: HomeEffectSurface) => HomeEffectRenderer) | undefined;
+let detachHomeEffect: (() => void) | undefined;
+
+function attachHomeEffect(canvas: OffscreenCanvas, port: MessagePort): void {
+	detachHomeEffect?.();
+	if (!createHomeEffect) { port.close(); return; }
+	const renderer = createHomeEffect({
+		canvas,
+		setHandles: handles => port.postMessage({ handles } satisfies HomeEffectHandles),
+	});
+	const detach = () => {
+		if (detachHomeEffect !== detach) return;
+		detachHomeEffect = undefined;
+		port.onmessage = null;
+		port.close();
+		renderer.dispose();
+	};
+	detachHomeEffect = detach;
+	port.onmessage = ({ data }: MessageEvent<HomeEffectEvent>) => {
+		switch (data.type) {
+			case 'layout': renderer.layout(data.layout); break;
+			case 'pointer': renderer.pointer(data.pointer); break;
+			case 'inputActivity': renderer.inputActivity?.(); break;
+			case 'dispose': detach(); break;
+		}
+	};
+}
+
 const invocations = new Map<number, AbortController>();
 let currentInvocation: number | undefined;
 // Bundled extensions downlevel await to Promise.then. Each continuation carries its
@@ -25,10 +55,11 @@ Promise.prototype.then = function <TResult1 = unknown, TResult2 = never>(fulfill
 const commands = new Map<number, { request: JsonValue; sent: boolean; resolve(value: JsonValue): void; reject(error: Error): void; }>();
 let sentCommands = 0;
 let nextCommand = 1;
-const scope = globalThis as unknown as { onmessage: (event: MessageEvent<BrowserExtensionHostRequest>) => void; postMessage(value: unknown): void; };
+const scope = globalThis as unknown as { onmessage: (event: MessageEvent<BrowserExtensionHostRequest | HomeEffectTransfer>) => void; postMessage(value: unknown): void; };
 
 scope.onmessage = event => {
 	const message = event.data;
+	if (message.type === 'homeEffect') { attachHomeEffect(message.canvas, message.port); return; }
 	if (message.type === 'commandResult') {
 		const command = commands.get(message.id);
 		commands.delete(message.id);
@@ -43,6 +74,13 @@ scope.onmessage = event => {
 
 async function dispatch(message: Exclude<BrowserExtensionHostRequest, { type: 'cancel' | 'commandResult'; }>): Promise<JsonValue> {
 	if (message.type === 'activate') {
+		if (message.homeRegistration) {
+			// Load only the renderer. Do not install the command bridge or expose workspace state.
+			const entry = await import(/* @vite-ignore */ message.entryPoint);
+			if (typeof entry.createHomeEffect !== 'function') throw new TypeError('Missing home effect entry point');
+			createHomeEffect = entry.createHomeEffect;
+			return [{ kind: 'dataChannel', registrationId: message.homeRegistration, channelId: 'mod.ui.v1' }];
+		}
 		const globals = globalThis as unknown as Record<string, unknown>;
 		globals.__ashConfiguration = message.configuration;
 		globals.__ashInitialization = message.initialization;
@@ -66,6 +104,8 @@ async function dispatch(message: Exclude<BrowserExtensionHostRequest, { type: 'c
 		return runtime.activate();
 	}
 	if (message.type === 'deactivate') {
+		detachHomeEffect?.();
+		createHomeEffect = undefined;
 		for (const invocation of invocations.values()) invocation.abort();
 		try { await runtime?.deactivate(); }
 		finally {

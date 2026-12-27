@@ -502,6 +502,7 @@ class PackageTests(unittest.TestCase):
         "ruby",
         "rust",
         "shellscript",
+        "snow",
         "sql",
         "swift",
         "theme-defaults",

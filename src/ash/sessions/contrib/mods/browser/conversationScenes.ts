@@ -1,6 +1,6 @@
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
@@ -16,16 +16,20 @@ import { IProjectService, type ProjectSummary } from '../../../../platform/proje
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ColorScheme } from '../../../../platform/theme/common/theme.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import type { SlashCommandValues } from '../../../../workbench/contrib/chat/common/slashCommandParameters.js';
 import { IChatSlashCommandService } from '../../../../workbench/contrib/chat/common/participants/chatSlashCommands.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { modsExtensionPoint, type ExtensionModContribution, type ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
-import type { IModSurfaceService, ModPlacement, ModSlotMount } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import type { IModSurfaceService, ModHomeEffect, ModPlacement, ModSlotMount } from '../../../../workbench/services/extensions/browser/modSurface.js';
 import type { ISessionGridPane } from '../../../../workbench/services/sessions/browser/sessionGridPane.js';
 import { ISessionsPartService } from '../../../../workbench/services/sessions/browser/sessionsPartService.js';
 import { SessionsConfiguration } from '../../../../workbench/services/sessions/common/configuration.js';
+import { ITitleService } from '../../../../workbench/services/title/browser/titleService.js';
+import { getSessionsTitlebarPart } from '../../../browser/parts/titlebarPart.js';
+import { HomeEffect } from './homeEffect.js';
 import { SceneGallery, type GalleryScene, type ThemeChange } from './sceneGallery.js';
 import { showModBand } from './composerBand.js';
 import { ModSlots } from './modSlots.js';
@@ -36,6 +40,7 @@ import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } f
 const prefix = 'sessions.scene.';
 const defaults = SessionsConfiguration.conversationScene;
 const windowPrefix = 'window/';
+const homeContexts = [ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext];
 
 // The original standalone package shipped before the example gallery.
 function storedScene(value: string | undefined): string | undefined {
@@ -93,8 +98,21 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private catalogRevision = 0;
 	private preview?: { slot?: HTMLElement; value: string; };
 	private pickerTarget?: Target;
-	private readonly surfaces = this._register(new ModSlots());
 	private surfaceTarget?: Target;
+	private readonly surfaces = this._register(new ModSlots());
+	private readonly homeEffect = this._register(new MutableDisposable<HomeEffect>());
+	private readonly effects = new Map<string, ModHomeEffect>();
+
+	registerHomeEffect(effect: ModHomeEffect) {
+		this.effects.set(effect.key, effect);
+		this.schedule();
+		return toDisposable(() => {
+			if (this.effects.get(effect.key) !== effect) return;
+			this.effects.delete(effect.key);
+			if (this.homeEffect.value?.provider === effect) this.homeEffect.clear();
+			this.schedule();
+		});
+	}
 
 	get slots() { return this.surfaces.names; }
 	registerSlot(name: `host.${string}`, mount: ModSlotMount) { return this.surfaces.registerSlot(name, mount); }
@@ -115,6 +133,8 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IChatSlashCommandService private readonly slash: IChatSlashCommandService,
+		@ITitleService private readonly titleService: ITitleService,
+		@IChatWidgetService private readonly widgets: IChatWidgetService,
 	) {
 		super();
 		this.library = new ThemeLibrary(storage);
@@ -176,8 +196,8 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		this._register(accessibility.onDidChangeReducedMotion(() => this.schedule()));
 		this._register(projects.onDidChange(() => { if (this.hasProjectScenes() || this.picker) void this.refreshProjects(); }));
 		this._register(contexts.onDidChangeContext(event => {
-			if (!event.keys.has(AgentWindowModeContext.key)) return;
-			this.picker?.hide();
+			if (event.keys.has(AgentWindowModeContext.key)) this.picker?.hide();
+			else if (!this.effects.size || !homeContexts.some(key => event.keys.has(key.key))) return;
 			this.schedule();
 		}));
 		this._register(autorun(reader => {
@@ -307,13 +327,28 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		const desired = new Map<HTMLElement, InstalledScene | string>();
 		const inherited = new Set<HTMLElement>();
 		const root = this.layout.mainContainer;
+		const active = this.target(this.views.activePane.get());
+		const provider = this.effects.values().next().value;
+		const home = provider && active?.draft && (scheme === ColorScheme.Light || scheme === ColorScheme.Dark)
+			&& (this.contexts.getValue(ChatConversationPageContext.key) || this.contexts.getValue(CodeConversationPageContext.key))
+			&& !this.contexts.getValue(ConversationCoveredContext.key) && !this.contexts.getValue(SessionsPartHiddenContext.key)
+			&& !this.contexts.getValue(SessionsSettingsVisibleContext.key) ? active.slot : undefined;
+		const card = home?.querySelector<HTMLElement>('.ash-sessions-chat-input-card');
+		if (!provider || !home || !card || !root.contains(home)) this.homeEffect.clear();
+		else {
+			if (this.homeEffect.value?.card !== card || this.homeEffect.value.provider !== provider) {
+				this.homeEffect.clear();
+				const editor = this.widgets.getAllWidgets().find(widget => widget.input.composerForm === card)?.inputEditor;
+				this.homeEffect.value = new HomeEffect(provider, home, card, getSessionsTitlebarPart(this.titleService, root), this.storage, this.notifications, editor);
+			}
+			this.homeEffect.value.update(scheme === ColorScheme.Dark, this.accessibility.isMotionReduced());
+		}
 		const collect = (slot: HTMLElement, id: string) => {
 			const installed = this.scenes.get(id);
 			if (installed && !this.failed.has(installed)) desired.set(slot, installed);
 			else if (storedRecipe(id)) desired.set(slot, id);
 		};
 		if (scheme === ColorScheme.Light || scheme === ColorScheme.Dark) {
-			const active = this.target(this.views.activePane.get());
 			const windowScene = this.preview?.value ?? this.effective(active?.project);
 			collect(root, windowScene);
 			for (const pane of this.views.panes.get()) {

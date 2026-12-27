@@ -101,6 +101,17 @@ transport, invocation cancellation and wire validation, without importing Workbe
 module and stages it inside the complete package directory. Rust supplies its catalog and bytes;
 user/registry readability does not admit a browser Worker. Activation receives the window language,
 registration callbacks, and command execution.
+
+An Agent Window package whose sole contribution is a single `mods[].homeEffect` uses a restricted
+browser entry. The module exports `createHomeEffect(surface)` and can import types from `@ash/sdk`.
+It receives no workspace initialization or Ash client bridge. The workbench owns the right-hand
+titlebar toggle and transfers an `OffscreenCanvas` and a private port once per mount. The renderer
+chooses a native context, handles layout and background pointer events, and stops its own animation
+on disposal. An optional `inputActivity()` callback gives the Worker a rate-limited hint to yield
+during editing. The host sends no text, keys, or selection data. Frame pacing stays in the extension.
+The return channel accepts only bounded drag regions. This interface is for trusted
+built-ins. It does not restrict the browser's own Worker APIs.
+
 `MainThreadExtensionApi` installs extension commands and manifest editor menus. Command categories
 prefix palette labels while menus retain short titles, and declared enablement gates menu actions.
 Worker client requests queue at the host's concurrency limit; SCM state publication keeps its

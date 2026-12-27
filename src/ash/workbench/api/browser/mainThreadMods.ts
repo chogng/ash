@@ -5,7 +5,7 @@ import { IExtensionHostApi, type ExtensionHostFleetSnapshot, type JsonValue } fr
 import { ILogService } from '../../../platform/log/common/log.js';
 import { IChatSlashCommandService } from '../../contrib/chat/common/participants/chatSlashCommands.js';
 import { validateSlashParameters, type SlashCommandParameter, type SlashCommandValues } from '../../contrib/chat/common/slashCommandParameters.js';
-import { IModSurfaceService, modSlots, type ModSlot, type ModView } from '../../services/extensions/browser/modSurface.js';
+import { IModSurfaceService, modSlots, type HomeEffectHost, type ModSlot, type ModView } from '../../services/extensions/browser/modSurface.js';
 import { IExtensionService, type ExtensionManifest } from '../../services/extensions/common/extensionService.js';
 
 function invalid(): never { throw new TypeError('Invalid Mod callback result'); }
@@ -104,7 +104,7 @@ export class MainThreadMods extends Disposable {
 
 	constructor(
 		private readonly timeout: number,
-		@IExtensionHostApi private readonly runtime: IExtensionHostApi,
+		@IExtensionHostApi private readonly runtime: IExtensionHostApi & Partial<HomeEffectHost>,
 		@IExtensionService private readonly extensions: IExtensionService,
 		@IChatSlashCommandService private readonly slash: IChatSlashCommandService,
 		@IModSurfaceService private readonly surface: IModSurfaceService,
@@ -135,14 +135,24 @@ export class MainThreadMods extends Disposable {
 				if (registration.kind !== 'dataChannel' || registration.channelId !== 'mod.ui.v1') continue;
 				const registrationId = registration.registrationId;
 				const mod = declaration.value.find(item => registrationId === 'ash.mod.' + item.id);
-				if (!mod?.commands) continue;
+				if (!mod?.commands && !mod?.homeEffect) continue;
+				if (mod.homeEffect && (declaration.description.sourceKind !== 'builtIn' || !this.runtime.attachHomeEffect)) continue;
 				const key = JSON.stringify([owner.id, registrationId]);
 				active.add(key);
-				const identity = JSON.stringify([source, owner.packageDigest, declaration.description.id, mod.commands]);
+				const identity = JSON.stringify([source, owner.packageDigest, declaration.description.id, mod.commands, mod.homeEffect]);
 				const previous = this.bindings.get(key);
 				if (previous?.identity === identity) continue;
 				previous?.lifetime.dispose();
 				const lifetime = new DisposableStore();
+				if (mod.homeEffect) {
+					lifetime.add(this.surface.registerHomeEffect({
+						key: JSON.stringify([declaration.description.id, mod.id]),
+						toggle: mod.homeEffect,
+						attach: (canvas, port) => this.runtime.attachHomeEffect!(source, registrationId, canvas, port),
+					}));
+					this.bindings.set(key, { identity, lifetime, ready: Promise.resolve() });
+					continue;
+				}
 				const controller = new AbortController();
 				lifetime.add(toDisposable(() => controller.abort()));
 				const invoke: Invoke = (data, signal) => this.runtime.invoke({
@@ -150,7 +160,7 @@ export class MainThreadMods extends Disposable {
 					payload: { data: data.type === 'command.complete' ? data : { ...data, slots: this.surface.slots } },
 					deadlineUnixMillis: Date.now() + this.timeout,
 				}, signal);
-				const ready = this.activate(declaration.description.id, mod.id, mod.commands, invoke, lifetime, controller.signal).catch(error => {
+				const ready = this.activate(declaration.description.id, mod.id, mod.commands!, invoke, lifetime, controller.signal).catch(error => {
 					if (!controller.signal.aborted) this.log.error('mods', 'Could not activate Mod ' + key, error);
 					lifetime.dispose();
 				});

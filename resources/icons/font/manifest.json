@@ -492,7 +492,9 @@
     "kimi": "E1EE",
     "meta": "E1EF",
     "zai": "E1F0",
-    "zhipu": "E1F1"
+    "zhipu": "E1F1",
+    "snowflake": "E1F2",
+    "snowflake-off": "E1F3"
   },
   "sources": {
     "16": {
@@ -993,6 +995,8 @@
       "sign-out": "479443bcfd05b95e630e2a0fe7a2ef91bac7d43dae4479c614c215d5897ac6e0",
       "skill": "793e5a3c8dcb1870c0c9338a04e459cf0f53dee4ba019d8b1cf1a26d065b8658",
       "slides": "4915cbae62ddba105e179e75152c3a782b27035f1eb6d157ff8dbb5a481e67a6",
+      "snowflake-off": "486275ced4dd69bdc96e68a6ea429107a2fa59f317ab838cbefee5baaf15f245",
+      "snowflake": "0ba8aad0740610815028dc3e4abc29106f4edbb9a372ac85de127f736e812d7c",
       "sort-precedence": "70e6d802627e2eeab40458d550cd4ade74738deecbf9046e808abed0d745f691",
       "sort": "ba69af849c07736cc4dbd9039f644c98394c60d32b121cb2632e3b048dc74d44",
       "source-control": "7eaa92d0113bf21e31189e96ba082dc3971778f7e4d04de869fecd8bd427c8d2",

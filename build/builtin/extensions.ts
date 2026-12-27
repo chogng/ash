@@ -113,6 +113,14 @@ async function preparePackages(): Promise<boolean> {
 		const manifest = JSON.parse(manifestJson);
 		readExtensionUiTargets(manifest.ashUiTargets);
 		const id = `${manifest.publisher}.${manifest.name}`;
+		const mods = manifest.contributes?.mods;
+		const homeEffect = Array.isArray(mods) && mods.some(mod => mod?.homeEffect !== undefined);
+		if (homeEffect && (index >= builtInCount || typeof manifest.browser !== 'string' || manifest.main || manifest.ashRuntime
+			|| manifest.ashUiTargets?.length !== 1 || manifest.ashUiTargets[0] !== 'agents'
+			|| Object.keys(manifest.contributes).length !== 1 || mods.length !== 1
+			|| Object.keys(mods[0]).some(key => !['id', 'apiVersion', 'homeEffect'].includes(key)))) {
+			throw new TypeError(`Expected a standalone built-in home effect: ${id}`);
+		}
 		// Only source packages in this checkout can contribute code to the trusted
 		// renderer. Never interpret a runtime manifest as a module path.
 		if (manifest.ashBuiltinEditor !== undefined) {
@@ -291,7 +299,10 @@ async function preparePackages(): Promise<boolean> {
 						// Bind the SDK before Vite resolves an author's installed SDK package.
 						enforce: 'pre',
 						async resolveId(source, importer) {
-							if (source === '@ash/sdk') return '\0ash-public-api';
+							if (source === '@ash/sdk') {
+								if (homeEffect) throw new TypeError('Home effects can only import SDK types');
+								return '\0ash-public-api';
+							}
 							if (source === '\0ash-api-bridge') return source;
 							if (source === resolve(packageRoot, '__ash_browser_entry__.js')) return '\0ash-browser-entry';
 							if (!source.endsWith('?webview')) return;
@@ -311,6 +322,7 @@ async function preparePackages(): Promise<boolean> {
 								return `import { createApi } from ${facade}; export const bridge = createApi(globalThis.__ashConfiguration, globalThis.__ashInitialization);`;
 							}
 							if (id === '\0ash-browser-entry') {
+								if (homeEffect) return `export { createHomeEffect } from ${JSON.stringify(entryPath)};`;
 								return `import { __runtime } from ${JSON.stringify(resolve(root, 'resources/extension-host/host.mjs'))}; import { bridge } from '\0ash-api-bridge'; import * as extension from ${JSON.stringify(resolve(packageRoot, entry))}; export async function activate() { __runtime.onRegistrationsChanged(snapshot => globalThis.__ashRegistrationsChanged(JSON.parse(snapshot)), true); const context = __runtime.beginActivation(globalThis.__ashConfiguration.extensionId); await bridge.activate(context, extension.activate, extension, ['command', 'languageProvider', 'customTextEditor', 'imageEditor', 'mod']); return JSON.parse(__runtime.sealActivation()); } export const invoke = (id, payload, requestId, operation) => __runtime.invoke(id, JSON.stringify(payload), requestId, operation).then(JSON.parse); export const cancel = id => __runtime.cancel(id); export const deactivate = () => __runtime.deactivate(() => { bridge.deactivate(); return extension.deactivate?.(); });`;
 							}
 							if (!id.endsWith('?webview')) return;

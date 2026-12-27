@@ -1,5 +1,25 @@
+import type { HomeEffectBounds, HomeEffectLayout, HomeEffectPointer } from '@ash/sdk';
+import type { ExtensionClientSource } from '../../../../platform/extensions/common/extensionHostApi.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { HomeEffectToggle } from '../common/extensionManifest.js';
+
+export type HomeEffectTransfer = { readonly type: 'homeEffect'; readonly canvas: OffscreenCanvas; readonly port: MessagePort; };
+export type HomeEffectEvent =
+	| { type: 'layout'; layout: HomeEffectLayout; }
+	| { type: 'pointer'; pointer: HomeEffectPointer; }
+	| { type: 'inputActivity'; }
+	| { type: 'dispose'; };
+export type HomeEffectHandles = { handles: readonly HomeEffectBounds[]; };
+
+export interface HomeEffectHost {
+	attachHomeEffect(source: ExtensionClientSource, registrationId: string, canvas: OffscreenCanvas, port: MessagePort): void;
+}
+export interface ModHomeEffect {
+	readonly key: string;
+	readonly toggle: HomeEffectToggle;
+	attach(canvas: OffscreenCanvas, port: MessagePort): void;
+}
 
 export const modSlots = ['abovePrompt', 'besidePrompt', 'belowPrompt', 'pane', 'transcript', 'titlebar', 'sidebar', 'statusLine', 'toast', 'underlay'] as const;
 export type ModSlot = typeof modSlots[number] | `host.${string}`;
@@ -26,6 +46,7 @@ export const IModSurfaceService = createServiceIdentifier<IModSurfaceService>('m
 
 /** Capture the invoking pane before a worker round trip. No document or session identity crosses the bridge. */
 export interface IModSurfaceService {
+	registerHomeEffect(effect: ModHomeEffect): IDisposable;
 	readonly slots: readonly ModSlot[];
 	registerSlot(name: `host.${string}`, mount: ModSlotMount): IDisposable;
 	capture(): (placement: ModPlacement) => Promise<void>;

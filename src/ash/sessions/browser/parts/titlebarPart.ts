@@ -7,6 +7,7 @@ import './titlebar/media/menubarControl.css';
 import { addDisposableListener, h, isEditableElement, isElement, type IDimension } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
+import type { IAction } from '../../../base/common/actions.js';
 import { localize } from '../../../nls.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../platform/actions/browser/toolbar.js';
 import { WebTitlebarPart, type ITitlebarPart } from '../../../workbench/browser/parts/titlebar/titlebarPart.js';
@@ -348,6 +349,12 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			this.hostedTabWidth = hostedTabWidth ?? 0;
 			this.relayoutActions.schedule();
 		}
+	}
+
+	/** Window-local actions share layout and overflow without entering the command registry. */
+	setHomeActions(actions: readonly IAction[]): void {
+		this.layoutActions.setLeadingActions(actions);
+		this.updateRightControlsVisibility();
 	}
 
 	private updateRightControlsVisibility(): void {

@@ -35,13 +35,25 @@ export type ModScene = { readonly id: string; readonly label: string; } & (
 );
 
 /** Commands are registered by a built-in browser extension or an admitted Ash plugin with dataChannel. */
-export interface ModContribution {
+export type ModContribution = {
 	readonly id: string;
 	readonly apiVersion: 1;
+} & ({
+	/** A new-chat decoration with a host-owned toggle in the right titlebar. */
+	readonly homeEffect: {
+		readonly icon: string; readonly offIcon: string;
+		readonly turnOn: string; readonly turnOff: string;
+		readonly onMessage: string; readonly offMessage: string;
+	};
+	readonly commands?: never;
+	readonly gallery?: never;
+	readonly scenes?: never;
+} | {
+	readonly homeEffect?: never;
 	readonly commands?: readonly string[];
 	readonly gallery?: { readonly command: string; readonly title: string; };
 	readonly scenes?: readonly ModScene[];
-}
+});
 
 /** Named Agent Window surfaces. Workbench integrations can contribute additional host.* names. */
 export type ModSlot = 'abovePrompt' | 'besidePrompt' | 'belowPrompt' | 'pane' | 'transcript' | 'titlebar' | 'sidebar' | 'statusLine' | 'toast' | 'underlay' | `host.${string}`;
@@ -89,6 +101,43 @@ export interface ModEvents {
 	(event: 'ui.action', filter: { id: string }, handler: ($: ModContext, event: { id: string; action: string }) => void | Promise<void>): void;
 	(event: 'ui.dismiss', filter: { id: string }, handler: ($: ModContext, event: { id: string }) => void | Promise<void>): void;
 }
+
+export interface HomeEffectBounds {
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+export interface HomeEffectLayout {
+	readonly width: number;
+	readonly height: number;
+	readonly pixelRatio: number;
+	readonly composer: HomeEffectBounds;
+	readonly dark: boolean;
+	readonly reducedMotion: boolean;
+	readonly visible: boolean;
+}
+export interface HomeEffectPointer {
+	readonly kind: 'move' | 'down' | 'up' | 'leave';
+	readonly x: number;
+	readonly y: number;
+}
+/** A standalone built-in homeEffect exports createHomeEffect(surface) from its browser entry.
+ * The Worker owns rendering and its animation clock. All coordinates are CSS pixels.
+ */
+export interface HomeEffectSurface {
+	readonly canvas: OffscreenCanvas;
+	/** Up to 48 draggable background regions, each at most 80 CSS pixels tall. */
+	setHandles(handles: readonly HomeEffectBounds[]): void;
+}
+export interface HomeEffectRenderer {
+	layout(layout: HomeEffectLayout): void;
+	pointer(event: HomeEffectPointer): void;
+	/** Coalesced hint to yield rendering time while the composer is being edited. No input data is shared. */
+	inputActivity?(): void;
+	dispose(): void;
+}
+
 export namespace mods {
 	/** Bind handlers synchronously during extension activation. */
 	function register(id: string, setup: (on: ModEvents) => void): Disposable;

@@ -56,6 +56,7 @@ test('Mod commands belong to the declared worker, dispatch only explicit events 
 		getExtensionPointContributions: () => [{ description: { id: 'test.mod', sourceKind: 'builtIn', packageSha256: 'digest' }, value: [{ id: 'counter', commands: ['count'] }] }],
 	} as unknown as IExtensionService, slash, {
 		slots: ['abovePrompt'], registerSlot: () => { throw new Error('Unexpected slot registration'); },
+		registerHomeEffect: () => { throw new Error('Unexpected home effect'); },
 		capture: () => async placement => { placed.push(placement); },
 	}, { error: (message: string) => { errors.push(message); } } as unknown as ILogService);
 	const snapshot = (packageDigest: string): ExtensionHostFleetSnapshot => ({
@@ -112,6 +113,7 @@ test('dynamic Mod choices use the owning registration, discard UI effects and st
 		}],
 	} as unknown as IExtensionService, slash, {
 		slots: ['abovePrompt'], registerSlot: () => { throw new Error('Unexpected slot registration'); },
+		registerHomeEffect: () => { throw new Error('Unexpected home effect'); },
 		capture: () => { throw new Error('Completion must not place a view'); },
 	}, { error: (...args: unknown[]) => { errors.push(args); } } as unknown as ILogService);
 	await bridge.update({
@@ -200,6 +202,7 @@ test('an attested plugin can show only one view and loses it when access is with
 		getExtensionPointContributions: () => enabled ? [{ description, value: [{ id: 'counter', commands: [command] }] }] : [],
 	} as unknown as IExtensionService, slash, {
 		slots: ['pane', 'titlebar', 'statusLine'], registerSlot: () => { throw new Error('Unexpected slot registration'); },
+		registerHomeEffect: () => { throw new Error('Unexpected home effect'); },
 		capture: () => async placement => { placements.push(placement); },
 	}, { error: (...args: unknown[]) => { errors.push(args); } } as unknown as ILogService);
 	const snapshot = (id = runtimeId, packageDigest = binding.packageDigest) => ({

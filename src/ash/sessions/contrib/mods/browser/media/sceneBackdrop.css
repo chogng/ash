@@ -1,5 +1,6 @@
 .ash-sessions-window.ash-has-scene,
 .ash-theme-thumbnail,
+.ash-sessions-chat-slot:has(> .ash-mod-home-canvas),
 .ash-sessions-chat-slot.ash-has-scene {
 	isolation: isolate;
 }
@@ -63,7 +64,10 @@
 	:is(
 		.ash-has-scene,
 		.ash-inherit-window-scene,
-		.ash-sessions-chat-slot:has(> [data-mod-slot="underlay"])
+		.ash-sessions-chat-slot:has(
+			> [data-mod-slot="underlay"],
+			> .ash-mod-home-canvas
+		)
 	)
 	:is(.ash-sessions-chat-content, .ash-session-pane, .ash-compact-chat-view)
 	> .ash-chat {

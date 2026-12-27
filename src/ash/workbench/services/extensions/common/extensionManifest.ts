@@ -57,9 +57,19 @@ export type ExtensionScene = SceneIdentity & ({ readonly art: ModArtwork; readon
 	}[];
 });
 
+export interface HomeEffectToggle {
+	readonly icon: string;
+	readonly offIcon: string;
+	readonly turnOn: string;
+	readonly turnOff: string;
+	readonly onMessage: string;
+	readonly offMessage: string;
+}
+
 export interface ExtensionModContribution {
 	readonly id: string;
 	readonly apiVersion: 1;
+	readonly homeEffect?: HomeEffectToggle;
 	readonly commands?: readonly string[];
 	readonly gallery?: { readonly command: string; readonly title: string; };
 	readonly scenes: readonly ExtensionScene[];
@@ -186,6 +196,8 @@ export function parseExtensionManifestValue(value: unknown, descriptor: Extensio
 		? boundedText(manifest.displayName, 'displayName', 256)
 		: descriptor.displayName ?? name;
 	const contributes = manifest.contributes === undefined ? {} : record(manifest.contributes, 'Extension contributes');
+	const mods = modsExtensionPoint.validate(contributes.mods);
+	validateHomeEffectPackage(manifest, contributes, mods);
 	const imageEditors = parseImageEditors(contributes.imageEditors);
 	let themes: readonly ExtensionThemeContribution[] = [];
 	if (manifest.themes !== undefined) { themes = parsePortableThemes(manifest); }
@@ -224,7 +236,7 @@ export function parseExtensionManifestValue(value: unknown, descriptor: Extensio
 			treeSitter: Object.freeze(parseTreeSitter(contributes.treeSitter, descriptor.id)),
 			snippets: Object.freeze(contributes.snippets === undefined ? [] : parseSnippets(contributes.snippets, descriptor.id)),
 			themes: Object.freeze(themes),
-			mods: modsExtensionPoint.validate(contributes.mods),
+			mods,
 			iconThemes: Object.freeze(contributes.iconThemes === undefined ? [] : parseThemes(contributes.iconThemes, descriptor.id)),
 			productIconThemes: Object.freeze(contributes.productIconThemes === undefined ? [] : parseThemes(contributes.productIconThemes, descriptor.id)),
 			colors: parseColors(contributes.colors, descriptor.id),
@@ -647,6 +659,18 @@ function scopeNameValue(value: unknown, owner: string): string {
 }
 
 /** Declarative scenes use bounded artwork or package resources. No markup, URLs or extension code. */
+/** Validate at both catalog admission and browser activation, before exposing any host services. */
+export function validateHomeEffectPackage(manifest: Record<string, unknown>, contributes: Record<string, unknown>, mods: readonly ExtensionModContribution[]): string | undefined {
+	const [mod] = mods;
+	if (!mod?.homeEffect) return undefined;
+	const targets = manifest.ashUiTargets;
+	if (typeof manifest.browser !== 'string' || manifest.main !== undefined || manifest.ashRuntime !== undefined
+		|| !Array.isArray(targets) || targets.length !== 1 || targets[0] !== 'agents' || Object.keys(contributes).length !== 1) {
+		throw new TypeError('Expected a standalone Agent Window home effect');
+	}
+	return 'ash.mod.' + mod.id;
+}
+
 function parseMods(value: unknown): readonly ExtensionModContribution[] {
 	if (value === undefined) return Object.freeze([]);
 	function invalid(): never { throw new TypeError('Invalid contributes.mods scene declaration'); }
@@ -674,8 +698,24 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 	const mods = new Set<string>();
 	const commands = new Set<string>();
 	return Object.freeze(value.map(entry => {
-		const mod = fields(entry, ['id', 'apiVersion', 'commands', 'gallery', 'scenes']);
+		const mod = fields(entry, ['id', 'apiVersion', 'commands', 'gallery', 'scenes', 'homeEffect']);
 		const id = unique(mod.id, mods);
+		if (mod.apiVersion !== 1) invalid();
+		if (mod.homeEffect !== undefined) {
+			if (value.length !== 1 || mod.commands !== undefined || mod.gallery !== undefined || mod.scenes !== undefined) invalid();
+			const data = fields(mod.homeEffect, ['icon', 'offIcon', 'turnOn', 'turnOff', 'onMessage', 'offMessage']);
+			const label = (key: string) => requiredString(data[key], 'contributes.mods.homeEffect.' + key, 64);
+			const icon = (key: string) => {
+				const name = label(key);
+				if (!/^[a-z][a-z0-9-]*$/.test(name)) invalid();
+				return name;
+			};
+			const homeEffect = Object.freeze({
+				icon: icon('icon'), offIcon: icon('offIcon'), turnOn: label('turnOn'), turnOff: label('turnOff'),
+				onMessage: label('onMessage'), offMessage: label('offMessage'),
+			});
+			return Object.freeze({ id, apiVersion: 1 as const, homeEffect, scenes: Object.freeze([]) });
+		}
 		let allowed: readonly string[] | undefined;
 		if (mod.commands !== undefined) {
 			if (mod.gallery !== undefined || !Array.isArray(mod.commands) || !mod.commands.length || mod.commands.length > 16) invalid();
@@ -683,7 +723,7 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 			if (allowed.some(name => name.endsWith('-'))) invalid();
 		}
 		const entries = mod.scenes === undefined && allowed ? [] : mod.scenes;
-		if (mod.apiVersion !== 1 || !Array.isArray(entries) || !allowed && !entries.length || entries.length > 32) invalid();
+		if (!Array.isArray(entries) || !allowed && !entries.length || entries.length > 32) invalid();
 		let gallery: ExtensionModContribution['gallery'];
 		if (mod.gallery !== undefined) {
 			const data = fields(mod.gallery, ['command', 'title']);

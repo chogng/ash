@@ -1,0 +1,8 @@
+{
+  "displayName": "飘雪",
+  "description": "在智能体窗口首页显示可互动的飘雪。",
+  "turnOn": "开启飘雪",
+  "turnOff": "关闭飘雪",
+  "onMessage": "已开启飘雪",
+  "offMessage": "已关闭飘雪"
+}

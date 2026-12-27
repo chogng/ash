@@ -129,6 +129,25 @@ test('theme-examples contributes bounded artwork without code or commands', asyn
 	assert.throws(() => sceneImageSize(oversized));
 });
 
+test('a home effect can only declare a standalone toggle without commands, menus or slot selection', async () => {
+	const manifest = JSON.parse(await readFile('extensions/snow/package.json', 'utf8'));
+	assert.deepEqual(manifest.ashUiTargets, ['agents']);
+	assert.equal(manifest.main, undefined);
+	assert.equal(manifest.ashDistribution, undefined);
+	assert.deepEqual(Object.keys(manifest.contributes), ['mods']);
+	const descriptor = { ...manifest, id: 'ash.snow' };
+	for (const extra of [{ commands: [{ command: 'example', title: 'Example' }] }, { menus: {} }]) {
+		assert.throws(() => parseExtensionManifest(JSON.stringify({ ...manifest, contributes: { ...manifest.contributes, ...extra } }), descriptor));
+	}
+	const [mod] = manifest.contributes.mods;
+	assert.equal(modsExtensionPoint.validate([mod])[0]!.homeEffect?.icon, 'snowflake');
+	for (const extra of [{ commands: ['toggle'] }, { scenes: [] }, { menus: [] }, { slot: 'sidebar' }]) {
+		assert.throws(() => modsExtensionPoint.validate([{ ...mod, ...extra }]));
+		assert.throws(() => modsExtensionPoint.validate([{ ...mod, homeEffect: { ...mod.homeEffect, ...extra } }]));
+	}
+	assert.throws(() => modsExtensionPoint.validate([mod, { id: 'another', apiVersion: 1, commands: ['toggle'] }]));
+});
+
 test('scene manifests reject unsafe resources, unsupported code, excessive motion and duplicate IDs', () => {
 	const scene = { id: 'reef', label: 'Reef', still: 'art/reef.png' };
 	const parse = (scenes: unknown[]) => parseExtensionManifest(JSON.stringify({
@@ -185,6 +204,98 @@ suite('Agent Window conversation scenes', () => {
 		await page.keyboard.insertText(command);
 		await page.keyboard.press('Enter');
 	}
+
+	test('the built-in home effect draws in its Worker and stays on the new chat page', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const toggle = page.locator('.ash-sessions-titlebar-right [data-action-id="sessions.homeEffect"] button');
+		await expect(canvas).toBeVisible();
+		await expect(toggle).toHaveAccessibleName('Turn snow off');
+		await expect(toggle.locator('[data-ash-icon-id="snowflake"]')).toBeVisible();
+		const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;
+		assert.equal(await worker.evaluate(() => '__ashRequest' in globalThis || '__ashInitialization' in globalThis), false);
+		const pixels = () => canvas.evaluate(node => {
+			const source = node as HTMLCanvasElement;
+			const copy = document.createElement('canvas');
+			copy.width = source.width;
+			copy.height = source.height;
+			const ctx = copy.getContext('2d')!;
+			ctx.drawImage(source, 0, 0);
+			const data = ctx.getImageData(0, 0, copy.width, copy.height).data;
+			let count = 0;
+			for (let i = 3; i < data.length; i += 4) if (data[i]) count++;
+			return count;
+		});
+		await expect.poll(pixels).toBeGreaterThan(80);
+		await browser.info.attach('home.png', { body: await page.screenshot(), contentType: 'image/png' });
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect.poll(pixels).toBeGreaterThan(80);
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-high-contrast-dark'));
+		await expect(canvas).toHaveCount(0);
+		await expect(toggle).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-dark'));
+		await expect.poll(pixels).toBeGreaterThan(80);
+		await toggle.click();
+		await expect(canvas).toHaveCount(0);
+		await expect(toggle.locator('[data-ash-icon-id="snowflake-off"]')).toBeVisible();
+		await expect(toggle).toHaveAccessibleName('Turn snow on');
+		await page.reload();
+		await expect(toggle).toHaveAccessibleName('Turn snow on');
+		await expect(canvas).toHaveCount(0);
+		await toggle.click();
+		await expect.poll(pixels).toBeGreaterThan(80);
+		await page.goto('/sessions.html?homeEffect&multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		await expect(canvas).toBeVisible();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		await expect(toggle).toHaveCount(0);
+		await expect(canvas).toHaveCount(0);
+	});
+
+	test('the home effect can grab a background handle without intercepting the composer', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?homeEffect&catalog&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await expect(page.getByRole('button', { name: '关闭飘雪', exact: true })).toBeVisible();
+		const slot = page.locator('.ash-sessions-chat-slot.active');
+		const form = slot.locator('form.ash-sessions-chat-input-card');
+		const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;
+		await worker.evaluate(() => {
+			// Advance the Worker's own clock until a draggable region appears.
+			const frame = requestAnimationFrame;
+			let time = performance.now();
+			globalThis.requestAnimationFrame = callback => frame(() => callback(time += 250));
+		});
+		await expect(async () => {
+			const rect = (await form.boundingBox())!;
+			await page.mouse.move(rect.x + 50, rect.y - 4);
+			await expect(slot).toHaveClass(/ash-mod-grab/, { timeout: 200 });
+		}).toPass({ timeout: 5000 });
+		await page.mouse.down();
+		await expect(slot).toHaveClass(/ash-mod-grabbing/);
+		const rect = (await form.boundingBox())!;
+		await page.mouse.move(rect.x + 250, rect.y - 4, { steps: 16 });
+		await page.mouse.up();
+		await expect(slot).not.toHaveClass(/ash-mod-grabbing/);
+		await form.locator('.ash-chat-input-editor .stanza-editor').click({ position: { x: 40, y: 10 } });
+		const hints = await page.evaluateHandle(() => {
+			const received: unknown[] = [];
+			MessagePort.prototype.postMessage = new Proxy(MessagePort.prototype.postMessage, {
+				apply(post, port, args) {
+					if (args[0]?.type === 'inputActivity') received.push(args[0]);
+					return Reflect.apply(post, port, args);
+				},
+			});
+			return received;
+		});
+		await page.keyboard.insertText('test');
+		await expect(form.locator('.view-lines')).toContainText('test');
+		assert.deepEqual(await hints.jsonValue(), [{ type: 'inputActivity' }]);
+	});
 
 	test('the built-in creator reply previews one shared window layer, cancels, saves and restores', async () => {
 		const { page } = browser;

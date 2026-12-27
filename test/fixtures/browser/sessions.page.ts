@@ -1067,9 +1067,10 @@ if (new URL(location.href).searchParams.has('automations')) {
 }
 let registerTestSlot: (() => void) | undefined;
 let placeTestMod: ((name: string) => Promise<void>) | undefined;
-if (new URL(location.href).searchParams.has('scenes')) {
+const homeEffect = new URL(location.href).searchParams.has('homeEffect');
+if (homeEffect || new URL(location.href).searchParams.has('scenes')) {
 	const { createBuiltinExtensionFixture } = await import('./builtinExtensionsFixture.js');
-	globalThis.ashWebWorkbenchHost = { api: { ...globalThis.ashWebWorkbenchHost!.api, extensions: createBuiltinExtensionFixture('ash.theme-examples') } };
+	globalThis.ashWebWorkbenchHost = { api: { ...globalThis.ashWebWorkbenchHost!.api, extensions: createBuiltinExtensionFixture(homeEffect ? 'ash.snow' : 'ash.theme-examples') } };
 	if (new URL(location.href).searchParams.has('modSlots')) {
 		const { IModSurfaceService } = await import('../../../src/ash/workbench/services/extensions/browser/modSurface.js');
 		registerWorkbenchServiceContribution({

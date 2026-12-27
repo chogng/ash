@@ -1,0 +1,286 @@
+import type { HomeEffectBounds, HomeEffectLayout, HomeEffectPointer } from '@ash/sdk';
+
+type Point = { x: number; y: number; };
+type Velocity = { vx: number; vy: number; };
+type Ball = Point & { radius: number; vy: number; base?: Ball; };
+type Flake = Point & Velocity & { phase: number; depth: number; };
+export type Layer = { kind: 'dots' | 'polygon'; color: string; points: number[]; };
+
+const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
+
+// Heights are sampled in CSS pixels. Keep the snow on the composer when its height changes.
+const spacing = 3;
+
+class SnowDrift {
+	depths = new Float32Array(0);
+	targets = new Float32Array(0);
+	balls: Ball[] = [];
+	spray: (Point & Velocity & { life: number; })[] = [];
+	held?: Ball;
+	pointer?: Point;
+	width = 0;
+	age = 0;
+
+	resize(width: number) {
+		if (width === this.width) return;
+		const scale = this.width ? width / this.width : 1;
+		this.width = width;
+		const count = Math.ceil(width / spacing) + 1;
+		const previous = this.depths;
+		this.depths = Float32Array.from({ length: count }, (_, i) => previous[Math.round(i / scale)] ?? 0);
+		this.targets = Float32Array.from({ length: count }, (_, i) => {
+			const x = i * spacing;
+			const edge = clamp((Math.min(x, width - x) - 4) / 24, 0, 1);
+			return Math.sqrt(edge) * (7 + 1.6 * Math.sin(x / 32) + Math.sin(x / 12 + 2) + .3 * Math.sin(x / 5));
+		});
+		for (const ball of this.balls) ball.x *= scale;
+	}
+
+	depth(x: number) {
+		return this.depths[Math.round(x / spacing)] ?? 0;
+	}
+
+	near(point: Point) {
+		return this.balls.find(ball => Math.hypot(point.x - ball.x, point.y - ball.y) <= ball.radius + 4);
+	}
+
+	grab(point: Point) {
+		let ball = this.near(point);
+		if (!ball) {
+			if (this.balls.length >= 24) return false;
+			ball = { ...point, radius: 2, vy: 0 };
+			this.balls.push(ball);
+		}
+		for (const other of this.balls) if (other.base === ball) other.base = undefined;
+		ball.base = undefined;
+		this.held = ball;
+		this.pointer = undefined;
+		this.move(point);
+		return true;
+	}
+
+	drop() {
+		this.held = undefined;
+		this.pointer = undefined;
+	}
+
+	scatter(x: number, y: number, count: number) {
+		for (let i = 0; i < count && this.spray.length < 160; i++) {
+			this.spray.push({ x, y, vx: (Math.random() - .5) * 150, vy: -35 - Math.random() * 90, life: .25 + Math.random() * .25 });
+		}
+	}
+
+	bump() {
+		for (const x of [16, this.width - 16]) if (this.depth(x) > .5) this.scatter(x, -this.depth(x), 6);
+	}
+
+	// Moving through loose snow throws a little spray. Dragging gathers the removed area into a ball.
+	move(point: Point) {
+		const ball = this.held;
+		const last = this.pointer ?? point;
+		this.pointer = point;
+		const steps = clamp(Math.ceil(Math.hypot(point.x - last.x, point.y - last.y) / 4), 1, 40);
+		for (let step = 1; step <= steps; step++) {
+			const x = last.x + (point.x - last.x) * step / steps;
+			const y = last.y + (point.y - last.y) * step / steps;
+			const radius = ball ? ball.radius + 3 : 7;
+			if (y > 0 || y < -radius - this.depth(x)) continue;
+			let area = 0;
+			for (let i = Math.max(0, Math.ceil((x - radius) / spacing)); i < this.depths.length && i * spacing < x + radius; i++) {
+				const height = Math.max(0, -y - Math.sqrt(Math.max(0, radius ** 2 - (i * spacing - x) ** 2)));
+				const cut = Math.max(0, this.depths[i] - height);
+				this.depths[i] -= cut;
+				area += cut * spacing;
+			}
+			if (ball) ball.radius = Math.min(26, Math.sqrt(ball.radius ** 2 + area / (1.6 * Math.PI)));
+			if (area > 3) this.scatter(x, y, Math.ceil(area / 18));
+		}
+		if (ball) {
+			ball.x = point.x;
+			ball.y = Math.min(point.y, -ball.radius);
+			ball.vy = 0;
+		}
+	}
+
+	step(seconds: number, headroom: number) {
+		this.age += seconds;
+		const growth = 1 - Math.exp(-seconds / 38);
+		const deep = 1 - Math.exp(-this.age / 360);
+		for (let i = 0; i < this.depths.length; i++) {
+			const target = Math.min(headroom, this.targets[i] * (1 + 6 * deep));
+			this.depths[i] = Math.min(headroom, this.depths[i] + (target - this.depths[i]) * growth);
+		}
+		for (let i = this.spray.length - 1; i >= 0; i--) {
+			const grain = this.spray[i];
+			grain.life -= seconds;
+			grain.x += grain.vx * seconds;
+			grain.vy += 430 * seconds;
+			grain.y += grain.vy * seconds;
+			if (grain.life <= 0) this.spray.splice(i, 1);
+		}
+		for (const ball of this.balls) {
+			if (ball === this.held) continue;
+			if (ball.x < 0 || ball.x > this.width) {
+				ball.y = 1;
+				continue;
+			}
+			ball.vy += 720 * seconds;
+			const next = ball.y + ball.vy * seconds;
+			// Falling onto a wider ball makes a stack. A ball can only support one head.
+			if (!ball.base && ball.vy > 0) {
+				ball.base = this.balls.find(base => base !== ball && base !== this.held && base.radius >= ball.radius * .85
+					&& base.y > ball.y && Math.abs(ball.x - base.x) < base.radius && next >= base.y - (ball.radius + base.radius) * .88
+					&& !this.balls.some(other => other.base === base));
+			}
+			const base = ball.base;
+			if (base) ball.x = base.x;
+			const floor = base ? base.y - (ball.radius + base.radius) * .88 : -this.depth(ball.x) - ball.radius * .85;
+			ball.y = Math.min(next, floor);
+			if (next >= floor) ball.vy = 0;
+		}
+		for (let i = this.balls.length - 1; i >= 0; i--) {
+			const ball = this.balls[i];
+			if (ball === this.held || ball.y < 0 && ball.radius > 2) continue;
+			this.scatter(ball.x, ball.y, 8);
+			this.balls.splice(i, 1);
+			for (const other of this.balls) if (other.base === ball) other.base = undefined;
+		}
+	}
+
+	draw(layers: Layer[], handles: HomeEffectBounds[], box: HomeEffectBounds, dark: boolean) {
+		const shade = dark ? '#c0c9d5' : '#d8e5f7';
+		const body = dark ? '#e9e9e8' : '#ffffff';
+		const dots = (color: string, points: number[]) => layers.push({ kind: 'dots', color, points });
+		const x = box.x, y = box.y;
+		const edge = [x, y];
+		let peak = 0;
+		for (let i = 0; i < this.depths.length; i++) {
+			peak = Math.max(peak, this.depths[i]);
+			edge.push(x + i * spacing, y - round(this.depths[i]));
+		}
+		edge.push(x + box.width, y);
+		layers.push({ kind: 'polygon', color: shade, points: edge });
+		if (peak > 1.5) {
+			const height = Math.ceil(peak) + 7;
+			handles.push({ x: x + 10, y: y - height, width: Math.max(0, box.width - 20), height });
+			const cap = [x, y - 1];
+			for (let i = 0; i < this.depths.length; i++) cap.push(x + i * spacing, y - Math.max(1, round(this.depths[i] - 1)));
+			cap.push(x + box.width, y - 1);
+			layers.push({ kind: 'polygon', color: body, points: cap });
+		}
+		for (const ball of this.balls) {
+			const cx = x + ball.x, cy = y + ball.y, r = ball.radius;
+			handles.push({ x: cx - r - 4, y: cy - r - 4, width: r * 2 + 8, height: r * 2 + 8 });
+			dots(shade, [cx, cy, r, 1]);
+			dots(body, [cx - r * .08, cy - r * .13, r * .84, .95]);
+			if (ball.base && !this.balls.some(other => other.base === ball)) {
+				dots('#445673', [cx - r * .34, cy - r * .15, r * .12, 1, cx + r * .34, cy - r * .15, r * .12, 1]);
+				layers.push({ kind: 'polygon', color: '#ec8942', points: [cx - 1, cy, cx + r * .68, cy + r * .16, cx - 1, cy + r * .28] });
+			}
+		}
+		if (this.spray.length) dots(shade, this.spray.flatMap(grain => [x + round(grain.x), y + round(grain.y), 1, 1]));
+	}
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+export function createSnow() {
+	const drift = new SnowDrift();
+	const flakes: Flake[] = [];
+	let wind: (Point & Velocity & { energy: number; })[] = [];
+	let age = 0, idle = 0, lastHeight = Infinity;
+	let lastPointer: (Point & { time: number; }) | undefined;
+	return ({ width, height, composer, dark, reducedMotion }: HomeEffectLayout, delta: number, pointers: readonly HomeEffectPointer[]) => {
+		const layers: Layer[] = [], handles: HomeEffectBounds[] = [];
+		const dt = reducedMotion ? 0 : delta;
+		age += dt;
+		idle += dt;
+		drift.resize(composer.width);
+		if (composer.height > lastHeight + 4) drift.bump();
+		lastHeight = composer.height;
+		for (const point of pointers) {
+			idle = 0;
+			const relative = { x: point.x - composer.x, y: point.y - composer.y };
+			if (point.kind === 'down') drift.grab(relative);
+			if (point.kind === 'up' || point.kind === 'leave') drift.drop();
+			if (point.kind === 'move') {
+				drift.move(relative);
+				if (lastPointer && age - lastPointer.time < .25) {
+					const dx = point.x - lastPointer.x, dy = point.y - lastPointer.y;
+					const speed = Math.hypot(dx, dy);
+					if (speed > 2) {
+						const scale = Math.min(12, 280 / speed);
+						wind.push({ x: point.x, y: point.y, vx: dx * scale, vy: dy * scale, energy: 1 });
+					}
+				}
+			}
+			lastPointer = point.kind === 'leave' ? undefined : { ...point, time: age };
+		}
+		wind = wind.filter(gust => (gust.energy *= Math.exp(-dt / .8)) > .05).slice(-18);
+		const storm = clamp((idle - 300) / 3300, 0, 1);
+		const count = Math.min(1800, Math.round(width * height / (dark ? 11000 : 5000) * (1 + storm * 6)));
+		while (flakes.length < count) {
+			flakes.push({
+				x: Math.random() * width, y: Math.random() * height, vx: 0, vy: 0,
+				phase: Math.random() * 7, depth: Math.random() ** 1.6,
+			});
+		}
+		flakes.length = count;
+		const points: number[] = [];
+		for (const flake of flakes) {
+			const { phase, depth } = flake;
+			let vx = storm ** 2 * (62 + 24 * Math.sin(age / 2.3));
+			let vy = 30 * storm;
+			for (const gust of wind) {
+				const dx = flake.x - gust.x, dy = flake.y - gust.y;
+				const d = (dx * dx + dy * dy) / (105 * 105);
+				if (d > 9) continue;
+				const influence = gust.energy * Math.exp(-d * .5);
+				const curl = (gust.vx * dy - gust.vy * dx) / (105 * 105);
+				vx += influence * (gust.vx - curl * dy);
+				vy += influence * (gust.vy + curl * dx);
+			}
+			const drag = 1 - Math.exp(-dt * (3.5 + depth * 2.5));
+			flake.vx += (clamp(vx, -150, 150) - flake.vx) * drag;
+			flake.vy += (clamp(vy, -125, 125) - flake.vy) * drag;
+			flake.x = (flake.x + flake.vx * dt + width) % width;
+			const x = flake.x + Math.sin(age * (.3 + phase * .04) + phase) * (7 + depth * 12);
+			const before = flake.y;
+			flake.y += ((15 + depth * 20) * (dark ? 1 : 1.66) + flake.vy) * dt;
+			const y = flake.y;
+			const above = x > composer.x && x < composer.x + composer.width;
+			if (y > height || y < -24 || above && before <= composer.y && y > composer.y) {
+				flake.x = Math.random() * width;
+				flake.y = -4;
+				continue;
+			}
+			if (above && y > composer.y && y < composer.y + composer.height + 34) continue;
+			const opacity = clamp(Math.min((y - 36) / 60, (height - y) / (height * .4) + clamp((age - 600) / 5, 0, 1)), 0, 1);
+			if (opacity > 0) {
+				const radius = (.92 + depth * .63) * (dark ? 1 : 1.26);
+				const alpha = opacity * (dark ? .4 + .27 * depth : 1);
+				points.push(round(x), round(y), round(radius), round(alpha));
+				// A smaller offset lobe breaks up the circular silhouette as the flake tumbles.
+				const angle = phase + age * (phase - 3.5) * .2;
+				points.push(round(x + Math.cos(angle) * radius * .8), round(y + Math.sin(angle) * radius * .8), round(radius * .61), round(alpha * .6));
+			}
+		}
+		const flurry: Layer = { kind: 'dots', color: dark ? '#ffffff' : '#aac5e6', points };
+		if (!reducedMotion) {
+			drift.step(dt, clamp(composer.y - 22, 0, 18));
+			drift.draw(layers, handles, composer, dark);
+			if (age > 600) {
+				const depth = Math.min(width, height) * .23 * (1 - Math.exp(-(age - 600) / 1080));
+				const ground = [0, height];
+				for (let i = 0; i <= 96; i++) {
+					const x = width * i / 96;
+					ground.push(round(x), round(height - depth * (.6 + .19 * Math.cos(i / 8) + .08 * Math.cos(i / 3))));
+				}
+				ground.push(width, height);
+				layers.push({ kind: 'polygon', color: dark ? '#e9e9e8' : '#ddeaf9', points: ground });
+			}
+		}
+		const moving = wind.length > 0 || drift.spray.length > 0 || !!drift.held || drift.balls.some(ball => ball.vy !== 0);
+		return { layers, flurry, handles, count, moving };
+	};
+}

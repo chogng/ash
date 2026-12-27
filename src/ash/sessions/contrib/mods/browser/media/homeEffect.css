@@ -1,0 +1,22 @@
+.ash-mod-home-canvas {
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.ash-sessions-chat-slot.ash-mod-grab {
+	cursor: grab;
+}
+
+.ash-sessions-chat-slot.ash-mod-grabbing {
+	cursor: grabbing;
+}
+
+@media (forced-colors: active) {
+	.ash-mod-home-canvas {
+		display: none;
+	}
+}

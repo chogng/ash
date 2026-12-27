@@ -2451,6 +2451,20 @@
       "rendering": "symbolic"
     },
     {
+      "id": "snowflake",
+      "files": {
+        "20": "20/snowflake.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "snowflake-off",
+      "files": {
+        "20": "20/snowflake-off.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "source-control",
       "files": {
         "20": "20/source-control.svg"

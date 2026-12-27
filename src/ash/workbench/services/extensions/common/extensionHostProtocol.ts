@@ -17,7 +17,7 @@ export function createExtensionHostInitialization(workspace: IWorkspaceContextSe
 }
 
 export type BrowserExtensionHostRequest =
-	| { readonly id: number; readonly type: 'activate'; readonly entryPoint: string; readonly language: string; readonly extensionId: string; readonly configuration: JsonValue; readonly initialization: JsonValue; }
+	| { readonly id: number; readonly type: 'activate'; readonly homeRegistration?: string; readonly entryPoint: string; readonly language: string; readonly extensionId: string; readonly configuration: JsonValue; readonly initialization: JsonValue; }
 	| { readonly id: number; readonly type: 'invoke'; readonly request: Parameters<IExtensionHostApi['invoke']>[0]; }
 	| { readonly id: number; readonly type: 'deactivate'; }
 	| { readonly id: number; readonly type: 'cancel'; readonly invocationId: number; }

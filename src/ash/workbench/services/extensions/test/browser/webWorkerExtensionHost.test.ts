@@ -169,6 +169,64 @@ test('workspace trust gates built-in browser activation and retires old command 
 	}
 });
 
+test('a home effect receives only a transferable canvas and cannot use the client bridge', async () => {
+	const originalWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+	let worker!: WorkerFixture;
+	const registrationId = 'ash.mod.example';
+	const manifestJson = JSON.stringify({
+		browser: './effect.js', ashUiTargets: ['agents'],
+		contributes: {
+			mods: [{
+				id: 'example', apiVersion: 1, homeEffect: {
+					icon: 'star', offIcon: 'star', turnOn: 'Show', turnOff: 'Hide', onMessage: 'Shown', offMessage: 'Hidden',
+				}
+			}]
+		},
+	});
+	class WorkerFixture extends EventTarget {
+		constructor() { super(); worker = this; }
+		transfers: Transferable[] = [];
+		postMessage(message: BrowserExtensionHostRequest | { type: 'homeEffect'; }, transfer: Transferable[]): void {
+			if (message.type === 'homeEffect') { this.transfers = transfer; return; }
+			if (message.type !== 'activate') throw new Error('Unexpected request');
+			assert.equal(message.homeRegistration, registrationId);
+			assert.equal(message.initialization, null);
+			assert.equal(message.configuration, null);
+			const result = [{ kind: 'dataChannel', registrationId, channelId: 'mod.ui.v1' }];
+			queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data: { id: message.id, success: true, result } })));
+		}
+		terminate(): void { }
+	}
+	Object.defineProperty(globalThis, 'Worker', { configurable: true, value: WorkerFixture });
+	try {
+		using remote = new RemoteHost();
+		remote.reconcile = remote.list = async () => ({ generation: 1, extensions: [] });
+		using api = new WebWorkerExtensionHost({
+			list: async () => ({
+				generation: 1, diagnostics: [], extensions: [{
+					id: 'test.effect', name: 'effect', publisher: 'test', version: '1', displayName: 'Example', sourceKind: 'builtIn',
+					manifestJson, manifestSha256: `sha256:${'a'.repeat(64)}`, packageSha256: `sha256:${'b'.repeat(64)}`,
+				}]
+			}),
+			resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
+		}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+		const [owner] = (await api.reconcile('refresh')).extensions;
+		assert.equal(owner!.lifecycle, 'ready');
+		const source = { extensionId: owner!.id, activationGeneration: owner!.activationGeneration, incarnation: owner!.incarnation! };
+		const canvas = {} as OffscreenCanvas, port = {} as MessagePort;
+		assert.throws(() => api.attachHomeEffect({ ...source, incarnation: 0 }, registrationId, canvas, port));
+		assert.throws(() => api.attachHomeEffect(source, 'ash.mod.other', canvas, port));
+		api.attachHomeEffect(source, registrationId, canvas, port);
+		assert.deepEqual(worker.transfers, [canvas, port]);
+		worker.dispatchEvent(new MessageEvent('message', { data: { type: 'clientRequest', id: 1, request: { operation: 'executeCommand', command: 'test.hidden', arguments: [] } } }));
+		assert.equal((await api.list()).extensions[0]!.lifecycle, 'failed');
+		assert.throws(() => api.attachHomeEffect(source, registrationId, canvas, port));
+	} finally {
+		if (originalWorker) Object.defineProperty(globalThis, 'Worker', originalWorker);
+		else Reflect.deleteProperty(globalThis, 'Worker');
+	}
+});
+
 test('invalid client results reject the Worker call instead of stranding its pending request', async () => {
 	const originalWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
 	let worker!: WorkerFixture;

@@ -1,0 +1,8 @@
+{
+  "displayName": "Snow",
+  "description": "Adds interactive snow to the Agent Window home page.",
+  "turnOn": "Turn snow on",
+  "turnOff": "Turn snow off",
+  "onMessage": "Snow is on",
+  "offMessage": "Snow is off"
+}
