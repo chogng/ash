@@ -27,10 +27,6 @@ export function threadKey(sessionId: string, threadId: string): string {
 	return `chat:${JSON.stringify([sessionId, threadId])}`;
 }
 
-export function recentRowKey(id: string): string {
-	return JSON.stringify(['recent', id]);
-}
-
 export interface SessionBucket {
 	readonly id: string;
 	readonly label: string;
@@ -46,7 +42,6 @@ export interface SessionListEntry {
 export interface SessionListPlacement {
 	readonly id: string;
 	readonly section: string;
-	readonly recentId?: string;
 }
 
 export interface ISessionProjectOrganization {
@@ -63,8 +58,8 @@ export interface ISessionListOrganization<P extends ISessionProjectOrganization 
 }
 
 export interface SessionSectionData {
+	readonly pinned?: boolean;
 	readonly open?: () => void;
-	readonly select?: () => void;
 	readonly group?: ISessionGroup;
 	readonly project?: ProjectSummary;
 	readonly projectAppearance?: CatalogProjectAppearance;
@@ -97,10 +92,10 @@ export interface SessionItemData {
 	readonly pullRequest?: { readonly icon?: ThemeIcon; readonly description: string; };
 }
 
-export const sessionTemplateIds = ['section', 'subgroup', 'project', 'projectLink', 'session', 'catalog', 'reference', 'draft', 'command', 'placeholder', 'status'] as const;
+export const sessionTemplateIds = ['section', 'project', 'session', 'catalog', 'reference', 'draft', 'command', 'placeholder', 'status'] as const;
 export type SessionTemplateId = typeof sessionTemplateIds[number];
 
-/** Identifies one occurrence. A conversation may appear in both a project and Recents. */
+/** Identifies one tree row, including a nested thread or fork reference. */
 export interface SessionListElement {
 	readonly id: string;
 	readonly template: SessionTemplateId;

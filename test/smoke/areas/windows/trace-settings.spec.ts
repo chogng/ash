@@ -109,7 +109,7 @@ test('Agent Debug Logs opens the selected conversation while detailed recording 
 		};
 		const selected = await create('排查启动耗时', 'startup');
 		const foreground = await create('检查项目改动', 'review');
-		await page.locator(`[data-parent-section="recent"][data-row-order-id="${foreground.sessionId}"] > .ash-sessions-list-item`).click();
+		await page.locator(`[data-row-order-id="${foreground.sessionId}"] > .ash-sessions-list-item`).click();
 		await page.locator('.ash-sessions-activity-bottom button').last().click();
 		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
 		const settings = page.getByRole('region', { name: '设置', exact: true });

@@ -145,7 +145,7 @@ emptyWorkspaceTest(
 
 emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard toggle', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	const more = page.locator('.ash-sessions-list:visible [data-section="recent"]').getByRole('button', { name: 'More Sessions Actions', exact: true });
+	const more = page.locator('.ash-sessions-list:visible [data-section="recent"]').getByRole('button', { name: 'Group and sort', exact: true });
 	const openShowMenu = async () => {
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: 'Show', exact: true }).press('ArrowRight');

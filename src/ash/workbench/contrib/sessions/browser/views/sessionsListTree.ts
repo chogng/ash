@@ -82,7 +82,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			dnd,
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
 			rowClassName: element => element.section === undefined ? undefined
-				: element.template === 'section' ? 'ash-sessions-list-section-row' : 'ash-sessions-list-subgroup-row',
+				: 'ash-sessions-list-section-row',
 			renderTwistie: (element, state) => {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},
@@ -189,7 +189,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		const previous = this.currentRow ? model.getNode(this.currentRow) : undefined;
 		const selected = getActiveSessionRow(model.visibleNodes,
 			node => !!node.element.data.item?.active,
-			({ element }) => element.parentSection === 'recent' || !!element.parentSection?.startsWith('grouping:'),
 			requested, previous);
 		const id = selected?.id;
 		if (id !== this.currentRow) {

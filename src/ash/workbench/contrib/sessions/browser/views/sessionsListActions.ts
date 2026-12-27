@@ -27,9 +27,9 @@ export function sessionSortActions(model: ISessionsListModelService, mode: Sessi
 		checked: current.direction === value, run: () => model.setSortDirection(mode, value),
 	});
 	return [
+		sort('updated', localize('sessions.list.sortUpdated', 'Last activity')),
+		sort('created', localize('sessions.list.sortCreated', 'Date created')),
 		sort('name', localize('sessions.list.sortName', 'Name')),
-		sort('updated', localize('sessions.list.sortUpdated', 'Last Updated')),
-		sort('created', localize('sessions.list.sortCreated', 'Date Created')),
 		new Separator(),
 		direction('ascending', localize('sessions.list.sortAscending', 'Ascending')),
 		direction('descending', localize('sessions.list.sortDescending', 'Descending')),

@@ -20,7 +20,6 @@ import { getSessionGroupIdOfSection, getSessionGroupSectionId, ISessionGroupsSer
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
 import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
-import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -79,7 +78,7 @@ import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import { IAgentSessionActionsService } from '../../../chat/browser/agentSessions/agentSessionsService.js';
 import { buildSessionsListModel, createSessionListRows } from './sessionsListModel.js';
 import { SessionsListTree } from './sessionsListTree.js';
-import { attentionSection, recentRowKey, sessionKey, threadKey, validateSessionName, type SessionListElement, type SessionTemplateId, type SessionItemData, type SessionSectionData } from './sessionsListCommon.js';
+import { attentionSection, sessionKey, threadKey, validateSessionName, type SessionListElement, type SessionTemplateId, type SessionItemData, type SessionSectionData } from './sessionsListCommon.js';
 import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { BlockedSessionReason, IBlockedSessionsIndicatorService, type IBlockedSession } from '../blockedSessions.js';
@@ -119,7 +118,6 @@ export class SessionsList extends DomWidget {
 	readonly domNode: HTMLElement;
 	readonly loading: IObservable<boolean>;
 	private readonly listToolbar: WorkbenchToolBar;
-	private readonly foldProjectsAction: Action;
 	private readonly stateStorage: SessionsListStateStorage;
 	private readonly filterAction: Action;
 	private readonly createProjectAction: Action | undefined;
@@ -164,9 +162,10 @@ export class SessionsList extends DomWidget {
 			&& viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 96) {
 			void this.sessionService.loadMoreSessions?.(false).catch(error => this.notifications.error(toErrorMessage(error)));
 		}
-		if (viewport && this.tree.isCollapsed('section:recent') === false
-			&& viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 32) {
-			this.catalog?.loadMore?.();
+		if (this.catalog && viewport && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 32) {
+			const expanded = this.tree.model.rootNodes.some(({ element, collapsed }) =>
+				!collapsed && (element.sectionOrderId || element.section === 'recent' || element.section?.startsWith('grouping:')));
+			if (expanded) this.catalog.loadMore?.();
 		}
 		for (const [key, project] of this.catalogProjects) {
 			const id = `section:${key}`;
@@ -247,7 +246,7 @@ export class SessionsList extends DomWidget {
 				const status = node?.collapsed && item?.collapsedStatus ? item.collapsedStatus : item?.catalog?.status;
 				return [
 					session?.providerLabel.get(), session?.workspace.get()?.root, session?.title.get(),
-					item?.catalog?.groupingContext?.providerLabel?.get(), node?.parent?.element.data.title, item?.standalone?.description,
+					item?.catalog?.groupingContext?.providerLabel?.get(), this.tree.model.getParent(element.id)?.element.data.title, item?.standalone?.description,
 					status?.label, sessionManagementLabel(management), management?.activity?.text, management?.summary, item?.pullRequest?.description,
 				].filter(Boolean).join(' ');
 			},
@@ -294,7 +293,6 @@ export class SessionsList extends DomWidget {
 			if (!collapsed && key && this.catalogProjects.has(key)) this.catalogPaging.schedule();
 			if (key === undefined) return;
 			this.stateStorage.saveSectionCollapseState(key, collapsed);
-			if (key === 'projects' || element.projectId !== undefined) this.updateListToolbar();
 		}));
 		const menuContext = this.menuContext = contextKeys && this._register(contextKeys.createScoped(this.domNode));
 		const create = typeof presentation !== 'string' && 'createChatProject' in presentation ? presentation.createChatProject : code?.createProject;
@@ -302,11 +300,8 @@ export class SessionsList extends DomWidget {
 			const label = localize('sessions.activity.createProject', 'Create project');
 			this.createProjectAction = this._register(new Action(code ? createCodeProjectAction : 'sessions.list.createChatProject', label, '', true, create));
 			this.createProjectAction.tooltip = label;
-			this.createProjectAction.icon = Lxicon.add;
 		}
-		this.foldProjectsAction = this._register(new Action('sessions.list.toggleProjectExpansion', '', '', true, () => this.toggleProjectExpansion()));
-		const filterLabel = () => mode === 'chat' ? localize('sessions.list.moreChatActions', 'More Chat Actions')
-			: localize('sessions.list.moreActions', 'More Sessions Actions');
+		const filterLabel = () => localize('sessions.list.groupAndSort', 'Group and sort');
 		this.filterAction = this._register(new Action('sessions.list.filters', filterLabel(), '', true));
 		this.filterAction.tooltip = this.filterAction.label;
 		this.filterAction.icon = Lxicon.listFilter;
@@ -316,8 +311,6 @@ export class SessionsList extends DomWidget {
 			ariaLabel: toolbarLabel(),
 			actionViewItemProvider: (action, options) => {
 				const iconOptions = { ...options, iconOnly: true };
-				if (action === this.createProjectAction) return new CreateProjectActionViewItem(action, iconOptions);
-				if (action === this.foldProjectsAction) return new ButtonActionViewItem(action, iconOptions);
 				return new DropdownMenuActionViewItem(action, () => this.getFilterActions(), {
 					showContextMenu: delegate => contextMenus.showContextMenu({
 						...delegate,
@@ -330,6 +323,7 @@ export class SessionsList extends DomWidget {
 				}, iconOptions);
 			},
 		}));
+		this.listToolbar.setActions([this.filterAction]);
 		this.listToolbar.element.classList.add('ash-sessions-list-more');
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
 		this._register(listModel.undoService.registerPresenter({
@@ -425,7 +419,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private navigateSession(target: SessionListTarget): void {
-		// Project and recent entries can point to the same session.
+		// Count each session once, even when several of its threads are visible.
 		const rows = new Map<string, SessionListElement>();
 		let current: string | undefined;
 		for (const node of this.tree.model.visibleNodes) {
@@ -463,7 +457,7 @@ export class SessionsList extends DomWidget {
 		const choice = (id: string, label: string, checked: boolean, run: () => void): IAction => ({ id, label, tooltip: '', enabled: true, checked, run });
 		const submenu = (id: string, label: string, actions: readonly IAction[]): SubmenuAction =>
 			Object.assign(new SubmenuAction(id, label, actions), { labelDescription: actions.find(action => action.checked)?.label });
-		const sortMenu = (actions: readonly IAction[]) => submenu('sessions.list.sortBy', localize('sessions.list.sortBy', 'Sort By'), actions);
+		const sortMenu = (actions: readonly IAction[]) => submenu('sessions.list.sortBy', localize('sessions.list.sortBy', 'Sort by'), actions);
 		const model = this.listModel;
 		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, undefined, this.menuContext));
 		const scope = model.windowScope;
@@ -474,20 +468,29 @@ export class SessionsList extends DomWidget {
 		const group = (value: SessionGrouping, label: string): IAction =>
 			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => {
 				model.setGrouping(this.mode, value);
-				// Project actions may have been added or removed alongside the trigger.
-				this.listToolbar.focus(this.listToolbar.getItemAction(0) === this.filterAction ? 0 : 1);
+				this.listToolbar.focus();
 			});
 		const groups = [
-			group('projects', localize('projects.title', 'Projects')),
-			group('none', localize('sessions.list.groupFlat', 'Flat List')),
-			new Separator(),
-			group('repository', localize('sessions.list.groupRepository', 'Repository')),
+			group('projects', localize('sessions.list.projectsAndGroups', 'Projects & groups')),
 			group('status', localize('sessions.list.groupStatus', 'Status')),
+			group('repository', localize('sessions.list.groupRepository', 'Repository')),
 			group('environment', localize('sessions.list.groupEnvironment', 'Environment')),
+			group('none', localize('sessions.list.groupFlat', 'None')),
 		];
+		const projects = this.getExpandableProjects();
+		const projectActions: IAction[] = [];
+		if (projects.length) {
+			const expanded = projects.some(project => !project.collapsed);
+			projectActions.push({
+				id: 'sessions.list.toggleProjectExpansion', enabled: true, tooltip: '',
+				label: expanded ? localize('sessions.list.collapseProjects', 'Collapse All Projects') : localize('sessions.list.expandProjects', 'Expand All Projects'),
+				run: () => this.toggleProjectExpansion(),
+			});
+		}
+		if (this.createProjectAction) projectActions.push(this.createProjectAction);
 		const automation = model.automationSessionsMode;
 		return Separator.join([
-			submenu('sessions.list.groupBy', localize('sessions.list.groupBy', 'Group By'), groups),
+			submenu('sessions.list.groupBy', localize('sessions.list.groupBy', 'Group by'), groups),
 			sortMenu(sessionSortActions(model, this.mode)),
 			...(folders && (folders.size || scope.selected === 'none') ? [submenu('sessions.list.workspace', localize('sessions.list.workspace', 'Workspace'), [
 				choice('sessions.list.workspace.all', localize('sessions.list.workspace.all', 'All Workspaces'), !scope.selected, () => scope.select(undefined)),
@@ -523,7 +526,7 @@ export class SessionsList extends DomWidget {
 					: localize('sessions.list.showAutomationSessionsAfterReply', 'Show Task Run Sessions After Reply'),
 					automation === 'afterReply', () => model.setAutomationSessionsMode(automation === 'afterReply' ? 'never' : 'afterReply')),
 			]),
-		], [...contributed], [{
+		], projectActions, [...contributed], [{
 			id: 'sessions.list.find', label: localize('sessions.list.find', 'Find in Sessions'), enabled: true, tooltip: '',
 			run: () => this.tree.openFind(),
 		}, {
@@ -541,23 +544,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private getExpandableProjects(): readonly ObjectTreeNode<SessionListElement>[] {
-		const projects = this.tree.model.getNode('section:projects');
-		return projects && !projects.collapsed ? projects.children.filter(node => node.collapsible) : [];
-	}
-
-	private updateListToolbar(): void {
-		const projects = this.getExpandableProjects();
-		const expanded = projects.some(project => !project.collapsed);
-		const fold = this.foldProjectsAction;
-		fold.label = expanded ? localize('sessions.list.collapseProjects', 'Collapse All Projects') : localize('sessions.list.expandProjects', 'Expand All Projects');
-		fold.tooltip = fold.label;
-		fold.icon = expanded ? Lxicon.fold : Lxicon.unfold;
-		fold.checked = expanded;
-		const create = this.tree.model.has('section:projects') ? this.createProjectAction : undefined;
-		const actions = [...(projects.length ? [fold] : []), this.filterAction, ...(create ? [create] : [])];
-		if (actions.length !== this.listToolbar.getItemsLength() || actions.some((action, index) => this.listToolbar.getItemAction(index) !== action)) {
-			this.listToolbar.setActions(actions);
-		}
+		return this.tree.model.rootNodes.filter(node => node.element.projectId !== undefined && node.collapsible);
 	}
 
 	private toggleProjectExpansion(): void {
@@ -597,7 +584,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	focusCreateProject(): void {
-		if (this.createProjectAction?.enabled) this.listToolbar.focus(this.listToolbar.getItemsLength() - 1);
+		this.listToolbar.focus();
 	}
 
 	public getViewState(): { readonly top: number; readonly focus: string | undefined; } {
@@ -851,7 +838,7 @@ export class SessionsList extends DomWidget {
 	private setProjectPinned(projectId: string, pinned: boolean, restoreFocus: () => void): void {
 		if (this.isDisposed) return;
 		if (this.projectPreferences.isPinned(projectId) !== pinned) this.projectPreferences.togglePinned(projectId);
-		this.tree.setSectionCollapsed(pinned ? 'pinned' : 'projects', false);
+		if (pinned) this.tree.setSectionCollapsed('pinned', false);
 		restoreFocus();
 	}
 
@@ -889,7 +876,16 @@ export class SessionsList extends DomWidget {
 		};
 		bindProjectMenuContext(this.menuContext, menuTarget);
 		const menuId = this.mode === 'code' ? Menus.SidebarCodeProjectContext : Menus.SidebarChatProjectContext;
-		return getFlatContextMenuActions(this.menus.getMenuActions(menuId, { arg: menuTarget }, this.menuContext));
+		const actions = getFlatContextMenuActions(this.menus.getMenuActions(menuId, { arg: menuTarget }, this.menuContext));
+		if (this.mode === 'chat' && operations.localProject && CommandsRegistry.hasCommand('sessions.open.projects')) {
+			actions.unshift({
+				id: 'sessions.list.openProject', label: localize('sessions.list.openProject', 'Open project'), tooltip: '', enabled: true,
+				run: () => this.commands.executeCommand('sessions.open.projects', projectId),
+			});
+		}
+		const element = this.tree.model.getElement(id);
+		const order = element ? this.tree.orderActions(element, 'section') : [];
+		return Separator.join(order, actions);
 	}
 
 	private restoreProjectFocus(id: string, more: boolean, preventScroll = true): void {
@@ -1048,7 +1044,7 @@ export class SessionsList extends DomWidget {
 		if (this.isDisposed) return;
 		let rowId: string | undefined;
 		if ('catalogId' in target) {
-			// Prefer the canonical shortcut when present, then a selected project row.
+			// A fork reference can also be the selected row.
 			if (this.tree.model.getElement(target.catalogId)?.data.item?.active) {
 				rowId = target.catalogId;
 			} else {
@@ -1105,9 +1101,7 @@ export class SessionsList extends DomWidget {
 		if (id === this.selectedNativeRow) return;
 		const setActive = (key: string, active: boolean) => {
 			const item = get(key);
-			const recent = get(recentRowKey(key));
 			if (item) item.active = active;
-			if (recent) recent.active = active;
 		};
 		if (this.selectedNativeRow) setActive(this.selectedNativeRow, false);
 		this.selectedNativeRow = id;
@@ -1142,10 +1136,8 @@ export class SessionsList extends DomWidget {
 			case 'placeholder':
 			case 'status': return new SessionPlaceholderTemplate(document, template === 'status');
 			case 'section':
-			case 'subgroup':
 			case 'project':
-			case 'projectLink':
-				return this.instantiation.createInstance(SessionListSection, document, template === 'projectLink' ? 'project' : template, this.mode, template === 'projectLink');
+				return this.instantiation.createInstance(SessionListSection, document, template, this.mode);
 			default:
 				return new SessionItemTemplate(document, this.contextMenus, this.mode, this.instantiation,
 					(item, delegate) => this.showRowMenu(item, delegate),
@@ -1201,7 +1193,6 @@ export class SessionsList extends DomWidget {
 		const appearance = project ?? projectAppearance ?? group;
 		section.update(title, {
 			open,
-			select: options.select,
 			actionLabel: open ? localize('sessions.list.openComparison', 'Open comparison {0}', title) : undefined,
 			icon: appearance?.icon ? getRegisteredIcon(appearance.icon, ownerDocument) : undefined,
 			color: appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined,
@@ -1247,12 +1238,10 @@ export class SessionsList extends DomWidget {
 		const present = new Set<string>();
 		const alerts = this.attention.get();
 		const attentionLabel = alerts.size ? localize('sessions.list.needsAttention', 'Needs Attention') : '';
-		const recent: SessionListElement[] = [];
 		const childrenByRow = new Map<SessionListElement, readonly SessionListElement[]>();
 		const sort = this.listModel.getSort(this.mode);
 		const grouping = this.listModel.getGrouping(this.mode);
-		const flat = grouping === 'none';
-		const groupRecents = grouping !== 'projects' && grouping !== 'none';
+		const showGroups = grouping === 'projects';
 		const sortKeys = new Map<SessionListElement, string | number>();
 		const sortRows = (rows: readonly SessionListElement[]) => sortSessions(rows, sortKeys, sort.direction);
 		this.catalogForks.clear();
@@ -1268,10 +1257,11 @@ export class SessionsList extends DomWidget {
 		const sectionFor = (key: string, title: string, children: readonly SessionListElement[], kind: SessionListSectionKind = 'section',
 			options: SessionSectionData = {}): SessionListElement => {
 			const { group, project, catalogProjectId } = options;
-			const navigationOnly = project && !catalogProjectId && this.mode === 'chat';
 			const element: SessionListElement = {
-				id: 'section:' + key, section: key, template: navigationOnly ? 'projectLink' : kind,
-				projectId: project?.id ?? catalogProjectId, sectionOrderId: group && key, groupDropTarget: group && group.kind !== 'comparison',
+				id: 'section:' + key, section: key, template: kind,
+				projectId: project?.id ?? catalogProjectId,
+				sectionOrderId: group || kind === 'project' && !options.pinned ? key : undefined,
+				groupDropTarget: group && group.kind !== 'comparison',
 				data: { title, header: options },
 			};
 			const sorted: readonly SessionListElement[] = options.showEmptyProject && !children.length ? [{
@@ -1285,7 +1275,7 @@ export class SessionsList extends DomWidget {
 				: reorderChildren(sorted, ids => this.listModel.getSessionOrder(this.mode, key, ids), 'rowOrderId'));
 			return element;
 		};
-		const projectRows: SessionListElement[] = [];
+		const headings: SessionListElement[] = [];
 
 		const snapshot = this.catalog?.snapshot.get();
 		const external = snapshot && this.listModel.windowScope.filterCatalog(snapshot, id => this.sessionService.getSession(id));
@@ -1298,12 +1288,14 @@ export class SessionsList extends DomWidget {
 		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => !pendingArchives.has(session.sessionId)), this.listModel,
 			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined, alerts);
 		const standalone = recentItems.filter(item => !item.sessionId);
-		const groups = this.groups.getGroups().filter(group => group.kind !== 'comparison' || this.listModel.showComparisonGroups);
 		const sections = external?.sections ?? [];
+		const catalogGroups = new Map<string, string[]>();
 		const catalogProjects = sections.flatMap(section => section.projects);
 		const catalogEntries = new Map<string, SessionsCatalogRow>();
 		const pinnedIds = new Set<string>();
 		for (const section of sections) {
+			const groupId = getSessionGroupIdOfSection(section.key);
+			if (showGroups && groupId !== undefined) catalogGroups.set(groupId, section.rows.map(row => row.id));
 			for (const row of section.rows) {
 				catalogEntries.set(row.id, row);
 				if (section.key === 'pinned') pinnedIds.add(row.id);
@@ -1312,21 +1304,19 @@ export class SessionsList extends DomWidget {
 		for (const project of catalogProjects) {
 			for (const row of project.rows) if (!catalogEntries.has(row.id)) catalogEntries.set(row.id, row);
 		}
+		const groups = showGroups ? this.groups.getGroups().filter(group =>
+			(group.kind !== 'comparison' || this.listModel.showComparisonGroups)
+			&& (!external || catalogGroups.has(group.sectionId))) : [];
 		const placements = buildSessionsListModel({
 			entries: [
 				...standalone,
 				...external ? Array.from(catalogEntries.values(), row => pinnedIds.has(row.id) ? { ...row, pinned: true } : row)
 					: catalog.map(session => ({ id: sessionKey(session.sessionId), sessionId: session.sessionId, pinned: this.listModel.isSessionPinned(session) })),
 			],
-			projects: external ? catalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
+			projects: !showGroups ? [] : external ? catalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
 				: this.projects.map(project => [project.id, project.sessionIds.map(sessionKey)] as const),
-			groups: external ? sections.flatMap(section => {
-				const groupId = getSessionGroupIdOfSection(section.key);
-				return groupId === undefined ? [] : [[groupId, section.rows.map(row => row.id)] as const];
-			})
-				: groups.map(group => [group.sectionId, group.sessionIds.map(sessionKey)] as const),
-			attention: alerts, showProjects: !flat && (!!external || this.mode === 'code'),
-			includeShortcutsInRecents: !!external || this.mode === 'code',
+			groups: groups.map(group => [group.sectionId, catalogGroups.get(group.sectionId) ?? group.sessionIds.map(sessionKey)] as const),
+			attention: alerts, showGroups,
 		});
 		const { pinned, attentionRows, sectionRows, contributedRecent, place } = createSessionListRows<SessionListElement>(placements);
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
@@ -1395,7 +1385,7 @@ export class SessionsList extends DomWidget {
 		}
 		for (const section of sections) {
 			for (const project of section.projects) {
-				if (flat) continue;
+				if (!showGroups) continue;
 				const children = sectionRows.get(`project:${project.key}`) ?? [];
 				const historyComplete = project.historyComplete && !external?.loading;
 				const preview = project.preview && historyComplete
@@ -1414,10 +1404,10 @@ export class SessionsList extends DomWidget {
 					children.push(itemFor(`${key}:history`, 'command', action.label, { active: false, open: action.action }));
 				}
 				const node = sectionFor(key, project.title, children, 'project', {
-					project: project.localProject, loading: project.loading, catalogProjectId: project.key, projectAppearance: project.appearance,
+					project: project.localProject, pinned: section.key === 'pinned', loading: project.loading, catalogProjectId: project.key, projectAppearance: project.appearance,
 					startChat: project.startChat,
 					showEmptyProject: historyComplete && !project.rows.length,
-					status: getSessionsAggregateStatus(project.rows.map(row => forkChildren.has(row.id)
+					status: getSessionsAggregateStatus(project.rows.filter(row => placements.get(row.id)?.section === `project:${project.key}`).map(row => forkChildren.has(row.id)
 						? highestForkStatus(row, forkChildren, [row.id]) : row.status)),
 					preview: { kind: 'project', mode: 'chat', title: project.title, details: preview },
 					projectOperations: project.operations && {
@@ -1425,7 +1415,7 @@ export class SessionsList extends DomWidget {
 						archive: project.operations.archive && (() => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.key, 'catalog')),
 					},
 				});
-				(section.key === 'pinned' ? pinned : projectRows).push(node);
+				(section.key === 'pinned' ? pinned : headings).push(node);
 			}
 		}
 		// A fork can outlive its parent or move to another session. Index sources only if needed.
@@ -1475,7 +1465,7 @@ export class SessionsList extends DomWidget {
 			const activeChats = session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get()));
 			const thread = getMainChat(session, activeChats) ?? activeChats[0];
 			if (!thread) continue;
-			if (!flat && projectNames.has(session.sessionId)) {
+			if (showGroups && projectNames.has(session.sessionId)) {
 				const states = [session.management.get(), ...activeChats.map(chat => chat.management.get())];
 				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, sessionManagementLabel(state)))));
 			}
@@ -1488,7 +1478,6 @@ export class SessionsList extends DomWidget {
 			const id = sessionKey(session.sessionId);
 			place(id, session, (key, section) => {
 				const attention = section === attentionSection ? alerts.get(session.sessionId) : undefined;
-				const copy = key !== id;
 				const targetId = attention?.threadId ?? thread.threadId;
 				const management = attention?.reason === BlockedSessionReason.NeedsInput ? activeChats.find(chat => chat.threadId === attention.threadId)?.management.get() ?? session.management.get() : session.management.get();
 				const contributed = this.contributedSessions.get(session.sessionId);
@@ -1500,8 +1489,8 @@ export class SessionsList extends DomWidget {
 					const childId = threadKey(session.sessionId, chat.threadId);
 					const title = chat.title.get() || localize('sessions.list.untitledTask', 'Untitled Task');
 					const active = current?.threadId === chat.threadId;
-					if (active && !copy) selectedNativeRow = childId;
-					return itemFor(copy ? recentRowKey(childId) : childId, 'session', title, {
+					if (active) selectedNativeRow = childId;
+					return itemFor(childId, 'session', title, {
 						active, preview: preview(title, chat), forkSource: forkSource(chat),
 						target: { sessionId: session.sessionId, threadId: chat.threadId },
 						selection: { kind: 'session', active: { session, threadId: chat.threadId } },
@@ -1509,7 +1498,7 @@ export class SessionsList extends DomWidget {
 						open: () => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)),
 					});
 				});
-				const descendants = copy ? children : [...children, ...(nestedDrafts.get(session.sessionId) ?? [])];
+				const descendants = [...children, ...(nestedDrafts.get(session.sessionId) ?? [])];
 				const title = session.title.get() || localize('sessions.list.untitled', 'Untitled Session');
 				const item = itemFor(key, 'session', title, {
 					active: selected, defaultIcon: contributed?.sidebarIcon, preview: preview(title, thread), forkSource: forkSource(thread),
@@ -1522,63 +1511,52 @@ export class SessionsList extends DomWidget {
 						return this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options));
 					},
 				}, session.sessionId, descendants.length ? id : undefined);
-				if (selected && !copy) selectedNativeRow = item.id;
+				if (selected) selectedNativeRow = item.id;
 				sortKeys.set(item, sort.field === 'name' ? session.title.get() : sessionSortTime(session, sort.field));
 				childrenByRow.set(item, descendants);
 				return item;
 			});
 		}
-		const projects = projectRows;
-		let hasProjectConversations = projectRows.length > 0;
 		const sessionsState = this.sessionService.state;
-		const chatGroups: SessionListElement[] = [];
-		for (const project of flat ? [] : this.projects) {
+		for (const project of showGroups ? this.projects : []) {
 			const members = sectionRows.get(`project:${project.id}`) ?? [];
 			const count = project.sessionIds.filter(id => projectStatuses.has(id)).length;
 			if (!count && !this.catalog && this.listModel.windowScope.filtered) continue;
-			hasProjectConversations ||= members.length > 0;
 			const key = `project:${project.id}`;
-			const destination = this.projectPreferences.isPinned(project.id) ? pinned : projects;
-			if (this.mode === 'code') {
-				const node = sectionFor(key, project.name, members, 'project', {
-					project, conversationCount: count,
-					status: getSessionsAggregateStatus(project.sessionIds.map(id => projectStatuses.get(id))),
-					showEmptyProject: !count && sessionsState !== 'loading' && sessionsState !== 'error',
-				});
-				destination.push(node);
-			} else {
-				const node = sectionFor(key, project.name, [], 'project', {
-					project,
-					select: () => { void this.commands.executeCommand('sessions.open.projects', project.id).catch(error => this.notifications.error(String(error))); },
-					preview: {
-						kind: 'project', mode: 'chat', title: project.name,
-						details: {
-							description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs,
-							descriptionSource: project.description === undefined ? {
-								key: JSON.stringify([project.id, project.revision]),
-								load: async token => (await raceCancellationError(this.projectService.read(project.id), token)).description,
-							} : undefined,
-						},
+			const destination = this.projectPreferences.isPinned(project.id) ? pinned : headings;
+			const node = sectionFor(key, project.name, members, 'project', {
+				project, pinned: destination === pinned, conversationCount: count,
+				status: getSessionsAggregateStatus(members.map(member => member.rowOrderId ? projectStatuses.get(member.rowOrderId) : undefined)),
+				showEmptyProject: !count && sessionsState !== 'loading' && sessionsState !== 'error',
+				preview: this.mode === 'code' ? undefined : {
+					kind: 'project', mode: 'chat', title: project.name,
+					details: {
+						description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs,
+						descriptionSource: project.description === undefined ? {
+							key: JSON.stringify([project.id, project.revision]),
+							load: async token => (await raceCancellationError(this.projectService.read(project.id), token)).description,
+						} : undefined,
 					},
-				});
-				destination.push(node);
-			}
+				},
+			});
+			destination.push(node);
 		}
 		for (const group of groups) {
 			const sectionId = getSessionGroupSectionId(group.sectionId);
-			if (external ? !sections.some(section => section.key === sectionId)
-				: group.sessionIds.length && !group.sessionIds.some(id => catalogIds.has(id))) continue;
+			if (!external && group.sessionIds.length && !group.sessionIds.some(id => catalogIds.has(id))) continue;
 			const members = sectionRows.get(sectionId) ?? [];
-			(this.mode === 'code' ? recent : chatGroups).push(sectionFor(sectionId, group.name, members, this.mode === 'code' ? 'subgroup' : 'section', {
+			headings.push(sectionFor(sectionId, group.name, members, 'section', {
 				open: group.kind === 'comparison' ? () => {
 					void this.commands.executeCommand(OPEN_SESSION_COMPARISON_COMMAND_ID, group.sectionId).catch(error => this.notifications.error(String(error)));
 				} : undefined,
 				group,
 			}));
 		}
-		const orderedRecent = reorderChildren(recent, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId');
-		if (!groupRecents) {
-			for (const [row] of contributedRecent) orderedRecent.push(row);
+		const body = reorderChildren(headings, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId');
+		if (grouping === 'projects' || grouping === 'none') {
+			const title = body.length || pinned.some(row => row.projectId)
+				? localize('sessions.list.ungrouped', 'Ungrouped') : localize('sessions.list.recents', 'Recents');
+			body.push(sectionFor('recent', title, contributedRecent.map(([row]) => row)));
 		} else {
 			const ungrouped = contributedRecent;
 			const repositoryFor = grouping === 'repository'
@@ -1596,8 +1574,10 @@ export class SessionsList extends DomWidget {
 				}
 				bucket.rows.push(row);
 			}
-			for (const [id, bucket] of [...buckets].sort((left, right) => left[1].label.localeCompare(right[1].label))) {
-				orderedRecent.push(sectionFor(`grouping:${grouping}:${id}`, bucket.label, bucket.rows, 'subgroup'));
+			const byStatus = ['needsInput', 'failed', 'working', 'readyForReview', 'idle', 'stopped', 'completed', ''];
+			for (const [id, bucket] of [...buckets].sort(([a, left], [b, right]) => grouping === 'status'
+				? byStatus.indexOf(a) - byStatus.indexOf(b) : left.label.localeCompare(right.label))) {
+				body.push(sectionFor(`grouping:${grouping}:${id}`, bucket.label, bucket.rows));
 			}
 		}
 		const drafts = this.pendingSections?.get().find(section => section.id === 'drafts');
@@ -1615,7 +1595,7 @@ export class SessionsList extends DomWidget {
 				active: false, selection: { kind: 'untitled', session }, open: () => this.openRow(options => pending.open(options ?? {})),
 			}));
 		}
-		const showEmpty = !draftRows.length && orderedRecent.length === 0 && pinned.length === 0 && attentionRows.length === 0 && chatGroups.length === 0 && !hasProjectConversations;
+		const showEmpty = !draftRows.length && !contributedRecent.length && !pinned.length && !attentionRows.length && !headings.length;
 		const loading = sessionsState === 'loading' || external?.loading;
 		const busy = String(loading || this.projectsLoading);
 		if (this.tree.element.getAttribute('aria-busy') !== busy) this.tree.element.setAttribute('aria-busy', busy);
@@ -1624,11 +1604,9 @@ export class SessionsList extends DomWidget {
 		if (pinned.length) ordered.push(sectionFor('pinned', localize('sessions.list.pinned', 'Pinned'), pinned));
 		if (attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
 		if (drafts && draftRows.length) ordered.push(sectionFor(drafts.id, drafts.label, draftRows));
-		const projectsSection = projects.length ? sectionFor('projects', localize('projects.title', 'Projects'), projects) : undefined;
-		if (projectsSection) ordered.push(projectsSection);
-		ordered.push(...reorderChildren(chatGroups, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId'));
-		const recents = sectionFor('recent', localize('sessions.list.recents', 'Recents'), orderedRecent);
-		ordered.push(recents);
+		if (!body.length) body.push(sectionFor('recent', localize('sessions.list.recents', 'Recents'), []));
+		body[0].data.header!.toolbar = true;
+		ordered.push(...body);
 		if (showEmpty && emptyStatus) ordered.push({ id: 'ash-sessions-empty', template: 'status', data: { title: emptyStatus } });
 		// A filtered or collapsed first page may not fill a viewport. Keep the cursor keyboard-accessible.
 		if (!this.catalog && !loading && this.sessionService.hasMoreSessions?.(false)) {
@@ -1641,15 +1619,12 @@ export class SessionsList extends DomWidget {
 				}
 			}));
 		}
-		const toolbarSection = projectsSection ?? recents;
-		toolbarSection.data.header!.toolbar = true;
 		const project = (element: SessionListElement, parent?: SessionListElement): ObjectTreeElement<SessionListElement> => {
 			const key = element.section;
 			const rowChildren = childrenByRow.get(element) ?? [];
 			const fork = this.catalogForks.get(element.id);
 			const sessionId = element.sessionCollapseId;
-			const collapsible = !!fork || sessionId !== undefined || key !== undefined
-				&& (element.projectId === undefined || this.mode === 'code' || rowChildren.length > 0 || this.catalogProjects.has(key));
+			const collapsible = !!fork || sessionId !== undefined || key !== undefined;
 			let collapsed: ObjectTreeElementCollapseState | undefined;
 			if (fork) {
 				const id = element.id;
@@ -1665,7 +1640,7 @@ export class SessionsList extends DomWidget {
 			element.threadDepth = parent?.data.item ? Math.min(4, (parent.threadDepth ?? 0) + 1) : undefined;
 			element.parentProjectId = parent?.projectId ?? parent?.parentProjectId;
 			if (key === undefined) element.groupDropTarget = parent?.groupDropTarget;
-			if (parent) element.parentSection = (parent.projectId === undefined ? parent.section : undefined) ?? parent.parentSection ?? '';
+			if (parent) element.parentSection = parent.section ?? parent.parentSection;
 			const children = fork && (this.finding || collapsed === ObjectTreeElementCollapseState.Expanded) ? fork.load() : rowChildren.map(child => project(child, element));
 			return { element, children, collapsible, collapsed };
 		};
@@ -1675,8 +1650,6 @@ export class SessionsList extends DomWidget {
 		if (this.catalog || this.sessionService.hasMoreSessions?.(false)) this.catalogPaging.schedule();
 		this.tree.syncSelection();
 		restoreFocus(() => this.focus());
-		// Restore focus after moving the toolbar before a menu refresh can replace its buttons.
-		this.updateListToolbar();
 	}
 }
 
@@ -1692,11 +1665,4 @@ function highestForkStatus(row: SessionsCatalogRow, children: ReadonlyMap<string
 		pending.push(...children.get(child.id) ?? []);
 	}
 	return status;
-}
-
-class CreateProjectActionViewItem extends ButtonActionViewItem {
-	override render(container: HTMLElement): void {
-		super.render(container);
-		this.button.element.setAttribute('aria-haspopup', 'dialog');
-	}
 }

@@ -17,12 +17,12 @@ suite('Sessions list toolbar', () => {
 			await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Recents']);
 			const recents = list.locator('[data-section="recent"]');
 			await expect(recents.getByRole('toolbar').getByRole('button')).toHaveCount(1);
-			const more = recents.getByRole('button', { name: mode === 'chat' ? 'More Chat Actions' : 'More Sessions Actions' });
+			const more = recents.getByRole('button', { name: 'Group and sort' });
 			const row = list.getByRole('treeitem').filter({ has: page.locator('[data-section="recent"]') });
 			const idle = await row.evaluate(element => getComputedStyle(element).backgroundColor);
 			await recents.hover();
 			await more.click();
-			await expect(page.getByRole('menuitem', { name: 'Group By Projects', exact: true })).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: 'Group by Projects & groups', exact: true })).toBeVisible();
 			const sidebar = (await page.locator('[data-part="sidebar"]').boundingBox())!;
 			const trigger = (await more.boundingBox())!;
 			const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
@@ -68,26 +68,26 @@ suite('Sessions list toolbar', () => {
 		});
 	}
 
-	test('pinning the only project replaces Projects with Pinned and keeps empty Recents', async () => {
+	test('pinning the only project moves the list menu to Ungrouped', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation&codeProjectEdit&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
-		const headings = list.locator('.ash-sessions-list-section > h3');
+		const headings = list.getByRole('treeitem', { level: 1 }).getByRole('heading');
 		const project = list.getByRole('button', { name: 'Code project', exact: true });
-		const create = list.getByRole('button', { name: 'Create project', exact: true });
-		await expect(headings).toHaveText(['Projects', 'Recents']);
-		await expect(create).toBeVisible();
+		const tools = list.locator('[data-project-id] .ash-sessions-list-more');
+		await expect(headings).toHaveText(['Code project', 'Ungrouped']);
+		await expect(tools).toBeVisible();
 		await project.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
-		await expect(headings).toHaveText(['Pinned', 'Recents']);
-		await expect(create).toHaveCount(0);
-		await expect(list.locator('[data-section="recent"]').getByRole('button', { name: 'More Sessions Actions' })).toBeVisible();
+		await expect(headings).toHaveText(['Pinned', 'Ungrouped']);
+		await expect(tools).toHaveCount(0);
+		await expect(list.locator('[data-section="recent"]').getByRole('button', { name: 'Group and sort' })).toBeVisible();
 		await project.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
-		await expect(headings).toHaveText(['Projects', 'Recents']);
-		await expect(create).toBeVisible();
+		await expect(headings).toHaveText(['Code project', 'Ungrouped']);
+		await expect(tools).toBeVisible();
 	});
 
 	test('Code scopes results by workspace and resets without altering project membership', async () => {
@@ -96,7 +96,7 @@ suite('Sessions list toolbar', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
-		const more = list.getByRole('button', { name: 'More Sessions Actions', exact: true });
+		const more = list.getByRole('button', { name: 'Group and sort', exact: true });
 		const hostB = list.getByRole('button', { name: 'Task from Host B', exact: true }).first();
 		await expect(hostB).toBeVisible();
 		await more.press('Enter');
@@ -154,7 +154,7 @@ suite('Sessions list toolbar', () => {
 			await page.goto('/sessions.html?catalog&search&locale=en');
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
-			const toolbar = page.locator('[data-section="projects"]').getByRole('toolbar', { name: 'Chat List Actions', exact: true });
+			const toolbar = page.locator('[data-project-id="search-project"]').getByRole('toolbar', { name: 'Chat List Actions', exact: true });
 			await expect(toolbar).toHaveCSS('opacity', '1');
 			await expect(toolbar).toHaveCSS('pointer-events', 'auto');
 		} finally {
@@ -282,9 +282,9 @@ suite('Sessions list toolbar', () => {
 
 	for (const locale of ['en', 'zh-CN']) {
 		const chinese = locale === 'zh-CN';
-		const projectsName = chinese ? '项目' : 'Projects';
+		const projectsName = 'Search project fixture';
 		const recentsName = chinese ? '最近' : 'Recents';
-		const moreName = chinese ? '更多会话操作' : 'More Sessions Actions';
+		const moreName = chinese ? '分组和排序' : 'Group and sort';
 		const createName = chinese ? '创建项目' : 'Create project';
 
 		test(`centers single-character shortcuts and submenu arrows on the same axis (${locale})`, async () => {
@@ -327,8 +327,8 @@ suite('Sessions list toolbar', () => {
 				await expect(icon).toBeVisible();
 				await expect(icon).toHaveCSS('font-size', '20px');
 				const projectIcon = list.locator('[data-project-id="search-project"] .ash-sessions-list-project-icon > .ash-icon:visible');
-				await expect(projectIcon).toHaveCSS('font-size', '20px');
-				expect((await create.boundingBox())!.y).toBeLessThan((await list.locator('[data-section="projects"]').boundingBox())!.y);
+				await expect(projectIcon).toHaveCSS('font-size', '12px');
+				expect((await create.boundingBox())!.y).toBeLessThan((await list.locator('[data-project-id="search-project"]').boundingBox())!.y);
 				const bounds = (await list.boundingBox())!;
 				await page.screenshot({
 					animations: 'disabled',
@@ -375,58 +375,30 @@ suite('Sessions list toolbar', () => {
 			await expect(page.locator('.ash-sessions-list[data-mode="chat"]:visible').getByRole('button', { name: 'Search project fixture', exact: true })).toBeVisible();
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
-			const projects = list.locator('[data-section="projects"]');
-			const toggle = projects.getByRole('button', { name: projectsName, exact: true });
-			const toolbar = projects.getByRole('toolbar');
-			const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
-			const conversation = list.locator('[data-parent-project-id]').getByRole('button', { name: 'Task from Host A', exact: true });
-			const collapse = toolbar.getByRole('button', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
-			const expand = toolbar.getByRole('button', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
-			const more = toolbar.getByRole('button', { name: moreName, exact: true });
-
-			await expect(conversation).toBeVisible();
-			await more.focus();
-			await page.keyboard.press('ArrowLeft');
-			await expect(collapse).toBeFocused();
-			await expect(collapse).toHaveAttribute('aria-pressed', 'true');
-			await expect(collapse.locator('[data-ash-icon-id="fold"]')).toBeVisible();
-			const bounds = (await collapse.boundingBox())!;
-			expect(bounds).toMatchObject({ width: 24, height: 24 });
-			expect((await more.boundingBox())!.x - bounds.x - bounds.width).toBeCloseTo(4);
-			await page.keyboard.press('Enter');
-			await expect(expand).toBeFocused();
-			await expect(expand).toHaveAttribute('aria-pressed', 'false');
-			await expect(expand.locator('[data-ash-icon-id="unfold"]')).toBeVisible();
-			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			const project = list.getByRole('button', { name: projectsName, exact: true });
+			const conversation = list.getByRole('button', { name: 'Task from Host A', exact: true });
+			const more = list.getByRole('button', { name: moreName, exact: true });
+			const collapse = page.getByRole('menuitem', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
+			const expand = page.getByRole('menuitem', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
+			await expect(conversation).toHaveCount(1);
+			await more.press('Enter');
+			await collapse.press('Enter');
+			await expect(more).toBeFocused();
 			await expect(project).toHaveAttribute('aria-expanded', 'false');
 			await expect(conversation).toHaveCount(0);
-			await expect(list.locator('[data-parent-section="recent"]').getByRole('button', { name: 'Task from Host A', exact: true })).toBeVisible();
-
-			await page.keyboard.press('Space');
-			await expect(collapse).toBeFocused();
-			await expect(conversation).toBeVisible();
-			await project.press('ArrowLeft');
-			await expect(expand).toBeVisible();
-			await toggle.press('ArrowLeft');
-			await expect(expand).toHaveCount(0);
-			await expect(more).toBeVisible();
-			await toggle.press('ArrowRight');
-			await expect(project).toHaveAttribute('aria-expanded', 'false');
-			await expect(expand).toBeVisible();
-
-			const group = page.locator('.ash-sessions-list-menu').getByRole('menuitem', { name: chinese ? '分组方式 项目' : 'Group By Projects', exact: true });
 			await more.press('Enter');
-			await group.press('ArrowRight');
-			await page.getByRole('menuitemradio', { name: chinese ? '平铺' : 'Flat List', exact: true }).press('Enter');
-			const flatToolbar = list.locator('[data-section="recent"]').getByRole('toolbar');
-			const flatMore = flatToolbar.getByRole('button', { name: moreName, exact: true });
-			await expect(flatMore).toBeFocused();
-			await expect(flatToolbar.getByRole('button')).toHaveCount(1);
+			await expand.press('Enter');
+			await expect(conversation).toBeVisible();
+			await expect(project).toHaveAttribute('aria-expanded', 'true');
+			await project.press('ArrowLeft');
+			await more.press('Enter');
+			await expect(expand).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
 		});
 
 		for (const mode of ['chat', 'code']) {
 			const toolbarName = mode === 'chat' ? (chinese ? '聊天列表操作' : 'Chat List Actions') : (chinese ? '会话列表操作' : 'Sessions List Actions');
-			const moreName = mode === 'chat' ? (chinese ? '更多聊天操作' : 'More Chat Actions') : (chinese ? '更多会话操作' : 'More Sessions Actions');
 			suite(`${mode} (${locale})`, () => {
 				setup(async () => {
 					const { page } = browser;
@@ -441,7 +413,7 @@ suite('Sessions list toolbar', () => {
 				test('reveals New Session after More and focuses the project draft', async () => {
 					const { page } = browser;
 					const row = page.locator(`.ash-sessions-list[data-mode="${mode}"] [data-project-id="search-project"]`);
-					const toolbar = row.getByRole('toolbar');
+					const toolbar = row.locator('.ash-sessions-list-actions');
 					const moreName = chinese ? '更多项目操作' : 'More project actions';
 					const newName = mode === 'code' ? (chinese ? '在此项目中新建会话' : 'New session in this project')
 						: (chinese ? '在此项目中新建聊天' : 'New chat in this project');
@@ -469,49 +441,52 @@ suite('Sessions list toolbar', () => {
 					await expect(new Editor(composer).input).toBeFocused();
 				});
 
-				test('keeps actions beside the Projects heading after collapsing it', async () => {
+				test('keeps a single list menu beside the first project when collapsed', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
-					const projects = list.locator('[data-section="projects"]');
+					const projects = list.locator('[data-project-id="search-project"]');
 					const heading = projects.getByRole('heading', { level: 3, name: projectsName, exact: true });
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
-					const create = toolbar.getByRole('button', { name: createName, exact: true });
+					const start = projects.locator('.ash-sessions-list-actions button').last();
 
 					await expect(title).toBeHidden();
 					await expect(list.getByRole('heading', { level: 2 })).toHaveCount(0);
 					await expect(heading).toBeVisible();
 					await expect(title.locator('.ash-sessions-list-more')).toHaveCount(0);
-					await expect(toolbar.getByRole('button')).toHaveCount(mode === 'code' ? 3 : 2);
+					await expect(toolbar.getByRole('button')).toHaveCount(1);
+					await expect(list.locator('[data-section="projects"]')).toHaveCount(0);
+					await expect(list.locator('.ash-sessions-list-more')).toHaveCount(1);
 					await page.mouse.move(0, 0);
 					await expect(toolbar).toHaveCSS('opacity', '0');
 					await expect(toolbar).toHaveCSS('pointer-events', 'none');
 					await heading.hover();
 					await expect(toolbar).toHaveCSS('opacity', '1');
 					await expect(toolbar).toHaveCSS('pointer-events', 'auto');
-					await expect(create.locator('[data-ash-icon-id="add"]')).toBeVisible();
+					await expect(start.locator('[data-ash-icon-id="add"]')).toBeVisible();
 					await expect(toolbar.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
 					await expect(more.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 
 					await toggle.click();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-					await expect(projectRow).toHaveCount(0);
+					await expect(projectRow).toBeVisible();
 					await page.mouse.move(0, 0);
 					await expect(toolbar).toHaveCSS('opacity', '0');
 					const headingBounds = (await heading.boundingBox())!;
 					const actionBounds = (await more.boundingBox())!;
-					const createBounds = (await create.boundingBox())!;
+					const startBounds = (await start.boundingBox())!;
 					const sectionBounds = (await projects.boundingBox())!;
 					expect(actionBounds.width).toBe(24);
 					expect(actionBounds.height).toBe(24);
-					expect(actionBounds.x - (headingBounds.x + headingBounds.width)).toBeCloseTo(4);
+					expect(startBounds.x).toBeGreaterThanOrEqual(headingBounds.x + headingBounds.width);
+					expect(actionBounds.x - startBounds.x - startBounds.width).toBeCloseTo(6);
 					expect(headingBounds.y + headingBounds.height / 2).toBeCloseTo(actionBounds.y + actionBounds.height / 2, 0);
-					expect(sectionBounds.x + sectionBounds.width - (createBounds.x + createBounds.width)).toBeGreaterThanOrEqual(4);
+					expect(sectionBounds.x + sectionBounds.width - (actionBounds.x + actionBounds.width)).toBeGreaterThanOrEqual(4);
 					await heading.hover();
-					for (const action of [more, create]) {
+					for (const action of [more, start]) {
 						await action.hover();
 						await expect(action).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 						await expect(action).toHaveCSS('border-width', '0px');
@@ -519,10 +494,10 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				test('the grouping menu keeps Projects highlighted while shielding it from hover and dismissal clicks', async () => {
+				test('the grouping menu keeps the project highlighted while shielding it from hover and dismissal clicks', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
-					const projects = list.locator('[role="treeitem"][data-tree-id="section:projects"]');
+					const projects = list.locator('[role="treeitem"][data-tree-id="section:project:search-project"]');
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 					const more = projects.getByRole('button', { name: moreName, exact: true });
 					const menu = page.getByRole('menu');
@@ -537,7 +512,7 @@ suite('Sessions list toolbar', () => {
 					await expect(menu).toBeFocused();
 					expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
 					await expect(projects).toHaveCSS('background-color', highlight);
-					await menu.getByRole('menuitem', { name: chinese ? '分组方式 项目' : 'Group By Projects', exact: true }).hover();
+					await menu.getByRole('menuitem', { name: chinese ? '分组方式 项目和自定义分组' : 'Group by Projects & groups', exact: true }).hover();
 					await expect(page.getByRole('menuitemradio', { name: chinese ? '状态' : 'Status', exact: true })).toBeVisible();
 					await page.mouse.move(x + width / 2, y + height / 2);
 					expect(await projects.evaluate(row => row.matches(':hover'))).toBe(false);
@@ -553,9 +528,12 @@ suite('Sessions list toolbar', () => {
 
 				test('expands and collapses the addressed section without moving focus', async () => {
 					const { page } = browser;
+					await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
+					await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+					if (mode === 'code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
-					const projects = list.locator('[role="treeitem"][data-tree-id="section:projects"]');
-					const projectRow = list.locator('[data-project-id="search-project"]');
+					const projects = list.locator('[role="treeitem"][data-tree-id="section:project:search-project"]');
+					const projectRow = list.locator('[data-parent-project-id="search-project"]');
 					const more = page.locator('[data-part="sidebar"]').getByRole('button', { name: moreName, exact: true });
 					const tree = list.getByRole('tree');
 					await tree.press('End');
@@ -579,10 +557,10 @@ suite('Sessions list toolbar', () => {
 				test('opens Global Search from the sidebar shortcut and title bar', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
-					const projects = list.locator('[data-section="projects"]');
+					const projects = list.locator('[data-project-id="search-project"]');
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
-					const create = toolbar.getByRole('button', { name: createName, exact: true });
+					const trigger = toolbar.getByRole('button', { name: moreName, exact: true });
 					const titlebar = page.locator('.ash-sessions-titlebar');
 					const globalSearch = titlebar.getByRole('button', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
 					const sidebarTitle = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
@@ -592,11 +570,11 @@ suite('Sessions list toolbar', () => {
 					await expect(sidebarTitle.locator('[data-ash-icon-id="search"]')).toHaveCount(0);
 					await expect(globalSearch).toHaveCount(0);
 					await expect(projectRow).toBeVisible();
-					await create.press('ControlOrMeta+f');
+					await trigger.press('ControlOrMeta+f');
 					await expect(globalSearchField).toBeFocused();
 					await expect(list.getByRole('searchbox')).toHaveCount(0);
 					await globalSearchField.press('Escape');
-					await expect(create).toBeFocused();
+					await expect(trigger).toBeFocused();
 					await expect(projectRow).toBeVisible();
 
 					await titlebar.getByRole('button', { name: chinese ? '隐藏侧边栏' : 'Hide sidebar', exact: true }).click();
@@ -612,15 +590,12 @@ suite('Sessions list toolbar', () => {
 				test('navigates the grouping menu and returns focus as its button moves to Recents', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
-					const projects = list.locator('[data-section="projects"]');
+					const projects = list.locator('[data-project-id="search-project"]');
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
-					const create = toolbar.getByRole('button', { name: createName, exact: true });
-
 					await toggle.press('ArrowLeft');
-					await create.focus();
-					await page.keyboard.press('ArrowRight');
+					await more.focus();
 					await expect(more).toBeFocused();
 					await expect(toolbar).toHaveCSS('opacity', '1');
 					await expect(more).toHaveCSS('outline-style', 'solid');
@@ -628,12 +603,12 @@ suite('Sessions list toolbar', () => {
 					await expect(more).toHaveAttribute('aria-expanded', 'true');
 					await expect(toolbar).toHaveCSS('opacity', '1');
 					const filterMenu = page.locator('.ash-sessions-list-menu');
-					const groupName = chinese ? '分组方式 项目' : 'Group By Projects';
-					const sortName = chinese ? '排序方式 最近更新' : 'Sort By Last Updated';
+					const groupName = chinese ? '分组方式 项目和自定义分组' : 'Group by Projects & groups';
+					const sortName = chinese ? '排序方式 最近活动' : 'Sort by Last activity';
 					const showName = chinese ? '显示' : 'Show';
 					const menuItems = filterMenu.getByRole('menuitem');
 					const resetName = chinese ? '重置筛选器' : 'Reset Filters';
-					const names = [groupName, sortName, showName, chinese ? '在会话列表中查找' : 'Find in Sessions', resetName];
+					const names = [groupName, sortName, showName, chinese ? '展开所有项目' : 'Expand All Projects', createName, chinese ? '在会话列表中查找' : 'Find in Sessions', resetName];
 					await expect(menuItems).toHaveCount(names.length);
 					for (const [index, name] of names.entries()) await expect(menuItems.nth(index)).toHaveAccessibleName(name);
 					const group = filterMenu.getByRole('menuitem', { name: groupName, exact: true });
@@ -646,8 +621,8 @@ suite('Sessions list toolbar', () => {
 					await expect(group).toBeFocused();
 					await group.press('ArrowRight');
 					await expect(page.getByRole('menuitemradio', { name: chinese ? '状态' : 'Status', exact: true })).toBeVisible();
-					await expect(page.getByRole('menuitemradio', { name: chinese ? '平铺' : 'Flat List', exact: true })).toBeVisible();
-					const selected = page.getByRole('menuitemradio', { name: chinese ? '项目' : 'Projects', exact: true, checked: true });
+					await expect(page.getByRole('menuitemradio', { name: chinese ? '不分组' : 'None', exact: true })).toBeVisible();
+					const selected = page.getByRole('menuitemradio', { name: chinese ? '项目和自定义分组' : 'Projects & groups', exact: true, checked: true });
 					await expect(selected).toBeVisible();
 					const parent = await group.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect());
 					const submenu = await selected.evaluate(row => row.closest('.ash-context-view')!.getBoundingClientRect());
@@ -667,7 +642,7 @@ suite('Sessions list toolbar', () => {
 
 					await more.press('Enter');
 					await group.press('ArrowRight');
-					await page.getByRole('menuitemradio', { name: chinese ? '平铺' : 'Flat List', exact: true }).press('Enter');
+					await page.getByRole('menuitemradio', { name: chinese ? '不分组' : 'None', exact: true }).press('Enter');
 					const recents = list.locator('[data-section="recent"]');
 					await expect(projects).toHaveCount(0);
 					await expect(recents.getByRole('heading', { level: 3, name: recentsName, exact: true })).toBeVisible();

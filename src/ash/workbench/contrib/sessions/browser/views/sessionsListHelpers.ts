@@ -28,19 +28,17 @@ export function getSessionsAggregateStatus(statuses: Iterable<ISessionStatusIcon
 }
 
 /** Only a visible occurrence of the active conversation can own tree selection. */
-export function getActiveSessionRow<T>(visible: Iterable<T>, active: (row: T) => boolean, recent: (row: T) => boolean,
+export function getActiveSessionRow<T>(visible: Iterable<T>, active: (row: T) => boolean,
 	requested: T | undefined, current: T | undefined): T | undefined {
 	let first: T | undefined;
-	let fallback: T | undefined;
 	let retained: T | undefined;
 	for (const row of visible) {
 		if (!active(row)) continue;
 		if (row === requested || (!requested && row === current)) return row;
 		if (row === current) retained = row;
-		if (recent(row)) fallback ??= row;
 		first ??= row;
 	}
-	return retained ?? fallback ?? first;
+	return retained ?? first;
 }
 
 export function sessionBucket(session: SessionGroupingContext | undefined, grouping: Exclude<SessionGrouping, 'none' | 'projects'>,

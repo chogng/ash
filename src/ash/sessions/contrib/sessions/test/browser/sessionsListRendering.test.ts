@@ -76,7 +76,7 @@ suite('Sessions list rendering', () => {
 			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);
-			expect(childStart).toBeCloseTo((await project.locator('.ash-sessions-list-section-label').boundingBox())!.x, 0);
+			expect((await project.locator('.ash-sessions-list-section-label').boundingBox())!.x).toBeCloseTo(start, 0);
 		});
 	}
 

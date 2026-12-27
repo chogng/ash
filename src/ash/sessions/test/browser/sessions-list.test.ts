@@ -582,20 +582,19 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assertProjectConversations(1, '1 session');
 	const member = (section: string) => list.domNode.querySelector(`[data-parent-section="${section}"][data-row-order-id="member"]`);
 	const circle = `[data-ash-icon-id="${Lxicon.circle.id}"]`;
-	assert.ok(member('recent'));
-	assert.equal(member('recent')?.querySelector(circle), null);
+	assert.equal(member('recent'), null);
 	const projectRow = list.domNode.querySelector('[data-parent-project-id="release"][data-row-order-id="member"]')!;
 	assert.equal(projectRow.querySelector(circle), null);
 	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 10 } });
 	sessionsChanged.fire();
 	assert.ok(projectRow.querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.question.id}"]`));
 	projectButton.click();
-	assert.ok(member('recent'));
+	assert.equal(member('recent'), null);
 	assert.equal(projectStatus(projectButton), 'Needs input');
 	assert.ok(projectButton.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	currentSession = copySession(session, { management: { status: 'completed', statusChangedAtUnixMs: 11 } });
 	sessionsChanged.fire();
-	assert.ok(member('recent')?.querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.check.id}"]`));
+	assert.equal(member('recent'), null);
 	assert.equal(projectStatus(projectButton), '');
 	currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 12 } });
 	sessionsChanged.fire();
@@ -737,8 +736,8 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	for (const action of ['navigateNextSession', 'navigatePreviousSession', 'openSessionAtIndex9', 'openSessionAtIndex5']) {
 		navigation.invokeFunction(CommandsRegistry.getCommand('sessionsViewPane.' + action)!);
 	}
-	// No active session starts at the nearest edge. The four distinct sessions have no fifth entry.
-	assert.deepEqual(opened.map(([id]) => id), ['pinned', 'chat', 'chat']);
+	// Navigation skips the collapsed project's member and starts at the nearest visible edge.
+	assert.deepEqual(opened.map(([id]) => id), ['pinned', 'ci', 'ci']);
 	opened.length = 0;
 	assert.equal(attention(), undefined);
 	assert.equal(attentionAction().checked, false);
@@ -750,7 +749,7 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	await enable.run();
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, true);
 	assert.equal(attention()?.label, '需要处理');
-	assert.equal(tree().find(section => section.id === 'recent')?.children?.length, 3);
+	assert.equal(tree().find(section => section.id === 'recent')?.children?.length, 0);
 	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
 	assert.equal(tree()[0].id, 'pinned');
 	const trees = list.domNode.querySelectorAll('[role="tree"]');
@@ -936,6 +935,8 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 		loading: false,
 	});
 	const snapshot = observableValue('chatPreviewCatalog', catalog(row, 'Research'));
+	const groups = { ...emptyGroups, getGroups: () => [{ sectionId: 'writing', name: 'Writing', sessionIds: ['draft'] }] };
+	const listModel = new SessionsListModelService(storage);
 	const hovers = new Map<HTMLElement, HoverContent>();
 	const hoverService = {
 		setupHover({ target, content, anchor, delay, groupId }: HoverSetupOptions) {
@@ -955,8 +956,8 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
 		catalog: { snapshot, loadMore() { } },
 		accessibility: chatCatalogAccessibility,
-	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
-		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
+	}, management, view, github, groups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
+		listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="chat-preview"] .ash-sessions-list-item')!;
 	const rowActions = (section: string) => [...list.domNode.querySelectorAll<HTMLElement>(`[data-parent-section="${section}"] .ash-sessions-list-actions [data-action-id]`)].map(action => action.dataset.actionId);
 	assert.deepEqual(rowActions('pinned'), ['sessions.list.more']);
@@ -993,10 +994,10 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	assert.equal(list.domNode.querySelector('[data-item="chat-preview"] .ash-session-leading-icon'), null);
 	const unpinned = { ...row, pinned: false };
 	snapshot.set(catalog(unpinned, 'Research'), undefined);
-	assert.deepEqual(rowActions('recent'), ['sessions.list.more']);
 	if (project().getAttribute('aria-expanded') === 'false') project().click();
 	const child = () => list.domNode.querySelector('[data-parent-project="project:research"]')!;
-	assert.equal(list.domNode.querySelector('[data-parent-section="recent"] .ash-session-leading-icon'), null);
+	assert.equal(list.domNode.querySelector('[data-parent-section="recent"]'), null);
+	assert.deepEqual(rowActions('catalog-project:research'), ['sessions.list.more']);
 	assert.equal(child().querySelector('.ash-session-leading-icon'), null);
 	const active: SessionsCatalogRow = { ...unpinned, selected: true, status: { kind: 'static', label: 'Question', icon: Lxicon.question } };
 	const projectChat = () => child().querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
@@ -1018,19 +1019,32 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	assertCurrent(pinned);
 	snapshot.set(catalog(active, 'Research'), undefined);
 	if (project().getAttribute('aria-expanded') === 'false') project().click();
-	recentChat().click();
-	assertCurrent(recentChat());
+	assert.equal(recentChat(), null);
 	projectChat().click();
 	assertCurrent(projectChat());
 	project().focus();
 	project().click();
-	assertCurrent(recentChat());
+	assert.equal(list.domNode.querySelector('.ash-sessions-list-item[aria-current="page"]'), null);
 	assert.equal(projectStatus(project()), 'Question');
 	snapshot.set(catalog({ ...active, status: undefined }, 'Research'), undefined);
 	assert.equal(projectStatus(project()), '');
 	assert.equal(dom.window.document.activeElement, project());
 	project().click();
+	assertCurrent(projectChat());
+	const filed = { ...active, sessionId: 'draft' };
+	const grouped = catalog(filed, 'Research');
+	snapshot.set({ ...grouped, sections: [...grouped.sections, { key: 'group:writing', rows: [filed], projects: [] }] }, undefined);
+	const headings = () => Array.from(list.domNode.querySelectorAll('[data-section] > h3'), heading => heading.textContent);
+	assert.deepEqual(headings(), ['Research', 'Writing', 'Ungrouped']);
+	assert.equal(child(), null);
+	const inGroup = () => list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="group:writing"] .ash-sessions-list-item')!;
+	assertCurrent(inGroup());
+	assert.equal(preview(inGroup()).querySelector('.ash-sessions-list-preview-project')?.textContent, 'Research');
+	listModel.setGrouping('chat', 'none');
+	assert.deepEqual(headings(), ['Recents']);
 	assertCurrent(recentChat());
+	listModel.setGrouping('chat', 'projects');
+	assertCurrent(inGroup());
 	snapshot.set(catalog(row, 'New project name', updatedAt.getTime(), []), undefined);
 	assert.equal(project().getAttribute('aria-expanded'), 'true');
 	assert.equal(list.domNode.querySelector('.ash-sessions-list-project-empty')?.textContent, 'No chats in this project');
@@ -1815,8 +1829,8 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const appearanceCommands: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { appearanceCommands.push(args); } } as ICommandService;
-	const makeList = (mode: 'chat' | 'code') => new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view,
-		github, groups, storage, emptyProjects, commands, context, listCustomViews, new MenuService(commands, menuContexts), listNotifications,
+	const makeList = (mode: 'chat' | 'code', projects = emptyProjects) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view,
+		github, groups, storage, projects, commands, context, listCustomViews, new MenuService(commands, menuContexts), listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts);
 	const sectionNames = (list: SessionsList) => Array.from(list.domNode.querySelectorAll('[data-section^="group:"] > h3'), heading => heading.textContent);
 	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll('[data-parent-section="group:quality"][data-row-order-id]'), row => row.getAttribute('data-row-order-id'));
@@ -1893,7 +1907,6 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	assert.deepEqual(rows(restored), ['one', 'two']);
 	listModel.setSortMode('code', 'updated');
 	assert.deepEqual(rows(restored), ['two', 'one']);
-	// Recents also shows this session. Only the primary row moves between groups.
 	const source = restored.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
 	assert.equal(source.dataset.parentSection, 'group:quality');
 	const destination = restored.domNode.querySelector<HTMLElement>('[data-section="group:release"] > h3 button')!;
@@ -1906,7 +1919,38 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	assert.equal(moved.length, 1);
 	assert.equal(moved[0].dataset.parentSection, 'group:release');
 	assert.equal(moved[0].dataset.rowOrderId, 'two');
-	assert.ok(restored.domNode.querySelector('[data-parent-section="recent"][data-row-order-id="two"]'));
+	assert.equal(restored.domNode.querySelector('[data-parent-section="recent"][data-row-order-id="two"]'), null);
+
+	// A custom group and a project can share a member, but there is only one draggable row.
+	using mixed = makeList('chat', {
+		...emptyProjects,
+		list: async () => [{ id: 'work', name: 'Work', revision: 1, archived: false, sessionCount: 1, sessionIds: ['one'], folders: [] }],
+	});
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const headings = () => Array.from(mixed.domNode.querySelectorAll<HTMLElement>('[data-section]'), row => row.dataset.section);
+	const member = () => mixed.domNode.querySelector<HTMLElement>('[data-item="session:one"]')!;
+	const project = () => mixed.domNode.querySelector<HTMLElement>('[data-project-id="work"]')!;
+	assert.deepEqual(headings(), ['project:work', 'group:quality', 'group:release', 'recent']);
+	assert.equal(mixed.domNode.querySelectorAll('[data-item="session:one"]').length, 1);
+	assert.equal(member().dataset.parentSection, 'group:quality');
+	await moveUp(mixed.domNode.querySelector<HTMLButtonElement>('[data-section="group:quality"] > h3 button')!);
+	assert.deepEqual(headings(), ['group:quality', 'project:work', 'group:release', 'recent']);
+	assert.ok(mixed.domNode.querySelector('[data-section="group:quality"] .ash-sessions-list-more'));
+	listModel.setGrouping('chat', 'status');
+	assert.ok(headings().every(key => key?.startsWith('grouping:status:')));
+	assert.equal(mixed.domNode.querySelectorAll('[data-row-order-id]').length, 3);
+	listModel.setGrouping('chat', 'none');
+	assert.deepEqual(headings(), ['recent']);
+	assert.equal(member().dataset.parentSection, 'recent');
+	listModel.setGrouping('chat', 'projects');
+	assert.deepEqual(headings(), ['group:quality', 'project:work', 'group:release', 'recent']);
+	assert.equal(member().dataset.parentSection, 'group:quality');
+	member().dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
+	project().dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
+	project().dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
+	await Promise.resolve();
+	assert.equal(member().dataset.parentProjectId, 'work');
+	assert.equal(mixed.domNode.querySelectorAll('[data-item="session:one"]').length, 1);
 });
 
 test('Discussion runs stay with the group unless pinned or awaiting attention', () => {
@@ -1991,7 +2035,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const makeList = (mode: ConstructorParameters<typeof SessionsList>[2]) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view,
 		github, emptyGroups, storage, projects, listCommands, context, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, undefined, scopes);
-	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll<HTMLElement>('[data-parent-section="recent"][data-row-order-id]'), row => row.dataset.rowOrderId);
+	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll<HTMLElement>('[data-row-order-id]'), row => row.dataset.rowOrderId);
 	const submenuAction = (list: SessionsList, submenu: string, id: string): IAction => {
 		list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-more button[aria-haspopup="menu"]')!.click();
 		const show = menu?.getActions().find(candidate => candidate.id === submenu);
@@ -2015,7 +2059,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	using code = makeList('code');
 	assert.deepEqual(rows(code), ['manual', 'run']);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(code.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-section'), 'projects');
+	assert.equal(code.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-project-id'), project.id);
 	assert.equal(filter(code).checked, false);
 	await filter(code).run();
 	assert.deepEqual(rows(code), ['manual', 'run', remoteId]);
@@ -2092,7 +2136,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	assert.equal(submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.status').checked, true);
 	assert.equal(repositoryReads.length, 0);
 	await submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.projects').run();
-	assert.equal(chat.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-section'), 'recent');
+	assert.equal(chat.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-project-id'), project.id);
 	await submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.environment').run();
 	assert.equal(chat.domNode.querySelector('[data-section="grouping:environment:local"] h3 button')?.textContent, '本地');
 	await submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.repository').run();

@@ -58,7 +58,7 @@ export class SessionsListProjectMotion extends Disposable {
 		const waiting = this.waiting;
 		this.waiting = new Set();
 		const progress = this.animations[0]?.effect?.getComputedTiming().progress ?? 1;
-		for (const header of element.querySelectorAll<HTMLElement>(':scope > .ash-sessions-list-subgroup-row')) {
+		for (const header of element.querySelectorAll<HTMLElement>(':scope > .ash-sessions-list-section-row')) {
 			const id = header.dataset.treeId!;
 			const node = model.getNode(id);
 			if (node?.element.template !== 'project' || !node.collapsible) continue;

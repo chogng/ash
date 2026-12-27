@@ -26,7 +26,7 @@ function setRowAttributes(element: SessionListElement, row: HTMLElement): void {
 	else delete row.dataset.catalogProject;
 	row.classList.toggle('ash-chat-navigation-project', !!catalogProject);
 	if (!element.section && element.template !== 'status') row.dataset.item = element.id;
-	else if (catalogProject || element.template === 'projectLink') row.dataset.item = 'project:' + element.projectId;
+	else if (element.projectId !== undefined) row.dataset.item = 'project:' + element.projectId;
 	else delete row.dataset.item;
 	updateSessionIndent(row, element);
 }
@@ -74,7 +74,7 @@ export class SessionsListRenderedRows {
 	getHeight(element: SessionListElement): number {
 		if (element.template === 'status') return 38;
 		if (element.parentSection !== undefined) return 34;
-		return element.id !== this.firstId && element.template === 'section' ? 40 : 32;
+		return element.id !== this.firstId && element.section !== undefined ? 40 : 32;
 	}
 
 	getRowLabel(element: SessionListElement): string {

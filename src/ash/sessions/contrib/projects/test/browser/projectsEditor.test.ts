@@ -85,7 +85,8 @@ suite('Projects toolbar', () => {
 		await expect(body).toHaveAttribute('data-saved-project', 'code|New project 2|/Documents/Ash/New project 2');
 		await expect(dialog).toHaveCount(0);
 		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
-		await list.locator('[data-section="projects"]').getByRole('button', { name: 'Create project', exact: true }).press('Enter');
+		await list.getByRole('button', { name: 'Group and sort', exact: true }).press('Enter');
+		await page.getByRole('menuitem', { name: 'Create project', exact: true }).press('Enter');
 		await expect(name).toHaveAttribute('placeholder', 'New project 3');
 		await name.press('Enter');
 		await expect(body).toHaveAttribute('data-saved-project', 'code|New project 3|/Documents/Ash/New project 3');

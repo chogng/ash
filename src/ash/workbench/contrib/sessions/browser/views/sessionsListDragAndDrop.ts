@@ -82,12 +82,11 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		const leavingPinned = from === 'pinned' && !source.parentProjectId && item.pinned;
 		if (destination) {
 			if (!project?.destinations.some(({ id }) => id === destination)) return;
-			if (project.current === destination) {
-				if (leavingPinned && item.setPinned) return () => item.setPinned!(false);
-				return;
-			}
+			const filed = from && getSessionGroupIdOfSection(from) !== undefined && source.groupDropTarget;
+			if (project.current === destination && !filed && !leavingPinned) return;
 			return async () => {
-				await project.move(destination);
+				if (project.current !== destination) await project.move(destination);
+				if (filed) await item.moveToGroup?.(null);
 				if (leavingPinned) await item.setPinned?.(false);
 			};
 		}
@@ -97,7 +96,7 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		if (section === 'recent') {
 			if (leavingPinned && item.setPinned) return () => item.setPinned!(false);
 			if (project?.current && source.parentProjectId) return () => project.move(undefined);
-			if (item.moveToGroup) return () => item.moveToGroup!(null);
+			if (from && getSessionGroupIdOfSection(from) !== undefined && item.moveToGroup) return () => item.moveToGroup!(null);
 		}
 		const groupId = section && getSessionGroupIdOfSection(section);
 		if (groupId && target.groupDropTarget && item.moveToGroup) {

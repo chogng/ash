@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { recentRowKey, sessionKey, threadKey } from '../../../browser/views/sessionsListCommon.js';
+import { sessionKey, threadKey } from '../../../browser/views/sessionsListCommon.js';
 import { sortSessions } from '../../../browser/views/sessionsListHelpers.js';
 import { buildSessionsListModel, createSessionListRows } from '../../../browser/views/sessionsListModel.js';
 
@@ -10,8 +10,7 @@ suite('Sessions list model', () => {
 			const input = {
 				projects: [['first', [id]], ['stale', [id]]],
 				groups: [['group', [id]]],
-				showProjects: true,
-				includeShortcutsInRecents: true,
+				showGroups: true,
 				attention: new Map([['s', true]]),
 			} as const;
 			const entry = { id, sessionId: 's', pinned: true };
@@ -24,17 +23,20 @@ suite('Sessions list model', () => {
 			const entries = [{ ...entry, pinned: false }];
 			assert.equal(buildSessionsListModel({ ...input, entries }).get(id)?.section, 'attention');
 			input.attention.clear();
-			assert.deepEqual(buildSessionsListModel({ ...input, entries }).get(id),
-				{ id, section: 'project:first', recentId: recentRowKey(id) });
-			assert.equal(buildSessionsListModel({ ...input, entries, showProjects: false }).get(id)?.section, 'group:group');
-			assert.deepEqual(buildSessionsListModel({ ...input, entries, projects: [], groups: [] }).get(id),
-				{ id, section: 'recent', recentId: undefined });
+			assert.deepEqual(buildSessionsListModel({ ...input, entries }).get(id), { id, section: 'group:group' });
+			const project = buildSessionsListModel({ ...input, entries, groups: [] });
+			assert.deepEqual(project.get(id), { id, section: 'project:first' });
+			const grouped = createSessionListRows<string>(project);
+			grouped.place(id, undefined, key => key);
+			assert.deepEqual(grouped.sectionRows.get('project:first'), [id]);
+			assert.deepEqual(grouped.contributedRecent, []);
+			assert.deepEqual(buildSessionsListModel({ ...input, entries, showGroups: false }).get(id), { id, section: 'recent' });
 		});
 	}
 
-	test('thread identity and activity ordering survive repeated titles and project shortcuts', () => {
+	test('thread identity and activity ordering survive repeated titles and fixed rows', () => {
 		assert.notEqual(threadKey('a:b', 'c'), threadKey('a', 'b:c'));
-		const shortcut = recentRowKey('project-member');
+		const shortcut = sessionKey('project-member');
 		const times = new Map([['older', 1], [shortcut, 3], ['other', 2]]);
 		assert.deepEqual(sortSessions(['older', 'fixed', 'other', shortcut], times, 'descending'),
 			[shortcut, 'fixed', 'other', 'older']);

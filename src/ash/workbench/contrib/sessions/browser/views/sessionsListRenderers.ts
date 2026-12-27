@@ -236,7 +236,7 @@ export function getRowMoreMenuAnchor() {
 	return { anchorAxisAlignment: AnchorAxisAlignment.Vertical };
 }
 
-export type SessionListSectionKind = 'section' | 'subgroup' | 'project';
+export type SessionListSectionKind = 'section' | 'project';
 
 export class SessionListSection extends Disposable {
 	private static nextStatusId = 0;
@@ -257,8 +257,6 @@ export class SessionListSection extends Disposable {
 	private spinner: HTMLSpanElement | undefined;
 	private open: (() => void) | undefined;
 	private contextMenu: ((anchor: ContextMenuAnchor) => void) | undefined;
-	private select: (() => void) | undefined;
-	private projectIcon: Icon | undefined;
 	private toggle?: () => void;
 	private unpin?: () => void;
 	private showMenu?: (delegate: IContextMenuDelegate) => void;
@@ -268,18 +266,16 @@ export class SessionListSection extends Disposable {
 	private statusIcon: SessionStatusIcon | undefined;
 	private statusSlot: HTMLElement | undefined;
 
-	private get subgroup(): boolean { return this.kind !== 'section'; }
 	get title(): string { return this.label.title; }
 
 	constructor(document: Document, private readonly kind: SessionListSectionKind, private readonly mode: 'chat' | 'code',
-		navigationOnly: boolean,
 		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService private readonly instantiation: IInstantiationService,
 		@ILabelService private readonly labels: ILabelService) {
 		super();
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label ash-sidebar-tree-label', kind === 'project' ? 'fade' : 'static'));
-		this.group = new SidebarGroup(document, this.label.element, this.subgroup ? 'leading' : 'trailing', navigationOnly ? 'div' : 'h3');
+		this.group = new SidebarGroup(document, this.label.element, 'trailing');
 		this.domNode = this.group.element;
-		this.domNode.classList.add(this.subgroup ? 'ash-sessions-list-subgroup' : 'ash-sessions-list-section');
+		this.domNode.classList.add('ash-sessions-list-section');
 		this.group.heading.classList.add('ash-sessions-list-section-heading');
 		this.button = this.group.button;
 		this.button.classList.add('ash-sessions-list-section-toggle');
@@ -295,10 +291,9 @@ export class SessionListSection extends Disposable {
 			this.domNode.append(this.statusDescription);
 			setAriaAttribute(this.button, 'describedby', this.statusDescription.id);
 		}
-		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-section-icon' });
+		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-section-icon ash-sessions-list-appearance-icon' });
 		if (kind === 'project') {
 			this.domNode.classList.add('ash-sessions-list-project-row');
-			if (navigationOnly) this.domNode.classList.add('ash-sessions-list-project-navigation');
 			const more = this.moreAction = rowMoreAction(() => this.moreDropdown?.show(true), true);
 			const context = this._register(contextKeys.createScoped(this.domNode));
 			this.projectPinState = SidebarProjectPinStateContext.bindTo(context);
@@ -328,10 +323,7 @@ export class SessionListSection extends Disposable {
 		this._register(addDisposableListener(this.button, 'click', event => {
 			event.stopPropagation();
 			if (this.open) this.open();
-			else {
-				if (this.button.hasAttribute('aria-expanded')) this.toggle?.();
-				this.select?.();
-			}
+			else if (this.button.hasAttribute('aria-expanded')) this.toggle?.();
 		}));
 		this._register(addDisposableListener(this.domNode, 'contextmenu', event => {
 			if (!this.contextMenu) return;
@@ -378,7 +370,7 @@ export class SessionListSection extends Disposable {
 	reset(): void {
 		this.moreDropdown?.hide();
 		this.preview?.reset();
-		this.open = this.select = this.toggle = this.unpin = undefined;
+		this.open = this.toggle = this.unpin = undefined;
 		this.projectTarget.projectId = '';
 		this.showMenu = undefined;
 		this.projectActions = this.contextMenu = undefined;
@@ -440,9 +432,8 @@ export class SessionListSection extends Disposable {
 		}] : [this.moreAction]);
 	}
 
-	update(title: string, options?: { readonly open?: () => void; readonly select?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {
+	update(title: string, options?: { readonly open?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {
 		this.open = options?.open;
-		this.select = options?.select;
 		this.label.setTitle(title);
 		if (this.preview) this.preview.setFallback(options?.actionLabel ?? title);
 		else if (options?.actionLabel) this.button.title = options.actionLabel;
@@ -451,12 +442,6 @@ export class SessionListSection extends Disposable {
 		else this.button.removeAttribute('aria-label');
 		const customIcon = options?.icon;
 		const color = options?.color ?? '';
-		if (this.kind === 'project') {
-			this.projectIcon = customIcon;
-			this.icon.style.color = color;
-			this.renderIcon();
-			return;
-		}
 		this.icon.style.color = customIcon ? '' : color;
 		if (customIcon) {
 			if (this.appearanceIcon.firstElementChild?.getAttribute('data-ash-icon-id') !== customIcon.id) {
@@ -499,25 +484,7 @@ export class SessionListSection extends Disposable {
 		this.group.heading.classList.toggle('ash-sessions-list-section-static', !interactive);
 		if (collapsible) this.button.setAttribute('aria-expanded', String(!collapsed));
 		else this.button.removeAttribute('aria-expanded');
-		if (this.subgroup) this.renderIcon();
 		this.renderProjectStatus();
-	}
-
-	private renderIcon(): void {
-		const chevron = this.collapsed ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
-		const icon = this.projectIcon ?? (this.kind === 'project' && this.mode === 'chat'
-			? this.collapsed ? Lxicon.projects : Lxicon.projectsFilled
-			: this.collapsed ? Lxicon.folder : Lxicon.folderOpened);
-		const showChevron = this.kind === 'project' && this.button.hasAttribute('aria-expanded');
-		const glyphs = this.icon.querySelectorAll(':scope > .ash-icon');
-		if (glyphs[0]?.getAttribute('data-ash-icon-id') !== icon.id
-			|| glyphs[1]?.getAttribute('data-ash-icon-id') !== (showChevron ? chevron.id : undefined)) {
-			for (const glyph of glyphs) glyph.remove();
-			appendIcon(icon, this.icon);
-			if (showChevron) {
-				appendIcon(chevron, this.icon).classList.add('ash-sessions-list-chevron', 'ash-sessions-list-project-chevron');
-			}
-		}
 	}
 
 	protected override disposeCore(): void {

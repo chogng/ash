@@ -158,8 +158,8 @@ for (const locale of ['en', 'zh-CN']) {
 		const viewport = sidebar.locator('.ash-sessions-list-items > .ash-scrollbar-viewport');
 		const scrollbar = sidebar.getByRole('scrollbar').and(sidebar.locator('[aria-orientation="vertical"]'));
 		const thumb = scrollbar.locator('.ash-scrollbar-thumb');
-		const toolbar = sidebar.locator('[data-section="projects"] .ash-sessions-list-more');
-		await expect(toolbar.getByRole('button', { name: locale === 'zh-CN' ? '更多会话操作' : 'More Sessions Actions', exact: true })).toBeVisible();
+		const toolbar = sidebar.locator('.ash-sessions-list-more');
+		await expect(toolbar.getByRole('button', { name: locale === 'zh-CN' ? '分组和排序' : 'Group and sort', exact: true })).toBeVisible();
 		await scrollbar.press('Home');
 		await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0);
 		await expect(toolbar).toBeInViewport();
@@ -277,10 +277,11 @@ for (const locale of ['en', 'zh-CN']) {
 			if (await auto.isChecked()) await auto.press('Space');
 			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
 			await search.fill(model.model); await expect(picker.getByRole('menuitemradio')).toHaveCount(1); await search.press('Enter');
-			// Keep the background row in the virtual viewport while its last activity changes.
-			await page.locator('.ash-sessions-list:visible .ash-sessions-list-more').getByRole('button', { name: locale === 'zh-CN' ? '更多会话操作' : 'More Sessions Actions', exact: true }).press('Enter');
-			await page.getByRole('menuitem', { name: locale === 'zh-CN' ? '排序方式 最近更新' : 'Sort By Last Updated', exact: true }).press('ArrowRight');
-			await page.getByRole('menuitemradio', { name: locale === 'zh-CN' ? '名称' : 'Name', exact: true }).click();
+			// Keep row order stable while status changes update the last activity time.
+			await page.locator('.ash-sessions-list:visible .ash-sessions-list-section-with-actions').hover();
+			await page.locator('.ash-sessions-list-more').getByRole('button', { name: locale === 'zh-CN' ? '分组和排序' : 'Group and sort', exact: true }).click();
+			await page.getByRole('menuitem', { name: locale === 'zh-CN' ? '排序方式 最近活动' : 'Sort by Last activity', exact: true }).press('ArrowRight');
+			await page.getByRole('menuitemradio', { name: locale === 'zh-CN' ? '创建日期' : 'Date created', exact: true }).click();
 			await expect(active().locator('.ash-chat-input-model-action')).toHaveText(model.model);
 			await editor.waitForEditorFocus();
 			await editor.waitForTypeInEditor('Keep the unsent management draft');
