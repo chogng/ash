@@ -29,7 +29,7 @@ const zoomMenu = new MenuId('SlidesZoom');
 const prefix = 'sessions.artifacts.slides.';
 const active = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
 const grid = new RawContextKey<boolean>('sessions.artifacts.slides.gridView', false);
-export const slidesThumbnails = new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', false);
+export const slidesThumbnails = new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', true);
 const notes = new RawContextKey<boolean>('sessions.artifacts.slides.showNotes', false);
 const rulers = new RawContextKey<boolean>('sessions.artifacts.slides.showRulers', false);
 export const HasSlides = new RawContextKey<boolean>('sessions.artifacts.slides.hasSlides', false);
@@ -161,6 +161,7 @@ export class SlidesView extends Disposable {
 	private readonly text: HTMLTextAreaElement;
 	private readonly guides: SVGSVGElement;
 	private readonly strip: SlideThumbnails;
+	private wide = false;
 	private readonly wheelClassifier = new MouseWheelClassifier();
 	private lastScrollTime = -Infinity;
 	private scrollDistance = 0;
@@ -179,6 +180,13 @@ export class SlidesView extends Disposable {
 		this.strip = this._register(new SlideThumbnails(editor.domNode, pages, editor.workingCopy, () => {
 			if (this.grid.get()) this.run('one');
 			editor.focus();
+		}));
+		this._register(editor.onDidLayout(({ width }) => {
+			// Allow 160px for the sidebar and two 16px margins around a 560px slide.
+			const wide = width >= 752;
+			if (!width || this.wide === wide) return;
+			this.wide = wide;
+			this.refresh();
 		}));
 		this.guides = svg(owner, 'svg', { className: 'ash-slide-rulers', attributes: { 'aria-hidden': 'true' } });
 		editor.addOverlay(this.guides);
@@ -275,10 +283,13 @@ export class SlidesView extends Disposable {
 
 	private refresh(): void {
 		const showGrid = this.isGrid;
-		const showStrip = !!this.thumbnails.get();
-		this.editor.domNode.classList.toggle('ash-slides-grid', showGrid);
-		this.strip.setLayout(showGrid, showStrip);
-		this.editor.domNode.classList.toggle('ash-slides-no-strip', !showStrip);
+		const showStrip = !showGrid && !!this.pages.selectedId && !!this.thumbnails.get();
+		const sidebar = showStrip && this.wide;
+		const classes = this.editor.domNode.classList;
+		classes.toggle('ash-slides-grid', showGrid);
+		classes.toggle('ash-slides-sidebar', sidebar);
+		classes.toggle('ash-slides-compact', showStrip && !this.wide);
+		this.strip.setLayout(showGrid || sidebar, showStrip);
 		this.text.hidden = !this.notes.get() || showGrid || !this.pages.selectedId;
 		this.drawRulers();
 	}
@@ -286,9 +297,6 @@ export class SlidesView extends Disposable {
 	private drawRulers(): void {
 		const frame = this.pages.selectedFrame;
 		const { scale, x, y } = this.editor.pageTransform;
-		const style = this.guides.parentElement?.style;
-		style?.setProperty('--ash-slide-x', x + 'px');
-		style?.setProperty('--ash-slide-y', y + 'px');
 		const key = frame && this.rulers.get() ? [scale, x, y, frame.width, frame.height].join(',') : '';
 		if (key === this.lastGuides) { return; }
 		this.lastGuides = key;

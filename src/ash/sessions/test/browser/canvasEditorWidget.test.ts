@@ -2122,6 +2122,34 @@ test('Slides fills the image placeholder in place and undo restores it with the 
 	assert.ok(editor.domNode.querySelector('.ash-slide-import-image'));
 });
 
+test('Slides attaches inserted objects to the slide even when a nested frame covers the center', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.click('Blank');
+	const editor = fixture.editors.activeEditor.get()!;
+	const { model } = editor.workingCopy;
+	const [slide] = model.value.shapes;
+	assert.ok(slide.kind === 'frame');
+	const nested = { ...slide, id: generateUuid() };
+	model.applyEdit([{ ...slide, children: [nested] }]);
+	await editor.insertAsset({ kind: 'image', id: generateUuid(), title: 'Photo', width: 320, height: 240, mediaType: 'image/png', blob: new Blob([new Uint8Array([1, 2, 3])]) });
+	assert.equal(editor.editableShapes[1].kind, 'image');
+	editor.undo();
+	for (let index = 0; index < 16; index++) {
+		fixture.click('Rectangle');
+		const shape = editor.editableShapes.at(-1)!;
+		assert.equal(shape.kind, 'rectangle');
+		assert.ok(shape.x >= 0 && shape.y >= 0 && shape.x + shape.width <= slide.width && shape.y + shape.height <= slide.height);
+		assert.deepEqual([...editor.selection.ids], [shape.id]);
+	}
+	const inserted = editor.editableShapes.slice(1);
+	assert.equal(new Set(inserted.map(shape => shape.x)).size, 16);
+	assert.notEqual(inserted[0].fill, inserted[1].fill);
+	editor.undo();
+	fixture.click('Rectangle');
+	assert.equal(editor.editableShapes.at(-1)!.x, inserted.at(-1)!.x);
+});
+
 test('Slides inserts editable tables on the current page and preserves all ten shapes across save and undo', async () => {
 	const { createSlideShape, slideShapes } = await import('../../contrib/slides/browser/slideShapes.js');
 	using fixture = new ArtifactFixture();

@@ -1,3 +1,4 @@
+import { canvasAlignmentOptions, canvasLayerOrderOptions } from '../canvasEditorActions.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { EffectPropertiesWidget } from './effectPropertiesWidget.js';
 import { PaintPropertiesWidget } from './paintPropertiesWidget.js';
@@ -57,7 +58,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	private readonly paints: PaintPropertiesWidget;
 	private readonly effects: EffectPropertiesWidget;
 	private readonly effectProperties: HTMLElement;
-	private readonly fillColor: ColorPicker;
+	private readonly fillColors: ColorPicker[] = [];
 	private readonly fillDomNode: HTMLElement;
 	private guide?: HTMLElement;
 	private exportSection?: { element: HTMLElement; button: Button; format: HTMLSelectElement; };
@@ -116,14 +117,8 @@ export class CanvasPropertiesWidget extends Disposable {
 		};
 		const canReorder = (): boolean => [...this.selection.ids].some(id => !this.commands.components.isInstanceChild(id));
 		arrangeButton(localize('sessions.design.duplicate', 'Duplicate'), () => { const ids = this.commands.duplicate(this.selection.ids); if (ids.length) { this.selection.set(ids); } this.refresh(); }, canReorder);
-		for (const [order, label] of [
-			['front', localize('sessions.design.bringToFront', 'Bring to front')], ['back', localize('sessions.design.sendToBack', 'Send to back')],
-			['forward', localize('sessions.design.bringForward', 'Bring forward')], ['backward', localize('sessions.design.sendBackward', 'Send backward')],
-		] as const) { arrangeButton(label, () => this.commands.reorder(this.selection.ids, order), canReorder); }
-		for (const [axis, alignment, label] of [
-			['horizontal', 'start', localize('sessions.design.alignLeft', 'Align left')], ['horizontal', 'center', localize('sessions.design.alignHorizontalCenter', 'Align horizontal centers')], ['horizontal', 'end', localize('sessions.design.alignRight', 'Align right')],
-			['vertical', 'start', localize('sessions.design.alignTop', 'Align top')], ['vertical', 'center', localize('sessions.design.alignVerticalCenter', 'Align vertical centers')], ['vertical', 'end', localize('sessions.design.alignBottom', 'Align bottom')],
-		] as const) { arrangeButton(label, () => this.commands.align(this.selection.ids, axis, alignment), () => this.commands.canArrange(this.selection.ids)); }
+		for (const [order, label] of canvasLayerOrderOptions) { arrangeButton(label, () => this.commands.reorder(this.selection.ids, order), canReorder); }
+		for (const [axis, alignment, label] of canvasAlignmentOptions) { arrangeButton(label, () => this.commands.align(this.selection.ids, axis, alignment), () => this.commands.canArrange(this.selection.ids)); }
 		for (const [axis, label] of [['horizontal', localize('sessions.design.distributeHorizontal', 'Distribute horizontal spacing')], ['vertical', localize('sessions.design.distributeVertical', 'Distribute vertical spacing')]] as const) {
 			arrangeButton(label, () => this.commands.distribute(this.selection.ids, axis), () => this.commands.canArrange(this.selection.ids, 3));
 		}
@@ -158,15 +153,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		const fill = h(ownerDocument, 'div', { className: 'ash-design-property-wide ash-design-fill' }, h(ownerDocument, 'span', {}, localize('sessions.design.fill', 'Fill')));
 		this.appearanceProperties.append(fill);
 		this.fillDomNode = fill;
-		this.fillColor = this._register(createCanvasColorPicker(instantiation, ownerDocument, { color: localize('sessions.design.fill', 'Fill'), value: localize('sessions.design.fillColor', 'Fill color'), opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'), getDocumentColors: () => [...new Set(flattenCanvasShapes(this.workingCopy.model.value.shapes).filter(shape => (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image').flatMap(shape => canvasPaints(shape).flatMap(paint => paint.type === 'solid' ? [paint.color.toLowerCase()] : paint.stops.map(stop => stop.color.toLowerCase()))))].map(fill => Color.Format.CSS.parseHex(fill)!) }));
-		fill.append(this.fillColor.domNode);
-		this._register(this.fillColor.onDidChangeColor(color => {
-			const shape = this.selectedShape; if (!shape) { return; }
-			this.colorPreview = withCanvasPaintColor(shape, this.selection.paintId, this.selection.gradientStopId, Color.Format.CSS.formatHexA(color, true));
-			this.refresh();
-		}));
-		this._register(this.fillColor.onDidClose(() => { this.colorPreview = undefined; this.refresh(); }));
-		this._register(this.fillColor.onDidCommitColor(color => this.commitColor(color, this.fillColor)));
+		fill.append(this.createFillControl());
 		this._register(workingCopy.model.onDidChange(() => {
 			if (!this.isCommittingColor) { this.cancel(); }
 		}));
@@ -402,6 +389,21 @@ export class CanvasPropertiesWidget extends Disposable {
 	public cancel(): void {
 		this.vectorProperties.cancel();
 		ColorPicker.cancelPickers(this.domNode);
+		for (const picker of this.fillColors) { picker.cancel(); }
+	}
+
+	/** The inspector and contextual toolbar share the same preview, commit and undo behavior. */
+	public createFillControl(): HTMLElement {
+		const picker = this._register(createCanvasColorPicker(this.instantiation, this.domNode.ownerDocument, { color: localize('sessions.design.fill', 'Fill'), value: localize('sessions.design.fillColor', 'Fill color'), opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'), getDocumentColors: () => [...new Set(flattenCanvasShapes(this.workingCopy.model.value.shapes).filter(shape => (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image').flatMap(shape => canvasPaints(shape).flatMap(paint => paint.type === 'solid' ? [paint.color.toLowerCase()] : paint.stops.map(stop => stop.color.toLowerCase()))))].map(fill => Color.Format.CSS.parseHex(fill)!) }));
+		this.fillColors.push(picker);
+		this._register(picker.onDidChangeColor(color => {
+			const shape = this.selectedShape; if (!shape) { return; }
+			this.colorPreview = withCanvasPaintColor(shape, this.selection.paintId, this.selection.gradientStopId, Color.Format.CSS.formatHexA(color, true));
+			this.refresh();
+		}));
+		this._register(picker.onDidClose(() => { this.colorPreview = undefined; this.refresh(); }));
+		this._register(picker.onDidCommitColor(color => this.commitColor(color, picker)));
+		return picker.domNode;
 	}
 
 	private commitColor(color: Color, target: ColorPicker): void {
@@ -415,10 +417,6 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.isCommittingColor = true;
 		try { if (isPage) { this.commands.setBackground(fill); } else { this.commands.updateShape(withCanvasPaintColor(shape!, this.selection.paintId, this.selection.gradientStopId, fill)); } }
 		finally { this.isCommittingColor = false; }
-	}
-
-	private renderFill(fill: string): void {
-		this.fillColor.setColor(Color.Format.CSS.parseHex(fill)!, `${this.selectedShape?.id}:${this.paints.paint?.id}:${this.selection.gradientStopId}`);
 	}
 
 	private createSection(title: string): HTMLElement {
@@ -648,7 +646,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.page.hidden = this.selection.ids.size > 0;
 		this.pageColor.setColor(Color.Format.CSS.parseHex(this.workingCopy.model.value.background ?? '#ffffff')!, this.workingCopy.model.value.documentId);
 		this.pageColor.enabled = !this.workingCopy.isBusy && this.selection.ids.size === 0;
-		if (!shape) { this.fillColor.enabled = false; }
+		if (!shape) { for (const picker of this.fillColors) { picker.enabled = false; } }
 		this.nameInput.closest('details')!.hidden = !shape;
 		this.nameInput.value = shape?.name ?? '';
 		this.nameInput.disabled = this.workingCopy.isBusy;
@@ -693,8 +691,11 @@ export class CanvasPropertiesWidget extends Disposable {
 			input.value = `${shape[field]}`;
 			input.disabled = this.workingCopy.isBusy || ((field === 'x' || field === 'y') && !!parent?.autoLayout && shape.layoutPositioning !== 'absolute') || (inherited && (field === 'x' || field === 'y' || field === 'rotation' || shape.kind === 'text'));
 		}
-		this.renderFill(this.paints.color);
-		this.fillColor.enabled = !booleanChild && !this.workingCopy.isBusy && (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image';
+		const color = Color.Format.CSS.parseHex(this.paints.color)!;
+		for (const picker of this.fillColors) {
+			picker.setColor(color, `${shape.id}:${this.paints.paint?.id}:${this.selection.gradientStopId}`);
+			picker.enabled = !booleanChild && !this.workingCopy.isBusy && (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image';
+		}
 		if (shape.kind === 'frame') { this.clipInput.checked = shape.clip; this.clipInput.disabled = this.workingCopy.isBusy || !!shape.instance || inherited; }
 		if (shape.kind === 'image') {
 			for (const [field, input] of this.cropInputs) {

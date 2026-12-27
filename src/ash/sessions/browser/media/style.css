@@ -387,7 +387,7 @@
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window {
 	--ash-editor-tabs-edge-fade-width: var(--ash-spacing-size240);
-	--ash-menu-check-foreground: var(--ash-description-foreground);
+	--ash-menu-check-foreground: var(--ash-accent-foreground);
 	--ash-menu-destructive-selection-background: color-mix(
 		in srgb,
 		var(--ash-error-foreground) 10%,
@@ -825,6 +825,13 @@
 	.ash-context-view
 	:is(.ash-menu, .ash-select-box-list) {
 	--ash-menu-selectionBackground: var(--ash-menu-hoverBackground);
+}
+
+.ash-sessions-window
+	.ash-context-view-menu
+	> [role="toolbar"]
+	> .ash-button-quiet {
+	--ash-button-hoverBackground: var(--ash-menu-hoverBackground);
 }
 
 .ash-sessions-window .ash-select-box-option,

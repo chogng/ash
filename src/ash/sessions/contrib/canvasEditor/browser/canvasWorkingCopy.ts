@@ -36,7 +36,8 @@ import { IUserDataProfileService } from '../../../../workbench/services/userData
 
 export type CanvasImageCopy = { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; };
 
-type MediaTarget = CanvasPoint | { readonly placeholderId: string; } | { readonly imageId: string; };
+type MediaPosition = CanvasPoint & { readonly frameId?: string; };
+type MediaTarget = MediaPosition | { readonly placeholderId: string; } | { readonly imageId: string; };
 
 function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
 	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
@@ -328,7 +329,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		});
 	}
 
-	public async insertSnapshot(source: CanvasWorkingCopy, center: CanvasPoint): Promise<string | undefined> {
+	public async insertSnapshot(source: CanvasWorkingCopy, center: MediaPosition): Promise<string | undefined> {
 		await source.ready;
 		return this.runImageImport(async token => {
 			if (source.isDisposed) { return undefined; }
@@ -380,7 +381,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const asset = { id: assetId, name, versions };
 		const assets = [...this.model.value.assets.filter(saved => saved.id !== asset.id), asset];
 		const image = { kind: 'image' as const, assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, fill: '#ffffff' };
-		const commands = new DocumentCommands(this.model);
+		const commands = new DocumentCommands(this.model, () => 'frameId' in target ? target.frameId : undefined);
 		let shape: CanvasShape;
 		if ('imageId' in target) {
 			const previous = flattenCanvasShapes(this.model.value.shapes).find(shape => shape.id === target.imageId);

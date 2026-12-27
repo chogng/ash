@@ -903,9 +903,7 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await page.keyboard.press('Escape');
 	const slides = tool.locator('[data-artifact-mode="slides"]');
 	await title.getByRole('button', { name: 'Add slide', exact: true }).click();
-	await title.getByRole('button', { name: 'View', exact: true }).click();
-	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
-	const pages = slides.locator('.ash-index-rail-marks > span');
+	const pages = slides.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	await expect(pages).toHaveCount(3);
 	await open('sheet');
 	await expect(tabs).toHaveCount(2);
@@ -4035,10 +4033,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await linkText.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
 	await expect(activeTab).toHaveAccessibleName('Release deck');
 	const workspace = page.locator('[data-artifact-mode="slides"]:visible');
-	await header.getByRole('button', { name: 'View', exact: true }).click();
-	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
-	const pages = workspace.locator('.ash-slide-thumbnails button');
-	await workspace.locator('.ash-index-rail summary').hover();
+	const pages = workspace.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
 	await expect(pages).toHaveCount(2);
 	await expect(pages.first()).toHaveAccessibleName('Slide 1 · Studio launch');
 	const popupOpening = page.waitForEvent('popup');
@@ -4046,16 +4041,21 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	const popup = await popupOpening;
 	await expect(page.getByRole('button', { name: 'Artifact is open in another window' })).toBeVisible();
 	const popupWorkspace = popup.locator('[data-artifact-mode="slides"]:visible');
-	const popupPages = popupWorkspace.locator('.ash-index-rail-marks > span');
+	await popup.setViewportSize({ width: 680, height: 740 });
+	const popupPages = popupWorkspace.locator('.ash-index-rail-marks:visible > span');
 	const popupCanvas = popupWorkspace.getByRole('region', { name: 'Design canvas', exact: true });
 	await popup.locator('.ash-artifact-popout-header').getByRole('button', { name: 'Add slide', exact: true }).click();
 	await expect(popupPages).toHaveCount(3);
+	await expect.poll(() => popupCanvas.evaluate(canvas => {
+		const bounds = canvas.getBoundingClientRect();
+		const slide = canvas.querySelector('.ash-sessions-design-shapes > svg[data-shape-id]')!.getBoundingClientRect();
+		return slide.width > 0 && slide.left > bounds.left && slide.right < bounds.right;
+	})).toBe(true);
 	await popupCanvas.press('ControlOrMeta+z');
 	await expect(popupPages).toHaveCount(2);
 	await popupCanvas.press('ControlOrMeta+Shift+z');
 	await expect(popupPages).toHaveCount(3);
 	await popup.getByRole('button', { name: 'Return to main window' }).click();
-	await workspace.locator('.ash-index-rail summary').hover();
 	await expect(pages).toHaveCount(3);
 	await chooseAction('Delete…');
 	const confirmation = page.getByRole('dialog').filter({ hasText: 'Delete artifact “Release deck”?' });
@@ -4347,6 +4347,8 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	const slides = creator.locator('[data-artifact-mode="slides"].ash-artifacts-workspace');
 	await slides.getByRole('button', { name: 'Blank', exact: true }).click();
 	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
+	await header.getByRole('button', { name: 'View', exact: true }).click();
+	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
 	const pages = header.getByRole('combobox', { name: 'Pages', exact: true });
 	const selected = await pages.inputValue();
 	const viewport = slides.locator('.ash-canvas-viewport');

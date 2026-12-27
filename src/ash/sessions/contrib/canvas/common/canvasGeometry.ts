@@ -24,6 +24,29 @@ export function toCanvasLocal(frame: CanvasFrame, point: CanvasPoint): CanvasPoi
 	};
 }
 
+/** Resize around the opposite corner. Both the delta and result are in the parent's coordinates. */
+export function resizeCanvasFrame(frame: CanvasFrame, corner: CanvasPoint, delta: CanvasPoint, proportional: boolean): CanvasBounds {
+	const angle = frame.rotation * Math.PI / 180;
+	const cos = Math.cos(angle), sin = Math.sin(angle);
+	const dw = corner.x * (delta.x * cos + delta.y * sin);
+	const dh = corner.y * (delta.y * cos - delta.x * sin);
+	let width = Math.max(1, frame.width + dw);
+	let height = Math.max(1, frame.height + dh);
+	if (proportional) {
+		const factor = Math.max(1 / frame.width, 1 / frame.height, Math.abs(dw / frame.width) > Math.abs(dh / frame.height) ? width / frame.width : height / frame.height);
+		width = frame.width * factor;
+		height = frame.height * factor;
+	}
+	// The center moves half the dragged distance along each rotated axis.
+	const dx = corner.x * (width - frame.width) / 2;
+	const dy = corner.y * (height - frame.height) / 2;
+	return {
+		x: frame.x + (frame.width - width) / 2 + dx * cos - dy * sin,
+		y: frame.y + (frame.height - height) / 2 + dx * sin + dy * cos,
+		width, height,
+	};
+}
+
 export function cubicBezierPoint(start: CanvasPoint, outgoing: CanvasPoint, incoming: CanvasPoint, end: CanvasPoint, t: number): CanvasPoint {
 	const u = 1 - t;
 	return {

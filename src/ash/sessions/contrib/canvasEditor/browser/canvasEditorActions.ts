@@ -9,13 +9,23 @@ import type { CanvasInteraction } from './canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize2, type ILocalizedString } from '../../../../nls.js';
+import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
 import { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+
+export const canvasLayerOrderOptions = [
+	['front', localize('sessions.design.bringToFront', 'Bring to front')], ['back', localize('sessions.design.sendToBack', 'Send to back')],
+	['forward', localize('sessions.design.bringForward', 'Bring forward')], ['backward', localize('sessions.design.sendBackward', 'Send backward')],
+] as const;
+
+export const canvasAlignmentOptions = [
+	['horizontal', 'start', localize('sessions.design.alignLeft', 'Align left')], ['horizontal', 'center', localize('sessions.design.alignHorizontalCenter', 'Align horizontal centers')], ['horizontal', 'end', localize('sessions.design.alignRight', 'Align right')],
+	['vertical', 'start', localize('sessions.design.alignTop', 'Align top')], ['vertical', 'center', localize('sessions.design.alignVerticalCenter', 'Align vertical centers')], ['vertical', 'end', localize('sessions.design.alignBottom', 'Align bottom')],
+] as const;
 
 const canvasToolActions = [
 	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2],

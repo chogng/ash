@@ -62,12 +62,13 @@ export class SlideThumbnails extends Disposable {
 		this.rail.setActive(pages.selectedId);
 	}
 
-	setLayout(grid: boolean, visible: boolean): void {
-		this.rail.setInlineHost(grid ? this.host : undefined, {
+	setLayout(inline: boolean, visible: boolean): void {
+		// The same grid fits one column in the sidebar and multiple columns in Grid view.
+		this.rail.setInlineHost(inline ? this.host : undefined, {
 			minimumColumnWidth: 200,
 			// The page number and its gap precede the proportional preview.
 			getHeight: (frame, width) => Math.max(20, (width - 28) * frame.height / frame.width),
 		});
-		if (!visible) this.rail.close();
+		if (!inline && !visible) this.rail.close();
 	}
 }

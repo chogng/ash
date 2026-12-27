@@ -549,9 +549,11 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(help).toHaveValue(/在 Artifacts 中，打开「新建」可选择作品类型/u);
 	await page.keyboard.press('Escape');
 	await commands.runCommand('sessions.artifacts.open.slides');
-	const pages = creator.getByRole('combobox', { name: '页面', exact: true });
-	const addSlide = creator.getByRole('button', { name: '添加幻灯片', exact: true });
+	const pages = header.getByRole('combobox', { name: '页面', exact: true });
+	const addSlide = header.getByRole('button', { name: '添加幻灯片', exact: true });
 	await creator.getByRole('button', { name: '空白', exact: true }).click();
+	await header.getByRole('button', { name: '视图', exact: true }).click();
+	await page.locator('.ash-slides-view-menu').getByText('幻灯片缩略图', { exact: true }).click();
 	await addSlide.click();
 	await expect(pages.locator('option')).toHaveText(['第 1 页', '第 2 页']);
 	await addSlide.click();
@@ -1289,7 +1291,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 	const workspaceId = getSingleFolderWorkspaceIdentifier(URI.file(workspaceRoot)).id;
 	const profile = await application.evaluate(() => process.env.ASH_HOME!);
 	const id = randomUUID();
-	const deckDirectory = join(profile, 'creator', workspaceId, 'slides', `${id}.ash-design`);
+	const deckDirectory = join(artifactFilesRoot(URI.file(profile)).fsPath, 'slides', `${id}.ash-design`);
 	await mkdir(deckDirectory, { recursive: true });
 	const deck = documentFromShapes(createSlides(), { documentId: id, artifactId: randomUUID(), mode: ArtifactWorkspaceId.Slides });
 	await writeFile(join(deckDirectory, 'manifest.json'), serializeCanvasDocument(deck));
@@ -1300,12 +1302,17 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		}, path);
 		let page = await workbench.openAgentsWindow(target.kind);
 		const openArtifacts = (page: Page) => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-		await openArtifacts(page);
-		await page.locator(`[data-artifact-workspace="canvas:${id}"]`).press('Enter');
+		const openDeck = async () => {
+			await openArtifacts(page);
+			await page.locator(`[data-artifact-workspace="canvas:${id}"]`).press('Enter');
+		};
+		await openDeck();
 		const workspace = page.locator('[data-artifact-mode="slides"]:visible');
-		const heading = page.locator('.ash-artifact-title');
+		const heading = page.locator('.ash-artifact-editor-header:visible');
 		const artifactTitle = heading.getByRole('button', { name: 'Artifact menu' });
-		await heading.getByRole('heading', { name: 'Studio launch', exact: true }).dblclick();
+		await expect(page.getByRole('tab', { name: 'Studio launch', selected: true })).toBeVisible();
+		await artifactTitle.click();
+		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 		const rename = heading.getByRole('textbox', { name: 'Rename artifact', exact: true });
 		await expect(rename).toBeFocused();
 		await rename.press('Escape');
@@ -1324,14 +1331,19 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(draft).toHaveAttribute('data-untitled-session-id', /.+/u);
 		const draftId = (await draft.getAttribute('data-untitled-session-id'))!;
 		await new Editor(draft).waitForTypeInEditor('Existing unsent Code draft');
-		await page.bringToFront();
+		await new Workbench(page).switchAgentWindowMode('chat');
+		await openDeck();
 		await artifactTitle.press('Enter');
 		await actions.getByText('Handoff to Ash Code', { exact: true }).click();
 		await expect(draft.getByText('Studio launch.ash-design.json', { exact: true })).toBeVisible();
 		await expect(draft).not.toHaveAttribute('data-untitled-session-id', draftId);
-		await expect(codePage.locator(`[data-item="untitled:${draftId}"]`)).toBeVisible();
-		await page.bringToFront();
-		const pages = workspace.getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option');
+		await codePage.locator('[data-action-id="sessions.search"] button').click();
+		await codePage.getByRole('dialog', { name: 'Search', exact: true }).locator(`[role="option"][data-list-id="draft:${draftId}"]`).click();
+		await new Editor(draft).waitForEditorContents(text => text === 'Existing unsent Code draft');
+		await new Workbench(page).switchAgentWindowMode('chat');
+		await openDeck();
+		const slidePages = (window: Page) => window.locator('[data-artifact-mode="slides"]:visible').locator('.ash-slide-thumbnails button:visible, .ash-index-rail-marks:visible > span');
+		const pages = slidePages(page);
 		await expect(pages).toHaveCount(2);
 		const opening = application.waitForEvent('window');
 		await artifactTitle.click();
@@ -1349,7 +1361,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const snapshot = await exported();
 		expect(snapshot.shapes).toHaveLength(2);
 
-		await workspace.getByRole('button', { name: 'Add slide', exact: true }).click();
+		await heading.getByRole('button', { name: 'Add slide', exact: true }).click();
 		await expect(pages).toHaveCount(3);
 		const prior = await application.browserWindow(page);
 		const closed = page.waitForEvent('close');
@@ -1370,7 +1382,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await otherWindow.locator('[data-part="sessions"] .stanza-editor').getByText('ash://artifact/open/', { exact: false })
 			.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
 		page = await switching;
-		const reopenedPages = page.locator('[data-artifact-mode="slides"]:visible').getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option');
+		const reopenedPages = slidePages(page);
 		await expect(reopenedPages).toHaveCount(3);
 		await expect(page.getByText('The Agents Window already has an unsent draft in this chat.', { exact: false })).toHaveCount(0);
 		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
@@ -1392,7 +1404,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(card).toHaveCount(1);
 		expect(await card.getAttribute('data-artifact-workspace')).not.toBe(`canvas:${snapshot.documentId}`);
 		await card.press('Enter');
-		await expect(page.locator('[data-artifact-mode="slides"]:visible').getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option')).toHaveCount(3);
+		await expect(slidePages(page)).toHaveCount(3);
 		expect(await exported()).toEqual(snapshot);
 	} finally {
 		await application.evaluate(({ dialog }, saved) => { dialog.showSaveDialog = saved; }, original);

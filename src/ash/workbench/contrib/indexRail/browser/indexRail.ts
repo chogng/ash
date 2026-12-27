@@ -185,10 +185,16 @@ class IndexRailStrip<T> extends Disposable {
 		const { panel } = this;
 		const target = host ?? this.overlay?.card ?? this.details;
 		if (target === panel.parentElement) return;
+		const focused = panel.ownerDocument.activeElement;
+		const restoreFocus = this.element.contains(focused) || panel.contains(focused);
 		this.close('immediate');
 		target.append(panel);
 		this.list.setInline(host ? layout : undefined);
 		if (host) this.list.render(this.items);
+		if (restoreFocus) {
+			if (host) this.list.focus();
+			else this.handle.focus({ preventScroll: true });
+		}
 	}
 
 	private open(pointerY?: number): void {

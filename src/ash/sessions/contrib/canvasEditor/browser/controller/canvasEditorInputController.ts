@@ -14,7 +14,7 @@ import { CanvasInputController, CanvasPointerAction, type CanvasInputParticipant
 import type { CanvasViewport } from '../../../canvas/common/canvasViewport.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import type { DocumentCommands } from '../../common/commands/documentCommands.js';
-import { cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { cubicBezierPoint, resizeCanvasFrame, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import type { CanvasSelection } from '../../common/canvasSelection.js';
@@ -25,6 +25,7 @@ type PathHandle = { readonly edge?: number; readonly contourIndex: number; reado
 interface ShapeGesture {
 	readonly start: CanvasPoint;
 	readonly shapes: readonly CanvasShape[];
+	readonly resize?: CanvasPoint;
 	readonly handle?: PathHandle;
 	readonly gradientHandle?: { paintId: string; index?: number; stopId?: string; };
 	readonly blurHandle?: { effectId: string; point: 'start' | 'end' | 'axis'; origin: CanvasPoint; };
@@ -139,7 +140,9 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 		const { event, point, world } = input;
 		this.host.finishText();
 		const page = this.host.getFixedPage();
-		if (page && (event.button === 1 || world.x < page.x || world.y < page.y || world.x > page.x + page.width || world.y > page.y + page.height)) {
+		// Drawing starts on the page, but an existing object can be picked up outside it.
+		if (page && (event.button === 1 || this.host.getTool() !== CanvasTool.Select &&
+			(world.x < page.x || world.y < page.y || world.x > page.x + page.width || world.y > page.y + page.height))) {
 			if (event.button === 0) { this.select([]); this.host.render(); }
 			return CanvasPointerAction.Handled;
 		}
@@ -244,6 +247,13 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 		}
 		const target = event.target as Element;
 		const path = this.selectedShape;
+		const corner = target.getAttribute('data-canvas-resize');
+		if (corner && event.button === 0 && path && this.host.getInteraction() === 'edit' && this.host.getTool() === CanvasTool.Select) {
+			const resize = { x: corner.endsWith('w') ? -1 : 1, y: corner.startsWith('n') ? -1 : 1 };
+			this.gesture = { start: point, shapes: [path], preview: [path], resize };
+			this.host.viewport.style.cursor = resize.x === resize.y ? 'nwse-resize' : 'nesw-resize';
+			return CanvasPointerAction.Move;
+		}
 		if (event.button === 0 && (event.altKey || this.selection.paintingVector) && this.selection.editingVector && path?.kind === 'path' && path.network && !this.commands.components.isInstanceChild(path.id)) {
 			const placed = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === path.id)!.world;
 			const local = toCanvasLocal(placed, world), region = canvasNetworkRegionAt(path.network, { x: local.x / placed.width, y: local.y / placed.height });
@@ -263,7 +273,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			return CanvasPointerAction.Move;
 		}
 		const hit = event.button === 1 || this.host.getTool() === CanvasTool.Hand ? undefined : hitTestCanvasShapes(this.host.getShapesForHitTesting(), world, event.ctrlKey || event.metaKey, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
-		const shape = hit === page ? undefined : hit;
+		const shape = hit?.id === page?.id ? undefined : hit;
 		if (this.host.getInteraction() === 'select' && shape) {
 			this.select([shape.id]);
 			this.host.render();
@@ -391,7 +401,9 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 				const angle = (entry.world.rotation - shape.rotation) * Math.PI / 180;
 				const dx = (input.point.x - gesture.start.x) / this.camera.scale / entry.parentScale;
 				const dy = (input.point.y - gesture.start.y) / this.camera.scale / entry.parentScale;
-				return { ...shape, x: shape.x + dx * Math.cos(angle) + dy * Math.sin(angle), y: shape.y - dx * Math.sin(angle) + dy * Math.cos(angle) };
+				const delta = { x: dx * Math.cos(angle) + dy * Math.sin(angle), y: dy * Math.cos(angle) - dx * Math.sin(angle) };
+				if (gesture.resize) { return { ...shape, ...resizeCanvasFrame(shape, gesture.resize, delta, input.event.shiftKey) }; }
+				return { ...shape, x: shape.x + delta.x, y: shape.y + delta.y };
 			});
 		}
 		this.host.render();
@@ -405,8 +417,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			return;
 		}
 		const gesture = this.gesture!;
-		this.gesture = undefined;
-		this.selectionRect = undefined;
+		this.clearGesture();
 		if (!gesture.marquee) {
 			if (gesture.penVertex !== undefined) { this.selection.selectNode(0, gesture.penVertex); }
 			const path = gesture.preview[0];
@@ -422,10 +433,16 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 		this.host.render();
 	}
 
+	private clearGesture(): void {
+		if (this.gesture?.resize) { this.host.viewport.style.removeProperty('cursor'); }
+		this.gesture = undefined;
+		this.selectionRect = undefined;
+	}
+
 	public cancel(): void {
 		this.isDrawing = false; this.penVertex = undefined;
 		const hadGesture = this.gesture !== undefined;
-		this.gesture = undefined; this.selectionRect = undefined;
+		this.clearGesture();
 		this.drawing.cancel();
 		if (hadGesture && !this.isDisposed) { this.host.render(); }
 	}

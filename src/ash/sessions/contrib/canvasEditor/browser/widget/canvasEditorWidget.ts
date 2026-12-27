@@ -14,7 +14,7 @@ import { addDisposableListener, h, isElement, type IDimension } from '../../../.
 import type { IMouseWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { localize, onDidChangeLanguage } from '../../../../../nls.js';
 import { FloatingToolbar } from '../../../../../platform/actions/browser/floatingToolbar.js';
@@ -59,6 +59,8 @@ export class CanvasEditorWidget extends Disposable {
 	public readonly selection = new CanvasSelection();
 	private readonly viewChange = this._register(new Emitter<void>());
 	public readonly onDidChangeView = this.viewChange.event;
+	private readonly layoutChange = this._register(new Emitter<IDimension>());
+	public readonly onDidLayout = this.layoutChange.event;
 	private readonly mediaPreview = this._register(new CanvasMediaPreview());
 	private readonly camera = new CanvasViewport();
 	private readonly canvas: ICanvasEditorView;
@@ -78,7 +80,7 @@ export class CanvasEditorWidget extends Disposable {
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
 	private dimension: IDimension = { width: 0, height: 0 };
-	private pageView?: PageView & { size?: DOMRectReadOnly; zoom?: number; dx: number; dy: number; };
+	private pageView?: PageView & { size?: CanvasBounds; zoom?: number; dx: number; dy: number; };
 
 	constructor(
 		ownerDocument: Document,
@@ -235,7 +237,10 @@ export class CanvasEditorWidget extends Disposable {
 		return this.contributions.byId.get(id) as T | undefined;
 	}
 
-	public layout(dimension: IDimension): void { this.dimension = dimension; }
+	public layout(dimension: IDimension): void {
+		this.dimension = dimension;
+		this.layoutChange.fire(dimension);
+	}
 	public focusProperties(): void { this.properties.focus(); }
 	private get activeContribution() { return this.contributions.byMode.get(this.mode); }
 	private get interaction() { return this.pageView && !this.pageView.pages.selectedFrame ? 'none' : canvasInteraction(this.mode); }
@@ -252,12 +257,29 @@ export class CanvasEditorWidget extends Disposable {
 			this.render();
 		};
 		this._register(view.pages.onDidChangeSelection(changePage));
-		this._register(observeResize(this.canvas.domNode, ([entry]) => {
-			// Padding reserves space for floating tools without clipping the zoomed page.
-			if (!this.pageView || !entry?.contentRect.width || !entry.contentRect.height) { return; }
-			this.pageView.size = entry.contentRect;
+		// Only the fit area participates in layout. The viewport paints and receives input behind floating controls.
+		const viewport = this.canvas.domNode;
+		const fitArea = h(viewport.ownerDocument, 'div', { className: 'ash-canvas-page-fit' });
+		viewport.before(fitArea);
+		this._register(toDisposable(() => fitArea.remove()));
+		const measure = () => {
+			// Centered layouts can move the fit area without resizing it.
+			const { left, top, width, height } = fitArea.getBoundingClientRect();
+			if (!this.pageView || !width || !height) { return; }
+			const origin = viewport.getBoundingClientRect();
+			this.pageView.size = { x: left - origin.left, y: top - origin.top, width, height };
 			this.renderShapes();
-		}));
+		};
+		// A detached editor and its original window have different resize observers.
+		const observer = this._register(new MutableDisposable());
+		let owner: Document | undefined;
+		const observeFit = () => {
+			if (owner === viewport.ownerDocument) return;
+			owner = viewport.ownerDocument;
+			observer.value = observeResize([fitArea, viewport.parentElement!], measure);
+		};
+		this._register(this.onDidLayout(observeFit));
+		observeFit();
 		changePage();
 	}
 
@@ -289,7 +311,8 @@ export class CanvasEditorWidget extends Disposable {
 	private get visibleShapes(): readonly CanvasShape[] {
 		if (!this.pageView) { return this.workingCopy.model.value.shapes; }
 		const frame = this.pageView.pages.selectedFrame;
-		return frame ? [frame] : [];
+		// Show and hit-test off-page objects while editing. Thumbnails and playback use the original clip.
+		return frame ? [{ ...frame, clip: false }] : [];
 	}
 
 	public get editableShapes(): readonly CanvasShape[] {
@@ -521,7 +544,7 @@ export class CanvasEditorWidget extends Disposable {
 				: !event ? frame?.children.find(child => child.kind === 'rectangle' && child.imagePlaceholder && child.visible !== false) : undefined;
 			const replace = target?.kind === 'image' && !this.commands.components.isInstanceChild(target.id)
 				&& !this.workingCopy.model.value.assets.find(item => item.id === target.assetId)?.versions.some(version => version.id === target.assetVersionId && version.video);
-			id = await this.workingCopy.insertImageCopy(asset, replace ? { imageId: target.id } : slot ? { placeholderId: slot.id } : point);
+			id = await this.workingCopy.insertImageCopy(asset, replace ? { imageId: target.id } : slot ? { placeholderId: slot.id } : { ...point, frameId: page?.id });
 			if (!this.canInsertAsset() || this.pageView?.pages.selectedId !== page?.id) return;
 		} else {
 			id = generateUuid();
@@ -667,7 +690,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
 		const canComment = this.visible && this.interaction === 'edit' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
 		this.comments.update(canComment && this.tool === CanvasTool.Select ? entries : [], canComment);
-		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes);
+		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes, entries);
 		this.viewChange.fire();
 	}
 
@@ -679,7 +702,7 @@ export class CanvasEditorWidget extends Disposable {
 		const point = this.camera.toWorld({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
 		const shapes = this.activeContribution?.getScene?.().shapes ?? this.visibleShapes;
 		const hit = hitTestCanvasShapes(shapes, point);
-		const shape = hit === this.pageView?.pages.selectedFrame ? undefined : hit;
+		const shape = hit?.id === this.pageView?.pages.selectedId ? undefined : hit;
 		// Keep a multi-selection when opening its menu, including on empty canvas space.
 		if (!this.workingCopy.isBusy && shape && !this.selection.ids.has(shape.id)) {
 			this.select([shape.id]);

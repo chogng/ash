@@ -7,6 +7,12 @@
 .ash-artifacts-frame-preview:not([hidden]) ~ .ash-assets-panel:not([hidden]) {
 	display: none;
 }
+
+.ash-artifact-editor-header:has(> [data-toolbar-kind="slides"]),
+.ash-artifacts-workspace[data-artifact-mode="slides"] {
+	--ash-slide-sidebar-width: 160px;
+}
+
 /* Only the floating controls intercept input over the canvas. */
 .ash-editor-pane-host
 	> .ash-artifact-editor-header:has(> [data-toolbar-kind="slides"]) {
@@ -20,6 +26,10 @@
 	.ash-floating-toolbar,
 	.ash-artifact-title {
 		pointer-events: auto;
+	}
+
+	&:has(+ .ash-artifacts .ash-slides-sidebar) {
+		inset-inline-start: var(--ash-slide-sidebar-width);
 	}
 
 	&:has(+ .ash-artifacts .ash-artifacts-frame-preview:not([hidden])) {
@@ -85,10 +95,6 @@
 	}
 }
 
-.ash-slides-view-menu {
-	--ash-menu-check-foreground: var(--ash-focusBorder);
-}
-
 .ash-slides-view-menu .ash-slides-zoom {
 	--ash-list-rowHeight: var(--ash-sessions-inline-action-size);
 	--ash-button-icon-font-size: var(--ash-lxiconFontSize);
@@ -140,7 +146,7 @@
 
 .ash-artifacts-workspace[data-artifact-mode="slides"]
 	.ash-sessions-design-stage
-	> .ash-floating-toolbar {
+	> .ash-floating-toolbar:not(.ash-slide-shape-toolbar) {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 
 	.ash-slides-ask {
@@ -151,6 +157,82 @@
 			background: color-mix(in srgb, currentColor 6%, transparent);
 		}
 	}
+}
+
+.ash-slide-shape-handles {
+	position: absolute;
+	inset: 0 auto auto 0;
+	pointer-events: none;
+
+	[data-canvas-resize] {
+		position: absolute;
+		inset: 0 auto auto 0;
+		width: 16px;
+		height: 16px;
+		translate: -50% -50%;
+		pointer-events: auto;
+		cursor: nwse-resize;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset: 2px;
+			background: var(--ash-editor-background);
+			border: 2px solid var(--ash-focusBorder);
+			border-radius: var(--ash-cornerRadius-small);
+		}
+	}
+
+	[data-canvas-resize$="e"] {
+		left: 100%;
+	}
+
+	[data-canvas-resize^="s"] {
+		top: 100%;
+	}
+
+	[data-canvas-resize="ne"],
+	[data-canvas-resize="sw"] {
+		cursor: nesw-resize;
+	}
+}
+
+.ash-sessions-design-stage > .ash-floating-toolbar.ash-slide-shape-toolbar {
+	position: absolute;
+	margin: 0;
+	z-index: 1;
+	gap: 0;
+	--ash-actionBar-gap: 0px;
+
+	.ash-color-picker-input {
+		background: transparent;
+		border: none;
+		min-height: var(--ash-toolbar-actionSize);
+		flex: none;
+	}
+
+	.ash-color-picker-input-fields {
+		display: none;
+	}
+
+	.ash-color-picker-input-swatch {
+		width: var(--ash-toolbar-actionSize);
+		min-width: 0;
+		border-radius: var(--ash-cornerRadius-small);
+	}
+
+	.ash-color-picker-input-swatch:focus-visible {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	}
+
+	.ash-color-picker-input-preview {
+		width: var(--ash-spacing-size200);
+		height: var(--ash-spacing-size200);
+	}
+}
+
+.ash-canvas-viewport.moving ~ .ash-slide-shape-toolbar {
+	visibility: hidden;
 }
 
 .ash-slide-shapes {
@@ -166,8 +248,8 @@
 	}
 
 	.ash-button.checked {
-		background: color-mix(in srgb, var(--ash-focusBorder) 12%, transparent);
-		color: var(--ash-focusBorder);
+		color: var(--ash-menu-check-foreground, currentColor);
+		background: color-mix(in srgb, currentColor 12%, transparent);
 	}
 }
 
@@ -208,19 +290,55 @@
 	}
 
 	.ash-sessions-design-view:not(.ash-slides-has-page) {
-		.ash-sessions-design-stage {
-			grid-column: 1 / -1;
-		}
-
+		.ash-canvas-page-fit,
 		.ash-canvas-viewport,
 		.ash-slide-navigation {
 			display: none;
 		}
 	}
 
-	:is(.ash-slides-no-strip, .ash-slides-grid) .ash-slide-navigation,
+	.ash-sessions-design-view:not(.ash-slides-compact) .ash-index-rail,
 	.ash-slides-grid .ash-sessions-design-stage {
 		display: none;
+	}
+
+	.ash-slides-sidebar {
+		grid-template-columns: var(--ash-slide-sidebar-width) minmax(0, 1fr);
+
+		/* Reserve space for fitting and centering the tools. The viewport spans both columns. */
+		.ash-sessions-design-stage {
+			padding-inline-start: var(--ash-slide-sidebar-width);
+		}
+
+		> .ash-slide-thumbnails {
+			z-index: 1;
+			pointer-events: none;
+
+			/* Size the fade to the thumbnail rows, leaving the rest of the viewport clear. */
+			.ash-scrollbar-content {
+				position: relative;
+				min-height: 0;
+				padding-inline: var(--ash-spacing-size40);
+
+				&::before {
+					content: "";
+					display: var(--ash-fade-override, block);
+					position: absolute;
+					inset: 0;
+					background: linear-gradient(
+						to right,
+						var(--ash-fade-surface) var(--ash-spacing-size240),
+						transparent
+					);
+					mask-image: linear-gradient(
+						transparent,
+						black var(--ash-spacing-size80),
+						black calc(100% - var(--ash-spacing-size80)),
+						transparent
+					);
+				}
+			}
+		}
 	}
 
 	.ash-slide-navigation {
@@ -271,21 +389,29 @@
 		}
 	}
 
-	.ash-sessions-design-view:not(.ash-slides-no-strip) .ash-canvas-viewport {
-		padding-inline: var(--ash-spacing-size320);
+	.ash-slides-has-page .ash-sessions-design-stage {
+		padding-block-start: var(--ash-slide-toolbar-inset, 0px);
 	}
 
-	.ash-slides-grid .ash-slide-thumbnails {
+	.ash-slides-compact .ash-canvas-page-fit {
+		margin-inline: var(--ash-spacing-size320);
+	}
+
+	.ash-sessions-design-view > .ash-slide-thumbnails {
 		display: block;
-		grid-area: 1 / 1 / -1 / -1;
+		grid-area: 1 / 1 / -1 / 2;
 		min-width: 0;
 		margin-block-start: var(--ash-slide-toolbar-inset, 0px);
-		padding: var(--ash-spacing-size160);
+		padding: var(--ash-spacing-size80) 0;
 		overflow: hidden;
 	}
 
+	.ash-slides-grid > .ash-slide-thumbnails {
+		padding: var(--ash-spacing-size160);
+	}
+
 	.ash-slide-notes {
-		grid-area: 2 / 1;
+		grid-area: 2 / -2;
 		resize: vertical;
 		min-height: 56px;
 		max-height: 20vh;
@@ -309,36 +435,53 @@
 	}
 
 	.ash-sessions-design-stage {
-		grid-area: 1 / 1;
+		--ash-fade-surface: inherit;
+		grid-area: 1 / 1 / 2 / -1;
 
 		&::before,
 		&::after {
 			content: none;
 		}
 
+		> .ash-canvas-page-fit {
+			flex: 1;
+			pointer-events: none;
+		}
+
 		> .ash-canvas-viewport {
 			--ash-slide-width: 0px;
 			--ash-slide-height: 0px;
-			position: relative;
-			flex: 1;
-			/* Keep the whole canvas interactive. Only the fit rectangle excludes the controls. */
-			padding-block-start: var(--ash-slide-toolbar-inset, 0px);
 			background: none;
 
 			&:not(.drawing-tool, .moving) {
 				cursor: default;
 			}
 
-			&::before {
+			/* Dim off-page content below the selection, keeping the shadow at screen scale. */
+			.ash-canvas-world::after {
 				content: "";
 				position: absolute;
 				inset: 0 auto auto 0;
 				translate: var(--ash-slide-x, 0px) var(--ash-slide-y, 0px);
+				transform-origin: 0 0;
+				scale: calc(1 / var(--ash-canvas-scale));
 				width: var(--ash-slide-width);
 				height: var(--ash-slide-height);
 				border-radius: var(--ash-cornerRadius-large);
-				box-shadow: 0 6px 20px var(--ash-widget-shadow);
+				box-shadow:
+					0 6px 20px var(--ash-widget-shadow),
+					0 0 0 100vmax
+						color-mix(
+							in srgb,
+							var(--ash-fade-surface) 65%,
+							transparent
+						);
 				pointer-events: none;
+			}
+
+			.ash-canvas-selection {
+				z-index: 1;
+				stroke-width: calc(2px / var(--ash-canvas-scale));
 			}
 		}
 
@@ -346,27 +489,27 @@
 			/* Center the slide and its layouts together in the space beside any visible thumbnails. */
 			container-type: inline-size;
 
-			> .ash-canvas-viewport {
+			> .ash-canvas-page-fit {
 				flex: 0 1 calc(100cqi * 9 / 16 + 20px);
 				margin-block-start: auto;
 				min-height: 0;
 			}
 		}
 
-		> .ash-floating-toolbar {
+		> .ash-floating-toolbar:not(.ash-slide-shape-toolbar) {
 			margin-block: var(--ash-spacing-size80) var(--ash-spacing-size120);
 		}
 	}
 
-	.ash-sessions-design-shapes > svg[data-shape-id] {
-		clip-path: inset(
-				0 round
-					calc(
-						var(--ash-cornerRadius-large) / var(--ash-canvas-scale)
-					)
-			)
-			fill-box;
+	.ash-sessions-design-shapes > svg[data-shape-id] > rect[data-design-fill] {
+		rx: calc(var(--ash-cornerRadius-large) / var(--ash-canvas-scale));
 	}
+}
+
+/* Leave the empty space below the last thumbnail to the canvas. */
+:where(.ash-slides-sidebar > .ash-slide-thumbnails)
+	:is(.ash-list, .ash-scrollbar-track) {
+	pointer-events: auto;
 }
 
 .ash-slide-thumbnails {
@@ -451,16 +594,22 @@
 
 .ash-slide-layouts:not([hidden]) {
 	display: flex;
+	z-index: 1;
+	align-self: center;
+	max-inline-size: calc(100% - var(--ash-spacing-size240));
+	/* Keep layout names legible when a zoomed slide extends underneath them. */
+	background: var(--ash-fade-surface);
+	border-radius: var(--ash-cornerRadius-xLarge);
 	justify-content: safe center;
-	gap: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size60);
 	margin-block: calc(-1 * var(--ash-spacing-size120)) auto;
-	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
+	padding: var(--ash-spacing-size80);
 	overflow-x: auto;
-	scroll-padding-inline: var(--ash-spacing-size160);
+	scroll-padding-inline: var(--ash-spacing-size80);
 	flex: none;
 
 	.ash-button {
-		flex: 0 0 88px;
+		flex: 0 1 88px;
 		flex-direction: column;
 		gap: var(--ash-spacing-size80);
 		font-size: var(--ash-fontSize-label2);

@@ -44,7 +44,7 @@ function showGrid(views: IContextViewService, request: IContextMenuDelegate, lab
 	let index = Math.max(0, actions.findIndex(action => action.checked));
 	const buttons = actions.map((action, i) => {
 		const button = store.add(new Button(grid, {
-			label: '', ariaLabel: action.label, checked: action.checked, enabled: action.enabled,
+			label: '', iconOnly: true, ariaLabel: action.label, checked: action.checked, enabled: action.enabled,
 			hoverGroupId: 'slides.shapes',
 			onClick: () => {
 				selected = true;

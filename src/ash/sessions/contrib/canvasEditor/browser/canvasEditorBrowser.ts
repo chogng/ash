@@ -8,6 +8,7 @@ import type { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
 import type { CanvasBounds, CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
+import type { ShapeEntry } from '../common/model/hitTest.js';
 import type { CanvasSelection } from '../common/canvasSelection.js';
 import type { CanvasViewport } from '../../canvas/common/canvasViewport.js';
 import type { CanvasImageSource } from './rendering/canvasMedia.js';
@@ -65,7 +66,8 @@ export interface ICanvasEditorContribution extends IDisposable {
 	setActive?(active: boolean): void;
 	setVisible?(visible: boolean): void;
 	focus?(): boolean;
-	afterRender?(scale: number, shapes: readonly CanvasShape[]): void;
+	/** Entries pair local shapes with their world coordinates, including drag previews. */
+	afterRender?(scale: number, shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void;
 	updateSelection?(shape: CanvasShape | undefined, busy: boolean): void;
 	getAccessibleContent?(): string | undefined;
 	describeShape?(shape: CanvasShape): string | undefined;
@@ -76,6 +78,7 @@ export interface ICanvasPropertiesContribution {
 	readonly components: HTMLElement;
 	readonly resources: HTMLElement;
 	readonly shapeSections: readonly HTMLElement[];
+	createFillControl(): HTMLElement;
 	readonly layoutGuide: HTMLElement;
 	getExportSection(label?: string): HTMLElement;
 	/** Explicit page color or its live preview. An untouched page has neither. */
