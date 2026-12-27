@@ -91,10 +91,13 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			const [popup] = await Promise.all([application.waitForEvent('window'), open()]);
 			const editor = popup.locator('.ash-chat-window-editor:visible');
 			const input = editor.locator('.stanza-editor-input');
+			const draft = editor.locator('.stanza-editor-line-text').filter({ hasText: 'Retained draft' });
 			await expect(input).toBeFocused();
-			await expect(editor).toContainText('Retained draft');
+			await expect(draft).toBeInViewport();
+			await expect(editor.locator('.ash-mod-home-canvas')).toHaveCount(0);
 			await input.press('ControlOrMeta+End');
 			await popup.keyboard.insertText(' edited in popup');
+			await expect(draft).toContainText('Retained draft edited in popup');
 			const native = await application.browserWindow(popup);
 			try {
 				const pin = popup.getByRole('button', { name: 'Keep window on top', exact: true });
@@ -109,7 +112,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			} finally { await native.dispose(); }
 			await expect(composer).toBeFocused();
 			await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-			await expect(chat).toContainText('Retained draft edited in popup');
+			await expect(chat.locator('.stanza-editor-line-text').filter({ hasText: 'Retained draft edited in popup' })).toBeInViewport();
 			expect(await composer.evaluate((node, prior) => node === prior, original)).toBe(true);
 			await expect(chat.locator('.ash-chat-item')).toHaveCount(0);
 			await expect(page.locator('.ash-chat-detached-chat')).toHaveCount(0);
@@ -268,8 +271,8 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	expect(lower.y).toBeCloseTo(upper.y + upper.height, 0);
 	await expect(restored.locator(edgeSelector('right')).getByRole('tab', { name: /chat-window\.txt/ })).toBeVisible();
 	await expect(restored.getByRole('button', { name: '显示聊天区域', exact: true })).toBeVisible();
-	await expect(restored.locator(chats)).toContainText('Second restored draft');
 	const restoredChat = restored.locator(chats);
+	await expect(restoredChat.locator('.stanza-editor-line-text').filter({ hasText: 'Second restored draft' })).toBeInViewport();
 	const editorBounds = await bounds(documentTab.first());
 	expect((await bounds(restoredChat)).y).toBeGreaterThan(editorBounds.y + 100);
 	await expect(restored.locator(terminalRows)).toContainText(prompt, { timeout: 20_000 });

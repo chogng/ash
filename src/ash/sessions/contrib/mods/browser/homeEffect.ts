@@ -18,6 +18,7 @@ export class HomeEffect extends Disposable {
 	static preferenceKey(provider: ModHomeEffect): string { return 'sessions.homeEffect.' + provider.key; }
 
 	private readonly drawing = this._register(new MutableDisposable<HomeCanvas>());
+	private readonly ownerDocument: Document;
 	private readonly action: Action;
 	private readonly preference: string;
 	private visible = false;
@@ -34,6 +35,7 @@ export class HomeEffect extends Disposable {
 		editor: ICodeEditor | undefined,
 	) {
 		super();
+		this.ownerDocument = slot.ownerDocument;
 		this.preference = HomeEffect.preferenceKey(provider);
 		this.action = this._register(new Action('sessions.homeEffect', '', '', true, () => {
 			const enabled = !this.enabled;
@@ -75,7 +77,9 @@ export class HomeEffect extends Disposable {
 	private refresh(): void {
 		if (this.isDisposed) return;
 		const { card, provider, slot } = this;
-		const visible = !!card.clientWidth && !!slot.clientHeight && !card.parentElement?.classList.contains('has-conversation');
+		// A detached draft takes the slot with it. Only measure it in the window that owns this effect.
+		const visible = slot.ownerDocument === this.ownerDocument && !!card.clientWidth && !!slot.clientHeight
+			&& !card.parentElement?.classList.contains('has-conversation');
 		const enabled = this.enabled;
 		const toggle = provider.toggle;
 		this.action.label = this.action.tooltip = enabled ? toggle.turnOff : toggle.turnOn;
