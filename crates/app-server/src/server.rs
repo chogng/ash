@@ -64,6 +64,7 @@ use std::time::SystemTime;
 
 #[path = "server/request_processors/account.rs"]
 mod account_operations;
+mod account_usage;
 mod agent_environment_source;
 #[cfg(test)]
 mod agent_runtime_tests;
@@ -232,6 +233,7 @@ mod plugin_operations;
 mod plugin_runtime;
 mod plugin_skill_sources;
 mod prepared_extension_sources;
+pub(crate) mod product_resources;
 mod project_context;
 #[path = "server/request_processors/projects.rs"]
 mod project_operations;
@@ -6218,11 +6220,7 @@ impl AppServer {
             Some(ClientMethod::GitBranchList) => git().git_branch_list(&request.params).await,
             Some(ClientMethod::GitHistory) => git().git_history(&request.params).await,
             Some(ClientMethod::GitHistoryRefs) => git().git_history_refs(&request.params).await,
-            Some(ClientMethod::GitGraph) => {
-                git()
-                    .git_graph(connection.connection_id, &request.params)
-                    .await
-            }
+            Some(ClientMethod::GitGraph) => git().git_graph(&request.params).await,
             Some(ClientMethod::GitCommitChanges) => git().git_commit_changes(&request.params).await,
             Some(ClientMethod::GitCompareChanges) => {
                 git().git_compare_changes(&request.params).await

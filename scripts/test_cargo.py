@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 from unittest.mock import patch
 
+from build.lib.package_binaries import INTERNAL_PROGRAMS
 from scripts.cargo import (
     cli_artifacts,
     main,
@@ -375,7 +376,7 @@ class CodeModeHostTests(unittest.TestCase):
         )
         # A broader invocation still owns unit tests that require those programs.
         self.assertEqual(main([*arguments, "--lib"]), 0)
-        self.assertEqual(len(prepare.call_args_list), 9)
+        self.assertEqual(len(prepare.call_args_list), 6 + len(INTERNAL_PROGRAMS))
 
     @patch.dict(
         "scripts.cargo.os.environ", {"ASH_TGREP_PATH": "/runtime/tgrep"}, clear=True
@@ -490,9 +491,14 @@ class CodeModeHostTests(unittest.TestCase):
                     [call.args[3] for call in prepare.call_args_list],
                     [
                         "ash-markdown-math",
+                        "ash-app-tools-verdict",
                         "ash-connectors-catalog",
                         "ash-dictation-policy",
                         "ash-voice-policy",
+                        "ash-chatgpt-usage",
+                        "ash-glm-usage",
+                        "ash-kimi-usage",
+                        "ash-supergrok-usage",
                         "ash-debug-lldb",
                     ]
                     + (
@@ -508,6 +514,10 @@ class CodeModeHostTests(unittest.TestCase):
                 self.assertEqual(
                     environment["ASH_CONNECTORS_CATALOG_BIN"], "/runtime/helper"
                 )
+                for owner in ("CHATGPT", "GLM", "KIMI", "SUPERGROK"):
+                    self.assertEqual(
+                        environment[f"ASH_{owner}_USAGE_BIN"], "/runtime/helper"
+                    )
                 self.assertEqual(environment["ASH_VOICE_POLICY_BIN"], "/runtime/helper")
                 self.assertEqual(
                     environment["ASH_DICTATION_POLICY_BIN"], "/runtime/helper"

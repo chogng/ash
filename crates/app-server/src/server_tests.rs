@@ -28,6 +28,8 @@ mod artifact_catalog_tests;
 mod automation_tests;
 #[path = "backup_tests.rs"]
 mod backup_tests;
+#[path = "git_graph_tests.rs"]
+mod git_graph_tests;
 #[path = "git_repository_contexts_tests.rs"]
 mod git_repository_contexts_tests;
 #[path = "infrastructure_tests.rs"]

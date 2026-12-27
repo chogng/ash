@@ -218,6 +218,16 @@ suite('Workspace extension recommendations', () => {
 		assert.equal(python.reason.reasonId, ExtensionRecommendationReason.WorkspaceConfig);
 		assert.equal(python.context?.source, RecommendationSource.WORKSPACE);
 	});
+	test('refresh replaces the entire product snapshot and keeps the matching probe results', async () => {
+		const f = fixture(); using lifetime = f.lifetime;
+		f.setProductIds(['ash.keymap-sublime@ash', 'ash.python@ash', 'ash.go@ash']);
+		const catalog = { projects: [], remote: [], web: [], keymaps: [], executables: [{ id: 'ash.go@ash', name: 'Go', executables: ['go-test'], important: false }] };
+		f.setEnvironment({ platform: 'linux', executables: ['go-test', 'python3'], catalog });
+		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations.map(item => item.extensionId), ['ash.go@ash']);
+		f.setEnvironment({ platform: 'linux', executables: ['go-test'], catalog: { ...catalog, executables: [] } });
+		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
+	});
+
 	test('product tips stay on demand and share installed and ignored filtering', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
 		f.setProductIds(['ash.keymap-sublime@ash', 'ash.python@ash']);

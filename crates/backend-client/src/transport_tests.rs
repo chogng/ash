@@ -145,7 +145,7 @@ fn client() -> AshClient {
         .with_timeouts(TransportTimeouts::new(
             Timeout::After(WAIT),
             Timeout::After(WAIT),
-            Timeout::After(WAIT),
+            Timeout::Disabled,
             Timeout::After(WAIT),
         ));
     AshClient::new(Arc::new(ReqwestHttpClient::with_config(config).unwrap()))

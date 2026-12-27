@@ -22,6 +22,7 @@ from build.lib.package_test_support import (
     copy_debug_runtime_fixture,
 )
 from build.lib.targets import TARGETS
+from build.lib.package_binaries import INTERNAL_PROGRAMS
 from build.code.package import build_code_package
 from build.app_server import main as build_main
 from build.app_server import parse_arguments as parse_build_arguments
@@ -208,6 +209,10 @@ class PackageTests(unittest.TestCase):
                 "ash-connectors-catalog",
                 "ash-dictation-policy",
                 "ash-voice-policy",
+                "ash-chatgpt-usage",
+                "ash-glm-usage",
+                "ash-kimi-usage",
+                "ash-supergrok-usage",
                 "ash-app-server-daemon",
                 "ash-code-mode-host",
                 "ash-git-extension",
@@ -336,20 +341,13 @@ class PackageTests(unittest.TestCase):
                 self.assertTrue(
                     system_signing_artifacts(output, spec)["pdfWorker"].is_file()
                 )
-                self.assertTrue(
-                    system_signing_artifacts(output, spec)["appToolsVerdict"].is_file()
-                )
-                self.assertTrue(
-                    system_signing_artifacts(output, spec)[
-                        "connectorsCatalog"
-                    ].is_file()
-                )
-                self.assertTrue(
-                    system_signing_artifacts(output, spec)["dictationPolicy"].is_file()
-                )
-                self.assertTrue(
-                    system_signing_artifacts(output, spec)["voicePolicy"].is_file()
-                )
+                signed = system_signing_artifacts(output, spec)
+                for name, component in INTERNAL_PROGRAMS.items():
+                    self.assertEqual(
+                        signed[component],
+                        output / "bin" / (name + spec.executable_suffix),
+                    )
+                    self.assertTrue(signed[component].is_file())
                 libraries = list((output / "ash-resources/pdfium").iterdir())
                 self.assertEqual(len(libraries), 1)
                 self.assertEqual(libraries[0].read_bytes(), b"PDFium fixture library")
@@ -638,18 +636,10 @@ class PackageTests(unittest.TestCase):
                 pdf_worker_binary=executable_file(
                     root / "pdf-worker-source", b"pdf-worker"
                 ),
-                app_tools_verdict_binary=executable_file(
-                    root / "verdict-source", b"verdict"
-                ),
-                connectors_catalog_binary=executable_file(
-                    root / "connectors-catalog-source", b"catalog"
-                ),
-                dictation_policy_binary=executable_file(
-                    root / "dictation-policy-source", b"dictation"
-                ),
-                voice_policy_binary=executable_file(
-                    root / "voice-policy-source", b"voice"
-                ),
+                internal_programs={
+                    name: executable_file(root / name, name.encode())
+                    for name in INTERNAL_PROGRAMS
+                },
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1023,18 +1013,10 @@ class PackageTests(unittest.TestCase):
                 pdf_worker_binary=executable_file(
                     root / "pdf-worker-source", b"pdf-worker"
                 ),
-                app_tools_verdict_binary=executable_file(
-                    root / "verdict-source", b"verdict"
-                ),
-                connectors_catalog_binary=executable_file(
-                    root / "connectors-catalog-source", b"catalog"
-                ),
-                dictation_policy_binary=executable_file(
-                    root / "dictation-policy-source", b"dictation"
-                ),
-                voice_policy_binary=executable_file(
-                    root / "voice-policy-source", b"voice"
-                ),
+                internal_programs={
+                    name: executable_file(root / name, name.encode())
+                    for name in INTERNAL_PROGRAMS
+                },
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1363,18 +1345,10 @@ class PackageTests(unittest.TestCase):
                 pdf_worker_binary=executable_file(
                     root / "pdf-worker-source", b"pdf-worker"
                 ),
-                app_tools_verdict_binary=executable_file(
-                    root / "verdict-source", b"verdict"
-                ),
-                connectors_catalog_binary=executable_file(
-                    root / "connectors-catalog-source", b"catalog"
-                ),
-                dictation_policy_binary=executable_file(
-                    root / "dictation-policy-source", b"dictation"
-                ),
-                voice_policy_binary=executable_file(
-                    root / "voice-policy-source", b"voice"
-                ),
+                internal_programs={
+                    name: executable_file(root / name, name.encode())
+                    for name in INTERNAL_PROGRAMS
+                },
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1477,18 +1451,10 @@ class PackageTests(unittest.TestCase):
                 pdf_worker_binary=executable_file(
                     root / "pdf-worker-source", b"pdf-worker"
                 ),
-                app_tools_verdict_binary=executable_file(
-                    root / "verdict-source", b"verdict"
-                ),
-                connectors_catalog_binary=executable_file(
-                    root / "connectors-catalog-source", b"catalog"
-                ),
-                dictation_policy_binary=executable_file(
-                    root / "dictation-policy-source", b"dictation"
-                ),
-                voice_policy_binary=executable_file(
-                    root / "voice-policy-source", b"voice"
-                ),
+                internal_programs={
+                    name: executable_file(root / name, name.encode())
+                    for name in INTERNAL_PROGRAMS
+                },
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),

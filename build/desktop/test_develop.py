@@ -85,6 +85,11 @@ def prepared_package(root: Path) -> Path:
         "ash-resources/extensions/rust/package.json": '{"name":"rust"}',
     }.items():
         (package / name).write_text(contents)
+    for relative in develop.PRODUCT_RESOURCES.values():
+        for tree in (package / "ash-resources", root / "resources"):
+            path = tree / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(develop.ROOT / "resources" / relative, path)
     return package
 
 
@@ -96,6 +101,8 @@ class DevelopTests(unittest.TestCase):
         sources = [server / "build.rs", *(server / "src").rglob("*.rs")]
         for source in sources:
             for entry in embedded.findall(source.read_text(encoding="utf-8")):
+                for relative in develop.PRODUCT_RESOURCES.values():
+                    self.assertNotIn(f"resources/{relative}", entry, str(source))
                 for name in develop.LANGUAGE_FIELDS:
                     self.assertNotIn(
                         f"extensions/{name}/package.json", entry, str(source)
@@ -110,6 +117,72 @@ class DevelopTests(unittest.TestCase):
                         (source.parent / entry).resolve().is_relative_to(source_dir),
                         str(source),
                     )
+
+    def test_product_documents_publish_separately_without_building_or_replacing_host(
+        self,
+    ):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(develop, "build_binaries") as cargo,
+        ):
+            root = Path(temporary)
+            directory = root / ".build/desktop/dev/app-server"
+            package = prepared_package(root)
+            _, base = development_store.publish_generation(package, {}, directory)
+            pointer = (directory / "current.json").read_bytes()
+            for name, relative in develop.PRODUCT_RESOURCES.items():
+                source = root / "resources" / relative
+                original = source.read_bytes()
+                source.write_bytes(original + b"\n")
+                changed, generation = develop.build_development_server(
+                    root=root, extension_only=name
+                )
+                self.assertTrue(changed)
+                store = directory / name
+                selected = (store / "current.json").read_bytes()
+                runtime = store / "generations" / generation
+                published = runtime / "ash-resources" / relative
+                self.assertEqual(published.read_bytes(), original + b"\n")
+                metadata = json.loads((runtime / "ash-development.json").read_bytes())
+                self.assertEqual(metadata["base_runtime"], base)
+                self.assertEqual(
+                    metadata["binaries"],
+                    {"ash-resources/" + relative: development_store.sha256(published)},
+                )
+                for invalid in (b"{", b"null", b" " * (1024 * 1024 + 1)):
+                    source.write_bytes(invalid)
+                    with self.assertRaises(ValueError):
+                        develop.build_development_server(root=root, extension_only=name)
+                    self.assertEqual((store / "current.json").read_bytes(), selected)
+                source.unlink()
+                os.link(published, source)
+                with self.assertRaises(ValueError):
+                    develop.build_development_server(root=root, extension_only=name)
+                source.unlink()
+                source.write_bytes(original)
+                self.assertEqual((directory / "current.json").read_bytes(), pointer)
+                self.assertEqual(
+                    (
+                        directory / "generations" / base / "ash-resources" / relative
+                    ).read_bytes(),
+                    original,
+                )
+            cargo.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "Creating symlinks can require elevation")
+    def test_product_publisher_rejects_redirected_source_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = prepared_package(root)
+            directory = root / ".build/desktop/dev/app-server"
+            development_store.publish_generation(package, {}, directory)
+            resources = root / "resources"
+            resources.rename(root / "redirect")
+            resources.symlink_to(root / "redirect", target_is_directory=True)
+            for name in develop.PRODUCT_RESOURCES:
+                with self.assertRaises(ValueError):
+                    develop.build_development_server(root=root, extension_only=name)
+                self.assertFalse((directory / name / "current.json").exists())
 
     def test_language_settings_publish_without_cargo_and_fail_closed(self):
         with (
@@ -773,6 +846,12 @@ class DevelopTests(unittest.TestCase):
             package = prepared_package(root)
             binary = root / "ash-app-server"
             binary.write_text("incremental")
+            directory = root / ".build/desktop/dev/app-server"
+            development_store.publish_generation(package, {}, directory)
+            for name, relative in develop.PRODUCT_RESOURCES.items():
+                source = root / "resources" / relative
+                source.write_bytes(source.read_bytes() + b"\n")
+                develop.build_development_server(root=root, extension_only=name)
             with (
                 patch.object(develop, "current_package", return_value=package),
                 patch.object(
@@ -781,6 +860,13 @@ class DevelopTests(unittest.TestCase):
             ):
                 changed, generation = develop.build_development_server(root=root)
             self.assertTrue(changed)
+            runtime = directory / "generations" / generation
+            for relative in develop.PRODUCT_RESOURCES.values():
+                actual = (runtime / "ash-resources" / relative).read_bytes()
+                self.assertEqual(actual, (root / "resources" / relative).read_bytes())
+                self.assertNotEqual(
+                    actual, (package / "ash-resources" / relative).read_bytes()
+                )
             self.assertEqual(
                 "incremental",
                 (

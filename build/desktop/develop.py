@@ -19,6 +19,8 @@ from build.lib.package_binaries import build_binaries
 from build.lib.development_store import publish_generation
 from build.lib.development_store import publish_binary_generation
 from build.lib.development_store import publish_language_generation
+from build.lib.development_store import publish_product_generation
+from build.lib.product_resources import PRODUCT_RESOURCES, read_product_resource
 from build.lib.development_store import frozen_binary
 from build.lib.file_lock import exclusive_lock
 from build.lib.cargo_cache import leased_cache
@@ -44,6 +46,14 @@ NATIVE_BINARIES = {
     },
 }
 LANGUAGE_FIELDS = SOURCE_LAYOUT["languageExtensionFields"]
+
+
+def _snapshot_product(root: Path, directory: Path, name: str) -> Path:
+    data = read_product_resource(root / "resources", name)
+    snapshot = directory / PRODUCT_RESOURCES[name]
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(data)
+    return snapshot
 
 
 def _github_catalog(binary: Path, lifetime: ExitStack) -> Path:
@@ -84,6 +94,18 @@ def build_development_server(
         directory = pointer.parent
     directory.mkdir(parents=True, exist_ok=True)
     shared_directory.mkdir(parents=True, exist_ok=True)
+    if extension_only in PRODUCT_RESOURCES:
+        with exclusive_lock(shared_directory / "build.lock", create=True):
+            runtime = _serving_runtime(directory)
+            with tempfile.TemporaryDirectory() as temporary:
+                result = publish_product_generation(
+                    _snapshot_product(root, Path(temporary), extension_only),
+                    directory / extension_only,
+                    name=extension_only,
+                    base_runtime=Path(runtime).name,
+                )
+            print(f"[{extension_only}] Published {result[1]}")
+            return result
     if extension_only in LANGUAGE_FIELDS:
         with exclusive_lock(shared_directory / "build.lock", create=True):
             return _publish_language(root, directory, extension_only)
@@ -159,10 +181,16 @@ def build_development_server(
                 marker = directory / "ash-subsecond-fallback"
                 marker.write_text("normal runtime\n")
                 binaries[marker.name] = marker
+            products = None
+            if not prepare:
+                products = Path(frozen.enter_context(tempfile.TemporaryDirectory()))
+                for name in PRODUCT_RESOURCES:
+                    _snapshot_product(root, products, name)
             result = publish_generation(
                 package,
                 binaries,
                 directory,
+                product_resources=products,
                 publication=publication,
                 github_catalog=(
                     _github_catalog(binaries["ash-github-extension"], frozen)
@@ -364,7 +392,10 @@ if __name__ == "__main__":
         help="Prepare the shared package and publish its Desktop generation",
     )
     mode.add_argument("--pdf-worker-only", action="store_true")
-    mode.add_argument("--extension-only", choices=[*NATIVE_BINARIES, *LANGUAGE_FIELDS])
+    mode.add_argument(
+        "--extension-only",
+        choices=[*NATIVE_BINARIES, *LANGUAGE_FIELDS, *PRODUCT_RESOURCES],
+    )
     arguments = parser.parse_args()
     build_development_server(
         prepare=arguments.prepare,

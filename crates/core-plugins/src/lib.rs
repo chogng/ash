@@ -41,6 +41,7 @@ pub use manager::ExtensionUpdatePolicy;
 pub use manager::ExtensionUpdatesSnapshot;
 pub use manager::LocalCapabilitySource;
 pub use manager::LocalCapabilitySourceSnapshot;
+pub use manager::OfflinePluginCatalog;
 pub use manager::plugin_successor;
 pub use mcp_runtime::McpInterpreter;
 pub use mcp_runtime::McpLaunch;

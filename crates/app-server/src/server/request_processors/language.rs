@@ -117,8 +117,10 @@ use super::RpcError;
 use super::decode;
 use super::language_runtime::LanguageDocumentSnapshots;
 use super::result;
+use language_text::target_text;
 
-const MAX_LANGUAGE_TARGET_BYTES: usize = 10 * 1024 * 1024;
+#[path = "language_text.rs"]
+mod language_text;
 
 enum FormattingRequest {
     Document,
@@ -445,17 +447,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             LanguageSynchronizeEditsParams, LanguageSynchronizeEditsResult,
         };
         let params: LanguageSynchronizeEditsParams = decode(params)?;
-        if params.revision <= params.base_revision
-            || !(1..=256).contains(&params.edits.len())
-            || params
-                .edits
-                .iter()
-                .map(|edit| edit.text.len())
-                .sum::<usize>()
-                > MAX_LANGUAGE_TARGET_BYTES
-        {
+        if params.revision <= params.base_revision || !(1..=256).contains(&params.edits.len()) {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
+        language_text::validate_edit_size(&params.edits)?;
         let dir = self
             .context
             .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
@@ -476,19 +471,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         }) else {
             return result(&LanguageSynchronizeEditsResult { applied: false });
         };
-        let edits = params
-            .edits
-            .into_iter()
-            .map(|edit| ash_lsp_manager::Utf16Edit {
-                start: edit.start_offset as usize,
-                end: edit.end_offset as usize,
-                text: edit.text,
-            })
-            .collect();
-        let Some(document) = base.edited(
+        let Some(document) = language_text::apply_document_edits(
+            &base,
             LanguageDocumentRevision::new(params.revision),
-            edits,
-            MAX_LANGUAGE_TARGET_BYTES,
+            params.edits,
         ) else {
             return result(&LanguageSynchronizeEditsResult { applied: false });
         };
@@ -510,9 +496,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
     pub(super) async fn language_save(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::language::LanguageSaveParams =
             decode(params)?;
-        if params.text.len() > MAX_LANGUAGE_TARGET_BYTES {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
+        language_text::validate_text_size(params.text.len())?;
         let dir = self
             .context
             .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
@@ -1984,23 +1968,6 @@ fn dir_text(
     } else {
         target_text(documents, file_system, absolute, relative)
     }
-}
-
-fn target_text(
-    documents: &LanguageDocumentSnapshots,
-    file_system: &dyn ash_file_system::FileSystem,
-    absolute: &Path,
-    relative: &Path,
-) -> Option<String> {
-    // Server coordinates refer to didOpen/didChange text until didClose returns the file to disk.
-    documents.text(absolute).or_else(|| {
-        String::from_utf8(
-            file_system
-                .read_file(relative, MAX_LANGUAGE_TARGET_BYTES)
-                .ok()?,
-        )
-        .ok()
-    })
 }
 
 fn service_range(range: LanguageRangeDto) -> LanguageLocationRange {

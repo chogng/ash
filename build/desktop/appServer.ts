@@ -8,7 +8,7 @@ import { generateProtocol, protocolSourceDirectories } from '../protocol/generat
 import { runPython } from '../python.ts';
 import type { SubsecondBuilder } from './subsecond.ts';
 import { LiveBuilder } from './liveBuild.ts';
-import { nativeExtensions, internalExtensionSource, isNativeExtensionSource, languageExtensions, languageSourceFilter, terminalCrates } from './sourceLayout.ts';
+import { productResources, nativeExtensions, internalExtensionSource, isNativeExtensionSource, languageExtensions, languageSourceFilter, terminalCrates } from './sourceLayout.ts';
 import { watchNativeFile } from '../lib/watchNativeFile.ts';
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
@@ -77,6 +77,7 @@ export async function watchAppServer(options: {
 	const extensionRoots = options.protocolOnly || options.javascriptRuntime === 'packaged-node' ? [] : [...nativeExtensions, ...languageExtensions].map(name => `extensions/${name}`);
 	let isLanguageSource = languageSourceFilter(resolve(repositoryRoot, 'extensions'));
 	let languageResourcesChanged = false;
+	const watchProducts = !options.protocolOnly && options.javascriptRuntime !== 'packaged-node';
 	const watchStarted = Date.now();
 	const observedFiles = new Map<string, string>();
 	const environment = options.environment ?? process.env;
@@ -95,6 +96,11 @@ export async function watchAppServer(options: {
 		for (const source of [sharedRustSource, rustSdkSource, remoteServerSource]) {
 			const ignoredTarget = relativeWatchedDirectory(source, targetDirectory);
 			watchers.push(watch(source, { recursive: true }, (event, file) => requestBuild(source, file, event, fileName => shouldRebuildAppServer(fileName, ignoredTarget))));
+		}
+		if (watchProducts) {
+			const resources = resolve(repositoryRoot, 'resources');
+			watchers.push(watch(resources, { recursive: true }, (event, file) => requestBuild(resources, file, event,
+				path => !!path && productResources.has(path.replaceAll('\\', '/')))));
 		}
 		for (const root of extensionRoots) {
 			const source = resolve(repositoryRoot, root);
@@ -126,7 +132,7 @@ export async function watchAppServer(options: {
 	}
 	options.signal?.throwIfAborted();
 	console.log('[app-server] Watching Rust App Server sources');
-	log('Build watcher started', { roots: ['crates', 'sdk/rust', 'remote-server', ...extensionRoots, 'Cargo.toml', 'Cargo.lock'], initialBuild: buildRequested, buildLog: options.buildLog });
+	log('Build watcher started', { roots: ['crates', 'sdk/rust', 'remote-server', ...extensionRoots, ...(watchProducts ? ['resources'] : []), 'Cargo.toml', 'Cargo.lock'], initialBuild: buildRequested, buildLog: options.buildLog });
 	if (buildRequested) void drainBuilds();
 	return stop;
 
@@ -193,7 +199,8 @@ export async function watchAppServer(options: {
 					else if (!isNativeExtensionSource(file)) prepareResources = true;
 				}
 				fullBuildRequired ||= prepareResources;
-				const owners = files.map(file => file.startsWith('extensions/') ? file.split('/')[1] : internalExtensionSource(file));
+				const owners = files.map(file => file.startsWith('extensions/') ? file.split('/')[1]
+					: file.startsWith('resources/') ? productResources.get(file.slice('resources/'.length)) : internalExtensionSource(file));
 				if (!options.protocolOnly && options.javascriptRuntime !== 'packaged-node' && !fullBuildRequired && !protocolRequested
 					&& owners.length && owners.every((name): name is string => name !== undefined)) {
 					const names = new Set(owners);

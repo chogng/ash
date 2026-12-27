@@ -63,7 +63,7 @@ use crate::registry::catalog::OfflineRelease;
 /// remain local to the Ash profile.
 pub struct ExtensionPackageManager {
     interpreters: Box<Resolver>,
-    offline: BTreeMap<String, OfflineRelease>,
+    offline: Box<dyn Fn() -> Arc<OfflinePluginCatalog> + Send + Sync>,
     providers: Mutex<ExtensionSources>,
     store: Store,
     runtime: Mutex<RuntimeState>,
@@ -348,15 +348,37 @@ enum UpdateMode {
     Automatic,
 }
 
+/// A completely validated snapshot of detached product release metadata.
+/// No archive, workspace or registry input can add entries to it.
+#[derive(Default)]
+pub struct OfflinePluginCatalog(BTreeMap<String, OfflineRelease>);
+
+impl OfflinePluginCatalog {
+    pub fn parse(bytes: &[u8]) -> Result<Self, ExtensionsClientError> {
+        OfflineRelease::catalog(bytes).map(Self)
+    }
+
+    fn release(&self, package: &PackageRef) -> Option<&OfflineRelease> {
+        self.0
+            .get(&package.digest)
+            .filter(|release| release.matches(package))
+    }
+}
+
 impl ExtensionPackageManager {
-    /// Only the host can supply detached release metadata. It must never be
-    /// taken from the uploaded archive, a workspace or user settings.
-    pub fn with_offline_plugins(
+    pub fn with_offline_plugins(self, catalog: &[u8]) -> Result<Self, ExtensionsClientError> {
+        let snapshot = Arc::new(OfflinePluginCatalog::parse(catalog)?);
+        Ok(self.with_offline_catalog(move || Arc::clone(&snapshot)))
+    }
+
+    /// Only the product host supplies this source. Pin one snapshot per operation,
+    /// including the conflict check at the point an installation becomes visible.
+    pub fn with_offline_catalog(
         mut self,
-        catalog: &'static [u8],
-    ) -> Result<Self, ExtensionsClientError> {
-        self.offline = OfflineRelease::catalog(catalog)?;
-        Ok(self)
+        source: impl Fn() -> Arc<OfflinePluginCatalog> + Send + Sync + 'static,
+    ) -> Self {
+        self.offline = Box::new(source);
+        self
     }
 
     pub fn install_offline(
@@ -364,18 +386,13 @@ impl ExtensionPackageManager {
         archive: crate::PluginArchive,
     ) -> Result<InstalledPackage, ExtensionsClientError> {
         let (digest, contents) = archive.into_bundle()?;
-        let release = self
-            .offline
+        let catalog = (self.offline)();
+        let release = catalog
+            .0
             .get(digest.as_str())
             .ok_or_else(ExtensionsClientError::package_untrusted)?;
         let payload = release.payload(contents);
-        self.install_downloaded(&payload, InstallationOperation::Install)
-    }
-
-    fn offline_release(&self, package: &PackageRef) -> Option<&OfflineRelease> {
-        self.offline
-            .get(&package.digest)
-            .filter(|release| release.matches(package))
+        self.install_downloaded(&payload, InstallationOperation::Install, &catalog)
     }
 
     fn installed_release(
@@ -651,7 +668,7 @@ impl ExtensionPackageManager {
             .to_string();
         Ok(Self {
             interpreters: Box::new(|_| None),
-            offline: BTreeMap::new(),
+            offline: Box::new(Arc::default),
             providers: Mutex::new(providers),
             store,
             runtime: Mutex::new(runtime),
@@ -1007,6 +1024,7 @@ impl ExtensionPackageManager {
         &self,
         downloaded: &dyn ExtensionPackagePayload,
         operation: InstallationOperation<'_>,
+        offline: &OfflinePluginCatalog,
     ) -> Result<InstalledPackage, ExtensionsClientError> {
         let _preparing = self.begin_preparation()?;
         let artifact = self.store.materialize(downloaded)?;
@@ -1104,8 +1122,8 @@ impl ExtensionPackageManager {
                 current.package.id == installation.package.id
                     && current.package.version == installation.package.version
                     && current.package.digest != installation.package.digest
-                    && (self.offline_release(&current.package).is_some()
-                        || self.offline_release(&installation.package).is_some())
+                    && (offline.release(&current.package).is_some()
+                        || offline.release(&installation.package).is_some())
             })
         {
             return Err(installation_in_use());
@@ -1186,6 +1204,7 @@ impl ExtensionPackageManager {
         self.install_downloaded(
             downloaded.as_ref(),
             InstallationOperation::Update(installation, mode),
+            &(self.offline)(),
         )
     }
 
@@ -1357,9 +1376,10 @@ impl ExtensionPackageService for ExtensionPackageManager {
     ) -> Result<Option<crate::ResourceContent>, ExtensionsClientError> {
         use base64::Engine;
         let installed = self.installed_release(id, version)?;
+        let offline = (self.offline)();
         let bytes = if let Some(release) = installed
             .as_ref()
-            .and_then(|package| self.offline_release(package))
+            .and_then(|package| offline.release(package))
         {
             release.icon(&self.store)?
         } else {
@@ -1378,10 +1398,11 @@ impl ExtensionPackageService for ExtensionPackageManager {
     }
 
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
+        let offline = (self.offline)();
         if let Some(version) = request.version.as_deref()
-            && !self.offline.is_empty()
+            && !offline.0.is_empty()
             && let Some(package) = self.installed_release(&request.package_id, version)?
-            && let Some(release) = self.offline_release(&package)
+            && let Some(release) = offline.release(&package)
         {
             return Ok(release.details());
         }
@@ -1409,7 +1430,11 @@ impl ExtensionPackageService for ExtensionPackageManager {
             package_id: request.package_id,
             version: request.version,
         })?;
-        self.install_downloaded(downloaded.as_ref(), InstallationOperation::Install)
+        self.install_downloaded(
+            downloaded.as_ref(),
+            InstallationOperation::Install,
+            &(self.offline)(),
+        )
     }
 
     fn update(

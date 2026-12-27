@@ -115,7 +115,7 @@ pub struct RateLimits {
     pub credits: Option<CreditBalance>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct RateLimit {
     pub id: String,
     pub name: Option<String>,
@@ -127,14 +127,14 @@ pub struct RateLimit {
 }
 
 /// Percent consumed, exact window duration, and absolute reset time in Unix seconds.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct RateLimitWindow {
     pub used_percent: u32,
     pub window_seconds: u32,
     pub resets_at: u64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct CreditBalance {
     pub has_credits: bool,
     pub unlimited: bool,

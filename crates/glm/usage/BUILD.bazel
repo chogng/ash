@@ -1,0 +1,8 @@
+load("//:defs.bzl", "ash_rust_binary")
+
+ash_rust_binary(
+    name = "ash-glm-usage",
+    crate_name = "ash_glm_usage",
+    crate_root = "src/main.rs",
+    deps = [],
+)

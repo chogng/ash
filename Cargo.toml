@@ -111,8 +111,11 @@ members = [
     "crates/v8-runtime",
     "crates/external-js-ext",
     "crates/v8-poc",
+    "crates/account-usage",
     "crates/chatgpt",
+    "crates/chatgpt/usage",
     "crates/glm",
+    "crates/glm/usage",
     "crates/backend-client",
     "crates/backend-models",
     "crates/apply-patch",
@@ -189,7 +192,9 @@ members = [
     "crates/keybinding",
     "crates/keyring-store",
     "crates/kimi",
+    "crates/kimi/usage",
     "crates/supergrok",
+    "crates/supergrok/usage",
     "crates/lsp-server-provider",
     "crates/lsp-manager",
     "crates/login",
@@ -579,6 +584,7 @@ ash-code-mode-protocol = { path = "crates/code-mode-protocol" }
 ash-code-mode-runtime = { path = "crates/code-mode-runtime" }
 v8-runtime = { package = "ash-v8-runtime", path = "crates/v8-runtime" }
 ash-v8-poc = { path = "crates/v8-poc" }
+ash-account-usage = { path = "crates/account-usage" }
 ash-chatgpt = { path = "crates/chatgpt" }
 backend-client = { package = "ash-backend-client", path = "crates/backend-client" }
 ash-apply-patch = { path = "crates/apply-patch" }

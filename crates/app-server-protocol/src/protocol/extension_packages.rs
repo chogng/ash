@@ -166,6 +166,10 @@ pub enum ExtensionsRecommendationPlatformDto {
 pub struct ExtensionsRecommendationEnvironmentResult {
     pub platform: ExtensionsRecommendationPlatformDto,
     pub executables: Vec<String>,
+    /// Validated product recommendations used for this probe. Older hosts omit the catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "unknown")]
+    pub catalog: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

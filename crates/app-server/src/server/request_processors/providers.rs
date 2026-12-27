@@ -1,6 +1,6 @@
 use super::RpcError;
 use super::account_operations::kimi_error;
-use super::account_operations::kimi_limit;
+use super::account_usage;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::account::AccountStatusDto;
@@ -12,7 +12,6 @@ use ash_app_server_protocol::protocol::provider::ProviderApiKeySetResult;
 use ash_app_server_protocol::protocol::provider::ProviderCatalogEntryDto;
 use ash_app_server_protocol::protocol::provider::ProviderConnectionSelectionDto;
 use ash_app_server_protocol::protocol::provider::ProviderListResult;
-use ash_app_server_protocol::protocol::provider::ProviderMonthlyUsageDto;
 use ash_app_server_protocol::protocol::provider::ProviderSubscriptionQuotaReadParams;
 use ash_app_server_protocol::protocol::provider::ProviderSubscriptionQuotaReadResult;
 use ash_app_server_protocol::protocol::provider::ProviderSubscriptionRenewal;
@@ -79,6 +78,7 @@ impl<'a> ProviderRequestProcessor<'a> {
             .read_kimi_desktop_usage(cancellation)
             .await
             .map_err(kimi_error)?;
+        let (monthly, limits) = account_usage::kimi_desktop(&quota, cancellation).await?;
         result(&ProviderSubscriptionQuotaReadResult {
             membership_status: match quota.membership_error {
                 Some(ash_kimi::KimiErrorKind::Authentication) => {
@@ -91,22 +91,12 @@ impl<'a> ProviderRequestProcessor<'a> {
                 None => None,
             },
             plan: quota.plan,
-            monthly: quota.monthly.map(|balance| ProviderMonthlyUsageDto {
-                used_percent: balance.amount_used_ratio * 100.0,
-                code_used_percent: balance.kimi_code_used_ratio.map(|ratio| ratio * 100.0),
-                expires_at: balance
-                    .expire_time
-                    .and_then(|time| u64::try_from(time.timestamp()).ok()),
-            }),
+            monthly,
+            limits,
             renewal: quota.renewal.map(|state| ProviderSubscriptionRenewal {
                 scope: state.scope,
                 enabled: state.enabled,
             }),
-            limits: quota
-                .total
-                .into_iter()
-                .map(|window| kimi_limit("kimi-total", None, 0, window))
-                .collect(),
         })
     }
 

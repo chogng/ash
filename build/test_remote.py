@@ -155,6 +155,10 @@ class RemotePackageTests(unittest.TestCase):
                     "ash-connectors-catalog",
                     "ash-dictation-policy",
                     "ash-voice-policy",
+                    "ash-chatgpt-usage",
+                    "ash-glm-usage",
+                    "ash-kimi-usage",
+                    "ash-supergrok-usage",
                     "ash-remote",
                     "ash-remote-host",
                     "ash-remote-server",
@@ -265,6 +269,9 @@ class RemotePackageTests(unittest.TestCase):
             self.assertEqual(
                 b"node", (output / "ash-resources/node/bin/node").read_bytes()
             )
+            for owner in ("chatgpt", "glm", "kimi", "supergrok"):
+                name = f"ash-{owner}-usage"
+                self.assertEqual((output / "bin" / name).read_bytes(), name.encode())
             self.assertTrue((output / "ash-resources/extensions").is_dir())
             self.assertTrue((output / "ash-resources/skills").is_dir())
             self.assertFalse((output / "bin/ash-voice-host").exists())

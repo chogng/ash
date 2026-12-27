@@ -11,6 +11,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from build.download.artifacts import sha256
+from build.lib.product_resources import PRODUCT_RESOURCES
 from build.lib.file_lock import exclusive_lock as _exclusive_lock
 from build.lib.file_lock import shared_lock
 
@@ -97,6 +98,7 @@ def publish_generation(
     *,
     symbol_directories: dict[str, Path] | None = None,
     github_catalog: Path | None = None,
+    product_resources: Path | None = None,
     publication: dict | None = None,
 ) -> tuple[bool, str]:
     # Windows link and directory APIs need extended paths for packaged resource names.
@@ -114,6 +116,7 @@ def publish_generation(
             symbol_directories,
             publication,
             github_catalog,
+            product_resources,
         )
         _cleanup_generations(directory, result[1])
         return result
@@ -126,6 +129,7 @@ def _publish_generation(
     symbol_directories: dict[str, Path] | None,
     publication: dict | None,
     github_catalog: Path | None,
+    product_resources: Path | None,
 ) -> tuple[bool, str]:
     # Cargo may rewrite its outputs on the next build. Freeze only changed binary contents;
     # generations share executable objects through hard links. Declarative resource readers
@@ -135,6 +139,12 @@ def _publish_generation(
         for path in (package / "bin").iterdir()
         if path.is_file()
     }
+    # An incremental host can reuse an older prepared package. Bind its new
+    # generation to the current product snapshots, including manual publications.
+    for relative in PRODUCT_RESOURCES.values():
+        path = (product_resources or package / "ash-resources") / relative
+        if path.is_file():
+            files["ash-resources/" + relative] = path
     bubblewrap = package / "ash-resources/bwrap"
     if bubblewrap.is_file():
         files["ash-resources/bwrap"] = bubblewrap
@@ -209,6 +219,17 @@ def publish_binary_generation(
         {f"ash-resources/extensions/{resources.name}": resources} if resources else {}
     )
     return _publish_extension(directory, base_runtime, files, copied)
+
+
+def publish_product_generation(
+    source: Path, directory: Path, *, name: str, base_runtime: str
+) -> tuple[bool, str]:
+    return _publish_extension(
+        directory,
+        base_runtime,
+        {"ash-resources/" + PRODUCT_RESOURCES[name]: source},
+        {},
+    )
 
 
 def publish_language_generation(

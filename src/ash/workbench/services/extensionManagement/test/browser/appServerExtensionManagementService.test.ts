@@ -273,6 +273,19 @@ test('Tool recommendations read the current host through the API without keeping
 	assert.deepEqual(await service.recommendationEnvironment(), { platform: 'linux', executables: ['node'] });
 });
 
+test('Recommendation updates validate the host catalog before using its project paths', async () => {
+	const tips = { projects: [{ filename: 'go.mod', language: 'go' }], executables: [], keymaps: [], remote: [], web: [] };
+	const api: Pick<IExtensionManagementApi, 'recommendationEnvironment'> = {
+		recommendationEnvironment: async () => ({ platform: 'linux', executables: [], catalog: { schemaVersion: 1, ...tips } }),
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	assert.deepEqual((await service.recommendationEnvironment()).catalog, tips);
+	for (const filename of ['.', '..', '../go.mod']) {
+		tips.projects[0].filename = filename;
+		await assert.rejects(service.recommendationEnvironment(), TypeError);
+	}
+});
+
 test('tool details preserve the original schema and expose required and nullable inputs', async () => {
 	const schema = {
 		type: 'object', required: ['owner'], additionalProperties: false,

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const layout = JSON.parse(readFileSync(resolve(import.meta.dirname, '../source-layout.json'), 'utf8'));
+export const productResources = new Map(Object.entries<string>(layout.productResources).map(([name, file]) => [file, name]));
 export const terminalCrates = new Set<string>(layout.terminalCrates);
 export const nativeExtensions = new Set(Object.keys(layout.nativeExtensionBinaries));
 const internalExtensions: Record<string, { source: string; }> = layout.internalExtensionBinaries;

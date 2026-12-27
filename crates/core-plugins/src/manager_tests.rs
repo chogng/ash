@@ -1874,7 +1874,11 @@ fn offline_archives_require_the_exact_catalog_contents_and_survive_repacking() {
     };
     let manager = open();
     assert!(manager.install_offline(unpack(SKILL_CONTENT)).is_err());
-    let manager = manager.with_offline_plugins(&CATALOG).unwrap();
+    let catalog = Arc::new(Mutex::new(Arc::new(
+        crate::OfflinePluginCatalog::parse(&CATALOG).unwrap(),
+    )));
+    let current = Arc::clone(&catalog);
+    let manager = manager.with_offline_catalog(move || Arc::clone(&current.lock().unwrap()));
     assert!(manager.install_offline(unpack(b"changed")).is_err());
     assert!(
         manager
@@ -1885,6 +1889,22 @@ fn offline_archives_require_the_exact_catalog_contents_and_survive_repacking() {
     let installed = manager.install_offline(unpack(SKILL_CONTENT)).unwrap();
     assert_eq!(installed.package.id, "demo.review@test");
     assert_eq!(installed.capabilities[0].kind, CapabilityKind::Skill);
+    let mut updated: serde_json::Value = serde_json::from_slice(&CATALOG).unwrap();
+    updated[0]["manifest"]["displayName"] = "Updated".into();
+    *catalog.lock().unwrap() = Arc::new(
+        crate::OfflinePluginCatalog::parse(&serde_json::to_vec(&updated).unwrap()).unwrap(),
+    );
+    let details = manager
+        .get(GetPackageRequest {
+            package_id: installed.package.id.clone(),
+            version: Some(installed.package.version.clone()),
+            force_refresh: false,
+        })
+        .unwrap();
+    assert_eq!(details.display_name, "Updated");
+    assert_eq!(details.package, installed.package);
+    *catalog.lock().unwrap() = Arc::default();
+    assert!(manager.install_offline(unpack(SKILL_CONTENT)).is_err());
     let bytes = manager.export_archive(&installed.installation_id).unwrap();
     drop(manager);
     let manager = open().with_offline_plugins(&CATALOG).unwrap();

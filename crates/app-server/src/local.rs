@@ -1451,12 +1451,8 @@ fn open_plugin_manager(
         profile.join("extensions-manager"),
         providers,
     )
-    .and_then(|manager| {
-        manager.with_offline_plugins(include_bytes!(
-            "../../../resources/product-services/offline-plugins.json"
-        ))
-    })
     .map_err(|error| OpenAppServerError(error.to_string()))?;
+    let manager = manager.with_offline_catalog(crate::server::product_resources::offline_plugins);
     Ok(manager.with_mcp_interpreters(move |kind| {
         let name = match kind {
             ash_core_plugins::RuntimeKind::Python => "python",

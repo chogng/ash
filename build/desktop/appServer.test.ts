@@ -97,6 +97,31 @@ test('language publication only covers launch fields and bundled scripts', t => 
 	assert.ok(!isLanguage('extensions/rust/package.json'));
 });
 
+test('only the two product catalogs publish independently, without the host build callback', async t => {
+	const completed = Promise.withResolvers<void>();
+	const calls: string[][] = [];
+	const save = mockSourceChanges(t);
+	t.mock.method(childProcess, 'spawn', (_command: string, args: string[]) => {
+		calls.push(args);
+		const child = new ChildProcess();
+		setImmediate(() => child.emit('close', 0, null));
+		return child;
+	});
+	syncBuiltinESMExports();
+	let publications = 0;
+	const stop = await watchAppServer({
+		skipInitial: true, onDidBuild: async () => { publications++; },
+		log: event => { if (event === 'Build completed') completed.resolve(); },
+	});
+	t.after(stop);
+	save('product-services/extensions-root.json', false, 'resources');
+	save('extension-recommendations.json', false, 'resources');
+	save('product-services\\offline-plugins.json', false, 'resources');
+	await completed.promise;
+	assert.equal(publications, 0);
+	assert.deepEqual(calls, ['extension-recommendations', 'offline-plugins'].map(name => pythonCommand(['-B', 'build/desktop/develop.py', '--extension-only', name]).args));
+});
+
 test('language edits only publish the affected extensions, without the host build callback', async t => {
 	const completed = Promise.withResolvers<void>();
 	const calls: string[][] = [];
@@ -146,24 +171,24 @@ test('native code and GitHub catalog edits bypass backend publication while a mi
 	save('src/commands.rs', false, 'extensions/git');
 	save('src/timeline.rs', false, 'extensions/git');
 	save('agent/tools.yaml', false, 'extensions/github');
-	save('ext/app-tools/verdict/src/main.rs');
-	save('ext/connectors/catalog/src/main.rs');
-	save('realtime-voice/policy/src/main.rs');
-	save('voice-agent/policy/src/main.rs');
+	const helpers = [
+		'ext/app-tools/verdict', 'ext/connectors/catalog', 'realtime-voice/policy', 'voice-agent/policy',
+		'chatgpt/usage', 'glm/usage', 'kimi/usage', 'supergrok/usage',
+	];
+	for (const helper of helpers) save(`${helper}/src/main.rs`);
 	await extension.promise;
 	assert.equal(publications, 0);
-	assert.deepEqual(calls, ['app-tools', 'connectors', 'realtime-voice', 'voice-agent', 'git', 'github'].map(name => pythonCommand(['-B', 'build/desktop/develop.py', '--extension-only', name]).args));
-	save('ext/app-tools/verdict/src/main.rs');
-	save('ext/connectors/catalog/src/main.rs');
-	save('realtime-voice/policy/src/main.rs');
-	save('voice-agent/policy/src/main.rs');
+	const names = ['chatgpt', 'app-tools', 'connectors', 'glm', 'kimi', 'realtime-voice', 'supergrok', 'voice-agent', 'git', 'github'];
+	assert.deepEqual(calls, names.map(name => pythonCommand(['-B', 'build/desktop/develop.py', '--extension-only', name]).args));
+	for (const helper of helpers) save(`${helper}/src/main.rs`);
+	save('chatgpt/src/account.rs');
 	save('src/commands.rs', false, 'extensions/git');
 	save('ext/app-tools/src/tool.rs');
 	save('ext/connectors/src/oauth.rs');
 	save('voice-agent/src/session.rs');
 	await runtime.promise;
 	assert.equal(publications, 1);
-	assert.deepEqual(calls[6], pythonCommand(['-B', 'build/desktop/develop.py', '--protocol-prepared']).args);
+	assert.deepEqual(calls[names.length], pythonCommand(['-B', 'build/desktop/develop.py', '--protocol-prepared']).args);
 });
 
 test('a PDF engine edit builds only the worker while a mixed save publishes the runtime', async t => {
@@ -593,7 +618,7 @@ test('macOS backend watching does not subscribe to the repository or its build c
 	const stop = await watchAppServer({ skipInitial: true });
 	t.after(stop);
 	const extensions = Object.keys(JSON.parse(fs.readFileSync(join(repositoryRoot, 'build/source-layout.json'), 'utf8')).nativeExtensionBinaries);
-	assert.deepEqual(new Set(paths), new Set(['crates', 'sdk/rust', 'remote-server', ...[...extensions, ...languageExtensions].map(name => `extensions/${name}`), 'Cargo.toml', 'Cargo.lock'].map(file => join(repositoryRoot, file))));
+	assert.deepEqual(new Set(paths), new Set(['crates', 'sdk/rust', 'remote-server', 'resources', ...[...extensions, ...languageExtensions].map(name => `extensions/${name}`), 'Cargo.toml', 'Cargo.lock'].map(file => join(repositoryRoot, file))));
 	stop();
 	assert.equal(closed, paths.length);
 });

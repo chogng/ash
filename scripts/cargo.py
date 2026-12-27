@@ -13,6 +13,7 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT))
 
+from build.lib.package_binaries import INTERNAL_PROGRAMS  # noqa: E402
 from build.lib.cargo_selection import cargo_command_packages  # noqa: E402
 from build.lib.cargo import (  # noqa: E402
     cargo_artifact_executable,
@@ -513,13 +514,8 @@ def main(arguments: list[str] | None = None) -> int:
             and "--no-run" not in cargo_arguments
             and packages.intersection({"ash-app-server", "ash-app-server-runtime"})
         ):
-            for variable, binary in (
-                ("ASH_MARKDOWN_MATH_BIN", "ash-markdown-math"),
-                ("ASH_CONNECTORS_CATALOG_BIN", "ash-connectors-catalog"),
-                ("ASH_DICTATION_POLICY_BIN", "ash-dictation-policy"),
-                ("ASH_VOICE_POLICY_BIN", "ash-voice-policy"),
-                ("ASH_DEBUG_LLDB_BIN", "ash-debug-lldb"),
-            ):
+            for binary in ("ash-markdown-math", *INTERNAL_PROGRAMS, "ash-debug-lldb"):
+                variable = binary.upper().replace("-", "_") + "_BIN"
                 if variable not in environment:
                     environment[variable] = prepare_test_executable(
                         args.cargo, cargo_arguments, environment, binary

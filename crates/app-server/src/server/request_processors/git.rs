@@ -94,6 +94,7 @@ use ash_protocol::HookEvent;
 use core_api::HookEventDecision;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
+use futures::future::BoxFuture;
 use serde_json::Value;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -1205,11 +1206,17 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         )
     }
 
-    pub(super) async fn git_graph(
-        &self,
-        connection_id: u64,
-        value: &Value,
-    ) -> Result<Value, RpcError> {
+    // Keep the graph future and its polling code out of dispatch_request's
+    // codegen unit. Poll it in the caller's Git invocation and permit scope.
+    #[inline(never)]
+    pub(super) fn git_graph<'a>(
+        &'a self,
+        value: &'a Value,
+    ) -> BoxFuture<'a, Result<Value, RpcError>> {
+        Box::pin(self.graph_page(value))
+    }
+
+    async fn graph_page(&self, value: &Value) -> Result<Value, RpcError> {
         let params: GitGraphParams = decode(value)?;
         if params.limit == 0 || params.limit > MAX_GIT_GRAPH_PAGE_SIZE {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
@@ -1228,7 +1235,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 .git_runtime_service()?
                 .graph_for(
                     params.repository_id.as_deref(),
-                    connection_id,
+                    self.connection.connection_id,
                     limit,
                     params.cursor.as_deref(),
                     params.revisions.as_deref(),

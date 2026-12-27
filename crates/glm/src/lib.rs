@@ -50,13 +50,13 @@ pub const ZAI_PROVIDER_ID: &str = "zai-coding-plan";
 pub const BIGMODEL_START_PLAN_PROVIDER_ID: &str = "bigmodel-start-plan";
 pub const ZAI_START_PLAN_PROVIDER_ID: &str = "zai-start-plan";
 /// Eligible model buckets from the current account's Start Plan, including exhausted buckets.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct StartPlanUsage {
     pub plans: Vec<String>,
     pub limits: Vec<StartPlanLimit>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct StartPlanLimit {
     pub id: String,
     pub name: String,

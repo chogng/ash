@@ -1,4 +1,8 @@
 {
+  "productResources": {
+    "extension-recommendations": "extension-recommendations.json",
+    "offline-plugins": "product-services/offline-plugins.json"
+  },
   "languageExtensionFields": {
     "rust": ["initializeFromSettings", "initializationOptions"],
     "typescript-basics": ["entrypoint"]
@@ -6,19 +10,43 @@
   "internalExtensionBinaries": {
     "app-tools": {
       "program": "ash-app-tools-verdict",
-      "source": "crates/ext/app-tools/verdict/src/"
+      "source": "crates/ext/app-tools/verdict/src/",
+      "component": "appToolsVerdict"
     },
     "connectors": {
       "program": "ash-connectors-catalog",
-      "source": "crates/ext/connectors/catalog/src/"
+      "source": "crates/ext/connectors/catalog/src/",
+      "component": "connectorsCatalog"
     },
     "realtime-voice": {
       "program": "ash-dictation-policy",
-      "source": "crates/realtime-voice/policy/src/"
+      "source": "crates/realtime-voice/policy/src/",
+      "component": "dictationPolicy"
     },
     "voice-agent": {
       "program": "ash-voice-policy",
-      "source": "crates/voice-agent/policy/src/"
+      "source": "crates/voice-agent/policy/src/",
+      "component": "voicePolicy"
+    },
+    "chatgpt": {
+      "program": "ash-chatgpt-usage",
+      "source": "crates/chatgpt/usage/src/",
+      "component": "chatgptUsage"
+    },
+    "glm": {
+      "program": "ash-glm-usage",
+      "source": "crates/glm/usage/src/",
+      "component": "glmUsage"
+    },
+    "kimi": {
+      "program": "ash-kimi-usage",
+      "source": "crates/kimi/usage/src/",
+      "component": "kimiUsage"
+    },
+    "supergrok": {
+      "program": "ash-supergrok-usage",
+      "source": "crates/supergrok/usage/src/",
+      "component": "supergrokUsage"
     }
   },
   "nativeExtensionBinaries": {

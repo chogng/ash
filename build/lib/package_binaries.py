@@ -8,6 +8,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Dict, Mapping, Optional
 
+from build.lib.cargo import read_source_layout
 from build.lib.cargo import cargo_artifact_executable
 from build.lib.cargo import cargo_rendered_diagnostic
 from build.lib.cargo import parse_cargo_message
@@ -19,6 +20,17 @@ from build.lib.targets import TargetSpec
 from build.lib.cargo_selection import cargo_command_packages
 from build.lib.development_build import DevelopmentBuildPlan
 from build.protocol.generate import generate_protocol
+
+
+# The watcher, packaging and test harness use the same set of standalone programs.
+INTERNAL_PROGRAMS = {
+    item["program"]: item["component"]
+    for item in read_source_layout()["internalExtensionBinaries"].values()
+}
+
+
+def internal_program_option(name: str) -> str:
+    return f"--{name.removeprefix('ash-')}-bin"
 
 
 _BINARIES = {
@@ -50,10 +62,7 @@ _BINARIES = {
     ),
     "ash-app-server": ("ash-app-server", "--server-bin"),
     "ash-pdf-worker": ("ash-pdf-worker", "--pdf-worker-bin"),
-    "ash-app-tools-verdict": ("ash-app-tools-verdict", "--app-tools-verdict-bin"),
-    "ash-connectors-catalog": ("ash-connectors-catalog", "--connectors-catalog-bin"),
-    "ash-dictation-policy": ("ash-dictation-policy", "--dictation-policy-bin"),
-    "ash-voice-policy": ("ash-voice-policy", "--voice-policy-bin"),
+    **{name: (name, internal_program_option(name)) for name in INTERNAL_PROGRAMS},
     "ash-app-server-daemon": ("ash-app-server-daemon", "--app-server-daemon-bin"),
     "ash-code-mode-host": ("ash-code-mode-host", "--code-mode-host-bin"),
     "ash-computer-use": ("ash-computer-use", "--computer-use-bin"),
@@ -161,10 +170,7 @@ def build_binaries(
     local_hosts = {
         "ash-computer-use",
         "ash-pdf-worker",
-        "ash-app-tools-verdict",
-        "ash-connectors-catalog",
-        "ash-dictation-policy",
-        "ash-voice-policy",
+        *INTERNAL_PROGRAMS,
     }
     if not joint_media:
         local_hosts |= media_hosts

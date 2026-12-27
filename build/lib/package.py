@@ -18,6 +18,8 @@ from build.builtin import (
     write_builtin_extension_index,
 )
 from build.lib.tree import copy_regular_tree
+from build.lib.package_binaries import INTERNAL_PROGRAMS
+from build.lib.product_resources import PRODUCT_RESOURCES, read_product_resource
 
 from .bubblewrap import BubblewrapResolution
 from .node import NodeResolution
@@ -95,10 +97,7 @@ def build_package_directory(
     computer_use_binary: Optional[Path] = None,
     *,
     pdf_worker_binary: Path,
-    app_tools_verdict_binary: Path,
-    connectors_catalog_binary: Path,
-    dictation_policy_binary: Path,
-    voice_policy_binary: Path,
+    internal_programs: Mapping[str, Path],
     github_mcp_binary: Path,
     bundle_agent_tools: bool = False,
 ) -> None:
@@ -158,10 +157,10 @@ def build_package_directory(
         executables = {
             "appServer": str(server_binary),
             "pdfWorker": str(pdf_worker_binary),
-            "appToolsVerdict": str(app_tools_verdict_binary),
-            "connectorsCatalog": str(connectors_catalog_binary),
-            "dictationPolicy": str(dictation_policy_binary),
-            "voicePolicy": str(voice_policy_binary),
+            **{
+                component: str(internal_programs[name])
+                for name, component in INTERNAL_PROGRAMS.items()
+            },
             "remote": str(remote_binary),
             "remoteHost": str(remote_host_binary),
             "remoteServer": str(remote_server_binary),
@@ -340,6 +339,10 @@ def assemble_package(staging: Path, inputs: dict) -> None:
         resources / "product-services",
         "product services",
     )
+    for name, relative in PRODUCT_RESOURCES.items():
+        (resources / relative).write_bytes(
+            read_product_resource(source_root / "resources", name)
+        )
     for kind in ("livekit", "media"):
         if inputs.get(f"{kind}Package") is not None:
             (resources / "capabilities").mkdir(exist_ok=True)
@@ -702,6 +705,8 @@ def validate_package_directory(package: Path, spec: TargetSpec) -> None:
     validate_builtin_skills(package / "ash-resources" / "skills")
     _validate_builtin_extensions(package / "ash-resources" / "extensions")
     validate_product_services(package / "ash-resources" / "product-services")
+    for name in PRODUCT_RESOURCES:
+        read_product_resource(package / "ash-resources", name)
     remote_catalog = metadata.get("remoteRuntimeCatalog")
     if remote_catalog is not None:
         if (
@@ -805,16 +810,11 @@ def system_signing_artifacts(package: Path, spec: TargetSpec) -> Dict[str, Path]
             "appServerDaemon": package / "bin" / spec.app_server_daemon_name,
             "pdfWorker": package
             / LAYOUT["binaries"]["pdfWorker"].format(exe=spec.executable_suffix),
-            "appToolsVerdict": package
-            / LAYOUT["binaries"]["appToolsVerdict"].format(exe=spec.executable_suffix),
-            "connectorsCatalog": package
-            / LAYOUT["binaries"]["connectorsCatalog"].format(
-                exe=spec.executable_suffix
-            ),
-            "dictationPolicy": package
-            / LAYOUT["binaries"]["dictationPolicy"].format(exe=spec.executable_suffix),
-            "voicePolicy": package
-            / LAYOUT["binaries"]["voicePolicy"].format(exe=spec.executable_suffix),
+            **{
+                component: package
+                / LAYOUT["binaries"][component].format(exe=spec.executable_suffix)
+                for component in INTERNAL_PROGRAMS.values()
+            },
             "codeModeHost": package / "bin" / spec.code_mode_host_name,
             "gitExtension": package
             / "bin"
@@ -914,10 +914,7 @@ def record_system_signing(
             "cli",
             "codeModeHost",
             "pdfWorker",
-            "appToolsVerdict",
-            "connectorsCatalog",
-            "dictationPolicy",
-            "voicePolicy",
+            *INTERNAL_PROGRAMS.values(),
             "jsExtensionHost",
             "gitExtension",
             "markdownMath",

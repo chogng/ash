@@ -10,7 +10,7 @@ export interface ExtensionTips {
 	readonly web: readonly ProductExtensionTip[];
 }
 
-/** Validates product-owned release data once, without accepting paths or executable commands from extensions. */
+/** Validates one product snapshot, without accepting paths or executable commands from extensions. */
 export function readExtensionTips(value: unknown): ExtensionTips {
 	const record = (value: unknown): Record<string, unknown> => {
 		if (!value || typeof value !== 'object' || Array.isArray(value)) { throw new TypeError('Invalid extension recommendation catalog'); }
@@ -29,7 +29,7 @@ export function readExtensionTips(value: unknown): ExtensionTips {
 	const root = record(value);
 	if (root.schemaVersion !== 1 || Object.keys(root).some(key => !['schemaVersion', 'projects', 'executables', 'keymaps', 'remote', 'web'].includes(key))) { throw new TypeError('Unsupported extension recommendation catalog'); }
 	return {
-		projects: entries(root.projects).map(entry => ({ filename: text(entry.filename, /^[a-zA-Z0-9_.-]+$/u), language: text(entry.language, /^[a-z0-9][a-z0-9._-]*$/u) })),
+		projects: entries(root.projects).map(entry => ({ filename: text(entry.filename, /^(?!\.{1,2}$)[a-zA-Z0-9_.-]{1,255}$/u), language: text(entry.language, /^[a-z0-9][a-z0-9._-]*$/u) })),
 		executables: entries(root.executables).map(entry => {
 			if (!Array.isArray(entry.executables) || !entry.executables.length || entry.executables.length > 10 || typeof entry.important !== 'boolean') { throw new TypeError('Invalid executable recommendation'); }
 			return { ...tip(entry), executables: entry.executables.map(value => text(value, /^[a-z0-9][a-z0-9._-]{0,63}$/u)), important: entry.important };
@@ -38,4 +38,5 @@ export function readExtensionTips(value: unknown): ExtensionTips {
 	};
 }
 
+/** Local fallback when the connected host predates product snapshots or is offline. */
 export const extensionTips = readExtensionTips(bundledTips);

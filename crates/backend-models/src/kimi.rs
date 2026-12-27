@@ -3,6 +3,7 @@
 use chrono::DateTime;
 use chrono::FixedOffset;
 use serde::Deserialize;
+use serde::Serialize;
 
 /// The account fields displayed by the official Kimi Code client.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -13,13 +14,13 @@ pub struct Account {
     pub user_level_name: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct QuotaWindow {
     pub used_ratio: f64,
     pub reset_time: Option<DateTime<FixedOffset>>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct QuotaWindows {
     pub limit_5h: Option<QuotaWindow>,
     pub limit_7d: Option<QuotaWindow>,
@@ -72,7 +73,7 @@ pub struct SubscriptionStats {
 }
 
 /// Connect JSON omits zero-valued scalars. An absent balance is distinct from zero usage.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonthlyBalance {
     #[serde(default, alias = "amount_used_ratio")]

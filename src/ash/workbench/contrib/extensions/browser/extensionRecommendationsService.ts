@@ -1,4 +1,4 @@
-import { extensionTips, type ProductExtensionTip } from '../../../../platform/extensionManagement/common/extensionTipsService.js';
+import { extensionTips, type ExtensionTips, type ProductExtensionTip } from '../../../../platform/extensionManagement/common/extensionTipsService.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
 import { localize, onDidChangeLanguage } from '../../../../nls.js';
@@ -27,7 +27,6 @@ import { ExtensionRecommendationReason, IExtensionIgnoredRecommendationsService,
 
 const recentKey = 'extensionsAssistant/recentRecommendations';
 const recentDuration = 7 * 24 * 60 * 60 * 1000;
-const projectLanguages = extensionTips.projects;
 
 /** Derives recommendations from the current editors, language catalog and workspace declarations. */
 export class ExtensionRecommendationsService extends Disposable implements IExtensionRecommendationsService {
@@ -36,6 +35,7 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 	private readonly watches = this._register(new DisposableStore());
 	private readonly requestedResources = new Map<string, URI>();
 	private generation = 0;
+	private projectLanguages = extensionTips.projects;
 	private pending: Promise<ExtensionRecommendationsSnapshot> | undefined;
 	private collectionQueue: Promise<unknown> = Promise.resolve();
 
@@ -108,8 +108,9 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 
 	private async collect(generation: number): Promise<ExtensionRecommendationsSnapshot> {
 		const folders = this.workspace.getWorkspace().folders;
-		const [declared, configs, installed, serverLanguages] = await Promise.all([
+		const [declared, configs, installed, environment, serverLanguages] = await Promise.all([
 			this.getWorkspaceRecommendations(), this.configs.getExtensionsConfigs(), this.packages.listInstalled(),
+			this.target === ExtensionUiTarget.IDE ? this.packages.recommendationEnvironment().catch(() => undefined) : undefined,
 			Promise.all(folders.map(async folder => {
 				try {
 					// Discovery advertises enabled servers before first use without launching them.
@@ -118,6 +119,9 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 				} catch { return [folder.id, new Set<string>()] as const; }
 			})).then(entries => new Map(entries)),
 		]);
+		if (this.isDisposed || generation !== this.generation) { throw new CancellationError(); }
+		const catalog = environment?.catalog ?? extensionTips;
+		this.projectLanguages = catalog.projects;
 		const excluded = new Set([
 			...this.ignored.globalIgnoredRecommendations,
 			...configs.flatMap(config => config.unwantedRecommendations).map(identity),
@@ -228,7 +232,7 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 			}
 		}));
 		// Stronger file and project evidence must win over host-tool discovery for the same package.
-		await this.collectProductRecommendations(add);
+		await this.collectProductRecommendations(add, catalog, environment?.executables ?? []);
 		if (this.isDisposed || generation !== this.generation) { throw new CancellationError(); }
 		const recent = this.readRecent();
 		for (const recommendation of recommendations.values()) {
@@ -254,20 +258,16 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 		catch { return undefined; }
 	}
 
-	private async collectProductRecommendations(add: (recommendation: ExtensionRecommendation) => void): Promise<void> {
+	private async collectProductRecommendations(add: (recommendation: ExtensionRecommendation) => void, catalog: ExtensionTips, executables: readonly string[]): Promise<void> {
 		const remoteWorkspace = !!this.workspace.getWorkspace().remoteAuthority || !!this.remote.connection && this.remote.connection.kind !== 'local';
-		const candidates: { tip: ProductExtensionTip; reason: string; executable?: boolean; }[] = (this.target === ExtensionUiTarget.IDE ? extensionTips.keymaps : []).map(tip => ({ tip, reason: localize({ bundle: 'ash.extensions', key: 'keymapRecommendationReason' }, 'Keymap recommended for {0}', tip.name) }));
-		if (remoteWorkspace && this.target === ExtensionUiTarget.IDE) { candidates.push(...extensionTips.remote.map(tip => ({ tip, reason: localize({ bundle: 'ash.extensions', key: 'remoteRecommendationReason' }, 'Recommended for remote workspaces') }))); }
-		if (isWeb) { candidates.push(...extensionTips.web.map(tip => ({ tip, reason: localize({ bundle: 'ash.extensions', key: 'webRecommendationReason' }, 'Recommended for Ash in a browser') }))); }
-		try {
-			const tips = (this.target === ExtensionUiTarget.IDE ? extensionTips.executables : []);
-			const environment = tips.length ? await this.packages.recommendationEnvironment() : undefined;
-			for (const tip of tips) {
-				if (tip.executables.some(name => environment?.executables.includes(name))) {
-					candidates.push({ tip, reason: localize({ bundle: 'ash.extensions', key: 'executableRecommendationReason' }, 'Recommended because {0} is available on this host', tip.name), executable: true });
-				}
+		const candidates: { tip: ProductExtensionTip; reason: string; executable?: boolean; }[] = (this.target === ExtensionUiTarget.IDE ? catalog.keymaps : []).map(tip => ({ tip, reason: localize({ bundle: 'ash.extensions', key: 'keymapRecommendationReason' }, 'Keymap recommended for {0}', tip.name) }));
+		if (remoteWorkspace && this.target === ExtensionUiTarget.IDE) { candidates.push(...catalog.remote.map(tip => ({ tip, reason: localize({ bundle: 'ash.extensions', key: 'remoteRecommendationReason' }, 'Recommended for remote workspaces') }))); }
+		if (isWeb) { candidates.push(...catalog.web.map(tip => ({ tip, reason: localize({ bundle: 'ash.extensions', key: 'webRecommendationReason' }, 'Recommended for Ash in a browser') }))); }
+		for (const tip of catalog.executables) {
+			if (tip.executables.some(name => executables.includes(name))) {
+				candidates.push({ tip, reason: localize({ bundle: 'ash.extensions', key: 'executableRecommendationReason' }, 'Recommended because {0} is available on this host', tip.name), executable: true });
 			}
-		} catch { /* Older or disconnected hosts still support file and workspace recommendations. */ }
+		}
 		await Promise.all(candidates.map(async ({ tip, reason, executable }) => {
 			try {
 				const details = await this.packages.get(tip.id);
@@ -291,7 +291,7 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 	}
 
 	private projectResources(): { resource: URI; language: string; }[] {
-		return this.target !== ExtensionUiTarget.IDE ? [] : this.workspace.getWorkspace().folders.flatMap(folder => projectLanguages.map(tip => ({ resource: URI.joinPath(folder.uri, tip.filename), language: tip.language })));
+		return this.target !== ExtensionUiTarget.IDE ? [] : this.workspace.getWorkspace().folders.flatMap(folder => this.projectLanguages.map(tip => ({ resource: URI.joinPath(folder.uri, tip.filename), language: tip.language })));
 	}
 	private watchProjects(): void {
 		this.watches.clear();

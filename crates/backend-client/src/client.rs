@@ -151,13 +151,17 @@ impl<'a> Client<'a> {
         body: Vec<u8>,
         cancellation: &CancellationToken,
     ) -> Result<ClientResponse, RequestError> {
+        cancellation.check().map_err(|_| RequestError::Cancelled)?;
         let request = self
             .target
             .request(method, url.as_str(), extra_headers.to_vec(), body)?;
         let response = self
             .client
             .execute_async(&request, cancellation, None)
-            .await?;
+            .await;
+        // An injected transport can finish even after the account request was cancelled.
+        cancellation.check().map_err(|_| RequestError::Cancelled)?;
+        let response = response?;
         if !response.is_success() {
             return Err(RequestError::HttpStatus(response.status()));
         }

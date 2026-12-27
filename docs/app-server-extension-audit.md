@@ -1,6 +1,6 @@
 # App Server 扩展职责审计
 
-2026-12-26，Ash `5545a86496`。本次按日常业务编辑的重编范围、现有扩展的承接能力和迁移风险排序。下文记录审计时的基线与建议。P0 已接入七个扩展，使用方式和实测见[独立更新内置 Rust 编辑器扩展](build.md#独立更新内置-rust-编辑器扩展)。P1.1 已迁移[GitHub 工具目录](build.md#独立更新-github-工具目录)。P1.2 已接入[Rust 初始化配置和 TypeScript 入口](build.md#独立更新语言服务配置)。P1.3 已迁移[Symphony 的 GitHub 同步和 PR 写操作](#p13-symphony-同步与-pr-写操作)。P2 已迁移[比较判决校验](build.md#独立更新比较判决规则)、[连接器操作规则](build.md#独立更新连接器操作规则)和[听写与语音会话规则](build.md#独立更新听写和语音会话规则)。其余各项仍为建议。
+2026-12-26，Ash `5545a86496`。本次按日常业务编辑的重编范围、现有扩展的承接能力和迁移风险排序。下文记录审计时的基线与建议。P0 已接入七个扩展，使用方式和实测见[独立更新内置 Rust 编辑器扩展](build.md#独立更新内置-rust-编辑器扩展)。P1.1 已迁移[GitHub 工具目录](build.md#独立更新-github-工具目录)。P1.2 已接入[Rust 初始化配置和 TypeScript 入口](build.md#独立更新语言服务配置)。P1.3 已迁移[Symphony 的 GitHub 同步和 PR 写操作](#p13-symphony-同步与-pr-写操作)。P2 已迁移[比较判决校验](build.md#独立更新比较判决规则)、[连接器操作规则](build.md#独立更新连接器操作规则)、[听写与语音会话规则](build.md#独立更新听写和语音会话规则)、[账号用量规则](build.md#独立更新账号用量规则)和[扩展推荐与离线插件清单](build.md#独立更新扩展推荐和离线插件清单)。
 
 **首个编译试点选 Git，首个业务迁移选 GitHub 工具目录。** 审计时 Git 已有独立程序，仍有源码被编进 App Server。GitHub 已有 API 和认证两个 Provider，工具定义和部分服务规则分散在宿主。两项均复用现有扩展，无需新建 `ash-app-server-github`。
 
@@ -87,8 +87,26 @@
 | [app_tools.rs](../crates/app-server/src/server/request_processors/app_tools.rs) 的 `complete_attempt_comparison`                                           | [app-tools 校验器](../crates/ext/app-tools/verdict/src/main.rs) 已接管评判角色、已完成候选、推荐项、去重及 UTF-16 上限                                                                 | 从当前 Thread 和 Turn 读取冻结证据，验证已成功读取且只提交一次。禁止调用者传入替代证据     |
 | [connectors.rs](../crates/app-server/src/server/request_processors/connectors.rs) 的 `connector/list`                                                      | [connectors 扩展](../crates/ext/connectors/catalog/src/main.rs) 已接管 `connector_dto`、`oauth_connected_actions` 和登录方式选择                                                       | 负责协议映射、调用方身份、版本检查和密钥服务接入。保留断连后凭据清理重试                   |
 | [dictation.rs](../crates/app-server/src/server/request_processors/dictation.rs) 与 [voice.rs](../crates/app-server/src/server/request_processors/voice.rs) | [realtime-voice](../crates/realtime-voice/policy/src/main.rs) 已接管模型、协议、语言表和清理规则，[voice-agent](../crates/voice-agent/policy/src/main.rs) 已接管会话策略和任务播报规则 | 本机媒体准入、通话与听写互斥、输入租约、设备权限、取消和用量归属。`media-preview` 负责预览 |
-| [account.rs](../crates/app-server/src/server/request_processors/account.rs) 的用量转换                                                                     | 让已有 ChatGPT、Kimi、GLM、SuperGrok 服务输出归一化的用量窗口和重置时间                                                                                                                | 保留登录选择、发起连接、取消、错误和协议投影。模型账号与 GitHub 账号各有独立授权           |
-| [扩展推荐](../crates/app-server/src/server/extension_recommendations.rs) 和 [本地装配](../crates/app-server/src/local.rs) 的离线插件配置                   | 若配置编辑频繁，改读经校验的产品资源，和 P0 共用发布校验                                                                                                                               | 仅探测产品批准的程序名，不接受第三方包要求的任意路径探测，不启动被探测程序                 |
+| [account.rs](../crates/app-server/src/server/request_processors/account.rs) 的用量转换                                                                     | [四个供应商程序](build.md#独立更新账号用量规则)已接管额度窗口、重置时间、用量和余额转换                                                                                                | 保留登录选择、凭据、网络请求、权限、取消和协议投影。用量展示不能授予模型访问权             |
+| [扩展推荐](../crates/app-server/src/server/extension_recommendations.rs) 和 [本地装配](../crates/app-server/src/local.rs) 的离线插件配置                   | [两份产品资源](build.md#独立更新扩展推荐和离线插件清单)已独立发布。现有管理器按操作读取通过校验的快照                                                                                  | 仅探测产品批准的程序名，不接受第三方包要求的任意路径探测，不启动被探测程序                 |
+
+## P2 完成后的拆分判断
+
+**建议按实测热点逐项推广，暂缓整块拆分 Git、Language 和 Agent。** 两次试点都复用了包含 [`dispatch_request`](../crates/app-server/src/server.rs) 的大目标文件。优先选择频繁变化、修改时使分发文件失效、能用窄接口表达的规则。同步逻辑可先隔离到普通函数中，跨越异步等待的实现再评估装箱成本。每次用相同编辑复核对象复用和完整宿主耗时，高频路径同时检查分配和延迟。
+
+- [Git 图查询](../crates/app-server/src/server/request_processors/git.rs) 在原请求中等待装箱的 Future。修改分页上限时，[完整宿主增量构建中位数](build.md#2026-12-26-git-图查询分发隔离)从 69.54 秒降至 9.17 秒。宿主继续管理仓库调度、操作锁、读授权、连接游标和取消。
+- [Language 文本规则](../crates/app-server/src/server/request_processors/language_text.rs) 通过同步函数隔离编辑同步、保存及目标文本读取共享的 `MAX_LANGUAGE_TARGET_BYTES`。修改上限时，[完整宿主增量构建中位数](build.md#2026-12-26-language-文本大小限制隔离)从 70.380 秒降至 8.435 秒，四条高频路径的请求线程分配中位数不变，未观察到稳定的延迟回退。宿主继续管理文档版本、连接、权限、语言服务进程和取消。
+- Agent 工具结果预览已命中独立的小目标文件，暂不扩拆。Turn、审批和取消仍由宿主管理。
+
+同时复核[真实编辑耗时](build.md#2026-12-26-产品资源独立更新与-runtime-复测)和改动范围。沿用下文的提交区间，将当前 macOS 主程序 `.d` 中的 `crates/app-server/src/` 文件按文件名前缀分组，前缀后须接下划线或点。这个口径只用于估计编译影响，和下文按业务职责归组的口径不同。
+
+| 文件名前缀                                                        | 文件数 | 触及该组的提交 | 未改其他 runtime 源文件 | 也未改其他 `crates/` 编译输入 |
+| ----------------------------------------------------------------- | -----: | -------------: | ----------------------: | ----------------------------: |
+| `git`                                                             |      9 |             15 |                       1 |                             0 |
+| `language`、`syntax`                                              |      7 |              9 |                       0 |                             0 |
+| `agent`、`thread`、`turn`、`message_history`、`sessions`、`queue` |     16 |             45 |                       4 |                             0 |
+
+例如 Git 的那一次提交同时修改了协议和历史解析，Agent 的四次也涉及核心、工作树或协议。仅把这些代码移到 runtime 的上游依赖，仍可能触发 runtime 重编。提交可能合并多次本地保存，当前依赖记录也无法还原旧版本的编译，表中数字不能直接换算成节省的构建次数。
 
 ## 必须保留的宿主职责
 

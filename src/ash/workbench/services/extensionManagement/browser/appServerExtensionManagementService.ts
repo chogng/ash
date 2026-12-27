@@ -2,6 +2,7 @@ import { isRecord } from '../../../../base/common/types.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
+import { readExtensionTips } from '../../../../platform/extensionManagement/common/extensionTipsService.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionUpdatePolicy, ExtensionUpdatesSnapshot } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ExtensionsInstalledPackageDto, ExtensionsPackageSummaryDto } from '../../../../../../.build/protocol/typescript/index.js';
@@ -75,7 +76,10 @@ export class AppServerExtensionManagementService extends Disposable implements I
 
 	async recommendationEnvironment(): Promise<ExtensionsRecommendationEnvironment> {
 		const environment = await this.api.recommendationEnvironment();
-		return { platform: environment.platform, executables: environment.executables };
+		return {
+			platform: environment.platform, executables: environment.executables,
+			...(environment.catalog === undefined ? {} : { catalog: readExtensionTips(environment.catalog) }),
+		};
 	}
 
 	sources(): Promise<ExtensionRegistrySources> { return this.api.sources(); }

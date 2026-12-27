@@ -20,10 +20,11 @@ from build.download.artifacts import sha256
 from build.lib.aws_lc import ARTIFACT_ROOT as AWS_LC_ARTIFACT_ROOT
 from build.lib.aws_lc import configured_manifest as aws_lc_manifest
 from build.lib.cargo import read_source_layout
+from build.lib.product_resources import PRODUCT_RESOURCES
 from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.lib.bubblewrap import BubblewrapResolution, load_vendored_source
 from build.lib.executable import resolve_github_mcp
-from build.lib.package_binaries import build_binaries
+from build.lib.package_binaries import INTERNAL_PROGRAMS, build_binaries
 from build.lib.package import (
     EXTENSION_HOST_RESOURCES,
     LAYOUT,
@@ -349,10 +350,7 @@ def development_binary_inputs(spec: TargetSpec, *, desktop: bool) -> dict[str, N
         [
             "ash-app-server",
             "ash-pdf-worker",
-            "ash-app-tools-verdict",
-            "ash-connectors-catalog",
-            "ash-dictation-policy",
-            "ash-voice-policy",
+            *INTERNAL_PROGRAMS,
             "ash-remote",
             "ash-remote-host",
             "ash-remote-server",
@@ -535,6 +533,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         root / "crates/skills/assets",
         root / "extensions",
         root / "resources/product-services",
+        *(root / "resources" / path for path in PRODUCT_RESOURCES.values()),
         *(root / license["source"] for license in LAYOUT["licenses"]),
         *binaries.values(),
         livekit_binary,
@@ -593,10 +592,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             protocol_metadata=protocol,
             bundle_agent_tools=args.javascript_runtime == "host-provided-node",
             pdf_worker_binary=binaries["ash-pdf-worker"],
-            app_tools_verdict_binary=binaries["ash-app-tools-verdict"],
-            connectors_catalog_binary=binaries["ash-connectors-catalog"],
-            dictation_policy_binary=binaries["ash-dictation-policy"],
-            voice_policy_binary=binaries["ash-voice-policy"],
+            internal_programs={name: binaries[name] for name in INTERNAL_PROGRAMS},
             build_profile=PROFILE,
             windows_sandbox_binary=binaries.get("ash-windows-sandbox"),
             windows_sandbox_service_binary=binaries.get("ash-windows-sandbox-service"),

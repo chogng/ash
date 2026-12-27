@@ -30,7 +30,7 @@ pub struct Account {
 }
 
 /// Account access and billing settings, without Grok application feature switches.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Settings {
     pub subscription_tier: Option<String>,
     pub subscription_tier_display: Option<String>,
@@ -40,7 +40,7 @@ pub struct Settings {
 }
 
 /// USD cents. The upstream proto3 JSON contract omits `val` for zero.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Cent {
     #[serde(default, deserialize_with = "cent_value")]
     pub val: i64,
@@ -56,7 +56,7 @@ fn cent_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Erro
     .ok_or_else(|| D::Error::custom("invalid cent value"))
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsagePeriod {
     #[serde(rename = "type")]
@@ -81,7 +81,7 @@ pub struct BillingPeriodUsage {
 }
 
 /// Current credits contract, queried explicitly with `format=credits`.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Billing {
     pub credit_usage_percent: Option<f64>,
@@ -90,7 +90,7 @@ pub struct Billing {
     pub on_demand_used: Option<Cent>,
     pub prepaid_balance: Option<Cent>,
     pub is_unified_billing_user: Option<bool>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub history: Vec<BillingPeriodUsage>,
 }
 

@@ -99,6 +99,7 @@ agent-roles = { workspace = true }
 ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
 ash-attachments = { workspace = true }
 ash-collab = { workspace = true }
+ash-account-usage.workspace = true
 ash-chatgpt = { workspace = true }
 ash-config = { workspace = true }
 ash-connectors = { workspace = true }
@@ -113,6 +114,7 @@ ash-debug-manager = { workspace = true }
 ash-external-ext = { workspace = true }
 ash-extension-api = { workspace = true }
 ash-mcp-extension = { workspace = true }
+ash-file-identity.workspace = true
 ash-file-system = { workspace = true }
 ash-file-watcher = { workspace = true }
 ash-git = { workspace = true }

@@ -8,6 +8,7 @@ export type ExtensionsCapabilityKind = 'skill' | 'mcp' | 'cli' | 'connector' | '
 export enum ExtensionUiTarget { IDE = 'ide', Agents = 'agents' }
 
 export interface ExtensionsRecommendationEnvironment {
+	readonly catalog?: import('./extensionTipsService.js').ExtensionTips;
 	readonly platform: 'macos' | 'linux' | 'windows' | 'other';
 	readonly executables: readonly string[];
 }
