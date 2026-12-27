@@ -81,7 +81,7 @@ export class SessionsListRenderedRows {
 		return this.mounted.get(element.id)?.button?.getAttribute('aria-label') ?? element.data.title;
 	}
 
-	updateChildren(tree: WorkbenchObjectTree<SessionListElement>, branches: readonly ObjectTreeElement<SessionListElement>[], dragAndDrop: SessionsListDragAndDrop, filtering: boolean): void {
+	updateChildren(tree: WorkbenchObjectTree<SessionListElement>, branches: readonly ObjectTreeElement<SessionListElement>[], dragAndDrop: SessionsListDragAndDrop): void {
 		this.firstId = branches[0]?.element.id;
 		const sameStructure = (children: readonly ObjectTreeElement<SessionListElement>[], nodes: readonly ObjectTreeNode<SessionListElement>[]): boolean => {
 			let same = children.length === nodes.length;
@@ -100,7 +100,7 @@ export class SessionsListRenderedRows {
 			}
 			return same;
 		};
-		if (!sameStructure(branches, tree.model.rootNodes) || filtering) {
+		if (!sameStructure(branches, tree.model.rootNodes)) {
 			tree.setChildren(branches);
 			return;
 		}

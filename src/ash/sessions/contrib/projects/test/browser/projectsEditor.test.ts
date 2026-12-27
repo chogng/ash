@@ -1361,7 +1361,7 @@ suite('Projects toolbar', () => {
 			await expect(search).toBeHidden();
 			await trigger.press('ArrowRight');
 			await expect(filter).toBeFocused();
-			await filter.press('ControlOrMeta+f');
+			await filter.press(process.platform === 'darwin' ? 'Control+Meta+k' : 'Control+Alt+k');
 			await expect(catalog.getByRole('searchbox')).toHaveCount(0);
 			const searchDialog = page.locator('.ash-sessions-search-dialog');
 			const query = searchDialog.getByRole('combobox');

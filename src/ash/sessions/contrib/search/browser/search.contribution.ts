@@ -2,7 +2,7 @@ import { localize, localize2 } from '../../../../nls.js';
 import '../../../../workbench/contrib/searchEditor/browser/searchEditor.contribution.js';
 import { OpenNewEditorCommandId } from '../../../../workbench/contrib/searchEditor/browser/constants.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../../../workbench/contrib/files/common/files.js';
-import { ActiveEditorContext, ResourceSchemeContext, SideBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, IsSessionsWindowContext, ResourceSchemeContext, SideBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
 import { SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
@@ -26,7 +26,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { SessionsEditorToolContext, SessionsListFocusContext, SessionsSidebarFocusContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { SessionsEditorToolContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { canSearchFiles, NEW_SEARCH_TAB_COMMAND_ID } from '../../editor/browser/addTabActions.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -88,8 +88,9 @@ registerAction2(
 				},
 				keybinding: {
 					weight: KeybindingWeight.SessionsContrib,
-					primary: Keybinding.single(logicalKey('f', { primaryKey: true })),
-					when: ContextKeyExpr.or(ContextKeyExpr.and(SessionsSidebarFocusContext.isEqualTo(true), ContextKeyExpr.not(SessionsListFocusContext.key)), ContextKeyExpr.has('sessionsProjectsListFocused')),
+					primary: Keybinding.single(logicalKey('k', { ctrlKey: true, altKey: true })),
+					mac: { primary: Keybinding.single(logicalKey('k', { ctrlKey: true, metaKey: true })) },
+					when: IsSessionsWindowContext.isEqualTo(true),
 				},
 			});
 		}

@@ -1,11 +1,10 @@
-import { SessionsListSearchFilter } from './sessionsListSearch.js';
 import { addDisposableListener, isHTMLElement } from '../../../../../base/browser/dom.js';
 import type { IListStyles } from '../../../../../base/browser/ui/list/listWidget.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
-import { defaultFindWidgetStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
 import type { ISessionsListModelService, ISessionsListTreeNode, SessionsListMode } from '../sessionsListModelService.js';
 import { sessionOrderActions } from './sessionsListActions.js';
@@ -18,14 +17,12 @@ import type { SessionListElement } from './sessionsListCommon.js';
 import { SessionItemTemplate } from './sessionsListRenderers.js';
 
 export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
-	private findOrigin?: string;
 	private requestedRow: string | undefined;
 	private currentRow: string | undefined;
 	get currentId(): string | undefined { return this.currentRow; }
 	private readonly dragAndDrop: SessionsListDragAndDrop;
 
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly renderedRows: SessionsListRenderedRows, optionsForRows: {
-		readonly searchFields: (element: SessionListElement) => string;
 		readonly trackSelection: boolean;
 		readonly styles?: IListStyles;
 	}, private readonly order: {
@@ -66,9 +63,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			modelOptions: { identityProvider: { getId: element => element.id }, preserveCollapseStateByIdentity: false },
 			indent: 0,
 			defaultIndent: 0,
-			keyboardNavigationLabelProvider: new SessionsListSearchFilter(optionsForRows.searchFields),
-			findMode: 'filter',
-			findWidgetStyles: defaultFindWidgetStyles,
 			virtualDelegate: renderedRows,
 			virtualized: virtual,
 			onWillRender: () => projectMotion?.willRender(),
@@ -100,14 +94,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		this._register(dnd);
 		this.element.classList.add('ash-sidebar-tree', 'ash-sessions-list-tree');
 		this.element.tabIndex = -1;
-		this._register(this.onDidChangeFind(({ pattern }) => {
-			if (pattern || !this.findOrigin || !this.element.querySelector('.ash-tree-find-widget[hidden]')) return;
-			const origin = this.findOrigin;
-			this.findOrigin = undefined;
-			queueMicrotask(() => {
-				if (this.element.ownerDocument.activeElement === this.element) this.focusRow(origin, true);
-			});
-		}));
 		// The shared tree owns the indent outside the conversation button.
 		this._register(this.onPointer(({ element, browserEvent }) => {
 			const target = browserEvent.target;
@@ -151,12 +137,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			if (toggle) this.setRowCollapsed(node.id, !forward);
 			else if (target) this.focusRow(target);
 		}, true));
-	}
-
-	override openFind(): void {
-		const focused = this.element.ownerDocument.activeElement;
-		if (isHTMLElement(focused) && this.element.contains(focused) && !focused.closest('.ash-tree-find-widget')) this.findOrigin = focused.closest<HTMLElement>('.ash-tree-row')?.dataset.treeId;
-		super.openFind();
 	}
 
 	readTree(): readonly ISessionsListTreeNode[] {
@@ -237,12 +217,12 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		return { focused, restoreFocus };
 	}
 
-	updateChildren(branches: readonly ObjectTreeElement<SessionListElement>[], filtering: boolean): void {
-		this.renderedRows.updateChildren(this, branches, this.dragAndDrop, filtering);
+	updateChildren(branches: readonly ObjectTreeElement<SessionListElement>[]): void {
+		this.renderedRows.updateChildren(this, branches, this.dragAndDrop);
 	}
 
 	focusNavigableRow(direction: 1 | -1, from?: Element): boolean {
-		// Use the filtered list index, including rows outside the viewport. Only inspect candidates until a stop is found.
+		// Use the visible list index, including rows outside the viewport. Only inspect candidates until a stop is found.
 		const nodes = this.viewNodes;
 		const start = from ? Number(from.closest<HTMLElement>('.ash-tree-row')?.dataset.index) + direction
 			: direction === 1 ? 0 : nodes.length - 1;

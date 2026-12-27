@@ -28,7 +28,7 @@ suite('Sessions list toolbar', () => {
 			const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
 			expect(popup.x).toBeCloseTo(sidebar.x + sidebar.width + 4, 0);
 			expect(popup.y).toBeCloseTo(trigger.y, 0);
-			await page.getByRole('menuitem', { name: 'Find in Sessions', exact: true }).hover();
+			await page.getByRole('menuitem', { name: 'Reset Filters', exact: true }).hover();
 			await expect(row).not.toHaveCSS('background-color', idle);
 			await expect(more).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await page.keyboard.press('Escape');
@@ -119,7 +119,7 @@ suite('Sessions list toolbar', () => {
 		await expect(hostB).toBeVisible();
 	});
 
-	test('list find reveals matching collapsed descendants without changing stored expansion', async () => {
+	test('local find leaves the collapsed project and its focus intact', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -133,15 +133,9 @@ suite('Sessions list toolbar', () => {
 		await project.press('ArrowLeft');
 		await expect(conversation).toHaveCount(0);
 		await project.press('ControlOrMeta+f');
-		const input = list.locator('.ash-tree-find-widget input');
-		await expect(input).toBeFocused();
-		await input.fill('fixture tásk');
-		await expect(conversation).toBeVisible();
-		await expect(project).toHaveAttribute('aria-expanded', 'true');
-		await input.fill('nonexistent-123');
-		await expect(conversation).toHaveCount(0);
-		await input.press('Escape');
-		await expect(input).toBeHidden();
+		await expect(project).toBeFocused();
+		await expect(list.getByRole('searchbox')).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-search-dialog')).toHaveCount(0);
 		await expect(project).toHaveAttribute('aria-expanded', 'false');
 		await expect(conversation).toHaveCount(0);
 	});
@@ -574,6 +568,9 @@ suite('Sessions list toolbar', () => {
 					await expect(globalSearch).toHaveCount(0);
 					await expect(projectRow).toBeVisible();
 					await trigger.press('ControlOrMeta+f');
+					await expect(searchDialog).toHaveCount(0);
+					const shortcut = process.platform === 'darwin' ? 'Control+Meta+k' : 'Control+Alt+k';
+					await trigger.press(shortcut);
 					await expect(globalSearchField).toBeFocused();
 					await expect(list.getByRole('searchbox')).toHaveCount(0);
 					await globalSearchField.press('Escape');
@@ -582,8 +579,10 @@ suite('Sessions list toolbar', () => {
 
 					await titlebar.getByRole('button', { name: chinese ? '隐藏侧边栏' : 'Hide sidebar', exact: true }).click();
 					await expect(globalSearch).toBeVisible();
-					await globalSearch.press('ControlOrMeta+f');
-					await expect(searchDialog).toHaveCount(0);
+					await globalSearch.press(shortcut);
+					await expect(globalSearchField).toBeFocused();
+					await globalSearchField.press('Escape');
+					await expect(globalSearch).toBeFocused();
 					await globalSearch.press('Enter');
 					await expect(globalSearchField).toBeFocused();
 					await globalSearchField.press('Escape');
@@ -611,7 +610,7 @@ suite('Sessions list toolbar', () => {
 					const showName = chinese ? '显示' : 'Show';
 					const menuItems = filterMenu.getByRole('menuitem');
 					const resetName = chinese ? '重置筛选器' : 'Reset Filters';
-					const names = [groupName, sortName, showName, createName, chinese ? '在会话列表中查找' : 'Find in Sessions', resetName];
+					const names = [groupName, sortName, showName, createName, resetName];
 					await expect(menuItems).toHaveCount(names.length);
 					for (const [index, name] of names.entries()) await expect(menuItems.nth(index)).toHaveAccessibleName(name);
 					const group = filterMenu.getByRole('menuitem', { name: groupName, exact: true });

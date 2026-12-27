@@ -10,7 +10,7 @@ import { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/r
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { GOTO_NEXT_CHANGE, GOTO_PREVIOUS_CHANGE } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import { AgentWindowModeContext, SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, SessionsEditorToolContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../workbench/contrib/files/browser/fileConstants.js';
@@ -126,7 +126,7 @@ function shortcutGroup(command: string, rule: ResolvedKeybindingItem): ShortcutG
 	if (keys?.has(ChatContextKeys.inChatInput.key) || keys?.has(SessionsEditorToolContext.key) || command.startsWith('workbench.action.chat.')) return 'conversations';
 	if (keys?.has(SessionsCodeEditorContext.key)) return 'files';
 	if (keys?.has(AgentWindowModeContext.key)) return 'newCode';
-	if (keys?.has(SessionsSidebarFocusContext.key) || keys?.has('sessionsProjectsListFocused') || keys?.has(IsSessionsWindowContext.key)) return 'navigation';
+	if (keys?.has(IsSessionsWindowContext.key)) return 'navigation';
 	return 'other';
 }
 

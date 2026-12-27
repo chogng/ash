@@ -4,9 +4,9 @@
 
 ## Scope
 
-The editor history follows the window’s workspace folders, including multi-root workspaces. The Agent Window’s Explorer follows the active conversation, so only an explicit workspace pick narrows Chat, Code and Inbox rows. Alerts continue to track other workspaces. The workspace pick belongs to the window and Reset Filters clears it. Neither filtering nor finding changes project membership.
+The editor history follows the window’s workspace folders, including multi-root workspaces. The Agent Window’s Explorer follows the active conversation, so only an explicit workspace pick narrows Chat, Code and Inbox rows. Alerts continue to track other workspaces. The workspace pick belongs to the window and Reset Filters clears it. Filtering does not change project membership.
 
-The sidebar uses the shared tree’s find widget and ancestor guides. Find searches the loaded tree and temporarily reveals matching descendants. Global Search remains available from the sidebar toolbar and navigation. The Needs Attention popup uses [SessionsFlatList](../workbench/contrib/sessions/browser/views/sessionsFlatList.ts) to preserve the source order and focused session across updates.
+The sidebar uses the shared tree’s ancestor guides. Opening Global Search leaves the session list’s filters and expansion state intact. The Needs Attention popup uses [SessionsFlatList](../workbench/contrib/sessions/browser/views/sessionsFlatList.ts) to preserve the source order and focused session across updates.
 
 The Sessions list is the primary navigation surface in the Agents Window. It aggregates provider-neutral sessions into a grouped, filterable tree and owns user presentation state such as pins, custom groups, ordering, and collapsed sections.
 

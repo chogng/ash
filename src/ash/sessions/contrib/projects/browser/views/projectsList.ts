@@ -58,7 +58,6 @@ export class ProjectsList extends ProjectCatalog {
 			sort: order => projects.setSortOrder(order),
 		});
 		const document = parent.ownerDocument;
-		this.context.createKey('sessionsProjectsListFocused', true);
 		const title = localize('projects.title', 'Projects');
 		const archivedTitle = localize('projects.archived', 'Archived');
 		const root = this.element;

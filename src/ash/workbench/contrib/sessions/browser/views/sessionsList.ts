@@ -146,7 +146,6 @@ export class SessionsList extends DomWidget {
 	private readonly pendingSections?: IObservable<readonly IPendingSessionSection[]>;
 	private readonly attention: IObservable<ReadonlyMap<string, IBlockedSession>>;
 	private readonly catalogViewport: HTMLElement | null | undefined;
-	private finding = false;
 	private readonly catalogForks = new Map<string, {
 		readonly collapsedByDefault: boolean;
 		readonly load: () => readonly ObjectTreeElement<SessionListElement>[];
@@ -238,18 +237,6 @@ export class SessionsList extends DomWidget {
 		this.domNode.dataset.mode = mode;
 		const config = this.configuration = configuration ?? this._register(new InMemoryConfigurationService());
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, this.rows, {
-			searchFields: element => {
-				const item = element.data.item;
-				const session = item?.selection?.kind === 'session' ? item.selection.active.session : undefined;
-				const node = this.tree.model.getNode(element.id);
-				const management = item?.management;
-				const status = node?.collapsed && item?.collapsedStatus ? item.collapsedStatus : item?.catalog?.status;
-				return [
-					session?.providerLabel.get(), session?.workspace.get()?.root, session?.title.get(),
-					item?.catalog?.groupingContext?.providerLabel?.get(), this.tree.model.getParent(element.id)?.element.data.title, item?.standalone?.description,
-					status?.label, sessionManagementLabel(management), management?.activity?.text, management?.summary, item?.pullRequest?.description,
-				].filter(Boolean).join(' ');
-			},
 			trackSelection: mode === 'code' || !!contributed,
 			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
 		}, { model: listModel, sections: this.sectionOrder, mode }, {
@@ -262,19 +249,6 @@ export class SessionsList extends DomWidget {
 			onError: error => this.notifications.error(toErrorMessage(error)),
 		}));
 		const list = this.tree.domNode;
-		this._register(addDisposableListener(list, 'keydown', event => {
-			if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f' || event.isComposing) return;
-			if (isHTMLElement(event.target) && event.target.closest('input, textarea, [contenteditable="true"], [role="toolbar"]')) return;
-			event.preventDefault();
-			event.stopPropagation();
-			this.tree.openFind();
-		}, true));
-		this._register(this.tree.onDidChangeFind(({ pattern }) => {
-			if (this.finding === !!pattern) return;
-			this.finding = !!pattern;
-			// Include parked branch shortcuts only for the lifetime of a local filter.
-			if (this.catalogForks.size) this.render();
-		}));
 		list.classList.add('ash-sessions-list-items');
 		if (contributed) {
 			list.classList.add('ash-chat-navigation-scrollable');
@@ -530,9 +504,6 @@ export class SessionsList extends DomWidget {
 					automation === 'afterReply', () => model.setAutomationSessionsMode(automation === 'afterReply' ? 'never' : 'afterReply')),
 			]),
 		], projectActions, [...contributed], [{
-			id: 'sessions.list.find', label: localize('sessions.list.find', 'Find in Sessions'), enabled: true, tooltip: '',
-			run: () => this.tree.openFind(),
-		}, {
 			id: 'sessionsViewPane.resetFilters', label: localize('sessions.list.resetFilters', 'Reset Filters'),
 			tooltip: '', enabled: true, run: () => {
 				const restoreScope = scope.reset();
@@ -593,7 +564,7 @@ export class SessionsList extends DomWidget {
 	public getViewState(): { readonly top: number; readonly focus: string | undefined; } {
 		const active = this.domNode.ownerDocument.activeElement;
 		const focus = active && this.tree.element.contains(active) ? active.closest<HTMLElement>('.ash-tree-row')?.dataset.treeId : undefined;
-		return { top: this.tree.scrollTop, focus };
+		return { top: this.tree.scrollElement.scrollTop, focus };
 	}
 
 	public closePopups(): void {
@@ -604,7 +575,8 @@ export class SessionsList extends DomWidget {
 
 	public restoreViewState(state: ReturnType<SessionsList['getViewState']>): void {
 		this.render();
-		this.tree.scrollTop = state.top;
+		// A newly mounted tree can still have the detached viewport's cached scroll limits.
+		this.tree.scrollElement.scrollTop = state.top;
 		if (state.focus) this.tree.focusRow(state.focus, true);
 	}
 
@@ -1636,12 +1608,12 @@ export class SessionsList extends DomWidget {
 			element.parentProjectId = parent?.projectId ?? parent?.parentProjectId;
 			if (key === undefined) element.groupDropTarget = parent?.groupDropTarget;
 			if (parent) element.parentSection = parent.section ?? parent.parentSection;
-			const children = fork && (this.finding || collapsed === ObjectTreeElementCollapseState.Expanded) ? fork.load() : rowChildren.map(child => project(child, element));
+			const children = fork && collapsed === ObjectTreeElementCollapseState.Expanded ? fork.load() : rowChildren.map(child => project(child, element));
 			return { element, children, collapsible, collapsed };
 		};
 		const branches = ordered.map(element => project(element));
 		this.selectedNativeRow = selectedNativeRow;
-		this.tree.updateChildren(branches, this.finding);
+		this.tree.updateChildren(branches);
 		if (this.catalog || this.sessionService.hasMoreSessions?.(false)) this.catalogPaging.schedule();
 		this.tree.syncSelection();
 		restoreFocus(() => this.focus());

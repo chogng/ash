@@ -476,7 +476,6 @@
     "sessions.settings.desktopSettingsHelp": "「桌面应用」中的「启动窗口」可选择 Ash 启动时打开的窗口。选择「存储」旁的「管理」可设置项目文件副本的保存目录。",
     "sessions.settings.manageStorage": "管理存储",
     "sessions.list.forkSource": "Fork 自：{0}",
-    "sessions.list.find": "在会话列表中查找",
     "sessions.list.workspace": "工作区",
     "sessions.list.workspace.all": "所有工作区",
     "sessions.list.openForkSource": "转到来源会话",

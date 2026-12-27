@@ -764,11 +764,8 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 
 	button.focus();
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
-	const find = list.domNode.querySelector<HTMLInputElement>('.ash-tree-find-widget input')!;
-	assert.equal(dom.window.document.activeElement, find);
-	find.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
-	assert.equal(find.closest<HTMLElement>('.ash-tree-find-widget')?.hidden, true);
+	assert.equal(dom.window.document.activeElement, button);
+	assert.equal(list.domNode.querySelector('.ash-tree-find-widget'), null);
 
 	const ignored = indicator.ignore(indicator.blockedSessions.get().filter(alert => alert.session.sessionId === 'waiting'));
 	assert.ok(ignored);
@@ -1146,16 +1143,6 @@ test('Conversation branches expand independently and keep their state through re
 	const title = () => item(list, first.id)!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
-	title().focus();
-	title().dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
-	const find = list.domNode.querySelector<HTMLInputElement>('.ash-tree-find-widget input')!;
-	find.value = 'nested branch';
-	find.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	assert.equal(item(list, shortcut(first, nested))?.dataset.threadDepth, '2');
-	assert.equal(item(list, second.id), undefined);
-	press(find, 'Escape');
-	assert.equal(item(list, shortcut(first, firstChild)), undefined);
-	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(title().getAttribute('aria-label'), 'First root. 需要回应');
 	assert.ok(item(list, first.id)?.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	press(title(), 'ArrowRight');
@@ -1166,6 +1153,7 @@ test('Conversation branches expand independently and keep their state through re
 	assert.ok(item(list, shortcut(second, secondChild)));
 	assert.ok(item(list, shortcut(first, nested)));
 	const nestedRow = item(list, shortcut(first, nested))!;
+	assert.equal(nestedRow.dataset.threadDepth, '2');
 	assert.equal(nestedRow.querySelector('.ash-session-leading-icon'), null);
 	assert.ok(nestedRow.querySelector('.ash-sessions-list-status [data-ash-icon-id="question"]'));
 	assert.ok(item(list, shortcut(second, secondChild))!.querySelector('.ash-sessions-list-status [data-ash-icon-id="fork"]'));

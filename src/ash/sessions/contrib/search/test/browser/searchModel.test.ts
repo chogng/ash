@@ -418,10 +418,11 @@ suite('Sessions pull request search', () => {
 		const current = sidebar.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' });
 		await expect(current).toBeVisible();
 		await current.press('ControlOrMeta+f');
-		const find = sidebar.locator('.ash-tree-find-widget input:visible');
-		await expect(find).toBeFocused();
+		await expect(sidebar.getByRole('searchbox')).toHaveCount(0);
 		await expect(dialog).toHaveCount(0);
-		await find.press('Escape');
+		await current.press(process.platform === 'darwin' ? 'Control+Meta+k' : 'Control+Alt+k');
+		await expect(input).toBeFocused();
+		await input.press('Escape');
 		await expect(current).toBeFocused();
 	});
 });

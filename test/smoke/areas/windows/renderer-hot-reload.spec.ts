@@ -118,18 +118,25 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const { IGitHubService } = await import(moduleUrl('workbench/contrib/sessions/browser/github/githubService.ts'));
 				const { ISessionGroupsService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionGroupsService.ts'));
 				const { ISessionsListModelService, SessionsListModelService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionsListModelService.ts'));
-				const { ISessionSectionOrderService, SessionSectionOrderService } = await import(moduleUrl('sessions/services/sessions/browser/sessionSectionOrderService.ts'));
+				const { ISessionSectionOrderService, SessionSectionOrderService } = await import(moduleUrl('workbench/services/sessions/browser/sessionSectionOrderService.ts'));
 				const { IBlockedSessionsIndicatorService } = await import(moduleUrl('workbench/contrib/sessions/browser/blockedSessions.ts'));
 				const { IProjectService } = await import(moduleUrl('platform/projects/common/projectService.ts'));
 				const { IProjectDialogService } = await import(moduleUrl('sessions/contrib/projects/browser/projectDialogService.ts'));
-				const { IProjectsViewService, ProjectsViewService } = await import(moduleUrl('sessions/contrib/projects/browser/projectsViewService.ts'));
+				const { IProjectsViewService } = await import(moduleUrl('workbench/contrib/sessions/browser/projects/projectsView.ts'));
+				const { ProjectsViewService } = await import(moduleUrl('sessions/contrib/projects/browser/projectsViewService.ts'));
 				const { ISessionProviderScopeService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionProviderScope.ts'));
 				const { IAgentSessionActionsService } = await import(moduleUrl('workbench/contrib/chat/browser/agentSessions/agentSessionsService.ts'));
-				const { IStorageService } = await import(moduleUrl('platform/storage/common/storage.ts'));
-				const { writeNewChatDraftState } = await import(moduleUrl('workbench/contrib/sessions/common/newChatDraftState.ts'));
+				const { createSession } = await import(moduleUrl('workbench/contrib/sessions/common/sessionModel.ts'));
+				const { ICustomViewService } = await import(moduleUrl('workbench/contrib/sessions/browser/customView.ts'));
+				const { ISessionDraftsService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionDraftsService.ts'));
+				const { IChatWorkspaceListModel } = await import(moduleUrl('workbench/contrib/sessions/browser/chat/chatListModel.ts'));
+				const { BrowserLayoutService, ILayoutService } = await import(moduleUrl('platform/layout/browser/layoutService.ts'));
+				const { testSessionLookup } = await import(moduleUrl('workbench/contrib/sessions/test/browser/testSessionLookup.ts'));
+				const { testSessionPanes } = await import(moduleUrl('sessions/test/browser/testSessionPanes.ts'));
 
 				const scope = new DisposableStore();
 				const services = scope.add(createTestEditorServices());
+				services.registerInstance(ILayoutService, scope.add(new BrowserLayoutService({ root: document.body })));
 				services.registerInstance(IAgentVoiceService, undefined);
 				services.registerInstance(IDialogService, scope.add(new DialogService()));
 				registerCodeEditorServices(services);
@@ -175,16 +182,16 @@ for (const chatSurface of ['code', 'chat'] as const) {
 					? services.createInstance(ChatWidget, host, 'hot-reload-chat', conversation, () => opened.push('chat'), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, createInput, undefined)
 					: services.createInstance(ChatWidget, host, 'hot-reload-chat', conversation, () => opened.push('chat'), createInput));
 				chat.setVisible(true);
-				const storage = services.get(IStorageService);
+				const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 				const drafts = Array.from({ length: 40 }, (_, index): ISessionComposerState => ({
-					untitledSessionId: `draft-${index}`, mode: 'code', title: `Draft ${index}`, model: undefined, agent: undefined, workspace: { type: 'current' },
+					untitledSessionId: `draft-${index}`, mode: 'code', forkSource: { sessionId: 'source', threadId: 'root' }, title: `Draft ${index}`, model: undefined, agent: undefined, workspace: { type: 'current' },
 				}));
-				for (const draft of drafts) {
-					writeNewChatDraftState(storage, { text: draft.title, contexts: [] }, `untitled:${draft.untitledSessionId}`);
-				}
+				services.registerInstance(ICustomViewService, { activeCustomView: constObservable(undefined) });
+				services.registerInstance(ISessionDraftsService, { sections: constObservable([]) });
+				services.registerInstance(IChatWorkspaceListModel, undefined);
 				const selection = { kind: 'untitled', session: drafts[3]! };
-				services.registerInstance(ISessionsManagementService, { onDidChange: changes.event, sessions: [], untitledSessions: drafts, state: 'ready' });
-				services.registerInstance(ISessionsService, { onDidChange: changes.event, visibleSelections: [selection], activeSelection: selection, openUntitledSession: async (id: string) => { opened.push(id); } });
+				services.registerInstance(ISessionsManagementService, { ...testSessionLookup, pendingArchives: constObservable(new Set()), onDidChange: changes.event, sessions: [source], untitledSessions: drafts, state: 'ready' });
+				services.registerInstance(ISessionsService, { onDidChange: changes.event, ...testSessionPanes({ code: () => selection, visible: () => [selection] }), openUntitledSession: async (id: string) => { opened.push(id); } });
 				services.registerInstance(IGitHubService, { onDidChange: Event.None, getSessionPullRequests: () => [], getSessionIssues: () => [] });
 				services.registerInstance(ISessionGroupsService, { onDidChange: Event.None, getGroups: () => [] });
 				services.registerInstance(ISessionsListModelService, services.createInstance(SessionsListModelService));
@@ -270,15 +277,12 @@ for (const chatSurface of ['code', 'chat'] as const) {
 			await expect(transcript).toBeHidden();
 			await page.evaluate(() => { globalThis.uiHotReloadEvidence.chat.setVisible(true); });
 			await expect.poll(() => transcriptViewport.evaluate(element => element.scrollTop)).toBeCloseTo(readingTop, 0);
-			const search = host.locator('.ash-sessions-list input[type="search"]');
 			const sidebarViewport = host.locator('.ash-sessions-list-items > .ash-scrollbar-viewport');
 			const selectedDraft = host.getByRole('button', { name: 'Draft 3 (draft)', exact: true });
-			await host.locator('.ash-sessions-list').press('ControlOrMeta+f');
-			await search.fill('Draft');
+			await selectedDraft.focus();
 			await sidebarViewport.evaluate(element => { element.scrollTop = 70; });
 			await expect.poll(() => sidebarViewport.evaluate(element => element.scrollTop)).toBe(70);
 			for (const version of ['first', 'second']) {
-				if (version === 'second') await selectedDraft.focus();
 				await page.evaluate(() => {
 					const evidence = globalThis.uiHotReloadEvidence;
 					evidence.previous = evidence.sidebar.element.querySelector('.ash-sessions-list')!;
@@ -288,11 +292,9 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				await patch('sidebar', "this.domNode.className = 'ash-sessions-list';", 'this.domNode.dataset.hotReloadVersion', version);
 				await expect(host.locator('.ash-sessions-list')).toHaveAttribute('data-hot-reload-version', version);
 				await expect(host.locator('.ash-sessions-list')).toHaveCount(1);
-				await expect(search).toHaveValue('Draft');
 				await expect(selectedDraft).toHaveAttribute('aria-current', 'page');
-				expect(await sidebarViewport.evaluate(element => element.scrollTop)).toBe(top);
-				if (version === 'first') await expect(search).toBeFocused();
-				else await expect(selectedDraft).toBeFocused();
+				await expect.poll(() => sidebarViewport.evaluate(element => element.scrollTop)).toBe(top);
+				await expect(selectedDraft).toBeFocused();
 				await page.evaluate(() => { globalThis.uiHotReloadEvidence.previousButton!.click(); });
 				expect(await page.evaluate(() => !globalThis.uiHotReloadEvidence.previous.isConnected)).toBe(true);
 				expect(await page.evaluate(() => globalThis.uiHotReloadEvidence.opened)).toEqual(['chat']);
@@ -309,8 +311,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 			expect(await page.evaluate(() => globalThis.uiHotReloadEvidence.editor.hasTextFocus())).toBe(true);
 			await page.evaluate(() => { globalThis.uiHotReloadEvidence.sidebar.setVisible(true); });
 			await expect(host.locator('.ash-sessions-list')).toHaveAttribute('data-hot-reload-version', 'hidden');
-			await expect(search).toHaveValue('Draft');
-			expect(await sidebarViewport.evaluate(element => element.scrollTop)).toBe(sidebarTop);
+			await expect.poll(() => sidebarViewport.evaluate(element => element.scrollTop)).toBe(sidebarTop);
 			expect(await page.evaluate(() => globalThis.uiHotReloadEvidence.editor.hasTextFocus())).toBe(true);
 			const retained = await page.evaluate(() => {
 				const evidence = globalThis.uiHotReloadEvidence;

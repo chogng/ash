@@ -1,4 +1,3 @@
-import { SessionsListSearchQuery } from '../../../../workbench/contrib/sessions/browser/views/sessionsListSearch.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -14,6 +13,29 @@ import { getMainChat, isInlineFollowUp, type IChat, type ISession, type SessionI
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+
+function fold(text: string): string {
+	const lower = text.toLowerCase();
+	// Keep marks outside the combining diacritics block, including vowel signs in other scripts.
+	return /[^\x00-\x7f]/.test(lower)
+		? lower.normalize('NFD').replace(/[\u0300-\u036f]/gu, '').normalize('NFC').replace(/ς/g, 'σ')
+		: lower;
+}
+
+/** Query words may match different fields of the same conversation, in any order. */
+class SearchQuery {
+	private readonly words: readonly string[];
+
+	constructor(pattern: string) {
+		this.words = Array.from(new Set(fold(pattern).split(/\s+/u).filter(Boolean)));
+	}
+
+	matches(title: string, description?: string): boolean {
+		if (!this.words.length) return true;
+		const text = fold(description ? title + ' ' + description : title);
+		return this.words.every(word => text.includes(word));
+	}
+}
 
 export type SearchCategory = 'all' | 'chats' | 'sessions' | 'projects' | 'scheduled' | 'bots';
 export type SearchTarget =
@@ -147,7 +169,7 @@ export class SessionsSearchModel extends Disposable {
 			const number = pullRequestNumber.read(reader);
 			if (number !== undefined) pullRequestsChanged.read(reader);
 			const remote = history.read(reader);
-			const pattern = new SessionsListSearchQuery(query);
+			const pattern = new SearchQuery(query);
 			const results: SearchResult[] = [];
 			const archived: SearchResult[] = [];
 			const addResult = (result: SearchResult, destination = results, pullRequests?: string): void => {
