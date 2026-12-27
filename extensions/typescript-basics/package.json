@@ -12,7 +12,7 @@
           "javascriptreact"
         ],
         "runtime": "node",
-        "desktopCapability": "desktop-typescript",
+        "marketplacePackage": "ash.typescript@ash",
         "entrypoint": "server.mjs",
         "runtimePackages": [
           "typescript"
@@ -25,7 +25,8 @@
     "typescript-language-server": "6.0.2"
   },
   "ashUiTargets": [
-    "ide"
+    "ide",
+    "agents"
   ],
   "description": "%description%",
   "displayName": "%displayName%",

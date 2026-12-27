@@ -24,7 +24,7 @@
 | `ManagedNodeRuntime`                                                        | 冻结 canonical Node-compatible executable；Desktop 使用 Electron run-as-Node，其他 package 使用 standalone Node，并生成 clean-environment command | 回退 host `PATH` 或允许 language pack 携带 Node  |
 | `NodePackageLanguageServerProvider` / `DirectPackageLanguageServerProvider` | 把 Manager-verified entrypoint 和 signed language route 绑定为 packaged provider                                                                  | 下载、安装、解析远端 catalog 或持有 live process |
 
-resolver 保留 JSON/JSONC、Shell 和 TypeScript 的冻结 PATH 入口；Rust 路由只来自内置 Rust 扩展，核心已移除旧 Rust resolver 入口。CSS 与 TypeScript 的内置包通过 `ashLanguageServers` v2 声明随产品打包的 Node 服务器，默认按文件需求启动；TypeScript 的扩展声明优先于旧 PATH 入口。其他已安装包统一使用通用 Node/direct provider。产品从
+resolver 保留 JSON/JSONC、Shell 和 TypeScript 的冻结 PATH 入口。内置扩展通过 `ashLanguageServers` v2 声明语言路由和市场插件 ID。TypeScript 的扩展声明优先于旧 PATH 入口。其他已安装包统一使用通用 Node/direct provider。产品从
 Config snapshot 映射持久化 preference；
 内置扩展声明默认启用；其余 PATH built-in 未配置时使用 `Disabled`，需要显式选择 `Enabled` 才会生成 definition；
 activation-backed provider 的用户安装确认已经构成启用意图，未配置时生成 packaged definition，显式
@@ -102,9 +102,9 @@ environment、host override 和 duplicate provider gate。
 
 ## 内置扩展的服务器获取
 
-`ashLanguageServers` v2 的 Node 声明绑定内置包中的相对入口，可附带 `initializationOptions` 与各配置 section 的默认 `settings`。构建时打包服务器依赖，并保留 `runtimePackages` 指定的动态运行资源及许可证；TypeScript 的 `tsserver` 与标准库使用这一机制随包提供。运行期先将入口绑定到已验证的不可变扩展目录，再由 `ManagedNodeRuntime` 和既有 supervisor 启动，不探测全局 npm、不下载服务器。声明或包目录变化会退休旧实例，停用扩展或服务器设置会阻止启动。
+内置扩展的 `marketplacePackage` 绑定完整插件 ID。查看服务列表不会触发下载。项目启用语言服务后，IDE 和 Agent Window 在打开匹配文件时提示安装插件。TypeScript 和 JavaScript 共用 TypeScript 插件。CSS、Less 和 SCSS 共用 CSS 插件。两者和 YAML 的 Node 服务入口由已验证的市场包提供，宿主合并内置初始化选项和默认设置。
 
-v2 的 `desktopCapability` 仅表示受信产品能力名。宿主核对内置扩展身份和产品包索引，再绑定已验证的包目录。TypeScript 使用 `desktop-typescript`，入口取自扩展的 `entrypoint`。显式可执行文件优先于按需安装。
+Rust 和 Python 仅在启用的市场插件 ID、服务 ID 和语言路由均匹配时使用内置原生程序获取规则。服务使用期间持有插件与程序包的租约。卸载后即使仍有程序缓存，也需要重新安装插件。显式指定的可执行文件优先。
 
 原生可执行服务可用 `initializeFromSettings: true` 把与自身 ID 同名的设置节合入 `initialize.initializationOptions`。配置缺省时不增加该参数。用户指定的初始化选项优先于扩展初值，合并后的用户和工作区设置节再按键覆盖。该开关不能指定其他服务的设置节。
 

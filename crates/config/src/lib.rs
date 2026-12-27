@@ -76,6 +76,7 @@ pub use hooks::{
 };
 pub use language_servers::{
     LanguageServerConfig, LanguageServerId, LanguageServerModeConfig, LanguageServersConfig,
+    ProjectLanguageServers,
 };
 pub use mcp::{
     McpConfig, McpCredentialBinding, McpServerConfig, McpServerEnablement, McpServerId,

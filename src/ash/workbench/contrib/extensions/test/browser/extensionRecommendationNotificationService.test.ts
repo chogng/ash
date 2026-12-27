@@ -31,7 +31,7 @@ const { ExtensionRecommendationNotificationService } = await import('../../brows
 await import('../../browser/extensions.contribution.js');
 const recommendation = { source: RecommendationSource.FILE, extensions: ['ash.sample@ash'], name: 'Docs' };
 
-function fixture(options: { installed?: boolean; excluded?: boolean; offline?: boolean; installedError?: boolean; lookup?: DeferredPromise<void>; } = {}) {
+function fixture(options: { builtIn?: string[]; syntaxOnly?: boolean; confirmInstall?: boolean; installed?: boolean; excluded?: boolean; offline?: boolean; installedError?: boolean; lookup?: DeferredPromise<void>; } = {}) {
 	browser.window.localStorage.clear();
 	const lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
@@ -39,6 +39,8 @@ function fixture(options: { installed?: boolean; excluded?: boolean; offline?: b
 	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'recommendations', backend: browser.window.localStorage, flushInterval: 0 }));
 	const notifications = lifetime.add(new TestNotificationService());
 	const commands: unknown[][] = [];
+	const installs: string[][] = [];
+	const updates: string[][] = [];
 	const installedChanged = lifetime.add(new Emitter<void>());
 	let lookupCount = 0;
 	services.registerInstance(IConfigurationService, configuration);
@@ -46,25 +48,34 @@ function fixture(options: { installed?: boolean; excluded?: boolean; offline?: b
 	services.registerInstance(IWorkspaceContextService, lifetime.add(new TestWorkspaceService({ id: 'project', uri: URI.file('/fixture') })));
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(ICommandService, { executeCommand: async (...args: unknown[]) => { commands.push(args); } } as unknown as ICommandService);
-	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
-	services.registerInstance(IExtensionService, { currentCatalog: { extensions: [], generation: 1, diagnostics: [] } } as unknown as IExtensionService);
+	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: options.confirmInstall ?? false }) } as unknown as IDialogService);
+	services.registerInstance(IExtensionService, { currentCatalog: { extensions: options.builtIn?.map(id => ({ id })) ?? [], generation: 1, diagnostics: [] } } as unknown as IExtensionService);
 	services.registerInstance(IWorkspaceExtensionsConfigService, {
 		onDidChangeExtensionsConfigs: Event.None, refresh() { },
 		getExtensionsConfigs: async () => options.excluded ? [{ resource: URI.file('/fixture/.ash/extensions.json'), recommendations: [], unwantedRecommendations: ['ASH.SAMPLE'] }] : [],
 	});
 	services.registerInstance(IExtensionManagementService, {
 		onDidChangeInstalled: installedChanged.event,
-		listInstalled: async () => { if (options.installedError) { throw new Error('Connection unavailable'); } return options.installed ? [{ package: { id: 'ash.sample@ash' } }] : []; },
+		install: async (id: string, version: string) => {
+			installs.push([id, version]);
+			return { state: 'installed', capabilities: [] };
+		},
+		update: async (id: string, version: string) => { updates.push([id, version]); },
+		listInstalled: async () => {
+			if (options.installedError) { throw new Error('Connection unavailable'); }
+			if (options.syntaxOnly) { return [{ installationId: 'previous', state: 'installed', package: { id: 'ash.sample@ash', version: '1.0.5' }, capabilities: [{ kind: 'language', id: 'language-assets' }] }]; }
+			return options.installed ? [{ package: { id: 'ash.sample@ash' } }] : [];
+		},
 		get: async (id: string) => {
 			++lookupCount;
 			if (options.lookup) { await options.lookup.p; }
 			if (options.offline) { throw new Error('offline registry'); }
-			return { package: { id, version: '1' }, displayName: id.toLowerCase() === 'ash.sample@ash' ? 'Rich documents' : id, description: '', packageType: id.toLowerCase() === 'ash.sample@ash' ? 'plugin' : 'editor' };
+			return { package: { id, version: options.syntaxOnly ? '1.0.6' : '1' }, capabilities: [{ kind: 'executable', id: 'test-lsp', permissions: ['process'] }], displayName: id.toLowerCase() === 'ash.sample@ash' ? 'Rich documents' : id, description: '', packageType: id.toLowerCase() === 'ash.sample@ash' ? 'plugin' : 'editor' };
 		},
 	} as unknown as IExtensionManagementService);
 	const ignored = lifetime.add(services.createInstance(ExtensionIgnoredRecommendationsService));
 	services.registerInstance(IExtensionIgnoredRecommendationsService, ignored);
-	return { lifetime, services, configuration, storage, notifications, commands, installedChanged, ignored, get lookupCount() { return lookupCount; }, create: () => lifetime.add(services.createInstance(ExtensionRecommendationNotificationService)) };
+	return { lifetime, services, configuration, storage, notifications, commands, installs, updates, installedChanged, ignored, get lookupCount() { return lookupCount; }, create: () => lifetime.add(services.createInstance(ExtensionRecommendationNotificationService)) };
 }
 
 function nextNotification(notifications: TestNotificationService): Promise<NotificationItem> {
@@ -138,6 +149,35 @@ suite('Contextual extension recommendation notifications', () => {
 		await workspace;
 		assert.equal(f.lookupCount, 1);
 		f.notifications.model.remove(item.id); await file;
+	});
+
+	test('a file suggests its language plugin once and waits for an explicit install', async () => {
+		const f = fixture(); using lifetime = f.lifetime;
+		const service = f.create();
+		const added = nextNotification(f.notifications);
+		const request = { ...recommendation, name: 'Sample', languageId: 'sample', searchValue: 'Rich documents' };
+		const result = service.promptImportantExtensionsInstallNotification(request);
+		const item = await added;
+		assert.equal(item.message, 'Install Rich documents to enable language services for Sample files?');
+		assert.ok(item.actions?.primary?.some(action => action.id.endsWith('.install')));
+		assert.equal(f.lookupCount, 1);
+		assert.deepEqual(f.commands, []);
+		f.notifications.model.remove(item.id);
+		assert.equal(await result, RecommendationsNotificationResult.Cancelled);
+		assert.equal(await service.promptImportantExtensionsInstallNotification(request), RecommendationsNotificationResult.Ignored);
+	});
+
+	test('installing a suggested server requires approval and uses the reviewed release', async () => {
+		for (const confirmInstall of [false, true]) {
+			const f = fixture({ confirmInstall }); using lifetime = f.lifetime;
+			const added = nextNotification(f.notifications);
+			const result = f.create().promptImportantExtensionsInstallNotification({ ...recommendation, languageId: 'sample' });
+			const item = await added;
+			assert.deepEqual(f.installs, []);
+			await item.actions?.primary?.find(action => action.id.endsWith('.install'))?.run();
+			await result;
+			assert.deepEqual(f.installs, confirmInstall ? [['ash.sample@ash', '1']] : []);
+		}
 	});
 
 	test('language discovery opens the same marketplace with the exact language filter', async () => {
@@ -217,6 +257,37 @@ suite('Contextual extension recommendation notifications', () => {
 		const item = await added;
 		await item.actions?.primary?.find(action => action.id.endsWith('.show'))?.run(); await result;
 		assert.deepEqual(f.commands, [['ash.extensions.open', { query: '@recommended' }]]);
+	});
+
+	test('offers a permission-reviewed update when the installed version only contributes syntax', async () => {
+		for (const confirmInstall of [false, true]) {
+			const f = fixture({ syntaxOnly: true, confirmInstall }); using lifetime = f.lifetime;
+			const added = nextNotification(f.notifications);
+			const result = f.create().promptImportantExtensionsInstallNotification({ ...recommendation, languageId: 'sample' });
+			const item = await added;
+			assert.match(item.message, /Update Rich documents/u);
+			assert.deepEqual(f.updates, []);
+			await item.actions?.primary?.find(action => action.label === 'Update')?.run();
+			await result;
+			assert.deepEqual(f.installs, []);
+			assert.deepEqual(f.updates, confirmInstall ? [['previous', '1.0.6']] : []);
+		}
+	});
+
+	test('each opened language may offer its server once, even alongside built-in syntax', async () => {
+		const f = fixture({ builtIn: ['ash.rust'] }); using lifetime = f.lifetime;
+		const service = f.create();
+		for (const languageId of ['typescript', 'css', 'python', 'rust', 'yaml']) {
+			const request = { ...recommendation, languageId, name: languageId, extensions: ['ash.' + languageId + '@ash'] };
+			const added = nextNotification(f.notifications);
+			const result = service.promptImportantExtensionsInstallNotification(request);
+			const item = await added;
+			assert.match(item.message, /Install .* to enable language services/u);
+			f.notifications.model.remove(item.id);
+			await result;
+			assert.equal(await service.promptImportantExtensionsInstallNotification(request), RecommendationsNotificationResult.Ignored);
+		}
+		assert.deepEqual(f.installs, []);
 	});
 
 	test('limits file notification volume while retaining explicit workspace recommendations', async () => {

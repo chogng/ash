@@ -57,7 +57,7 @@ class RecommendationsFileProvider extends MemoryFileService {
 	public invalidate(resource: URI): void { this.changes.fire({ resources: [resource] }); }
 }
 
-function fixture(resources: readonly (readonly [URI, string])[] = [], target = ExtensionUiTarget.IDE) {
+function fixture(resources: readonly (readonly [URI, string])[] = [], target = ExtensionUiTarget.IDE, builtIn: string[] = []) {
 	const lifetime = new DisposableStore();
 	const workspace = lifetime.add(new TestWorkspaceService({ id: 'project', uri: URI.file('/project') }));
 	const files = lifetime.add(new FileService());
@@ -75,7 +75,12 @@ function fixture(resources: readonly (readonly [URI, string])[] = [], target = E
 	const languageFeatures = lifetime.add(new LanguageFeaturesService());
 	services.registerInstance(ILanguageFeaturesService, languageFeatures);
 	const serverLanguages = new Map<string | undefined, LanguageServerSnapshot['servers']>();
-	services.registerInstance(ILanguageServerService, { read: async dirId => ({ revision: 0, configurations: {}, servers: serverLanguages.get(dirId) ?? [] }) } as ILanguageServerService);
+	const serverChanged = lifetime.add(new Emitter<void>());
+	let inventory: LanguageServerSnapshot['inventory'];
+	services.registerInstance(ILanguageServerService, {
+		onDidChangeConfig: serverChanged.event,
+		read: async (dirId, scope) => ({ revision: 0, configurations: {}, servers: serverLanguages.get(dirId) ?? [], inventory: scope === 'project' ? inventory : undefined }),
+	} as ILanguageServerService);
 	lifetime.add(languages.registerLanguage({ id: 'python', extensions: ['.py'], aliases: ['Python'] }));
 	lifetime.add(languages.registerLanguage({ id: 'rust', extensions: ['.rs'], aliases: ['Rust'] }));
 	const store = lifetime.add(new MemoryResourceStore(resources));
@@ -84,6 +89,7 @@ function fixture(resources: readonly (readonly [URI, string])[] = [], target = E
 	const editorModels = lifetime.add(new ModelService(lifetime.add(new TestConfigurationService()), { _serviceBrand: undefined, getEOL: () => '\n' }, languages));
 	const installedChanged = lifetime.add(new Emitter<void>());
 	let installed: string[] = [];
+	let syntaxVersion: string | undefined;
 	let environment: Awaited<ReturnType<IExtensionManagementService['recommendationEnvironment']>> = { platform: 'other', executables: [] };
 	let productIds: readonly string[] = [];
 	const packageDetails = new Map<string, ExtensionsPackageDetails>([['ash.sample@ash', { package: { id: 'ash.sample@ash', version: '1', digest: '' }, packageType: 'editor', displayName: 'Docs', description: '', license: '', source: 'official', upstream: null, capabilities: [], uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]]);
@@ -111,10 +117,12 @@ function fixture(resources: readonly (readonly [URI, string])[] = [], target = E
 		onDidChangeInstalled: installedChanged.event,
 		recommendationEnvironment: async () => { ++environmentReads; return environment; },
 		get: async (id: string) => { if (packageDetails.has(id)) { return packageDetails.get(id)!; } if (!productIds.includes(id)) { throw new Error('Product package is unavailable'); } return { package: { id }, displayName: id, uiTargets: [ExtensionUiTarget.IDE] }; },
-		listInstalled: async () => installed.map(id => ({ package: { id } })),
+		listInstalled: async () => installed.map(id => syntaxVersion
+			? { package: { id, version: syntaxVersion }, state: 'installed', capabilities: [{ kind: 'language' }] }
+			: { package: { id } }),
 		search: async (query: string, options?: ExtensionsSearchOptions) => { queries.push({ query, options }); return search(query, options); },
 	} as unknown as IExtensionManagementService);
-	services.registerInstance(IExtensionService, { onDidChange: Event.None, currentCatalog: { extensions: [], generation: 1, diagnostics: [] } } as unknown as IExtensionService);
+	services.registerInstance(IExtensionService, { onDidChange: Event.None, currentCatalog: { extensions: builtIn.map(id => ({ id })), generation: 1, diagnostics: [] } } as unknown as IExtensionService);
 	const recommendations = lifetime.add(services.createInstance(ExtensionRecommendationsService, target));
 	return {
 		lifetime, workspace, files, provider, configs, recommendations, models, editorModels, languages, languageFeatures, queries, installedChanged, services, storage, ignored,
@@ -127,8 +135,9 @@ function fixture(resources: readonly (readonly [URI, string])[] = [], target = E
 		setProductIds: (ids: readonly string[]) => { productIds = ids; recommendations.refresh(); },
 		setEnvironment: (value: typeof environment) => { environment = value; recommendations.refresh(); },
 		setConnection: (value: typeof connection) => { connection = value; connectionChanged.fire(); },
-		setInstalled: (ids: string[]) => { installed = ids; installedChanged.fire(); },
+		setInstalled: (ids: string[], version?: string) => { installed = ids; syntaxVersion = version; installedChanged.fire(); },
 		setSearch: (value: typeof search) => { search = value; },
+		setInventory: (value: LanguageServerSnapshot['inventory']) => { inventory = value; serverChanged.fire(); },
 		setServerLanguages: (languages: readonly string[], dirId?: string) => { serverLanguages.set(dirId, [{ id: 'builtin', languageIds: languages }]); recommendations.refresh(); },
 	};
 }
@@ -178,6 +187,81 @@ suite('Workspace extension recommendations', () => {
 		const recommendation = (await f.recommendations.getRecommendations()).recommendations[0]!;
 		assert.deepEqual(recommendation.uiTargets, [ExtensionUiTarget.Agents]);
 		assert.equal(recommendation.context?.source, RecommendationSource.WORKSPACE);
+	});
+
+	test('opening a Rust preview suggests only a compatible missing server and honors project and server switches', async () => {
+		const f = fixture([], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
+		const resource = URI.file('/project/main.rs');
+		const open = { projectId: 'project', allowed: true, projectEnabled: true, entries: [] };
+		f.setSearch(async (_query, options) => {
+			assert.equal(options?.languageId, 'rust');
+			assert.equal(options?.capabilityKind, 'executable');
+			return [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents].map(target => ({
+				id: 'rust.' + target, version: '1', packageType: 'plugin', displayName: 'Rust tools', description: '', uiTargets: [target],
+			}));
+		});
+		lifetime.add(f.editorModels.createModel('', f.languages.createById('rust'), resource));
+		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
+		f.setVisibleResources([resource]);
+		for (const inventory of [{ ...open, allowed: false }, { ...open, projectEnabled: false },
+		...[true, false].map(projectEnabled => ({ ...open, entries: [{ id: 'rust-analyzer', source: 'onDemand' as const, languageIds: ['rust'], enabled: true, projectEnabled }] }))]) {
+			f.setInventory(inventory);
+			assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
+		}
+		f.setInventory(open);
+		const result = (await f.recommendations.getRecommendations()).recommendations;
+		assert.equal(result.length, 1);
+		assert.equal(result[0].extensionId, 'rust.' + ExtensionUiTarget.Agents);
+		assert.deepEqual(result[0].context, { source: RecommendationSource.FILE, name: 'Rust', languageId: 'rust', searchValue: 'Rust tools' });
+		f.setInventory({ ...open, projectEnabled: false });
+		assert.ok((await f.recommendations.getRecommendations()).recommendations.every(item => !item.context));
+	});
+
+	test('only visible files suggest their exact server plugin, including Rust alongside its built-in syntax', async () => {
+		const uiTargets = [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents];
+		for (const target of uiTargets) {
+			const f = fixture([[URI.file('/project/Cargo.toml'), '']], target, ['ash.rust']); using lifetime = f.lifetime;
+			const resource = URI.file('/project/main.rs');
+			const route = { id: 'rust-analyzer', source: 'onDemand' as const, marketplacePackage: 'ash.rust@ash', languageIds: ['rust'], enabled: true, projectEnabled: true };
+			const project = { projectId: 'project', allowed: true, projectEnabled: true, entries: [route] };
+			f.setInventory(project);
+			f.setProductIds(['ash.rust@ash']);
+			f.setSearch(async (_query, options) => options?.languageId === 'rust' && options.capabilityKind === 'executable'
+				? ['ash.rust@other', 'ash.rust@ash'].map(id => ({ id, version: '1.0.6', packageType: 'plugin', displayName: 'Rust Language Support', description: '', uiTargets })) : []);
+			lifetime.add(f.editorModels.createModel('', f.languages.createById('rust'), resource));
+			const prompts = async () => (await f.recommendations.getRecommendations()).recommendations.filter(item => item.context);
+			assert.deepEqual(await prompts(), []);
+			f.setVisibleResources([resource]);
+			for (const inventory of [{ ...project, projectEnabled: false }, { ...project, entries: [{ ...route, projectEnabled: false }] }]) {
+				f.setInventory(inventory);
+				assert.deepEqual(await prompts(), []);
+			}
+			f.setInventory(project);
+			assert.deepEqual((await prompts()).map(item => [item.extensionId, item.context?.languageId]), [['ash.rust@ash', 'rust']]);
+			f.setInstalled(['ash.rust@ash'], '1.0.5');
+			assert.deepEqual((await prompts()).map(item => item.extensionId), ['ash.rust@ash']);
+			f.setInstalled(['ash.rust@ash'], '1.0.6');
+			assert.deepEqual(await prompts(), []);
+			f.setInstalled(['ash.rust@ash']);
+			assert.deepEqual(await prompts(), []);
+		}
+	});
+
+	test('the same YAML server plugin is suggested on file open in both windows and excluded after installation', async () => {
+		const uiTargets = [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents];
+		for (const target of uiTargets) {
+			const f = fixture([], target); using lifetime = f.lifetime;
+			lifetime.add(f.languages.registerLanguage({ id: 'yaml', extensions: ['.yaml', '.yml'], aliases: ['YAML'] }));
+			const resource = URI.file('/project/config.yml');
+			f.setSearch(async (_query, options) => options?.languageId === 'yaml' && options.capabilityKind === 'executable'
+				? [{ id: 'ash.yaml@ash', version: '1.0.7', packageType: 'plugin', displayName: 'YAML Language Support', description: '', uiTargets }]
+				: []);
+			f.setVisibleResources([resource]);
+			const results = (await f.recommendations.getRecommendations()).recommendations;
+			assert.deepEqual(results.map(item => [item.extensionId, item.context?.languageId, item.context?.source]), [['ash.yaml@ash', 'yaml', RecommendationSource.FILE]]);
+			f.setInstalled(['ash.yaml@ash']);
+			assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
+		}
 	});
 
 	test('an actual Python editor in Agents establishes a shared editing context and closing it retires the prompt', async () => {

@@ -12,7 +12,7 @@
 | [coffeescript](../extensions/coffeescript/package.json)                             | IDE          | 提供 coffeescript 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                   |
 | [cpp](../extensions/cpp/package.json)                                               | IDE          | 提供 c, cpp 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                         |
 | [csharp](../extensions/csharp/package.json)                                         | IDE          | 提供 csharp 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                         |
-| [css](../extensions/css/package.json)                                               | IDE          | 提供 css, less, scss 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                |
+| [css](../extensions/css/package.json)                                               | 通用         | 两个窗口打开 CSS、Less 和 SCSS 文件时可推荐同一个语言服务插件。                                        |
 | [dart](../extensions/dart/package.json)                                             | IDE          | 提供 dart 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
 | [debug-javascript](../extensions/debug-javascript/package.json)                     | IDE          | IDE JavaScript 调试适配器、断点与调试配置。                                                            |
 | [debug-lldb](../extensions/debug-lldb/package.json)                                 | IDE          | IDE LLDB 调试适配器及调试配置。                                                                        |
@@ -30,7 +30,7 @@
 | [html](../extensions/html/package.json)                                             | IDE          | 提供 html 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
 | [ini](../extensions/ini/package.json)                                               | IDE          | 提供 ini, properties 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                |
 | [java](../extensions/java/package.json)                                             | IDE          | 提供 java 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
-| [javascript](../extensions/javascript/package.json)                                 | IDE          | 提供 javascriptreact, javascript, jsx-tags 的语法、语言配置或编辑片段；主要入口是源码编辑器。          |
+| [javascript](../extensions/javascript/package.json)                                 | 通用         | 两个窗口使用 JavaScript 和 JSX 的文件关联，按语言启动 TypeScript 服务。                                |
 | [json](../extensions/json/package.json)                                             | IDE          | 提供 json, jsonc, jsonl, snippets 的语法、语言配置或编辑片段；主要入口是源码编辑器。                   |
 | [julia](../extensions/julia/package.json)                                           | IDE          | 提供 julia 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                          |
 | [keymap-sublime](../extensions/keymap-sublime/package.json)                         | IDE          | 源码编辑器的多光标和行编辑键位。                                                                       |
@@ -45,18 +45,18 @@
 | [perl](../extensions/perl/package.json)                                             | IDE          | 提供 perl 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
 | [php](../extensions/php/package.json)                                               | IDE          | 提供 php 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [powershell](../extensions/powershell/package.json)                                 | IDE          | 提供 powershell 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                     |
-| [python](../extensions/python/package.json)                                         | IDE          | 提供 python 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                         |
+| [python](../extensions/python/package.json)                                         | 通用         | 两个窗口打开 Python 文件时可推荐提供 ty 的 Python 插件。                                               |
 | [r](../extensions/r/package.json)                                                   | IDE          | 提供 r 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                              |
 | [remote-ssh](../extensions/remote-ssh/package.json)                                 | 通用         | SSH 连接解析 Provider 面向保存的远程目标，不依赖源码编辑器；两端共用 Remote 连接机制。                 |
 | [remote-workspace](../extensions/remote-workspace/package.json)                     | IDE          | SSH 配置文件的语法、语言配置与片段；区别于共享的 SSH 连接 Provider。                                   |
 | [ruby](../extensions/ruby/package.json)                                             | IDE          | 提供 ruby 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
-| [rust](../extensions/rust/package.json)                                             | IDE          | Rust 源码语言贡献及 rust-analyzer 路由，服务 IDE 编辑工作流。                                          |
+| [rust](../extensions/rust/package.json)                                             | 通用         | 两个窗口打开 Rust 文件时可推荐提供 rust-analyzer 的 Rust 插件。                                        |
 | [shellscript](../extensions/shellscript/package.json)                               | IDE          | 提供 shellscript 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                    |
 | [sql](../extensions/sql/package.json)                                               | IDE          | 提供 sql 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [swift](../extensions/swift/package.json)                                           | IDE          | 提供 swift 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                          |
 | [theme-defaults](../extensions/theme-defaults/package.json)                         | 通用         | 颜色主题作用于整个 Workbench，两种窗口都消费主题设置。                                                 |
 | [theme-seti](../extensions/theme-seti/package.json)                                 | 通用         | IDE 和 Agent Window 共用的默认文件图标主题。                                                           |
 | [toml](../extensions/toml/package.json)                                             | IDE          | 提供 toml 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
-| [typescript-basics](../extensions/typescript-basics/package.json)                   | IDE          | 提供 typescript, typescriptreact, jsonc, json 的语法、语言配置或编辑片段；主要入口是源码编辑器。       |
+| [typescript-basics](../extensions/typescript-basics/package.json)                   | 通用         | 两个窗口打开 TypeScript 和 JavaScript 文件时可推荐同一个语言服务插件。                                 |
 | [xml](../extensions/xml/package.json)                                               | IDE          | 提供 xml, xsl, dtd 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                  |
-| [yaml](../extensions/yaml/package.json)                                             | IDE          | 提供 dockercompose, yaml 的语法、语言配置或编辑片段；主要入口是源码编辑器。                            |
+| [yaml](../extensions/yaml/package.json)                                             | 通用         | 两个窗口通过内置语言配置识别 YAML 文件，按需推荐提供语言服务的 YAML 插件。                             |

@@ -1,7 +1,8 @@
 {
   "name": "javascript",
   "ashUiTargets": [
-    "ide"
+    "ide",
+    "agents"
   ],
   "displayName": "%displayName%",
   "description": "%description%",

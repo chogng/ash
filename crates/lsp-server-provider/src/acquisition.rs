@@ -57,6 +57,9 @@ pub enum ManagedLanguageServerError {
 pub struct LanguageServerAcquisition {
     pub id: String,
     pub languages: Vec<String>,
+    /// An uninstalled marketplace route is discoverable, but never starts or downloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marketplace_package: Option<String>,
     /// Yields to another enabled server for the declared language.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fallback: bool,
@@ -100,6 +103,7 @@ struct BundledNodeAcquisition {
     runtime: BundledRuntime,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     desktop_capability: Option<String>,
+    #[serde(default)]
     entrypoint: String,
     #[serde(default)]
     runtime_packages: Vec<String>,
@@ -158,6 +162,14 @@ impl LanguageServerAcquisition {
         let mut ids = std::collections::BTreeSet::new();
         for server in &contribution.servers {
             if !valid_name(&server.id)
+                || server.marketplace_package.as_deref().is_some_and(|id| {
+                    !id.split_once('@').is_some_and(|(plugin, registry)| {
+                        valid_name(registry)
+                            && plugin.split_once('.').is_some_and(|(publisher, name)| {
+                                valid_name(publisher) && valid_name(name)
+                            })
+                    })
+                })
                 || !ids.insert(&server.id)
                 || server.languages.is_empty()
                 || server.languages.len() > 32
@@ -202,13 +214,15 @@ impl LanguageServerAcquisition {
                 AcquisitionLaunch::BundledNode(recipe) => {
                     contribution.version == 2
                         && recipe.desktop_capability.as_deref().is_none_or(valid_name)
-                        && !recipe.entrypoint.is_empty()
+                        && !(recipe.desktop_capability.is_some()
+                            && server.marketplace_package.is_some())
                         && recipe.entrypoint.len() <= 1024
                         && !recipe.entrypoint.contains(['\\', ':', '\0'])
-                        && recipe
-                            .entrypoint
-                            .split('/')
-                            .all(|part| !matches!(part, "" | "." | ".."))
+                        && ((recipe.entrypoint.is_empty() && server.marketplace_package.is_some())
+                            || recipe
+                                .entrypoint
+                                .split('/')
+                                .all(|part| !matches!(part, "" | "." | "..")))
                         && recipe.runtime_packages.len() <= 16
                         && recipe.runtime_packages.iter().all(|name| {
                             !name.is_empty()
@@ -237,6 +251,25 @@ impl LanguageServerAcquisition {
             AcquisitionLaunch::BundledNode(recipe) => recipe.desktop_capability.as_deref(),
             AcquisitionLaunch::Executable(_) => None,
         }
+    }
+
+    /// Whether the server is supplied by the built-in extension instead of a native release.
+    pub fn bundled(&self) -> bool {
+        matches!(self.launch, AcquisitionLaunch::BundledNode(_))
+    }
+
+    /// Apply the product's protocol defaults to the signed server or its local override.
+    pub fn apply_node_defaults(
+        &self,
+        mut definition: LanguageServerDefinition,
+    ) -> LanguageServerDefinition {
+        if let AcquisitionLaunch::BundledNode(recipe) = &self.launch {
+            if let Some(options) = &recipe.initialization_options {
+                definition = definition.with_initialization_options(options.clone());
+            }
+            definition = definition.with_settings(recipe.settings.clone());
+        }
+        definition
     }
 
     /// Binds a bundled script to the immutable, product-owned package selected by discovery.
@@ -278,27 +311,24 @@ impl LanguageServerAcquisition {
         let recipe = match &self.launch {
             AcquisitionLaunch::Executable(recipe) => recipe,
             AcquisitionLaunch::BundledNode(recipe) => {
-                let entrypoint = recipe.bound_entrypoint.as_ref().ok_or_else(|| {
-                    ManagedLanguageServerError::Installation(
-                        "bundled language server has no package binding".into(),
-                    )
-                })?;
-                let provider = NodePackageLanguageServerProvider::new(
-                    &self.id,
-                    self.languages.iter().cloned(),
-                    entrypoint,
-                    node_runtime()?,
-                )?;
-                let mut definition = provider.definition(
-                    dir_root,
-                    explicit.map_or(LspServerLaunch::Packaged, |(path, _)| {
-                        LspServerLaunch::ExplicitExecutable(path)
-                    }),
-                )?;
-                if let Some(options) = &recipe.initialization_options {
-                    definition = definition.with_initialization_options(options.clone());
-                }
-                definition = definition.with_settings(recipe.settings.clone());
+                let definition = if let Some((path, _)) = explicit {
+                    // A configured executable needs neither the downloaded bundle nor Node.
+                    crate::resolve_executable(&self.id, &self.languages, path, dir_root)?
+                } else {
+                    let entrypoint = recipe.bound_entrypoint.as_ref().ok_or_else(|| {
+                        ManagedLanguageServerError::Installation(
+                            "bundled language server has no package binding".into(),
+                        )
+                    })?;
+                    let provider = NodePackageLanguageServerProvider::new(
+                        &self.id,
+                        self.languages.iter().cloned(),
+                        entrypoint,
+                        node_runtime()?,
+                    )?;
+                    provider.definition(dir_root, LspServerLaunch::Packaged)?
+                };
+                let definition = self.apply_node_defaults(definition);
                 return Ok(ManagedLanguageServer {
                     definition: definition.with_launch_options(&[], environment),
                 });

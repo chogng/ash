@@ -7,12 +7,14 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { ILanguageServerService, type LanguageServerConfiguration, type LanguageServerSnapshot, type LanguageServerEnablement, type LanguageServerEnablementScope } from '../../../../platform/language/common/languageServerService.js';
+import { ILanguageServerService, type LanguageServerConfiguration, type LanguageServerInventory, type LanguageServerSnapshot, type LanguageServerEnablement, type LanguageServerEnablementScope } from '../../../../platform/language/common/languageServerService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { CLOSE_EDITOR_COMMAND_ID } from '../../../browser/parts/editor/editorCommands.js';
 import { ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
+import { languageWorkspaceDirId } from '../../../services/language/browser/appServerLanguageWorkspace.js';
+import { languageServerStateLabel } from '../../../services/language/browser/languageServerState.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -88,7 +90,7 @@ export class LanguageServerSettingsModel extends Disposable implements Managemen
 
 	get title(): string { return this.label('title', 'Language Servers'); }
 	get description(): string { return this.label('description', 'Configure language servers. View their logs and failures in Output.'); }
-	get help(): string { return this.label('helpText', 'Language Servers\nUse Tab and Shift+Tab to reach the workspace folder, language, Extensions, server selection, enable switch, executable path, Save, Use Default, Refresh, and Help. Use arrow keys in server and folder lists. Configuration applies to the App Server profile; the folder only controls availability checks. Leave the executable path empty to use the installed package or PATH. Rust support is enabled by default and downloads a managed rust-analyzer when no usable local server is available. An explicit path takes priority; disabling the server prevents installation. Advanced configuration accepts languageIds, args, environment, initializationOptions, and settings as JSON. A custom server requires an executable path and languageIds. Arguments are appended to the server launch command without shell expansion. Settings are returned to the server through workspace/configuration. Use Default removes the override. After a conflict or an installation change, Refresh before saving. Find opens Extensions for the exact language and executable capability. Logs and startup failures are in Output; open Language Services in the status bar, then choose View Logs for a server.') + '\n' + this.label('idle.help', 'Started language servers stay running by default to retain their in-memory analysis. Enable automatic release in Language Servers settings to reclaim process memory after the last matching file closes and the waiting time passes. Restarting Rust rebuilds its analysis cache; Cargo build artifacts do not restore it. Basic highlighting and folding are unaffected. Cache capacities in Rust settings count entries, not megabytes or a total memory limit.'); }
+	get help(): string { return this.label('helpText', 'Language Servers\nUse Tab and Shift+Tab to reach the workspace folder, language, Extensions, server selection, enable switch, executable path, Save, Use Default, Refresh, and Help. Use arrow keys in server and folder lists. Configuration applies to the App Server profile; the folder only controls availability checks. Leave the executable path empty to use the installed package or PATH. Opening a matching file offers the required plugin. After installation, Rust and Python can download a verified server on first use. An explicit path takes priority. Disabling the server prevents installation. Advanced configuration accepts languageIds, args, environment, initializationOptions, and settings as JSON. A custom server requires an executable path and languageIds. Arguments are appended to the server launch command without shell expansion. Settings are returned to the server through workspace/configuration. Use Default removes the override. After a conflict or an installation change, Refresh before saving. Find opens Extensions for the exact language and executable capability. Logs and startup failures are in Output; open Language Services in the status bar, then choose View Logs for a server.') + '\n' + this.label('idle.help', 'Started language servers stay running by default to retain their in-memory analysis. Enable automatic release in Language Servers settings to reclaim process memory after the last matching file closes and the waiting time passes. Restarting Rust rebuilds its analysis cache; Cargo build artifacts do not restore it. Basic highlighting and folding are unaffected. Cache capacities in Rust settings count entries, not megabytes or a total memory limit.'); }
 	get helpButtonLabel(): string { return this.label('help', 'Help'); }
 	get ariaBusy(): boolean { return this.working || this.loading; }
 	get keywords(): readonly string[] {
@@ -101,7 +103,7 @@ export class LanguageServerSettingsModel extends Disposable implements Managemen
 		const selected = this.serverId.trim();
 		const addresses = this.directories();
 		return [
-			{ id: 'intro', kind: 'report', label: this.title, blocks: [{ kind: 'paragraph', text: this.label('note', 'Rust support is built in. Ash uses an available rust-analyzer or downloads a managed version when needed. You can disable it or set an executable path. Logs and startup failures are shown in Output.') }] },
+			{ id: 'intro', kind: 'report', label: this.title, blocks: [{ kind: 'paragraph', text: this.label('note', 'Opening a file offers the matching language plugin when needed. Install the plugin or set an executable path. Logs and startup failures appear in Output.') }] },
 			{ id: 'directory', kind: 'select', label: this.label('directory', 'Workspace folder'), options: addresses, value: this.directoryValue(addresses), enabled, setValue: value => { this.directory = value; void this.load(); } },
 			{ id: 'language', kind: 'text', label: this.label('language', 'Language ID'), placeholder: '', value: this.language, enabled, setValue: this.sectionQuery.apply },
 			{ id: 'find', kind: 'action', presentation: 'inline', label: this.label('find', 'Find language servers in Extensions'), enabled, run: () => this.findServers() },
@@ -291,7 +293,7 @@ function parseAdvancedConfiguration(text: string): Omit<LanguageServerConfigurat
 }
 
 export class LanguageServerEnablementSettingsModel extends Disposable implements ManagementFormModel {
-	readonly categoryId = 'code-intelligence';
+	readonly categoryId = 'code';
 	readonly groupId = null;
 	readonly itemId = 'languageServers.enabled';
 	readonly keywords = ['lsp', 'language servers', 'worktrees'];
@@ -302,14 +304,26 @@ export class LanguageServerEnablementSettingsModel extends Disposable implements
 	private visible = false;
 	private version = 0;
 	private snapshot: LanguageServerEnablement | undefined;
+	private catalog: LanguageServerSnapshot | undefined;
+	private folderId: string | undefined;
+	private catalogGeneration = 0;
+	private loadingProject = false;
+	private catalogMessage = '';
 	private saving = false;
 	private message = '';
 
 	constructor(
 		@ILanguageServerService private readonly servers: ILanguageServerService,
 		@IAppServerRemoteAgentService private readonly remote: IAppServerRemoteAgentService,
+		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 	) {
 		super();
+		this._register(workspace.onDidChangeWorkspace(() => this.reset()));
+		if (servers.onDidChangeInventory) {
+			this._register(servers.onDidChangeInventory(() => {
+				if (this.visible && this.snapshot && !this.saving) void this.loadCatalog(this.version);
+			}));
+		}
 		this._register(servers.onDidChangeConfig(() => {
 			if (!this.saving) { void this.refresh(); }
 		}));
@@ -322,7 +336,7 @@ export class LanguageServerEnablementSettingsModel extends Disposable implements
 	}
 
 	get help(): string {
-		return localize({ bundle: 'ash.settings', key: 'lsp.enablement.help' }, 'LSP settings\nPress Tab to move between switches and Space to toggle. Enable LSPs controls all language servers in the connected App Server profile. Enable LSPs for Worktrees controls Agent worktrees while Enable LSPs is on. Turning off a switch stops the language servers it controls. Escape closes help and returns focus.');
+		return localize({ bundle: 'ash.settings', key: 'lsp.enablement.help' }, 'LSP settings\nPress Tab to move between switches and Space to toggle. Enable LSPs controls all language servers in the connected App Server profile. Enable LSPs for Worktrees controls Agent worktrees while Enable LSPs is on. Choose a project to enable its language servers individually. Open a matching file to start a server. The installed list is shared across projects. Turning off a switch stops the language servers it controls. Escape closes help and returns focus.');
 	}
 
 	get fields(): readonly ManagementFormField[] {
@@ -339,7 +353,84 @@ export class LanguageServerEnablementSettingsModel extends Disposable implements
 			value: this.snapshot?.worktreesEnabled ?? false,
 			enabled: this.snapshot?.enabled === true && this.snapshot.worktreesEnabled !== undefined && !this.saving,
 			setValue: value => { void this.setEnabled(value, 'worktrees'); },
-		}, { id: 'status', kind: 'status', text: this.message }];
+		}, { id: 'status', kind: 'status', text: this.message }, ...this.inventoryFields()];
+	}
+
+	private get folder() {
+		const folders = this.workspace.getWorkspace().folders;
+		return folders.find(folder => folder.id === this.folderId) ?? folders[0];
+	}
+
+	private get dirId(): string | undefined {
+		return this.folder && languageWorkspaceDirId(this.folder.id, this.workspace.getWorkspace().folders.length);
+	}
+
+	private inventoryFields(): ManagementFormField[] {
+		const folders = this.workspace.getWorkspace().folders;
+		const inventory = this.catalog?.inventory;
+		const current = !!inventory?.projectId && !!this.folder;
+		const editable = !!this.snapshot?.enabled && current && !!inventory?.allowed && !this.saving && !this.loadingProject;
+		const project = localize({ bundle: 'ash.settings', key: 'lsp.project' }, 'Current project');
+		const installed = localize({ bundle: 'ash.settings', key: 'lsp.installed' }, 'Installed language servers');
+		const available = localize({ bundle: 'ash.settings', key: 'lsp.availableProject' }, 'Available in this project');
+		const entries = inventory?.entries ?? [];
+		const routes = new Map(this.catalog?.servers.map(server => [server.id, server]));
+		const candidates = entries.filter(entry => entry.enabled);
+		const installedServers = entries.filter(entry => entry.source !== 'onDemand');
+		const enable = localize({ bundle: 'ash.settings', key: 'lsp.projectEnabled' }, 'Enable LSPs for this project');
+		const toggle = (value: boolean, serverId?: string) => {
+			if (!inventory?.projectId || !editable || this.catalog?.inventory !== inventory) return;
+			void this.setEnabled(value, { projectId: inventory.projectId, dirId: this.dirId, serverId });
+		};
+		return [
+			{ id: 'folder', kind: 'group', nodeId: 'languageServers.folder', label: project, hidden: folders.length < 2 },
+			{
+				id: 'folder-picker', kind: 'select', parent: 'folder', label: project, value: this.folder?.id,
+				options: folders.map(folder => ({ value: folder.id, label: folder.name })), enabled: !this.saving,
+				setValue: id => { this.folderId = id; this.reset(); }
+			},
+			{ id: 'project', kind: 'group', nodeId: 'languageServers.project', label: project, hidden: !current },
+			{
+				id: 'project-enabled', kind: 'boolean', parent: 'project', label: enable,
+				description: localize({ bundle: 'ash.settings', key: 'lsp.projectDescription' }, 'Opening a matching file in {0} starts its server or prompts to install the language plugin.', this.folder?.name ?? project),
+				value: !!inventory?.projectEnabled, enabled: editable, setValue: value => toggle(value)
+			},
+			{
+				id: 'available', kind: 'table', parent: 'project', label: available, enabled: editable && !!inventory?.projectEnabled,
+				columns: [available, localize({ bundle: 'ash.settings', key: 'lsp.state' }, 'Status'), localize({ bundle: 'ash.settings', key: 'lsp.enabledColumn' }, 'Enabled')],
+				rows: candidates.map(entry => {
+					const state = routes.get(entry.id)?.state;
+					const status = !entry.projectEnabled || !inventory?.allowed || !inventory.projectEnabled
+						? localize({ bundle: 'ash.settings', key: 'lsp.off' }, 'Off')
+						: entry.marketplacePackage ? localize({ bundle: 'ash.settings', key: 'lsp.pluginNotInstalled' }, 'Plugin required')
+							: !routes.has(entry.id) ? localize({ bundle: 'ash.settings', key: 'lsp.inactive' }, 'Unavailable')
+								: !state && entry.source === 'onDemand' ? sourceLabel(entry.source) : languageServerStateLabel(state);
+					return {
+						id: entry.id, cells: [
+							{ kind: 'text', text: entry.id, detail: entry.languageIds.join(', ') },
+							{ kind: 'text', text: status },
+							{
+								kind: 'toggle', label: localize({ bundle: 'ash.settings', key: 'lsp.enableInProject' }, 'Enable {0} in this project', entry.id),
+								value: entry.projectEnabled, setValue: value => toggle(value, entry.id)
+							},
+						]
+					};
+				})
+			},
+			{ id: 'project-empty', kind: 'status', parent: 'project', text: candidates.length ? '' : localize({ bundle: 'ash.settings', key: 'lsp.noAvailable' }, 'No language servers are available in this project.') },
+			{ id: 'packages', kind: 'group', nodeId: 'languageServers.installed', label: installed, hidden: !inventory },
+			{
+				id: 'installed', kind: 'table', parent: 'packages', label: installed, enabled: true,
+				columns: [installed, localize({ bundle: 'ash.settings', key: 'lsp.source' }, 'Source')],
+				rows: installedServers.map(entry => ({
+					id: entry.id, cells: [
+						{ kind: 'text', text: entry.id, detail: entry.languageIds.join(', ') }, { kind: 'text', text: sourceLabel(entry.source) },
+					]
+				}))
+			},
+			{ id: 'installed-empty', kind: 'status', parent: 'packages', text: installedServers.length ? '' : localize({ bundle: 'ash.settings', key: 'lsp.noInstalled' }, 'No language servers are installed.') },
+			{ id: 'catalog-status', kind: 'status', text: this.catalogMessage },
+		];
 	}
 
 	setVisible(visible: boolean): void {
@@ -350,10 +441,38 @@ export class LanguageServerEnablementSettingsModel extends Disposable implements
 
 	private reset(): void {
 		this.version++;
+		this.catalog = undefined;
+		this.catalogMessage = '';
 		this.snapshot = undefined;
 		this.saving = false;
 		this.message = '';
 		if (this.visible) { void this.refresh(); }
+	}
+
+	private async loadCatalog(version: number): Promise<void> {
+		const generation = ++this.catalogGeneration;
+		const current = () => this.isCurrent(version) && this.catalogGeneration === generation;
+		let message = '';
+		let catalog: LanguageServerSnapshot | undefined;
+		if (this.folder) {
+			try {
+				catalog = await this.servers.read(this.dirId, 'project');
+			} catch {
+				message = localize({ bundle: 'ash.settings', key: 'lsp.projectFailed' }, 'Could not check language servers for this project. Check workspace trust and the connection.');
+			}
+		} else {
+			message = localize({ bundle: 'ash.settings', key: 'lsp.openProject' }, 'Open a project to manage its language servers.');
+		}
+		if (!current()) return;
+		if (!catalog) {
+			try { catalog = await this.servers.read(undefined, 'profile'); }
+			catch { message = localize({ bundle: 'ash.settings', key: 'lsp.inventoryFailed' }, 'Could not load language servers.'); }
+		}
+		if (!current()) return;
+		this.loadingProject = false;
+		this.catalog = catalog;
+		this.catalogMessage = catalog && !catalog.inventory ? localize({ bundle: 'ash.settings', key: 'lsp.inventoryUnavailable' }, 'This App Server does not provide a language server inventory.') : message;
+		this.changed.fire();
 	}
 
 	private async refresh(message = ''): Promise<void> {
@@ -379,13 +498,19 @@ export class LanguageServerEnablementSettingsModel extends Disposable implements
 			this.message = localize({ bundle: 'ash.settings', key: 'lsp.enablement.readFailed' }, 'Could not read LSP settings.');
 		}
 		this.saving = false;
+		this.loadingProject = !!this.snapshot;
 		this.changed.fire();
+		if (this.snapshot) await this.loadCatalog(version);
+		else { this.catalog = undefined; this.catalogMessage = ''; this.changed.fire(); }
 	}
 
 	private async setEnabled(enabled: boolean, scope: LanguageServerEnablementScope): Promise<void> {
 		const snapshot = this.snapshot;
 		if (!this.visible || !snapshot || this.saving) { return; }
-		const current = scope === 'all' ? snapshot.enabled : snapshot.enabled ? snapshot.worktreesEnabled : undefined;
+		const inventory = this.catalog?.inventory;
+		const current = typeof scope === 'object'
+			? scope.serverId ? inventory?.entries.find(entry => entry.id === scope.serverId)?.projectEnabled : inventory?.projectEnabled
+			: scope === 'all' ? snapshot.enabled : snapshot.enabled ? snapshot.worktreesEnabled : undefined;
 		if (current === undefined || current === enabled) { return; }
 		const version = ++this.version;
 		this.saving = true;
@@ -404,5 +529,15 @@ export class LanguageServerEnablementSettingsModel extends Disposable implements
 
 	private isCurrent(version: number): boolean {
 		return !this.isDisposed && this.visible && this.version === version;
+	}
+}
+
+function sourceLabel(source: LanguageServerInventory['entries'][number]['source']): string {
+	switch (source) {
+		case 'bundled': return localize({ bundle: 'ash.settings', key: 'lsp.bundled' }, 'Built in');
+		case 'managed': return localize({ bundle: 'ash.settings', key: 'lsp.managed' }, 'Downloaded');
+		case 'extension': return localize({ bundle: 'ash.settings', key: 'lsp.extension' }, 'Plugin');
+		case 'local': return localize({ bundle: 'ash.settings', key: 'lsp.local' }, 'Local');
+		case 'onDemand': return localize({ bundle: 'ash.settings', key: 'lsp.onDemand' }, 'On demand');
 	}
 }

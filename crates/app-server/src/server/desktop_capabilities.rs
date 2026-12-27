@@ -50,13 +50,17 @@ pub(super) struct DebugAccess {
     pub(super) network_policy: OutboundNetworkPolicy,
 }
 
+pub(super) fn downloaded(home: &Path, kind: &str) -> bool {
+    let root = home.join("capabilities").join(kind);
+    root.join("manifests").is_dir()
+        && ash_package_store::PackageStore::open(&root)
+            .and_then(|store| store.current())
+            .is_ok_and(|selected| selected.is_some())
+}
+
 impl DebugAccess {
     pub(super) fn downloaded(&self) -> bool {
-        let root = self.home.join("capabilities").join(DEBUG);
-        root.join("manifests").is_dir()
-            && ash_package_store::PackageStore::open(&root)
-                .and_then(|store| store.current())
-                .is_ok_and(|selected| selected.is_some())
+        downloaded(&self.home, DEBUG)
     }
 
     pub(super) fn launcher(&self, binary: PathBuf) -> Arc<dyn ExtensionHostLauncher> {

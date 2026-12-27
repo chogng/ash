@@ -806,6 +806,96 @@ fn providers(provider: Arc<dyn ExtensionSource>) -> ash_core_plugins::ExtensionS
 }
 
 #[test]
+fn native_acquisition_requires_the_activated_marketplace_package_and_exact_route() {
+    use ash_external_ext::packages::ExtensionRoot;
+    let root = tempfile::tempdir().unwrap();
+    let node = root.path().join("node");
+    fs::write(&node, b"#!/bin/sh\n").unwrap();
+    make_executable(&node);
+    let manager = Arc::new(
+        ExtensionPackageManager::open(
+            root.path().join("manager"),
+            providers(Arc::new(LanguageRegistry)),
+        )
+        .unwrap(),
+    );
+    let plugins = ExtensionsLanguageRuntime::new(
+        manager.clone(),
+        Some(ManagedNodeRuntime::from_path(&node).unwrap()),
+        LspServerProviders::new(),
+    );
+    let builtins = root.path().join("extensions");
+    let package = builtins.join("demo");
+    fs::create_dir_all(&package).unwrap();
+    let mut manifest = super::extension_host_runtime::product::fixture_manifest("rust");
+    let server = &mut manifest["ashLanguageServers"]["servers"][0];
+    server["id"] = "demo-language-server".into();
+    server["languages"] = serde_json::json!(["demo"]);
+    server["marketplacePackage"] = "example.demo-language@test".into();
+    fs::write(package.join("package.json"), manifest.to_string()).unwrap();
+    let mut catalog = ExtensionPackages::new(vec![ExtensionRoot::built_in(&builtins)]);
+    let mut runtime =
+        super::language_runtime::AppServerLanguageRuntime::new(Arc::new(UpdateBroker::default()));
+    runtime.set_home(root.path());
+    runtime
+        .reconcile_extensions(&catalog.list(ExtensionPackagesReload::Cached), None)
+        .unwrap();
+    let config = ash_config::LanguageServersConfig::default();
+    assert_eq!(runtime.acquisitions(&config).count(), 0);
+    let installed = manager
+        .install(InstallPackageRequest {
+            package_id: "example.demo-language@test".into(),
+            version: Some("1.0.0".into()),
+        })
+        .unwrap();
+    let providers = plugins.providers().unwrap();
+    assert!(
+        providers
+            .marketplace_provider("demo-language-server", "example.demo-language@other")
+            .is_none()
+    );
+    runtime.set_server_providers(providers);
+    assert_eq!(runtime.acquisitions(&config).count(), 1);
+    assert!(
+        runtime
+            .definitions(root.path(), &config)
+            .unwrap()
+            .is_empty()
+    );
+    let entry = runtime
+        .inventory(Some(root.path()), &config)
+        .entries
+        .remove(0);
+    assert_eq!(
+        entry.source,
+        ash_app_server_protocol::protocol::language::LanguageServerSourceDto::Extension
+    );
+    assert!(entry.marketplace_package.is_none());
+    assert!(!root.path().join("capabilities").exists());
+
+    manifest["ashLanguageServers"]["servers"][0]["languages"] = serde_json::json!(["wrong"]);
+    fs::write(package.join("package.json"), manifest.to_string()).unwrap();
+    runtime
+        .reconcile_extensions(&catalog.list(ExtensionPackagesReload::Refresh), None)
+        .unwrap();
+    assert_eq!(runtime.acquisitions(&config).count(), 0);
+    manager
+        .uninstall(ash_core_plugins::UninstallPackageRequest {
+            installation_id: installed.installation_id,
+            mode: ash_core_plugins::UninstallMode::IfUnused,
+        })
+        .unwrap();
+    runtime.set_server_providers(plugins.providers().unwrap());
+    assert!(
+        runtime
+            .definitions(root.path(), &config)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(runtime.acquisitions(&config).count(), 0);
+}
+
+#[test]
 fn language_acquisition_only_admits_built_in_packages_and_rejects_conflicting_owners() {
     use super::extension_packages_language_runtime::language_server_contributions;
     use ash_external_ext::packages::ExtensionRoot;

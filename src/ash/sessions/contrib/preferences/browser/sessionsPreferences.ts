@@ -276,7 +276,6 @@ const sessionSettingsActions = [
 	['hooks', localize2('sessions.settings.hooks', 'Hooks')],
 	['code-review', localize2('sessions.settings.codeReview', 'Code Review')],
 	['git', 'Git'],
-	['code-intelligence', localize2('sessions.settings.codeIntelligence', 'Code Intelligence')],
 	['environment', localize2('sessions.settings.environment', 'Environment')],
 	...isNative ? [
 		['computer-use', computerUseTitle],
@@ -638,7 +637,7 @@ export class SessionsPreferences extends Disposable {
 		};
 		const contributed = createContributedSettingsSections(contentServices, resources, list, 'sessions', section => {
 			const categoryId = section.id === 'chat.codeReview' ? 'code-review'
-				: section.categoryId === 'editor-suggestions' ? 'code-intelligence'
+				: section.categoryId === 'editor-suggestions' ? 'code'
 					: section.categoryId === 'voice-input' ? 'dictation' : section.categoryId;
 			return {
 				categoryId,
@@ -668,8 +667,9 @@ export class SessionsPreferences extends Disposable {
 		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-appearance' ? 'appearance'
-				: id === 'account' ? connectionCategory
-					: id === 'execution-permissions' || id === 'agent-tools' ? 'environment' : id;
+				: id === 'code-intelligence' ? 'code'
+					: id === 'account' ? connectionCategory
+						: id === 'execution-permissions' || id === 'agent-tools' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
@@ -1162,7 +1162,6 @@ export class SessionsPreferences extends Disposable {
 		}, {
 			title: localize('sessions.settings.section.coding', 'Coding'),
 			categories: [
-				{ id: 'code-intelligence', title: localize('sessions.settings.codeIntelligence', 'Code Intelligence'), icon: Lxicon.code, settings: [] },
 				{
 					id: 'code-review', title: localize('sessions.settings.codeReview', 'Code Review'), icon: Lxicon.codeReview,
 					settings: defaults.all.filter(setting => setting.id === COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING),
@@ -1279,7 +1278,7 @@ registerSettingsSection({
 	createForm: instantiation => instantiation.invokeFunction(accessor => accessor.get(IGitInstructionsSettings)),
 });
 registerSettingsSection({
-	id: 'code-intelligence', categoryId: 'code-intelligence', host: 'sessions', order: 10, model: new SyncDescriptor(LanguageServerEnablementSettingsModel),
+	id: 'languageServers.enabled', categoryId: 'code', host: 'sessions', order: 10, model: new SyncDescriptor(LanguageServerEnablementSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.LanguageServers,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.LanguageServers,
 });

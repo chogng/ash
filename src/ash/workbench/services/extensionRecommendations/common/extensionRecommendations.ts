@@ -2,7 +2,7 @@ import type { Event } from '../../../../base/common/event.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IExtensionRecommendations } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
-import type { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { ExtensionsInstalledPackage, ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 
 export enum ExtensionRecommendationReason { Workspace = 'workspace', Executable = 'executable', File = 'file', Application = 'application', WorkspaceConfig = 'workspaceConfig' }
 
@@ -32,6 +32,11 @@ export interface IExtensionRecommendationsService {
 }
 
 export const IExtensionRecommendationsService = createServiceIdentifier<IExtensionRecommendationsService>('extensionRecommendationsService');
+
+export function hasLanguageAssetsOnly(item: ExtensionsInstalledPackage): boolean {
+	return item.state === 'installed' && item.capabilities.some(capability => capability.kind === 'language')
+		&& !item.capabilities.some(capability => capability.kind === 'executable');
+}
 
 /** Registry-qualified package IDs and declarative editor IDs share one recommendation identity. */
 export function extensionRecommendationKey(id: string): string { return id.toLowerCase().replace(/@[^@]+$/u, ''); }

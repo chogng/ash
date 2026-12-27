@@ -1,7 +1,21 @@
 {
   "name": "yaml",
+  "ashLanguageServers": {
+    "version": 2,
+    "servers": [
+      {
+        "id": "yaml-language-server",
+        "languages": [
+          "yaml"
+        ],
+        "runtime": "node",
+        "marketplacePackage": "ash.yaml@ash"
+      }
+    ]
+  },
   "ashUiTargets": [
-    "ide"
+    "ide",
+    "agents"
   ],
   "displayName": "%displayName%",
   "description": "%description%",

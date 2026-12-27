@@ -401,6 +401,8 @@
     "connectionConfigureMethod": "配置{0}。",
     "recommendationWorkspace": "此工作区",
     "showRecommendations": "查看推荐",
+    "languageServerUpdateRecommendation": "更新 {0} 为 {1} 文件提供语言服务？",
+    "languageServerRecommendation": "安装 {0} 为 {1} 文件提供语言服务？",
     "installRecommended": "安装",
     "neverRecommend": "不再显示",
     "recommendationSource": "扩展推荐",

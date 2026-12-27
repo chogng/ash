@@ -1,4 +1,5 @@
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { languageServerStateLabel } from './languageServerState.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -345,13 +346,15 @@ export class AppServerLanguageServerStatusService extends Disposable implements 
 			if (!task) {
 				task = { server, downloading, completion: new DeferredPromise<void>(), title: title || localize('languageServer.operation', 'Language server operation'), message: update.message?.trim(), percentage: update.percentage ?? undefined };
 				this.progress.set(token, task);
+				const current = task;
 				if (downloading) {
 					status(task.title);
+					void this.progressService.withProgress({ location: ProgressLocation.Notification, title: task.title, delay: 300 },
+						() => current.completion.p).catch(onUnexpectedError);
 					this.ensureChannel(server).appendLine({ severity: 'information', category: 'download', text: task.title });
 				}
 				const commandId = `ash.languageServers.showOutput.${++nextOutputCommand}`;
 				const command = CommandsRegistry.register(commandId, () => this.ensureChannel(server).show());
-				const current = task;
 				void this.progressService.withProgress({ location: ProgressLocation.Window, title: downloading ? task.title : this.serverLabel(server), command: commandId }, progress => {
 					current.progress = progress;
 					this.reportProgress(current);
@@ -413,8 +416,7 @@ export class AppServerLanguageServerStatusService extends Disposable implements 
 	}
 
 	private stateLabel(server: Server): string {
-		const state = server.state;
-		return !state ? localize('languageServer.idle', 'Not started') : state.type === 'ready' ? localize('languageServer.running', 'Running') : state.type === 'idle' ? localize({ bundle: 'ash.settings', key: 'lsp.idle.state' }, 'Released while idle') : state.type === 'stopped' ? localize('languageServer.stopped', 'Stopped') : state.type === 'starting' ? localize('languageServer.starting', 'Starting…') : state.type === 'backingOff' ? localize('languageServer.restarting', 'Restarting…') : localize('languageServer.failed', 'Failed');
+		return languageServerStateLabel(server.state);
 	}
 
 	private issueDescription(server: Server): string {

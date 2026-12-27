@@ -26,7 +26,22 @@ export interface LanguageServerControl {
 	readonly serverId?: string;
 }
 
+export interface LanguageServerInventory {
+	readonly projectId?: string;
+	readonly allowed: boolean;
+	readonly projectEnabled: boolean;
+	readonly entries: readonly {
+		readonly id: string;
+		readonly languageIds: readonly string[];
+		readonly marketplacePackage?: string;
+		readonly source: 'bundled' | 'managed' | 'extension' | 'local' | 'onDemand';
+		readonly enabled: boolean;
+		readonly projectEnabled: boolean;
+	}[];
+}
+
 export interface LanguageServerSnapshot {
+	readonly inventory?: LanguageServerInventory;
 	readonly revision: number;
 	readonly configurations: Readonly<Record<string, LanguageServerConfiguration>>;
 	readonly servers: readonly { readonly id: string; readonly languageIds: readonly string[]; readonly state?: LanguageServerState; }[];
@@ -38,13 +53,14 @@ export interface LanguageServerEnablement {
 	readonly worktreesEnabled?: boolean;
 }
 
-export type LanguageServerEnablementScope = 'all' | 'worktrees';
+export type LanguageServerEnablementScope = 'all' | 'worktrees' | { readonly projectId: string; readonly dirId?: string; readonly serverId?: string; };
 
 export interface ILanguageServerService {
 	readonly onDidChangeConfig: Event<void>;
+	readonly onDidChangeInventory?: Event<void>;
 	readEnablement(): Promise<LanguageServerEnablement | undefined>;
 	setEnabled(enabled: boolean, expectedRevision: number, scope?: LanguageServerEnablementScope): Promise<void>;
-	read(dirId?: string): Promise<LanguageServerSnapshot>;
+	read(dirId?: string, inventory?: 'profile' | 'project'): Promise<LanguageServerSnapshot>;
 	control(request: LanguageServerControl): Promise<void>;
 	configure(serverId: string, configuration: LanguageServerConfiguration, expectedRevision: number): Promise<void>;
 	removeConfiguration(serverId: string, expectedRevision: number): Promise<void>;

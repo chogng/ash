@@ -41,10 +41,13 @@ use ash_lsp_server_provider::ManagedLanguageServerError;
 use ash_lsp_server_provider::TYPESCRIPT_LANGUAGE_SERVER_ID;
 
 use ash_app_server_protocol::protocol::language::LanguageDiagnosticsNotification;
+use ash_app_server_protocol::protocol::language::LanguageServerInventoryDto;
+use ash_app_server_protocol::protocol::language::LanguageServerInventoryEntryDto;
 use ash_app_server_protocol::protocol::language::LanguageServerMessageNotification;
 use ash_app_server_protocol::protocol::language::LanguageServerMessageSeverityDto;
 use ash_app_server_protocol::protocol::language::LanguageServerMessageSourceDto;
 use ash_app_server_protocol::protocol::language::LanguageServerProgressNotification;
+use ash_app_server_protocol::protocol::language::LanguageServerSourceDto;
 use ash_app_server_protocol::protocol::language::LanguageServerStateDto;
 use ash_app_server_protocol::protocol::language::LanguageServerStateNotification;
 
@@ -462,6 +465,7 @@ struct LanguageRuntimeSources {
     providers: LspServerProviders,
     acquisitions: Arc<BTreeMap<String, CatalogLanguageServer>>,
     configuration: Option<LanguageServersConfig>,
+    projects: BTreeMap<PathBuf, ash_file_access::DirId>,
     versions: BTreeMap<String, u64>,
     retired: BTreeMap<String, ash_async_utils::CancellationSource>,
     sessions: Vec<std::sync::Weak<LanguageSession>>,
@@ -523,11 +527,24 @@ impl LanguageRuntimeSources {
 
     fn directory_enabled(&self, root: &Path, configuration: &LanguageServersConfig) -> bool {
         configuration.enabled
+            && !self
+                .project(root, configuration)
+                .is_some_and(|policy| policy.disabled)
             && (configuration.worktrees_enabled
                 || !self
                     .retained_roots
                     .as_ref()
                     .is_some_and(|roots| roots.worktrees.contains(root)))
+    }
+
+    fn project<'a>(
+        &self,
+        root: &Path,
+        configuration: &'a LanguageServersConfig,
+    ) -> Option<&'a ash_config::ProjectLanguageServers> {
+        self.projects
+            .get(root)
+            .and_then(|dir| configuration.projects.get(dir))
     }
 
     fn worktrees_enabled(&self) -> bool {
@@ -575,17 +592,7 @@ impl LanguageRuntimeSources {
         }
         self.sessions.retain(|session| {
             if let Some(session) = session.upgrade() {
-                session
-                    .routes
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .retain(|id, _| !names.contains(id));
-                let _ = session.manager.retire_servers(names.clone());
-                session
-                    .acquired
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .retain(|id, _| !names.contains(id));
+                session.retire(&names);
                 true
             } else {
                 false
@@ -676,6 +683,23 @@ struct LanguageSession {
     root: PathBuf,
     connection_id: Option<u64>,
     cancellation: ash_async_utils::CancellationSource,
+}
+
+impl LanguageSession {
+    fn retire(&self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        self.routes
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|id, _| !names.contains(id));
+        let _ = self.manager.retire_servers(names.to_vec());
+        self.acquired
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|id, _| !names.contains(id));
+    }
 }
 
 struct LanguageConnection {
@@ -927,6 +951,22 @@ impl AppServerLanguageRuntime {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|id, _| self.source_versions.get(id) == versions.get(id));
+        if let Some(session) = &self.session {
+            if session.cancellation.token().is_cancelled() {
+                self.shutdown_selected();
+            } else {
+                let routes = session
+                    .routes
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                self.dir_state
+                    .language_servers
+                    .retain(|_, id| routes.contains_key(id));
+                self.dir_state
+                    .server_states
+                    .retain(|id, _| routes.contains_key(id));
+            }
+        }
         self.providers = snapshot.providers.clone();
         self.acquisitions = snapshot.acquisitions.clone();
         self.source_versions = versions.clone();
@@ -984,6 +1024,30 @@ impl AppServerLanguageRuntime {
             changed.extend(sources.changed_fallbacks(&sources.providers, Some(configuration)));
             changed.sort_unstable();
             changed.dedup();
+            // Retire only the affected project's routes, including those in other windows.
+            for session in sources.sessions.iter().filter_map(std::sync::Weak::upgrade) {
+                let old = sources
+                    .configuration
+                    .as_ref()
+                    .and_then(|config| sources.project(&session.root, config));
+                let next = sources.project(&session.root, configuration);
+                if old == next {
+                    continue;
+                }
+                if next.is_some_and(|policy| policy.disabled) {
+                    session.cancellation.cancel();
+                    let _ = session
+                        .manager
+                        .set_enablement(ash_lsp_manager::LspManagerEnablement::Disabled);
+                } else if let Some(policy) = next {
+                    let names = policy
+                        .disabled_servers
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>();
+                    session.retire(&names);
+                }
+            }
             sources.configuration = Some(configuration.clone());
             sources.retire(changed);
             if worktrees_disabled {
@@ -1128,6 +1192,35 @@ impl AppServerLanguageRuntime {
         Ok(())
     }
 
+    pub(super) fn bind_project(&mut self, root: &Path, id: ash_file_access::DirId) {
+        let mut sources = self
+            .sources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sources.projects.get(root) != Some(&id) {
+            sources.projects.insert(root.to_owned(), id);
+        }
+    }
+
+    pub(super) fn project_configuration<'a>(
+        &self,
+        root: &Path,
+        config: &'a LanguageServersConfig,
+    ) -> std::borrow::Cow<'a, LanguageServersConfig> {
+        let sources = self
+            .sources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut result = std::borrow::Cow::Borrowed(config);
+        if let Some(project) = sources.project(root, config) {
+            for id in &project.disabled_servers {
+                result.to_mut().servers.entry(id.clone()).or_default().mode =
+                    LanguageServerModeConfig::Disabled;
+            }
+        }
+        result
+    }
+
     pub(super) fn directory_enabled(
         &self,
         root: &Path,
@@ -1153,7 +1246,25 @@ impl AppServerLanguageRuntime {
             .map(|server| &server.acquisition)
             .filter(move |server| {
                 configuration.enabled
-                    && !self.providers.contains(&server.id)
+                    && match server.marketplace_package.as_deref() {
+                        None => !self.providers.contains(&server.id),
+                        Some(package) => {
+                            // A configured local executable is already an explicit choice.
+                            if self.providers.contains(&server.id) {
+                                !server.bundled()
+                                    && self
+                                        .providers
+                                        .marketplace_provider(&server.id, package)
+                                        .is_some_and(|provider| {
+                                            provider.languages() == server.languages
+                                        })
+                            } else {
+                                configuration.servers.iter().any(|(id, pref)| {
+                                    id.as_str() == server.id && pref.executable.is_some()
+                                })
+                            }
+                        }
+                    }
                     && configuration
                         .servers
                         .iter()
@@ -1161,6 +1272,149 @@ impl AppServerLanguageRuntime {
                         .is_none_or(|(_, config)| config.mode == LanguageServerModeConfig::Enabled)
                     && !fallback_has_alternative(server, &self.providers, Some(configuration))
             })
+    }
+
+    /// Discovery inspects installed receipts and declarations without probing or starting tools.
+    pub(super) fn inventory(
+        &self,
+        root: Option<&Path>,
+        config: &LanguageServersConfig,
+    ) -> LanguageServerInventoryDto {
+        let (project_id, allowed) = {
+            let sources = self
+                .sources
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let project = root.and_then(|path| sources.projects.get(path)).cloned();
+            let worktree = root.is_some_and(|path| {
+                sources
+                    .retained_roots
+                    .as_ref()
+                    .is_some_and(|roots| roots.worktrees.contains(path))
+            });
+            (
+                project,
+                config.enabled && (!worktree || config.worktrees_enabled),
+            )
+        };
+        let policy = project_id.as_ref().and_then(|id| config.projects.get(id));
+        let mut entries = BTreeMap::new();
+        let mut add = |id: &str,
+                       languages: &[String],
+                       source: LanguageServerSourceDto,
+                       default_enabled: bool| {
+            let preference = config
+                .servers
+                .iter()
+                .find_map(|(key, pref)| (key.as_str() == id).then_some(pref));
+            let languages = preference
+                .filter(|p| !p.language_ids.is_empty())
+                .map_or(languages, |p| p.language_ids.as_slice());
+            let local = preference
+                .and_then(|p| p.executable.as_ref())
+                .is_some_and(|path| path.is_file());
+            entries.insert(
+                id.to_owned(),
+                LanguageServerInventoryEntryDto {
+                    id: id.to_owned(),
+                    language_ids: languages.to_vec(),
+                    marketplace_package: self
+                        .acquisitions
+                        .get(id)
+                        .filter(|_| source == LanguageServerSourceDto::OnDemand && !local)
+                        .and_then(|server| server.acquisition.marketplace_package.clone()),
+                    source: if local {
+                        LanguageServerSourceDto::Local
+                    } else {
+                        source
+                    },
+                    enabled: preference.map_or(default_enabled, |p| {
+                        p.mode == LanguageServerModeConfig::Enabled
+                    }),
+                    project_enabled: !policy
+                        .is_some_and(|p| p.disabled_servers.iter().any(|key| key.as_str() == id)),
+                },
+            );
+        };
+        // PATH-backed profile entries stay visible even when the project is switched off.
+        if let Some(root) = root.or(self.home.as_deref())
+            && let Ok(definitions) = self.builtin_definitions(root, config)
+        {
+            for definition in definitions {
+                let languages = definition
+                    .language_ids()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                add(
+                    definition.name().as_str(),
+                    &languages,
+                    LanguageServerSourceDto::Local,
+                    true,
+                );
+            }
+        }
+        for (id, config) in &config.servers {
+            if !config.language_ids.is_empty()
+                && config
+                    .executable
+                    .as_ref()
+                    .is_some_and(|path| path.is_file())
+            {
+                add(
+                    id.as_str(),
+                    &config.language_ids,
+                    LanguageServerSourceDto::Local,
+                    true,
+                );
+            }
+        }
+        let runtime = root
+            .and_then(|path| self.dir_runtimes.get(path))
+            .map_or(self, Box::as_ref);
+        let resolved = runtime
+            .acquired
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        for (id, server) in self.acquisitions.iter() {
+            let deferred = server.acquisition.desktop_capability().filter(|kind| {
+                server.package.is_some() && super::desktop_capabilities::is_declared(kind)
+            });
+            let source = if server.acquisition.marketplace_package.is_some() {
+                // A cached binary is not a substitute for an installed and activated plugin.
+                LanguageServerSourceDto::OnDemand
+            } else if server.acquisition.bundled() && deferred.is_none() {
+                LanguageServerSourceDto::Bundled
+            } else if self.home.as_deref().is_some_and(|home| {
+                super::desktop_capabilities::downloaded(home, deferred.unwrap_or(id))
+            }) {
+                LanguageServerSourceDto::Managed
+            } else if resolved.contains(id) {
+                // A system executable is only known to work after the first real open.
+                LanguageServerSourceDto::Local
+            } else {
+                LanguageServerSourceDto::OnDemand
+            };
+            add(id, &server.acquisition.languages, source, true);
+        }
+        for id in self.providers.ids() {
+            if let Some(languages) = self.providers.languages(id) {
+                add(
+                    id,
+                    languages,
+                    LanguageServerSourceDto::Extension,
+                    self.providers.activation_enables(id),
+                );
+            }
+        }
+        LanguageServerInventoryDto {
+            project_id: project_id.map(|id| id.to_string()),
+            project_enabled: !policy.is_some_and(|p| p.disabled),
+            allowed,
+            entries: entries.into_values().collect(),
+        }
     }
 
     /// Drains the supervisor's existing lifecycle projection without starting a process.
@@ -1310,10 +1564,12 @@ impl AppServerLanguageRuntime {
         self.shutdown();
         // The directory owner has replaced the whole grant set. Requests already holding the
         // old set are cancelled above; new requests must resolve against the new authority.
-        self.sources
+        let mut sources = self
+            .sources
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retained_roots = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sources.retained_roots = None;
+        sources.projects.clear();
     }
 
     pub(super) fn retain_dir_roots(&mut self, roots: LanguageDirectoryRoots) {
@@ -1321,6 +1577,9 @@ impl AppServerLanguageRuntime {
             .sources
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sources
+            .projects
+            .retain(|root, _| roots.granted.contains(root));
         sources.retained_roots = Some(roots);
         sources.retire_unavailable_directories();
         drop(sources);
@@ -1421,14 +1680,16 @@ impl AppServerLanguageRuntime {
         }
         if !self.dir_state.acquisition_retries.is_empty()
             && !self.dir_state.language_servers.contains_key(language_id)
-            && self.acquisitions(configuration).any(|server| {
-                server.languages.iter().any(|id| id == language_id)
-                    && self
-                        .dir_state
-                        .acquisition_retries
-                        .get(&server.id)
-                        .is_some_and(|retry| *retry > Instant::now())
-            })
+            && self
+                .acquisitions(&self.project_configuration(dir_root, configuration))
+                .any(|server| {
+                    server.languages.iter().any(|id| id == language_id)
+                        && self
+                            .dir_state
+                            .acquisition_retries
+                            .get(&server.id)
+                            .is_some_and(|retry| *retry > Instant::now())
+                })
         {
             return Err("language server acquisition is waiting to retry".into());
         }
@@ -1582,17 +1843,11 @@ impl AppServerLanguageRuntime {
         Ok(())
     }
 
-    pub(super) fn definitions(
+    fn builtin_definitions(
         &self,
         dir_root: &Path,
         configuration: &LanguageServersConfig,
     ) -> Result<Vec<ash_lsp_manager::LanguageServerDefinition>, String> {
-        if !self.directory_enabled(dir_root, configuration) {
-            return Ok(Vec::new());
-        }
-        if let Some(runtime) = self.dir_runtimes.get(dir_root) {
-            return runtime.definitions(dir_root, configuration);
-        }
         let builtin = |id| {
             if self.providers.contains(id) || self.acquisitions.contains_key(id) {
                 LanguageServerPreference::disabled()
@@ -1612,8 +1867,25 @@ impl AppServerLanguageRuntime {
                 dir_root,
             )
             .map_err(|error| error.to_string())?;
-        let mut definitions = resolution.into_definitions();
+        Ok(resolution.into_definitions())
+    }
+
+    pub(super) fn definitions(
+        &self,
+        dir_root: &Path,
+        configuration: &LanguageServersConfig,
+    ) -> Result<Vec<ash_lsp_manager::LanguageServerDefinition>, String> {
+        if !self.directory_enabled(dir_root, configuration) {
+            return Ok(Vec::new());
+        }
+        if let Some(runtime) = self.dir_runtimes.get(dir_root) {
+            return runtime.definitions(dir_root, configuration);
+        }
+        let projection = self.project_configuration(dir_root, configuration);
+        let configuration = projection.as_ref();
+        let mut definitions = self.builtin_definitions(dir_root, configuration)?;
         definitions.extend(configured_provider_definitions(
+            &self.acquisitions,
             &self.providers,
             configuration,
             dir_root,
@@ -1680,6 +1952,11 @@ impl AppServerLanguageRuntime {
         language_id: &str,
         selected: Option<&str>,
     ) -> Result<(), String> {
+        if !self.directory_enabled(dir_root, configuration) {
+            return Err("language servers are disabled".into());
+        }
+        let projection = self.project_configuration(dir_root, configuration);
+        let configuration = projection.as_ref();
         let now = Instant::now();
         let needed = {
             let acquired = self
@@ -1742,6 +2019,12 @@ impl AppServerLanguageRuntime {
         // current demand plus existing routes, whose running/idle/user-stopped states the
         // supervisor preserves. Otherwise opening JSON can also launch an unused Rust server.
         definitions.retain(|definition| {
+            if configuration.servers.iter().any(|(id, config)| {
+                id.as_str() == definition.name().as_str()
+                    && config.mode == LanguageServerModeConfig::Disabled
+            }) {
+                return false;
+            }
             selected.map_or_else(
                 || definition.language_ids().any(|id| id == language_id),
                 |selected| definition.name().as_str() == selected,
@@ -1764,14 +2047,13 @@ impl AppServerLanguageRuntime {
             .sources
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if sources
-            .configuration
+        if sources.configuration.as_ref().is_some_and(|config| {
+            !sources.directory_enabled(dir_root, config)
+                || sources.project(dir_root, config) != sources.project(dir_root, configuration)
+        }) || self
+            .connection_cancellation
             .as_ref()
-            .is_some_and(|config| !sources.directory_enabled(dir_root, config))
-            || self
-                .connection_cancellation
-                .as_ref()
-                .is_some_and(CancellationToken::is_cancelled)
+            .is_some_and(CancellationToken::is_cancelled)
             || sources
                 .retained_roots
                 .as_ref()
@@ -1894,7 +2176,40 @@ impl AppServerLanguageRuntime {
         let dir_id = &self.dir_state.dir_id;
         let home_path = self.home.as_deref();
         let acquisitions = &self.acquisitions;
+        let download_progress = |done: bool| {
+            updates.publish_language_server_progress(
+                connection_id,
+                LanguageServerProgressNotification {
+                    dir_id: dir_id.clone(),
+                    server: server.id.clone(),
+                    token: "ash.language-server.download".into(),
+                    title: (!done).then(|| server.id.clone()),
+                    message: None,
+                    percentage: None,
+                    done,
+                },
+            );
+        };
         let result = async {
+            // Check the exact signed plugin again before any probe or network operation.
+            let plugin_lease = if explicit.is_none()
+                && let Some(package) = &server.marketplace_package
+            {
+                let provider = self
+                    .providers
+                    .marketplace_provider(&server.id, package)
+                    .filter(|provider| {
+                        !server.bundled() && provider.languages() == server.languages
+                    })
+                    .ok_or_else(|| {
+                        ManagedLanguageServerError::Installation(format!(
+                            "language plugin {package} is not active"
+                        ))
+                    })?;
+                Some(provider.acquire_package_lease()?)
+            } else {
+                None
+            };
             let package = acquisitions
                 .get(&server.id)
                 .and_then(|server| server.package.as_ref());
@@ -1910,10 +2225,17 @@ impl AppServerLanguageRuntime {
                     let home = home_path.ok_or_else(|| {
                         ManagedLanguageServerError::Installation("Ash home is unavailable".into())
                     })?;
-                    let root =
+                    let missing = !super::desktop_capabilities::downloaded(home, kind);
+                    if missing {
+                        download_progress(false);
+                    }
+                    let installed =
                         super::desktop_capabilities::install(home, network_policy.clone(), kind)
-                            .await
-                            .map_err(ManagedLanguageServerError::Installation)?;
+                            .await;
+                    if missing {
+                        download_progress(true);
+                    }
+                    let root = installed.map_err(ManagedLanguageServerError::Installation)?;
                     lease = Some(ash_package_store::PackageLease::acquire(&root).map_err(
                         |error| ManagedLanguageServerError::Installation(error.to_string()),
                     )?);
@@ -1961,36 +2283,14 @@ impl AppServerLanguageRuntime {
                                         ash_package_store::CapabilityInstallError::Connection
                                     })?;
                                 downloading = true;
-                                updates.publish_language_server_progress(
-                                    connection_id,
-                                    LanguageServerProgressNotification {
-                                        dir_id: dir_id.clone(),
-                                        server: server.id.clone(),
-                                        token: "ash.language-server.download".into(),
-                                        title: Some(server.id.clone()),
-                                        message: None,
-                                        percentage: None,
-                                        done: false,
-                                    },
-                                );
+                                download_progress(false);
                                 http.execute(request).await.map_err(|_| {
                                     ash_package_store::CapabilityInstallError::Connection
                                 })
                             })
                             .await;
                         if downloading {
-                            updates.publish_language_server_progress(
-                                connection_id,
-                                LanguageServerProgressNotification {
-                                    dir_id: dir_id.clone(),
-                                    server: server.id.clone(),
-                                    token: "ash.language-server.download".into(),
-                                    title: None,
-                                    message: None,
-                                    percentage: None,
-                                    done: true,
-                                },
-                            );
+                            download_progress(true);
                         }
                         result
                     },
@@ -2002,6 +2302,10 @@ impl AppServerLanguageRuntime {
                     },
                 )
                 .await
+                .map(|runtime| match plugin_lease {
+                    Some(lease) => runtime.with_lease(lease),
+                    None => runtime,
+                })
                 .map(|runtime| match lease {
                     Some(lease) => runtime.with_lease(lease),
                     None => match acquisitions
@@ -2181,12 +2485,27 @@ async fn cancelled_if_present(token: Option<&CancellationToken>) {
 }
 
 fn configured_provider_definitions(
+    acquisitions: &BTreeMap<String, CatalogLanguageServer>,
     providers: &LspServerProviders,
     configuration: &LanguageServersConfig,
     dir_root: &Path,
 ) -> Result<Vec<ash_lsp_manager::LanguageServerDefinition>, String> {
     let mut definitions = Vec::new();
     for server_id in providers.ids() {
+        let declared = acquisitions
+            .get(server_id)
+            .map(|item| &item.acquisition)
+            .filter(|server| {
+                server
+                    .marketplace_package
+                    .as_deref()
+                    .and_then(|package| providers.marketplace_provider(server_id, package))
+                    .is_some_and(|provider| provider.languages() == server.languages)
+            });
+        if declared.is_some_and(|server| !server.bundled()) {
+            // Native packages are resolved on first use with the product's pinned binaries.
+            continue;
+        }
         let config = configuration
             .servers
             .iter()
@@ -2204,7 +2523,10 @@ fn configured_provider_definitions(
                 LspServerLaunch::ExplicitExecutable,
             );
         match providers.definition(server_id, dir_root, launch) {
-            Ok(Some(definition)) => definitions.push(definition),
+            Ok(Some(definition)) => definitions.push(match declared {
+                Some(server) => server.apply_node_defaults(definition),
+                None => definition,
+            }),
             Ok(None) => {}
             Err(error) => log::warn!("language server {server_id} is unavailable: {error}"),
         }

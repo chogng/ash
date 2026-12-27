@@ -28,6 +28,7 @@ test('recommendations index open language support once and keep it scoped to eac
 	const packages = {
 		onDidChangeInstalled: Event.None,
 		listInstalled: async () => [],
+		recommendationEnvironment: async () => undefined,
 		search: async (_query: string, { languageId }: { readonly languageId: string; }) => {
 			searches.push(languageId);
 			return [{ id: 'test.typescript', packageType: 'plugin', uiTargets: [ExtensionUiTarget.IDE] }];
@@ -44,7 +45,7 @@ test('recommendations index open language support once and keep it scoped to eac
 	const remote = { onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None };
 	using recommendations = new ExtensionRecommendationsService(ExtensionUiTarget.IDE,
 		configs as Services[1], fileModels as unknown as IFileTextModelService, editorModels as unknown as Services[3],
-		editors as unknown as Services[4], languages as unknown as Services[5], languageFeatures as unknown as Services[6], {} as Services[7],
+		editors as unknown as Services[4], languages as unknown as Services[5], languageFeatures as unknown as Services[6], { onDidChangeConfig: Event.None } as Services[7],
 		workspace as unknown as Services[8], files as unknown as Services[9], packages as unknown as Services[10],
 		extensions as unknown as Services[11], storage as unknown as Services[12], ignored as unknown as Services[13],
 		{ extUri } as unknown as Services[14], remote as unknown as Services[15]);

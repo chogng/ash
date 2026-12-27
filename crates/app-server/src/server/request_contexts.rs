@@ -69,6 +69,15 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::reconcile_active_directory_grant(self, config).await
     }
+    async fn language_project_id(
+        &self,
+        dir_id: Option<&str>,
+    ) -> Result<ash_file_access::DirId, super::RpcError> {
+        let dir = self.authorized_language_directory(dir_id, None).await?;
+        Ok(self
+            .managed_workspace_trust_source(&dir)
+            .unwrap_or_else(|| dir.id()))
+    }
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig) {
         if let Ok(mut runtime) = self.language.lock() {
             runtime.reconcile_configuration(configuration);

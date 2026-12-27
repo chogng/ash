@@ -2128,12 +2128,20 @@ use crate::protocol::language::LanguageServerControlParams;
 use crate::protocol::language::LanguageServerDescriptorDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageServerFeatureDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageServerInventoryDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageServerInventoryEntryDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageServerInventoryScope;
 use crate::protocol::language::LanguageServerMessageNotification;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageServerMessageSeverityDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageServerMessageSourceDto;
 use crate::protocol::language::LanguageServerProgressNotification;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::language::LanguageServerSourceDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::language::LanguageServerStateDto;
 use crate::protocol::language::LanguageServerStateNotification;
@@ -8631,6 +8639,10 @@ typescript_bindings! {
     LanguageServersParams,
     LanguageServersResult,
     LanguageServerDescriptorDto,
+    LanguageServerSourceDto,
+    LanguageServerInventoryScope,
+    LanguageServerInventoryEntryDto,
+    LanguageServerInventoryDto,
     LanguageServerControlParams,
     LanguageServerControlActionDto,
     LanguageDocumentEditDto,

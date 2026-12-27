@@ -152,6 +152,11 @@ pub enum UserConfigCommand {
     SetWorktreeLanguageServersEnabled {
         enabled: bool,
     },
+    SetProjectLanguageServersEnabled {
+        dir: DirId,
+        server_id: Option<LanguageServerId>,
+        enabled: bool,
+    },
     RemoveLanguageServerConfiguration {
         server_id: LanguageServerId,
     },

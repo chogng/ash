@@ -421,6 +421,24 @@
 	padding-inline: var(--ash-spacing-size160);
 }
 
+.ash-sessions-settings-page
+	[data-settings-tree-group-id="languageServers.enabled.settings"]
+	.ash-settings-section-table {
+	:is(th, td):first-child {
+		inline-size: 52%;
+		padding-inline-start: var(--ash-spacing-size160);
+	}
+
+	:is(th, td):last-child {
+		padding-inline-end: var(--ash-spacing-size160);
+	}
+
+	:is(th, td):nth-child(3) {
+		inline-size: 20%;
+		text-align: end;
+	}
+}
+
 .ash-sessions-settings-group-description:empty {
 	display: none;
 }

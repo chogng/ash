@@ -102,46 +102,6 @@ class PackageTests(unittest.TestCase):
                 "build/builtin/sync_github_workflow.py",
             )
 
-    def test_desktop_typescript_capability_uses_the_declared_bundled_entry(self):
-        from build.lib.desktop_capabilities import split_typescript
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            relative = Path("ash-resources/extensions/typescript-basics")
-            package = root / relative
-            (package / "node_modules/typescript").mkdir(parents=True)
-            manifest = json.loads(
-                (
-                    Path(__file__).resolve().parents[2]
-                    / "extensions/typescript-basics/package.json"
-                ).read_bytes()
-            )
-            server = manifest["ashLanguageServers"]["servers"][0]
-            spec = TARGETS["x86_64-pc-windows-msvc"]
-            for entry in (
-                "../server.mjs",
-                "/tmp/server.cjs",
-                "https://invalid/server.mjs",
-            ):
-                server["entrypoint"] = entry
-                (package / "package.json").write_text(json.dumps(manifest))
-                with self.assertRaises(ValueError):
-                    split_typescript(root, root / "packages", {}, spec, root)
-            server["entrypoint"] = "custom.mjs"
-            (package / "custom.mjs").write_text("// bundled adapter")
-            (package / "package.json").write_text(json.dumps(manifest))
-            with patch("build.lib.desktop_capabilities.write_capability") as write:
-                split_typescript(root, root / "packages", {}, spec, root)
-                self.assertEqual(
-                    write.call_args.args[5], (relative / "custom.mjs").as_posix()
-                )
-            self.assertTrue(
-                (
-                    root / "packages/desktop-typescript" / relative / "custom.mjs"
-                ).is_file()
-            )
-            self.assertFalse((package / "node_modules").exists())
-
     def test_typescript_index_keeps_manifest_and_digest_without_resource_body(
         self,
     ) -> None:

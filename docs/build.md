@@ -565,6 +565,8 @@ Desktop Host 用 Node 监听源码、生成协议、本地化、项目配置和�
 
 `build/desktop/package_runtime.py` 也能从已校验的独立包生成宿主版本，保留源包，移除 Node 程序、许可证、组件和签名记录。daemon 将 Electron 路径、SHA-256、Electron/Node 版本与选中的包清单原子提交，签名文件保持不变。普通客户端复用选择，重启时重新探测。Electron 缺失或不兼容时，Rust 后端仍可用，相关 JS 能力停用。显式选择时若绑定或可用性变化，daemon 切换进程代次。Desktop 通过签名整包更新，独立 App Server 更新不能替换 Desktop 绑定包。
 
+内置语言扩展通过 `marketplacePackage` 指定提供语言服务的市场插件。桌面安装包保留语言配置、语法和代码片段，省略 TypeScript 和 CSS 的服务入口及运行依赖。服务代码由插件市场单独发布。
+
 `build/remote.py` 读取 [Remote 目标清单](../remote-server/package.json)，仅为声明的 POSIX 目标交付带 Node 的包，跳过本地媒体构建、附件和下载描述。
 
 ### 编译与预构建输入

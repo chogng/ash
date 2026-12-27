@@ -4,14 +4,14 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { canUpdatePackage, IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IExtensionRecommendationNotificationService, RecommendationSource, RecommendationsNotificationResult, type IExtensionRecommendations } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import { INotificationService, NotificationPriority, Severity } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
 import { IWorkspaceExtensionsConfigService } from '../../../services/extensionRecommendations/common/workspaceExtensionsConfig.js';
-import { IExtensionIgnoredRecommendationsService, extensionRecommendationKey as identity } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
+import { IExtensionIgnoredRecommendationsService, hasLanguageAssetsOnly, extensionRecommendationKey as identity } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 import { changeExtensionPackage } from './extensionPackageActions.js';
 
 const ignoredKey = 'extensionsAssistant/importantRecommendationsIgnore';
@@ -82,12 +82,14 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 		const generation = this.generation;
 		const [installed, configs] = await Promise.allSettled([this.packages.listInstalled(), this.workspaceConfigs.getExtensionsConfigs()]);
 		if (installed.status === 'rejected' || configs.status === 'rejected') { this.attempted.delete(key); return RecommendationsNotificationResult.Ignored; }
+		const fileServer = request.source === RecommendationSource.FILE && !!request.languageId && request.extensions.length === 1;
+		const upgrade = fileServer ? installed.value.find(item => item.package.id === request.extensions[0] && hasLanguageAssetsOnly(item)) : undefined;
 		const excluded = new Set([
 			...this.ignoredRecommendations,
 			...this.ignored.ignoredRecommendations,
-			...this.extensions.currentCatalog.extensions.map(extension => identity(extension.id)),
-			...(installed.status === 'fulfilled' ? installed.value.map(extension => identity(extension.package.id)) : []),
-			...(configs.status === 'fulfilled' ? configs.value.flatMap(config => config.unwantedRecommendations).map(identity) : []),
+			...(request.languageId ? [] : this.extensions.currentCatalog.extensions.map(extension => identity(extension.id))),
+			...installed.value.filter(item => item !== upgrade).map(item => identity(item.package.id)),
+			...configs.value.flatMap(config => config.unwantedRecommendations).map(identity),
 		]);
 		const candidates: ExtensionsPackageSummary[] = [];
 		for (const id of new Set(request.extensions)) {
@@ -98,6 +100,11 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 			try {
 				// Package identity is resolved by the catalog owner, independently of human search terms.
 				const details = await this.packages.get(id);
+				if (fileServer && (details.package.id !== id || !details.capabilities.some(capability => capability.kind === 'executable')
+					|| upgrade && !canUpdatePackage(upgrade, id, details.package.version))) {
+					this.prompted.delete(identity(id));
+					continue;
+				}
 				candidates.push({
 					id: details.package.id, version: details.package.version, packageType: details.packageType,
 					displayName: details.displayName, description: details.description,
@@ -111,12 +118,13 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 		}
 		// Keep automatic discovery quiet during a busy window. Explicit workspace recommendations
 		// retain their own suppression scope, and all candidates remain available in Recommended.
-		if (request.source !== RecommendationSource.WORKSPACE && (this.shown >= 3 || request.source === RecommendationSource.EXE && (this.executableShown || this.shown >= 2))) {
+		const countsTowardsLimit = request.source !== RecommendationSource.WORKSPACE && !(request.source === RecommendationSource.FILE && request.languageId);
+		if (countsTowardsLimit && (this.shown >= 3 || request.source === RecommendationSource.EXE && (this.executableShown || this.shown >= 2))) {
 			for (const candidate of candidates) { this.prompted.delete(identity(candidate.id)); }
 			this.attempted.delete(key);
 			return RecommendationsNotificationResult.TooMany;
 		}
-		if (request.source !== RecommendationSource.WORKSPACE) { ++this.shown; }
+		if (countsTowardsLimit) { ++this.shown; }
 		if (request.source === RecommendationSource.EXE) { this.executableShown = true; }
 		// Each request completes on a user action, dismissal or window shutdown.
 		return new Promise(resolve => {
@@ -138,8 +146,12 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 					...(request.languageId ? { languageId: request.languageId } : {}),
 				});
 			});
-			const install = action('extensions.recommendations.install', localize({ bundle: 'ash.extensions', key: 'installRecommended' }, 'Install'), async () => {
-				for (const candidate of candidates) { await changeExtensionPackage(this.packages, this.dialogs, this.notificationService, 'install', await this.packages.get(candidate.id, candidate.version)); }
+			const label = upgrade ? localize({ bundle: 'ash.extensions', key: 'update' }, 'Update') : localize({ bundle: 'ash.extensions', key: 'installRecommended' }, 'Install');
+			const install = action('extensions.recommendations.install', label, async () => {
+				for (const candidate of candidates) {
+					const details = await this.packages.get(candidate.id, candidate.version);
+					await changeExtensionPackage(this.packages, this.dialogs, this.notificationService, upgrade ? 'update' : 'install', details, upgrade);
+				}
 			});
 			const never = action('extensions.recommendations.never', localize({ bundle: 'ash.extensions', key: 'neverRecommend' }, "Don't show again"), () => {
 				if (request.source === RecommendationSource.WORKSPACE) { this.storage.store(ignoredWorkspaceKey, true, StorageScope.WORKSPACE, StorageTarget.USER); }
@@ -148,7 +160,11 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 			const handle = this.notificationService.notify({
 				severity: Severity.Info, priority: NotificationPriority.OPTIONAL,
 				source: { id: 'extensions.recommendations', label: localize({ bundle: 'ash.extensions', key: 'recommendationSource' }, 'Extension recommendations') },
-				message: localize({ bundle: 'ash.extensions', key: 'contextRecommendation' }, 'Recommended for {0}: {1}.', request.name, candidates.map(candidate => candidate.displayName).join(', ')),
+				message: upgrade
+					? localize({ bundle: 'ash.extensions', key: 'languageServerUpdateRecommendation' }, 'Update {0} to enable language services for {1} files?', candidates[0].displayName, request.name)
+					: fileServer
+						? localize({ bundle: 'ash.extensions', key: 'languageServerRecommendation' }, 'Install {0} to enable language services for {1} files?', candidates[0].displayName, request.name)
+						: localize({ bundle: 'ash.extensions', key: 'contextRecommendation' }, 'Recommended for {0}: {1}.', request.name, candidates.map(candidate => candidate.displayName).join(', ')),
 				actions: { primary: [install, show], secondary: [never] },
 			});
 			lifetime.add(handle.onDidClose(() => {
@@ -162,7 +178,7 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 					// Context retirement is not a user dismissal. The still-relevant replacement context may retry.
 					this.attempted.delete(key);
 					for (const candidate of candidates) { this.prompted.delete(identity(candidate.id)); }
-					if (request.source !== RecommendationSource.WORKSPACE) { --this.shown; }
+					if (countsTowardsLimit) { --this.shown; }
 					if (request.source === RecommendationSource.EXE) { this.executableShown = false; }
 					handle.close();
 				};

@@ -12,18 +12,19 @@ import { ILanguageService } from '../../../../editor/common/languages/language.j
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { ILanguageServerService } from '../../../../platform/language/common/languageServerService.js';
-import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { canUpdatePackage, ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { RecommendationSource } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import { optionalSyntaxPackageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
 import { IFileService, FileKind, FileSystemProviderErrorCode, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
+import { languageWorkspaceDirId } from '../../../services/language/browser/appServerLanguageWorkspace.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
 import { IFileTextModelService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkspaceExtensionsConfigService } from '../../../services/extensionRecommendations/common/workspaceExtensionsConfig.js';
-import { ExtensionRecommendationReason, IExtensionIgnoredRecommendationsService, extensionRecommendationKey as identity, type ExtensionRecommendation, type ExtensionRecommendationsSnapshot, type IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
+import { ExtensionRecommendationReason, IExtensionIgnoredRecommendationsService, hasLanguageAssetsOnly, extensionRecommendationKey as identity, type ExtensionRecommendation, type ExtensionRecommendationsSnapshot, type IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 
 const recentKey = 'extensionsAssistant/recentRecommendations';
 const recentDuration = 7 * 24 * 60 * 60 * 1000;
@@ -58,7 +59,7 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 		@IAppServerRemoteAgentService private readonly remote: IAppServerRemoteAgentService,
 	) {
 		super();
-		for (const event of [configs.onDidChangeExtensionsConfigs, editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange, languages.onDidChange, packages.onDidChangeInstalled, extensions.onDidChange]) {
+		for (const event of [configs.onDidChangeExtensionsConfigs, editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange, languages.onDidChange, languageServers.onDidChangeConfig, packages.onDidChangeInstalled, extensions.onDidChange]) {
 			this._register(event(() => this.invalidate()));
 		}
 		this._register(models.onModelAdded(() => this.invalidate()));
@@ -114,24 +115,41 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 			Promise.all(folders.map(async folder => {
 				try {
 					// Discovery advertises enabled servers before first use without launching them.
-					const snapshot = await this.languageServers.read(folders.length > 1 ? folder.id : undefined);
-					return [folder.id, new Set(snapshot.servers.flatMap(server => server.languageIds))] as const;
-				} catch { return [folder.id, new Set<string>()] as const; }
+					const { servers, inventory } = await this.languageServers.read(languageWorkspaceDirId(folder.id, folders.length), 'project');
+					if (inventory && (!inventory.allowed || !inventory.projectEnabled)) { return [folder.id, null] as const; }
+					const covered = new Set(servers.flatMap(server => server.languageIds));
+					const missing = new Map<string, string>();
+					for (const entry of inventory?.entries ?? []) {
+						for (const language of entry.languageIds) {
+							if (entry.marketplacePackage && entry.enabled && entry.projectEnabled && entry.source === 'onDemand') {
+								missing.set(language, entry.marketplacePackage);
+							} else {
+								// A disabled route, an existing server or a managed download needs no prompt.
+								covered.add(language);
+							}
+						}
+					}
+					return [folder.id, { covered, missing }] as const;
+				} catch { return [folder.id, this.target === ExtensionUiTarget.Agents ? null : { covered: new Set<string>(), missing: new Map<string, string>() }] as const; }
 			})).then(entries => new Map(entries)),
 		]);
 		if (this.isDisposed || generation !== this.generation) { throw new CancellationError(); }
 		const catalog = environment?.catalog ?? extensionTips;
 		this.projectLanguages = catalog.projects;
+		const syntaxOnly = new Map(installed.filter(hasLanguageAssetsOnly).map(item => [identity(item.package.id), item]));
 		const excluded = new Set([
 			...this.ignored.globalIgnoredRecommendations,
 			...configs.flatMap(config => config.unwantedRecommendations).map(identity),
-			...installed.map(item => identity(item.package.id)),
-			...this.extensions.currentCatalog.extensions.map(item => identity(item.id)),
+			...installed.filter(item => !hasLanguageAssetsOnly(item)).map(item => identity(item.package.id)),
 		]);
+		const builtIn = new Set(this.extensions.currentCatalog.extensions.map(item => identity(item.id)));
 		const recommendations = new Map<string, ExtensionRecommendation>();
 		const add = (recommendation: ExtensionRecommendation): void => {
 			if (recommendation.uiTargets && !recommendation.uiTargets.includes(this.target)) { return; }
 			const key = identity(recommendation.extensionId);
+			// A built-in syntax extension (ash.rust) can share its name with a
+			// separate server (ash.rust@ash). Only a verified file route can offer it.
+			if ((builtIn.has(key) || syntaxOnly.has(key)) && !recommendation.context?.languageId) { return; }
 			if (!excluded.has(key) && !recommendations.has(key)) { recommendations.set(key, recommendation); }
 		};
 		const targetQueries = new Map<string, Promise<readonly ExtensionUiTarget[] | undefined>>();
@@ -177,17 +195,35 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 			const folder = this.workspace.getWorkspaceFolder(resource) ?? folders[0];
 			const hasProvider = supportedResources.get(this.uriIdentity.extUri.getComparisonKey(resource))?.has(languageId)
 				|| reasonId === ExtensionRecommendationReason.WorkspaceConfig && supportedFolderLanguages.get(folder?.id)?.has(languageId);
-			if (languageId === 'plaintext' || hasProvider || folder && serverLanguages.get(folder.id)?.has(languageId)) { return; }
-			let query = languageQueries.get(languageId);
+			const inventory = folder && serverLanguages.get(folder.id);
+			if (languageId === 'plaintext' || hasProvider || inventory === null || inventory?.covered.has(languageId)) { return; }
+			const expected = inventory?.missing.get(languageId);
+			if (expected && (reasonId === ExtensionRecommendationReason.WorkspaceConfig
+				|| !directResources.has(this.uriIdentity.extUri.getComparisonKey(resource)) || excluded.has(identity(expected)))) { return; }
+			const queryKey = expected ? expected + ':' + languageId : languageId;
+			let query = languageQueries.get(queryKey);
 			if (!query) {
 				// A recognized language already has its declarations. Search only exact server
 				// routes; free-text metadata also matches unrelated associations such as .css.map.
-				query = this.packages.search('', { languageId, capabilityKind: 'executable', limit: 5 }).catch(() => []);
-				languageQueries.set(languageId, query);
+				query = this.packages.search(expected?.split('@')[0] ?? '', { languageId, capabilityKind: 'executable', limit: 5 }).catch(() => []);
+				languageQueries.set(queryKey, query);
 			}
 			try {
 				for (const candidate of await query) {
-					add({ extensionId: candidate.id, uiTargets: candidate.uiTargets, reason: { reasonId, reasonText: localize({ bundle: 'ash.extensions', key: 'contextRecommendationReason' }, 'Recommended for {0}', name) }, ...(candidate.uiTargets?.includes(this.target) ? { context: { source: reasonId === ExtensionRecommendationReason.WorkspaceConfig ? RecommendationSource.WORKSPACE : RecommendationSource.FILE, name, ...(candidate.packageType === 'language' ? { searchValue: languageId } : { languageId, searchValue: '' }) } } : {}) });
+					if (expected && (candidate.id !== expected || candidate.packageType !== 'plugin')) { continue; }
+					const current = syntaxOnly.get(identity(candidate.id));
+					if (current && (!expected || !canUpdatePackage(current, candidate.id, candidate.version))) { continue; }
+					const searchValue = candidate.packageType === 'plugin' && this.target === ExtensionUiTarget.Agents ? candidate.displayName : '';
+					const context = candidate.uiTargets?.includes(this.target) ? {
+						source: reasonId === ExtensionRecommendationReason.WorkspaceConfig ? RecommendationSource.WORKSPACE : RecommendationSource.FILE,
+						name,
+						...(candidate.packageType === 'language' ? { searchValue: languageId } : { languageId, searchValue }),
+					} : undefined;
+					add({
+						extensionId: candidate.id, uiTargets: candidate.uiTargets,
+						reason: { reasonId, reasonText: localize({ bundle: 'ash.extensions', key: 'contextRecommendationReason' }, 'Recommended for {0}', name) },
+						...(context ? { context } : {}),
+					});
 				}
 			} catch { /* Offline language discovery must not prevent declared or editor recommendations. */ }
 		};
@@ -200,7 +236,12 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 			if (language) {
 				const name = this.languages.getLanguageName(language) ?? language;
 				work.push(forLanguage(language, name, ExtensionRecommendationReason.Application, resource));
-				const syntaxPackage = this.target === ExtensionUiTarget.IDE ? optionalSyntaxPackageForEditorLanguage(language) : undefined;
+				// The same marketplace plugin can also carry syntax assets. Avoid a
+				// second, unfiltered prompt, including when the project switch is off.
+				const folder = this.workspace.getWorkspaceFolder(resource) ?? folders[0];
+				const inventory = folder && serverLanguages.get(folder.id);
+				const syntaxPackage = this.target === ExtensionUiTarget.IDE && inventory !== null && !inventory?.missing.has(language) && !inventory?.covered.has(language)
+					? optionalSyntaxPackageForEditorLanguage(language) : undefined;
 				if (syntaxPackage && !excluded.has(identity(syntaxPackage)) && !structuredResources.has(this.uriIdentity.extUri.getComparisonKey(resource))) {
 					work.push(targetsFor(syntaxPackage).then(uiTargets => {
 						if (!uiTargets?.includes(ExtensionUiTarget.IDE)) return;

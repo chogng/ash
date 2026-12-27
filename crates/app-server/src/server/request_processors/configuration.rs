@@ -136,6 +136,10 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
         &self,
         config: &ash_config::ResolvedConfig,
     ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
+    async fn language_project_id(
+        &self,
+        dir_id: Option<&str>,
+    ) -> Result<ash_file_access::DirId, super::RpcError>;
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig);
     fn tool_search_embedding_status(
         &self,
@@ -656,6 +660,13 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: LanguageServerSetEnabledParams = decode(params)?;
+        if params.scope != LanguageServerEnablementScope::Project
+            && (params.dir_id.is_some()
+                || params.server_id.is_some()
+                || params.project_id.is_some())
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
         let store = self
             .config
             .as_ref()
@@ -665,6 +676,27 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                 command_id: params.command_id,
                 expected_revision: ConfigRevision::new(params.expected_revision),
                 command: match params.scope {
+                    LanguageServerEnablementScope::Project => {
+                        let dir = self
+                            .context
+                            .language_project_id(params.dir_id.as_deref())
+                            .await?;
+                        if params.project_id.as_deref() != Some(dir.as_str()) {
+                            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+                        }
+                        let server_id = params
+                            .server_id
+                            .map(LanguageServerId::new)
+                            .transpose()
+                            .map_err(|_| {
+                                RpcError::new(-32602, AppServerErrorName::InvalidParams)
+                            })?;
+                        UserConfigCommand::SetProjectLanguageServersEnabled {
+                            dir,
+                            server_id,
+                            enabled: params.enabled,
+                        }
+                    }
                     LanguageServerEnablementScope::All => {
                         UserConfigCommand::SetLanguageServersEnabled {
                             enabled: params.enabled,

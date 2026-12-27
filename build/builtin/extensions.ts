@@ -164,6 +164,10 @@ async function preparePackages(): Promise<boolean> {
 			snapshotBytes += size;
 			return bytes;
 		}
+		// The source tree also builds marketplace releases. Their scripts and npm
+		// dependencies must never enter the built-in syntax package.
+		const nodeServers: { marketplacePackage?: string; entrypoint?: string; }[] = manifest.ashLanguageServers?.version === 2 ? manifest.ashLanguageServers.servers : [];
+		const marketplaceEntries = new Set(nodeServers.filter(server => server.marketplacePackage).map(server => server.entrypoint));
 		async function collect(resourceDirectory: string): Promise<void> {
 			for (const entry of (await readdir(resourceDirectory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 				if (entry.name.startsWith('.') || ['node_modules', 'test'].includes(entry.name)) { continue; }
@@ -172,6 +176,7 @@ async function preparePackages(): Promise<boolean> {
 				if (rustPackage && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
 				if (id === 'ash.github' && resourceDirectory === resolve(packageRoot, 'agent') && entry.name === 'tools.yaml') continue;
 				const path = resolve(resourceDirectory, entry.name);
+				if (marketplaceEntries.has(relative(packageRoot, path).replaceAll('\\', '/'))) { continue; }
 				if (entry.isDirectory()) {
 					// Rust source projects are build inputs; generated sibling WASM remains a resource.
 					if ((await readdir(path)).includes('Cargo.toml')) { continue; }
@@ -181,8 +186,9 @@ async function preparePackages(): Promise<boolean> {
 			}
 		}
 		await collect(packageRoot);
-		if (manifest.ashLanguageServers?.version === 2) {
-			const bundled = await bundleLanguageServers(packageRoot, manifest.ashLanguageServers.servers);
+		const bundledServers = nodeServers.filter(server => !server.marketplacePackage);
+		if (bundledServers.length) {
+			const bundled = await bundleLanguageServers(packageRoot, bundledServers);
 			await writeJsonCache(resolve(root, '.build/browser-extensions', digest(packageRoot).slice(7) + '-servers.json'), { bundle: { files: bundled.files } });
 			for (const [path, bytes] of Object.entries(bundled.resources)) {
 				if (!Object.hasOwn(packageResources, path) && ++fileCount > 4096) throw new RangeError('Bundled language server exceeds its file budget');

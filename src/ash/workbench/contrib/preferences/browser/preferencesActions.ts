@@ -38,7 +38,7 @@ registerAction2(class OpenManagementAction extends Action2 {
 		if (typeof section !== 'string' || !managementSections.has(section)) throw new RangeError('Unknown management section');
 		const sessions = !!accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key);
 		if (sessions && section === 'editor-suggestions') {
-			return commands.executeCommand(OpenSettingsCommandId, { section: 'code-intelligence' });
+			return commands.executeCommand(OpenSettingsCommandId, { section: 'code' });
 		}
 		if (sessions && ['agents', 'browser', 'chat-usage', 'dictation', chatDebugSettingsId, 'github', 'hooks', 'memory', 'profile'].includes(section)) {
 			return commands.executeCommand(OpenSettingsCommandId, { section });

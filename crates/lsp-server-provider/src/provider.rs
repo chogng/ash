@@ -26,6 +26,18 @@ pub trait LanguageServerProvider: Send + Sync {
     /// Returns the complete stable language route owned by this provider.
     fn languages(&self) -> &[String];
 
+    /// Only installed providers backed by a verified registry source identify a package.
+    fn marketplace_package(&self) -> Option<&str> {
+        None
+    }
+
+    /// Pin the verified plugin while the host resolves and runs its native server.
+    fn acquire_package_lease(&self) -> Result<Box<dyn Send + Sync>, LanguageServerProviderError> {
+        Err(LanguageServerProviderError::InvalidProviderContract(
+            self.id().to_owned(),
+        ))
+    }
+
     /// Produces one directory-rooted launch definition without starting the process.
     fn definition(
         &self,
@@ -102,6 +114,17 @@ impl LspServerProviders {
     /// Returns whether an exact provider identity is installed.
     pub fn contains(&self, id: &str) -> bool {
         self.providers.contains_key(id)
+    }
+
+    /// A server ID alone cannot authorize acquisition of a product-pinned native release.
+    pub fn marketplace_provider(
+        &self,
+        id: &str,
+        package: &str,
+    ) -> Option<&dyn LanguageServerProvider> {
+        let provider = self.providers.get(id)?;
+        (self.activation_enables(id) && provider.marketplace_package() == Some(package))
+            .then_some(provider.as_ref())
     }
 
     /// Returns the number of installed provider identities.

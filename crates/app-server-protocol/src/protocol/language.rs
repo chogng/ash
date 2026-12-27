@@ -62,6 +62,9 @@ pub struct LanguageDocumentDto {
 pub struct LanguageServersParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub inventory: Option<LanguageServerInventoryScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub dir_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -87,6 +90,51 @@ pub struct LanguageServerDescriptorDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LanguageServersResult {
     pub servers: Vec<LanguageServerDescriptorDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub inventory: Option<LanguageServerInventoryDto>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LanguageServerInventoryScope {
+    Profile,
+    Project,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LanguageServerSourceDto {
+    Bundled,
+    Managed,
+    Extension,
+    Local,
+    OnDemand,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageServerInventoryEntryDto {
+    pub id: String,
+    pub language_ids: Vec<String>,
+    pub source: LanguageServerSourceDto,
+    /// The signed plugin that can supply this missing server. Never a download URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub marketplace_package: Option<String>,
+    pub enabled: bool,
+    pub project_enabled: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageServerInventoryDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<String>,
+    pub project_enabled: bool,
+    pub allowed: bool,
+    pub entries: Vec<LanguageServerInventoryEntryDto>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

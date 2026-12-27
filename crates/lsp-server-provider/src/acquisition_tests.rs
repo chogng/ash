@@ -295,6 +295,27 @@ async fn bundled_server_uses_the_managed_runtime_without_probing_or_downloading(
     );
 }
 
+#[tokio::test]
+async fn configured_executable_bypasses_missing_desktop_bundle_and_node() {
+    let root = tempfile::tempdir().unwrap();
+    let executable = std::env::current_exe().unwrap();
+    let server = node_support("server.cjs").unwrap();
+    let resolved = server
+        .resolve(
+            root.path(),
+            Some((&executable, &[])),
+            &Candidates(Vec::new()),
+            &BTreeMap::new(),
+            async || panic!("explicit servers must not download"),
+            || panic!("explicit servers do not need Node"),
+        )
+        .await
+        .unwrap();
+    let (_, command, options) = resolved.definition().clone().into_launch_parts();
+    assert_eq!(command.program(), executable.canonicalize().unwrap());
+    assert_eq!(options, Some(serde_json::json!({"provideFormatter":true})));
+}
+
 #[test]
 fn bundled_server_binding_rejects_missing_or_escaping_resources_and_tracks_package_replacement() {
     for path in [

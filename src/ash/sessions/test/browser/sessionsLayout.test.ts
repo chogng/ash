@@ -3261,10 +3261,10 @@ suite('sessions browser component', () => {
 				await instructions.press('Tab');
 				await expect(field).toHaveCSS('height', '88px');
 				await expect(field).toHaveCSS('background-color', fill);
-				await navigation.getByRole('button', { name: 'Code Intelligence', exact: true }).click();
-				const model = settings.locator('.ash-input-box-field').filter({ has: page.getByRole('textbox', { name: 'Embedding model' }) });
-				await expect(model).toHaveCSS('background-color', fill);
-				await expect(model).toHaveCSS('border-radius', '8px');
+				await navigation.getByRole('button', { name: 'Environment', exact: true }).click();
+				const directory = settings.locator('.ash-input-box-field').filter({ has: page.getByRole('textbox', { name: 'Directory path on the App Server host' }) });
+				await expect(directory).toHaveCSS('background-color', fill);
+				await expect(directory).toHaveCSS('border-radius', '8px');
 			}
 		});
 
@@ -3500,9 +3500,9 @@ suite('sessions browser component', () => {
 			await expect(settings.getByRole('combobox', { name: 'Interface language' })).toHaveCSS('height', '28px');
 			await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
 			await expect(settings.locator('.ash-color-picker-input-value').first()).toHaveCSS('height', '28px');
-			await navigation.getByRole('button', { name: 'Code Intelligence', exact: true }).click();
-			const model = settings.locator('.ash-input-box-field').filter({ has: page.getByRole('textbox', { name: 'Embedding model' }) });
-			await expect(model).toHaveCSS('height', '28px');
+			await navigation.getByRole('button', { name: 'Environment', exact: true }).click();
+			const directory = settings.locator('.ash-input-box-field').filter({ has: page.getByRole('textbox', { name: 'Directory path on the App Server host' }) });
+			await expect(directory).toHaveCSS('height', '28px');
 			await navigation.getByRole('button', { name: 'Connections', exact: true }).click();
 			const connect = settings.getByRole('button', { name: 'Connect: GitHub', exact: true });
 			await expect(settings.getByRole('group', { name: 'GitHub', exact: true })).toHaveCSS('height', '52px');
@@ -3653,13 +3653,14 @@ suite('sessions browser component', () => {
 				['Basics', ['Appearance', 'Voice']],
 				['Assistant', ['Models', 'API Keys', 'Subscriptions', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Code']],
-				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
+				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
 				for (const category of categories) {
 					await expect(group.getByRole('button', { name: category, exact: true }).locator('.ash-icon')).toHaveCount(1);
 				}
 			}
+			await expect(navigation.getByRole('button', { name: 'Code Intelligence', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Browser', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Computer Use', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Snapshot', exact: true })).toHaveCount(0);

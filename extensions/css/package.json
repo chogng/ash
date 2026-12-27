@@ -11,6 +11,7 @@
           "scss"
         ],
         "runtime": "node",
+        "marketplacePackage": "ash.css@ash",
         "entrypoint": "server.cjs",
         "initializationOptions": {
           "provideFormatter": true
@@ -27,7 +28,8 @@
     "vscode-langservers-extracted": "4.10.0"
   },
   "ashUiTargets": [
-    "ide"
+    "ide",
+    "agents"
   ],
   "displayName": "%displayName%",
   "description": "%description%",

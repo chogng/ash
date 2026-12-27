@@ -2,6 +2,7 @@ import { browserEnvironment } from '../../../../../editor/test/browser/testEdito
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
@@ -25,7 +26,7 @@ import { IPreferencesService, type IOpenSettingsOptions } from '../../../../serv
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { SettingsSearchQuery } from '../../browser/settingsTreeModels.js';
-import { LanguageServerSettingsModel } from '../../../language/browser/languageServerSettingsModel.js';
+import { LanguageServerEnablementSettingsModel, LanguageServerSettingsModel } from '../../../language/browser/languageServerSettingsModel.js';
 import { ManagementFormRenderer } from '../../browser/settingsTree.js';
 import '../../../language/browser/languageServers.contribution.js';
 
@@ -110,6 +111,53 @@ class SettingsFixture extends DisposableStore {
 }
 
 async function settle(): Promise<void> { await new Promise<void>(resolve => setImmediate(resolve)); }
+
+test('project LSP settings ignore late inventories and save only to the selected folder', async () => {
+	using workspace = new TestWorkspaceService({
+		id: 'two-folders', folders: ['first', 'second'].map((id, index) => ({ id, name: id, uri: URI.file('/' + id), index })),
+	});
+	const pending = new DeferredPromise<LanguageServerSnapshot>();
+	const snapshot = (id: string): LanguageServerSnapshot => ({
+		revision: 5, configurations: {}, servers: [],
+		inventory: {
+			allowed: true, projectId: 'directory-' + id, projectEnabled: true, entries: [
+				{ id, languageIds: [id], source: 'onDemand', enabled: true, projectEnabled: true },
+			]
+		},
+	});
+	const writes: unknown[] = [];
+	const reads: (string | undefined)[] = [];
+	using model = new LanguageServerEnablementSettingsModel({
+		onDidChangeConfig: Event.None,
+		readEnablement: async () => ({ revision: 5, enabled: true }),
+		read: async (dirId, scope) => {
+			assert.equal(scope, 'project');
+			reads.push(dirId);
+			return dirId === 'first' ? pending.p : snapshot('second');
+		},
+		setEnabled: async (...args) => { writes.push(args); },
+		control: async () => assert.fail('Inventory must not start servers'),
+		configure: async () => assert.fail('Project switches must preserve profile settings'),
+		removeConfiguration: async () => assert.fail('Project switches must preserve profile settings'),
+	}, { connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService, workspace);
+	model.setVisible(true);
+	await settle();
+	const picker = model.fields.find(field => field.kind === 'select');
+	assert.ok(picker);
+	picker.setValue('second');
+	await settle();
+	await pending.complete(snapshot('first'));
+	await settle();
+	assert.deepEqual(reads, ['first', 'second']);
+	const available = model.fields.find(field => field.id === 'available');
+	assert.ok(available?.kind === 'table');
+	assert.deepEqual(available.rows.map(row => row.id), ['second']);
+	const toggle = available.rows[0].cells[2];
+	assert.ok(toggle.kind === 'toggle');
+	toggle.setValue(false);
+	await settle();
+	assert.deepEqual(writes, [[false, 5, { projectId: 'directory-second', dirId: 'second', serverId: 'second' }]]);
+});
 
 test('LSP command opens IDE Settings with the requested or active language', async () => {
 	using fixture = new SettingsFixture();
@@ -198,8 +246,8 @@ test('Language server Settings searches server metadata, localizes Chinese, and 
 	const implementation = AccessibleViewRegistry.getImplementations().find(entry => entry.name.startsWith('settingsSection-') && entry.type === AccessibleViewType.Help && fixture.services.invokeFunction(accessor => !!entry.getProvider(accessor)))!;
 	const provider = fixture.services.invokeFunction(accessor => implementation.getProvider(accessor))!;
 	assert.match(provider.provideContent(), /语言服务器[\s\S]*输出/);
-	assert.match(provider.provideContent(), /Rust 支持默认启用[\s\S]*停用服务器后不会安装/);
-	assert.match(fixture.domNode.textContent ?? '', /Rust 语言支持已内置/);
+	assert.match(provider.provideContent(), /提示安装所需插件[\s\S]*停用服务器后不会安装/);
+	assert.match(fixture.domNode.textContent ?? '', /打开文件时，Ash 会提示安装缺少的语言插件/);
 	fixture.button('帮助').focus();
 	provider.dispose();
 	assert.equal(browserEnvironment.window.document.activeElement, field);

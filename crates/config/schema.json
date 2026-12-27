@@ -1052,6 +1052,10 @@
       },
       "type": "object"
     },
+    "LanguageServerId": {
+      "description": "Stable configuration identity for one language-server integration.",
+      "type": "string"
+    },
     "LanguageServerModeConfig": {
       "description": "Durable user intent for one language server.",
       "enum": [
@@ -1067,6 +1071,12 @@
         "enabled": {
           "default": true,
           "type": "boolean"
+        },
+        "projects": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ProjectLanguageServers"
+          },
+          "type": "object"
         },
         "servers": {
           "additionalProperties": {
@@ -1575,6 +1585,24 @@
           },
           "default": {},
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "ProjectLanguageServers": {
+      "additionalProperties": false,
+      "description": "Exceptions for an authorized directory. Absence inherits the profile.",
+      "properties": {
+        "disabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "disabledServers": {
+          "items": {
+            "$ref": "#/$defs/LanguageServerId"
+          },
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "type": "object"

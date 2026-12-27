@@ -37,9 +37,14 @@ test('managed Rust download status is localized and clears when acquisition fini
 		events.fire({ method: 'language/serverProgress', params: { server: 'rust-analyzer', token: 'ash.language-server.download', title: 'rust-analyzer', message: null, percentage: null, done: false } });
 		assert.equal(statusbar.getEntries(StatusbarAlignment.Left)[0]?.entry.text, '正在下载 rust-analyzer…');
 		assert.match(output.activeChannel?.getText() ?? '', /正在下载 rust-analyzer/);
+		const { model } = services.get(INotificationService) as NotificationService;
+		assert.equal(model.getNotifications().length, 0);
+		await new Promise(resolve => setTimeout(resolve, 350));
+		assert.deepEqual(model.getNotifications().map(item => item.message), ['正在下载 rust-analyzer…']);
 		events.fire({ method: 'language/serverProgress', params: { server: 'rust-analyzer', token: 'ash.language-server.download', title: null, message: null, percentage: null, done: true } });
 		await Promise.resolve();
 		assert.deepEqual(statusbar.getEntries(StatusbarAlignment.Left), []);
+		assert.equal(model.getNotifications().length, 0);
 	} finally { resetNlsResolver(); }
 });
 

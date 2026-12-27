@@ -1,4 +1,6 @@
+use ash_file_access::DirId;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -139,6 +141,17 @@ impl LanguageServerConfig {
     }
 }
 
+/// Exceptions for an authorized directory. Absence inherits the profile.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectLanguageServers {
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_servers: BTreeSet<LanguageServerId>,
+}
+
 /// Profile-wide language-server enablement and preferences for individual integrations.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -150,6 +163,8 @@ pub struct LanguageServersConfig {
     pub worktrees_enabled: bool,
     #[serde(default)]
     pub servers: BTreeMap<LanguageServerId, LanguageServerConfig>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub projects: BTreeMap<DirId, ProjectLanguageServers>,
 }
 
 impl Default for LanguageServersConfig {
@@ -158,6 +173,7 @@ impl Default for LanguageServersConfig {
             enabled: enabled_by_default(),
             worktrees_enabled: false,
             servers: BTreeMap::new(),
+            projects: BTreeMap::new(),
         }
     }
 }

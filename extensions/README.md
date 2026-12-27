@@ -170,10 +170,13 @@ pnpm tree-sitter:verify
 
 Docker Compose file names select `dockercompose` and use the YAML syntax extension.
 The built-in language declarations provide file associations and editing configuration.
-The built-in `css` and `typescript-basics` packages additionally declare bundled Node
-servers for CSS/LESS/SCSS and TypeScript/JavaScript, respectively. The existing LSP runtime
-starts them on document demand using Ash's managed Node runtime; `tsserver`, its standard
-libraries and server dependencies are shipped with the product, so users need no global npm setup.
+Opening a matching file in the IDE or Agent Window offers the marketplace plugin
+named by `marketplacePackage` when language services are enabled for the project.
+TypeScript and JavaScript share one plugin. CSS, LESS and SCSS share another.
+These plugins and YAML run their packaged servers with Ash's managed Node runtime.
+The Rust and Python plugins use host-verified native servers on first use.
+Installation requires confirmation. Both windows share the installed packages.
+Language configuration, snippets and syntax resources remain available offline.
 Shiki uses its bundled TextMate grammars. Extension manifests contribute parsers through
 `treeSitter`, and Ash themes style editor tokens through semantic token rules.
 

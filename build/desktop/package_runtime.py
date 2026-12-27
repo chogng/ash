@@ -22,7 +22,6 @@ from build.lib.package import (
 from build.lib.package_binaries import build_binaries
 from build.lib.desktop_capabilities import (
     split_debuggers,
-    split_typescript,
     stage_computer_use,
     stage_native_grammars,
 )
@@ -179,7 +178,6 @@ def build_desktop_runtime(
                 )
             )
             try:
-                split_typescript(output, staged, metadata, spec, capability_archives)
                 split_debuggers(output, staged, metadata, spec, capability_archives)
                 stage_computer_use(output, staged, metadata, spec, capability_archives)
                 stage_native_grammars(

@@ -127,7 +127,13 @@ fn extension_advertisement_is_lazy_and_respects_language_and_extension_disableme
     runtime.set_home(root.path());
     runtime.reconcile_extensions(&snapshot, None).unwrap();
     let mut configuration = LanguageServersConfig::default();
-    assert_eq!(runtime.acquisitions(&configuration).count(), 1);
+    assert_eq!(runtime.acquisitions(&configuration).count(), 0);
+    assert_eq!(
+        runtime.inventory(Some(root.path()), &configuration).entries[0]
+            .marketplace_package
+            .as_deref(),
+        Some("ash.rust@ash")
+    );
     assert!(
         runtime
             .definitions(root.path(), &configuration)
@@ -183,7 +189,13 @@ fn extension_advertisement_is_lazy_and_respects_language_and_extension_disableme
     runtime
         .reconcile_extensions(&snapshot, Some(&policy))
         .unwrap();
-    assert_eq!(runtime.acquisitions(&configuration).count(), 1);
+    assert_eq!(runtime.acquisitions(&configuration).count(), 0);
+    assert_eq!(
+        runtime.inventory(Some(root.path()), &configuration).entries[0]
+            .marketplace_package
+            .as_deref(),
+        Some("ash.rust@ash")
+    );
     configuration.servers.insert(
         LanguageServerId::new(RUST_ANALYZER_SERVER_ID).unwrap(),
         LanguageServerConfig {
@@ -219,6 +231,7 @@ fn manually_injected_provider_requires_explicit_user_enablement() {
     let providers = fixture.providers();
     assert!(
         configured_provider_definitions(
+            &Default::default(),
             &providers,
             &LanguageServersConfig::default(),
             fixture.dir.path(),
@@ -228,8 +241,13 @@ fn manually_injected_provider_requires_explicit_user_enablement() {
     );
 
     let configuration = configuration(LanguageServerModeConfig::Enabled, None);
-    let definitions =
-        configured_provider_definitions(&providers, &configuration, fixture.dir.path()).unwrap();
+    let definitions = configured_provider_definitions(
+        &Default::default(),
+        &providers,
+        &configuration,
+        fixture.dir.path(),
+    )
+    .unwrap();
     assert_eq!(definitions.len(), 1);
     assert_eq!(definitions[0].name().as_str(), TEST_SERVER_ID);
 }
@@ -240,6 +258,7 @@ fn configured_provider_definitions_preserve_explicit_executable_override_semanti
     let executable = fixture.root.path().join("explicit-css-server");
     write_executable(&executable);
     let definitions = configured_provider_definitions(
+        &Default::default(),
         &fixture.providers(),
         &configuration(LanguageServerModeConfig::Enabled, Some(executable.clone())),
         fixture.dir.path(),
@@ -275,6 +294,216 @@ async fn profile_enablement_fences_stale_launches_and_preserves_server_preferenc
     connection.refresh_sources();
     let definitions = connection.definitions(root, &enabled).unwrap();
     assert_eq!(definitions[0].name().as_str(), TEST_SERVER_ID);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_switches_filter_rust_before_acquisition_without_affecting_other_folders() {
+    let root = TempDir::new().unwrap();
+    let other = TempDir::new().unwrap();
+    let id = ash_file_access::Dir::open_local(root.path()).unwrap().id();
+    let mut runtime = AppServerLanguageRuntime::new(Arc::new(UpdateBroker::default()));
+    runtime.bind_project(root.path(), id.clone());
+    runtime.bind_project(
+        other.path(),
+        ash_file_access::Dir::open_local(other.path()).unwrap().id(),
+    );
+    let manifest = super::super::extension_host_runtime::product::fixture_manifest("rust");
+    let acquisition = ash_lsp_server_provider::LanguageServerAcquisition::from_contribution(
+        manifest["ashLanguageServers"].clone(),
+    )
+    .unwrap()
+    .remove(0);
+    Arc::make_mut(&mut runtime.sources.lock().unwrap().acquisitions).insert(
+        acquisition.id.clone(),
+        super::CatalogLanguageServer {
+            acquisition,
+            package: None,
+            development_lease: None,
+        },
+    );
+    let mut config = LanguageServersConfig::default();
+    config
+        .projects
+        .entry(id.clone())
+        .or_default()
+        .disabled_servers
+        .insert(LanguageServerId::new(RUST_ANALYZER_SERVER_ID).unwrap());
+    runtime.reconcile_configuration(&config);
+    let catalog = runtime.inventory(Some(root.path()), &config);
+    assert_eq!(catalog.entries.len(), 1);
+    assert_eq!(
+        catalog.entries[0].source,
+        super::LanguageServerSourceDto::OnDemand
+    );
+    assert!(!catalog.entries[0].project_enabled);
+    assert!(runtime.inventory(Some(other.path()), &config).entries[0].project_enabled);
+    assert_eq!(
+        runtime
+            .acquisitions(&runtime.project_configuration(other.path(), &config))
+            .count(),
+        0
+    );
+    assert_eq!(
+        runtime
+            .acquisitions(&runtime.project_configuration(root.path(), &config))
+            .count(),
+        0
+    );
+    assert!(
+        runtime
+            .restart(root.path(), 1, &config, "rust")
+            .await
+            .is_err()
+    );
+    assert!(runtime.manager().is_none());
+    assert!(runtime.acquired.lock().unwrap().is_empty());
+    config.projects.get_mut(&id).unwrap().disabled = true;
+    runtime.reconcile_configuration(&config);
+    assert!(!runtime.directory_enabled(root.path(), &config));
+    assert!(runtime.directory_enabled(other.path(), &config));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_inventory_is_read_only_and_overrides_follow_the_authorized_directory() {
+    use serde_json::json;
+    let fixture = ProviderFixture::new();
+    let store = Arc::new(
+        ash_config::ConfigStore::open(fixture.root.path().join("config.sqlite3")).unwrap(),
+    );
+    let dir = ash_file_access::Dir::open_local(fixture.dir.path()).unwrap();
+    let id = dir.id().to_string();
+    let grant = ash_file_access::Grant::for_environment(
+        dir,
+        ash_file_access::GrantSource::ExplicitUser,
+        ash_file_access::Permissions::new([
+            ash_file_access::Permission::UseLanguageServices,
+            ash_file_access::Permission::ExecuteCommands,
+            ash_file_access::Permission::ReadFiles,
+        ]),
+    );
+    let mut server = crate::tests::server()
+        .await
+        .with_config_store(store.clone())
+        .with_file_system(Arc::new(ash_file_system::LocalFileSystem::new(
+            grant.clone(),
+        )));
+    server.environment_runtime_mut().selected_grant = Some(grant);
+    let mut first = server.connection();
+    let mut second = server.connection();
+    crate::tests::initialize(&server, &mut first).await;
+    crate::tests::initialize(&server, &mut second).await;
+    let call = async |connection: &mut crate::ConnectionState,
+                      seq: u32,
+                      method: &str,
+                      params: serde_json::Value| {
+        crate::tests::call(
+            &server,
+            connection,
+            json!({"jsonrpc":"2.0","id":seq,"method":method,"params":params}),
+        )
+        .await
+    };
+    let setup = call(
+        &mut first,
+        2,
+        "languageServer/configure",
+        json!({
+            "commandId":"setup","expectedRevision":0,"serverId":"fixture",
+            "config":{"mode":"enabled","executable":fixture.node,"languageIds":["demo"]}
+        }),
+    )
+    .await;
+    assert!(setup.get("result").is_some(), "{setup}");
+    let read = async |connection: &mut crate::ConnectionState, seq: u32| {
+        let value = call(
+            connection,
+            seq,
+            "language/servers",
+            json!({"inventory":"project"}),
+        )
+        .await;
+        assert_eq!(value["result"]["inventory"]["projectId"], id, "{value}");
+        value["result"].clone()
+    };
+    let before = read(&mut second, 2).await;
+    assert!(
+        before["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "fixture")
+    );
+    let mut edit = json!({"commandId":"disable-one","expectedRevision":1,"scope":"project","projectId":"wrong","enabled":false,"serverId":"fixture"});
+    let rejected = call(&mut first, 3, "languageServer/setEnabled", edit.clone()).await;
+    assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
+    edit["projectId"] = json!(id);
+    let result = call(&mut first, 4, "languageServer/setEnabled", edit.clone()).await;
+    assert!(result.get("result").is_some(), "{result}");
+    let after = read(&mut second, 3).await;
+    assert!(
+        !after["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "fixture")
+    );
+    let entry = after["inventory"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "fixture")
+        .unwrap();
+    assert_eq!(entry["source"], "local");
+    assert_eq!(entry["projectEnabled"], false);
+    let profile = call(
+        &mut second,
+        4,
+        "language/servers",
+        json!({"inventory":"profile"}),
+    )
+    .await;
+    assert!(
+        profile["result"]["inventory"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == "fixture" && e["projectEnabled"] == true)
+    );
+    for (seq, enabled) in [(5, false), (6, true)] {
+        let response = call(&mut first, seq, "languageServer/setEnabled", json!({
+            "commandId":format!("project-{seq}"),"expectedRevision":seq-3,"scope":"project","projectId":id,"enabled":enabled
+        })).await;
+        assert!(response.get("result").is_some(), "{response}");
+        let state = read(&mut second, seq).await;
+        assert_eq!(state["inventory"]["projectEnabled"], enabled);
+        assert!(
+            !state["servers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == "fixture")
+        );
+    }
+    edit["commandId"] = json!("restore-one");
+    edit["enabled"] = json!(true);
+    edit["expectedRevision"] = json!(4);
+    let restored = call(&mut first, 7, "languageServer/setEnabled", edit).await;
+    assert!(restored.get("result").is_some(), "{restored}");
+    assert!(
+        store
+            .committed_snapshot()
+            .values
+            .language_servers
+            .projects
+            .is_empty()
+    );
+    assert!(
+        read(&mut second, 7).await["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "fixture")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -332,6 +561,7 @@ fn configuration(
     LanguageServersConfig {
         enabled: true,
         worktrees_enabled: false,
+        projects: Default::default(),
         servers: [(
             LanguageServerId::new(TEST_SERVER_ID).unwrap(),
             LanguageServerConfig {
@@ -562,11 +792,14 @@ async fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
     let root = tempfile::tempdir().unwrap();
     let package = root.path().join("python");
     fs::create_dir(&package).unwrap();
-    fs::write(
-        package.join("package.json"),
-        include_str!("../../../../extensions/python/package.json"),
-    )
-    .unwrap();
+    // Exercise the fallback policy independently of marketplace activation.
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../extensions/python/package.json")).unwrap();
+    manifest["ashLanguageServers"]["servers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("marketplacePackage");
+    fs::write(package.join("package.json"), manifest.to_string()).unwrap();
     let mut catalog = ExtensionPackages::new(vec![ExtensionRoot::built_in(root.path())]);
     let mut runtime = AppServerLanguageRuntime::new(Arc::new(UpdateBroker::default()));
     runtime
@@ -689,6 +922,7 @@ async fn connection_sessions_keep_independent_revisions_saved_text_and_process_l
     let configuration = LanguageServersConfig {
         enabled: true,
         worktrees_enabled: false,
+        projects: Default::default(),
         servers: std::collections::BTreeMap::from([(
             LanguageServerId::new("fixture").unwrap(),
             LanguageServerConfig {

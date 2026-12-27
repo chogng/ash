@@ -48,7 +48,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 			'sessions.settings.section.coding': '编码',
 			'sessions.settings.hooks': '钩子',
 			'sessions.settings.browser': '浏览器',
-			'sessions.settings.codeIntelligence': '代码智能',
+			'windowMode.code': 'Code',
 			'sessions.settings.environment': '环境',
 		})) {
 			assert.equal(chinese.bundles.ash?.[key], label);

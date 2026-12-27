@@ -79,6 +79,10 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		await writeFile(join(language, 'node_modules/fixture-runtime/LICENSE'), 'Synthetic license fixture');
 		await writeFile(join(language, 'server.cjs'), 'console.log(require("fixture-runtime"));');
 		await writeFile(join(language, 'package.json'), JSON.stringify({ publisher: 'test', name: 'node-language', version: '1.0.0', ashLanguageServers: { version: 2, servers: [{ id: 'fixture', languages: ['fixture'], runtime: 'node', entrypoint: 'server.cjs', runtimePackages: ['fixture-runtime'] }] } }));
+		await writeFile(join(language, 'market.cjs'), 'require("only-in-the-marketplace")');
+		const languageManifest = JSON.parse(await readFile(join(language, 'package.json'), 'utf8'));
+		languageManifest.ashLanguageServers.servers.push({ id: 'market', languages: ['market'], runtime: 'node', entrypoint: 'market.cjs', marketplacePackage: 'test.market@ash' });
+		await writeFile(join(language, 'package.json'), JSON.stringify(languageManifest));
 		const run = (external = '') => spawnSync(process.execPath, ['build/builtin/extensions.ts'], {
 			cwd: directory, encoding: 'utf8', timeout: 15_000,
 			// This fixture owns its catalog, including any externally configured roots.
@@ -95,6 +99,7 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		assert.deepEqual(declarations['test.git'].manifest.ashRuntime, { kind: 'rust', entrypoint: 'test-capability' });
 		assert.deepEqual(JSON.parse(declarations['test.git'].messages['package.nls.zh-CN.json']), { displayName: 'Git 支持' });
 		const nodeResources = bundle.resources['test.node-language'];
+		assert.equal(nodeResources['market.cjs'], undefined);
 		assert.equal(Buffer.from(nodeResources['licenses/fixture-runtime/LICENSE'], 'base64').toString(), 'Synthetic license fixture');
 		assert.equal(Buffer.from(nodeResources['node_modules/fixture-runtime/index.cjs'], 'base64').toString(), 'module.exports = "bundled language server";');
 		const standalone = join(directory, 'isolated-server.cjs');

@@ -112,7 +112,7 @@ impl LanguageServerDefinition {
     /// Retains the package/runtime authority until the last definition owner has shut down.
     pub fn with_lease(mut self, lease: impl Send + Sync + 'static) -> Self {
         self.lease = Some(std::sync::Arc::new(DefinitionLease {
-            _resource: Box::new(lease),
+            _resource: Box::new((self.lease.take(), lease)),
         }));
         self
     }

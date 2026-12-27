@@ -1088,13 +1088,14 @@ pub struct LanguageServerConfigureParams {
     pub config: LanguageServerConfigDto,
 }
 
-/// Selects the profile-wide or Agent worktree language-server switch.
+/// Selects a profile, Agent worktree or authorized project switch.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum LanguageServerEnablementScope {
     #[default]
     All,
     Worktrees,
+    Project,
 }
 
 /// Sets a language-server switch while keeping individual server preferences.
@@ -1109,6 +1110,17 @@ pub struct LanguageServerSetEnabledParams {
     #[serde(default)]
     #[ts(as = "Option<LanguageServerEnablementScope>", optional)]
     pub scope: LanguageServerEnablementScope,
+    /// Workspace selector, including projected session directories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dir_id: Option<String>,
+    /// Reject a write if the selected project changed after discovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub server_id: Option<String>,
 }
 
 /// Removes an explicit language-server preference and restores the product default.

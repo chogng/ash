@@ -6,7 +6,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from build.builtin import write_builtin_extension_index
 from build.lib.grammars import resolve_grammars_cargo_env
 from build.lib.media_package import DESKTOP_NATIVE_GRAMMARS, capability_release
 from build.lib.package import package_build_id, package_files
@@ -60,46 +59,6 @@ def write_capability(
     (capability / f"{kind}.json").write_text(
         json.dumps(release, indent=2) + "\n", encoding="utf-8"
     )
-
-
-def split_typescript(
-    resources: Path, packages: Path, metadata: dict, spec: TargetSpec, archives: Path
-) -> None:
-    kind = "desktop-typescript"
-    relative = Path("ash-resources/extensions/typescript-basics")
-    package = resources / relative
-    manifest = json.loads((package / "package.json").read_text(encoding="utf-8"))
-    (server,) = manifest["ashLanguageServers"]["servers"]
-    entrypoint = server.get("entrypoint")
-    if (
-        server.get("desktopCapability") != kind
-        or not isinstance(entrypoint, str)
-        or not entrypoint.endswith((".cjs", ".mjs"))
-        or any(c in entrypoint for c in ("\\", ":", "\0"))
-        or any(part in ("", ".", "..") for part in entrypoint.split("/"))
-    ):
-        raise ValueError("Invalid TypeScript capability entrypoint")
-    # The managed language server uses tsserver and the standard library from this
-    # private package. Workspace build tasks obtain tsc from the workspace toolchain.
-    compiler = package / "node_modules/typescript"
-    for file in ("bin/tsc", "lib/tsc.js", "lib/_tsc.js"):
-        (compiler / file).unlink(missing_ok=True)
-    # Preserve the original full-tree index for verifying the acquired runtime.
-    write_builtin_extension_index(
-        package.parent, package.parent.parent / "extensions.index"
-    )
-    root = packages / kind
-    shutil.copytree(package, root / relative)
-    write_capability(
-        resources,
-        root,
-        metadata,
-        spec,
-        kind,
-        (relative / entrypoint).as_posix(),
-        archives,
-    )
-    shutil.rmtree(package / "node_modules")
 
 
 def split_debuggers(

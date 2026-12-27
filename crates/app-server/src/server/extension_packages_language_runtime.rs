@@ -161,14 +161,12 @@ impl ash_lsp_server_provider::LanguageServerProvider for PackageLanguageServerPr
     fn languages(&self) -> &[String] {
         self.provider.languages()
     }
-    fn definition(
+    fn marketplace_package(&self) -> Option<&str> {
+        Some(&self.source.package().id)
+    }
+    fn acquire_package_lease(
         &self,
-        root: &std::path::Path,
-        launch: ash_lsp_server_provider::LspServerLaunch<'_>,
-    ) -> Result<
-        ash_lsp_server_provider::LanguageServerDefinition,
-        ash_lsp_server_provider::LanguageServerProviderError,
-    > {
+    ) -> Result<Box<dyn Send + Sync>, ash_lsp_server_provider::LanguageServerProviderError> {
         let lease = self
             .manager
             .acquire_local_source(&self.source)
@@ -181,6 +179,17 @@ impl ash_lsp_server_provider::LanguageServerProvider for PackageLanguageServerPr
             manager: Arc::clone(&self.manager),
             id: lease.id,
         };
+        Ok(Box::new(lease))
+    }
+    fn definition(
+        &self,
+        root: &std::path::Path,
+        launch: ash_lsp_server_provider::LspServerLaunch<'_>,
+    ) -> Result<
+        ash_lsp_server_provider::LanguageServerDefinition,
+        ash_lsp_server_provider::LanguageServerProviderError,
+    > {
+        let lease = self.acquire_package_lease()?;
         Ok(self.provider.definition(root, launch)?.with_lease(lease))
     }
 }
@@ -227,14 +236,22 @@ pub(super) fn language_server_contributions(
         let mut servers = LanguageServerAcquisition::from_contribution(value.clone())
             .map_err(|error| format!("{}: {error}", extension.id))?;
         for server in &mut servers {
+            // Marketplace entrypoints come exclusively from activated, signed capabilities.
+            if server.marketplace_package.is_some() {
+                continue;
+            }
             if let Some(kind) = server.desktop_capability() {
                 let name = super::desktop_capabilities::language_package(&extension.id, kind)?;
                 // Prepared development packages are addressed by digest. Only the product's
                 // deferred package index can authorize a capability-relative directory.
-                if let Some(package) = &extension.deferred_package
-                    && package.root().file_name() != Some(name.as_ref())
-                {
-                    return Err(format!("unexpected package for {}", extension.id));
+                if let Some(package) = &extension.deferred_package {
+                    if package.root().file_name() != Some(name.as_ref()) {
+                        return Err(format!("unexpected package for {}", extension.id));
+                    }
+                    // A split Desktop install has no server script until verified acquisition.
+                    if super::desktop_capabilities::is_declared(kind) {
+                        continue;
+                    }
                 }
             }
             server

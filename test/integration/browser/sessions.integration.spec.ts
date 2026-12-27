@@ -1799,14 +1799,17 @@ test.describe('Sessions settings components', () => {
 		await expect(tips).toBeChecked();
 	});
 
-	test('Code Intelligence and Environment show their settings in the Agent Window', async ({ page }) => {
+	test('Code groups Grep, LSP and layout in the Agent Window alongside Environment settings', async ({ page }) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
 		await expect(navigation.locator('[data-settings-category-id="tab"]')).toHaveCount(0);
-		await navigation.locator('[data-settings-category-id="code-intelligence"]').click();
-		const codeIntelligence = settings.getByRole('region', { name: 'Code Intelligence', exact: true });
-		await expect(codeIntelligence.getByRole('switch', { name: 'Enable LSPs', exact: true })).toBeVisible();
-		await expect(codeIntelligence.getByRole('switch', { name: 'Enable LSPs for Worktrees', exact: true })).toBeVisible();
+		await expect(navigation.locator('[data-settings-category-id="code-intelligence"]')).toHaveCount(0);
+		await navigation.getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name: 'Code', exact: true }).click();
+		const code = settings.getByRole('region', { name: 'Code', exact: true });
+		await expect(code.getByRole('switch', { name: 'Index repositories for instant Grep', exact: true })).toBeVisible();
+		await expect(code.getByRole('switch', { name: 'Enable LSPs', exact: true })).toBeVisible();
+		await expect(code.getByRole('switch', { name: 'Enable LSPs for Worktrees', exact: true })).toBeVisible();
+		await expect(code.locator('[data-settings-item-id="sessions.showSessionActivityBar"]')).toBeVisible();
 
 		await navigation.locator('[data-settings-category-id="environment"]').click();
 		const environment = settings.getByRole('region', { name: 'Environment', exact: true });

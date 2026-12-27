@@ -3530,6 +3530,29 @@ impl AppServer {
             &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         >,
     ) -> Result<Dir, RpcError> {
+        use super::config_operations::ConfigRequestProcessorContext;
+        let dir = self
+            .authorized_language_directory(dir_id, session_directory)
+            .await?;
+        // Project policy follows the source checkout across managed worktrees. Bind only
+        // identities obtained from an authorized grant, never a client-supplied path.
+        let project = self
+            .managed_workspace_trust_source(&dir)
+            .unwrap_or_else(|| dir.id());
+        self.language
+            .lock()
+            .map_err(|_| RpcError::new(-32030, AppServerErrorName::ServerOverloaded))?
+            .bind_project(dir.canonical_path(), project);
+        Ok(dir)
+    }
+
+    pub(super) async fn authorized_language_directory(
+        &self,
+        dir_id: Option<&str>,
+        session_directory: Option<
+            &ash_app_server_protocol::protocol::environment::SessionDirSelector,
+        >,
+    ) -> Result<Dir, RpcError> {
         if dir_id.is_some() && session_directory.is_some() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }

@@ -520,20 +520,48 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		},
 	});
 	using lspChanged = new Emitter<void>();
+	using inventoryChanged = new Emitter<void>();
+	let projectEnabled = true;
+	let rustEnabled = true;
+	let downloaded = false;
 	let lspEnablement: LanguageServerEnablement = { revision: 11, enabled: true, worktreesEnabled: false };
 	services.registerInstance(ILanguageServerService, {
 		onDidChangeConfig: lspChanged.event,
+		onDidChangeInventory: inventoryChanged.event,
 		readEnablement: async () => lspEnablement,
 		setEnabled: async (enabled, expectedRevision, scope) => {
 			assert.equal(expectedRevision, lspEnablement.revision);
 			lspEnablement = {
 				...lspEnablement,
 				revision: expectedRevision + 1,
-				...(scope === 'worktrees' ? { worktreesEnabled: enabled } : { enabled }),
+				...(typeof scope === 'object' ? {} : scope === 'worktrees' ? { worktreesEnabled: enabled } : { enabled }),
 			};
+			if (typeof scope === 'object') {
+				assert.equal(scope.dirId, 'session:demo');
+				assert.equal(scope.projectId, 'demo-id');
+				if (scope.serverId) {
+					assert.equal(scope.serverId, 'rust-analyzer');
+					rustEnabled = enabled;
+				} else {
+					projectEnabled = enabled;
+				}
+			}
 			lspChanged.fire();
 		},
-		read: async () => { throw new Error('Unexpected language server catalog request'); },
+		read: async (dirId, scope) => {
+			assert.equal(dirId, scope === 'project' ? 'session:demo' : undefined);
+			return {
+				revision: lspEnablement.revision, configurations: {},
+				servers: downloaded && rustEnabled && projectEnabled ? [{ id: 'rust-analyzer', languageIds: ['rust'] }] : [],
+				inventory: {
+					projectId: scope === 'project' ? 'demo-id' : undefined, projectEnabled, allowed: lspEnablement.enabled,
+					entries: [
+						{ id: 'rust-analyzer', languageIds: ['rust'], source: downloaded ? 'extension' : 'onDemand', marketplacePackage: downloaded ? undefined : 'ash.rust@ash', enabled: true, projectEnabled: rustEnabled },
+						{ id: 'test-server', languageIds: ['test'], source: 'extension', enabled: false, projectEnabled: true },
+					],
+				},
+			};
+		},
 		control: async () => { throw new Error('Unexpected language server process request'); },
 		configure: async () => { throw new Error('Unexpected per-server configuration'); },
 		removeConfiguration: async () => { throw new Error('Unexpected per-server reset'); },
@@ -1113,6 +1141,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await commands.executeCommand('sessions.manage.code');
 	assert.equal(categoryButton('code').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('code').closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
+	assert.equal(categoryButton('code-intelligence'), null);
 	assert.deepEqual(groupKeys('code.group.layout'), ['sessions.showSessionActivityBar', 'sessions.sessionActivityBar.fixedColumn']);
 	await commands.executeCommand('sessions.manage.hooks');
 	assert.equal(settingsPage(), unifiedPage, 'the Hooks command navigates inside the open Settings page');
@@ -1814,8 +1843,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] [role="switch"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="grep"]'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id="languageServers.enabled"]'), null);
-	await preferences.open({ section: 'code-intelligence' });
+	sessionsWindow.set(true);
+	await commands.executeCommand('workbench.action.openManagement', 'editor-suggestions');
+	sessionsWindow.reset();
 	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(categoryButton('code').getAttribute('aria-current'), 'page');
+	assert.ok(settingsPage()?.querySelector('[data-settings-item-id="sessions.showSessionActivityBar"]'));
 	const grepSettings = window.document.querySelector<HTMLElement>('[data-settings-item-id="grep"]')!;
 	const grep = grepSettings.querySelector<HTMLInputElement>('[role="switch"][aria-label="Index repositories for instant Grep"]')!;
 	const editorCount = editorOpens.length;
@@ -1828,11 +1861,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(grep.checked, false);
 	assert.equal(editorOpens.length, editorCount, 'editing Grep settings stays on the Agent Window settings page');
 	assert.ok(settingsPage()?.contains(grep));
-	assert.equal(categoryButton('code-intelligence').getAttribute('aria-current'), 'page');
-	const codeIntelligencePage = grep.closest('.ash-sessions-settings-page')!;
-	assert.doesNotMatch(codeIntelligencePage.textContent ?? '', /Open Code Intelligence settings|Open the settings editor/u);
-	assert.ok(![...codeIntelligencePage.querySelectorAll('button')].some(button => button.textContent === 'Language servers'));
-	const lspSection = codeIntelligencePage.querySelector('[data-settings-tree-group-id="languageServers.enabled.settings"]')!;
+	assert.equal(categoryButton('code').getAttribute('aria-current'), 'page');
+	const codePage = grep.closest('.ash-sessions-settings-page')!;
+	assert.doesNotMatch(codePage.textContent ?? '', /Open Code Intelligence settings|Open the settings editor/u);
+	assert.ok(![...codePage.querySelectorAll('button')].some(button => button.textContent === 'Language servers'));
+	const lspSection = codePage.querySelector('[data-settings-tree-group-id="languageServers.enabled.settings"]')!;
 	const enableLsps = lspSection.querySelector<HTMLInputElement>('[role="switch"][aria-label="Enable LSPs"]')!;
 	const enableWorktreeLsps = lspSection.querySelector<HTMLInputElement>('[role="switch"][aria-label="Enable LSPs for Worktrees"]')!;
 	assert.equal(enableLsps.checked, true);
@@ -1854,6 +1887,36 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(enableLsps.checked, true);
 	assert.equal(enableWorktreeLsps.checked, true);
 	assert.equal(enableWorktreeLsps.disabled, false);
+	await new Promise(resolve => setImmediate(resolve));
+	const installed = () => lspSection.querySelector('table[aria-label="Installed language servers"]')!;
+	assert.match(installed().textContent!, /test-server/u);
+	assert.doesNotMatch(installed().textContent!, /rust-analyzer/u);
+	workspace.updateWorkspace({ id: 'sessions-preferences', folders: [{ id: 'session:demo', name: 'Demo', uri: URI.file('/demo'), index: 0 }] });
+	await new Promise(resolve => setImmediate(resolve));
+	const available = lspSection.querySelector('table[aria-label="Available in this project"]')!;
+	assert.match(available.textContent!, /rust-analyzer.*Plugin required/u);
+	assert.doesNotMatch(available.textContent!, /test-server/u);
+	const rust = available.querySelector<HTMLInputElement>('[aria-label="Enable rust-analyzer in this project"]')!;
+	const projectSwitch = lspSection.querySelector<HTMLInputElement>('[aria-label="Enable LSPs for this project"]')!;
+	assert.equal(projectSwitch.checked, true);
+	rust.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(rustEnabled, false);
+	assert.equal(rust.checked, false);
+	projectSwitch.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(projectEnabled, false);
+	assert.equal(enableLsps.checked, true);
+	assert.equal(rust.disabled, true);
+	projectSwitch.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(rust.disabled, false);
+	assert.equal(rust.checked, false);
+	downloaded = true;
+	inventoryChanged.fire();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.match(installed().textContent!, /rust-analyzer.*Plugin/u);
+	workspace.updateWorkspace({ id: 'sessions-preferences', folders: [] });
 	await preferences.open({ section: 'agents' });
 	await Promise.resolve();
 	assert.equal(window.document.querySelector('[data-settings-item-id="chat.lightweightModel"]'), null);
@@ -1949,11 +2012,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.match(tool('read_file')?.textContent ?? '', /读取文件.*内置工具.*直接提供/u);
 		assert.equal(tool('read_file')?.querySelector('.ash-tools-description')?.textContent, '读取文件内容并标出行号。');
 		assert.match(tool('read_file')?.querySelector('.ash-tools-metadata')?.textContent ?? '', /Read authorized files/u);
-		await preferences.open({ section: 'code' });
+		await preferences.open({ section: 'code-intelligence' });
+		assert.equal(categoryButton('code').getAttribute('aria-current'), 'page');
 		assert.equal(categoryButton('code').textContent, 'Code');
 		assert.equal(settingsPage()!.querySelector('[data-settings-item-id="sessions.showSessionActivityBar"] .ash-configuration-setting-title')?.textContent, '会话活动栏');
 		assert.deepEqual([...settingsPage()!.querySelectorAll('[data-settings-item-id="sessions.sessionActivityBar.fixedColumn"] [role="toolbar"] button')].map(button => button.textContent), ['浮动', '停靠']);
-		await preferences.open({ section: 'code-intelligence' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		await Promise.resolve();
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.enabled"] [role="switch"][aria-label="启用语言服务器"]')?.checked, true);

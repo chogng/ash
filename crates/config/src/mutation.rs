@@ -150,6 +150,26 @@ pub(crate) fn apply_command(
         UserConfigCommand::SetWorktreeLanguageServersEnabled { enabled } => {
             document.language_servers.worktrees_enabled = *enabled;
         }
+        UserConfigCommand::SetProjectLanguageServersEnabled {
+            dir,
+            server_id,
+            enabled,
+        } => {
+            let projects = &mut document.language_servers.projects;
+            let project = projects.entry(dir.clone()).or_default();
+            match server_id {
+                Some(id) if *enabled => {
+                    project.disabled_servers.remove(id);
+                }
+                Some(id) => {
+                    project.disabled_servers.insert(id.clone());
+                }
+                None => project.disabled = !enabled,
+            }
+            if !project.disabled && project.disabled_servers.is_empty() {
+                projects.remove(dir);
+            }
+        }
         UserConfigCommand::RemoveLanguageServerConfiguration { server_id } => {
             document.language_servers.servers.remove(server_id);
         }

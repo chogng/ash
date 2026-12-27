@@ -71,6 +71,7 @@ use ash_app_server_protocol::protocol::language::LanguageSemanticTokensResult;
 use ash_app_server_protocol::protocol::language::LanguageServerControlActionDto;
 use ash_app_server_protocol::protocol::language::LanguageServerControlParams;
 use ash_app_server_protocol::protocol::language::LanguageServerDescriptorDto;
+use ash_app_server_protocol::protocol::language::LanguageServerInventoryScope;
 use ash_app_server_protocol::protocol::language::LanguageServersParams;
 use ash_app_server_protocol::protocol::language::LanguageServersResult;
 use ash_app_server_protocol::protocol::language::LanguageSignatureHelpParams;
@@ -283,6 +284,19 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
 
     pub(super) async fn language_servers(&self, params: &Value) -> Result<Value, RpcError> {
         let params: LanguageServersParams = decode(params)?;
+        if params.inventory == Some(LanguageServerInventoryScope::Profile) {
+            if params.dir_id.is_some()
+                || params.session_directory.is_some()
+                || params.settings.is_some()
+            {
+                return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+            }
+            let (runtime, snapshot) = self.runtime().await?;
+            return result(&LanguageServersResult {
+                servers: Vec::new(),
+                inventory: Some(runtime.inventory(None, &snapshot.values.language_servers)),
+            });
+        }
         if let Some(settings) = &params.settings
             && (settings.len() > 128
                 || settings.keys().any(|key| key.is_empty() || key.len() > 256)
@@ -295,8 +309,15 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .language_dir_root_for(params.dir_id.as_deref(), params.session_directory.as_ref())
             .await?;
         let (mut runtime, snapshot) = self.runtime().await?;
+        let inventory = params.inventory.map(|_| {
+            runtime.inventory(
+                Some(dir.canonical_path()),
+                &snapshot.values.language_servers,
+            )
+        });
         if !runtime.directory_enabled(dir.canonical_path(), &snapshot.values.language_servers) {
             return result(&LanguageServersResult {
+                inventory,
                 servers: Vec::new(),
             });
         }
@@ -319,7 +340,12 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             .collect();
         servers.extend(
             runtime
-                .acquisitions(&snapshot.values.language_servers)
+                .acquisitions(
+                    &runtime.project_configuration(
+                        dir.canonical_path(),
+                        &snapshot.values.language_servers,
+                    ),
+                )
                 .map(|server| LanguageServerDescriptorDto {
                     id: server.id.clone(),
                     language_ids: server.languages.clone(),
@@ -330,7 +356,7 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
         );
         servers.sort_by(|left, right| left.id.cmp(&right.id));
         servers.dedup_by(|left, right| left.id == right.id);
-        result(&LanguageServersResult { servers })
+        result(&LanguageServersResult { servers, inventory })
     }
 
     pub(super) async fn language_server_control(&self, params: &Value) -> Result<Value, RpcError> {
@@ -367,7 +393,10 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
             })
             .chain(
                 runtime
-                    .acquisitions(&snapshot.values.language_servers)
+                    .acquisitions(&runtime.project_configuration(
+                        dir.canonical_path(),
+                        &snapshot.values.language_servers,
+                    ))
                     .map(|server| (server.id.clone(), server.languages[0].clone())),
             )
             .collect();

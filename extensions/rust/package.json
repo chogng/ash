@@ -1,7 +1,8 @@
 {
   "name": "rust",
   "ashUiTargets": [
-    "ide"
+    "ide",
+    "agents"
   ],
   "displayName": "%displayName%",
   "description": "%description%",
@@ -2035,6 +2036,7 @@
         "languages": [
           "rust"
         ],
+        "marketplacePackage": "ash.rust@ash",
         "executable": "rust-analyzer",
         "initializeFromSettings": true,
         "probeArgs": [
