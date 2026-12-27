@@ -14,6 +14,7 @@ import type { IConfigurationService } from '../../../../../platform/configuratio
 import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../../platform/chat/common/sessionArchiveActions.js';
 import { CanContinueInPrimaryFolderContext, SessionsMenuActiveConversationContext, SessionsMenuConversationPinnedContext, SessionsMenuDraftContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext } from '../../common/sessionContextKeys.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ForkConversationActionId } from '../../../chat/browser/actions/chatForkActions.js';
 
 export function sessionSortActions(model: ISessionsListModelService, mode: SessionsListMode): IAction[] {
 	const current = model.getSort(mode);
@@ -89,6 +90,31 @@ function createConversationCopyMenu(copy: ConversationCopyOperations | undefined
 	return actions.length ? new SubmenuAction('sessions.copyConversation', localize('sessions.copy.conversation', 'Copy'), actions, Lxicon.copy) : undefined;
 }
 
+export function createConversationForkAction(mode: 'chat' | 'code', { session, threadId }: IActiveSessionThread, commands: ICommandService): IAction | undefined {
+	const chat = session.getChat(threadId);
+	if (!chat?.capabilities.get().supportsFork) return undefined;
+	const run = (destination: 'chat' | 'worktree') => commands.executeCommand(ForkConversationActionId, {
+		sessionId: session.sessionId, threadId, destination,
+	});
+	const id = 'sessions.forkConversation';
+	const label = localize('sessions.history.fork', 'Fork');
+	if (mode === 'chat') {
+		return { id, label, icon: Lxicon.fork, tooltip: '', enabled: true, run: () => run('chat') };
+	}
+	const hasWorkspace = !!chatExecutionWorkspace(session, chat);
+	return new SubmenuAction(id, label, [
+		{
+			id: 'sessions.fork.chat', label: localize('sessions.fork.chat', 'Branch chat'),
+			tooltip: '', enabled: true, run: () => run('chat'),
+		},
+		{
+			id: 'sessions.fork.worktree', label: localize('sessions.fork.worktree', 'Branch chat in a new worktree'),
+			tooltip: hasWorkspace ? '' : localize('sessions.fork.gitRequired', 'A Git repository is required to branch a chat in a new worktree.'),
+			enabled: hasWorkspace, run: () => run('worktree'),
+		},
+	], Lxicon.fork);
+}
+
 export function sessionCopyOperations({ session, threadId }: IActiveSessionThread, commands: ICommandService) {
 	const target = { sessionId: session.sessionId, threadId };
 	const workspace = chatExecutionWorkspace(session, session.getChat(threadId));
@@ -132,6 +158,8 @@ function registerSessionActions(menuId: MenuId): void {
 export interface ChatMenuEntry {
 	/** Workspace changes apply to the root thread even when a different version is selected. */
 	readonly rootThreadId?: string;
+	/** Fork follows the displayed version or the exact branch shortcut. */
+	readonly forkTarget?: IActiveSessionThread;
 	readonly copy?: ConversationCopyOperations;
 	/** Provider navigation, including versions and continuing a chat in Code. */
 	readonly getActions?: (signal: AbortSignal, sidebarContainerId?: string) => readonly IAction[] | Promise<readonly IAction[]>;
@@ -166,7 +194,8 @@ export function conversationMenuActions(
 	const draft = 'untitledSessionId' in target;
 	const threadId = saved && (target.threadId ?? catalog?.rootThreadId);
 	const thread = threadId ? { sessionId: target.sessionId, threadId } : undefined;
-	const local = saved && !getSessionById(sessions, target.sessionId)?.backendSessionId;
+	const session = saved ? getSessionById(sessions, target.sessionId) : undefined;
+	const local = saved && !session?.backendSessionId;
 	const workspace = thread && !local ? getSessionWorkspaceMenuState(thread.sessionId, thread.threadId, sessions) : undefined;
 	context.bufferChangeEvents(() => {
 		SessionsMenuActiveConversationContext.bindTo(context).set(saved);
@@ -184,6 +213,8 @@ export function conversationMenuActions(
 	});
 	const menu = mode === 'code' ? Menus.SidebarCodeSessionContext : Menus.SidebarChatSessionContext;
 	const copy = createConversationCopyMenu(catalog?.copy ?? options.copy);
+	const forkTarget = catalog?.forkTarget ?? (session && thread ? { session, threadId: thread.threadId } : undefined);
+	const fork = forkTarget && createConversationForkAction(mode, forkTarget, commands);
 	return joinContextMenuGroups([
 		...menus.getMenuActions(menu, { arg: thread ?? target }, context).map(([group, actions]): MenuActionGroup => [
 			group, actions.flatMap(action => action.id === 'agentSession.addToProject'
@@ -191,7 +222,7 @@ export function conversationMenuActions(
 		]),
 		['2_organize', !saved && !draft && projectMenu ? projectMenu.actions : []],
 		...(options.groups ?? []),
-		['3_copy', copy ? [copy] : []],
+		['3_copy', [copy, fork].filter(action => action !== undefined)],
 	]).map(action => {
 		if (action.id === continuation?.id) return { ...action, run: () => continuation.run() };
 		if (workspace && (action.id === 'agentSession.changeDirectory' || action.id === 'agentSession.clearDirectory')) {

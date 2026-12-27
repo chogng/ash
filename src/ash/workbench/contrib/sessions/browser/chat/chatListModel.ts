@@ -359,6 +359,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				const id = session.sessionId;
 				const title = session.title.read(reader) || localize('sessions.list.untitledChat', 'Untitled Chat');
 				const selectedThreadId = selectedId === id ? selectedThread : undefined;
+				const conversation = { session, threadId: selectedThreadId ?? thread.threadId };
 				const isPinned = list.isSessionPinned(session);
 				const open: ChatListEntry['open'] = (signal, threadId = thread.threadId, sidebarContainerId) => openThread(signal, id, threadId, sidebarContainerId);
 				for (const child of session.chats.read(reader)) {
@@ -373,6 +374,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						defaultIcon: Lxicon.chatSession,
 						sidebarIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
+						forkTarget: { session, threadId: child.threadId },
 						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
 					});
 				}
@@ -394,10 +396,11 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					moveToGroup: group => groups.move(id, group),
 					open,
 					rename: title => management.renameSession(id, title),
-					copy: sessionCopyOperations({ session, threadId: selectedThreadId ?? thread.threadId }, commands),
+					forkTarget: conversation,
+					copy: sessionCopyOperations(conversation, commands),
 					getActions: (signal, sidebarContainerId) => {
 						const saved = getSessionById(management, id);
-						const codeThreadId = selectedThreadId ?? thread.threadId;
+						const codeThreadId = conversation.threadId;
 						const codeThread = saved?.getChat(codeThreadId);
 						const navigation: IAction[] = [];
 						// The catalog projects both forks and rewrites as branches.
@@ -732,6 +735,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			open: (threadId, options) => options ? entry.open(options.signal, threadId, options.sidebarContainerId)
 				: this.openConversation(signal => entry.open(signal, threadId)),
 			rootThreadId: entry.rootThreadId,
+			forkTarget: entry.forkTarget,
 			getActions: entry.getActions,
 			copy: entry.copy,
 			preferenceKey: entry.preferenceKey,

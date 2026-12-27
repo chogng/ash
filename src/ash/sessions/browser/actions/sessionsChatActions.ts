@@ -1,6 +1,7 @@
 import { applyAgentHostCompletionAction } from '../../../workbench/contrib/chat/browser/agentHostCompletionAction.js';
 import { localize2, localize } from '../../../nls.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
+import { isRecord } from '../../../base/common/types.js';
 import { Action2, registerAction2 } from '../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../platform/instantiation/common/instantiation.js';
@@ -11,6 +12,11 @@ import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/w
 import { ForkConversationAction, registerCodeRequestForkMenu } from '../../../workbench/contrib/chat/browser/actions/chatForkActions.js';
 import { registerChatFocusActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
 import { ChatConversationPageContext, CodeConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { resolveSessionThreadSelection } from '../../../workbench/contrib/sessions/browser/sessionActionsService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { buildAgentHostSessionWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { readSessionRepository } from '../../../workbench/contrib/sessions/browser/views/sessionRepositoryGroups.js';
 
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
@@ -26,6 +32,30 @@ registerAction2(class extends ForkConversationAction {
 		super({
 			primaryWhen: ChatContextKeys.messageActionSurface.isEqualTo('chat'),
 			secondaryWhen: ContextKeyExpr.notEquals(ChatContextKeys.messageActionSurface.key, 'chat'),
+		});
+	}
+
+	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
+		if (!isRecord(context) || !('destination' in context)) return super.run(accessor, context);
+		const selection = resolveSessionThreadSelection(accessor.get(ISessionsManagementService), context);
+		if (!selection) return;
+		const { session, threadId } = selection.active;
+		if (!session.getChat(threadId)?.capabilities.get().supportsFork) return;
+		const source = { sessionId: session.sessionId, threadId };
+		if (context.destination === 'chat') return this.runFork(accessor, source, { target: 'thread' });
+		if (context.destination !== 'worktree') return;
+
+		// A session fork provisions a separate checkout for Git sources, but can
+		// also copy a plain directory. Check the actual Thread directory first.
+		const scope = accessor.get(ISessionProviderScopeService).getScope(session.sessionId);
+		return this.runFork(accessor, source, {
+			target: 'session',
+			validate: async ({ directory }) => {
+				const workspace = buildAgentHostSessionWorkspace(directory);
+				if (!workspace || !await readSessionRepository(scope, session.sessionId, workspace)) {
+					throw new Error(localize('sessions.fork.gitRequired', 'A Git repository is required to branch a chat in a new worktree.'));
+				}
+			},
 		});
 	}
 });

@@ -8,7 +8,7 @@ import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/commo
 import { ContextKeyExpr, type ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
-import { IChatService } from '../../../../services/chat/common/chatService.js';
+import { IChatService, type ThreadRead } from '../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { isChatResponseFeedbackTarget } from '../../common/chatResponseFeedback.js';
@@ -62,7 +62,14 @@ export class ForkConversationAction extends Action2 {
 		});
 	}
 
-	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
+	override run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
+		return this.runFork(accessor, context);
+	}
+
+	protected async runFork(accessor: ServicesAccessor, context: unknown, menu?: {
+		readonly target: 'thread' | 'session';
+		readonly validate?: (source: ThreadRead) => Promise<void>;
+	}): Promise<void> {
 		if (context instanceof ChatRequestActionContext) {
 			const request = context.item.requestSource;
 			if (!context.visible || context.surface !== 'code' || !context.item.canForkBeforeRequest || !isChatResponseFeedbackTarget(request)) return;
@@ -84,7 +91,8 @@ export class ForkConversationAction extends Action2 {
 			: beforeItemId ? { itemId: beforeItemId, boundary: 'before' as const } : undefined;
 		const toSide = 'toSide' in source && source.toSide === true;
 		const revision = navigation.revision;
-		const key = JSON.stringify([sessionId, threadId, checkpoint?.itemId, checkpoint?.boundary]);
+		const target = menu?.target ?? this.target;
+		const key = JSON.stringify([sessionId, threadId, target, checkpoint?.itemId, checkpoint?.boundary]);
 		const previous = this.pending.get(key);
 		if (previous) return previous;
 		const chat = accessor.get(IChatService);
@@ -101,13 +109,15 @@ export class ForkConversationAction extends Action2 {
 			&& replyWidget.sessionId === sessionId && replyWidget.threadId === threadId
 			&& navigation.revision === revision && !navigation.getActiveConversation();
 		const operation = (async () => {
-			const { thread } = await chat.readThread(sessionId, threadId, { type: 'latest', turnLimit: 1 });
-			const title = localize('chat.forked.title', 'Forked: {0}', thread.title);
+			const snapshot = await chat.readThread(sessionId, threadId, { type: 'latest', turnLimit: 1 });
+			if (menu?.validate) await menu.validate(snapshot);
+			const title = localize('chat.forked.title', 'Forked: {0}', snapshot.thread.title);
 			const result = await (checkpoint
 				? chat.restoreCheckpoint({ sessionId, threadId, ...checkpoint, title })
-				: threads.fork({ sessionId, threadId, commandId: generateUuid(), target: this.target, title }));
+				: threads.fork({ sessionId, threadId, commandId: generateUuid(), target, title }));
 			const active = navigation.getActiveConversation();
-			if (navigation.revision === revision && active?.sessionId === sessionId && active.threadId === threadId) {
+			// A row menu can start a fork without first selecting its source.
+			if (navigation.revision === revision && (menu || (active?.sessionId === sessionId && active.threadId === threadId))) {
 				if (toSide && navigation.openSideConversation) {
 					await navigation.openSideConversation(result.sessionId, result.threadId);
 				} else {

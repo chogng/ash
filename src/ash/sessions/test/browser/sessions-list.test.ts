@@ -179,13 +179,84 @@ test('catalog menus expose only supported shortcuts and retain the clicked profi
 	}), []);
 });
 
+test('Chat puts a direct Fork after Copy and branches the displayed version without a worktree menu', async () => {
+	using context = new ContextKeyService();
+	using configuration = new InMemoryConfigurationService();
+	const calls: unknown[][] = [];
+	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
+	const original = createSession({
+		sessionId: 'chat', title: 'Original', status: 'active', nextApprovalMode: 'manual',
+		workspace: { authorityId: 'local', root: '/repo' },
+		chats: [
+			{ threadId: 'chat', origin: { type: 'root' }, status: 'active' },
+			{ threadId: 'version', origin: { type: 'fork', parentThreadId: 'chat', parentSequence: 1 }, status: 'active' },
+		],
+	});
+	const session = copySession(original, { capabilities: { ...original.capabilities.get(), supportsFork: true } });
+	const sessions = { ...testSessionLookup, sessions: [session] } as unknown as ISessionsManagementService;
+	const actions = conversationMenuActions('chat', new MenuService(commands, context), commands, context, sessions, configuration, {
+		target: { sessionId: 'chat' },
+		catalog: { rootThreadId: 'chat', forkTarget: { session, threadId: 'version' }, copy: { link: async () => { } } },
+	});
+	const copy = actions.findIndex(item => item.label === 'Copy');
+	assert.ok(copy >= 0);
+	const fork = actions[copy + 1]!;
+	assert.equal(fork.label, 'Fork');
+	assert.equal(fork instanceof SubmenuAction, false);
+	assert.equal(fork.enabled, true);
+	await fork.run();
+	assert.deepEqual(calls, [['workbench.action.chat.forkConversation', { sessionId: 'chat', threadId: 'version', destination: 'chat' }]]);
+});
+
+test('Code places Fork beside Copy and branches the captured chat with its own workspace', async () => {
+	using context = new ContextKeyService();
+	using configuration = new InMemoryConfigurationService();
+	const calls: unknown[][] = [];
+	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
+	const menus = new MenuService(commands, context);
+	const original = createSession({
+		sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual',
+		workspace: { authorityId: 'local', root: '/repo' },
+		chats: [
+			{ threadId: 'source', origin: { type: 'root' }, status: 'active', workspace: null },
+			{ threadId: 'child', origin: { type: 'fork', parentThreadId: 'source', parentSequence: 1 }, status: 'active' },
+		],
+	});
+	let session = original;
+	const sessions = { ...testSessionLookup, get sessions() { return [session]; } } as unknown as ISessionsManagementService;
+	const actions = (threadId: string) => conversationMenuActions('code', menus, commands, context, sessions, configuration, {
+		target: { sessionId: 'source', threadId }, copy: { link: async () => { } },
+	});
+	assert.equal(actions('child').some(item => item.id === 'sessions.forkConversation'), false);
+	session = copySession(original, { capabilities: { ...original.capabilities.get(), supportsFork: true } });
+	const items = actions('child');
+	const copy = items.findIndex(item => item.label === 'Copy');
+	assert.ok(copy >= 0);
+	assert.deepEqual(items.slice(copy, copy + 4).map(item => item.id), [
+		'sessions.copyConversation', 'sessions.forkConversation', 'ash.actions.separator', 'agentSession.archive',
+	]);
+	const fork = items[copy + 1];
+	assert.ok(fork instanceof SubmenuAction);
+	assert.equal(fork.label, 'Fork');
+	assert.deepEqual(fork.actions.map(item => [item.label, item.enabled]), [['Branch chat', true], ['Branch chat in a new worktree', true]]);
+	for (const action of fork.actions) await action.run();
+	assert.deepEqual(calls, ['chat', 'worktree'].map(destination => [
+		'workbench.action.chat.forkConversation', { sessionId: 'source', threadId: 'child', destination },
+	]));
+	const folderless = actions('source').find(item => item.id === fork.id);
+	assert.ok(folderless instanceof SubmenuAction);
+	assert.deepEqual(folderless.actions.map(item => item.enabled), [true, false]);
+	session = copySession(session, { status: 'archived' });
+	assert.equal(actions('child').some(item => item.id === fork.id), false);
+});
+
 test('Chat and Code use the same project actions for an unbound local conversation', async () => {
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	const calls: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
 	const menus = new MenuService(listCommands, context);
-	const sessions = { ...testSessionLookup, sessions: [{ sessionId: 'root' }], canChangeDirectory: () => true } as unknown as ISessionsManagementService;
+	const sessions = { ...testSessionLookup, sessions: [createSession({ sessionId: 'root', title: 'Root', status: 'active', nextApprovalMode: 'manual', chats: [] })], canChangeDirectory: () => true } as unknown as ISessionsManagementService;
 	for (const mode of ['chat', 'code'] as const) {
 		const target = { sessionId: 'root', threadId: 'root' };
 		const organization = sessionProjectOrganization(commands, 'root', undefined, [{ id: 'shared', name: 'Shared' }]);

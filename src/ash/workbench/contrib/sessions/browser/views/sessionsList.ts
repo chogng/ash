@@ -71,7 +71,7 @@ import { cancelOnDispose, CancellationToken } from '../../../../../base/common/c
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
+import { conversationMenuActions, createConversationForkAction, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -1249,7 +1249,8 @@ export class SessionsList extends DomWidget {
 		}
 		if (!item) return;
 		const { catalog, standalone, selection } = item;
-		const getActions = standalone ? () => standalone.getActions()
+		const fork = element.template === 'reference' && catalog?.forkTarget && createConversationForkAction('chat', catalog.forkTarget, this.commands);
+		const getActions = fork ? () => [fork] : standalone ? () => standalone.getActions()
 			: catalog && element.template !== 'reference' ? (token: CancellationToken) => this.getCatalogActions(catalog, element, token)
 				: selection ? () => this.getItemActions(selection, element) : undefined;
 		const customId = !catalog && view.leadingIcon ? this.listModel.getRowIcon(item.iconKey ?? element.id) : undefined;

@@ -2,12 +2,24 @@ import { constObservable } from '../../../../../base/common/observable.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { sessionExecutionWorkspace, type ISession, sessionWorkspaceUri } from '../../../../services/sessions/common/session.js';
-import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import { sessionExecutionWorkspace, type ISession, type ISessionWorkspace, sessionWorkspaceUri } from '../../../../services/sessions/common/session.js';
+import { type CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../../../base/common/async.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
-import type { ISessionProviderScopeService } from '../sessionProviderScope.js';
+import type { ISessionProviderScope, ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { type SessionGroupingContext, type SessionBucket } from './sessionsListCommon.js';
+
+/** Match the closest enclosing repository on the session's host, excluding nested repositories. */
+export async function readSessionRepository(scope: ISessionProviderScope, sessionId: string, workspace: ISessionWorkspace, token?: CancellationToken) {
+	const root = sessionWorkspaceUri(workspace);
+	const repositories = await scope.services.host.localGit.readRepositoryContexts({
+		sessionId: scope.backendIdentity(sessionId), path: workspace.root,
+	}, token);
+	scope.assertCurrent();
+	return repositories
+		.filter(repo => extUriBiasedIgnorePathCase.isEqualOrParent(root, sessionWorkspaceUri({ ...workspace, root: repo.rootPath })))
+		.sort((left, right) => right.rootPath.length - left.rootPath.length)[0];
+}
 
 /** A list-scoped lookup. Cached misses and pending reads expire with the host or grouping. */
 export class SessionRepositoryGroups extends Disposable {
@@ -99,14 +111,7 @@ export class SessionRepositoryGroups extends Disposable {
 			let bucket: SessionBucket | undefined;
 			try {
 				const scope = scopes.getScope(session.sessionId);
-				const root = sessionWorkspaceUri(workspace);
-				const repositories = await scope.services.host.localGit.readRepositoryContexts({
-					sessionId: scope.backendIdentity(session.sessionId), path: workspace.root,
-				}, token);
-				scope.assertCurrent();
-				const repository = repositories
-					.filter(repo => extUriBiasedIgnorePathCase.isEqualOrParent(root, sessionWorkspaceUri({ ...workspace, root: repo.rootPath })))
-					.sort((left, right) => right.rootPath.length - left.rootPath.length)[0];
+				const repository = await readSessionRepository(scope, session.sessionId, workspace, token);
 				if (repository) {
 					const remote = repository.remotes.find(remote => remote.name === 'origin' && remote.identity)?.identity
 						?? repository.remotes.find(remote => remote.identity)?.identity;
