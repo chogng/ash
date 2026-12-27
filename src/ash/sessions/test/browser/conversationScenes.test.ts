@@ -408,10 +408,19 @@ suite('Agent Window conversation scenes', () => {
 		await expect(background).toHaveCount(0);
 		await open.click();
 		await expect(background).toBeVisible();
-		await page.keyboard.press('Enter');
-		await expect(gallery).toBeHidden();
-		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.openLink('Host B', true));
+		// Switch workspaces while the confirmed global theme is still being saved.
+		const settings = await page.evaluateHandle(() => window.ashSessionsIntegration.multiHost!.pauseNextUserSettingsRead());
+		try {
+			await page.keyboard.press('Enter');
+			await expect(gallery).toBeHidden();
+			await expect.poll(() => settings.evaluate(read => read.paused)).toBe(true);
+			assert.equal(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.openLink('Host B', true)), true);
+		} finally {
+			await settings.evaluate(read => read.resume());
+			await settings.dispose();
+		}
 		await expect(page.locator('.ash-sessions-chat-slot.ash-inherit-window-scene:visible')).toHaveCount(2);
+		await expect(page.locator('.ash-notification-error')).toHaveCount(0);
 		await expect(background).toHaveCount(1);
 		await expect(page.locator('.ash-sessions-chat-slot > .ash-scene-backdrop')).toHaveCount(0);
 		await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -9,12 +9,11 @@ import { join } from 'node:path';
 import { test } from 'mocha';
 import { ConfigurationScope, ConfigurationRegistry, type IConfigurationNode } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { ConfigurationTarget } from '../../../../../platform/configuration/common/configuration.js';
-import { TestConfigurationService as WorkspaceService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
+import { TestConfigurationFiles, testConfigurationService, TestConfigurationService as WorkspaceService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { configurationSettingBinding, SettingModel } from '../../../../../workbench/services/preferences/common/preferencesModels.js';
 import { ActivityBarPosition, WorkbenchConfiguration } from '../../../../../workbench/common/configuration.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
-import { testConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { ConfigurationService as SessionsConfigurationService } from '../../browser/configurationService.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -192,6 +191,71 @@ test('Workspace switching removes old folder layers and single-folder writes use
 	await assert.rejects(configuration.updateValue('editor.layer', 'new', ConfigurationTarget.WORKSPACE), /No settings resource/);
 });
 
+test('A window preference keeps its original target when the next workspace overrides it', async () => {
+	const host = await createLayeredConfiguration();
+	using cleanup = host.disposables;
+	const { configuration, roots, folderFiles, files } = host;
+	await host.write(folderFiles[1]!, '{ "window.layer": "other" }');
+	const save = configuration.updateValue('window.layer', 'profile');
+	configuration.updateWorkspace({ id: 'other', uri: roots[1]! });
+	await save;
+	await configuration.reloadConfiguration();
+	assert.equal(configuration.getValue('window.layer'), 'other');
+	assert.equal(configuration.inspect('window.layer').userLocalValue, 'profile');
+
+	await configuration.updateValue('window.layer', 'local');
+	assert.equal(configuration.inspect('window.layer').workspaceValue, 'local');
+	const scoped = configuration.updateValue('window.layer', 'stale');
+	const explicit = configuration.updateValue('window.layer', 'stale', ConfigurationTarget.WORKSPACE);
+	configuration.updateWorkspace({ id: 'empty' });
+	await Promise.all([assert.rejects(scoped, CancellationError), assert.rejects(explicit, CancellationError)]);
+	assert.equal(configuration.getValue('window.layer'), 'profile');
+	assert.equal(JSON.parse((await files.readFile(folderFiles[1]!)).content)['window.layer'], 'local');
+});
+
+test('A write from a workspace change listener uses the incoming workspace settings', async () => {
+	const host = await createLayeredConfiguration();
+	using cleanup = host.disposables;
+	const { configuration, roots, folderFiles } = host;
+	await host.write(folderFiles[1]!, '{ "window.layer": "other" }');
+	let save: Promise<void> | undefined;
+	using listener = configuration.onDidChangeWorkspaceName(() => {
+		save = configuration.updateValue('window.layer', 'local');
+	});
+	configuration.updateWorkspace({ id: 'other', uri: roots[1]! });
+	await save;
+	assert.equal(configuration.inspect('window.layer').workspaceValue, 'local');
+	assert.equal(configuration.inspect('window.layer').userLocalValue, undefined);
+});
+
+test('An unresolved workspace layer blocks inference but does not block application settings', async () => {
+	const host = await createLayeredConfiguration();
+	using cleanup = host.disposables;
+	const { configuration, roots, folderFiles, files } = host;
+	await host.write(folderFiles[1]!, '{ "window.layer": "other" }');
+	configuration.updateWorkspace({ id: 'other', uri: roots[1]! });
+	const scoped = configuration.updateValue('window.layer', 'stale');
+	const global = configuration.updateValue('application.layer', 'saved');
+	configuration.updateWorkspace({ id: 'empty' });
+	await Promise.all([assert.rejects(scoped, CancellationError), global]);
+	assert.equal(configuration.inspect('application.layer').userLocalValue, 'saved');
+	assert.equal(configuration.inspect('window.layer').userLocalValue, undefined);
+	assert.equal(JSON.parse((await files.readFile(folderFiles[1]!)).content)['window.layer'], 'other');
+});
+
+test('Switching workspaces cancels a reset spanning folder, workspace and user settings', async () => {
+	const host = await createLayeredConfiguration();
+	using cleanup = host.disposables;
+	const { configuration, roots, folderFiles, workspaceFile, files } = host;
+	const reset = configuration.updateValue('editor.layer', undefined, { resource: roots[0] });
+	configuration.updateWorkspace({ id: 'single', uri: roots[1]! });
+	await assert.rejects(reset, CancellationError);
+	assert.equal(configuration.inspect('editor.layer').userLocalValue, 'user');
+	assert.match((await files.readFile(workspaceFile)).content, /"editor.layer": "workspace"/);
+	assert.equal(JSON.parse((await files.readFile(folderFiles[0]!)).content)['editor.layer'], 'folder');
+	assert.equal(JSON.parse((await files.readFile(folderFiles[1]!)).content)['editor.layer'], 'other');
+});
+
 test('Policy overrides user, workspace, folder and language values, blocks writes and restores inheritance on removal', async () => {
 	const policies = new TestPolicyService();
 	using policyCleanup = policies.changes;
@@ -329,6 +393,53 @@ test('Conditional folder writes reject a concurrent file revision and retain the
 	await assert.rejects(host.configuration.updateValue('editor.layer', 'loser', { resource: host.roots[0] }, ConfigurationTarget.WORKSPACE_FOLDER), /revision/i);
 	await host.configuration.reloadConfiguration(ConfigurationTarget.WORKSPACE_FOLDER);
 	assert.equal(host.configuration.getValue('editor.layer', { resource: host.roots[0] }), 'external winner');
+});
+
+test('A profile edit respects policy changes while queued behind another edit', async () => {
+	const registry = new ConfigurationRegistry();
+	registry.registerConfiguration({ key: 'profile.first', defaultValue: '', scope: ConfigurationScope.APPLICATION, parse: String });
+	registry.registerConfiguration({ key: 'profile.second', defaultValue: '', scope: ConfigurationScope.APPLICATION, parse: String, policy: { name: 'ManagedProfileKey' } });
+	const policies = new TestPolicyService();
+	using policyCleanup = policies.changes;
+	using configuration = new ConfigurationService({ registry });
+	await configuration.initialize(configuration.fileService, policies);
+	using listener = configuration.onDidChangeConfiguration(event => {
+		if (event.affectsConfiguration('profile.first')) {
+			policies.values.set('ManagedProfileKey', 'managed');
+			policies.changes.fire(['ManagedProfileKey']);
+		}
+	});
+	await Promise.all([
+		configuration.updateValue('profile.first', 'saved'),
+		assert.rejects(configuration.updateValue('profile.second', 'stale'), /administrator policy/),
+	]);
+	assert.deepEqual(JSON.parse((await configuration.read()).source), { 'profile.first': 'saved' });
+	assert.equal(configuration.getValue('profile.second'), 'managed');
+});
+
+test('A conflicting external profile edit rejects only the stale write and the queue keeps the external value', async () => {
+	class ConflictingFiles extends TestConfigurationFiles {
+		private conflict = true;
+		override async writeFile(...args: Parameters<FileService['writeFile']>) {
+			if (this.conflict) {
+				this.conflict = false;
+				await this.emit('{ "profile.first": "external" }');
+			}
+			return super.writeFile(...args);
+		}
+	}
+	const registry = new ConfigurationRegistry();
+	for (const key of ['profile.first', 'profile.second']) {
+		registry.registerConfiguration({ key, defaultValue: '', scope: ConfigurationScope.APPLICATION, parse: String });
+	}
+	using files = new ConflictingFiles();
+	using configuration = new ConfigurationService({ files, registry });
+	await configuration.initialize(files);
+	await Promise.all([
+		assert.rejects(configuration.updateValue('profile.first', 'stale'), FileRevisionConflictError),
+		configuration.updateValue('profile.second', 'saved'),
+	]);
+	assert.deepEqual(JSON.parse((await configuration.read()).source), { 'profile.first': 'external', 'profile.second': 'saved' });
 });
 
 test('Policy notifications during definition registration survive initialization and setting withdrawal', async () => {

@@ -1,4 +1,5 @@
 import { localize } from '../../../../nls.js';
+import { TaskQueue } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { editJsonObjectProperty, parseJsonDocument } from '../../../../base/common/json.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -44,6 +45,7 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 	readonly _serviceBrand = undefined;
 
 	private readonly userSettings: UserSettings;
+	private readonly userWrites = new TaskQueue();
 	private readonly settingsResource: URI;
 	protected readonly registry: IConfigurationRegistry;
 	private readonly onError: (error: unknown) => void;
@@ -72,6 +74,7 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 	private readonly workspaceNameChanged = this._register(new Emitter<void>());
 	readonly onDidChangeWorkspaceName = this.workspaceNameChanged.event;
 	private workspaceLoad: Promise<void> = Promise.resolve();
+	private loadedWorkspace: IWorkspace | undefined;
 	private stopped = false;
 	private workingCopies: IWorkingCopyService | undefined;
 	private document = ConfigurationModel.createEmptyModel(configurationModelLog);
@@ -199,9 +202,12 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 					this.workspaceResources.add(resource.onDidUpdateConfiguration(() => this.updateWorkspaceModels(ConfigurationTarget.WORKSPACE_FOLDER)));
 				}
 			}
-			this.fireLayerChange(previous, ConfigurationTarget.WORKSPACE);
 			const resources = [this.workspaceResource, ...[...this.folderConfigurations.values()].map(folder => folder.resource)].filter(resource => resource !== undefined);
-			return Promise.all(resources.map(resource => resource.loadConfiguration().catch(reportError))).then(() => { });
+			if (!resources.length) this.loadedWorkspace = current;
+			this.fireLayerChange(previous, ConfigurationTarget.WORKSPACE);
+			return Promise.all(resources.map(resource => resource.loadConfiguration().catch(reportError))).then(() => {
+				if (this.workspace === current) this.loadedWorkspace = current;
+			});
 		};
 		this._register(workspace.onDidChangeWorkspace(() => { this.workspaceLoad = loadWorkspace(); }));
 		this.workspaceLoad = loadWorkspace();
@@ -248,21 +254,34 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 		const workspace = this.workspace;
 		const configuration = this.requireConfiguration(key);
 		if (this.isReadOnly(key)) throw new Error(localize('configuration.readOnly', 'Setting {0} is read-only in this window.', key));
-		const { identifiers, overrides, target } = parseUpdateArguments(arg3, arg4);
-		if (this.workspaceInitialized) await this.waitForWorkspace();
-		else {
+		const { identifiers, overrides, target: requested } = parseUpdateArguments(arg3, arg4);
+		const needsWorkspace = requested === undefined ? supportsTarget(configuration, ConfigurationTarget.WORKSPACE)
+			: requested === ConfigurationTarget.WORKSPACE || requested === ConfigurationTarget.WORKSPACE_FOLDER;
+		if (!this.workspaceInitialized) {
 			assertNoResourceOverride(overrides, 'Workbench configuration');
-			if (target === ConfigurationTarget.WORKSPACE || target === ConfigurationTarget.WORKSPACE_FOLDER) throw new Error(`Unable to write ${key} to target ${target}.`);
+			if (requested !== undefined && needsWorkspace) throw new Error(`Unable to write ${key} to target ${requested}.`);
+		} else if (needsWorkspace && this.loadedWorkspace !== workspace) {
+			await this.waitForWorkspace();
+			if (workspace !== this.workspace) throw new CancellationError();
 		}
-		if (this.policyConfiguration.getValue(key) !== undefined) throw new Error(localize('configuration.policyReadOnly', 'Setting {0} is controlled by administrator policy.', key));
+		// Pin profile writes before reading settings. A window preference may have a workspace override.
+		const unoverriddenWindowSetting = (configuration.scope ?? ConfigurationScope.WINDOW) === ConfigurationScope.WINDOW
+			&& !overrides?.resource && !identifiers.length && this.workspaceConfiguration.getValue(key) === undefined;
+		const target = requested ?? (!needsWorkspace || unoverriddenWindowSetting ? ConfigurationTarget.USER_LOCAL : undefined);
+		const checkWritable = () => {
+			if (this.stopped || this.registry.getConfiguration(key) !== configuration) throw new CancellationError();
+			if (workspace !== this.workspace && target !== ConfigurationTarget.USER && target !== ConfigurationTarget.USER_LOCAL) throw new CancellationError();
+			if (this.policyConfiguration.getValue(key) !== undefined) throw new Error(localize('configuration.policyReadOnly', 'Setting {0} is controlled by administrator policy.', key));
+		};
+		checkWritable();
 		if (target !== undefined && ![ConfigurationTarget.USER, ConfigurationTarget.USER_LOCAL, ConfigurationTarget.WORKSPACE, ConfigurationTarget.WORKSPACE_FOLDER].includes(target)) throw new Error(`Unable to write ${key} to target ${target}.`);
 		if (identifiers.length && configuration.scope !== undefined && configuration.scope !== ConfigurationScope.LANGUAGE_OVERRIDABLE) { throw new TypeError(localize('configuration.languageScopeError', 'Setting {0} does not support language overrides', key)); }
 		const parsed = value === undefined ? undefined : configuration.parse(value);
 		let serialized = parsed === undefined ? undefined : configuration.serialize(parsed);
 		if (serialized === undefined && value !== undefined) throw new TypeError(`Configuration key '${key}' did not serialize to JSON`);
 		await this.reloadUserConfiguration();
-		// Target resolution happens after asynchronous reads. Do not retarget a queued workspace write after a switch.
-		if (workspace !== this.workspace && target !== ConfigurationTarget.USER && target !== ConfigurationTarget.USER_LOCAL) throw new CancellationError();
+		// Never infer a workspace or folder target from a replacement workspace.
+		checkWritable();
 		const inspection = this.inspect(key, { resource: overrides?.resource, overrideIdentifier: identifiers[0] });
 		const defined = [
 			...(inspection.workspaceFolderValue === undefined ? [] : [ConfigurationTarget.WORKSPACE_FOLDER]),
@@ -289,7 +308,8 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 				}
 			}
 		}
-		for (const { resource, settingsResource } of writes) {
+		const write = async ({ resource, settingsResource }: typeof writes[number]) => {
+			checkWritable();
 			for (const copy of this.workingCopies?.get(settingsResource) ?? []) {
 				if (!copy.isDirty) continue;
 				if (_options?.handleDirtyFile === 'save') await copy.save(new AbortController().signal);
@@ -297,10 +317,13 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 				else throw new Error(localize('configuration.dirtyResource', 'Save or revert unsaved changes in {0} before updating settings.', settingsResource.toString()));
 			}
 			const transform = (source: string): string => editSetting(source, key, serialized, identifiers);
-			if (resource) {
-				await resource.write(transform);
-			}
+			if (resource) await resource.write(transform);
 			else await this.writeUserSetting(transform);
+		};
+		// Workspace files own their queues. All user keys share a single settings file and revision.
+		for (const entry of writes) {
+			if (entry.resource) await write(entry);
+			else await this.userWrites.schedule(() => write(entry));
 		}
 	}
 
@@ -572,6 +595,7 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 
 	override dispose(): void {
 		this.stopped = true;
+		this.userWrites.clearPending();
 		super.dispose();
 	}
 
