@@ -58,9 +58,8 @@ import { IContextMenuService } from '../../../../../platform/contextview/browser
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, bindProjectMenuContext, type SidebarProjectMenuTarget, type ChatProjectEdit } from '../projects/projectsActions.js';
 import { validateProjectName, IProjectsViewService } from '../projects/projectsView.js';
-import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
-import { sidebarListStyles, trackPointerFocus } from '../parts/sidebar/sidebarRenderers.js';
-import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer, renderInlineRename, resumeInlineRename, SessionItemTemplate, SessionPlaceholderTemplate, SessionListSection, type SessionListSectionKind, SessionNotificationRenderer } from './sessionsListRenderers.js';
+import { sidebarListStyles } from '../parts/sidebar/sidebarRenderers.js';
+import { renderInlineRename, resumeInlineRename, SessionItemTemplate, SessionPlaceholderTemplate, SessionListSection, type SessionListSectionKind, SessionNotificationRenderer } from './sessionsListRenderers.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -73,7 +72,6 @@ import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { conversationMenuActions, createConversationForkAction, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
-import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { SessionListPreviewContent } from '../sessionHoverContent.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
@@ -98,7 +96,6 @@ export type SessionsListPresentation = 'chat' | 'code' | ({
 			readonly manageProjectBots: (id: string, restoreFocus: () => void) => Promise<void>;
 		}
 		| { readonly createChatProject: () => Promise<void>; readonly openProjectChat: (id: string) => Promise<void>; }
-		| { readonly openCommand: string; readonly activeContext: string; }
 		| {
 			readonly catalog: SessionsCatalogListInput;
 			readonly openProjectChat?: (id: string) => Promise<void>;
@@ -112,17 +109,15 @@ export type SessionsListPresentation = 'chat' | 'code' | ({
 export class SessionsList extends DomWidget {
 	private readonly openProjectChat: ((id: string) => Promise<void>) | undefined;
 	private readonly mode: 'chat' | 'code';
-	private readonly entry: Extract<SessionsListPresentation, { openCommand: string; }> | undefined;
+	private readonly selectionContextKey: string;
 	private readonly editCatalogProject: Extract<SessionsListPresentation, { catalog: SessionsCatalogListInput; }>['editProject'];
 	private readonly editCodeProject: Extract<SessionsListPresentation, { createProject: unknown; }>['editProject'] | undefined;
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
-	private readonly navigation: WorkbenchList<SessionShortcut> | undefined;
 	private readonly tree: SessionsListTree;
 	private readonly archiveAnimation = this._register(new MutableDisposable());
 	private readonly rowMenu = this._register(new MutableDisposable<DisposableStore>());
 	readonly domNode: HTMLElement;
 	readonly loading: IObservable<boolean>;
-	private readonly list: HTMLDivElement;
 	private readonly listToolbar: WorkbenchToolBar;
 	private readonly foldProjectsAction: Action;
 	private readonly stateStorage: SessionsListStateStorage;
@@ -209,7 +204,6 @@ export class SessionsList extends DomWidget {
 		@IInstantiationService instantiation?: IInstantiationService,
 		@IConfigurationService configuration?: IConfigurationService,
 		@IAgentSessionActionsService private readonly sessionActions?: IAgentSessionActionsService,
-		@IKeybindingService keybindings?: IKeybindingService,
 	) {
 		super();
 		assertDefined(instantiation, 'Sessions list instantiation service');
@@ -230,9 +224,9 @@ export class SessionsList extends DomWidget {
 		const mode = this.mode = typeof presentation === 'string' ? presentation : code ? 'code' : 'chat';
 		this.stateStorage = new SessionsListStateStorage(mode, storage);
 		this.openProjectChat = typeof presentation !== 'string' && 'openProjectChat' in presentation ? presentation.openProjectChat : undefined;
-		this.entry = typeof presentation !== 'string' && 'openCommand' in presentation ? presentation : undefined;
-		if (typeof presentation !== 'string' && !this.entry) this.pendingSections = presentation.pendingSections;
-		const showAttention = observableFromEvent(this, listModel.onDidChange, () => !this.entry && listModel.showAttentionGroup);
+		this.selectionContextKey = mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key;
+		if (typeof presentation !== 'string') this.pendingSections = presentation.pendingSections;
+		const showAttention = observableFromEvent(this, listModel.onDidChange, () => listModel.showAttentionGroup);
 		this.attention = derived(reader => new Map(showAttention.read(reader)
 			? indicator.blockedSessions.read(reader).map(alert => [alert.session.sessionId, alert] as const) : []));
 		const nativeLoading = observableFromEvent(this, sessionService.onDidChange, () => sessionService.state === 'loading' && sessionService.sessions.length > 0);
@@ -244,8 +238,6 @@ export class SessionsList extends DomWidget {
 		this.domNode.tabIndex = -1;
 		this.domNode.dataset.mode = mode;
 		const config = this.configuration = configuration ?? this._register(new InMemoryConfigurationService());
-		this.navigation = this.createNavigation(config, keybindings);
-		// Embedded Sessions shares Chat's viewport with the conversation history.
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, this.rows, {
 			searchFields: element => {
 				const item = element.data.item;
@@ -261,7 +253,6 @@ export class SessionsList extends DomWidget {
 			},
 			trackSelection: mode === 'code' || !!contributed,
 			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
-			sizing: this.entry ? 'fit-content' : undefined,
 		}, { model: listModel, sections: this.sectionOrder, mode }, {
 			resolve: id => this.tree.model.getElement(id),
 			organization: element => this.getOrganization(element),
@@ -271,8 +262,8 @@ export class SessionsList extends DomWidget {
 			},
 			onError: error => this.notifications.error(toErrorMessage(error)),
 		}));
-		this.list = this.tree.domNode;
-		this._register(addDisposableListener(this.list, 'keydown', event => {
+		const list = this.tree.domNode;
+		this._register(addDisposableListener(list, 'keydown', event => {
 			if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f' || event.isComposing) return;
 			if (isHTMLElement(event.target) && event.target.closest('input, textarea, [contenteditable="true"], [role="toolbar"]')) return;
 			event.preventDefault();
@@ -285,12 +276,12 @@ export class SessionsList extends DomWidget {
 			// Include parked branch shortcuts only for the lifetime of a local filter.
 			if (this.catalogForks.size) this.render();
 		}));
-		this.list.classList.add('ash-sessions-list-items');
+		list.classList.add('ash-sessions-list-items');
 		if (contributed) {
-			this.list.classList.add('ash-chat-navigation-scrollable');
+			list.classList.add('ash-chat-navigation-scrollable');
 			this.tree.element.classList.add('ash-chat-navigation-list');
 		}
-		this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
+		this.catalogViewport = list.querySelector(':scope > .ash-scrollbar-viewport');
 		this._register(this.tree.onDidChangeCollapseState(({ element, node, collapsed }) => {
 			const fork = this.catalogForks.get(element.id);
 			if (fork) {
@@ -341,11 +332,11 @@ export class SessionsList extends DomWidget {
 		}));
 		this.listToolbar.element.classList.add('ash-sessions-list-more');
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
-		if (!this.entry) this._register(listModel.undoService.registerPresenter({
+		this._register(listModel.undoService.registerPresenter({
 			visible: () => this.domNode.isConnected && this.domNode.getClientRects().length > 0,
 			show: (message, undo, closed) => this.undoNotice.value = new SessionsListNotification(this.domNode, message, undo, this.instantiation, () => this.focus(), closed),
 		}));
-		if (!this.entry) this._register(listModel.registerTree(mode, {
+		this._register(listModel.registerTree(mode, {
 			read: () => this.tree.readTree(),
 			revealSession: sessionId => {
 				for (const node of this.tree.model.visibleNodes) {
@@ -357,38 +348,13 @@ export class SessionsList extends DomWidget {
 			},
 			navigate: target => this.navigateSession(target),
 		}));
-		const activeContext = this.entry?.activeContext ?? (mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key);
 		if (!this.catalog && contextKeys) {
-			const keys = new Set([activeContext]);
+			const keys = new Set([this.selectionContextKey]);
 			this._register(contextKeys.onDidChangeContext(event => { if (event.affectsSome(keys)) this.updateNativeSelection(); }));
 		}
-		if (!this.entry) this._register(new SessionNotificationRenderer(this.domNode, mode, listModel.notices, this.instantiation, () => this.focus()));
+		this._register(new SessionNotificationRenderer(this.domNode, mode, listModel.notices, this.instantiation, () => this.focus()));
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
-		this._register(addDisposableListener(this.domNode, 'keydown', event => {
-			if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-			// The shortcut list handles movement within its own rows.
-			const navigation = this.visibleNavigation;
-			const fromNavigation = navigation && event.target === navigation.element;
-			if (fromNavigation) {
-				const atEnd = navigation.activeIndex === navigation.items.length - 1;
-				if (event.key !== 'End' && !(atEnd && event.key === 'ArrowDown')) return;
-			}
-			const current = fromNavigation ? undefined : ownerDocument.activeElement;
-			if (!fromNavigation && !current?.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle')) return;
-			event.preventDefault();
-			event.stopPropagation();
-			const direction = event.key === 'End' || event.key === 'ArrowUp' ? -1 : 1;
-			const button = this.tree.getNavigationButton(direction, event.key === 'Home' || event.key === 'End' ? undefined : current ?? undefined);
-			if (navigation && (event.key === 'Home' || (!button && event.key === 'ArrowUp'))) {
-				navigation.setActiveIndex(event.key === 'Home' ? 0 : navigation.items.length - 1);
-				navigation.domFocus();
-				return;
-			}
-			const row = button?.closest<HTMLElement>('.ash-tree-row');
-			if (row?.dataset.treeId) this.tree.reveal(row.dataset.treeId);
-			button?.focus({ preventScroll: !!row });
-		}, true));
 		this._register(sessionService.onDidChange(() => {
 			if (this.shouldMigrateCodeFolderProjects() && !this.projectsFailed) void this.loadProjects();
 			else this.render();
@@ -436,7 +402,7 @@ export class SessionsList extends DomWidget {
 					}
 				}));
 			}
-			this._register(addDisposableListener(this.list, 'focusin', () => this.catalogPaging.schedule()));
+			this._register(addDisposableListener(list, 'focusin', () => this.catalogPaging.schedule()));
 			this._register(autorun(reader => {
 				catalog.snapshot.read(reader);
 				this.render();
@@ -444,7 +410,7 @@ export class SessionsList extends DomWidget {
 		}
 		this._register(autorun(reader => {
 			customViews.activeCustomView.read(reader);
-			if (!this.entry) listModel.recentItems.read(reader);
+			listModel.recentItems.read(reader);
 			this.attention.read(reader);
 			this.pendingSections?.read(reader);
 			if (!this.catalog) this.projectPreferences.state.read(reader);
@@ -483,9 +449,7 @@ export class SessionsList extends DomWidget {
 
 	private async openRow(open: (options: Parameters<ISessionsService['openSession']>[2]) => Promise<void>): Promise<void> {
 		try {
-			if (this.entry && !this.contextKeys?.getValue(this.entry.activeContext)) {
-				await this.commands.executeCommand(this.entry.openCommand);
-			} else if (!this.entry && this.mode === 'chat' && this.contextKeys?.getValue(ChatNavigationSelectedContext.key) === false) {
+			if (this.mode === 'chat' && this.contextKeys?.getValue(this.selectionContextKey) === false) {
 				// The workspace list stays mounted while a product page owns the center.
 				await this.commands.executeCommand('sessions.open.chat');
 			}
@@ -503,9 +467,9 @@ export class SessionsList extends DomWidget {
 		const model = this.listModel;
 		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, undefined, this.menuContext));
 		const scope = model.windowScope;
-		const folders = !this.entry && !scope.fixed ? scope.options(this.sessionService.sessions) : undefined;
+		const folders = !scope.fixed ? scope.options(this.sessionService.sessions) : undefined;
 		const noWorkspace = folders && (scope.selected === 'none' || this.sessionService.sessions.some(session => !session.workspace.get() && scope.matchesEnvironment(session)));
-		const environments = this.entry ? [] : scope.environments(this.sessionService.sessions);
+		const environments = scope.environments(this.sessionService.sessions);
 		const selectedGrouping = model.getGrouping(this.mode);
 		const group = (value: SessionGrouping, label: string): IAction =>
 			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => {
@@ -532,14 +496,14 @@ export class SessionsList extends DomWidget {
 					uri.authority ? uri.authority + uri.path : uri.fsPath,
 					!!scope.selected && scope.selected !== 'none' && workspaceFolderKey(scope.selected) === key, () => scope.select(uri))),
 			])] : []),
-			...(!this.entry && (environments.length > 1 || scope.environment) ? [submenu('sessions.list.environment', localize('sessions.list.groupEnvironment', 'Environment'), [
+			...(environments.length > 1 || scope.environment ? [submenu('sessions.list.environment', localize('sessions.list.groupEnvironment', 'Environment'), [
 				choice('sessions.list.environment.all', localize('sessions.list.environment.all', 'All Environments'), !scope.environment, () => scope.selectEnvironment(undefined, this.sessionService.sessions)),
 				...environments.map(environment => choice('sessions.list.environment.item.' + environment.id, environment.label,
 					scope.environment?.id === environment.id, () => scope.selectEnvironment(environment, this.sessionService.sessions))),
 			])] : []),
 			new SubmenuAction('sessions.list.show', localize('sessions.list.show', 'Show'), [
-				...(!this.entry ? [choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
-					model.showAttentionGroup, () => model.setShowAttentionGroup(!model.showAttentionGroup))] : []),
+				choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
+					model.showAttentionGroup, () => model.setShowAttentionGroup(!model.showAttentionGroup)),
 				...(!this.catalog ? [
 					choice('sessions.list.showComparisonGroups', localize('sessions.list.showComparisonGroups', 'Comparison Groups'),
 						model.showComparisonGroups, () => model.setShowComparisonGroups(!model.showComparisonGroups)),
@@ -565,7 +529,7 @@ export class SessionsList extends DomWidget {
 		}, {
 			id: 'sessionsViewPane.resetFilters', label: localize('sessions.list.resetFilters', 'Reset Filters'),
 			tooltip: '', enabled: true, run: () => {
-				const restoreScope = !this.entry ? scope.reset() : undefined;
+				const restoreScope = scope.reset();
 				const restore = model.resetFilters(this.mode);
 				if (!restore && !restoreScope) return;
 				this.showUndo('filters', localize('sessions.list.filtersReset', 'Session list filters reset.'), () => {
@@ -626,52 +590,9 @@ export class SessionsList extends DomWidget {
 		void open();
 	}
 
-	private get visibleNavigation(): WorkbenchList<SessionShortcut> | undefined {
-		return this.navigation?.element.closest('[hidden]') ? undefined : this.navigation;
-	}
-
-	private createNavigation(configurationService: IConfigurationService, keybindings: IKeybindingService | undefined) {
-		const container = h(this.domNode.ownerDocument, 'div', { className: 'ash-sessions-list-navigation' });
-		this.domNode.append(container);
-		container.hidden = !this.entry;
-		const id = 'sessions.newSession';
-		const label = this.mode === 'code'
-			? localize({ bundle: 'ash.sessions', key: 'sessions.list.newSession' }, 'New Session')
-			: localize({ bundle: 'ash.sessions', key: 'sessions.list.newChat' }, 'New Chat');
-		const navigation = this._register(new WorkbenchList<SessionShortcut>('SessionsNavigationList', container,
-			new SessionShortcutListDelegate(), [new SessionShortcutListRenderer(keybindings)], {
-			configurationService,
-			ariaLabel: this.mode === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'),
-			styles: sidebarListStyles,
-			sizing: 'fit-content',
-			openOnSingleClick: true,
-			selectionNavigation: false,
-			multipleSelectionSupport: false,
-			getId: item => item.id,
-			accessibilityProvider: { getAriaLabel: item => item.label },
-			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item.label },
-		}));
-		this._register(trackPointerFocus(navigation.element));
-		this._register(navigation.onDidChangeSelection(({ items }) => {
-			if (items.length) navigation.setSelection([]);
-		}));
-		this._register(navigation.onDidOpen(({ element, browserEvent }) => {
-			if ('button' in browserEvent && (browserEvent.button !== 0 || browserEvent.type === 'dblclick')) return;
-			void this.commands.executeCommand(element.id).catch(error => this.notifications.error(toErrorMessage(error)));
-		}));
-		navigation.splice(0, 0, [{ id, label }]);
-		return navigation;
-	}
-
 	focus(): void {
-		const firstItem = this.tree.getNavigationButton(1);
-		if (firstItem) {
-			const row = firstItem.closest<HTMLElement>('.ash-tree-row');
-			if (row?.dataset.treeId) this.tree.reveal(row.dataset.treeId);
-			firstItem.focus();
-		}
-		else if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
-		else if (this.visibleNavigation) this.visibleNavigation.domFocus();
+		if (this.tree.focusNavigableRow(1)) return;
+		if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
 		else this.domNode.focus();
 	}
 
@@ -681,9 +602,6 @@ export class SessionsList extends DomWidget {
 
 	public getViewState(): { readonly top: number; readonly focus: string | undefined; } {
 		const active = this.domNode.ownerDocument.activeElement;
-		if (this.navigation && active === this.navigation.element) {
-			return { top: this.tree.scrollTop, focus: this.navigation.activeItem?.id };
-		}
 		const focus = active && this.tree.element.contains(active) ? active.closest<HTMLElement>('.ash-tree-row')?.dataset.treeId : undefined;
 		return { top: this.tree.scrollTop, focus };
 	}
@@ -697,12 +615,7 @@ export class SessionsList extends DomWidget {
 	public restoreViewState(state: ReturnType<SessionsList['getViewState']>): void {
 		this.render();
 		this.tree.scrollTop = state.top;
-		if (state.focus && state.focus === this.visibleNavigation?.activeItem?.id) {
-			this.visibleNavigation.domFocus();
-		} else if (state.focus) {
-			const row = this.tree.model.getElement(state.focus);
-			if (row) this.tree.focusRow(row, true);
-		}
+		if (state.focus) this.tree.focusRow(state.focus, true);
 	}
 
 	private async loadProjects(): Promise<void> {
@@ -1153,9 +1066,8 @@ export class SessionsList extends DomWidget {
 		if (row && rowId) {
 			this.tree.expandTo(rowId);
 			this.tree.syncSelection(rowId);
-			// Embedded lists rely on focus to scroll their shared viewport.
 			this.tree.reveal(rowId);
-			this.tree.focusRow(row, this.entry === undefined);
+			this.tree.focusRow(row, true);
 		} else if (this.tree.model.has(item.id)) {
 			this.tree.focusRow(item, true);
 		}
@@ -1163,9 +1075,7 @@ export class SessionsList extends DomWidget {
 
 	private get displayedSelection(): SessionsViewSelection | undefined {
 		if (this.catalog || this.customViews.activeCustomView.get()) return undefined;
-		const activeContext = this.entry?.activeContext;
-		if (activeContext ? !this.contextKeys?.getValue(activeContext)
-			: this.contextKeys?.getValue(this.mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key) === false) return undefined;
+		if (this.contextKeys?.getValue(this.selectionContextKey) === false) return undefined;
 		return this.viewService.codeHost.selection.get();
 	}
 
@@ -1380,7 +1290,7 @@ export class SessionsList extends DomWidget {
 		const snapshot = this.catalog?.snapshot.get();
 		const external = snapshot && this.listModel.windowScope.filterCatalog(snapshot, id => this.sessionService.getSession(id));
 		const pendingArchives = this.sessionService.pendingArchives.get();
-		const recentItems = this.entry ? [] : this.listModel.recentItems.get().filter(item => !item.mode || item.mode === this.mode);
+		const recentItems = this.listModel.recentItems.get().filter(item => !item.mode || item.mode === this.mode);
 		this.contributedSessions.clear();
 		for (const item of recentItems) {
 			if (item.sessionId) this.contributedSessions.set(item.sessionId, item);

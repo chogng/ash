@@ -19,7 +19,6 @@ import { IAppServerApi as AppServerApiId } from '../../../../platform/agentHost/
 import { registerSessionSelectionActions } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { registerSessionsNavigation } from '../../sessions/browser/views/sessionsView.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { NativeChatPaneFactory } from '../../chat/browser/nativeChatPaneFactory.js';
@@ -93,7 +92,7 @@ class WindowContributions implements IWindowContributions {
 		const contextKeys = services.get(IContextKeyService);
 		if (browsers) lifetime.add(registerBrowserTabActions(services, editor, browsers));
 		services.get(IArtifactPinService);
-		lifetime.add(registerSessionSelectionActions(host.sessionsView, contextKeys, host.layoutService, services.get(IWorkspaceContextService), host.sessionsPart.content.hasDesktopChatSource));
+		lifetime.add(registerSessionSelectionActions(host.sessionsView, contextKeys, host.layoutService, host.sessionsPart.content.hasDesktopChatSource));
 		lifetime.add(registerSideChatAction(editor, contextKeys));
 		lifetime.add(registerAddFileAsContextAction(host.sessionsPart.content));
 		const terminal = lifetime.add(registerSessionsTerminalContribution(host.layoutService, contextKeys, editor));

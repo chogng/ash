@@ -18,14 +18,13 @@ import { SessionChangesEditorInput } from '../../../../workbench/contrib/session
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
 import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/changes.js';
-import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { Menus, SessionActivityBarVisibleContext } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ChatConversationPageContext, NewSessionHasUsableWorkspaceContext, SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ChatConversationPageContext, SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { openChatBrowserTab } from '../../../../workbench/contrib/sessions/browser/chat/chatBrowserTab.js';
 
@@ -140,7 +139,7 @@ export function registerEditorTabActions(
 			id: toggleChangesId, title: localize2({ bundle: 'ash', key: 'sessions.changes.title' }, 'Changes'),
 			icon: Lxicon.diffChanges, toggled: changesVisibleContext.isEqualTo(true),
 		},
-		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewChatSessionContext.key)),
+		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true)),
 		group: 'navigation', order: 4,
 	}));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionActivityBar, {
@@ -150,10 +149,7 @@ export function registerEditorTabActions(
 			icon: Lxicon.folder,
 			toggled: filesVisibleContext.isEqualTo(true),
 		},
-		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.or(
-			IsNewChatSessionContext.isEqualTo(false),
-			NewSessionHasUsableWorkspaceContext.isEqualTo(true),
-		)),
+		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true)),
 		group: 'navigation',
 		order: 5,
 	}));
@@ -197,7 +193,7 @@ export function registerBrowserTabActions(
 			icon: Lxicon.browserExplore, toggled: ContextKeyExpr.equals('sessions.browserVisible', true),
 		},
 		when: SessionsCodeEditorContext.isEqualTo(true),
-		group: 'navigation', order: 4.5,
+		group: 'navigation', order: 6,
 	};
 	const newBrowser = {
 		id: NEW_BROWSER_TAB_COMMAND_ID,
@@ -219,7 +215,7 @@ export function registerBrowserTabActions(
 			id: Menus.SessionActivityBar,
 			item: {
 				...browserTool,
-				when: ContextKeyExpr.and(browserTool.when, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewChatSessionContext.key)),
+				when: ContextKeyExpr.and(browserTool.when, SessionActivityBarVisibleContext.isEqualTo(true)),
 			},
 		},
 	]));

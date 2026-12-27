@@ -68,7 +68,7 @@ import { projectFileMenuActions } from '../../contrib/projects/browser/projectFi
 import { getSessionsListGroupingHelp, sessionListProjectActions, sessionProjectOrganization } from '../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { menuDeleteKey, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
-import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, ChatNavigationSelectedContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsList } from '../../../workbench/contrib/sessions/browser/views/sessionsList.js';
 import { BlockedSessionsIndicatorModel } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
 import type { SessionsCatalogAccessibility, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
@@ -653,7 +653,7 @@ test('session shortcuts are scoped to the Agent Window and leave terminal naviga
 	}
 });
 
-test('Needs Attention reuses title bar alerts in the sessions tree below navigation', async () => {
+test('Needs Attention and pinned sessions share a single scrollable tree', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'attention', flushInterval: 0 });
@@ -755,7 +755,8 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	assert.equal(tree()[0].id, 'pinned');
 	const trees = list.domNode.querySelectorAll('[role="tree"]');
 	assert.equal(trees.length, 1);
-	assert.ok(list.domNode.querySelector('.ash-sessions-list-navigation [role="listbox"]'));
+	assert.equal(list.domNode.querySelectorAll('[role="listbox"]').length, 0);
+	assert.ok(trees[0].closest('.ash-scrollbar-viewport'));
 	const button = waitingButton('attention');
 	assert.equal(button.closest('[role="tree"]'), trees[0]);
 	assert.ok(trees[0].querySelector('[data-section="pinned"]'));
@@ -1182,7 +1183,7 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(branch(restored, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
 });
 
-test('SessionsList retains explicit fork rows and focus while refreshing', async () => {
+test('Chat restores focus to a fork draft across refreshes and opens it from another page', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	const changes = new Emitter<void>();
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
@@ -1212,7 +1213,13 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	const executed: unknown[][] = [];
 	const contextMenus = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const commands = { executeCommand: async (...args: unknown[]) => { executed.push(args); } } as ICommandService;
-	const list = new TestSessionsList(dom.window.document.body, 'Sessions', { openCommand: 'test.openChat', activeContext: 'test.chatActive' }, sessionService, viewService, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, menuContexts), listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts);
+	using context = new ContextKeyService();
+	const chatSelected = ChatNavigationSelectedContext.bindTo(context);
+	chatSelected.set(false);
+	const list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService,
+		{ onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
+		emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, context), listNotifications,
+		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, context);
 	const forkButtons = () => [...list.domNode.querySelectorAll<HTMLButtonElement>('[data-item^="untitled:"] .ash-sessions-list-item')];
 	const buttons = forkButtons();
 	list.domNode.querySelector<HTMLButtonElement>('[data-item="untitled:first"] .ash-sessions-list-actions button')!.click();
@@ -1252,15 +1259,15 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	assert.equal(refreshed[0].closest('.ash-tree-row')?.getAttribute('aria-label'), 'Renamed (draft)');
 	assert.equal(dom.window.document.activeElement, buttons[0]);
 	assert.equal(refreshed[0].textContent, 'Renamed (draft)');
-	const shortcuts = list.domNode.querySelector<HTMLElement>('[role="listbox"]')!;
-	shortcuts.focus();
 	const state = list.getViewState();
-	refreshed[0].focus();
+	assert.equal(state.focus, 'untitled:first');
+	refreshed[1].focus();
+	assert.equal(dom.window.document.activeElement, refreshed[1]);
 	list.restoreViewState(state);
-	assert.equal(dom.window.document.activeElement, shortcuts);
+	assert.equal(dom.window.document.activeElement, refreshed[0]);
 	refreshed[0].click();
 	await Promise.resolve();
-	assert.deepEqual(executed.at(-1), ['test.openChat']);
+	assert.deepEqual(executed.at(-1), ['sessions.open.chat']);
 	assert.deepEqual(opened, ['first']);
 	assert.equal(list.domNode.querySelector('input[type=search]'), null);
 
@@ -1270,8 +1277,11 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	assert.equal(forkButtons()[0].closest<HTMLElement>('[data-item]')?.dataset.item, 'untitled:second');
 	assert.notEqual(forkButtons()[0].closest('.ash-tree-row-inner'), renderedRows[1]);
 	assert.equal(list.domNode.querySelector('[data-item="untitled:first"]'), null);
+	chatSelected.set(true);
+	executed.length = 0;
 	forkButtons()[0].click();
 	await Promise.resolve();
+	assert.deepEqual(executed, []);
 	assert.deepEqual(opened, ['first', 'second']);
 	untitledSessions = [];
 	changes.fire();

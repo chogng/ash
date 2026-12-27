@@ -28,7 +28,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		readonly searchFields: (element: SessionListElement) => string;
 		readonly trackSelection: boolean;
 		readonly styles?: IListStyles;
-		readonly sizing?: 'fit-content';
 	}, private readonly order: {
 		readonly model: ISessionsListModelService;
 		readonly sections: ISessionSectionOrderService;
@@ -53,8 +52,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				}
 			},
 		});
-		// An embedded tree shares its parent's scroll area. Only a measured viewport can window its rows.
-		const virtual = optionsForRows.sizing !== 'fit-content' && !!container.ownerDocument.defaultView?.ResizeObserver;
+		const virtual = !!container.ownerDocument.defaultView?.ResizeObserver;
 		let projectMotion: SessionsListProjectMotion | undefined;
 		super(container, {
 			configurationService,
@@ -81,7 +79,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 				isDisabled: element => element.template === 'placeholder' || undefined,
 			},
-			sizing: optionsForRows.sizing,
 			dnd,
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
 			rowClassName: element => element.section === undefined ? undefined
@@ -122,7 +119,17 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		}));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
 			const source = event.target;
-			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isHTMLElement(source)) return;
+			if (event.isComposing || !isHTMLElement(source)) return;
+			// Keyboard navigation moves real focus between the nested row buttons.
+			const rowButton = source.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle');
+			if (rowButton && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+				event.preventDefault();
+				event.stopPropagation();
+				const direction = event.key === 'End' || event.key === 'ArrowUp' ? -1 : 1;
+				this.focusNavigableRow(direction, event.key === 'Home' || event.key === 'End' ? undefined : source);
+				return;
+			}
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 			const forward = event.key === 'ArrowRight';
 			// Chromium sends accessibility expand/collapse to the requested row independently of keyboard focus.
 			if (source.matches('[role="treeitem"]') && source.dataset.treeId) {
@@ -133,8 +140,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				this.setRowCollapsed(section.id, !forward);
 				return;
 			}
-			// Keyboard navigation moves real focus between the nested row buttons.
-			if (!source.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle')) return;
+			if (!rowButton) return;
 			const row = source.closest<HTMLElement>('.ash-tree-row');
 			const node = row?.dataset.treeId && this.model.getNode(row.dataset.treeId);
 			if (!node) return;
@@ -237,7 +243,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		this.renderedRows.updateChildren(this, branches, this.dragAndDrop, filtering);
 	}
 
-	getNavigationButton(direction: 1 | -1, from?: Element): HTMLButtonElement | undefined {
+	focusNavigableRow(direction: 1 | -1, from?: Element): boolean {
 		// Use the filtered list index, including rows outside the viewport. Only inspect candidates until a stop is found.
 		const nodes = this.viewNodes;
 		const start = from ? Number(from.closest<HTMLElement>('.ash-tree-row')?.dataset.index) + direction
@@ -245,11 +251,13 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		for (let index = start; index >= 0 && index < nodes.length; index += direction) {
 			const element = nodes[index].element;
 			if (!element.data.item && !element.section || element.data.item?.catalog?.disabled) continue;
-			if (!this.renderedRows.get(element.id)) this.reveal(element.id);
+			this.reveal(element.id);
 			const button = this.renderedRows.get(element.id)?.button;
-			if (button && !button.disabled && !button.closest('[hidden]')) return button;
+			if (!button || button.disabled || button.closest('[hidden]')) continue;
+			button.focus({ preventScroll: true });
+			return true;
 		}
-		return undefined;
+		return false;
 	}
 
 	private moveOrderedItem(element: SessionListElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string): void {

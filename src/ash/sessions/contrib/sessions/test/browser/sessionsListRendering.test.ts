@@ -127,10 +127,15 @@ suite('Sessions list rendering', () => {
 		await expect(target).toBeFocused();
 		await target.press('End');
 		await expect(last).toBeFocused();
+		await expect(last).toBeInViewport();
 		await last.press('ArrowUp');
 		await expect(list.getByRole('button', { name: 'Thread 78', exact: true })).toBeFocused();
 		await page.keyboard.press('Home');
-		await expect(list.locator('[data-section="recent"] .ash-sessions-list-section-toggle')).toBeFocused();
+		const first = list.locator('[data-section="recent"] .ash-sessions-list-section-toggle');
+		await expect(first).toBeFocused();
+		await expect(first).toBeInViewport();
+		await first.press('ArrowUp');
+		await expect(first).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		await expect(list.getByRole('button', { name: 'Task from Host A', exact: true })).toBeFocused();
 	});

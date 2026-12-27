@@ -12,6 +12,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 export interface IMenuActivityBarOptions {
 	readonly menuId: MenuId;
 	readonly contextMenuId: MenuId;
+	readonly contextMenuTarget?: HTMLElement;
 	readonly ariaLabel: string;
 }
 
@@ -57,7 +58,7 @@ export class MenuActivityBar extends Disposable {
 				autoSelectFirstItem: keyboard,
 			});
 		};
-		this._register(addDisposableListener(this.element, 'contextmenu', showContextMenu));
+		this._register(addDisposableListener(options.contextMenuTarget ?? this.element, 'contextmenu', showContextMenu));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
 			if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) showContextMenu(event);
 		}));

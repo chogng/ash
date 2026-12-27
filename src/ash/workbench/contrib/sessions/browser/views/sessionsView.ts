@@ -1,11 +1,10 @@
 import { getWindow, h } from '../../../../../base/browser/dom.js';
-import { observeResize } from '../../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import { MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { ViewPane, type IViewPaneOptions } from '../../../../browser/parts/views/viewPane.js';
+import { ViewPane } from '../../../../browser/parts/views/viewPane.js';
 import { SessionsList, type SessionsListPresentation } from './sessionsList.js';
 
 /** Hosts the list across view visibility changes and list replacements. */
@@ -13,10 +12,6 @@ export abstract class SessionsView extends ViewPane {
 	protected list?: SessionsList;
 	private hiddenListState: ReturnType<SessionsList['getViewState']> | undefined;
 	private restoreListState?: AnimationFrameScheduler;
-
-	protected constructor(parent: HTMLElement, options: IViewPaneOptions, private readonly embedded: boolean) {
-		super(parent, embedded ? { ...options, headerSize: 32, minimumBodySize: 0 } : options);
-	}
 
 	protected abstract onHideList(): void;
 
@@ -37,19 +32,6 @@ export abstract class SessionsView extends ViewPane {
 			this.hiddenListState = undefined;
 			this.list?.restoreViewState(state);
 		}));
-		const sizeObserver = this._register(new MutableDisposable());
-		if (this.embedded) {
-			const measure = this._register(new AnimationFrameScheduler(getWindow(this.element), () => {
-				if (this.list?.element.isConnected) this.minimumBodySize = this.list.element.offsetHeight;
-			}));
-			const observeList = (list: SessionsList): void => {
-				sizeObserver.value = observeResize(list.element, () => measure.schedule());
-				measure.schedule();
-			};
-			observeList(this.list);
-			this._register(lists.onDidChange(observeList));
-			this._register(this.onDidChangeBodyVisibility(visible => { if (visible) measure.schedule(); }));
-		}
 		this._register(lists.onDidChange(list => {
 			const previous = this.list!;
 			const state = this.hiddenListState ?? previous.getViewState();
@@ -60,7 +42,7 @@ export abstract class SessionsView extends ViewPane {
 			if (this.isVisible()) { this.restoreListState?.schedule(); }
 		}));
 	}
-	public override get maximumSize(): number { return this.embedded ? this.minimumSize : super.maximumSize; }
+
 	public override setVisible(visible: boolean): void {
 		if (!this.list) {
 			super.setVisible(visible);

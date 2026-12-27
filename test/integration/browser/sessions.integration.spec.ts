@@ -541,21 +541,29 @@ test('New navigation creates distinct sessions in Code and preserves the previou
 	await page.keyboard.type(draft);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await navigation.getByRole('button', { name: 'New Session', exact: true }).click();
-	await expect(page.locator('.ash-sessions-list-add')).toHaveCount(0);
+	const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+	await expect(list.getByRole('tree')).toBeVisible();
+	await expect(list.getByRole('listbox', { includeHidden: true })).toHaveCount(0);
 	await expect(draftWidget).not.toHaveAttribute('data-untitled-session-id', original!);
 	const first = await draftWidget.getAttribute('data-untitled-session-id');
 	await expect(pane.locator('.chat-composer')).toBeVisible();
 	await expect(pane.locator('.ash-chat-input-editor').getByRole('textbox')).toBeFocused();
 	await expect(pane.locator('.ash-chat-input-editor')).not.toContainText(draft);
+	// Empty drafts are discarded when the next session opens.
+	const codeDraft = 'Keep this Code draft';
+	await page.keyboard.insertText(codeDraft);
+	await expect(pane.locator('.ash-chat-input-editor')).toContainText(codeDraft);
 	await navigation.getByRole('button', { name: 'New Session', exact: true }).click();
 	await expect(draftWidget).not.toHaveAttribute('data-untitled-session-id', first!);
 	await page.getByRole('button', { name: 'Back', exact: true }).click();
 	await expect(draftWidget).toHaveAttribute('data-untitled-session-id', first!);
+	await expect(pane.locator('.ash-chat-input-editor')).toContainText(codeDraft);
 	await page.getByRole('button', { name: 'Back', exact: true }).click();
 	await expect(draftWidget).toHaveAttribute('data-untitled-session-id', original!);
 	await expect(pane.locator('.ash-chat-input-editor')).toContainText(draft);
 	await page.getByRole('button', { name: 'Forward', exact: true }).click();
 	await expect(draftWidget).toHaveAttribute('data-untitled-session-id', first!);
+	await expect(pane.locator('.ash-chat-input-editor')).toContainText(codeDraft);
 });
 
 test('Sessions can directly dispose and recreate a restored window without capturing released editor grids', async ({
@@ -1204,10 +1212,10 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	await expect(hand).toBeVisible();
 	await input.focus();
 	await page.keyboard.insertText('Draft');
-	await expect(voice).toHaveCount(0);
-	await expect(send.locator('[data-ash-icon-id="enter"]')).toBeVisible();
+	await expect(voice).toBeVisible();
+	await expect(send.locator('[data-ash-icon-id="arrow-up"]')).toBeVisible();
 	await expect(send).toBeDisabled();
-	await expect(send).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await expect(send).toHaveClass(/ash-button-primary/);
 	await expect(workspace).toHaveAccessibleName('Choose project');
 	await input.press('Enter');
 	await expect(page.locator('.ash-sessions-chat-slot.active .stanza-editor-line-text')).toContainText('Draft');

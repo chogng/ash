@@ -14,9 +14,8 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import type { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../common/contextkeys.js';
-import { hasSelectedCodeWorkspace, ISessionsManagementService } from '../common/sessionsManagement.js';
+import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { ISessionsService } from './sessionsService.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -25,14 +24,13 @@ import { runSessionsListMove } from './views/sessionsListChatMove.js';
 import { Menus } from './menus.js';
 import type { Event } from '../../../../base/common/event.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../services/sessions/common/chatWorkspace.js';
-import { AgentWindowModeContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../common/sessionContextKeys.js';
+import { AgentWindowModeContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../common/sessionContextKeys.js';
 
 /** Binds history commands and draft-dependent tool availability to the window selection. */
 export function registerSessionSelectionActions(
 	sessions: ISessionsService,
 	contextKeys: IContextKeyService,
 	layout: { isPartVisible(part: 'sessions'): boolean; readonly onDidChangePartVisibility: Event<unknown>; },
-	workspace: IWorkspaceContextService,
 	hasDesktopChatSource: IObservable<boolean>,
 ): IDisposable {
 	const disposables = new DisposableStore();
@@ -43,7 +41,6 @@ export function registerSessionSelectionActions(
 	const canCloseTab = CanCloseTab.bindTo(contextKeys);
 	const canReopenTab = CanReopenTab.bindTo(contextKeys);
 	const canCreateChat = CanCreateChat.bindTo(contextKeys);
-	const hasUsableWorkspace = NewSessionHasUsableWorkspaceContext.bindTo(contextKeys);
 	const updateContext = (): void => contextKeys.bufferChangeEvents(() => {
 		backEnabled.set(sessions.canNavigateBack);
 		forwardEnabled.set(sessions.canNavigateForward);
@@ -52,8 +49,6 @@ export function registerSessionSelectionActions(
 			? sessions.editingDraftId.get() !== undefined
 			: code?.kind === 'untitled' && !code.session.forkSource;
 		isNewSession.set(layout.isPartVisible('sessions') && draft);
-		hasUsableWorkspace.set(code?.kind === 'untitled' && hasSelectedCodeWorkspace(code.session)
-			&& workspace.getWorkspace().folders.length > 0);
 	});
 	disposables.add(autorun(reader => {
 		const external = hasDesktopChatSource.read(reader);
@@ -68,8 +63,6 @@ export function registerSessionSelectionActions(
 	}));
 	disposables.add(sessions.onDidChange(updateContext));
 	disposables.add(sessions.editingDraftId.onDidChange(updateContext));
-	disposables.add(workspace.onDidChangeWorkspace(updateContext));
-	disposables.add(workspace.onDidChangeWorkspaceFolders(updateContext));
 	disposables.add(layout.onDidChangePartVisibility(updateContext));
 	disposables.add(toDisposable(() => contextKeys.bufferChangeEvents(() => {
 		backEnabled.reset();
@@ -79,7 +72,6 @@ export function registerSessionSelectionActions(
 		canPin.reset();
 		canCloseTab.reset();
 		canReopenTab.reset();
-		hasUsableWorkspace.reset();
 	})));
 	disposables.add(CommandsRegistry.register('ash.sessions.back', () => sessions.openPreviousSession()));
 	disposables.add(CommandsRegistry.register('ash.sessions.forward', () => sessions.openNextSession()));

@@ -7,7 +7,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { autorun, observableValue } from '../../../../../base/common/observable.js';
+import { autorun, constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { isMenuItem, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
@@ -171,7 +171,9 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		focus() { },
 		focusDocuments() { },
 	} as unknown as EditorParts;
-	services.registerInstance(ISessionsService, {} as ISessionsService);
+	services.registerInstance(ISessionsService, {
+		codeHost: { selection: constObservable(undefined) },
+	} as ISessionsService);
 	services.registerInstance(ISessionChangesService, {
 		openChangesEditor: async (_resource, _options, target) => {
 			if (target) effects.push('changes');
@@ -205,6 +207,11 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.ok(!layoutMenu.getActions().flatMap(([, actions]) => actions).some(action => action.id === 'ash.sessions.toggleChanges'));
 	contextKeys.setContext('sessions.sessionActivityBarVisible', true);
 	using activity = menus.createMenu(Menus.SessionActivityBar);
+	contextKeys.setContext('sessions.isNewSession', true);
+	assert.deepEqual(activity.getActions().flatMap(([, actions]) => actions.map(action => action.id)), [
+		'ash.sessions.toggleChanges', 'ash.sessions.toggleFiles',
+	]);
+	contextKeys.setContext('sessions.isNewSession', false);
 	const changesAction = () => activity.getActions().flatMap(([, actions]) => actions).find(action => action.id === 'ash.sessions.toggleChanges')!;
 	const headerActions = () => headerLayout.getActions().flatMap(([, actions]) => actions);
 	const detailsPositionId = `submenu.${Menus.DetailsPosition.id}`;

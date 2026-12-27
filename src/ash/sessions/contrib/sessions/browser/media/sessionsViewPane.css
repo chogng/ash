@@ -6,8 +6,3 @@
 	min-height: 0;
 	flex: 1 1 auto;
 }
-
-.ash-sessions-navigation-view.embedded > .ash-sessions-list {
-	--ash-sessions-sidebar-row-inset: var(--ash-spacing-sizeNone);
-	flex: 0 0 auto;
-}

@@ -9,7 +9,7 @@ import { newProjectLabel } from '../chat/sessionWorkspaceProjects.js';
 import type { CatalogProjectCreator } from './sessionsCatalogList.js';
 
 export function getSessionsListNavigationHelp(): string {
-	return localize({ bundle: 'ash.sessions', key: 'sessions.list.navigationHelp' }, 'Press Home in the sidebar to reach New Chat in Chat or New Session in Code. Press Enter or Space to start a draft. Press Down Arrow to move into the list. The shortcut to start a draft is {0}.', '<keybinding:sessions.newSession>');
+	return localize({ bundle: 'ash.sessions', key: 'sessions.list.navigationHelp' }, 'In the sessions list, press Home or End to move to the first or last row. Press {0} to start a draft.', '<keybinding:sessions.newSession>');
 }
 
 export function getSessionsListGroupingHelp(): string {

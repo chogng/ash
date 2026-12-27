@@ -6,7 +6,6 @@ import { registerSessionSelectionActions } from '../../../workbench/contrib/sess
 import { constObservable } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
 import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
-import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
 import { createTestEditorServices, createTestComponentServices, registerTestComponentServices } from '../../../workbench/test/common/testEditorServices.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
@@ -359,7 +358,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 	services.registerInstance(IAgentWorkbenchLayoutService, layout);
 	using actions = new DisposableStore();
 	actions.add(bindSessionsLayoutContextKeys(layout, contextKeys));
-	actions.add(registerSessionSelectionActions(sessions, contextKeys, layout, editorServices.get(IWorkspaceContextService), constObservable(false)));
+	actions.add(registerSessionSelectionActions(sessions, contextKeys, layout, constObservable(false)));
 	const menuButton = (): HTMLButtonElement => titlebar.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.applicationMenu"] button')!;
 	const openMenus = (): number => browser.window.document.querySelectorAll('.ash-context-view [role="menu"]').length;
 	const modeHost = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-window-mode')!;
