@@ -167,7 +167,7 @@ class ProjectChatFixture extends Disposable {
 		const projects = {
 			read: async (id: string, scope?: string) => {
 				assert.equal(id, this.project.id);
-				assert.equal(scope, undefined);
+				assert.equal(scope, 'chat');
 				if (!this.reading.isSettled) await this.reading.complete();
 				return this.pendingRead ? this.pendingRead.p : this.project;
 			},

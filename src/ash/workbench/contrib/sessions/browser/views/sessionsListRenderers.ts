@@ -248,6 +248,7 @@ export class SessionListSection extends Disposable {
 	private readonly label: SessionListTitle;
 	private readonly icon: HTMLElement;
 	private readonly appearanceIcon: HTMLElement;
+	private customIcon: Icon | undefined;
 	private readonly actions: MenuWorkbenchToolBar | undefined;
 	private readonly moreAction: IAction | undefined;
 	private moreDropdown: DropdownMenuActionViewItem | undefined;
@@ -440,19 +441,28 @@ export class SessionListSection extends Disposable {
 		else this.button.removeAttribute('title');
 		if (options?.actionLabel) this.button.setAttribute('aria-label', options.actionLabel);
 		else this.button.removeAttribute('aria-label');
-		const customIcon = options?.icon;
+		this.customIcon = options?.icon;
 		const color = options?.color ?? '';
-		this.icon.style.color = customIcon ? '' : color;
-		if (customIcon) {
-			if (this.appearanceIcon.firstElementChild?.getAttribute('data-ash-icon-id') !== customIcon.id) {
-				this.appearanceIcon.replaceChildren();
-				appendIcon(customIcon, this.appearanceIcon);
-			}
-			this.appearanceIcon.style.color = color;
-			if (!this.appearanceIcon.parentElement) this.label.element.before(this.appearanceIcon);
-		} else {
-			this.appearanceIcon.remove();
+		this.icon.style.color = this.kind === 'section' && !this.customIcon ? color : '';
+		this.appearanceIcon.style.color = color;
+	}
+
+	private renderAppearanceIcon(expanded: boolean): void {
+		let icon = this.customIcon;
+		if (!icon && this.kind === 'project') {
+			icon = this.mode === 'chat'
+				? expanded ? Lxicon.projectsFilled : Lxicon.projects
+				: expanded ? Lxicon.folderOpened : Lxicon.folder;
 		}
+		if (!icon) {
+			this.appearanceIcon.remove();
+			return;
+		}
+		if (this.appearanceIcon.firstElementChild?.getAttribute('data-ash-icon-id') !== icon.id) {
+			this.appearanceIcon.replaceChildren();
+			appendIcon(icon, this.appearanceIcon);
+		}
+		if (this.appearanceIcon.nextElementSibling !== this.label.element) this.label.element.before(this.appearanceIcon);
 	}
 
 	setProjectStatus(status: ISessionStatusIcon | undefined): void {
@@ -484,6 +494,7 @@ export class SessionListSection extends Disposable {
 		this.group.heading.classList.toggle('ash-sessions-list-section-static', !interactive);
 		if (collapsible) this.button.setAttribute('aria-expanded', String(!collapsed));
 		else this.button.removeAttribute('aria-expanded');
+		this.renderAppearanceIcon(collapsible && !collapsed);
 		this.renderProjectStatus();
 	}
 
@@ -520,6 +531,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private readonly actions: WorkbenchToolBar;
 	private readonly moreAction: IAction;
 	private readonly row: SessionListRowRenderer;
+	private leadingIcon?: HTMLSpanElement;
 	private readonly statusAnnouncement: HTMLSpanElement;
 	private collapsed = false;
 	private hoverService?: IHoverService;
@@ -527,7 +539,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private readonly contextListeners;
 	private getActions: ((token: CancellationToken) => IAction[] | Promise<IAction[]>) | undefined;
 	private moreDropdown: DropdownMenuActionViewItem | undefined;
-	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
+	constructor(ownerDocument: Document, contextMenus: IContextMenuService, private readonly mode: 'chat' | 'code',
 		instantiation: IInstantiationService,
 		showMenuForRow: (item: SessionListElement, delegate: IContextMenuDelegate) => void,
 		private readonly onActivate: (id: string) => void,
@@ -679,6 +691,16 @@ export class SessionItemTemplate extends AbstractDisposable {
 		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
 		const branches = item.hasBranches || element.sessionCollapseId;
 		const icon = catalog?.sidebarIcon ?? item.defaultIcon;
+		const pinned = element.parentSection === 'pinned' && element.threadDepth === undefined;
+		const leading = pinned ? icon ?? (this.mode === 'chat' ? Lxicon.chatSession : Lxicon.code) : undefined;
+		if (this.leadingIcon?.dataset.ashIconId !== leading?.id) {
+			this.leadingIcon?.remove();
+			this.leadingIcon = leading && appendIcon(leading, this.button);
+			if (this.leadingIcon) {
+				this.leadingIcon.classList.add('ash-session-leading-icon');
+				this.button.prepend(this.leadingIcon);
+			}
+		}
 
 		let indicator = status;
 		if (!indicator && source) indicator = { kind: 'static', icon: Lxicon.fork, label: source };
@@ -686,7 +708,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 
 		let detail = this.artifact;
 		if (!detail && pullRequest?.icon) detail = { kind: 'static', icon: pullRequest.icon, label: pullRequest.description };
-		if (!detail && icon) detail = { kind: 'static', icon, label: item.standalone?.description ?? this.row.title };
+		if (!detail && icon && !pinned) detail = { kind: 'static', icon, label: item.standalone?.description ?? this.row.title };
 		this.row.setStatus(indicator, detail);
 
 		if (catalog) {

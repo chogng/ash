@@ -101,8 +101,8 @@ class OpenProjects extends Action2 {
 			const { selectedId, conversationProjectId } = projects.state.get();
 			if (selectedId !== undefined || conversationProjectId !== undefined) projects.showProjects();
 		} else {
-			const groups = groupChatList(accessor.get(IChatListCatalog).sources.map(source => source.snapshot.get()), 'projects');
-			const { projects: local } = projects.state.get();
+			const { projects: local, scope } = projects.state.get();
+			const groups = scope === 'chat' ? groupChatList(accessor.get(IChatListCatalog).sources.map(source => source.snapshot.get()), 'projects') : [];
 			if (!local.some(project => project.id === projectId) && groups.some(group => group.key === projectId)) {
 				projects.openConversationProject(projectId);
 			} else {

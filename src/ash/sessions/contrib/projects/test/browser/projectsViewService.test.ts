@@ -9,6 +9,8 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../../pla
 import { URI } from '../../../../../base/common/uri.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { dirname } from '../../../../../base/common/resources.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { IFileService, type IFileWriteOptions } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
@@ -25,6 +27,8 @@ import { type IProjectsViewService } from '../../../../../workbench/contrib/sess
 
 class ProjectsFixture extends Disposable {
 	public readonly services = this._register(new InstantiationService());
+	private readonly context = this._register(new ContextKeyService());
+	public readonly mode = AgentWindowModeContext.bindTo(this.context);
 	public readonly changed = this._register(new Emitter<void>());
 	public readonly projectsView: IProjectsViewService;
 	public readonly storage: IStorageService;
@@ -39,6 +43,8 @@ class ProjectsFixture extends Disposable {
 		this.storage = storage;
 		this._register(toDisposable(() => browser.window.close()));
 		this.services.registerInstance(IStorageService, storage);
+		this.services.registerInstance(IContextKeyService, this.context);
+		const scopes = new Map<string, string>();
 		this.services.registerInstance(IProjectService, {
 			addSession: async (project, sessionId) => {
 				const saved = { ...project, sessionIds: [...project.sessionIds, sessionId], sessionCount: project.sessionCount + 1, revision: project.revision + 1 };
@@ -55,10 +61,11 @@ class ProjectsFixture extends Disposable {
 			},
 			setAppearance: async () => { throw new Error('Unexpected project appearance update'); },
 			onDidChange: this.changed.event,
-			list: async () => this.pending ? this.pending.p : [...this.projects],
+			list: async scope => this.pending ? this.pending.p : this.projects.filter(project => (scopes.get(project.id) ?? 'chat') === scope),
 			read: async id => this.projects.find(project => project.id === id)!,
-			create: async (id, name, description, materials, _scope, appearance) => {
+			create: async (id, name, description, materials, scope, appearance) => {
 				if (this.failure) { throw this.failure; }
+				scopes.set(id, scope ?? 'chat');
 				const project: Project = { ...appearance, id, name, description, materials, revision: 1, archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0, sessionIds: [] };
 				this.projects.push(project); this.changed.fire(); return project;
 			},
@@ -92,6 +99,27 @@ class ProjectsFixture extends Disposable {
 }
 
 suite('Projects browsing', () => {
+	test('switching modes clears the selection and ignores a late project list from the previous mode', async () => {
+		using fixture = new ProjectsFixture();
+		const view = fixture.projectsView;
+		await view.create('notes', 'Notes', '', []);
+		assert.equal(view.state.get().selectedId, 'notes');
+		const pending = fixture.pending = new DeferredPromise<readonly Project[]>();
+		const loading = view.reload();
+		fixture.pending = undefined;
+		fixture.mode.set('code');
+		assert.equal(view.state.get().selectedId, undefined);
+		assert.deepEqual(view.getProjects(), []);
+		await pending.complete([fixture.projects[0]]);
+		await loading;
+		assert.deepEqual(view.getProjects(), []);
+		await view.create('repo', 'Repo', '', []);
+		assert.deepEqual(view.getProjects().map(project => project.id), ['repo']);
+		fixture.mode.set('chat');
+		await view.reload();
+		assert.deepEqual(view.getProjects().map(project => project.id), ['notes']);
+	});
+
 	test('remembers every sort order for this profile and shares the latest selection with retained views', () => {
 		using fixture = new ProjectsFixture();
 		using otherProfile = new ProjectsFixture();

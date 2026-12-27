@@ -1193,7 +1193,7 @@ suite('sessions browser component', () => {
 	for (const locale of ['en', 'zh-CN']) {
 		test(`sidebar group headings reserve hover previews for projects (${locale})`, async () => {
 			const { page } = browserTests;
-			await page.goto(`/sessions.html?projectCreation&projectSidebarTree&locale=${locale}`);
+			await page.goto(`/sessions.html?projectCreation&projectSidebarTree&pinnedProject=g-p-research&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.clock.install();
 			for (const section of ['catalog-project:g-p-research', 'recent']) {
@@ -1979,13 +1979,14 @@ suite('sessions browser component', () => {
 
 	for (const [label, selector] of [['Projects', '.ash-projects-view'], ['Artifacts', '.ash-artifacts-home']]) test(`Top navigation retains the chat list when opening ${label} and returning through a saved chat`, async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker');
+		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const chat = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
 		const groupStyle = (group: string) => sidebar.locator(`[data-section="${group}"] > h3 .ash-sessions-list-section-label`).evaluate(label => {
 			const { fontFamily, fontSize, fontWeight, color, lineHeight } = getComputedStyle(label);
-			return { fontFamily, fontSize, fontWeight, color, lineHeight, left: label.getBoundingClientRect().left };
+			const leading = label.previousElementSibling ?? label;
+			return { fontFamily, fontSize, fontWeight, color, lineHeight, left: leading.getBoundingClientRect().left };
 		});
 		expect(await groupStyle('recent')).toEqual(await groupStyle('project:search-project'));
 		await expect(chat).toBeVisible();
@@ -6725,7 +6726,7 @@ suite('sessions browser component', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await expect(page.locator('.ash-sessions-chat-slot.active :is(.ash-chat-input-send-action, .ash-chat-input-voice-action) .ash-icon')).toHaveCount(1);
 		const primary = page.locator('[data-part="titlebar"] .ash-icon-label-icon > .ash-icon, .ash-window-mode-control .ash-segmented-control-option > .ash-icon, :is(.ash-chat-input-send-action, .ash-chat-input-voice-action) .ash-icon');
-		const inline = page.locator('.ash-sessions-list:visible [data-project-id="search-project"] [data-ash-icon-id="list-filter"]');
+		const inline = page.locator('.ash-sessions-list:visible [data-section="recent"] [data-ash-icon-id="list-filter"]');
 		const accounts = page.locator('[data-action-id="sessions.activity.accounts"] button');
 		await page.locator('.ash-sessions-window').evaluate(element => {
 			const icon = element.querySelector('.ash-icon')!.cloneNode(true) as HTMLElement;
@@ -6932,7 +6933,7 @@ suite('sessions browser component', () => {
 
 	test('Code retries the remaining project appearance change after a partial save', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?projectCreation&codeProjectEdit&locale=en');
+		await page.goto('/sessions.html?projectCreation&codeProjectEdit&pinnedProject=code-project&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
@@ -6962,7 +6963,7 @@ suite('sessions browser component', () => {
 
 	test('Code project edit switches the primary folder for the next conversation (zh-CN)', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?projectCreation&codeProjectPrimary&locale=zh-CN');
+		await page.goto('/sessions.html?projectCreation&codeProjectPrimary&pinnedProject=code-project&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
 		const project = page.locator('.ash-sessions-list[data-mode="code"]:visible').getByRole('button', { name: 'Code project', exact: true });
@@ -7000,6 +7001,11 @@ suite('sessions browser component', () => {
 			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(created).toHaveCount(0);
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		const card = page.locator('.ash-project-card').filter({ has: page.getByRole('button', { name: expectedName, exact: true }) });
+		await card.hover();
+		await card.getByRole('button', { name: chinese ? '置顶项目' : 'Pin project', exact: true }).click();
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			await page.locator('.ash-projects-view .ash-catalog-header').getByRole('button', { name: locale === 'zh-CN' ? '新建项目' : 'New project', exact: true }).click();
 			const field = page.locator('.ash-project-details-form .ash-input-box-multiline');
@@ -7037,7 +7043,7 @@ suite('sessions browser component', () => {
 			test('keeps the Chat project dialog in Chat and returns focus to the list menu', async () => {
 				const { page } = browserTests;
 				const navigation = page.locator('.ash-sessions-navigation');
-				const section = page.locator('.ash-sessions-list[data-mode="chat"]:visible [data-project-id="search-project"]');
+				const section = page.locator('.ash-sessions-list[data-mode="chat"]:visible [data-section="recent"]');
 				const trigger = section.getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true });
 				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
 				await expect(navigation.getByRole('button', { name: createName, exact: true })).toHaveCount(0);
@@ -7672,7 +7678,7 @@ suite('sessions browser component', () => {
 
 	test('Chinese project and recent headings follow the selected interface font', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?projectCreation&projectSidebarTree&locale=zh-CN');
+		await page.goto('/sessions.html?projectCreation&projectSidebarTree&pinnedProject=g-p-research&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const labels = page.locator('[data-part="sidebar"] :is([data-project-id="g-p-research"], [data-section="recent"]) > h3 .ash-sessions-list-section-label');
 		await expect(labels).toHaveText(['Remote research', '未分组']);
@@ -7688,7 +7694,7 @@ suite('sessions browser component', () => {
 	for (const locale of ['en', 'zh-CN']) test(`Sessions typography stays independent of IDE defaults (${locale})`, async function () {
 		const { page, context, info: testInfo } = browserTests;
 		const chinese = locale === 'zh-CN';
-		await page.goto(`/sessions.html?catalog&search&multiHost&locale=${locale}`);
+		await page.goto(`/sessions.html?catalog&search&multiHost&pinnedProject=search-project&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sessionsWindow = page.locator('.ash-sessions-window');
 		const mac = await page.locator('.ash-workbench').getAttribute('data-os') === 'mac';

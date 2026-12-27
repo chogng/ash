@@ -22,6 +22,7 @@ export interface ISessionWorktreeQueryOptions {
 }
 
 export interface ISessionCreateOptions {
+	readonly windowMode?: 'chat' | 'code';
 	readonly access?: SessionAccess;
 	readonly agentId?: string;
 	/** The caller binds directly to the new thread and needs only its catalog record. */

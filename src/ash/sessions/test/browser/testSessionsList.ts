@@ -22,6 +22,8 @@ export function registerListNotificationServices(services: InstantiationService,
 }
 
 export class TestSessionsList extends SessionsList {
+	private readonly toolbarServices: InstantiationService;
+
 	constructor(...args: ConstructorParameters<typeof SessionsList>) {
 		const parent = args[23];
 		const services = createTestMenuToolbarServices(args[12], args[10], parent instanceof InstantiationService ? parent : undefined);
@@ -48,6 +50,15 @@ export class TestSessionsList extends SessionsList {
 			services.dispose();
 			throw error;
 		}
-		this._register(services);
+		this.toolbarServices = services;
+	}
+
+	protected override disposeCore(): void {
+		// Releasing pinned project rows resets toolbar actions through these services.
+		try {
+			super.disposeCore();
+		} finally {
+			this.toolbarServices.dispose();
+		}
 	}
 }

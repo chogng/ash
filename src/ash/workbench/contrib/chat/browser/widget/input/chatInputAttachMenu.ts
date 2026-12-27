@@ -230,7 +230,7 @@ export class ChatInputAttachMenu extends Disposable {
 		const items: SubmenuItemDef[] = [];
 		try {
 			if (this.projectService) {
-				const summaries = await this.projectService.list().catch(() => []);
+				const summaries = await this.projectService.list('chat').catch(() => []);
 				const active = summaries.filter(p => !p.archived);
 				for (const project of active) {
 					items.push({

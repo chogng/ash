@@ -51,7 +51,9 @@ function selectedProject(projects: IProjectsViewService, state: ChatDraftProject
 	const project = state.project;
 	if (!project) return undefined;
 	if (project.source === 'provider') return state.providerProjects?.find(choice => choice.id === project.id);
-	const local = projects.state.get().projects.find(choice => choice.id === project.id);
+	const catalog = projects.state.get();
+	if (catalog.scope === 'code') return undefined;
+	const local = catalog.projects.find(choice => choice.id === project.id);
 	return local && { name: local.name, appearance: local };
 }
 
@@ -164,7 +166,7 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 	}
 
 	private draftGuard(state: ChatDraftProjectPickerState): () => boolean {
-		return () => !this.isDisposed && this.action.enabled && this.source.state.get()?.identity === state.identity;
+		return () => !this.isDisposed && this.projects.state.get().scope !== 'code' && this.action.enabled && this.source.state.get()?.identity === state.identity;
 	}
 
 	private choose(project: ChatDraftProjectRef | undefined): void {
@@ -177,7 +179,9 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 	}
 
 	private getProjectActions(state: ChatDraftProjectPickerState, isCurrent: () => boolean): IAction[] {
-		const local = this.projects.state.get().projects.filter(project => !project.archived);
+		const catalog = this.projects.state.get();
+		if (catalog.scope === 'code') return [];
+		const local = catalog.projects.filter(project => !project.archived);
 		const choices: readonly ProjectChoice[] = [
 			...local.map(project => ({ source: 'ash' as const, id: project.id, name: project.name, appearance: project })),
 			...(state.providerProjects ?? []).map(project => ({ source: 'provider' as const, ...project })),

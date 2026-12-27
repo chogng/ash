@@ -85,7 +85,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(calls, ['browser', 'desktop']);
 	});
 
-	test('switching modes follows the selected thread in both directions', async () => {
+	test('switching modes preserves each host selection without opening the other thread', async () => {
 		const opened: string[] = [];
 		const session = createSession({
 			sessionId: 'same', title: 'Task', status: 'active', nextApprovalMode: 'manual',
@@ -102,9 +102,10 @@ suite('AgentWindowService lifecycle and focus', () => {
 		using chat = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, () => fixture.service.openEntry({ ...chatEntry, chatSource: ASH_CHAT_SOURCE }));
 		await fixture.service.open('chat');
 		await fixture.service.open('code');
-		await fixture.service.openEntry(documentEntry);
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		await fixture.service.open('chat');
-		assert.deepEqual(opened, ['code/same/peer', 'chat/same/root']);
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
+		assert.deepEqual(opened, []);
 	});
 
 	test('a delayed Chat entry cannot finish after a later Code switch', async () => {

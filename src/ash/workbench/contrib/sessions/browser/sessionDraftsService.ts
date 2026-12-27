@@ -83,10 +83,11 @@ export class SessionDraftsService implements ISessionDraftsService {
 		}
 	}
 
-	async open(id: string, options: IOpenSessionOptions = { reveal: 'code' }): Promise<void> {
+	async open(id: string, options?: IOpenSessionOptions): Promise<void> {
 		// Search and history results can outlive a promotion, discard or switch to the draft.
-		if (!this.drafts.get().some(item => item.id === id)) return;
-		if (this.view) await this.view.openUntitledSession(id, options);
+		const item = this.drafts.get().find(item => item.id === id);
+		if (!item) return;
+		if (this.view) await this.view.openUntitledSession(id, item.draft.mode === 'chat' ? undefined : options ?? { reveal: 'code' });
 		else this.sessions.selectUntitledSession(id);
 	}
 }

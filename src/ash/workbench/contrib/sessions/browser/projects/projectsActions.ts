@@ -1,3 +1,4 @@
+import { getSessionWindowMode } from '../../../../services/sessions/common/session.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -16,7 +17,7 @@ import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { menuDeleteKey } from '../menus.js';
-import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
+import { getAgentWindowMode } from '../../common/sessionContextKeys.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
@@ -114,30 +115,32 @@ export function bindProjectMenuContext(context: IContextKeyService, target: Side
 }
 
 async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: string, action: 'archive' | 'remove'): Promise<boolean> {
-	const codeContext = action === 'remove' ? accessor.get(IContextKeyService) : undefined;
-	if (codeContext && codeContext.getValue(AgentWindowModeContext.key) !== 'code') return false;
+	const context = accessor.get(IContextKeyService);
+	const scope = getAgentWindowMode(context);
+	if (action === 'remove' && scope !== 'code') return false;
 	const dialogs = accessor.get(IDialogService);
 	const projects = accessor.get(IProjectService);
 	const view = action === 'archive' ? accessor.get(IProjectsViewService) : undefined;
 	const catalog = accessor.getOptional(IChatListCatalog);
 	const sessions = accessor.get(ISessionsManagementService);
-	const project = await projects.read(id);
+	const project = await projects.read(id, scope);
 	if (project.archived || !await confirmProjectAction(dialogs, project.name, action)) return false;
-	if (codeContext && codeContext.getValue(AgentWindowModeContext.key) !== 'code') return false;
+	if (getAgentWindowMode(context) !== scope) return false;
 	return finishProjectAction(project.name, action, async () => {
-		const current = await projects.read(id);
+		const current = await projects.read(id, scope);
 		if (current.archived) return action === 'archive';
 		if (current.sessionIds.length) {
 			await sessions.refresh();
 			await sessions.resolveSessions?.(current.sessionIds);
 			// Membership can change while the catalog is loading.
-			const latest = await projects.read(id);
+			const latest = await projects.read(id, scope);
 			if (latest.archived) return action === 'archive';
 			if (latest.revision !== current.revision) return false;
 			if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) return false;
 			// Durable Project membership uses the primary host's raw Session IDs.
 			const members = new Set(current.sessionIds);
-			const active = sessions.sessions.filter(session => !session.backendSessionId && session.isArchived.get() === false && members.has(session.sessionId));
+			const active = sessions.sessions.filter(session => !session.backendSessionId && getSessionWindowMode(session) === scope
+				&& session.isArchived.get() === false && members.has(session.sessionId));
 			const pending = active.values();
 			const failures: unknown[] = [];
 			// Keep the project and its membership available for retry if any archive fails.
@@ -155,7 +158,7 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 		}
 		const external = new Set(current.externalConversationIds);
 		if (external.size) {
-			const latest = await projects.read(id);
+			const latest = await projects.read(id, scope);
 			if (latest.archived) return action === 'archive';
 			if (latest.revision !== current.revision) return false;
 			let failure: unknown;
@@ -174,8 +177,9 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 				return false;
 			}
 		}
-		if (view) return view.archive(current);
-		await projects.remove(current);
+		if (view && getAgentWindowMode(context) === scope) return view.archive(current);
+		if (view) await projects.archive(current);
+		else await projects.remove(current);
 		return true;
 	});
 }
@@ -246,7 +250,7 @@ export class ProjectsActions extends Disposable {
 		const remove = localProject ? { removesContents: false, run: () => this.view.remove(localProject) } : operations?.remove;
 		return {
 			edit: localProject || operations?.editDetails || project.appearance ? () => this.editProject(
-				async signal => localProject ? { project: await this.projects.read(key) }
+				async signal => localProject ? { project: await this.projects.read(key, this.view.state.get().scope) }
 					: readCatalogProjectEdit(key, title, project.appearance, operations?.editDetails, signal), restore) : undefined,
 			archive: localProject || operations?.archive ? async () => {
 				if (await this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, key, localProject ? 'local' : 'catalog')) onRemoved();

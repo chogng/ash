@@ -12,7 +12,8 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation, type SessionNavigationIntent } from './sessionNavigation.js';
 import { hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../common/newChatDraftState.js';
-import { type ISessionComposerState, type ModelRef, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
+import { isWeb } from '../../../../base/common/platform.js';
+import { getSessionWindowMode, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../services/sessions/common/welcome.js';
@@ -63,7 +64,7 @@ export interface ISessionsService {
 	openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void>;
 	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void>;
 	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;
-	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: ISessionComposerState['forkSource']; }): ISessionComposerState;
+	openNewSession(title?: string, options?: { readonly mode?: AgentWindowMode; readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: ISessionComposerState['forkSource']; }): ISessionComposerState;
 	setChatSource(sourceId: string | undefined): void;
 	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore' | 'history'; }): void;
 	closeVisibleSelection(selection: SessionsViewSelection): void;
@@ -86,6 +87,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private readonly sessionService: ISessionsManagementService;
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	private readonly slots = new VisibleSessions(reference => this.resolve(reference), id => this.sessionService.getDraftSession(id));
+	private readonly webGrids = new Map<AgentWindowMode, ReturnType<VisibleSessions['snapshot']>>();
 	private readonly agentWindowMode = observableValue<AgentWindowMode>(this, 'chat');
 	private readonly conversationVisible = observableValue(this, true);
 	private readonly recency: SessionsRecencyHistory;
@@ -256,7 +258,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		if (reference?.kind === 'thread') {
 			const session = this.sessionService.getSession(reference.sessionId);
-			if (session && session.backendSessionId === undefined && session.isArchived.get() === false
+			if (session && session.backendSessionId === undefined && getSessionWindowMode(session) === 'chat' && session.isArchived.get() === false
 				&& session.chats.get().some(chat => chat.threadId === reference.threadId && chat.isArchived.get() === false)) {
 				return { kind: 'session', active: { session, threadId: reference.threadId } };
 			}
@@ -340,10 +342,23 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	setAgentWindowMode(mode: AgentWindowMode): void {
-		if (this.agentWindowMode.get() === mode) return;
-		// Switching shells supersedes pending opens without changing the visible conversations.
+		const previous = this.agentWindowMode.get();
+		if (previous === mode) return;
 		this.agentWindowMode.set(mode);
 		this._navigationRevision++;
+		// On the web both surfaces use the same grid. Desktop retains a separate Chat pane.
+		if (isWeb && this.initialized && !CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+			const selected = this.activeSelection;
+			const owner = selected?.kind === 'session' ? getSessionWindowMode(selected.active.session) : selected?.session.mode;
+			if (owner !== mode) {
+				this.webGrids.set(previous, this.slots.snapshot());
+				const saved = this.webGrids.get(mode);
+				this.slots.restore(saved?.references.map(reference => this.materializedReference(reference)) ?? [], saved?.active ?? 0, this.catalogUnavailable);
+				if (this.activeSelection) this.updateManagementSelection(referenceForSelection(this.activeSelection));
+				else if (!this.slots.hasSlots) this.openNewSession(undefined, { mode, source: 'restore' });
+				this.saveState();
+			}
+		}
 		this._onDidChange.fire();
 	}
 
@@ -381,7 +396,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 				}
 			}
 
-			const restored = activeSelection(this.sessionService);
+			const restored = activeSelection(this.sessionService, isWeb ? this.agentWindowMode.get() : 'code');
 			const alreadyOpen = restored && this.slots.find(reference => referenceKey(reference) === selectionKey(restored));
 			if (!this.storedState && restored && !alreadyOpen && !this.activeSelection) {
 				this.select(restored, 'open', 'automatic');
@@ -455,6 +470,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		await this.openReference({ kind: 'untitled', untitledSessionId }, options);
 	}
 	openNewSession(title?: string, options?: Parameters<ISessionsService['openNewSession']>[1]): ISessionComposerState {
+		if (isWeb && !options?.mode) options = { ...options, mode: this.agentWindowMode.get() };
 		const session = this.sessionService.createNewSession(title, options?.workspace, options?.providerId, true, options?.forkSource, options).composer!;
 		this.select({ kind: 'untitled', session }, options?.sideBySide ? 'add' : 'open', options?.source === 'restore' ? 'automatic' : 'explicit');
 		return session;
@@ -741,16 +757,18 @@ export class SessionsService extends Disposable implements ISessionsService {
 			return session ? { kind: 'untitled', session } : undefined;
 		}
 		const session = this.sessionService.getSession(reference.sessionId);
+		if (session && getSessionWindowMode(session) === 'chat' && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) return undefined;
 		const thread = session?.getChat(reference.threadId);
 		if (!session || session.isArchived.get() || !thread || thread.isArchived.get() !== false) return undefined;
 		return { kind: 'session', active: { session, threadId: thread.threadId }, ...(reference.sideThread ? { sideThread: true } : {}) };
 	}
 }
 
-function activeSelection(sessionService: ISessionsManagementService): SessionsViewSelection | undefined {
+function activeSelection(sessionService: ISessionsManagementService, mode: AgentWindowMode): SessionsViewSelection | undefined {
 	const untitled = sessionService.activeUntitledSession;
 	if (untitled) return { kind: 'untitled', session: untitled };
 	const active = sessionService.active;
+	if (active && getSessionWindowMode(active.session) !== mode) return undefined;
 	return active?.session.isArchived.get() === false && active.session.chats.get().some(thread => thread.threadId === active.threadId && thread.isArchived.get() === false)
 		? { kind: 'session', active }
 		: undefined;

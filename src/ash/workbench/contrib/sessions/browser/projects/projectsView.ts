@@ -1,5 +1,5 @@
 import type { IObservable } from '../../../../../base/common/observable.js';
-import type { Project, ProjectAppearance, ProjectMaterial, ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import type { Project, ProjectAppearance, ProjectMaterial, ProjectScope, ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../../nls.js';
 
@@ -12,6 +12,7 @@ export interface CatalogProjectAppearance extends ProjectAppearance {
 }
 
 export interface ProjectsState {
+	readonly scope: ProjectScope;
 	readonly projects: readonly ProjectSummary[];
 	readonly selectedId: string | undefined;
 	readonly conversationProjectId?: string;
@@ -23,7 +24,7 @@ export interface ProjectsState {
 	readonly message: string | undefined;
 }
 
-/** Shared Projects navigation and view state; IProjectService owns the durable catalog. */
+/** Projects navigation and view state for the current Agent Window mode. */
 export interface IProjectsViewService {
 	readonly state: IObservable<ProjectsState>;
 	setSortOrder(sortOrder: ProjectSortOrder): void;

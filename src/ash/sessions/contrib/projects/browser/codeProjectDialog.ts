@@ -44,7 +44,7 @@ export class CodeProjectDialog {
 		let base: Project | undefined;
 		if (editing) {
 			try {
-				base = await this.projects.read(editProjectId);
+				base = await this.projects.read(editProjectId, 'code');
 			} catch (error) {
 				if (store.isDisposed) return;
 				throw error;
@@ -66,7 +66,7 @@ export class CodeProjectDialog {
 			inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'form',
 		}));
 		description.value = base?.description ?? '';
-		const folders = createProjectFoldersField(this.services, store, name, feedback, updateSubmit, base);
+		const folders = createProjectFoldersField(this.services, store, name, feedback, 'code', updateSubmit, base);
 		form.append(folders.element);
 		const repositories = createProjectRepositories(form, store, base?.repositoryUrls ?? []);
 		form.append(feedback);

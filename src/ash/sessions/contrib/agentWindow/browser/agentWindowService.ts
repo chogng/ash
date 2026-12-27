@@ -47,7 +47,7 @@ import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/bro
 import { isSessionTerminal, registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
 import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 
 export const documentEntry: IAgentWindowEntry = {
@@ -654,22 +654,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		// A contributed Chat source may resolve its selection before asking to compose the page.
 		const switching = this.modeSwitchQueue.then(async () => {
 			if (this.isDisposed) return;
-			// Mode switches follow the visible native thread. Explicit opens and restoration
-			// use openEntry with their own target and never inherit a background selection.
-			const entry = this.activeEntry.get();
-			if (mode === 'code' && entry?.chatSource === ASH_CHAT_SOURCE) {
-				const current = this.sessions.compactPane.selection.get();
-				if (current?.kind === 'session') {
-					const { session, threadId } = current.active;
-					return this.sessions.openThread(session.sessionId, threadId, { reveal: 'code' });
-				}
-			}
-			if (mode === 'chat' && entry?.agentWindowMode === 'code' && !entry.chatSource && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
-				const current = this.sessions.codeHost.selection.get();
-				if (current?.kind === 'session' && current.active.session.backendSessionId === undefined) {
-					this.sessions.selectChatThread(current.active.session.sessionId, current.active.threadId);
-				}
-			}
+			// Each host keeps its own selection, including unsent drafts.
 			if (mode === 'chat') await this.commands.executeCommand(this.chatEntryCommand);
 			else await this.openEntry(documentEntry);
 		});

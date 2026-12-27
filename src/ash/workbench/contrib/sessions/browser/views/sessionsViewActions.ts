@@ -18,7 +18,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../common/sessionContextKeys.js';
+import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext, getAgentWindowMode } from '../../common/sessionContextKeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -224,7 +224,7 @@ export function registerSessionsViewActions(): void {
 			});
 			const stillCurrent = () => !pageChanged && revision === sessions.navigationRevision;
 			try {
-				const project = await projects.read(projectId);
+				const project = await projects.read(projectId, 'code');
 				if (!stillCurrent()) return;
 				if (project.archived) {
 					throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
@@ -253,13 +253,17 @@ export function registerSessionsViewActions(): void {
 			const input = accessor.get(IQuickInputService);
 			const commands = accessor.get(ICommandService);
 			const id = isRecord(argument) && 'untitledSessionId' in argument ? undefined : getAgentSessionId(argument);
-			const current = () => !id || sessions.sessions.some(item => item.sessionId === id && item.isArchived.get() === false && !item.backendSessionId);
+			const context = accessor.get(IContextKeyService);
+			const scope = getAgentWindowMode(context);
+			const current = () => getAgentWindowMode(context) === scope
+				&& (!id || sessions.sessions.some(item => item.sessionId === id && item.isArchived.get() === false && !item.backendSessionId));
 			if (!current()) return;
 			const from = isRecord(creation) && typeof creation.from === 'string' ? creation.from : undefined;
 			let create = isRecord(creation) && creation.choice === 'new';
 			let destination: string | undefined;
 			if (!create) {
-				const available = (await projects.list()).filter(project => !project.archived && !project.sessionIds?.includes(id ?? ''));
+				const available = (await projects.list(scope)).filter(project => !project.archived && !project.sessionIds?.includes(id ?? ''));
+				if (!current()) return;
 				const selected = await pickSessionDestination(input, localize('sessions.list.addToProject', 'Add to project'), [
 					...available.map(project => ({ label: project.name, id: project.id })),
 					{ label: newProjectLabel(), id: 'new', create: true },
@@ -271,6 +275,7 @@ export function registerSessionsViewActions(): void {
 			if (create) destination = (await createProjectForSelection(commands, current))?.projectId;
 			if (!destination || !current()) return;
 			const session = await target.resolve();
+			if (!current()) return;
 			if (session.backendSessionId) throw new Error(localize('sessions.list.projectHost', 'Projects can only include chats from this host.'));
 			await commands.executeCommand('agentSession.changeProject', session.sessionId, from, destination);
 		}
@@ -281,6 +286,8 @@ export function registerSessionsViewActions(): void {
 
 		if (from === to) return;
 		const projects = accessor.get(IProjectService);
+		const context = accessor.get(IContextKeyService);
+		const scope = getAgentWindowMode(context);
 		const sessions = accessor.get(ISessionsManagementService);
 		const current = () => {
 			const target = getActiveSessionById(sessions, id);
@@ -290,20 +297,21 @@ export function registerSessionsViewActions(): void {
 		if (!session) return;
 		const directory = (item: ISession | undefined) => (item?.privateWorkspace.get() ?? item?.workspace.get())?.root;
 		const services = directory(session) ? workspaceServices(accessor) : undefined;
-		const destination = to ? await projects.read(to) : undefined;
-		if (destination?.archived || from && !(await projects.read(from)).sessionIds.includes(id)) {
+		const destination = to ? await projects.read(to, scope) : undefined;
+		if (destination?.archived || from && !(await projects.read(from, scope)).sessionIds.includes(id)) {
 			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 		}
 		const primary = destination && (destination.primaryFolder ?? projectFolders(destination)[0]);
 		const previous = directory(session);
 		const root = primary?.fsPath ?? await sessions.getPrivateSessionFolder?.(id);
+		if (getAgentWindowMode(context) !== scope) return;
 		const change = root !== undefined && (!previous || !extUriBiasedIgnorePathCase.isEqual(URI.file(previous), URI.file(root)));
 		if (change) {
 			if (!sessions.canChangeDirectory?.(id) || !sessions.changeDirectory) {
 				throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.changeUnavailable' }, 'This session cannot change directories right now.'));
 			}
 			if (services && !await confirmWorkspaceChange(services, session, root)) return;
-			if (!current() || directory(current()) !== previous) return;
+			if (getAgentWindowMode(context) !== scope || !current() || directory(current()) !== previous) return;
 			await sessions.changeDirectory(id, root);
 		}
 		try {

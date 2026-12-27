@@ -15,7 +15,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { observableValue } from '../../../../../base/common/observable.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { resetNlsResolver } from '../../../../../nls.js';
 import { ChatSessionArchiveActionWordingSettingId } from '../../../../../platform/chat/common/sessionArchiveActions.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -23,6 +23,7 @@ import { IProgressService } from '../../../../../platform/progress/common/progre
 import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { ISessionDraftsService, SessionDraftsService } from '../../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
@@ -137,6 +138,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 async function historyFixture(wording: 'archive' | 'done', archived = true) {
 	const current = await fixture(wording, archived);
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
+	current.services.registerSingleton(ISessionDraftsService, () => current.services.createInstance(SessionDraftsService, undefined, constObservable(false)));
 	current.services.registerSingleton(IAgentSessionsService, () => current.services.createInstance(descriptor));
 
 	current.services.registerInstance(IViewsService, { focusView: async () => true } as unknown as IViewsService);
@@ -490,7 +492,7 @@ test('Session naming retains its captured Session across navigation and cancella
 });
 
 
-test('a folder project reuses the shared project and switches the working folder after confirmation', async () => {
+test('a folder project reuses an existing project and switches the working folder after confirmation', async () => {
 	using current = await fixture('archive');
 	const folder = URI.file('/selected');
 	const project: Project = {
@@ -584,7 +586,7 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	projectPicker.accept();
 	await projectAction;
 	assert.deepEqual(added, [[9, 'second']]);
-	assert.deepEqual(projectRequests, [[], ['project']]);
+	assert.deepEqual(projectRequests, [['code'], ['project', 'code']]);
 	const groupAction = current.commands.executeCommand('agentSession.moveToGroup', 'second');
 	const groupPicker = await pickerFor(current.quickInput);
 	groupPicker.activeItems = [groupPicker.items[2] as IQuickPickItem];

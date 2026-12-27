@@ -1,3 +1,4 @@
+import { isWeb } from '../../../../base/common/platform.js';
 import type { ISessionComposerState } from './session.js';
 
 /** Commands and navigation identifiers shared by the Chat workspace and its conversation sources. */
@@ -15,7 +16,7 @@ export const ASH_CHAT_SELECTED_CONTEXT = 'sessions.activity.ashChatSelected';
 /** Compact Chat scopes both untitled and promoted input separately from the Code grid. */
 export function sessionDraftInputId(draft: Pick<ISessionComposerState, 'mode' | 'untitledSessionId'>, threadId?: string): string {
 	const identity = threadId ?? `untitled:${draft.untitledSessionId}`;
-	return draft.mode === 'chat' ? `ash-chat:${identity}` : identity;
+	return !isWeb && draft.mode === 'chat' ? `ash-chat:${identity}` : identity;
 }
 
 export const SIDE_CHAT_EDITOR_INPUT_ID = 'sessions.editorInput.sideChat';

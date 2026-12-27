@@ -34,7 +34,7 @@ import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { constObservable, derived, observableValue } from '../../../src/ash/base/common/observable.js';
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
-import type { Project } from '../../../src/ash/platform/projects/common/projectService.js';
+import type { Project, ProjectScope } from '../../../src/ash/platform/projects/common/projectService.js';
 import type { ChatListSnapshot, ChatListSource } from '../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IUpdateService, type UpdateCheckResult, type UpdateReadyResult, type UpdateState } from '../../../src/ash/platform/update/common/updateService.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
@@ -44,6 +44,7 @@ import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browse
 import type { ArtifactResource } from '../../../src/ash/platform/artifactCatalog/common/artifactCatalog.js';
 import { IArtifactCatalogService } from '../../../src/ash/workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import type { } from '../../../src/ash/workbench/browser/web.api.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
 import { codeSessionsProfile } from '../../../src/ash/code/common/codeSessionsProfile.js';
 import { setNlsMessages } from '../../../src/ash/nls.js';
 import { productLanguagePackCatalogs } from '../../../src/ash/workbench/services/localization/common/localizationCatalogs.js';
@@ -451,6 +452,18 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		private readonly loaded = observableValue(this, false);
 		private readonly member = observableValue(this, true);
 		readonly snapshot = derived<ChatListSnapshot>(reader => {
+const pinnedProjects = new URL(location.href).searchParams.getAll('pinnedProject');
+if (pinnedProjects.length) {
+	registerWorkbenchServiceContribution({
+		service: createServiceIdentifier('test.pinnedProjects'),
+		dependencies: [IStorageService],
+		install: ({ container }) => {
+			const storage = container.get(IStorageService);
+			for (const id of pinnedProjects) storage.store(`sessions.projects.pinned.${id}`, true, StorageScope.PROFILE, StorageTarget.USER);
+			return pinnedProjects;
+		},
+	});
+}
 			const loaded = this.loaded.read(reader);
 			return {
 				entries: projectRecents ? [{
@@ -472,7 +485,10 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		});
 	});
 	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [[remote]]);
-	const projects = new Map<string, Project>();
+	const projects = new Map<string, Project & { scope?: ProjectScope; }>();
+	if (new URL(location.href).searchParams.has('chatProject')) {
+		projects.set('chat-project', { id: 'chat-project', name: 'Chat project', scope: 'chat', description: '', materials: [], revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
+	}
 	if (projectRecents === 'local') {
 		projects.set('local-research', {
 			id: 'local-research', name: 'Local research', description: '', revision: 1, archived: false,
@@ -536,14 +552,24 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	const defaultProjectFolders = new URL(location.href).searchParams.has('defaultProjectFolders');
 	if (defaultProjectFolders) {
 		const { IProjectFolderService } = await import('../../../src/ash/platform/storage/common/profileStorageService.js');
-		const path = (name: string, index: number) => '/Documents/Ash/' + name + (index === 1 ? '' : ' ' + index);
+		const allocated = new Set<string>();
+		const path = (name: string, index: number) => {
+			let candidate: string;
+			do {
+				candidate = '/Documents/Ash/' + name + (index === 1 ? '' : ' ' + index);
+				index++;
+			} while (allocated.has(candidate));
+			return candidate;
+		};
 		registerWorkbenchServiceContribution({
 			service: IProjectFolderService, dependencies: [],
 			install: () => ({
 				preview: async (name, start) => path(name, start),
 				ensure: async (_id, name, start) => {
-					document.body.dataset.allocatedFolder = path(name, start);
-					return path(name, start);
+					const folder = path(name, start);
+					allocated.add(folder);
+					document.body.dataset.allocatedFolder = folder;
+					return folder;
 				},
 			}),
 		});
@@ -558,7 +584,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		const materials = codeProjectPrimary
 			? ['first', 'second'].map(name => ({ kind: 'folder' as const, name, resource: URI.file(`/workspace/${name}`) }))
 			: [];
-		projects.set(id, { id, name: 'Code project', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
+		projects.set(id, { id, name: 'Code project', scope: 'code', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
 	}
 	const catalogCreation = new URL(location.href).searchParams.has('catalogCreation');
 	if (codeProjectCreation || catalogCreation) {
@@ -593,10 +619,10 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		projects: {
 			...disconnectedApi.projects,
 			onDidChange: projectChanges.event,
-			list: async () => [...projects.values()],
-			read: async id => {
+			list: async scope => [...projects.values()].filter(project => !scope || (project.scope ?? 'chat') === scope),
+			read: async (id, scope) => {
 				const project = projects.get(id);
-				if (!project) throw new Error('Project not found');
+				if (!project || scope && (project.scope ?? 'chat') !== scope) throw new Error('Project not found');
 				return project;
 			},
 			create: async (id, name, description, materials, scope = 'chat', appearance, repositoryUrls) => {
@@ -621,7 +647,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 				}
 				const now = Date.now();
 				const project: Project = { id, name, description, materials, repositoryUrls, ...appearance, revision: 1, archived: false, createdAtMs: now, updatedAtMs: now, sessionCount: 0, sessionIds: [] };
-				projects.set(id, project);
+				projects.set(id, { ...project, scope });
 				projectChanges.fire();
 				return project;
 			},

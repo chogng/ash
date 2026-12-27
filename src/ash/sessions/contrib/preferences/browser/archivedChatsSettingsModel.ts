@@ -4,15 +4,18 @@ import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../..
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, observableFromEvent } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type ProjectScope, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { confirmSessionDeletion, runSessionAction, sessionArtifactConfirmation } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { getSessionWindowMode } from '../../../../workbench/services/sessions/common/session.js';
+import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ManagementSnapshot } from '../../../../workbench/services/management/browser/managementSections.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
@@ -20,16 +23,21 @@ import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource
 
 export const archivedChatsSettingsTitle = localize2({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived');
 
-class ArchiveProjects extends ManagementSnapshot<readonly ProjectSummary[]> {
-	constructor(projects: IProjectService, remote: IAppServerRemoteAgentService) {
+class ArchiveProjects extends ManagementSnapshot<{ scope: ProjectScope; items: readonly ProjectSummary[]; }> {
+	constructor(projects: IProjectService, remote: IAppServerRemoteAgentService, private readonly context: IContextKeyService) {
 		super(async () => {
-			const summaries = await projects.list();
-			return Promise.all(summaries.map(project => project.sessionIds || !project.sessionCount ? project : projects.read(project.id)));
+			const scope = getAgentWindowMode(context);
+			const summaries = await projects.list(scope);
+			const items = await Promise.all(summaries.map(project => project.sessionIds || !project.sessionCount ? project : projects.read(project.id, scope)));
+			return { scope, items };
 		}, remote);
 		this._register(projects.onDidChange(() => { void this.refresh(); }));
+		this._register(context.onDidChangeContext(event => {
+			if (event.keys.has(AgentWindowModeContext.key)) void this.refresh();
+		}));
 	}
 
-	get projects(): readonly ProjectSummary[] { return this.snapshot.value ?? []; }
+	get projects(): readonly ProjectSummary[] { return this.snapshot.value?.scope === getAgentWindowMode(this.context) ? this.snapshot.value.items : []; }
 	get loading(): boolean { return this.snapshot.kind === 'loading'; }
 	get failed(): boolean { return this.snapshot.kind === 'error'; }
 }
@@ -45,6 +53,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
+	private mode: ProjectScope;
 	private collection: 'sessions' | 'projects' = 'sessions';
 	private visible = false;
 	private pending = false;
@@ -69,7 +78,10 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		@IInstantiationService private readonly services: IInstantiationService,
 	) {
 		super();
-		this.projects = this._register(new ArchiveProjects(projectService, remote));
+		const context = services.get(IContextKeyService);
+		const windowMode = observableFromEvent(this, context.onDidChangeContext, () => getAgentWindowMode(context));
+		this.mode = windowMode.get();
+		this.projects = this._register(new ArchiveProjects(projectService, remote, context));
 		this._register(this.projects.onDidChange(() => { if (this.visible) this.updateRows(); }));
 		this._register(sessions.onDidChange(() => { if (this.visible && this.collection === 'sessions') this.updateRows(); }));
 		this._register(toDisposable(() => {
@@ -77,12 +89,14 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			this.bulkRequest?.abort();
 		}));
 		this._register(autorun(reader => {
+			const mode = windowMode.read(reader);
 			let current: typeof this.external;
-			for (const { archives } of catalog.sources) {
+			for (const { archives } of mode === 'chat' ? catalog.sources : []) {
 				const scope = archives?.scope.read(reader);
 				if (archives && scope) current ??= { source: archives, scope };
 			}
-			if (current?.source === this.external?.source && current?.scope === this.external?.scope) return;
+			if (this.mode === mode && current?.source === this.external?.source && current?.scope === this.external?.scope) return;
+			this.mode = mode;
 			this.external = current;
 			this.bulkRequest?.abort();
 			this.resetExternal();
@@ -291,7 +305,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	}
 
 	private archivedSessions() {
-		return this.sessions.sessions.filter(session => session.isArchived.get() === true);
+		return this.sessions.sessions.filter(session => getSessionWindowMode(session) === this.mode && session.isArchived.get() === true);
 	}
 
 	private row(source: 'local' | 'external', id: string, title: string, group: ManagementFormListRow['group'], restore: () => Promise<unknown>, remove: () => Promise<unknown>): ManagementFormListRow {

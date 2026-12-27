@@ -801,7 +801,7 @@ test('startup ignores retired draft keys and preserves a current draft', async (
 test('Artifacts canvas responds to wheel, drag and keyboard input', async ({ page }) => {
 	const creator = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true });
 	await creator.click();
-	await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
+	await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'library');
 	await expect(creator).toHaveAttribute('aria-current', 'page');
 	await expect(page.locator('.ash-sessions-list:visible')).toBeVisible();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
@@ -1528,8 +1528,8 @@ for (const locale of ['en', 'zh-CN'])
 			expect(
 				await heading.evaluate(element => {
 					const label = element.querySelector('.ash-sessions-list-section-label')!.getBoundingClientRect();
-					const icon = element.querySelector('.ash-sessions-list-section-icon')!.getBoundingClientRect();
-					return icon.left >= label.right && icon.left - label.right <= 10;
+					const chevron = element.querySelector('.ash-sidebar-group-chevron')!.getBoundingClientRect();
+					return chevron.left >= label.right && chevron.left - label.right <= 10;
 				}),
 			).toBe(true);
 		}
@@ -1547,7 +1547,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(taskB).toHaveCount(1);
 		await expect(page.locator('[data-part="sidebar"]').getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true })).toBeVisible();
 		const projectToggle = projects.locator(':scope > h3 button');
-		const projectChevron = projectToggle.locator('.ash-sessions-list-section-icon');
+		const projectChevron = projectToggle.locator('.ash-sidebar-group-chevron');
 		await expect(projectChevron).toHaveCSS('width', '20px');
 		await expect(projectChevron).toHaveCSS('height', '20px');
 		await expect(projectChevron).toHaveCSS('visibility', 'visible');

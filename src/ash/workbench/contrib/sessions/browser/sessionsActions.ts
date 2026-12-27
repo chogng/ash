@@ -23,6 +23,7 @@ import { groupSessionsForPicker, pickSessionDestination, type ISessionPickItem }
 import { runSessionsListMove } from './views/sessionsListChatMove.js';
 import { Menus } from './menus.js';
 import type { Event } from '../../../../base/common/event.js';
+import { getSessionWindowMode } from '../../../services/sessions/common/session.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../services/sessions/common/chatWorkspace.js';
 import { AgentWindowModeContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../common/sessionContextKeys.js';
 
@@ -118,11 +119,8 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 	picker.ariaLabel = picker.placeholder;
 	picker.sortByLabel = false;
 	const selected = nativeChat ? sessions.compactPane.selection.get() : sessions.codeHost.selection.get();
-	const candidates = catalog.sessions.filter(session => {
-		if (mode === 'code') return true;
-		if (nativeChat) return session.backendSessionId === undefined;
-		return true;
-	});
+	const candidates = catalog.sessions.filter(session => getSessionWindowMode(session) === mode
+		&& (!nativeChat || session.backendSessionId === undefined));
 	const groups = groupSessionsForPicker(candidates, sessions.recentSessions, selected?.kind === 'session'
 		? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined);
 	picker.items = [

@@ -21,9 +21,9 @@ import type { IResolvedSessionPullRequest } from '../../../../../workbench/contr
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { SessionsSearchModel, type SearchResult } from '../../browser/searchModel.js';
 
-function fixture() {
+function fixture(scope: 'chat' | 'code' = 'code') {
 	const session: ISession = createSession({
-		sessionId: 'alpha', title: 'Alpha review', providerLabel: 'Host A', status: 'active', nextApprovalMode: 'manual', agentTree: [],
+		sessionId: 'alpha', windowMode: 'code', title: 'Alpha review', providerLabel: 'Host A', status: 'active', nextApprovalMode: 'manual', agentTree: [],
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' } },
 			{ threadId: 'archived', status: 'archived', origin: { type: 'root' } },
@@ -31,6 +31,7 @@ function fixture() {
 	});
 	const sessions = { ...testSessionLookup, onDidChange: Event.None, sessions: [session, copySession(session, { sessionId: 'old', title: 'Old review', status: 'archived' })], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
+		scope,
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
 		sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
 	});
@@ -176,7 +177,7 @@ suite('Sessions search model', () => {
 	});
 
 	test('Chats searches provider projects and opens the matching conversation through its source', async () => {
-		const source = fixture();
+		const source = fixture('chat');
 		let opened = false;
 		source.snapshot.set({
 			projects: [{ id: 'website', title: 'Website project', history: { state: 'complete' } }],
@@ -188,8 +189,9 @@ suite('Sessions search model', () => {
 		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setQuery('website design');
 		assert.deepEqual(model.state.get().results.map(result => result.id), ['plugin:one']);
-		model.setCategory('sessions');
+		source.projectState.set({ ...source.projectState.get(), scope: 'code' });
 		assert.deepEqual(model.state.get().results, []);
+		source.projectState.set({ ...source.projectState.get(), scope: 'chat' });
 		model.setCategory('chats');
 		const [result] = model.state.get().results;
 		assert.equal(result.description, 'Website project');
@@ -201,9 +203,9 @@ suite('Sessions search model', () => {
 		assert.deepEqual(model.state.get().results, []);
 	});
 
-	test('Chats and Sessions match their own conversations and drafts by shared project name', () => {
-		const source = fixture();
-		const project = { ...source.projectState.get().projects[0], sessionCount: 2, sessionIds: ['alpha', 'native'] };
+	test('search only matches conversations and drafts in the current mode for identically named projects', () => {
+		const source = fixture('chat');
+		const project = { ...source.projectState.get().projects[0], sessionCount: 1, sessionIds: ['native'] };
 		source.projectState.set({ ...source.projectState.get(), projects: [project] });
 		source.snapshot.set({
 			entries: [{
@@ -221,14 +223,16 @@ suite('Sessions search model', () => {
 		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
 		model.setQuery('beta');
 		const ids = () => model.state.get().results.map(result => result.id);
-		assert.deepEqual(ids(), ['ash:native', 'session:alpha:root', 'project:beta']);
+		assert.deepEqual(ids(), ['ash:native', 'project:beta']);
 		source.draftService.drafts.set(sessions.untitledSessions.map(draft => ({
 			pendingSession: true, kind: 'draft', draft, id: draft.untitledSessionId, title: draft.title, open: async () => { },
 		})));
-		assert.deepEqual(ids(), ['ash:native', 'draft:one', 'draft:two', 'session:alpha:root', 'project:beta']);
+		assert.deepEqual(ids(), ['ash:native', 'draft:one', 'project:beta']);
 		model.setCategory('chats');
 		assert.deepEqual(ids(), ['ash:native', 'draft:one']);
 		assert.equal(model.state.get().results[0].updatedAt, 10);
+		source.projectState.set({ ...source.projectState.get(), scope: 'code', projects: [{ ...project, sessionIds: ['alpha'] }] });
+		assert.deepEqual(ids(), ['draft:two', 'session:alpha:root', 'project:beta']);
 		model.setCategory('sessions');
 		assert.deepEqual(ids(), ['draft:two', 'session:alpha:root']);
 		assert.equal(model.state.get().results[1].updatedAt, 30);
@@ -236,24 +240,24 @@ suite('Sessions search model', () => {
 		assert.deepEqual(ids(), []);
 	});
 
-	test('both modes find the same threads outside the loaded catalog', async () => {
+	test('history hits outside the loaded catalog stay in their creating mode', async () => {
 		const source = fixture();
 		const [alpha] = source.sessions.sessions;
 		const session = copySession(alpha, { sessionId: 'unloaded', chats: [copyChat(alpha.chats.get()[0]!, { updatedAt: new Date(42) })] });
 		let searches = 0;
 		source.sessions.searchSessions = async () => {
 			searches++;
-			return [session, { ...session, sessionId: 'native' }];
+			return [session, copySession(session, { windowMode: 'chat', sessionId: 'native' })];
 		};
 		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
+		source.projectState.set({ ...source.projectState.get(), scope: 'chat' });
 		model.setQuery('message');
-		model.setCategory('chats');
 		await expect.poll(() => model.state.get().loading).toBe(false);
-		assert.deepEqual(model.state.get().results.map(entry => entry.target), ['unloaded', 'native'].map(sessionId => ({ kind: 'session', sessionId, threadId: 'root', chat: true })));
+		assert.deepEqual(model.state.get().results.map(entry => entry.target), [{ kind: 'session', sessionId: 'native', threadId: 'root', chat: true }]);
 		assert.equal(model.state.get().results[0].updatedAt, 42);
-		model.setCategory('sessions');
+		source.projectState.set({ ...source.projectState.get(), scope: 'code' });
 		await expect.poll(() => model.state.get().loading).toBe(false);
-		assert.deepEqual(model.state.get().results.map(entry => entry.target), ['unloaded', 'native'].map(sessionId => ({ kind: 'session', sessionId, threadId: 'root' })));
+		assert.deepEqual(model.state.get().results.map(entry => entry.target), [{ kind: 'session', sessionId: 'unloaded', threadId: 'root' }]);
 		assert.equal(searches, 1);
 	});
 
@@ -269,6 +273,27 @@ suite('Sessions search model', () => {
 
 suite('Conversation search results', () => {
 	const browser = useBrowserTests();
+
+	test('switching modes keeps each unsent input in its own composer', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const switcher = page.locator('.ash-window-mode-control');
+		const composer = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
+		await composer.getByRole('textbox').focus();
+		await page.keyboard.insertText('Chat notes');
+		await expect(composer).toContainText('Chat notes');
+		await switcher.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(composer).not.toContainText('Chat notes');
+		await composer.getByRole('textbox').focus();
+		await page.keyboard.insertText('Code notes');
+		await expect(composer).toContainText('Code notes');
+		await switcher.getByRole('button').first().click();
+		await expect(composer).toContainText('Chat notes');
+		await switcher.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(composer).toContainText('Code notes');
+	});
 
 	test('only occupied drafts appear in search and opening one restores its input', async () => {
 		const { page } = browser;
@@ -334,12 +359,12 @@ suite('Conversation search results', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&search&sidebarGroups&sessionHover');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('[data-action-id="sessions.search"] button').press('Enter');
 		const dialog = page.locator('.ash-sessions-search-dialog:visible');
 		const input = dialog.getByRole('combobox');
 		await input.fill('Task from');
-		await dialog.getByRole('tab', { name: 'Chats', exact: true }).click();
-		await expect(dialog.getByRole('option')).toHaveCount(0);
+		await expect(dialog.getByRole('tab', { name: 'Chats', exact: true })).toHaveCount(0);
 		await dialog.getByRole('tab', { name: 'Sessions', exact: true }).click();
 		const options = dialog.getByRole('option');
 		await expect(options).toHaveCount(2);

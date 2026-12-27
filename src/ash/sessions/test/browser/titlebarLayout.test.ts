@@ -50,10 +50,10 @@ suite('Sessions native titlebar layout', () => {
 
 	async function openProject(): Promise<Locator> {
 		const { page } = browser;
-		await page.goto('/sessions.html?projectCreation&codeProjectEdit');
+		await page.goto('/sessions.html?projectCreation&chatProject');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-		await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Chat project', exact: true }).click();
 		return page.getByRole('navigation', { name: 'Project breadcrumbs' });
 	}
 
@@ -81,7 +81,7 @@ suite('Sessions native titlebar layout', () => {
 			await current.dblclick();
 			await input.fill('Uncommitted name');
 		}, input);
-		await expect(current).toHaveText('Code project');
+		await expect(current).toHaveText('Chat project');
 		const switcher = trail.getByRole('button', { name: 'Switch project' });
 		await expectTitlebarDismissal(() => switcher.click(), page.getByRole('searchbox', { name: 'Search projects' }));
 		await expect(switcher).toHaveAttribute('aria-expanded', 'false');

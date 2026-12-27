@@ -249,7 +249,7 @@ export class SessionsSearchPicker extends Disposable {
 				const state = this.model.state.read(reader);
 				const restoring = this.restoring.read(reader);
 				const error = this.openError.read(reader) ?? state.error;
-				categories.setTabs(categoryTabs, state.category);
+				categories.setTabs(categoryTabs.filter(tab => tab.id !== (state.scope === 'chat' ? 'sessions' : 'chats')), state.category);
 				body.setAttribute('aria-labelledby', `${body.id}-${state.category}`);
 				this.results.items = state.results;
 				if (this.results.activeIndex < 0 && state.results.length) {

@@ -194,7 +194,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const sessionId = desktopChat.get() ? activeChat.get()?.sessionId : active?.session.sessionId;
 			if (sessionId && !getSessionById(management, sessionId)?.backendSessionId) {
 				const revision = sessions.navigationRevision;
-				const available = await raceCancellation(projects.list().catch(() => undefined), token);
+				const available = await raceCancellation(projects.list(surface).catch(() => undefined), token);
 				if (token.isCancellationRequested || revision !== sessions.navigationRevision || activeKey() !== key) return [];
 				if (available) {
 					const local = available.filter(project => !project.archived);

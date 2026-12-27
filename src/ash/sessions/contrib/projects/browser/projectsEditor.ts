@@ -177,7 +177,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this._register(autorun(reader => {
 			const state = this.projects.state.read(reader);
 			const id = state.conversationProjectId;
-			const groups = this.projectGroups.read(reader);
+			const groups = state.scope === 'chat' ? this.projectGroups.read(reader) : [];
 			const selected = groups.find(group => group.key === id);
 			const details = selected?.project?.details;
 			const load = this.catalogDetailsLoad.read(reader);
@@ -377,10 +377,10 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 
 	private render(state: ProjectsState, groups: readonly ChatListGroup[], selected: ChatListGroup | undefined,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
-		const pendingId = state.loading && !state.selected ? state.selectedId : undefined;
+		const pending = state.loading && !state.selected ? state.projects.find(project => project.id === state.selectedId && !project.archived) : undefined;
+		const pendingId = pending?.id;
 		const loadingProject = pendingId !== undefined;
-		const projectName = selected?.title ?? state.selected?.name
-			?? (pendingId && state.projects.find(project => project.id === pendingId && !project.archived)?.name);
+		const projectName = selected?.title ?? state.selected?.name ?? pending?.name;
 		const projectId = selected?.key ?? state.selected?.id ?? pendingId;
 		// Metadata can refresh while the editor has a selection or an IME composition.
 		// Keep the same detail DOM and composer in that case, replacing only its supporting content.
@@ -546,7 +546,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		};
 		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };
 		const conversations = h(document, 'div', { className: 'ash-projects-conversations' });
-		lifetime.add(this.instantiationService.createInstance(ProjectRecents, conversations, id));
+		if (this.projects.state.get().scope === 'chat') lifetime.add(this.instantiationService.createInstance(ProjectRecents, conversations, id));
 		element.append(conversations, h(document, 'div', { className: 'ash-projects-page' }, this.pageHeader, panels.overview, panels.sources));
 		this.body.append(element);
 		const detail: ProjectDetail = Object.assign(lifetime, { element, conversations, panels, instructions, memory, files });
@@ -568,7 +568,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		// dispose a successful sender before its scheduled conversation navigation.
 		if (!input || input.submitted && this.activeProjectInput !== input) {
 			this.projectInputs.deleteAndDispose(key);
-			input = this.instantiationService.createInstance(ProjectChatInput, layout.ownerDocument, composer ?? { projectId: id }, () => {
+			input = this.instantiationService.createInstance(ProjectChatInput, layout.ownerDocument, composer ?? { projectId: id, mode: this.projects.state.get().scope }, () => {
 				if (this.activeProjectInput !== input) return;
 				this.activeProjectInput = undefined;
 				this.projectInputs.deleteAndDispose(key);

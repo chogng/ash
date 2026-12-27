@@ -19,9 +19,9 @@ export class AppServerProjectService implements IProjectService {
 		);
 	}
 
-	public async list(): Promise<readonly ProjectSummary[]> {
+	public async list(scope: ProjectScope): Promise<readonly ProjectSummary[]> {
 		try {
-			const result = await appServerRequest(this.connection, 'project/list', {});
+			const result = await appServerRequest(this.connection, 'project/list', { scope });
 			return result.projects.map(project => ({
 				id: project.projectId, revision: project.revision, name: project.name, archived: project.status === 'archived', sessionCount: project.sessionCount,
 				createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
@@ -34,8 +34,8 @@ export class AppServerProjectService implements IProjectService {
 		} catch (error) { throw projectError(error); }
 	}
 
-	public async read(id: string): Promise<Project> {
-		try { return fromDto((await appServerRequest(this.connection, 'project/read', { projectId: id })).project); }
+	public async read(id: string, scope?: ProjectScope): Promise<Project> {
+		try { return fromDto((await appServerRequest(this.connection, 'project/read', { projectId: id, scope })).project); }
 		catch (error) { throw projectError(error); }
 	}
 
@@ -88,14 +88,14 @@ export class AppServerProjectService implements IProjectService {
 		if (fromProjectId === toProjectId) return;
 		try {
 			if (toProjectId) {
-				const destination = await this.read(toProjectId);
+				const destination = await this.read(toProjectId, 'chat');
 				if (!destination.externalConversationIds?.includes(conversationId)) {
 					await appServerRequest(this.connection, 'project/conversation/membership', {
 						commandId: generateUuid(), projectId: destination.id, expectedRevision: destination.revision, conversationId, membership: 'link',
 					});
 				}
 			} else if (fromProjectId) {
-				const source = await this.read(fromProjectId);
+				const source = await this.read(fromProjectId, 'chat');
 				if (source.externalConversationIds?.includes(conversationId)) {
 					await appServerRequest(this.connection, 'project/conversation/membership', {
 						commandId: generateUuid(), projectId: source.id, expectedRevision: source.revision, conversationId, membership: 'unlink',

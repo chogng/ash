@@ -13,7 +13,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project, type ProjectScope, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IProjectFolderService } from '../../../../platform/storage/common/profileStorageService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { maxProjectNameLength } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
@@ -32,7 +32,7 @@ function nextProjectNumber(projects: readonly ProjectSummary[]): number {
 
 /** Shared by the local Chat and Code forms. Only submitting a new project allocates a folder. */
 export function createProjectFoldersField(
-	services: IInstantiationService, store: DisposableStore, name: InputBox, feedback: HTMLElement, changed: () => void, base?: Project,
+	services: IInstantiationService, store: DisposableStore, name: InputBox, feedback: HTMLElement, scope: ProjectScope, changed: () => void, base?: Project,
 ) {
 	const document = feedback.ownerDocument;
 	const files = services.get(IFileDialogService);
@@ -107,7 +107,7 @@ export function createProjectFoldersField(
 		const request = version;
 		const typed = name.value.trim();
 		void (async () => {
-			const start = typed ? 1 : nextProjectNumber(await projects.list());
+			const start = typed ? 1 : nextProjectNumber(await projects.list(scope));
 			if (store.isDisposed || request !== version) return;
 			const path = allocated?.fsPath ?? await storage?.preview(typed || defaultName, start);
 			if (store.isDisposed || request !== version) return;
@@ -214,7 +214,7 @@ export function createProjectFoldersField(
 				if (!accepted || signal.aborted) return;
 				return { name: typed || firstFolderName() || defaultName, materials: selected };
 			}
-			const start = typed ? 1 : nextProjectNumber(await projects.list());
+			const start = typed ? 1 : nextProjectNumber(await projects.list(scope));
 			if (signal.aborted) return;
 			if (!storage) return { name: typed || (start === 1 ? defaultName : `${defaultName} ${start}`), materials: selected };
 			const resource = URI.file(await storage.ensure(id, typed || defaultName, start).catch(cause => {

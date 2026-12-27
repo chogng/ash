@@ -118,7 +118,7 @@ export class AutomationDialog extends Disposable {
 		if (canUseLocal && !explicit) {
 			const projectId = target?.projectId;
 			if (projectId) this.projectRoots.set(projectId, target.directory);
-			const available = projects.list().then(items => items.filter(item => !item.archived).map(item => {
+			const available = projects.list(chat ? 'chat' : 'code').then(items => items.filter(item => !item.archived).map(item => {
 				if (!chat && item.id !== projectId) {
 					const folder = item.primaryFolder ?? projectFolders(item)[0];
 					this.projectRoots.set(item.id, folder?.fsPath ?? '');

@@ -14,6 +14,8 @@ import { workflowScheduleLabel } from './workflowSchedule.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { WorkflowActivity, WorkflowRecord } from '../../../../platform/workflows/common/workflowService.js';
@@ -44,6 +46,7 @@ export class WorkflowOverview extends ViewPane {
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@ISessionsManagementService sessions: ISessionsManagementService,
 		@IProjectService projects: IProjectService,
+		@IContextKeyService contextKeys: IContextKeyService,
 		@ISymphonyService symphony: ISymphonyService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
@@ -88,7 +91,7 @@ export class WorkflowOverview extends ViewPane {
 				let generation = 0;
 				const loadProjects = async () => {
 					const revision = ++generation;
-					const result = await projects.list();
+					const result = await projects.list(getAgentWindowMode(contextKeys));
 					if (!frame.isDisposed && generation === revision) {
 						summaries = result;
 						refresh();

@@ -13,7 +13,7 @@ import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversation
 import { ISessionsListModelService, type ISessionsListRecentItem, type SessionListTarget, type SessionGrouping } from '../sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
-import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../chat/sessionWorkspaceProjects.js';
+import { projectForFolder, readCodeFolderAssignments, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../chat/sessionWorkspaceProjects.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { getSessionGroupIdOfSection, getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
@@ -40,7 +40,7 @@ import { IGitHubService } from '../github/githubService.js';
 import { getPullRequestLabel } from '../github/pullRequestIconStatus.js';
 import { getHighestPriorityPullRequestIcon } from '../../../../common/chatPullRequest.js';
 import { sessionManagementLabel, getSessionListStatus, getSessionsAggregateStatus, reorderChildren, sessionBucket, sortSessions } from './sessionsListHelpers.js';
-import { getMainChat, isInlineFollowUp, type IChat } from '../../../../services/sessions/common/session.js';
+import { getMainChat, getSessionWindowMode, isInlineFollowUp, type IChat } from '../../../../services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../services/sessions/common/sessionWorkspaceDisplay.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { autorun, derived, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
@@ -51,7 +51,6 @@ import { INotificationService, Severity } from '../../../../../platform/notifica
 import { ICustomViewService } from '../customView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { projectFolders, IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../../services/sessions/common/chatWorkspace.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -435,9 +434,10 @@ export class SessionsList extends DomWidget {
 		const model = this.listModel;
 		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, undefined, this.menuContext));
 		const scope = model.windowScope;
-		const folders = !scope.fixed ? scope.options(this.sessionService.sessions) : undefined;
-		const noWorkspace = folders && (scope.selected === 'none' || this.sessionService.sessions.some(session => !session.workspace.get() && scope.matchesEnvironment(session)));
-		const environments = scope.environments(this.sessionService.sessions);
+		const sessions = this.sessionService.sessions.filter(session => getSessionWindowMode(session) === this.mode);
+		const folders = !scope.fixed ? scope.options(sessions) : undefined;
+		const noWorkspace = folders && (scope.selected === 'none' || sessions.some(session => !session.workspace.get() && scope.matchesEnvironment(session)));
+		const environments = scope.environments(sessions);
 		const selectedGrouping = model.getGrouping(this.mode);
 		const group = (value: SessionGrouping, label: string): IAction =>
 			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => {
@@ -477,9 +477,9 @@ export class SessionsList extends DomWidget {
 					!!scope.selected && scope.selected !== 'none' && workspaceFolderKey(scope.selected) === key, () => scope.select(uri))),
 			])] : []),
 			...(environments.length > 1 || scope.environment ? [submenu('sessions.list.environment', localize('sessions.list.groupEnvironment', 'Environment'), [
-				choice('sessions.list.environment.all', localize('sessions.list.environment.all', 'All Environments'), !scope.environment, () => scope.selectEnvironment(undefined, this.sessionService.sessions)),
+				choice('sessions.list.environment.all', localize('sessions.list.environment.all', 'All Environments'), !scope.environment, () => scope.selectEnvironment(undefined, sessions)),
 				...environments.map(environment => choice('sessions.list.environment.item.' + environment.id, environment.label,
-					scope.environment?.id === environment.id, () => scope.selectEnvironment(environment, this.sessionService.sessions))),
+					scope.environment?.id === environment.id, () => scope.selectEnvironment(environment, sessions))),
 			])] : []),
 			new SubmenuAction('sessions.list.show', localize('sessions.list.show', 'Show'), [
 				choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
@@ -518,7 +518,8 @@ export class SessionsList extends DomWidget {
 	}
 
 	private getExpandableProjects(): readonly ObjectTreeNode<SessionListElement>[] {
-		return this.tree.model.rootNodes.filter(node => node.element.projectId !== undefined && node.collapsible);
+		const pinned = this.tree.model.getNode('section:pinned');
+		return pinned?.children.filter(node => node.element.projectId !== undefined && node.collapsible) ?? [];
 	}
 
 	private toggleProjectExpansion(): void {
@@ -590,10 +591,10 @@ export class SessionsList extends DomWidget {
 		this.render();
 		try {
 			if (migrate) await this.migrateCodeFolderProjects();
-			const summaries = await this.projectService.list();
+			const summaries = await this.projectService.list(this.mode);
 			const projects = await Promise.all(summaries.filter(project => !project.archived).map(project => {
 				const { sessionIds, folders } = project;
-				return sessionIds && (this.mode !== 'code' || folders) ? { ...project, sessionIds } : this.projectService.read(project.id);
+				return sessionIds && (this.mode !== 'code' || folders) ? { ...project, sessionIds } : this.projectService.read(project.id, this.mode);
 			}));
 			if (this.isDisposed || generation !== this.projectLoad) return;
 			this.projects = projects.filter(project => !project.archived);
@@ -646,9 +647,8 @@ export class SessionsList extends DomWidget {
 	}
 
 	private async migrateCodeFolderProjects(): Promise<void> {
-		const projects = await readLocalProjects(this.projectService);
+		const { projects, organized } = await readCodeFolderAssignments(this.projectService, this.groups.getGroups().flatMap(group => group.sessionIds));
 		if (this.isDisposed || !this.shouldMigrateCodeFolderProjects()) return;
-		const organized = new Set([...projects.flatMap(project => project.sessionIds), ...this.groups.getGroups().flatMap(group => group.sessionIds)]);
 		const folders = new Map<string, { readonly resource: URI; readonly sessionIds: string[]; }>();
 		for (const session of this.sessionService.sessions) {
 			const resource = unassignedCodeFolder(session, organized);
@@ -767,10 +767,12 @@ export class SessionsList extends DomWidget {
 		const order = this.tree.orderActions(element, 'section');
 		const actions: IAction[] = [];
 		if (group.kind !== 'comparison') {
-			actions.push(...this.appearanceActions(CHANGE_SESSION_GROUP_APPEARANCE,
-				field => this.commands.executeCommand(CHANGE_SESSION_GROUP_APPEARANCE, group.sectionId, field),
-				localize('sessions.list.changeGroupIcon', 'Change group icon'),
-				localize('sessions.list.changeGroupColor', 'Change group color')));
+			actions.push({
+				id: `${CHANGE_SESSION_GROUP_APPEARANCE}.color`,
+				label: localize('sessions.list.changeGroupColor', 'Change group color'), tooltip: '', enabled: true,
+				run: () => this.commands.executeCommand(CHANGE_SESSION_GROUP_APPEARANCE, group.sectionId, 'color')
+					.catch(error => this.notifications.error(toErrorMessage(error))),
+			});
 			actions.push({
 				id: 'sessions.list.deleteGroup', destructive: true, label: localize('sessions.list.deleteGroup', 'Delete Group'), tooltip: '', enabled: true,
 				run: async () => {
@@ -801,7 +803,7 @@ export class SessionsList extends DomWidget {
 		const manageBots = this.manageProjectBots;
 		const edit = editCode ? (restoreFocus: () => void) => editCode(project.id, restoreFocus)
 			: editChat && ((restoreFocus: () => void) => editChat(async () => ({
-				project: await this.projectService.read(project.id),
+				project: await this.projectService.read(project.id, this.mode),
 			}), restoreFocus));
 		return this.getProjectActions(id, project.id, title, {
 			localProject: project,
@@ -858,9 +860,7 @@ export class SessionsList extends DomWidget {
 				run: () => this.commands.executeCommand('sessions.open.projects', projectId),
 			});
 		}
-		const element = this.tree.model.getElement(id);
-		const order = element ? this.tree.orderActions(element, 'section') : [];
-		return Separator.join(order, actions);
+		return actions;
 	}
 
 	private restoreProjectFocus(id: string, more: boolean, preventScroll = true): void {
@@ -905,16 +905,6 @@ export class SessionsList extends DomWidget {
 			if (current?.domNode.isConnected && !editor.inputBox.element.isConnected) {
 				resumeInlineRename(current.domNode, current instanceof SessionListSection, editor);
 			}
-		}));
-	}
-
-	private appearanceActions(id: string, change: (field: 'icon' | 'color') => Promise<void>, iconLabel: string, colorLabel: string): IAction[] {
-		return ([['icon', iconLabel], ['color', colorLabel]] as const).map(([field, label]) => ({
-			id: `${id}.${field}`,
-			label,
-			tooltip: '',
-			enabled: true,
-			run: () => change(field).catch(error => this.notifications.error(toErrorMessage(error))),
 		}));
 	}
 
@@ -1168,7 +1158,7 @@ export class SessionsList extends DomWidget {
 		section.update(title, {
 			open,
 			actionLabel: open ? localize('sessions.list.openComparison', 'Open comparison {0}', title) : undefined,
-			icon: appearance?.icon ? getRegisteredIcon(appearance.icon, ownerDocument) : undefined,
+			icon: projectId && appearance?.icon ? getRegisteredIcon(appearance.icon, ownerDocument) : undefined,
 			color: appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined,
 		});
 		if (group) {
@@ -1234,7 +1224,7 @@ export class SessionsList extends DomWidget {
 			const element: SessionListElement = {
 				id: 'section:' + key, section: key, template: kind,
 				projectId: project?.id ?? catalogProjectId,
-				sectionOrderId: group || kind === 'project' && !options.pinned ? key : undefined,
+				sectionOrderId: group ? key : undefined,
 				groupDropTarget: group && group.kind !== 'comparison',
 				data: { title, header: options },
 			};
@@ -1253,12 +1243,16 @@ export class SessionsList extends DomWidget {
 		for (const item of recentItems) {
 			if (item.sessionId) this.contributedSessions.set(item.sessionId, item);
 		}
-		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => !pendingArchives.has(session.sessionId)), this.listModel,
+		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session =>
+			getSessionWindowMode(session) === this.mode && !pendingArchives.has(session.sessionId)), this.listModel,
 			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined, alerts);
 		const standalone = recentItems.filter(item => !item.sessionId);
 		const sections = external?.sections ?? [];
 		const catalogGroups = new Map<string, string[]>();
+		// Keep all memberships for previews and actions. Only pinned projects own sidebar rows.
 		const catalogProjects = sections.flatMap(section => section.projects);
+		const pinnedCatalogProjects = sections.find(section => section.key === 'pinned')?.projects ?? [];
+		const pinnedProjects = this.projects.filter(project => this.projectPreferences.isPinned(project.id));
 		const catalogEntries = new Map<string, SessionsCatalogRow>();
 		const pinnedIds = new Set<string>();
 		for (const section of sections) {
@@ -1281,10 +1275,10 @@ export class SessionsList extends DomWidget {
 				...external ? Array.from(catalogEntries.values(), row => pinnedIds.has(row.id) ? { ...row, pinned: true } : row)
 					: catalog.map(session => ({ id: sessionKey(session.sessionId), sessionId: session.sessionId, pinned: this.listModel.isSessionPinned(session) })),
 			],
-			projects: !showGroups ? [] : external ? catalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
-				: this.projects.map(project => [project.id, project.sessionIds.map(sessionKey)] as const),
+			pinnedProjects: external ? pinnedCatalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
+				: pinnedProjects.map(project => [project.id, project.sessionIds.map(sessionKey)] as const),
 			groups: groups.map(group => [group.sectionId, catalogGroups.get(group.sectionId) ?? group.sessionIds.map(sessionKey)] as const),
-			attention: alerts, showGroups,
+			attention: alerts,
 		});
 		const { pinned, attentionRows, sectionRows, contributedRecent, place } = createSessionListRows<SessionListElement>(placements);
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
@@ -1337,7 +1331,7 @@ export class SessionsList extends DomWidget {
 			if (value !== undefined) sortKeys.set(item, value);
 			return item;
 		};
-		const projectById = new Map(catalogProjects.map(project => [project.key, project]));
+		const projectById = new Map(pinnedCatalogProjects.map(project => [project.key, project]));
 		for (const entry of standalone) {
 			const row: SessionsCatalogRow = { ...entry, open: () => entry.open(), organization: () => undefined };
 			place(entry.id, undefined, key => catalogElement(row, key, [], undefined, undefined, entry));
@@ -1351,39 +1345,36 @@ export class SessionsList extends DomWidget {
 				return item;
 			});
 		}
-		for (const section of sections) {
-			for (const project of section.projects) {
-				if (!showGroups) continue;
-				const children = sectionRows.get(`project:${project.key}`) ?? [];
-				const historyComplete = project.historyComplete && !external?.loading;
-				const preview = project.preview && historyComplete
-					? { ...project.preview, conversationCount: project.rows.length }
-					: project.preview;
-				const key = `catalog-project:${project.key}`;
-				const chatAnchor = children.at(-1);
-				if (project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
-				else if (project.loadMore) this.catalogProjects.set(key, { load: project.loadMore, anchor: chatAnchor });
-				// Keep the project expandable while its first page is in flight.
-				else if (project.loading) this.catalogProjects.set(key, {});
-				const action = project.history ?? (project.loadMore && {
-					label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: project.loadMore,
-				});
-				if (action) {
-					children.push(itemFor(`${key}:history`, 'command', action.label, { active: false, open: action.action }));
-				}
-				const node = sectionFor(key, project.title, children, 'project', {
-					project: project.localProject, pinned: section.key === 'pinned', loading: project.loading, catalogProjectId: project.key, projectAppearance: project.appearance,
-					startChat: project.startChat,
-					status: getSessionsAggregateStatus(project.rows.filter(row => placements.get(row.id)?.section === `project:${project.key}`).map(row => forkChildren.has(row.id)
-						? highestForkStatus(row, forkChildren, [row.id]) : row.status)),
-					preview: { kind: 'project', mode: 'chat', title: project.title, details: preview },
-					projectOperations: project.operations && {
-						...project.operations,
-						archive: project.operations.archive && (() => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.key, 'catalog')),
-					},
-				});
-				(section.key === 'pinned' ? pinned : headings).push(node);
+		for (const project of pinnedCatalogProjects) {
+			const children = sectionRows.get(`project:${project.key}`) ?? [];
+			const historyComplete = project.historyComplete && !external?.loading;
+			const preview = project.preview && historyComplete
+				? { ...project.preview, conversationCount: project.rows.length }
+				: project.preview;
+			const key = `catalog-project:${project.key}`;
+			const chatAnchor = children.at(-1);
+			if (project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
+			else if (project.loadMore) this.catalogProjects.set(key, { load: project.loadMore, anchor: chatAnchor });
+			// Keep the project expandable while its first page is in flight.
+			else if (project.loading) this.catalogProjects.set(key, {});
+			const action = project.history ?? (project.loadMore && {
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: project.loadMore,
+			});
+			if (action) {
+				children.push(itemFor(`${key}:history`, 'command', action.label, { active: false, open: action.action }));
 			}
+			const node = sectionFor(key, project.title, children, 'project', {
+				project: project.localProject, loading: project.loading, catalogProjectId: project.key, projectAppearance: project.appearance,
+				startChat: project.startChat,
+				status: getSessionsAggregateStatus(project.rows.filter(row => placements.get(row.id)?.section === `project:${project.key}`).map(row => forkChildren.has(row.id)
+					? highestForkStatus(row, forkChildren, [row.id]) : row.status)),
+				preview: { kind: 'project', mode: 'chat', title: project.title, details: preview },
+				projectOperations: project.operations && {
+					...project.operations,
+					archive: project.operations.archive && (() => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.key, 'catalog')),
+				},
+			});
+			pinned.push(node);
 		}
 		// A fork can outlive its parent or move to another session. Index sources only if needed.
 		let threads: Map<string, { sessionId: string; title: string; }> | undefined;
@@ -1432,7 +1423,7 @@ export class SessionsList extends DomWidget {
 			const activeChats = session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get()));
 			const thread = getMainChat(session, activeChats) ?? activeChats[0];
 			if (!thread) continue;
-			if (showGroups && projectNames.has(session.sessionId)) {
+			if (pinnedProjects.length && projectNames.has(session.sessionId)) {
 				const states = [session.management.get(), ...activeChats.map(chat => chat.management.get())];
 				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, sessionManagementLabel(state)))));
 			}
@@ -1485,14 +1476,13 @@ export class SessionsList extends DomWidget {
 			});
 		}
 		const sessionsState = this.sessionService.state;
-		for (const project of showGroups ? this.projects : []) {
+		for (const project of pinnedProjects) {
 			const members = sectionRows.get(`project:${project.id}`) ?? [];
 			const count = project.sessionIds.filter(id => projectStatuses.has(id)).length;
 			if (!count && !this.catalog && this.listModel.windowScope.filtered) continue;
 			const key = `project:${project.id}`;
-			const destination = this.projectPreferences.isPinned(project.id) ? pinned : headings;
 			const node = sectionFor(key, project.name, members, 'project', {
-				project, pinned: destination === pinned, conversationCount: count,
+				project, conversationCount: count,
 				status: getSessionsAggregateStatus(members.map(member => member.rowOrderId ? projectStatuses.get(member.rowOrderId) : undefined)),
 				preview: this.mode === 'code' ? undefined : {
 					kind: 'project', mode: 'chat', title: project.name,
@@ -1500,12 +1490,12 @@ export class SessionsList extends DomWidget {
 						description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs,
 						descriptionSource: project.description === undefined ? {
 							key: JSON.stringify([project.id, project.revision]),
-							load: async token => (await raceCancellationError(this.projectService.read(project.id), token)).description,
+							load: async token => (await raceCancellationError(this.projectService.read(project.id, this.mode), token)).description,
 						} : undefined,
 					},
 				},
 			});
-			destination.push(node);
+			pinned.push(node);
 		}
 		for (const group of groups) {
 			const sectionId = getSessionGroupSectionId(group.sectionId);
@@ -1520,7 +1510,7 @@ export class SessionsList extends DomWidget {
 		}
 		const body = reorderChildren(headings, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId');
 		if (grouping === 'projects' || grouping === 'none') {
-			const title = body.length || pinned.some(row => row.projectId)
+			const title = showGroups && (body.length || pinned.some(row => row.projectId))
 				? localize('sessions.list.ungrouped', 'Ungrouped') : localize('sessions.list.recents', 'Recents');
 			body.push(sectionFor('recent', title, contributedRecent.map(([row]) => row)));
 		} else {
@@ -1551,8 +1541,7 @@ export class SessionsList extends DomWidget {
 		for (const pending of drafts?.items ?? []) {
 			const session = pending.draft;
 			if (!this.listModel.windowScope.includesDraft(session.untitledSessionId, this.sessionService)) continue;
-			// Without the compact Chat host, both modes share the same composer.
-			const mode = session.mode ?? (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND) ? 'code' : this.mode);
+			const mode = session.mode ?? 'code';
 			if (mode !== this.mode) continue;
 			const key = `untitled:${pending.id}`;
 			// A fork already attached to a visible parent keeps its nested row.

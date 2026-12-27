@@ -1,3 +1,4 @@
+import { getSessionWindowMode } from '../../../../workbench/services/sessions/common/session.js';
 import { PluginViews, type PluginViewSelectors } from '../browser/pluginViews.js';
 import { ExtensionChatListSource } from './extensionChatListSource.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
@@ -278,7 +279,7 @@ export class ChatWorkspaceContribution extends Disposable {
 			} else {
 				const session = await sessions.readCatalog(reference.id);
 				signal.throwIfAborted();
-				if (!reference.threadId || !session || session.isArchived.get() !== false
+				if (!reference.threadId || !session || getSessionWindowMode(session) !== 'chat' || session.isArchived.get() !== false
 					|| !session.chats.get().some(chat => chat.threadId === reference.threadId && chat.isArchived.get() === false)) return false;
 				await sessions.prepareThread(reference.id, reference.threadId);
 				signal.throwIfAborted();
@@ -329,7 +330,7 @@ export class ChatWorkspaceContribution extends Disposable {
 				const previous = view.chatSelection.get();
 				const entryCommand = agentWindow.newSessionCommand;
 				const session = await sessions.readCatalog(address.sessionId);
-				if (!session || session.backendSessionId !== undefined) return false;
+				if (!session || session.backendSessionId !== undefined || getSessionWindowMode(session) !== 'chat') return false;
 				if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
 				if (session.isArchived.get() !== false || !session.chats.get().some(thread => thread.threadId === address.threadId && thread.isArchived.get() === false)) {
 					throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));

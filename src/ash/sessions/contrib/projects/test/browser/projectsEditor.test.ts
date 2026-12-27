@@ -9,24 +9,34 @@ suite('Projects toolbar', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
-	test('Code creates a shared project from Projects without switching to Chat', async () => {
+	test('keeps Code projects and Chat projects separate in Projects and the sidebar', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?projectCreation&catalogCreation');
+		await page.goto('/sessions.html?projectCreation&catalogCreation&projectRecents=local');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const modes = page.locator('.ash-window-mode-control');
-		await modes.getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const chatProject = sidebar.getByRole('button', { name: 'Local research', exact: true });
+		const codeProject = sidebar.getByRole('button', { name: 'Code research', exact: true });
 		const entry = page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item');
+		await entry.click();
+		const catalog = page.locator('.ash-projects-view');
+		const chatCard = catalog.getByRole('button', { name: 'Local research', exact: true });
+		await expect(chatCard).toBeVisible();
+		await expect(chatProject).toHaveCount(0);
+		await chatCard.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+		await expect(chatProject).toBeVisible();
+		await modes.getByRole('button', { name: 'Code', exact: true }).click();
 		const add = page.locator('[data-action-id="sessions.open.projects"] .ash-sessions-activity-actions button');
 		await entry.hover();
 		await add.click();
 		await expect(page.getByRole('dialog', { name: 'Create a project' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await entry.click();
-		const catalog = page.locator('.ash-projects-view');
 		await catalog.getByRole('button', { name: 'New project', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Create a project' });
 		await expect(dialog.getByText(/^(Lead or team|Members|Pin to sidebar)$/)).toHaveCount(0);
-		await dialog.getByLabel('What are you working on?').fill('Shared research');
+		await dialog.getByLabel('What are you working on?').fill('Code research');
 		const save = dialog.getByRole('button', { name: 'Create', exact: true });
 		await expect(save).toBeEnabled();
 		await expect(dialog.getByRole('textbox', { name: 'Repository URL 1' })).toHaveCount(0);
@@ -35,8 +45,15 @@ suite('Projects toolbar', () => {
 		await dialog.getByRole('button', { name: 'Add folder' }).click();
 		await save.click();
 		await expect(dialog).toHaveCount(0);
-		const card = catalog.getByRole('button', { name: 'Shared research', exact: true });
+		const card = catalog.getByRole('button', { name: 'Code research', exact: true });
 		await expect(card).toBeVisible();
+		await expect(codeProject).toHaveCount(0);
+		await card.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+		await expect(codeProject).toBeVisible();
+		await expect(chatProject).toHaveCount(0);
+		await expect(chatCard).toHaveCount(0);
+		await expect(catalog.getByRole('button', { name: 'Remote research', exact: true })).toHaveCount(0);
 		await card.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Add to Symphony' }).click();
 		await card.press('Shift+F10');
@@ -45,7 +62,10 @@ suite('Projects toolbar', () => {
 		await expect(page.locator('.ash-sessions-navigation').getByRole('button', { name: 'New Session', exact: true })).toBeVisible();
 		await modes.getByRole('button', { name: 'Ash', exact: true }).click();
 		await entry.click();
-		await expect(card).toBeVisible();
+		await expect(chatCard).toBeVisible();
+		await expect(chatProject).toBeVisible();
+		await expect(card).toHaveCount(0);
+		await expect(codeProject).toHaveCount(0);
 		await catalog.getByRole('button', { name: 'New project', exact: true }).click();
 		await expect(page.getByRole('dialog', { name: 'Create a project' })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -108,6 +128,34 @@ suite('Projects toolbar', () => {
 		await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
 		await expect(edit).toHaveCount(0);
 		await expect(catalog.getByRole('button', { name: 'Renamed research', exact: true })).toBeFocused();
+	});
+
+	test('unpinning a Chat project restores its rows to their sections and preserves membership', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?compactChat&projectCreation&projectRecents=local&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true }).click();
+		const card = page.locator('.ash-projects-view').getByRole('button', { name: 'Local research', exact: true });
+		const sidebar = page.locator('.ash-sessions-list[data-mode="chat"]:visible');
+		const project = sidebar.getByRole('button', { name: 'Local research', exact: true });
+		const older = sidebar.locator('.ash-sessions-list-row').filter({ hasText: 'Older chat' });
+		const recent = sidebar.locator('.ash-sessions-list-row').filter({ hasText: 'Recent chat' });
+		await expect(older).toHaveAttribute('data-parent-section', 'recent');
+		await expect(recent).toHaveAttribute('data-parent-section', 'pinned');
+		await card.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+		await expect(project.locator('.ash-sessions-list-appearance-icon')).toBeVisible();
+		await project.click();
+		await expect(older).toHaveAttribute('data-parent-project-id', /.+/);
+		await expect(older.locator('.ash-session-leading-icon')).toHaveCount(0);
+		await project.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
+		await expect(project).toHaveCount(0);
+		await expect(older).toHaveAttribute('data-parent-section', 'recent');
+		await expect(recent).toHaveAttribute('data-parent-section', 'pinned');
+		await expect(recent.locator('.ash-session-leading-icon')).toBeVisible();
+		await card.click();
+		await expect(page.locator('.ash-project-recent-title')).toHaveText(['Recent chat', 'Older chat']);
 	});
 
 	test('project Recents shows pinned and unpinned chats below the composer by activity', async () => {
@@ -240,16 +288,16 @@ suite('Projects toolbar', () => {
 
 	test('a project card ignores rename and duplicates without opening the original', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?projectCreation&codeProjectEdit');
+		await page.goto('/sessions.html?projectCreation&chatProject');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const catalog = page.locator('.ash-projects-view');
-		await catalog.getByRole('button', { name: 'Code project', exact: true }).press('Shift+F10');
+		await catalog.getByRole('button', { name: 'Chat project', exact: true }).press('Shift+F10');
 		await page.keyboard.press('r');
 		await expect(page.getByRole('menu')).toBeVisible();
 		await expect(catalog.locator('.ash-inline-edit-input')).toHaveCount(0);
 		await page.keyboard.press('d');
-		await expect(page.getByRole('navigation', { name: 'Project breadcrumbs' }).locator('[aria-current="page"]')).toHaveText('Code project copy');
+		await expect(page.getByRole('navigation', { name: 'Project breadcrumbs' }).locator('[aria-current="page"]')).toHaveText('Chat project copy');
 	});
 
 	test('keeps the filled pin visible in the toolbar color and highlights it only on direct hover', async () => {
@@ -295,10 +343,10 @@ suite('Projects toolbar', () => {
 
 	test('keeps a short project title in place and styles focus by how Rename is activated', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?projectCreation&codeProjectEdit');
+		await page.goto('/sessions.html?projectCreation&chatProject');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-		await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Chat project', exact: true }).click();
 		const trail = page.getByRole('navigation', { name: 'Project breadcrumbs' });
 		const title = trail.locator('[aria-current="page"]');
 		const toggle = trail.getByRole('button', { name: 'Project menu' });
@@ -384,12 +432,12 @@ suite('Projects toolbar', () => {
 
 	test('project title actions confirm archiving and deleting before returning to the list', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?projectCreation&codeProjectEdit&projectPdfPreview');
+		await page.goto('/sessions.html?projectCreation&chatProject&projectPdfPreview');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const catalog = page.locator('.ash-projects-view');
 		const toggle = page.getByRole('button', { name: 'Project menu', exact: true });
-		for (const [action, name] of [['Archive', 'Code project'], ['Delete', 'PDF project']] as const) {
+		for (const [action, name] of [['Archive', 'Chat project'], ['Delete', 'PDF project']] as const) {
 			const card = catalog.getByRole('button', { name, exact: true });
 			await card.click();
 			const item = page.getByRole('menuitem', { name: action, exact: true });
@@ -413,10 +461,10 @@ suite('Projects toolbar', () => {
 		test(`project title supports inline rename and searchable project switching (${locale})`, async () => {
 			const { page, info } = browser;
 			const chinese = locale === 'zh-CN';
-			await page.goto(`/sessions.html?projectCreation&codeProjectEdit&locale=${locale}`);
+			await page.goto(`/sessions.html?projectCreation&chatProject&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+			await page.locator('.ash-projects-view').getByRole('button', { name: 'Chat project', exact: true }).click();
 			const trail = page.getByRole('navigation', { name: chinese ? '项目面包屑' : 'Project breadcrumbs' });
 			const current = trail.locator('[aria-current="page"]');
 			const toggle = trail.getByRole('button', { name: chinese ? '项目菜单' : 'Project menu' });
@@ -455,14 +503,14 @@ suite('Projects toolbar', () => {
 			await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
 			await expect(input).toHaveCSS('border-top', '1px solid rgb(206, 206, 206)');
 			await expect(input).toHaveCSS('background-color', 'color(srgb 0.101961 0.101961 0.101961 / 0.04)');
-			await expect(input).toHaveValue('Code project');
+			await expect(input).toHaveValue('Chat project');
 			expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 12]);
 			await input.fill('   ');
 			await input.press('Enter');
 			await expect(input).toHaveAttribute('aria-invalid', 'true');
 			await input.press('Escape');
 			await expect(toggle).toBeFocused();
-			await expect(current).toHaveText('Code project');
+			await expect(current).toHaveText('Chat project');
 			await toggle.press('ArrowLeft');
 			await expect(switcher).toBeFocused();
 			await switcher.press('ArrowLeft');
@@ -1135,7 +1183,7 @@ suite('Projects toolbar', () => {
 			const createdAt = updatedAt.getTime() - 5 * 86_400_000;
 			await page.clock.install();
 			await page.goto(
-				`/sessions.html?search&locale=${locale}&projectUpdatedAt=${updatedAt.getTime()}&projectCreatedAt=${createdAt}`,
+				`/sessions.html?search&locale=${locale}&pinnedProject=search-project&projectUpdatedAt=${updatedAt.getTime()}&projectCreatedAt=${createdAt}`,
 			);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
@@ -1161,7 +1209,7 @@ suite('Projects toolbar', () => {
 
 		test(`project context menus expose shortcuts only for available actions without preselecting a pointer action (${locale})`, async () => {
 			const { page } = browser;
-			await page.goto(`/sessions.html?search&locale=${locale}`);
+			await page.goto(`/sessions.html?search&pinnedProject=search-project&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const menu = page.getByRole('menu');
 			const project = page.getByRole('button', { name: 'Search project fixture', exact: true });
@@ -1424,9 +1472,9 @@ suite('Projects loading states', () => {
 		const pending = new Promise<void>(resolve => {
 			finish = resolve;
 		});
-		projects.list = async () => {
+		projects.list = async scope => {
 			await pending;
-			return original.call(projects);
+			return original.call(projects, scope);
 		};
 		return {
 			release: () => {

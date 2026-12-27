@@ -1,4 +1,4 @@
-import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { type Context, ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { SessionsCodeEditorContext } from '../../../common/contextkeys.js';
 import type { ChatCreationKind } from '../../../services/sessions/common/session.js';
 import type { AgentWindowMode } from '../../../services/sessions/common/agentWindowService.js';
@@ -8,6 +8,10 @@ export const ArtifactKindContext = new RawContextKey<ChatCreationKind | undefine
 
 /** The desktop window's fixed role, or the active role in an embedded Workbench. */
 export const AgentWindowModeContext = new RawContextKey<AgentWindowMode>('sessions.agentWindowMode', 'chat');
+
+export function getAgentWindowMode(context: Context | undefined): AgentWindowMode {
+	return context?.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : AgentWindowModeContext.defaultValue;
+}
 
 export const SessionsSettingsVisibleContext = new RawContextKey<boolean>('sessionsSettingsVisible', false);
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);

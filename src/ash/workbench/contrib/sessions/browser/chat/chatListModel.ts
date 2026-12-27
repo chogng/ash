@@ -5,7 +5,7 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { sessionCopyOperations, type ChatMenuEntry } from '../views/sessionsListActions.js';
 import { getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
 import { ISessionsService } from '../sessionsService.js';
-import { getMainChat, isInlineFollowUp, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
+import { getMainChat, getSessionWindowMode, isInlineFollowUp, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
 import type { SessionGroupingContext } from '../views/sessionsListCommon.js';
 import { getSessionListStatus, sessionManagementLabel } from '../views/sessionsListHelpers.js';
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
@@ -307,7 +307,8 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 			const active = view.chatSelection.read(reader);
 			const selectedId = visible.read(reader) && active?.kind === 'thread' ? active.sessionId : undefined;
 			const selectedThread = selectedId && active?.kind === 'thread' ? active.threadId : undefined;
-			const sessions = catalog.read(reader).filter(session => session.backendSessionId === undefined && session.isArchived.read(reader) === false);
+			const sessions = catalog.read(reader).filter(session => session.backendSessionId === undefined
+				&& getSessionWindowMode(session) === 'chat' && session.isArchived.read(reader) === false);
 			const roots = new Map<string, IChat>();
 			const threads = new Map<string, { readonly session: ISession; readonly thread: IChat; readonly id: string; }>();
 			for (const session of sessions) {
@@ -536,8 +537,8 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 	) {
 		super();
 		this.snapshot = derived(reader => {
-			const { projects: summaries, selected } = this.projects.state.read(reader);
-			const projects = summaries.filter(project => !project.archived);
+			const { scope, projects: summaries, selected } = this.projects.state.read(reader);
+			const projects = scope === 'code' ? [] : summaries.filter(project => !project.archived);
 			this.membershipVersion.read(reader);
 			const snapshots = this.catalog.sources.map(source => {
 				const snapshot = source.snapshot.read(reader);
@@ -613,7 +614,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		if (current?.revision === revision) return current;
 
 		// Keep the last known membership until the new project revision is read.
-		const request: ProjectMembership = { revision, project: current?.project, read: this.projectService.read(id) };
+		const request: ProjectMembership = { revision, project: current?.project, read: this.projectService.read(id, 'chat') };
 		this.membership.set(id, request);
 		const finish = (project?: Project): void => {
 			if (this.isDisposed || this.membership.get(id) !== request) return;

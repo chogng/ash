@@ -58,7 +58,6 @@ export interface ISessionListOrganization<P extends ISessionProjectOrganization 
 }
 
 export interface SessionSectionData {
-	readonly pinned?: boolean;
 	readonly open?: () => void;
 	readonly group?: ISessionGroup;
 	readonly project?: ProjectSummary;

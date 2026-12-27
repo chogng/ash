@@ -305,7 +305,8 @@ export function installMultiHostSessionsFixture(): {
 				const automations = automation ? lifetime.add(child.createInstance(AgentHostAutomationStore, name, observableValue<'connected'>('searchFixtureConnection', 'connected'))) : undefined;
 				const title = comparisonPreview && name !== 'Judge' ? `Attempt ${name === 'Host A' ? 1 : 2} · ${name}` : `Task from ${name}`;
 				let failArchiveRestore = params.has('searchArchived') && name === 'Host B';
-				let session: ISession = createSession({ sessionId: 'same', title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] });
+				const windowMode = params.get('sessionMode') === 'chat' ? 'chat' : 'code';
+				let session: ISession = createSession({ sessionId: 'same', windowMode, title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] });
 				const backgroundAgent: AgentTreeNode = {
 					threadId: 'side', threadSequence: 1, title: 'Research worker',
 					origin: { type: 'agentSpawn', parentThreadId: 'same', parentSequence: 1, delegationId: 'delegate' },

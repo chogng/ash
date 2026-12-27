@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { developmentAshPackagePath } from '../../../../build/desktop/runtimeStore.js';
 import { createTestEnvironment } from '../../../automation/testEnvironment.js';
@@ -10,6 +11,24 @@ import { ChildProcessJsonlTransport } from '../../../../src/ash/platform/agentHo
 import { createAppServerDaemonLauncher } from '../../../../src/ash/platform/app-server-daemon/electron-main/appServerDaemonLauncher.js';
 import { decodeWebSessionInfo } from '../../../../.build/protocol/typescript/WebProtocolDecoder.js';
 import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_PROTOCOL_VERSION } from '../../../../src/ash/platform/agentHost/common/appServerTransport.js';
+
+// The sidebar offers Delete. The legacy Code command also archives its sessions.
+export async function bindCodeProjectRemoval(application: PlaywrightApplication, projectId: string): Promise<(page: Page) => Promise<void>> {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const profile = await application.evaluate(() => process.env.ASH_HOME!);
+	await writeFile(join(profile, 'keybindings.json'), JSON.stringify([
+		{ key: 'ctrl+alt+shift+f9', command: 'projects.removeCode', args: projectId },
+	]), { flag: 'wx' });
+	return page => page.keyboard.press('Control+Alt+Shift+F9');
+}
+
+export async function pinSidebarProject(page: Page, projectId: string, locale = 'en'): Promise<void> {
+	await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+	const card = page.locator(`.ash-projects-view [data-project-id="${projectId}"]`);
+	await card.hover();
+	await card.getByRole('button', { name: locale === 'zh-CN' ? '置顶项目' : 'Pin project', exact: true }).click();
+	await expect(page.locator(`.ash-sessions-list:visible [data-project-id="${projectId}"]`)).toHaveAttribute('data-parent-section', 'pinned');
+}
 
 export async function enableFixtureModel(workbench: Workbench, model: { provider: string; model: string; }, locale: string): Promise<void> {
 	await workbench.settingsEditor.openUserSettingsUI();

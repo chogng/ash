@@ -24,7 +24,7 @@ Workbench [SessionsView](../workbench/contrib/sessions/browser/views/sessionsVie
 | Attention classification and ignored occurrences  | `BlockedSessions` classifies the catalog. `BlockedSessionsIndicatorModel` filters by window and stores ignored occurrences for the list and title bar.                   |
 | Sidebar collapse state                            | [`SessionsListStateStorage`](../workbench/contrib/sessions/browser/views/sessionsListStateStorage.ts) and `WorkbenchObjectTree`                                          |
 | Custom groups and membership                      | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)                                                                       |
-| Top-level project and group order                 | `ISessionSectionOrderService`                                                                                                                                            |
+| Top-level custom group order                      | `ISessionSectionOrderService`                                                                                                                                            |
 | Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                       |
 | Desktop contributed projects and paging           | Conversation catalog sources and their projection                                                                                                                        |
 | Row rendering, keyboard focus and scrolling       | Sidebar view and list controls                                                                                                                                           |
@@ -35,7 +35,7 @@ Desktop Chat and Code each retain a Sessions tree with its own grouping, sorting
 
 The management service owns independent active and archived pages for each provider. A ready catalog can contain only part of a host's history. Navigation resolves saved identities through the owner before discarding a reference. Project operations resolve their members, and bulk actions that require a complete scope read that scope before making changes.
 
-Chat, Code and history share the loaded records. Search can return records outside those pages. They enter the shared catalog only when explicitly resolved or opened.
+Each session belongs to its creating mode. The sidebar filters sessions before assigning pins, projects and groups. History, search (including hits outside loaded pages), drafts and archives follow the same mode. Search hits enter the provider catalog only when explicitly resolved or opened.
 
 ### Conversation sources
 
@@ -54,13 +54,13 @@ When a source becomes unavailable, the sidebar removes its rows and the window r
 
 ### Project catalog scope
 
-Chat, Code, Projects and Search read the same local project catalog. Membership belongs to the project ID. Switching modes filters the visible conversations by kind and leaves membership intact. Existing projects keep their IDs even if they share a name or folder. The creation scope remains available to older clients that request filtered lists. Provider projects stay in their source catalogs.
+Chat and Code list only local projects created in their own mode. Projects, Search and project pickers follow the active mode. Switching modes clears the previous project selection and leaves membership intact. Projects keep separate IDs even when they share a name or folder. Provider projects appear only in Chat.
 
 Local project summaries carry membership identities and folder references. The sidebars use them to place conversations and label folders. Project details and materials load when a view or action needs them.
 
-The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. In the default view, pinned projects appear in Pinned. Other projects and custom groups share a single level. Each heading expands independently. A conversation belongs to at most one project. Linking a local session or external conversation to another project transfers ownership atomically. Duplicating a project leaves its conversations in the original project. Pinning hides the conversation under its sidebar project until unpinned. Project details and counts keep the member throughout. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
+The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. Only pinned projects appear in the sidebar. They stay in Pinned across grouping changes. Unpinning a project returns its chats to their normal sections and keeps the project in Projects. A conversation belongs to at most one project. Linking a local session or external conversation to another project transfers ownership atomically. Duplicating a project leaves its conversations in the original project. A separately pinned conversation appears directly in Pinned, once. Project details and counts keep the member throughout. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
 
-The Chat sidebar and `ProjectsEditor` share the Chat catalog. The Group and sort menu includes project creation and bulk expansion controls when available. Inside `ProjectsEditor`, `ProjectsList` displays searchable, sortable project cards. Selecting a card opens the project details and materials in the same editor.
+In Chat, the sidebar and `ProjectsEditor` use the Chat catalog. In Code, the editor uses the Code project list. The Group and sort menu includes project creation and bulk expansion controls when available. Inside `ProjectsEditor`, `ProjectsList` displays searchable, sortable project cards. Selecting a card opens the project details and materials in the same editor.
 
 ### Catalog project ownership
 
@@ -80,7 +80,7 @@ List-owned state is local presentation state. It is not synchronized back to a p
 
 The list consumes sessions from `ISessionsManagementService`. Providers expose workspace, quick-chat, and archived state through provider-neutral fields. The Session catalog exposes durable automation creation provenance. The sidebar uses that metadata for its automation filter, including after the automation plan has been deleted.
 
-Code and the regular IDE project saved Ash conversations from the same provider catalogs. An active conversation can be opened and continued in either surface with its existing execution context, including when it has no execution folder. Code's project and folder requirements apply to draft creation.
+Code lists Code sessions from the provider catalogs. The regular IDE retains its own provider scope. An active conversation can be opened and continued in either surface with its existing execution context, including when it has no execution folder. Code's project and folder requirements apply to draft creation.
 
 Features register observable Recents entries through `ISessionsListModelService` and can scope them to one mode.
 
@@ -92,7 +92,7 @@ Sessions created by automation runs are hidden by default, with an exception for
 
 ## Placement precedence
 
-The experimental `sessions.drafts.enabled` setting defaults to off. When enabled and AI features are visible, parked inputs appear after Pinned and Needs Attention. Drafts starts collapsed and remembers each mode’s expansion state. Separate Chat and Code composers list their own inputs. When both modes share a composer, both list its unscoped inputs. A fork under its source keeps its nested row. Hiding Drafts preserves inputs and their availability in search and history.
+The experimental `sessions.drafts.enabled` setting defaults to off. When enabled and AI features are visible, parked inputs appear after Pinned and Needs Attention. Drafts starts collapsed and remembers each mode’s expansion state. Drafts appear only in their creating mode, including when the web client uses a single composer. A fork under its source keeps its nested row. Hiding Drafts preserves inputs and their availability in search and history.
 
 Each conversation appears once in the sidebar. Its placement follows this order.
 
@@ -110,7 +110,7 @@ Archived
 - Archived sessions appear only in the final archived section.
 - Pinned sessions appear in the pinned section, retaining their project and custom-group membership. Unpinning derives placement from that membership again.
 - Needs Attention uses the same background Session, host, and occurrence rules as the title bar. Eligible unpinned rows temporarily move into the section within the existing tree and open the Thread associated with the alert. The profile preference and section collapse are presentation state. Resolving or ignoring an alert restores ordinary placement without modifying its memberships or manual order.
-- In Projects & groups, filing a conversation in a custom group takes precedence over its project. The project still owns its materials, memory and conversation membership. Removing the custom grouping reveals the conversation under its project again.
+- In Projects & groups, filing a conversation in a custom group takes precedence over its project. The project still owns its materials, memory and conversation membership. Removing the custom grouping returns the conversation to its pinned project or the remaining list.
 - When dedicated external sectioning is enabled, remaining external sessions appear together before the archived section. Pinning and custom-group membership retain their precedence; disabling sectioning returns external sessions to the ordinary grouping rules without changing that presentation state.
 - Remaining unpinned quick chats appear in the dedicated chats section.
 - Remaining sessions follow the grouping selected for their list.
@@ -130,7 +130,7 @@ A caller can acquire a disposable reveal of a session row or its archive action 
 
 Chat and Code each remember the grouping and sorting choices in the Group and sort menu on the first regular heading. Pinned, Needs Attention and Drafts stay above the ordinary headings.
 
-- **Projects & groups** shows each project and custom group as a reorderable heading. Remaining conversations appear under Ungrouped. The heading reads Recents when there are no projects or custom groups.
+- **Projects & groups** shows custom groups as reorderable headings below Pinned. Remaining conversations appear under Ungrouped. The heading reads Recents when there are no pinned projects or custom groups.
 - **Status**, **Repository** and **Environment** regroup all ordinary conversations. Each value gets a top-level heading. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
 - **None** collects all ordinary conversations in Recents.
 

@@ -3,25 +3,21 @@ import { attentionSection, type SessionGroupingContext, type SessionListEntry, t
 
 interface ISessionsListModelInput {
 	readonly entries: Iterable<SessionListEntry>;
-	readonly projects: Iterable<readonly [string, readonly string[]]>;
+	readonly pinnedProjects: Iterable<readonly [string, readonly string[]]>;
 	readonly groups: Iterable<readonly [string, readonly string[]]>;
 	readonly attention: ReadonlyMap<string, unknown>;
-	readonly showGroups: boolean;
 }
 
 /**
  * Explicit filing wins over project placement without changing the project.
- * Other views use the full list, independent of both memberships.
  */
 export function buildSessionsListModel(input: ISessionsListModelInput): ReadonlyMap<string, SessionListPlacement> {
 	const sections = new Map<string, string>();
-	if (input.showGroups) {
-		for (const [group, ids] of input.groups) {
-			for (const id of ids) sections.set(id, getSessionGroupSectionId(group));
-		}
-		for (const [project, ids] of input.projects) {
-			for (const id of ids) if (!sections.has(id)) sections.set(id, `project:${project}`);
-		}
+	for (const [group, ids] of input.groups) {
+		for (const id of ids) sections.set(id, getSessionGroupSectionId(group));
+	}
+	for (const [project, ids] of input.pinnedProjects) {
+		for (const id of ids) if (!sections.has(id)) sections.set(id, `project:${project}`);
 	}
 	const placements = new Map<string, SessionListPlacement>();
 	for (const entry of input.entries) {

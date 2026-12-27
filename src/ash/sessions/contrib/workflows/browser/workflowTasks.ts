@@ -1,7 +1,7 @@
 import { localize } from '../../../../nls.js';
 import type { SymphonyConversation } from '../../../../platform/symphony/common/symphonyService.js';
 import type { WorkflowRecord, WorkflowTarget } from '../../../../platform/workflows/common/workflowService.js';
-import type { ISession, SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
+import { getSessionWindowMode, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
 
 export const taskGroups = {
 	attention: localize('workflow.attention', 'Needs attention'),
@@ -74,7 +74,7 @@ export function workflowTask(target: WorkflowTarget, getSession: (id: string) =>
 		if (session?.memoryNamespace && session.backendSessionId === undefined && chat && !session.isArchived.get() && !chat.isArchived.get()) {
 			const status = session.management.get()?.status;
 			const reason = status === 'failed' ? localize('workflow.failed', 'Failed') : status === 'needsInput' ? localize('workflow.input', 'Input needed') : undefined;
-			return { target, title: session.title.get(), detail: [session.memoryNamespace === 'chat' ? 'Chat' : 'Code', reason].filter(Boolean).join(' · '), group: sessionGroup(status) };
+			return { target, title: session.title.get(), detail: [getSessionWindowMode(session) === 'chat' ? 'Chat' : 'Code', reason].filter(Boolean).join(' · '), group: sessionGroup(status) };
 		}
 	}
 	return { target, title: localize('workflow.missing', 'Task unavailable'), detail: target.type === 'issue' ? target.jobId : target.sessionId, group: 'attention', unavailable: true };

@@ -149,7 +149,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		this._register(slash.registerSlashCommand({
 			parameters: themeParameters(
 				() => [...this.library.read().map(theme => theme.name), ...Array.from(this.scenes.values(), item => item.scene.label), 'off', 'inherit'],
-				() => projectChoices ??= projects.list().then(list => list.filter(project => !project.archived).map(project => project.name)).catch(() => {
+				() => projectChoices ??= projects.list(this.mode).then(list => list.filter(project => !project.archived).map(project => project.name)).catch(() => {
 					projectChoices = undefined;
 					return [];
 				}),
@@ -177,8 +177,14 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		this._register(accessibility.onDidChangeReducedMotion(() => this.schedule()));
 		this._register(projects.onDidChange(() => { if (this.hasProjectScenes() || this.picker) void this.refreshProjects(); }));
 		this._register(contexts.onDidChangeContext(event => {
-			if (event.keys.has(AgentWindowModeContext.key)) this.picker?.hide();
-			else if (!this.effects.size || !homeContexts.some(key => event.keys.has(key.key))) return;
+			if (event.keys.has(AgentWindowModeContext.key)) {
+				projectChoices = undefined;
+				this.projectRevision++;
+				this.projectList = [];
+				this.memberships.clear();
+				if (this.hasProjectScenes() || this.picker) void this.refreshProjects();
+				this.picker?.hide();
+			} else if (!this.effects.size || !homeContexts.some(key => event.keys.has(key.key))) return;
 			this.schedule();
 		}));
 		this._register(autorun(reader => {
@@ -228,7 +234,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private async refreshProjects(): Promise<void> {
 		const revision = ++this.projectRevision;
 		try {
-			const projects = await this.projects.list();
+			const projects = await this.projects.list(this.mode);
 			if (this.isDisposed || revision !== this.projectRevision) return;
 			const memberships = new Map<string, string>();
 			for (const project of projects) {

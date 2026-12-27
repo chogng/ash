@@ -1,6 +1,8 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -12,8 +14,9 @@ const sortOrderStorageKey = 'sessions.projects.sortOrder';
 const catalogAppearancePrefix = 'sessions.chat.projectAppearance:';
 
 export class ProjectsViewService extends Disposable implements IProjectsViewService {
-	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: false, loading: false, busy: false, message: undefined });
+	private readonly browsing = observableValue<ProjectsState>(this, { scope: 'chat', projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: false, loading: false, busy: false, message: undefined });
 	public readonly state: IObservable<ProjectsState> = this.browsing;
+	private scopeVersion = 0;
 	private loadSequence = 0;
 	private reloadRequested = false;
 
@@ -23,7 +26,18 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		@IInstantiationService private readonly services: IInstantiationService,
 	) {
 		super();
-		this.patch({ sortOrder: this.readSortOrder() });
+		const context = services.getOptional(IContextKeyService);
+		this.patch({ scope: getAgentWindowMode(context), sortOrder: this.readSortOrder() });
+		if (context) this._register(context.onDidChangeContext(event => {
+			if (!event.keys.has(AgentWindowModeContext.key)) return;
+			const scope = getAgentWindowMode(context);
+			if (scope === this.state.get().scope) return;
+			// Retained editors must never show the previous mode's projects while loading.
+			this.scopeVersion++;
+			this.reloadRequested = false;
+			this.patch({ scope, projects: [], selectedId: undefined, conversationProjectId: undefined, selected: undefined, hasLoaded: false, busy: false, message: undefined });
+			void this.reload();
+		}));
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope !== StorageScope.PROFILE) { return; }
 			if (event.key === sortOrderStorageKey) { this.patch({ sortOrder: this.readSortOrder() }); }
@@ -76,18 +90,19 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	}
 
 	public openConversationProject(id: string): void {
+		if (this.state.get().scope !== 'chat') return;
 		this.loadSequence++;
 		this.patch({ conversationProjectId: id, selectedId: undefined, selected: undefined, loading: false, message: undefined });
 	}
 
 	public async reload(): Promise<void> {
 		const sequence = ++this.loadSequence;
-		const selectedId = this.state.get().selectedId;
+		const { selectedId, scope } = this.state.get();
 		this.patch({ loading: true, message: undefined });
 		try {
-			const projects = await this.projects.list();
+			const projects = await this.projects.list(scope);
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
-			const selected = selectedId && projects.some(project => project.id === selectedId && !project.archived) ? await this.projects.read(selectedId) : undefined;
+			const selected = selectedId && projects.some(project => project.id === selectedId && !project.archived) ? await this.projects.read(selectedId, scope) : undefined;
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
 			this.patch({ projects, selected, selectedId: selected ? selectedId : undefined, hasLoaded: true, loading: false });
 		} catch (error) {
@@ -98,7 +113,7 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	}
 
 	public create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open = true, repositoryUrls?: readonly string[]): Promise<boolean> {
-		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance, repositoryUrls), () => open);
+		return this.mutate(() => this.projects.create(id, name, description, materials, this.state.get().scope, appearance, repositoryUrls), () => open);
 	}
 	public duplicate(id: string): Promise<boolean> {
 		const state = this.state.get();
@@ -106,13 +121,13 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		if (fromList ? !state.projects.some(project => project.id === id && !project.archived) : state.selected?.id !== id) {
 			return Promise.resolve(false);
 		}
-		return this.mutate(() => duplicateProject(this.services, id, state.projects), current => current.selectedId === state.selectedId && !current.conversationProjectId);
+		return this.mutate(() => duplicateProject(this.services, id, state.projects, state.scope), current => current.selectedId === state.selectedId && !current.conversationProjectId);
 	}
 	public update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean> {
 		return this.mutate(() => this.projects.update(project, name, description, materials));
 	}
 	public async readProject(id: string): Promise<Project | undefined> {
-		try { return await this.projects.read(id); }
+		try { return await this.projects.read(id, this.state.get().scope); }
 		catch (error) {
 			if (!this.isDisposed) { this.patch({ message: error instanceof Error ? error.message : localize('projects.loadFailed', 'Could not load projects. Try again.') }); }
 			return undefined;
@@ -128,11 +143,12 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 
 	private async mutate(operation: () => Promise<Project | void>, shouldOpen?: (state: ProjectsState) => boolean, removedId?: string): Promise<boolean> {
 		if (this.state.get().busy) { return false; }
+		const version = this.scopeVersion;
 		this.loadSequence++;
 		this.patch({ busy: true, message: undefined });
 		try {
 			const project = await operation();
-			if (this.isDisposed) { return false; }
+			if (this.isDisposed || version !== this.scopeVersion) { return false; }
 			const state = this.state.get();
 			if (project) {
 				this.patch({
@@ -153,14 +169,15 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 			}
 			return true;
 		} catch (error) {
-			if (!this.isDisposed) {
+			if (!this.isDisposed && version === this.scopeVersion) {
 				this.reloadRequested = false;
 				await this.reload();
+				if (this.isDisposed || version !== this.scopeVersion) return false;
 				this.patch({ message: error instanceof Error ? error.message : localize('projects.saveFailed', 'Could not save the project. Try again.') });
 			}
 			return false;
 		} finally {
-			if (!this.isDisposed) {
+			if (!this.isDisposed && version === this.scopeVersion) {
 				this.patch({ busy: false });
 				// Notifications received during a write may include changes from another window.
 				if (this.reloadRequested) { this.reloadRequested = false; await this.reload(); }

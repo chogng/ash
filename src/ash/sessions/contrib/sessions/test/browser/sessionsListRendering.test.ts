@@ -11,7 +11,7 @@ suite('Sessions list rendering', () => {
 			const { page } = browser;
 			const chat = mode === 'Chat';
 			await page.emulateMedia({ reducedMotion: 'no-preference' });
-			await page.goto(chat ? '/sessions.html?projectCreation&projectSidebarTree' : '/sessions.html?multiHost&sidebarGroups&projectPicker');
+			await page.goto(chat ? '/sessions.html?projectCreation&projectSidebarTree&pinnedProject=g-p-research' : '/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project');
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			if (!chat) await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const tree = page.locator('.ash-sessions-list-tree:visible');
@@ -76,7 +76,7 @@ suite('Sessions list rendering', () => {
 			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);
-			expect((await project.locator('.ash-sessions-list-section-label').boundingBox())!.x).toBeCloseTo(start, 0);
+			expect((await project.locator('.ash-sessions-list-appearance-icon').boundingBox())!.x).toBeCloseTo(start, 0);
 			const icon = (await page.locator('.ash-sessions-activity-content [data-ash-icon-id="add"]:visible').first().boundingBox())!;
 			const guideCenter = await tree.locator('.ash-tree-indent-guide:visible').evaluate(guide =>
 				guide.getBoundingClientRect().left + parseFloat(getComputedStyle(guide).borderLeftWidth) / 2);

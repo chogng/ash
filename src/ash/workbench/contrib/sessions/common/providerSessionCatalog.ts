@@ -1,5 +1,5 @@
 import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
-import { type IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { type IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
 import { backendSession, projectSession } from './sessionIdentity.js';
 import { copyChat, copySession, createDraftSession, artifactSource, SessionModel, type ViewedAt } from './sessionModel.js';
@@ -14,6 +14,9 @@ import type { URI } from '../../../../base/common/uri.js';
 import { transaction } from '../../../../base/common/observable.js';
 import { parseSessionIdentity, threadIdentity, sessionIdentity, sessionResourceId, type ISession, type ISessionComposerState, type ModelRef, type SessionId, type SessionManagementInfo, type ThreadId } from '../../../services/sessions/common/session.js';
 import { IChatService } from '../../../services/chat/common/chatService.js';
+
+const windowModePrefix = 'sessions.windowMode.';
+export function sessionWindowModeKey(id: SessionId): string { return windowModePrefix + id; }
 
 export function sessionFolderKey(id: SessionId): string { return 'sessions.chatFolder.' + id; }
 
@@ -35,9 +38,34 @@ export class ProviderSessionCatalog extends Disposable {
 	readonly onDidError = this.errors.event;
 	private loading = true;
 
+	private readonly windowModes = new Map<SessionId, 'chat' | 'code'>();
+
+	private windowMode(id: SessionId): ISession['windowMode'] {
+		const mode = this.context.storage?.get(sessionWindowModeKey(id), StorageScope.PROFILE);
+		return mode === 'chat' || mode === 'code' ? mode : this.windowModes.get(id);
+	}
+
+	recordWindowMode(id: SessionId, mode: 'chat' | 'code'): void {
+		const { storage } = this.context;
+		if (storage) storage.store(sessionWindowModeKey(id), mode, StorageScope.PROFILE, StorageTarget.MACHINE);
+		else this.windowModes.set(id, mode);
+		this.updateWindowMode(id);
+	}
+
+	private updateWindowMode(id: SessionId): void {
+		// A provider notification can publish the session before its creation reply arrives.
+		const session = this.getSession(id);
+		const windowMode = this.windowMode(id);
+		if (session && session.windowMode !== windowMode) {
+			this.commit(copySession(session, { windowMode }));
+			this.refreshed.fire({ id, session });
+		}
+	}
+
 	project(session: ISession): ISession {
 		const { provider, storage, defaultProviderId } = this.context;
 		const projected = projectSession(copySession(session, {
+			windowMode: this.windowMode(sessionIdentity(provider.id, session.sessionId, defaultProviderId)) ?? session.windowMode,
 			capabilities: {
 				supportsMultipleChats: !!provider.createNewChat, supportsIndependentChatReadState: true,
 				supportsRename: true, supportsDelete: true, supportsFork: !!provider.forkChat,
@@ -135,17 +163,24 @@ export class ProviderSessionCatalog extends Disposable {
 	attach(context: ProviderBinding): IDisposable {
 		this.attached = context;
 		this.loading = true;
+		const modes = context.storage?.onDidChangeValue?.(event => {
+			if (event.external && event.scope === StorageScope.PROFILE && event.key.startsWith(windowModePrefix)) {
+				this.updateWindowMode(event.key.slice(windowModePrefix.length));
+			}
+		});
 		const listener = context.provider.onDidChangeSession(({ sessionId, detailChanged }) => {
 			void this.invalidate(sessionIdentity(context.provider.id, sessionId, context.defaultProviderId), detailChanged, this.loading);
 		});
 		return toDisposable(() => {
 			listener.dispose();
+			modes?.dispose();
 			if (this.attached !== context) return;
 			this.attached = undefined;
 			this.reset();
 			this.pendingRefreshes.clear();
 			this.pendingDetailRefreshes.clear();
 			this.sessionEntries.clear();
+			this.windowModes.clear();
 			this.drafts.clear();
 			this.pages = {};
 		});
@@ -192,6 +227,7 @@ export class ProviderSessionCatalog extends Disposable {
 		if (this.removedFromGeneration.get(id) === 'deleted') return false;
 		this.pendingRefreshes.delete(id);
 		this.pendingDetailRefreshes.delete(id);
+		this.windowModes.delete(id);
 		this.removeSession(id, 'deleted');
 		return true;
 	}
@@ -486,7 +522,7 @@ function sameManagement(left: SessionManagementInfo | undefined, right: SessionM
 
 function sameSession(left: ISession | undefined, right: ISession | undefined): boolean {
 	if (!left || !right) return left === right;
-	if (artifactSource(left) !== artifactSource(right) || !structuralEquals(left.fileFolders.get(), right.fileFolders.get()) || !structuralEquals(left.privateWorkspace.get(), right.privateWorkspace.get()) || left.title.get() !== right.title.get() || left.isArchived.get() !== right.isArchived.get() || left.agentTree.get() !== right.agentTree.get() || left.chats.get().length !== right.chats.get().length) return false;
+	if (left.windowMode !== right.windowMode || artifactSource(left) !== artifactSource(right) || !structuralEquals(left.fileFolders.get(), right.fileFolders.get()) || !structuralEquals(left.privateWorkspace.get(), right.privateWorkspace.get()) || left.title.get() !== right.title.get() || left.isArchived.get() !== right.isArchived.get() || left.agentTree.get() !== right.agentTree.get() || left.chats.get().length !== right.chats.get().length) return false;
 	if (left.nextApprovalMode.get() !== right.nextApprovalMode.get() || !sameManagement(left.management.get(), right.management.get()) || !sameModel(left.model.get(), right.model.get()) || !structuralEquals(left.workspace.get(), right.workspace.get())) return false;
 	return left.chats.get().every((chat, index) => {
 		const next = right.chats.get()[index];

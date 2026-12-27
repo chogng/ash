@@ -1,7 +1,7 @@
 import { openAutomationToolResult } from '../../automations/browser/openAutomationToolResult.js';
 import type { IConversationHost } from '../../../browser/windowContributions.js';
 import { SessionConversationLinks } from '../../../../workbench/contrib/sessions/browser/agentHost/sessionConversationLinks.js';
-import { isInlineFollowUp, sessionIdentity, type ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
+import { getSessionWindowMode, isInlineFollowUp, sessionIdentity, type ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/sessionsActions.js';
@@ -9,7 +9,7 @@ import { NEW_SESSION_ACTION_ID } from '../../../../workbench/contrib/sessions/co
 import { canceled } from '../../../../base/common/errors.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
-import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IChatWindowService } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -96,8 +96,8 @@ export function registerConversationNavigation(services: InstantiationService, l
 			const selected = view.codeHost.content.get();
 			return selected.kind === 'chat' ? { sessionId: selected.session.sessionId, threadId: selected.chat.threadId } : undefined;
 		},
-		getConversations: () => sessions.sessions.filter(session => session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get())).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title.get() ?? session.title.get() }))),
-		getConversationsForReference: options => sessions.sessions.filter(session => options?.includeArchived || session.isArchived.get() === false).flatMap(session =>
+		getConversations: () => sessions.sessions.filter(session => getSessionWindowMode(session) === getAgentWindowMode(contextKeys) && session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get())).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title.get() ?? session.title.get() }))),
+		getConversationsForReference: options => sessions.sessions.filter(session => getSessionWindowMode(session) === getAgentWindowMode(contextKeys) && (options?.includeArchived || session.isArchived.get() === false)).flatMap(session =>
 			session.chats.get().filter(chat => (options?.includeArchived || chat.isArchived.get() === false) && !isInlineFollowUp(chat.origin.get())).map(chat => ({
 				providerId: session.providerId ?? primaryProviderId,
 				providerLabel: session.providerLabel.get(),
@@ -120,7 +120,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 			}
 			if (isCompactChat() && !isAgentSessionVisible()) {
 				const session = await sessions.readCatalog(sessionId);
-				if (session && session.backendSessionId === undefined) await host.openAshChat(sessionId, threadId);
+				if (session && getSessionWindowMode(session) === 'chat' && session.backendSessionId === undefined) await host.openAshChat(sessionId, threadId);
 				else await view.openThread(sessionId, threadId, { reveal: 'code' });
 				return;
 			}

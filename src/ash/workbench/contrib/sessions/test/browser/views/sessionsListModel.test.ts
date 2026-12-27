@@ -8,9 +8,8 @@ suite('Sessions list model', () => {
 	for (const id of ['opaque-id', sessionKey('s')]) {
 		test(`pinning shows ${id} only in Pinned and unpinning restores its placement`, () => {
 			const input = {
-				projects: [['first', [id]], ['stale', [id]]],
+				pinnedProjects: [['first', [id]], ['stale', [id]]],
 				groups: [['group', [id]]],
-				showGroups: true,
 				attention: new Map([['s', true]]),
 			} as const;
 			const entry = { id, sessionId: 's', pinned: true };
@@ -30,7 +29,8 @@ suite('Sessions list model', () => {
 			grouped.place(id, undefined, key => key);
 			assert.deepEqual(grouped.sectionRows.get('project:first'), [id]);
 			assert.deepEqual(grouped.contributedRecent, []);
-			assert.deepEqual(buildSessionsListModel({ ...input, entries, showGroups: false }).get(id), { id, section: 'recent' });
+			assert.equal(buildSessionsListModel({ ...input, entries, pinnedProjects: [] }).get(id)?.section, 'group:group');
+			assert.deepEqual(buildSessionsListModel({ ...input, entries, pinnedProjects: [], groups: [] }).get(id), { id, section: 'recent' });
 		});
 	}
 

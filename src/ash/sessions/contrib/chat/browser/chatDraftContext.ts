@@ -78,7 +78,7 @@ export async function openChatDraftWith(accessor: ServicesAccessor, choice: { pr
 	const prepare = (id: string) => artifact ? sessions.setUntitledSessionCreationKind(id, choice.creationKind) : sessions.setUntitledSessionProject(id, choice.projectId);
 	if (compact) view.openChatDraft(undefined, prepare);
 	else {
-		const fresh = view.openNewSession(artifact ? undefined : '', { workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID });
+		const fresh = view.openNewSession(artifact ? undefined : '', { mode: 'chat', workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID });
 		prepare(fresh.untitledSessionId);
 	}
 	await commands.executeCommand(showChat);

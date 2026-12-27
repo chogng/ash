@@ -37,6 +37,7 @@ interface ChatInit {
 interface SessionInit {
 	readonly composer?: import('../../../services/sessions/common/session.js').ISessionComposerState;
 	/** Memory storage is determined by server access and stays fixed across work modes. */
+	readonly windowMode?: ISession['windowMode'];
 	readonly memoryNamespace?: 'chat' | 'code';
 	/** Provenance belongs to the provider registry; sessionId is the window identity. */
 	readonly providerId?: string;
@@ -342,7 +343,7 @@ export function artifactSource(session: ISession) {
 function sessionValues(session: ISession): SessionInit {
 	return {
 		composer: session.composer, sessionId: session.sessionId, providerId: session.providerId, providerLabel: session.providerLabel.get(),
-		backendSessionId: session.backendSessionId, memoryNamespace: session.memoryNamespace,
+		backendSessionId: session.backendSessionId, windowMode: session.windowMode, memoryNamespace: session.memoryNamespace,
 		application: session.application, source: session.source, title: session.title.get(), status: session.isArchived.get() ? 'archived' : 'active',
 		workspace: session.workspace.get(), privateWorkspace: session.privateWorkspace.get(), fileFolders: session.fileFolders.get(),
 		model: session.model.get(), management: session.management.get(), nextApprovalMode: session.nextApprovalMode.get(),
@@ -396,6 +397,7 @@ export class SessionModel implements ISession {
 	readonly mainChat: IObservable<IChat | undefined> = derived(reader => getMainChat(this, this.chats.read(reader), reader));
 
 	get composer() { return this.data.get().composer; }
+	get windowMode() { return this.data.get().windowMode; }
 	get memoryNamespace() { return this.data.get().memoryNamespace; }
 	get application() { return this.data.get().application; }
 	get source() { return this.data.get().source; }

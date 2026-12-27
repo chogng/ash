@@ -417,7 +417,7 @@ suite('Workbench localization', () => {
 			['显示侧边栏', '隐藏侧边栏', '聊天', '代码'],
 		);
 		const activityHelp = localization.translate('ash', 'sessions.activity.help', '');
-		assert.match(activityHelp, /Chat 和 Code 共用本地项目/u);
+		assert.match(activityHelp, /Chat 和 Code 分开管理本地项目/u);
 		assert.match(localization.translate('ash', 'sessions.list.menuHelp', ''), /添加到项目.*更改项目.*从项目中移除/u);
 		assert.match(localization.translate('ash', 'color.sessions.settings.searchBackground', ''), /搜索框的背景色/u);
 		assert.match(localization.translate('ash', 'color.sessions.settings.searchHoverBackground', ''), /悬停.*搜索框.*背景色/u);

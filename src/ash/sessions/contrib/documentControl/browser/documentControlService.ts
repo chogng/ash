@@ -350,7 +350,7 @@ export class DocumentControlService extends Disposable implements IDocumentContr
 					const sessions = this.services.get(ISessionsManagementService);
 					const { session, threadId } = await sessions.startNewSession(name, {
 						workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
-						creation: { catalogOnly: true, token: CancellationToken.None },
+						creation: { windowMode: 'chat', catalogOnly: true, token: CancellationToken.None },
 					});
 					const sessionId = session.sessionId;
 					await sessions.prepareThread(sessionId, threadId);

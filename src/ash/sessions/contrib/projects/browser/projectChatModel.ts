@@ -1,3 +1,4 @@
+import { isWeb } from '../../../../base/common/platform.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { buildOpenSessionLinkUri } from '../../../../platform/agentHost/common/openSessionLink.js';
@@ -35,9 +36,9 @@ export class ProjectChatModel extends AshChatModel {
 		super({ kind: 'untitled', session: draft }, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, undefined, services);
 		// Let the shared input clear the accepted draft before navigation hides it.
 		this.reveal = this._register(new RunOnceScheduler(() => {
-			const open = draft.mode === 'chat'
+			const open = !isWeb && draft.mode === 'chat'
 				? opener.open(buildOpenSessionLinkUri(this.sessionId!, this.threadId!, 'local'))
-				: view.openSession(this.sessionId!, this.threadId!).then(() => commands.executeCommand('sessions.open.chat'));
+				: view.openSession(this.sessionId!, this.threadId!).then(() => commands.executeCommand(draft.mode === 'code' ? 'sessions.open.code' : 'sessions.open.chat'));
 			void open.catch(error => notifications.error(error));
 		}, 0));
 	}

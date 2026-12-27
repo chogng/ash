@@ -3,7 +3,7 @@ import { type ISessionReplacement, type SessionRequestOptions, type ISessionChan
 import { ChatInteractivity } from '../../../services/sessions/common/session.js';
 import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
 import { createLastViewedReader } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
-import { sessionFolderKey } from '../common/providerSessionCatalog.js';
+import { sessionFolderKey, sessionWindowModeKey } from '../common/providerSessionCatalog.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
@@ -27,6 +27,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { observableSignalFromEvent, observableValue, type IReader } from '../../../../base/common/observable.js';
 import {
 	getMainChat,
+	getSessionWindowMode,
 	parseSessionIdentity,
 	sessionIdentity,
 	sessionResourceId,
@@ -396,9 +397,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	private async listProjectMembers(target: { readonly projectId?: string; readonly sessionId?: string; }): Promise<readonly ProjectMemberBot[]> {
 		if (!this.projects || (!target.projectId && !target.sessionId)) return [];
-		const candidates = await (target.projectId ? this.projects.read(target.projectId).then(project => [project])
-			: this.projects.list().then(projects => Promise.all(projects.filter(project => !project.archived && project.sessionCount)
-				.map(project => this.projects!.read(project.id))))).catch(error => {
+		const candidates = await (target.projectId ? this.projects.read(target.projectId, 'code').then(project => [project])
+			: this.projects.list('code').then(projects => Promise.all(projects.filter(project => !project.archived && project.sessionCount)
+				.map(project => this.projects!.read(project.id, 'code'))))).catch(error => {
 					// Some renderer connections can run Code tasks without access to the Project catalog.
 					if (error instanceof Error && error.cause instanceof AppServerRemoteError && error.cause.errorName === 'PermissionRequired') return [];
 					throw error;
@@ -488,8 +489,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	async resolveNewSessionTarget(): ReturnType<ISessionsManagementService['resolveNewSessionTarget']> {
-		const draft = this.activeUntitledSession;
-		const session = draft ? undefined : this.active?.session;
+		const draft = this.activeUntitledSession?.mode === 'chat' ? undefined : this.activeUntitledSession;
+		const currentSession = this.active?.session;
+		const session = !draft && currentSession && getSessionWindowMode(currentSession) === 'code' ? currentSession : undefined;
 		const providerId = draft?.providerId ?? session?.providerId ?? this.defaultProviderId;
 		const provider = this.providers.getProvider(providerId);
 		if (provider && this.isAvailableForNewSession(provider)) {
@@ -504,7 +506,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			let project: Project | undefined;
 			if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID) {
 				if (draft?.projectId) {
-					project = await this.projects?.read(draft.projectId).catch(() => undefined);
+					project = await this.projects?.read(draft.projectId, 'code').catch(() => undefined);
 				} else if (session) {
 					project = await this.findSessionProject(session.sessionId);
 				}
@@ -552,10 +554,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private async findSessionProject(sessionId: SessionId): Promise<Project | undefined> {
 		if (!this.projects) return undefined;
 		try {
-			const projects = await this.projects.list();
+			const projects = await this.projects.list('code');
 			const members = await Promise.all(projects.filter(project => !project.archived && project.sessionCount > 0
 				&& (project.sessionIds?.includes(sessionId) ?? true))
-				.map(project => this.projects!.read(project.id)));
+				.map(project => this.projects!.read(project.id, 'code')));
 			return members.find(project => !project.archived && project.sessionIds.includes(sessionId));
 		} catch {
 			// The execution target can still seed the picker while Projects reconnects.
@@ -753,7 +755,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			if (!session) return Promise.reject(new Error(`Untitled Chat Session is not available: ${untitledSessionId}`));
 			const cancellation = new CancellationTokenSource();
 			const creating = Promise.resolve().then(async () => {
-				const project = session.projectId && await this.projects?.read(session.projectId);
+				const project = session.projectId && await this.projects?.read(session.projectId, session.mode);
 				if (session.projectId && (!project || project.archived)) {
 					throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 				}
@@ -808,6 +810,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					token: cancellation.token, devContainer: session.devContainer, branchName: session.branchName,
 					agentId: coordinator?.agentId,
 					additionalFolders, projectFiles, environmentVariables, automaticTitle: session.automaticTitle,
+					windowMode: session.mode,
 					catalogOnly: session.mode === 'chat' ? true : undefined,
 					deferCatalog: options?.deferCatalog,
 				}, session.forkSource, options?.folderTitle);
@@ -817,7 +820,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					try {
 						await this.projects!.addSession(project, active.session.sessionId);
 					} catch (error) {
-						const latest = await this.projects!.read(project.id);
+						const latest = await this.projects!.read(project.id, session.mode);
 						if (!latest.sessionIds.includes(active.session.sessionId)) {
 							if (cancellation.token.isCancellationRequested) throw canceled();
 							if (latest.archived || latest.revision === project.revision) throw error;
@@ -994,7 +997,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (workspace === undefined) return [];
 		return this._sessions.filter(session => {
 			const target = session.workspace.get();
-			return session.sessionId !== sessionId && !session.source
+			return session.sessionId !== sessionId && !session.source && getSessionWindowMode(session) === getSessionWindowMode(source)
 				&& session.isArchived.get() === false && session.providerId === source.providerId
 				&& session.getChat(session.sessionId)?.isArchived.get() === false
 				&& (workspace === null ? !session.privateWorkspace.get() && target === null : target?.root === workspace.root
@@ -1082,6 +1085,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private acceptSessionDeletion(sessionId: SessionId): void {
 		// The deleting window can receive the broadcast before the command completes.
 		if (!this.owner(sessionId).catalog.deleteSession(sessionId)) return;
+		this.storage?.remove(sessionWindowModeKey(sessionId), StorageScope.PROFILE);
 		this.storage?.remove(sessionFolderKey(sessionId), StorageScope.PROFILE);
 		for (const [id, target] of this.replacedDrafts) if (target.sessionId === sessionId) this.replacedDrafts.delete(id);
 		const activeRemoved = this._active?.session.sessionId === sessionId;
@@ -1107,12 +1111,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		try {
 			const provider = this.creationProvider(workspace, providerId);
 			let created: IActiveSessionThread;
+			let windowMode = options?.windowMode ?? 'code';
 			if (forkSource) {
 				if (options?.token.isCancellationRequested) throw canceled();
 				const source = this.activeSession(forkSource.sessionId);
 				if (!source?.chats.get().some(chat => chat.threadId === forkSource.threadId && chat.isArchived.get() === false) || !source.capabilities.get().supportsFork || this.owner(source.sessionId) !== provider || !provider.forkChat) {
 					throw new Error(localize('sessions.nestedChat.sourceUnavailable', 'The source session is unavailable.'));
 				}
+				windowMode = getSessionWindowMode(source);
 				created = await provider.forkChat(backendSession(source, this.defaultProviderId).sessionId,
 					parseSessionIdentity(forkSource.threadId, this.defaultProviderId).backendSessionId, title, creationId);
 			} else {
@@ -1126,6 +1132,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				if (folder) this.storage?.store(sessionFolderKey(sessionIdentity(provider.id, created.session.sessionId, this.defaultProviderId)), folder, StorageScope.PROFILE, StorageTarget.MACHINE);
 			}
 			this.assertCurrentProvider(provider);
+			provider.catalog.recordWindowMode(sessionIdentity(provider.id, created.session.sessionId, this.defaultProviderId), windowMode);
 			const session = provider.catalog.project(created.session);
 			const threadId = threadIdentity(provider.id, created.threadId, this.defaultProviderId);
 			// A session/changed event can publish the root before the create reply arrives.
@@ -1163,11 +1170,40 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 	}
 
+	private async restoreLegacyWindowModes(): Promise<void> {
+		const { storage, projects } = this;
+		const migrated = 'sessions.projectWindowModesMigrated';
+		if (!storage || !projects || storage.get(migrated, StorageScope.PROFILE)) return;
+		// Earlier desktop builds used profile access for both surfaces. Only an unambiguous
+		// membership identifies the original mode. Pinning and subsequent moves never change it.
+		const members = async (mode: 'chat' | 'code') => {
+			const summaries = await projects.list(mode);
+			return new Set((await Promise.all(summaries.map(async project => project.sessionIds
+				?? (project.sessionCount ? (await projects.read(project.id, mode)).sessionIds : [])))).flat());
+		};
+		try {
+			const [chat, code] = await Promise.all([members('chat'), members('code')]);
+			if (this.isDisposed) return;
+			for (const id of new Set([...chat, ...code])) {
+				const key = sessionWindowModeKey(id);
+				if (chat.has(id) === code.has(id) || storage.get(key, StorageScope.PROFILE)) continue;
+				storage.store(key, chat.has(id) ? 'chat' : 'code', StorageScope.PROFILE, StorageTarget.MACHINE);
+			}
+			storage.store(migrated, true, StorageScope.PROFILE, StorageTarget.MACHINE);
+		} catch {
+			// Project history can be unavailable while the session catalog is usable. Retry on refresh.
+		}
+	}
+
 	private async loadSessions(): Promise<void> {
 		const generation = ++this.catalogGeneration;
 		this._primaryCatalogReady = false;
 		this.setState('loading');
 		try {
+			if (this.ensureSessionFolder && this.storage && this.projects) {
+				await this.restoreLegacyWindowModes();
+				if (this.isDisposed || generation !== this.catalogGeneration) return;
+			}
 			const providers = this.availableProviders();
 			const primary = providers[0];
 			this.pendingPages.clear();

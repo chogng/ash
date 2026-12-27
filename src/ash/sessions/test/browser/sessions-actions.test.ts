@@ -414,7 +414,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	const input = new TestQuickInputService();
 	const calls: string[] = [];
 	const chat: ISession = createSession({
-		sessionId: 'chat', title: 'Ash conversation', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'chat', windowMode: 'chat', title: 'Ash conversation', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }],
 	});
 	contexts.setContext('sessions.agentWindowMode', 'chat');
@@ -423,7 +423,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	services.registerInstance(IQuickInputService, input);
 	services.registerInstance(ISessionsManagementService, {
 		...testSessionLookup,
-		sessions: [chat, copySession(chat, { sessionId: 'code', title: 'Code session' }),
+		sessions: [chat, copySession(chat, { sessionId: 'code', windowMode: 'code', title: 'Code session' }),
 			copySession(chat, { sessionId: 'mirror', backendSessionId: 'remote', title: 'Contributed chat' })],
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {
@@ -433,7 +433,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	} as unknown as ISessionsService);
 	using openChat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => { calls.push('Ash Chat'); });
 	await commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID);
-	assert.deepEqual(input.picker?.items.map(item => item.label), ['Ash conversation', 'Code session']);
+	assert.deepEqual(input.picker?.items.map(item => item.label), ['Ash conversation']);
 	input.picker?.acceptFirst();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(calls, ['Ash Chat', 'chat/root']);

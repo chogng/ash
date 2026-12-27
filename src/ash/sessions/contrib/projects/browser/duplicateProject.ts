@@ -5,7 +5,7 @@ import { localize } from '../../../../nls.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMemoriesService, type MemorySummary } from '../../../../platform/memories/common/memoriesService.js';
-import { IProjectService, type Project, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project, type ProjectMaterial, type ProjectScope, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import type { Team, TeamMember } from '../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
@@ -75,10 +75,10 @@ async function copyRoster(teams: ITeamsManagementService, source: Team, first: T
 }
 
 /** Copy project-owned data. Conversations stay in the original project. */
-export async function duplicateProject(services: ServicesAccessor, sourceId: string, catalog: readonly ProjectSummary[]): Promise<Project> {
+export async function duplicateProject(services: ServicesAccessor, sourceId: string, catalog: readonly ProjectSummary[], scope: ProjectScope): Promise<Project> {
 	const projects = services.get(IProjectService);
 	const memories = services.getOptional(IMemoriesService);
-	const source = await projects.read(sourceId);
+	const source = await projects.read(sourceId, scope);
 	if (source.archived) throw new Error(localize('projects.conflict', 'This project changed in another window. Refresh and try again.'));
 
 	const id = generateUuid();
@@ -88,7 +88,7 @@ export async function duplicateProject(services: ServicesAccessor, sourceId: str
 	const materialFiles = materials.some(item => item.kind === 'file') ? services.getOptional(IProjectMaterialFileService) : undefined;
 	using originals = materialFiles?.copies(`local:${source.id}`);
 	using copies = materialFiles?.copies(`local:${id}`);
-	let copy = await projects.create(id, name, source.description, materials, 'chat', { icon: source.icon, color: source.color }, source.repositoryUrls);
+	let copy = await projects.create(id, name, source.description, materials, scope, { icon: source.icon, color: source.color }, source.repositoryUrls);
 	try {
 		if (source.primaryFolder && !extUriBiasedIgnorePathCase.isEqual(copy.primaryFolder, source.primaryFolder)) {
 			copy = await projects.update(copy, name, source.description, materials, source.primaryFolder);

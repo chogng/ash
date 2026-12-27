@@ -28,6 +28,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -321,8 +322,9 @@ export class SymphonyMonitorEditor extends EditorPane {
 	}
 
 	public async addProject(): Promise<boolean> {
-		const projects = await this.instantiation.get(IProjectService).list();
-		if (!this.visible.get() || this.isDisposed) return false;
+		const mode = getAgentWindowMode(this.contextKeys);
+		const projects = await this.instantiation.get(IProjectService).list(mode);
+		if (!this.visible.get() || this.isDisposed || mode !== getAgentWindowMode(this.contextKeys)) return false;
 		const included = new Set(this.symphony.state.get().projects.map(item => item.projectRecord.id));
 		const candidates = projects.filter(project => !project.archived && !included.has(project.id));
 		if (!candidates.length) {

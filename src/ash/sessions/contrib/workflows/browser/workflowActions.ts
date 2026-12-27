@@ -11,12 +11,14 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IProjectService, projectFolders } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem, type IQuickPickSeparator } from '../../../../platform/quickinput/common/quickInput.js';
 import type { WorkflowDestination, WorkflowDispatch, WorkflowProposal, WorkflowRecord, WorkflowRoute, WorkflowTarget, WorkflowStep, WorkflowStepRule, WorkflowStepAction } from '../../../../platform/workflows/common/workflowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { getSessionWindowMode, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ISymphonyService } from '../../symphony/browser/symphonyService.js';
 import { IWorkflowCatalog } from './workflowCatalog.js';
@@ -85,6 +87,7 @@ export class WorkflowActions {
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@IQuickInputService private readonly input: IQuickInputService,
 		@IProjectService private readonly projects: IProjectService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ISessionsService private readonly view: ISessionsService,
 		@ISymphonyService private readonly symphony: ISymphonyService,
@@ -102,7 +105,7 @@ export class WorkflowActions {
 	}
 
 	private async chooseProjects(current: readonly string[]): Promise<string[] | undefined> {
-		const items = (await this.projects.list()).filter(project => !project.archived).map(project => ({ id: project.id, label: project.name }));
+		const items = (await this.projects.list(getAgentWindowMode(this.contextKeys))).filter(project => !project.archived).map(project => ({ id: project.id, label: project.name }));
 		for (const id of current) {
 			if (!items.some(item => item.id === id)) items.push({ id, label: localize('workflow.missingProject', 'Unavailable project ({0})', id) });
 		}
@@ -124,7 +127,7 @@ export class WorkflowActions {
 			const chat = session.mainChat.get();
 			if (!chat || chat.isArchived.get()) return [];
 			return [{
-				id: session.sessionId, label: session.title.get(), description: session.memoryNamespace === 'chat' ? 'Chat' : 'Code',
+				id: session.sessionId, label: session.title.get(), description: getSessionWindowMode(session) === 'chat' ? 'Chat' : 'Code',
 				target: { type: 'session', sessionId: session.sessionId, threadId: chat.threadId },
 			}];
 		});
@@ -246,7 +249,7 @@ export class WorkflowActions {
 		}
 		let reportFile: WorkflowStepRule['reportFile'];
 		if (gate.file) {
-			const folders = (await this.projects.list()).flatMap(project => !project.archived && record.definition.projectIds.includes(project.id)
+			const folders = (await this.projects.list(getAgentWindowMode(this.contextKeys))).flatMap(project => !project.archived && record.definition.projectIds.includes(project.id)
 				? projectFolders(project).filter(folder => folder.scheme === 'file').map(folder => ({ label: project.name, description: folder.fsPath, projectId: project.id })) : []);
 			if (!folders.length) throw new Error(localize('workflow.needFolder', 'Link a project with a local source folder first.'));
 			const selected = (await pick(this.input, localize('workflow.reportFolder', 'Folder containing the retest report'), folders))?.[0];
@@ -467,7 +470,7 @@ export class WorkflowActions {
 			summary.push(selected.label, selected.description, choice.label, team);
 			destination = { type: 'issue', projectId: project.id, directory: selected.description, template: choice.template, mode: choice.mode };
 		} else {
-			const projects = (await this.projects.list()).filter(project => !project.archived && record.definition.projectIds.includes(project.id));
+			const projects = (await this.projects.list(getAgentWindowMode(this.contextKeys))).filter(project => !project.archived && record.definition.projectIds.includes(project.id));
 			const chat = localize('workflow.folderless', 'Chat without a folder');
 			const locations = projects.flatMap(project => [
 				...projectFolders(project).map(folder => ({ label: project.name, description: folder.fsPath, projectId: project.id, root: folder.fsPath as string | null })),
@@ -524,7 +527,7 @@ export class WorkflowActions {
 		if (!session?.memoryNamespace || session.backendSessionId !== undefined || session.isArchived.get() || session.getChat(threadId)?.isArchived.get() !== false) {
 			throw new Error(localize('workflow.unavailable', 'This conversation is unavailable. It may have been archived or deleted.'));
 		}
-		if (session.memoryNamespace === 'code') {
+		if (getSessionWindowMode(session) === 'code') {
 			await this.view.openSession(sessionId, threadId, { reveal: 'code' });
 			return;
 		}

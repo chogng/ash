@@ -4,12 +4,12 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { IAutomationDialogService } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
+import { getSessionWindowMode, type SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { SessionsSearchPicker } from './searchPicker.js';
 import type { SearchResult, SearchTarget } from './searchModel.js';
@@ -60,11 +60,11 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 				try {
 					await this.sessionCatalog.resolveSessions?.([target.sessionId]);
 					if (this.sessionCatalog.navigationRevision !== navigation || picker.isDisposed) return;
-					if (target.chat) {
+					if (target.chat && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
 						if (await this.commands.executeCommand(SHOW_ASH_CHAT_COMMAND) !== false) this.sessions.selectChatThread(target.sessionId, target.threadId);
 						return;
 					}
-					await this.sessions.openSession(target.sessionId, target.threadId, { reveal: 'code' });
+					await this.sessions.openSession(target.sessionId, target.threadId, target.chat ? undefined : { reveal: 'code' });
 					// A catalog change can remove the target before navigation reaches selection.
 					if (this.sessionCatalog.navigationRevision !== navigation) return;
 				} catch (error) {
@@ -97,8 +97,8 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 		if (!isCurrent() || this.sessionCatalog.navigationRevision !== navigation) return undefined;
 		const session = this.sessionCatalog.getSession(sessionId);
 		const root = session?.chats.get().find(thread => thread.origin.get().type === 'root' && thread.isArchived.get() === false);
-		if (!root) throw new Error('The restored session has no active root conversation');
-		return { kind: 'session', sessionId, threadId: root.threadId };
+		if (!session || !root) throw new Error('The restored session has no active root conversation');
+		return { kind: 'session', sessionId, threadId: root.threadId, ...(getSessionWindowMode(session) === 'chat' && { chat: true }) };
 	}
 
 	focus(): void { this.active.value?.focus(); }

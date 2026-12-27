@@ -314,12 +314,12 @@ export class SessionWorkspacePicker extends Disposable {
 	}
 
 	private async readProjectChoices(): Promise<readonly IWorkspaceProjectChoice[]> {
-		const summaries = await this.projects.list();
+		const summaries = await this.projects.list('code');
 		const cached = new Map(this.projectChoices.get().map(choice => [choice.id, choice]));
 		return Promise.all(summaries.map(async summary => {
 			const previous = cached.get(summary.id);
 			if (previous?.revision === summary.revision) { return previous; }
-			const project = summary.archived || summary.folders ? summary : await this.projects.read(summary.id);
+			const project = summary.archived || summary.folders ? summary : await this.projects.read(summary.id, 'code');
 			return {
 				id: project.id, revision: project.revision, name: project.name, folders: project.archived ? undefined : projectFolders(project),
 				primaryFolder: project.primaryFolder,
@@ -1025,7 +1025,7 @@ export class SessionWorkspacePicker extends Disposable {
 			}
 			let project: Project | undefined;
 			if (projectId) {
-				project = await this.projects.read(projectId);
+				project = await this.projects.read(projectId, 'code');
 				if (!isCurrent()) return;
 				const resource = URI.file(target.root);
 				const belongs = projectFolders(project).some(folder => extUriBiasedIgnorePathCase.isEqual(folder, resource));

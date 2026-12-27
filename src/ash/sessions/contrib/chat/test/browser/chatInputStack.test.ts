@@ -464,7 +464,7 @@ suite('Sessions input stack browser layout', () => {
 
 	test('compact Chat keeps the project and artifact in either order across sidebar and library actions', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?catalog&search&compactChat');
+		await page.goto('/sessions.html?catalog&search&compactChat&pinnedProject=search-project');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const navigation = page.locator('.ash-sessions-activity-content');
 		await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
@@ -514,7 +514,7 @@ suite('Sessions input stack browser layout', () => {
 
 	test('the project shortcut keeps text, files and folders without requiring an artifact type', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?catalog&search&compactChat');
+		await page.goto('/sessions.html?catalog&search&compactChat&pinnedProject=search-project');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const nav = page.locator('.ash-sessions-activity-content');
 		const form = page.locator('.ash-compact-chat-view .ash-chat-input-container');
@@ -633,7 +633,7 @@ suite('Sessions input stack browser layout', () => {
 
 	test('a new project chat can select Design in place and clear the project independently', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?catalog&search&compactChat');
+		await page.goto('/sessions.html?catalog&search&compactChat&pinnedProject=search-project');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const row = page.locator('.ash-sessions-list[data-mode="chat"] [data-project-id="search-project"]');
 		await row.hover();

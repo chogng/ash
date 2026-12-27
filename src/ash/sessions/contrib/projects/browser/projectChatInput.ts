@@ -1,7 +1,6 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { isWeb } from '../../../../base/common/platform.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -29,7 +28,7 @@ export class ProjectChatInput extends Disposable {
 
 	constructor(
 		ownerDocument: Document,
-		target: { readonly projectId: string; } | CatalogProjectComposer,
+		target: { readonly projectId: string; readonly mode: 'chat' | 'code'; } | CatalogProjectComposer,
 		newChat: () => void,
 		isVisible: () => boolean,
 		@IInstantiationService instantiation: IInstantiationService,
@@ -53,7 +52,7 @@ export class ProjectChatInput extends Disposable {
 			scope = this._register(scopes.createScope(undefined, LOCAL_AGENT_HOST_PROVIDER_ID));
 			// Resolve the project’s saved primary folder at first send.
 			const draft = sessions.createNewSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, {
-				mode: isWeb ? undefined : 'chat',
+				mode: target.mode,
 				projectId: target.projectId,
 			}).composer!;
 			this._register(toDisposable(() => sessions.discardUntitledSession(draft.untitledSessionId)));

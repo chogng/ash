@@ -321,6 +321,10 @@
 	font-size: var(--ash-lxiconFontSize-large);
 }
 
+.ash-sessions-list-item > .ash-session-leading-icon {
+	margin-inline-end: var(--ash-spacing-size80);
+}
+
 .ash-sessions-list-section-icon > .ash-icon {
 	font-size: inherit;
 }

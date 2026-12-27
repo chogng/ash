@@ -122,7 +122,10 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				if (!section?.collapsible || section.element.section === undefined || !this.element.contains(source)) return;
 				event.preventDefault();
 				event.stopPropagation();
+				// A project above the focused list toolbar can move its row during expansion.
+				const { restoreFocus } = this.captureFocus();
 				this.setRowCollapsed(section.id, !forward);
+				restoreFocus(() => this.focusRow(section.element, true));
 				return;
 			}
 			if (!rowButton) return;

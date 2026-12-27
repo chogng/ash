@@ -405,6 +405,7 @@ test('Code folder migration waits for the primary catalog and retries when it re
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
 	});
 	const remote = copySession(session, { sessionId: 'remote', backendSessionId: 'local' });
+	const chatMember = copySession(session, { sessionId: 'already-in-chat' });
 	let primaryReady = false;
 	let more = true;
 	const management = {
@@ -416,7 +417,7 @@ test('Code folder migration waits for the primary catalog and retries when it re
 			catalogChanged.fire();
 		},
 		pendingArchives: noPendingArchives,
-		get sessions() { return primaryReady ? [session, remote] : [remote]; },
+		get sessions() { return primaryReady ? [session, chatMember, remote] : [remote]; },
 		get primaryCatalogReady() { return primaryReady; },
 		untitledSessions: [], state: 'ready', onDidChange: catalogChanged.event,
 	} as unknown as ISessionsManagementService;
@@ -430,7 +431,8 @@ test('Code folder migration waits for the primary catalog and retries when it re
 	let listCalls = 0;
 	const projects = {
 		onDidChange: Event.None,
-		list: async () => {
+		list: async (scope: 'chat' | 'code') => {
+			if (scope === 'chat') return [{ ...project, id: 'chat-project', sessionCount: 1, sessionIds: [chatMember.sessionId] }];
 			listCalls++;
 			if (listCalls === 2) await firstMigrationRead.p;
 			if (listCalls === 3) {
@@ -473,7 +475,8 @@ test('Code folder migration waits for the primary catalog and retries when it re
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(project.sessionIds, ['local']);
 	assert.equal(migrated(), true);
-	assert.equal(list.domNode.querySelector('[data-row-order-id="local"]')?.getAttribute('data-parent-project-id'), project.id);
+	assert.equal(list.domNode.querySelector('[data-row-order-id="local"]')?.getAttribute('data-parent-section'), 'recent');
+	assert.equal(list.domNode.querySelector('[data-project-id]'), null);
 });
 
 test('Sidebar project load failures offer retry only in notifications', async () => {
@@ -505,7 +508,7 @@ test('Sidebar project load failures offer retry only in notifications', async ()
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
 		listCommands, listContextMenus, listCustomViews, listMenus, notifications, new SessionsListModelService(storage),
-		new SessionSectionOrderService(storage), noAttention, listDialogs, log, projectPreferences);
+		new SessionSectionOrderService(storage), noAttention, listDialogs, log, { ...projectPreferences, isPinned: id => id === project.id });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.ok(list.domNode.querySelector('[data-project-id="release"]'));
 
@@ -566,9 +569,13 @@ test('Code sidebar groups and counts project conversations without reading proje
 			return Object.assign(toDisposable(() => { }), { update, hide() { } });
 		},
 	} as unknown as IHoverService;
+	const pinned = observableValue('release pinned', true);
+	const model = new SessionsListModelService(storage);
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
-		listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage),
-		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
+		listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, model,
+		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, {
+			state: pinned, isPinned: (id: string) => id === 'release' && pinned.get(),
+		} as unknown as IProjectsViewService, undefined, hoverService);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const projectButton = list.domNode.querySelector<HTMLButtonElement>('[data-project-id="release"] .ash-sessions-list-section-toggle')!;
 	const assertProjectConversations = (count: number, label: string) => {
@@ -617,7 +624,17 @@ test('Code sidebar groups and counts project conversations without reading proje
 	sessionsChanged.fire();
 	assertProjectConversations(1, '1 session');
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
-	assert.deepEqual(listRequests, [[]]);
+	model.setGrouping('code', 'status');
+	assertProjectConversations(1, '1 session');
+	pinned.set(false, undefined);
+	assert.equal(list.domNode.querySelector('[data-project-id]'), null);
+	assert.ok(list.domNode.querySelector('[data-parent-section^="grouping:status:"][data-row-order-id="member"]'));
+	model.setGrouping('code', 'projects');
+	assert.ok(member('recent'));
+	pinned.set(true, undefined);
+	assert.equal(member('recent'), null);
+	assertProjectConversations(1, '1 session');
+	assert.deepEqual(listRequests, [['code']]);
 	assert.equal(detailReads, 0);
 });
 
@@ -700,9 +717,8 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 		catalog: {
 			snapshot: constObservable({
 				sections: [
-					{ key: 'pinned', rows: [catalogRow(pinned, 'Pinned conversation')], projects: [] },
+					{ key: 'pinned', rows: [catalogRow(pinned, 'Pinned conversation')], projects },
 					{ key: 'group:work', rows: [catalogRow(waiting, 'Question thread')], projects: [] },
-					{ key: 'projects', rows: [], projects },
 					{ key: 'recent', rows: [catalogRow(ci, 'Question about CI'), chatRow, catalogRow(waiting, 'Question thread')], projects: [] },
 				], loading: false
 			}), loadMore() { }
@@ -914,10 +930,9 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	};
 	const catalog = (conversation: SessionsCatalogRow, projectTitle: string, projectUpdatedAt?: number, projectRows = [conversation]): SessionsCatalogSnapshot => ({
 		sections: [
-			{ key: 'pinned', rows: conversation.pinned ? [conversation] : [], projects: [] },
 			{ key: 'recent', rows: [conversation], projects: [] },
 			{
-				key: 'projects', rows: [], projects: [{
+				key: 'pinned', rows: conversation.pinned ? [conversation] : [], projects: [{
 					key: 'research', title: projectTitle, rows: projectRows, loading: false, historyComplete: true,
 					preview: { description: 'Project notes', conversationCount: 8, updatedAt: projectUpdatedAt },
 				}]
@@ -950,7 +965,7 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	}, management, view, github, groups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('[data-item="chat-preview"] .ash-sessions-list-item')!;
-	const rowActions = (section: string) => [...list.domNode.querySelectorAll<HTMLElement>(`[data-parent-section="${section}"] .ash-sessions-list-actions [data-action-id]`)].map(action => action.dataset.actionId);
+	const rowActions = (section: string) => [...list.domNode.querySelectorAll<HTMLElement>(`.ash-sessions-list-row[data-parent-section="${section}"] .ash-sessions-list-actions [data-action-id]`)].map(action => action.dataset.actionId);
 	assert.deepEqual(rowActions('pinned'), ['sessions.list.more']);
 	const preview = (target = button) => {
 		const render = hovers.get(target);
@@ -982,7 +997,7 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	assert.equal(updatedProject.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, updatedAt.toISOString());
 	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '1 chat']);
 	assert.equal(list.domNode.querySelector('[data-parent-project="project:research"]'), null);
-	assert.equal(list.domNode.querySelector('[data-item="chat-preview"] .ash-session-leading-icon'), null);
+	assert.ok(list.domNode.querySelector('[data-item="chat-preview"] .ash-session-leading-icon'));
 	const unpinned = { ...row, pinned: false };
 	snapshot.set(catalog(unpinned, 'Research'), undefined);
 	if (project().getAttribute('aria-expanded') === 'false') project().click();
@@ -1027,14 +1042,14 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	const grouped = catalog(filed, 'Research');
 	snapshot.set({ ...grouped, sections: [...grouped.sections, { key: 'group:writing', rows: [filed], projects: [] }] }, undefined);
 	const headings = () => Array.from(list.domNode.querySelectorAll('[data-section] > h3'), heading => heading.textContent);
-	assert.deepEqual(headings(), ['Research', 'Writing', 'Ungrouped']);
+	assert.deepEqual(headings(), ['Pinned', 'Research', 'Writing', 'Ungrouped']);
 	assert.equal(child(), null);
 	const inGroup = () => list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="group:writing"] .ash-sessions-list-item')!;
 	assertCurrent(inGroup());
 	assert.equal(preview(inGroup()).querySelector('.ash-sessions-list-preview-project')?.textContent, 'Research');
 	listModel.setGrouping('chat', 'none');
-	assert.deepEqual(headings(), ['Recents']);
-	assertCurrent(recentChat());
+	assert.deepEqual(headings(), ['Pinned', 'Research', 'Recents']);
+	assertCurrent(projectChat());
 	listModel.setGrouping('chat', 'projects');
 	assertCurrent(inGroup());
 	snapshot.set(catalog(row, 'New project name', updatedAt.getTime(), []), undefined);
@@ -1187,7 +1202,7 @@ test('Chat restores focus to a fork draft across refreshes and opens it from ano
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const opened: string[] = [];
 	const forkSource = { sessionId: 'source', threadId: 'root' };
-	const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
+	const source = createSession({ sessionId: 'source', windowMode: 'chat', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 	let untitledSessions = [
 		{ untitledSessionId: 'first', title: 'First', forkSource },
 		{ untitledSessionId: 'second', title: 'Second', forkSource },
@@ -1307,10 +1322,11 @@ for (const mode of ['chat', 'code'] as const) {
 				const attachment = { untitledSessionId: 'attachment', title: 'Attachment' };
 				const corrupt = { untitledSessionId: 'corrupt', title: 'Unreadable' };
 				let drafts = [blank, attachment, corrupt];
-				const saved = createSession({ sessionId: 'saved', title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
+				const saved = createSession({ sessionId: 'saved', windowMode: mode, title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 				const standalone = copySession(saved, { sessionId: 'standalone', title: 'Standalone conversation', workspace: undefined });
 				const sessions = mode === 'code' ? [saved, standalone] : [saved];
-				const management = { ...testSessionLookup, pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, sessions, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
+				const other = copySession(saved, { sessionId: 'other', windowMode: mode === 'chat' ? 'code' : 'chat' });
+				const management = { ...testSessionLookup, pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, get sessions() { return [...sessions, other]; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 				const view = {
 					onDidChange: changes.event,
 					...testSessionPanes({ code: () => ({ kind: 'untitled', session: blank }), visible: () => ([{ kind: 'untitled', session: blank }]) }),
@@ -1381,7 +1397,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	} as ICommandService;
 	const updatedAt = new Date(Date.now() - 3 * 60_000);
 	let session = createSession({
-		sessionId: 'background', title: 'Background session', status: 'active' as const, nextApprovalMode: 'manual' as const,
+		sessionId: 'background', windowMode: 'chat', title: 'Background session', status: 'active' as const, nextApprovalMode: 'manual' as const,
 		workspace: { authorityId: 'local', root: '/work/fixture' },
 		chats: [
 			{ threadId: 'root', title: 'Background session', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
@@ -1729,7 +1745,7 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 		}
 	});
 	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback', forkSource: { sessionId: 'source', threadId: 'root' } }];
-	const source = createSession({ sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
+	const source = createSession({ sessionId: 'source', windowMode: 'chat', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }], nextApprovalMode: 'manual' });
 	const sessions = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	const views = { onDidChange: changes.event, ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }), } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
@@ -1813,9 +1829,11 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const appearanceCommands: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { appearanceCommands.push(args); } } as ICommandService;
-	const makeList = (mode: 'chat' | 'code', projects = emptyProjects) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view,
+	const makeList = (mode: 'chat' | 'code', projects = emptyProjects) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, {
+		...management, get sessions() { return sessions.map(session => copySession(session, { windowMode: mode })); },
+	}, view,
 		github, groups, storage, projects, commands, context, listCustomViews, new MenuService(commands, menuContexts), listNotifications,
-		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts);
+		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, { ...projectPreferences, isPinned: id => id === 'work' }, menuContexts);
 	const sectionNames = (list: SessionsList) => Array.from(list.domNode.querySelectorAll('[data-section^="group:"] > h3'), heading => heading.textContent);
 	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll('[data-parent-section="group:quality"][data-row-order-id]'), row => row.getAttribute('data-row-order-id'));
 	const moveUp = async (button: HTMLButtonElement) => {
@@ -1847,9 +1865,10 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		pendingArchives.set(new Set(), undefined);
 		assert.ok(list.domNode.querySelector('[data-item="session:one"]'));
 		const groupTitle = list.domNode.querySelector<HTMLButtonElement>('[data-section="group:quality"] > h3 button')!;
-		assert.ok(groupTitle.querySelector('[data-ash-icon-id="chat"]'));
+		assert.equal(groupTitle.querySelector('.ash-sessions-list-appearance-icon'), null);
 		groupTitle.focus();
 		groupTitle.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+		assert.equal(menu?.getActions().some(action => action.id === 'sessions.list.changeGroupAppearance.icon'), false);
 		const appearance = menu?.getActions().find(action => action.id === 'sessions.list.changeGroupAppearance.color');
 		assert.equal(appearance?.label, '更改分组颜色');
 		await appearance?.run();
@@ -1914,20 +1933,21 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	const headings = () => Array.from(mixed.domNode.querySelectorAll<HTMLElement>('[data-section]'), row => row.dataset.section);
 	const member = () => mixed.domNode.querySelector<HTMLElement>('[data-item="session:one"]')!;
 	const project = () => mixed.domNode.querySelector<HTMLElement>('[data-project-id="work"]')!;
-	assert.deepEqual(headings(), ['project:work', 'group:quality', 'group:release', 'recent']);
+	assert.deepEqual(headings(), ['pinned', 'project:work', 'group:quality', 'group:release', 'recent']);
 	assert.equal(mixed.domNode.querySelectorAll('[data-item="session:one"]').length, 1);
 	assert.equal(member().dataset.parentSection, 'group:quality');
-	await moveUp(mixed.domNode.querySelector<HTMLButtonElement>('[data-section="group:quality"] > h3 button')!);
-	assert.deepEqual(headings(), ['group:quality', 'project:work', 'group:release', 'recent']);
-	assert.ok(mixed.domNode.querySelector('[data-section="group:quality"] .ash-sessions-list-more'));
+	await moveUp(mixed.domNode.querySelector<HTMLButtonElement>('[data-section="group:release"] > h3 button')!);
+	assert.deepEqual(headings(), ['pinned', 'project:work', 'group:release', 'group:quality', 'recent']);
+	assert.ok(mixed.domNode.querySelector('[data-section="group:release"] .ash-sessions-list-more'));
 	listModel.setGrouping('chat', 'status');
-	assert.ok(headings().every(key => key?.startsWith('grouping:status:')));
+	assert.deepEqual(headings().slice(0, 2), ['pinned', 'project:work']);
+	assert.ok(headings().slice(2).every(key => key?.startsWith('grouping:status:')));
 	assert.equal(mixed.domNode.querySelectorAll('[data-row-order-id]').length, 3);
 	listModel.setGrouping('chat', 'none');
-	assert.deepEqual(headings(), ['recent']);
-	assert.equal(member().dataset.parentSection, 'recent');
+	assert.deepEqual(headings(), ['pinned', 'project:work', 'recent']);
+	assert.equal(member().dataset.parentProjectId, 'work');
 	listModel.setGrouping('chat', 'projects');
-	assert.deepEqual(headings(), ['group:quality', 'project:work', 'group:release', 'recent']);
+	assert.deepEqual(headings(), ['pinned', 'project:work', 'group:release', 'group:quality', 'recent']);
 	assert.equal(member().dataset.parentSection, 'group:quality');
 	member().dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
 	project().dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
@@ -2016,7 +2036,9 @@ test('The sidebar filters durable automation metadata and preserves the active s
 			},
 		}),
 	} as unknown as ISessionProviderScopeService;
-	const makeList = (mode: ConstructorParameters<typeof SessionsList>[2]) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view,
+	const makeList = (mode: ConstructorParameters<typeof SessionsList>[2]) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, {
+		...management, get sessions() { return catalog.map(session => copySession(session, { windowMode: mode === 'chat' ? 'chat' : 'code' })); },
+	}, view,
 		github, emptyGroups, storage, projects, listCommands, context, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, undefined, scopes);
 	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll<HTMLElement>('[data-row-order-id]'), row => row.dataset.rowOrderId);
@@ -2043,7 +2065,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	using code = makeList('code');
 	assert.deepEqual(rows(code), ['manual', 'run']);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(code.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-project-id'), project.id);
+	assert.equal(code.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-section'), 'recent');
 	assert.equal(filter(code).checked, false);
 	await filter(code).run();
 	assert.deepEqual(rows(code), ['manual', 'run', remoteId]);
@@ -2120,7 +2142,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	assert.equal(submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.status').checked, true);
 	assert.equal(repositoryReads.length, 0);
 	await submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.projects').run();
-	assert.equal(chat.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-project-id'), project.id);
+	assert.equal(chat.domNode.querySelector('[data-row-order-id="manual"]')?.getAttribute('data-parent-section'), 'recent');
 	await submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.environment').run();
 	assert.equal(chat.domNode.querySelector('[data-section="grouping:environment:local"] h3 button')?.textContent, '本地');
 	await submenuAction(chat, 'sessions.list.groupBy', 'sessions.list.groupBy.repository').run();

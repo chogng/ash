@@ -223,7 +223,14 @@ export interface IChat {
 	readonly origin: IObservable<ThreadOrigin>;
 }
 
+/** The creating surface owns the entire session, including its child threads. */
+export function getSessionWindowMode(session: ISession): 'chat' | 'code' {
+	return session.windowMode ?? session.composer?.mode ?? session.memoryNamespace ?? 'code';
+}
+
 export interface ISession {
+	/** Presentation ownership is independent of workspace access and memory permissions. */
+	readonly windowMode?: 'chat' | 'code';
 	readonly composer?: ISessionComposerState;
 	/** Changes after an accepted update even when the model retains its identity. */
 	readonly revision: number;

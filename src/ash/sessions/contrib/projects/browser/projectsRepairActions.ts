@@ -1,3 +1,4 @@
+import { getSessionWindowMode } from '../../../../workbench/services/sessions/common/session.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -7,10 +8,10 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { projectFolders, IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceProjects.js';
+import { projectForFolder, readCodeFolderAssignments, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceProjects.js';
 
 registerAction2(class RepairArchivedProjects extends Action2 {
 	constructor() {
@@ -24,14 +25,15 @@ registerAction2(class RepairArchivedProjects extends Action2 {
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const projects = accessor.get(IProjectService);
+		const scope = getAgentWindowMode(accessor.get(IContextKeyService));
 		const sessions = accessor.get(ISessionsManagementService);
 		const input = accessor.get(IQuickInputService);
 		const notifications = accessor.get(INotificationService);
 		const load = async () => {
 			await sessions.refresh();
 			while (sessions.hasMoreSessions?.(false)) await sessions.loadMoreSessions!(false);
-			const archived = (await projects.list()).filter(project => project.archived && project.sessionCount > 0);
-			const details = await Promise.all(archived.map(project => projects.read(project.id)));
+			const archived = (await projects.list(scope)).filter(project => project.archived && project.sessionCount > 0);
+			const details = await Promise.all(archived.map(project => projects.read(project.id, scope)));
 			const membership = new Map<string, Project[]>();
 			for (const project of details.filter(project => project.archived).sort((a, b) => a.id.localeCompare(b.id))) {
 				for (const id of project.sessionIds) {
@@ -40,7 +42,7 @@ registerAction2(class RepairArchivedProjects extends Action2 {
 					else membership.set(id, [project]);
 				}
 			}
-			return activePrimarySessions(sessions).flatMap(session => {
+			return activePrimarySessions(sessions, scope).flatMap(session => {
 				const owners = membership.get(session.sessionId);
 				return owners ? [{
 					id: JSON.stringify([session.sessionId, ...owners.map(project => project.id)]),
@@ -75,8 +77,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 		const load = async () => {
 			await sessions.refresh();
 			while (sessions.hasMoreSessions?.(false)) await sessions.loadMoreSessions!(false);
-			const existing = await readLocalProjects(projects);
-			const organized = new Set([...existing.flatMap(project => project.sessionIds), ...groups.getGroups().flatMap(group => group.sessionIds)]);
+			const { projects: existing, organized } = await readCodeFolderAssignments(projects, groups.getGroups().flatMap(group => group.sessionIds));
 			const byFolder = new Map<string, Project[]>();
 			for (const project of existing) {
 				for (const folder of projectFolders(project)) {
@@ -86,7 +87,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 					else byFolder.set(key, [project]);
 				}
 			}
-			return activePrimarySessions(sessions).flatMap(session => {
+			return activePrimarySessions(sessions, 'code').flatMap(session => {
 				const resource = unassignedCodeFolder(session, organized);
 				if (!resource) return [];
 				const key = workspaceFolderKey(resource);
@@ -120,11 +121,11 @@ async function createRepairFolderProject(projects: IProjectService, resource: UR
 	throw repairCandidatesChanged();
 }
 
-function activePrimarySessions(sessions: ISessionsManagementService) {
+function activePrimarySessions(sessions: ISessionsManagementService, mode: 'chat' | 'code') {
 	if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) {
 		throw new Error(localize('projects.repairCatalogUnavailable', 'Could not load all local sessions. Try again when the host is available.'));
 	}
-	return sessions.sessions.filter(session => !session.backendSessionId && session.isArchived.get() === false);
+	return sessions.sessions.filter(session => !session.backendSessionId && getSessionWindowMode(session) === mode && session.isArchived.get() === false);
 }
 
 async function reviewRepairs<T extends IQuickPickItem & { id: string; }>(

@@ -31,6 +31,13 @@ export class ProjectsList extends ProjectCatalog {
 	private readonly actions: ProjectsActions;
 
 	readonly sortedProjects = derived(reader => {
+		if (this.projects.state.read(reader).scope === 'code') {
+			return this.projects.getProjects().map((localProject): SessionsCatalogProject => ({
+				key: localProject.id, title: localProject.name, localProject,
+				rows: [], loading: false, historyComplete: true,
+				preview: { createdAt: localProject.createdAtMs, updatedAt: localProject.updatedAtMs, conversationCount: localProject.sessionCount },
+			}));
+		}
 		const orderEntry = ({ key, title, preview }: SessionsCatalogProject) => ({
 			id: key, name: title, createdAtMs: preview?.createdAt, updatedAtMs: preview?.updatedAt,
 		});
@@ -116,7 +123,7 @@ export class ProjectsList extends ProjectCatalog {
 			const empty = !archived && !hasProjects && !initialLoad && !state.message;
 			this.renderContent(empty, () => {
 				if (archived) {
-					this.renderArchivedProjects(state, archivedGroups.read(reader));
+					this.renderArchivedProjects(state, state.scope === 'chat' ? archivedGroups.read(reader) : []);
 				} else if (hasProjects) {
 					const matches = entries.filter(project => project.title.toLocaleLowerCase().includes(query));
 					const scheduled = this.scheduled.read(reader);

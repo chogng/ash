@@ -176,7 +176,7 @@ export class ChatProjectDialog {
 		const folderRow = h(document, 'div', { className: 'ash-projects-folder-choice' });
 		const locationRow = h(document, 'div', { className: 'ash-project-location' }, folderRow);
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
-		const folders = !edit && !creator ? createProjectFoldersField(this.instantiation, store, nameBox, feedback, () => updateSubmit()) : undefined;
+		const folders = !edit && !creator ? createProjectFoldersField(this.instantiation, store, nameBox, feedback, 'chat', () => updateSubmit()) : undefined;
 		const folder = project && !instructionsOnly ? store.add(
 			new Button(folderRow, {
 				...defaultButtonStyles,

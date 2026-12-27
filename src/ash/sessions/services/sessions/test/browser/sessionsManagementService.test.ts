@@ -1,6 +1,8 @@
 import { copyChat, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -31,7 +33,7 @@ import { createDisconnectedRendererApi } from '../../../../../workbench/browser/
 import { isUntitledSession } from '../../../../../workbench/services/sessions/browser/sessionGridState.js';
 import { TestSessionsManagementService as SessionsManagementService } from './testSessionsManagementService.js';
 import { AppServerSessionsProvider } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
-import { chatExecutionWorkspace, type ISessionComposerState, type ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
+import { chatExecutionWorkspace, getSessionWindowMode, type ISessionComposerState, type ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
 import { DevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
@@ -55,10 +57,13 @@ for (const kind of ['chat', 'code'] as const) {
 		let fail = false;
 		const projects = {
 			...createDisconnectedRendererApi().projects,
-			read: async (id: string): Promise<Project> => ({
-				id, name: id, revision: 1, archived: false, description: '', materials: [], primaryFolder: URI.file('/' + id),
-				sessionIds: memberships.has(id) ? ['root'] : [], sessionCount: Number(memberships.has(id)),
-			}),
+			read: async (id: string, scope?: string): Promise<Project> => {
+				assert.equal(scope, kind);
+				return {
+					id, name: id, revision: 1, archived: false, description: '', materials: [], primaryFolder: URI.file('/' + id),
+					sessionIds: memberships.has(id) ? ['root'] : [], sessionCount: Number(memberships.has(id)),
+				};
+			},
 			addSession: async (project: Project) => { memberships.add(project.id); return project; },
 			moveSession: async (id: string, from: string | undefined, to: string | undefined) => {
 				assert.equal(id, 'root');
@@ -80,6 +85,9 @@ for (const kind of ['chat', 'code'] as const) {
 		using management = new SessionsManagementService(createProvider(fake), projects, storage);
 		await management.initialize();
 		using services = new InstantiationService();
+		using context = new ContextKeyService();
+		AgentWindowModeContext.bindTo(context).set(kind);
+		services.registerInstance(IContextKeyService, context);
 		services.registerInstance(ISessionsManagementService, management);
 		services.registerInstance(IProjectService, projects);
 		services.registerInstance(IWorkingCopyService, { dirtyWorkingCopies: [] } as unknown as IWorkingCopyService);
@@ -91,6 +99,9 @@ for (const kind of ['chat', 'code'] as const) {
 		};
 		const draft = management.createNewSession('Test', { type: 'current' }, undefined, true, undefined, { mode: kind }).composer!;
 		const created = await management.ensureActiveThread();
+		assert.equal(created.session.windowMode, kind);
+		await management.refresh();
+		assert.equal(management.getSession('root')?.windowMode, kind);
 		const folder = '/original/' + draft.untitledSessionId;
 		assert.equal(created.session.workspace.get(), null);
 		assert.equal(created.session.privateWorkspace.get()?.root, folder);
@@ -116,6 +127,26 @@ for (const kind of ['chat', 'code'] as const) {
 		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace.get(), undefined);
 	});
 }
+
+test('legacy profile sessions follow their original project mode even after membership changes and a restart', async () => {
+	const stored = new Map<string, string>();
+	const storage = { get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
+	const sessions = ['chat', 'code', 'unassigned'].map(id => ({ ...session(id, id), access: 'profile' as const }));
+	let linked = true;
+	const projects: IProjectService = {
+		...createDisconnectedRendererApi().projects,
+		list: async mode => linked ? [{ id: mode, name: 'Same title', revision: 1, archived: false, sessionCount: 1, sessionIds: [mode] }] : [],
+	};
+	for (const initial of [true, false]) {
+		linked = initial;
+		using management = new SessionsManagementService(createProvider(sessionHost(sessions)), projects, storage);
+		management.ensureSessionFolder = async () => assert.fail('Reading history must not allocate a directory');
+		await management.initialize();
+		assert.equal(getSessionWindowMode(management.getSession('chat')!), 'chat');
+		assert.equal(getSessionWindowMode(management.getSession('code')!), 'code');
+		assert.equal(getSessionWindowMode(management.getSession('unassigned')!), 'chat');
+	}
+});
 
 test('Chat and Code sessions reuse the saved project directory across renames and storage changes', async () => {
 	const folder = URI.file('/Documents/Ash/New project');
