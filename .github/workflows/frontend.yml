@@ -166,6 +166,7 @@ jobs:
         # and both Web bundles reuse these inputs without lifecycle rechecks.
         run: |
           pnpm run protocol:generate
+          python -B build/desktop/host_logs.py
           node build/prepare.ts
           ./node_modules/.bin/bun check -p tsconfig.renderer.json --all
           ./node_modules/.bin/bun check -p test/automation/tsconfig.json --all

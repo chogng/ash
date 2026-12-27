@@ -610,6 +610,27 @@ class CiWorkflowTests(unittest.TestCase):
                     ci_workflows.select([path], self.policy)["rust-warnings"]
                 )
 
+    def test_desktop_retest_uses_prepared_bindings_and_publishes_before_ui(
+        self,
+    ) -> None:
+        frontend = (ROOT / ".github/workflows/frontend.yml").read_text()
+        matrix = frontend.split("\n  check:\n", 1)[1]
+        stages = [
+            "python -B build/desktop/host_logs.py",
+            "bun check -p test/automation/tsconfig.json",
+            "pnpm run prepare:backend",
+            "pnpm run test:smoke:desktop:no-compile test/smoke/areas/sessions/symphony.spec.ts",
+            "python3 -B scripts/workflow_retest.py",
+            "name: ash-workflow-retest",
+            "name: Test Electron UI",
+        ]
+        indexes = [matrix.index(stage) for stage in stages]
+        self.assertEqual(indexes, sorted(indexes))
+        self.assertIn("if: steps.workflow-retest.outcome == 'success'", matrix)
+        self.assertIn(
+            "github.event.pull_request.head.repo.full_name == github.repository", matrix
+        )
+
     def test_frontend_runs_the_typescript_sdk_author_contract(self) -> None:
         frontend = (ROOT / ".github/workflows/frontend.yml").read_text()
         contracts = frontend.split("\n  contracts:\n")[1].split(
