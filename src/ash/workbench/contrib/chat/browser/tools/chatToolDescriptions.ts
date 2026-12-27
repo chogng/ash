@@ -85,8 +85,8 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'reorder_section': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.reorder_section' }, 'Reorder tasks within a sidebar group.');
 		case 'set_thread_archived': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.set_thread_archived' }, 'Archive or restore a task.');
 		case 'list_projects': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.list_projects' }, 'List available projects.');
-		case 'propose_workflow_task': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.propose_workflow_task' }, 'Suggest a workflow task for confirmation in the main conversation.');
-		case 'start_background_task': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.start_background_task' }, 'Work on an independent task and return the result to this conversation.');
+		case 'propose_workflow_task': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.propose_workflow_task' }, 'Suggest a workflow task for confirmation in the main chat.');
+		case 'start_background_task': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.start_background_task' }, 'Work on an independent task and return the result to this chat.');
 		case 'automation_delete': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.automation_delete' }, 'Delete a scheduled automation.');
 		case 'automation_list': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.automation_list' }, 'List configured automations.');
 		case 'automation_run': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.automation_run' }, 'Run an automation now.');

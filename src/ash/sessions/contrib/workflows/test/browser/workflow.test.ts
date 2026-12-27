@@ -31,7 +31,7 @@ suite('Workflows', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	test('schedules show the confirmed route and distinguish queued issues from backlog', () => {
-		assert.equal(workflowScheduleLabel(null), 'Wake main conversation');
+		assert.equal(workflowScheduleLabel(null), 'Wake main chat');
 		assert.equal(workflowScheduleLabel({ type: 'session', projectId: null, root: null, team: { teamId: 'qa', revision: 1 } }), 'Team task');
 		for (const { template, mode, label } of workflowIssueOptions) {
 			assert.equal(workflowScheduleLabel({ type: 'issue', projectId: 'desktop', directory: '/app', template, mode }), 'Local Symphony issue · ' + label);

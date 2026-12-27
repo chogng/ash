@@ -627,7 +627,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		}
 		const requested = browse.recipe?.scope;
 		if (requested?.startsWith('project') && !project) {
-			this.notifications.warn(localize('sessions.scene.unavailable', 'Open a conversation in the project to preview its theme.'));
+			this.notifications.warn(localize('sessions.scene.unavailable', 'Open a chat in the project to preview its theme.'));
 			return;
 		}
 		const close = () => {

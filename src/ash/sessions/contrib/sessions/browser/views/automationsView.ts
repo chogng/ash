@@ -93,7 +93,7 @@ function supportsChatSchedules(hosts: readonly IAutomationProviderDescriptor[]):
 function taskModeLabel(target: AutomationTarget): string {
 	if (target.session.type === 'workflow') {
 		const destination = target.session.destination;
-		return !destination ? localize('workflow.mainSchedule', 'Main conversation') : destination.type === 'issue' ?
+		return !destination ? localize('workflow.mainSchedule', 'Main chat') : destination.type === 'issue' ?
 			localize('workflow.issueSchedule', 'Symphony') : localize('workflow.teamSchedule', 'Team');
 	}
 	return target.session.type === 'newChat' ? localize('scheduled.chat', 'Chat') : localize('scheduled.code', 'Code');

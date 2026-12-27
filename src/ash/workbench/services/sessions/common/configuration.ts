@@ -51,7 +51,7 @@ export const SessionsConfiguration = Object.freeze({
 		schema: { type: 'string', maxLength: 12304 },
 		parse(value: unknown) {
 			if (typeof value === 'string' && value.length <= 12304) return value;
-			throw new TypeError(localize('sessions.scene.invalid', 'Choose a conversation background from the available scenes.'));
+			throw new TypeError(localize('sessions.scene.invalid', 'Choose a chat background from the available scenes.'));
 		},
 	}),
 	detailsPosition: configurationRegistry.registerConfiguration<SessionsDetailsPosition>({
