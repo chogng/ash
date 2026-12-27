@@ -56,7 +56,6 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 });
 registerAction2(class ToggleSessionPartAction extends Action2 {
 	constructor() {
-		const restoreSplitView = localize2('sessions.layout.restoreSplitView', 'Restore split view');
 		super({
 			id: 'sessions.toggleSessionPart',
 			keybinding: {
@@ -66,11 +65,12 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 					ContextKeyExpr.not(IsAuxiliaryWindowContext.key), ContextKeyExpr.not(EditorContextKeys.editorTextFocus.key)),
 			},
 			title: localize2('sessions.layout.maximizeEditor', 'Maximize editor'),
+			tooltip: localize2('sessions.layout.expand', 'Expand'),
 			icon: Lxicon.maximize,
 			toggled: {
 				condition: SessionsPartHiddenContext.isEqualTo(true),
-				title: restoreSplitView,
-				tooltip: restoreSplitView,
+				title: localize2('sessions.layout.restoreSplitView', 'Restore split view'),
+				tooltip: localize2('sessions.layout.showChat', 'Show chat'),
 				icon: Lxicon.minimize,
 			},
 			menu: {

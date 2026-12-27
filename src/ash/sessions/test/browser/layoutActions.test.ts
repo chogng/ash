@@ -287,7 +287,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		assert.equal(layout.isPartAvailable('sessions'), false);
 		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(true);
 		assert.deepEqual(partActions().map(action => [action.id, action.label, action.tooltip, action.icon]), [
-			['sessions.toggleSessionPart', 'Restore split view', 'Restore split view', Lxicon.minimize],
+			['sessions.toggleSessionPart', 'Restore split view', 'Show chat', Lxicon.minimize],
 			[TOGGLE_SIDE_PANEL_COMMAND_ID, 'Toggle Side Panel', 'Toggle Side Panel', Lxicon.layoutSidebarRight],
 		]);
 		await commands.executeCommand('sessions.closeEditorPart');
@@ -302,7 +302,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		layout.showPart('editor');
 		editorVisible.set(true);
 		assert.equal(partActions()[0]!.label, 'Maximize editor');
-		assert.equal(partActions()[0]!.tooltip, 'Maximize editor');
+		assert.equal(partActions()[0]!.tooltip, 'Expand');
 		assert.equal(group.activeInput, input);
 
 		hosts.editor.setGroupVisible(pageGroupId, false);
