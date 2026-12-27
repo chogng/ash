@@ -169,18 +169,18 @@ function oneSidedChanges(original: string[], modified: string[], start: number, 
 	const inserting = end < otherEnd;
 	const shorter = inserting ? original : modified;
 	const longer = inserting ? modified : original;
-	const shortEnd = Math.min(end, otherEnd);
+	const shorterEnd = Math.min(end, otherEnd);
 	const longEnd = Math.max(end, otherEnd);
 	const spans: Span[] = [];
 	let j = start;
 	let previous: string | undefined;
-	for (let i = start; i <= shortEnd; i++) {
+	for (let i = start; i <= shorterEnd; i++) {
 		const from = j;
-		const target = i < shortEnd ? (trim ? shorter[i]!.trim() : shorter[i]!) : undefined;
+		const target = i < shorterEnd ? (trim ? shorter[i]!.trim() : shorter[i]!) : undefined;
 		while (j < longEnd) {
 			const value = trim ? longer[j]!.trim() : longer[j]!;
 			if (value === target) break;
-			if (value === previous || longEnd - j <= shortEnd - i) return undefined;
+			if (value === previous || longEnd - j <= shorterEnd - i) return undefined;
 			j++;
 		}
 		if (from < j) spans.push(inserting ? [i, i, from, j] : [from, j, i, i]);

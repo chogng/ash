@@ -54,7 +54,9 @@ export class InlineSuggestionLifetime {
 			partiallyAcceptedRatioSinceOriginal: 0, shown: false, shownDuration: 0, shownDurationUncollapsed: 0,
 			timeUntilShown: undefined, timeUntilActuallyShown: undefined, timeUntilProviderRequest: providerStart - start,
 			timeUntilProviderResponse: Date.now() - start, notShownReason: undefined, editorType: 'codeEditor',
-			viewKind: undefined, preceeded: false, requestReason: request.context.triggerKind === InlineCompletionTriggerKind.Explicit ? 'explicit' : 'automatic', availableProviders,
+			viewKind: undefined,
+			preceeded: false, // Preserve the telemetry key. codespell:ignore preceeded
+			requestReason: request.context.triggerKind === InlineCompletionTriggerKind.Explicit ? 'explicit' : 'automatic', availableProviders,
 			typingInterval: typing.averageInterval, typingIntervalCharacterCount: typing.characterCount, selectedSuggestionInfo: !!request.context.selectedSuggestionInfo,
 			skuPlan: undefined, skuType: undefined, renameCreated: undefined, renameDuration: undefined,
 			renameTimedOut: undefined, renameDroppedOtherEdits: undefined, renameDroppedRenameEdits: undefined,
