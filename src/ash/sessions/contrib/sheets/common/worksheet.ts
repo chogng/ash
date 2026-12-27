@@ -4,9 +4,9 @@ import { deleteDropdownLines, validDropdowns, type SheetDropdown } from './sheet
 import { validNumberFormat, validNumberSettings, type CellNumberFormat } from './numberFormats.js';
 import { validChart, type SheetChart } from './sheetCharts.js';
 import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
-import { deleteMergedLines, deleteRangeLines, validMerges, type SheetRange } from './sheetRanges.js';
+import { deleteMergedLines, deleteRangeLines, validMerges, validSheetRange, type SheetRange } from './sheetRanges.js';
 import { getColumnName, isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
-import { isNumeric, type CellAddress } from './sheetCells.js';
+import { formulaReference, isNumeric, type CellAddress } from './sheetCells.js';
 export { getColumnName, isSheetRows, maxSheetCells, type CellAddress };
 
 export const columnWidth = { min: 48, default: 104, max: 800 };
@@ -112,6 +112,36 @@ export function parseSheetRange(input: string): SheetRange | undefined {
 	return (bottom + 1) * (right + 1) <= maxSheetCells ? { top, bottom, left, right } : undefined;
 }
 
+export function rangeLabel({ top, left, bottom, right }: SheetRange): string {
+	const from = cellName({ row: top, column: left });
+	return top === bottom && left === right ? from : from + ':' + cellName({ row: bottom, column: right });
+}
+
+export function fitsSheet(sheet: Worksheet, row: number, column: number): boolean {
+	return Math.max(row + 1, sheet.rows.length) * Math.max(column + 1, sheet.rows[0].length) <= maxSheetCells;
+}
+
+export interface NamedRange {
+	readonly name: string;
+	readonly range: SheetRange;
+}
+
+export function validRangeName(name: string): boolean {
+	return name.length <= 100 && /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u.test(name) && !parseAddress(name);
+}
+
+export function validNamedRanges(value: unknown): value is NamedRange[] {
+	if (!Array.isArray(value)) return false;
+	const seen = new Set<string>();
+	for (const entry of value) {
+		if (!isRecord(entry) || typeof entry.name !== 'string' || !validRangeName(entry.name) || !validSheetRange(entry.range, maxSheetCells)) return false;
+		const key = entry.name.toUpperCase();
+		if (seen.has(key)) return false;
+		seen.add(key);
+	}
+	return true;
+}
+
 export interface DynamicSheet {
 	result?: string;
 	/** Original values keyed by the cells driving the result. */
@@ -132,6 +162,7 @@ export interface Worksheet {
 	/** Thin automatic borders need only their side bits in formats. */
 	borderStyles?: Record<string, CellBorders>;
 	gridlines?: boolean;
+	namedRanges?: readonly NamedRange[];
 	charts?: readonly SheetChart[];
 	dropdowns?: readonly SheetDropdown[];
 	conditionalFormats?: readonly ConditionalFormat[];
@@ -179,6 +210,7 @@ export function isWorkbook(value: unknown): value is Workbook {
 		const formats = sheet.formats;
 		return (sheet.merges === undefined || (sheet.rows.length * sheet.rows[0].length <= maxSheetCells && validMerges(sheet.merges, sheet.rows.length, sheet.rows[0].length)))
 			&& (sheet.dynamic === undefined || validDynamic(sheet.dynamic, sheet.rows))
+			&& (sheet.namedRanges === undefined || validNamedRanges(sheet.namedRanges))
 			&& (sheet.gridlines === undefined || typeof sheet.gridlines === 'boolean')
 			&& (sheet.tabColor === undefined || isColor(sheet.tabColor))
 			&& (sheet.protected === undefined || typeof sheet.protected === 'boolean')
@@ -228,12 +260,13 @@ export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: 
 		: (Math.max(width, index) + 1) * Math.max(height, (active?.row ?? 0) + 1);
 	const sizes = axis === 'column' ? sheet.widths : sheet.heights;
 	if (size > maxSheetCells || sizes?.[maxSheetCells - 1] !== undefined) return false;
-	// Rules and chart sources can extend beyond the stored cells.
+	// A range can extend beyond the stored cells.
 	const fits = ({ range }: { range: SheetRange; }) => {
 		const next = insertRangeLine(range, axis, index);
 		return (next.bottom + 1) * (next.right + 1) <= maxSheetCells;
 	};
-	return (sheet.charts ?? []).every(fits) && (sheet.dropdowns ?? []).every(fits) && (sheet.conditionalFormats ?? []).every(fits);
+	return (sheet.namedRanges ?? []).every(fits) && (sheet.charts ?? []).every(fits)
+		&& (sheet.dropdowns ?? []).every(fits) && (sheet.conditionalFormats ?? []).every(fits);
 }
 
 export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: number, adjustReferences: boolean): void {
@@ -251,6 +284,7 @@ export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: num
 	if (!adjustReferences) return;
 	const expand = (range: SheetRange) => insertRangeLine(range, axis, index);
 	if (sheet.merges) sheet.merges = sheet.merges.map(expand);
+	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.map(item => ({ ...item, range: expand(item.range) }));
 	if (sheet.dropdowns) sheet.dropdowns = sheet.dropdowns.map(list => ({ ...list, range: expand(list.range) }));
 	if (sheet.charts) sheet.charts = sheet.charts.map(chart => ({ ...chart, range: expand(chart.range) }));
 	if (sheet.conditionalFormats) sheet.conditionalFormats = sheet.conditionalFormats.map(rule => ({ ...rule, range: expand(rule.range) }));
@@ -267,20 +301,16 @@ export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: nu
 		sheet.dropdowns = deleteDropdownLines(sheet.dropdowns, axis, index, count);
 		if (!sheet.dropdowns.length) delete sheet.dropdowns;
 	}
-	if (sheet.charts) {
-		sheet.charts = sheet.charts.flatMap(chart => {
-			const range = deleteRangeLines(chart.range, axis, index, count);
-			return range ? [{ ...chart, range }] : [];
-		});
-		if (!sheet.charts.length) delete sheet.charts;
-	}
-	if (sheet.conditionalFormats) {
-		sheet.conditionalFormats = sheet.conditionalFormats.flatMap(rule => {
-			const range = deleteRangeLines(rule.range, axis, index, count);
-			return range ? [{ ...rule, range }] : [];
-		});
-		if (!sheet.conditionalFormats.length) delete sheet.conditionalFormats;
-	}
+	const contract = <T extends { range: SheetRange; }>(item: T) => {
+		const range = deleteRangeLines(item.range, axis, index, count);
+		return range ? [{ ...item, range }] : [];
+	};
+	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.flatMap(contract);
+	if (!sheet.namedRanges?.length) delete sheet.namedRanges;
+	if (sheet.charts) sheet.charts = sheet.charts.flatMap(contract);
+	if (!sheet.charts?.length) delete sheet.charts;
+	if (sheet.conditionalFormats) sheet.conditionalFormats = sheet.conditionalFormats.flatMap(contract);
+	if (!sheet.conditionalFormats?.length) delete sheet.conditionalFormats;
 	shiftCellReferences(sheet, axis, index, count, 0);
 }
 
@@ -323,7 +353,8 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 	for (const [rowIndex, row] of sheet.rows.entries()) {
 		for (const [column, value] of row.entries()) {
 			if (!value.startsWith('=') || sheet.numberFormats?.[cellName({ row: rowIndex, column })]?.kind === 'text') continue;
-			row[column] = value.replace(/\b([A-Za-z]{1,4}[1-9]\d{0,5})\b(?:\s*:\s*([A-Za-z]{1,4}[1-9]\d{0,5})\b)?/gu, (_, first: string, last?: string) => {
+			row[column] = value.replace(formulaReference, (token, first?: string, last?: string) => {
+				if (!first) return token;
 				const start = parseAddress(first)!;
 				if (!last) return shift(start) ?? '#REF!';
 				const end = parseAddress(last)!;

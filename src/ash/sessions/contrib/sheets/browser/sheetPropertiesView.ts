@@ -28,9 +28,9 @@ export class SheetPropertiesViewPane extends ArtifactPropertiesViewPane {
 			source.version.read(reader);
 			rows.textContent = String(source.rows.length);
 			columns.textContent = String(source.columnCount);
-			const { row, column } = activeCell.read(reader);
+			const { row, column } = widget.viewCell.read(reader) ?? activeCell.read(reader);
 			cell.textContent = `${getColumnName(column)}${row + 1}`;
-			value.textContent = source.rows[row]?.[column] ?? '';
+			value.textContent = source.merges.covered(row, column) ? '' : source.rows[row]?.[column] ?? '';
 		}));
 	}
 }

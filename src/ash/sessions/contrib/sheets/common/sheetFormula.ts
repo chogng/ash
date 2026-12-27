@@ -1,15 +1,41 @@
 import { cellName, maxSheetCells, parseAddress, type CellAddress, type Worksheet } from './worksheet.js';
-import { isNumeric } from './sheetCells.js';
+import type { SheetRange } from './sheetRanges.js';
+import { formulaReference, isNumeric } from './sheetCells.js';
 export { isNumeric };
+
+// Read whole identifiers so a reference like A1 inside 销售A1 is never moved separately.
+const formulaToken = /#REF!|<>|<=|>=|"(?:[^"]|"")*"|'[^']*'|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\p{N}_.]*|\S/giu;
+
+/** Preserve spacing, exponents and calls such as SUM(...) when a range is also named SUM. */
+export function replaceFormulaNames(value: string, replacements: ReadonlyMap<string, string>): string {
+	if (!replacements.size) return value;
+	return value.replace(formulaToken, (token, index) => {
+		const replacement = replacements.get(token.toUpperCase());
+		return replacement && value[index - 1] !== '!' && !/^\s*[(!]/u.test(value.slice(index + token.length)) ? replacement : token;
+	});
+}
+
+function rangeIndex(names: Worksheet['namedRanges']) {
+	return names && new Map(names.map(({ name, range }) => [name.toUpperCase(), range]));
+}
+
+type ReadInput = (address: CellAddress, value: string) => string;
 
 /** A calculation cache lives for one version of one worksheet. Only requested cells are evaluated. */
 export class SheetCalculation {
 	private readonly values = new Map<string, number | string>();
 	private readonly pending = new Set<string>();
+	private readonly names;
 	private budget = 0;
 
+	static forSheet(sheet: Worksheet, readInput?: ReadInput): SheetCalculation {
+		return new SheetCalculation(sheet.rows, sheet.numberFormats, readInput, sheet.namedRanges);
+	}
+
 	constructor(private readonly rows: readonly (readonly string[])[], private readonly formats?: Worksheet['numberFormats'],
-		private readonly readInput?: (address: CellAddress, value: string) => string) { }
+		private readonly readInput?: ReadInput, names?: Worksheet['namedRanges']) {
+		this.names = rangeIndex(names);
+	}
 
 	public display(row: number, column: number, percent = false): string {
 		const raw = this.rows[row]?.[column] ?? '';
@@ -39,7 +65,7 @@ export class SheetCalculation {
 				const value = this.value(ref);
 				if (typeof value === 'string' && this.rows[ref.row]?.[ref.column]?.startsWith('=') && this.formats?.[cellName(ref)]?.kind !== 'text') throw new Error(value);
 				return value;
-			}, this.rows.length, this.rows[0]?.length ?? 0).evaluate();
+			}, this.rows.length, this.rows[0]?.length ?? 0, this.names).evaluate();
 			if (!Number.isFinite(result)) throw new Error('#NUM!');
 			this.values.set(key, result);
 			return result;
@@ -54,9 +80,9 @@ export class SheetCalculation {
 }
 
 /** Check syntax with the same grammar as the grid, without evaluating source cells. */
-export function supportsFormula(expression: string): boolean {
+export function supportsFormula(expression: string, names?: Worksheet['namedRanges']): boolean {
 	try {
-		new Formula(expression, undefined, 0, 0).evaluate();
+		new Formula(expression, undefined, 0, 0, rangeIndex(names)).evaluate();
 		return true;
 	} catch {
 		return false;
@@ -72,9 +98,10 @@ class Formula {
 		private readonly read: ((address: CellAddress) => number | string) | undefined,
 		private readonly height: number,
 		private readonly width: number,
+		private readonly names: ReadonlyMap<string, SheetRange> | undefined,
 	) {
 		if (expression.length > 4096) throw new Error('#NUM!');
-		this.tokens = expression.toUpperCase().match(/#REF!|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[A-Z]+\d*|\S/gu) ?? [];
+		this.tokens = expression.toUpperCase().match(formulaToken) ?? [];
 	}
 	private take(token: string): boolean {
 		if (this.tokens[this.index] !== token) return false;
@@ -122,7 +149,9 @@ class Formula {
 		if (isNumeric(token)) return Number(token);
 		if (token === '#REF!') throw new Error(token);
 		if (this.take('(')) return this.aggregate(token);
-		const ref = parseAddress(token);
+		const named = this.names?.get(token);
+		if (named && (named.top !== named.bottom || named.left !== named.right)) throw new Error('#VALUE!');
+		const ref = named ? { row: named.top, column: named.left } : parseAddress(token);
 		if (!ref) throw new Error('#NAME?');
 		const value = this.read?.(ref) ?? 0;
 		if (value === '') return 0;
@@ -139,6 +168,16 @@ class Formula {
 			max = Math.max(max, value);
 		};
 		do {
+			const named = this.names?.get(this.tokens[this.index] ?? '');
+			if (named && (this.tokens[this.index + 1] === ',' || this.tokens[this.index + 1] === ')')) {
+				this.index++;
+				for (let row = named.top; row <= named.bottom && row < this.height; row++) {
+					for (let column = named.left; column <= named.right && column < this.width; column++) {
+						collect(this.read?.({ row, column }));
+					}
+				}
+				continue;
+			}
 			const start = parseAddress(this.tokens[this.index] ?? '');
 			if (start && this.tokens[this.index + 1] === ':') {
 				this.index += 2;
@@ -174,10 +213,14 @@ class Formula {
 /** Relative references are translated only in the supported same-sheet grammar. */
 export function translateFormula(value: string, rows: number, columns: number): string {
 	if (!value.startsWith('=')) return value;
-	return value.replace(/\b[A-Za-z]{1,4}[1-9]\d{0,5}\b/gu, reference => {
+	const move = (reference: string) => {
 		const address = parseAddress(reference)!;
 		const row = address.row + rows, column = address.column + columns;
 		if (row < 0 || column < 0 || (row + 1) * (column + 1) > maxSheetCells) return '#REF!';
 		return cellName({ row, column });
+	};
+	return value.replace(formulaReference, (token, first?: string, last?: string) => {
+		if (!first) return token;
+		return last ? move(first) + ':' + move(last) : move(first);
 	});
 }

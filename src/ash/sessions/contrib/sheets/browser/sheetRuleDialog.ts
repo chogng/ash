@@ -1,18 +1,16 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { conditionLabels, rangeLabel, ruleKinds } from './ruleLabels.js';
-import { conditions, ruleNumber, validOperands, type Condition, type ConditionalFormat } from '../common/conditionalFormats.js';
+import { ruleFields } from './sheetRuleFields.js';
+import { rangeLabel, ruleKinds } from './ruleLabels.js';
+import { ruleNumber, type ConditionalFormat } from '../common/conditionalFormats.js';
 import type { SheetRange } from '../common/sheetRanges.js';
 import { parseSheetRange } from '../common/worksheet.js';
 import { sheetAccentColors } from './sheetColorMenu.js';
@@ -45,20 +43,7 @@ export async function editSheetRule(accessor: ServicesAccessor, owner: HTMLEleme
 	const container = accessor.get(ILayoutService).getContainer(getWindow(owner));
 	const form = h(document, 'form', { className: 'ash-sheet-format-form' });
 	const error = h(document, 'div', { attributes: { role: 'alert' } });
-	const field = (label: string, parent: HTMLElement = form) => {
-		const title = h(document, 'label', {}, label);
-		const row = h(document, 'div', { className: 'ash-sheet-format-field' }, title);
-		parent.append(row);
-		return { title, row };
-	};
-	const input = (label: string, value: string, parent: HTMLElement = form) => {
-		const { row, title } = field(label, parent);
-		const box = store.add(new InputBox(row, { presentation: 'field', inputBoxStyles: defaultInputBoxStyles }));
-		title.htmlFor = box.inputElement.id = generateUuid();
-		box.value = value;
-		store.add(box.onDidChange(() => { error.textContent = ''; }));
-		return { row, title, box };
-	};
+	const { field, input, conditionFields } = ruleFields(store, form, error);
 	const cells = input(localize({ bundle: 'ash.artifacts', key: 'ruleRange' }, 'Applies to'), rangeLabel(rule?.range ?? selection));
 	const useSelection = store.add(new Button(cells.row, {
 		...defaultButtonStyles, label: localize({ bundle: 'ash.artifacts', key: 'ruleSelection' }, 'Use selection'), size: 'small',
@@ -72,41 +57,11 @@ export async function editSheetRule(accessor: ServicesAccessor, owner: HTMLEleme
 	let focus = cells.box;
 	let build: (range: SheetRange, preset: Preset) => ConditionalFormat | undefined;
 	if (kind === 'highlight') {
-		const current = rule?.kind === 'highlight' ? rule : undefined;
-		const label = localize({ bundle: 'ash.artifacts', key: 'ruleCondition' }, 'Condition');
-		const condition = store.add(new SelectBox(field(label).row, {
-			ariaLabel: label, presentation: 'field', selectedValue: current?.condition ?? 'greater',
-			options: Object.entries(conditionLabels).map(([value, label]) => ({ value, label })),
-		}, defaultSelectBoxStyles));
-		const pair = h(document, 'div', { className: 'ash-sheet-rule-values' });
-		form.append(pair);
-		const valueLabel = localize({ bundle: 'ash.artifacts', key: 'ruleValue' }, 'Value');
-		const value = input(valueLabel, current?.value ?? '', pair);
-		const upper = input(localize({ bundle: 'ash.artifacts', key: 'ruleTo' }, 'To'), current?.upper ?? '', pair);
-		const sync = () => {
-			const type = conditions[condition.value as Condition];
-			pair.hidden = type === 'none';
-			upper.row.hidden = type !== 'pair';
-			value.title.textContent = type === 'pair' ? localize({ bundle: 'ash.artifacts', key: 'ruleFrom' }, 'From') : valueLabel;
-			error.textContent = '';
-		};
-		store.add(condition.onDidSelect(sync));
-		sync();
-		if (!pair.hidden) focus = value.box;
+		const fields = conditionFields(rule?.kind === 'highlight' ? rule : { condition: 'greater' });
+		focus = fields.focus ?? focus;
 		build = (range, { color }) => {
-			const key = condition.value as Condition;
-			const type = conditions[key];
-			const operands = {
-				...(type !== 'none' && { value: value.box.value.trim() }),
-				...(type === 'pair' && { upper: upper.box.value.trim() }),
-			};
-			if (!validOperands(key, operands.value, operands.upper)) {
-				error.textContent = type === 'pair' ? localize({ bundle: 'ash.artifacts', key: 'ruleInvalidPair' }, 'Enter two numbers in ascending order.')
-					: type === 'number' ? localize({ bundle: 'ash.artifacts', key: 'ruleInvalidNumber' }, 'Enter a number or percentage.') : localize({ bundle: 'ash.artifacts', key: 'ruleInvalidText' }, 'Enter a value.');
-				(type === 'pair' && ruleNumber(value.box.value) !== undefined ? upper : value).box.focus();
-				return undefined;
-			}
-			return { kind, range, condition: key, ...operands, color };
+			const operands = fields.read();
+			return operands && { kind, range, ...operands, color };
 		};
 	} else if (kind === 'dataBar') {
 		const limit = input(localize({ bundle: 'ash.artifacts', key: 'ruleMax' }, 'Full at'), rule?.kind === 'dataBar' && rule.maximum ? String(rule.maximum) : '').box;

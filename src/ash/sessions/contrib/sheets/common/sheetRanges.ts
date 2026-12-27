@@ -63,6 +63,11 @@ export class SheetMerges {
 		return column < this.width ? this.cells.get(row * this.width + column) : undefined;
 	}
 
+	covered(row: number, column: number): boolean {
+		const merge = this.at(row, column);
+		return !!merge && (row !== merge.top || column !== merge.left);
+	}
+
 	anchor(address: CellAddress): CellAddress {
 		const merge = this.at(address.row, address.column);
 		return merge ? { row: merge.top, column: merge.left } : address;

@@ -1,6 +1,7 @@
-import { isNumeric, SheetCalculation, translateFormula } from './sheetFormula.js';
+import { formulaReference } from './sheetCells.js';
+import { isNumeric, replaceFormulaNames, SheetCalculation, translateFormula } from './sheetFormula.js';
 import type { SheetRange } from './sheetRanges.js';
-import { cellName, createWorksheet, parseAddress, type CellAddress, type Worksheet } from './worksheet.js';
+import { cellName, createWorksheet, parseAddress, rangeLabel, type CellAddress, type Worksheet } from './worksheet.js';
 
 export function isResult(sheet: Worksheet, at: CellAddress): boolean {
 	return !!sheet.rows[at.row]?.[at.column]?.startsWith('=') && sheet.numberFormats?.[cellName(at)]?.kind !== 'text';
@@ -10,8 +11,14 @@ export function isResult(sheet: Worksheet, at: CellAddress): boolean {
 export function dynamicSnapshot(source: Worksheet, area: SheetRange, focus: CellAddress, name: string): Worksheet {
 	const { top, left, bottom, right } = area;
 	const inside = ({ row, column }: CellAddress) => row >= top && row <= bottom && column >= left && column <= right;
-	const calculation = new SheetCalculation(source.rows, source.numberFormats);
+	const calculation = SheetCalculation.forSheet(source);
 	const sheet = createWorksheet([], name);
+	const names = new Map(source.namedRanges?.map(item => [item.name.toUpperCase(), rangeLabel(item.range)]));
+	const copied = source.namedRanges?.flatMap(({ name, range }) => {
+		if (range.top < top || range.bottom > bottom || range.left < left || range.right > right) return [];
+		return [{ name, range: { top: range.top - top, bottom: range.bottom - top, left: range.left - left, right: range.right - left } }];
+	});
+	if (copied?.length) sheet.namedRanges = copied;
 	for (let row = top; row <= bottom; row++) {
 		const line: string[] = [];
 		for (let column = left; column <= right; column++) {
@@ -23,8 +30,9 @@ export function dynamicSnapshot(source: Worksheet, area: SheetRange, focus: Cell
 			if (source.formats[from]) sheet.formats[to] = source.formats[from];
 			if (!isResult(source, at)) line.push(raw);
 			else {
-				const refs = raw.match(/\b[A-Z]{1,4}[1-9]\d{0,5}\b/giu) ?? [];
-				line.push(refs.every(ref => inside(parseAddress(ref)!)) ? translateFormula(raw, -top, -left) : calculation.display(row, column));
+				const refs = Array.from(replaceFormulaNames(raw, names).matchAll(formulaReference));
+				const local = refs.every(([, start, end]) => (!start || inside(parseAddress(start)!)) && (!end || inside(parseAddress(end)!)));
+				line.push(local ? translateFormula(raw, -top, -left) : calculation.display(row, column));
 			}
 		}
 		sheet.rows.push(line);
@@ -53,7 +61,7 @@ export function updateDynamic(sheet: Worksheet): string | undefined {
 	const inputs: Record<string, string> = {};
 	let output: string | undefined;
 	if (result) {
-		const calculation = new SheetCalculation(sheet.rows, sheet.numberFormats, (at, value) => {
+		const calculation = SheetCalculation.forSheet(sheet, (at, value) => {
 			const key = cellName(at);
 			inputs[key] = dynamic.inputs[key] ?? value;
 			return value;

@@ -139,6 +139,43 @@ test('Sheet formulas evaluate arithmetic, ranges, blanks and dependencies withou
 	assert.equal(data[0][2], '=SUM(B1:B3)');
 });
 
+test('Named ranges resolve whole identifiers in aggregates, arithmetic and fill operations', () => {
+	const rows = [
+		['3', '=SUM(销售A1, B3, 1)', '=COUNT(销售A1)', '=rate * A1', '=SUM(销售A1) / Rate'],
+		['7', '=AVERAGE(销售A1)', '=销售A1', '=SUM(loop)', '=missing'],
+		['text', '2', '', '', ''],
+	];
+	const names = [
+		{ name: '销售A1', range: parseSheetRange('A1:A5')! },
+		{ name: 'Rate', range: parseSheetRange('B3')! },
+		{ name: 'loop', range: parseSheetRange('D1:D2')! },
+	];
+	const calc = SheetCalculation.forSheet({ name: 'Sheet1', formats: {}, widths: {}, rows, namedRanges: names });
+	assert.deepEqual(rows.slice(0, 2).map((line, r) => line.map((_, c) => calc.display(r, c))), [
+		['3', '13', '2', '6', '5'], ['7', '5', '#VALUE!', '#CYCLE!', '#NAME?'],
+	]);
+	assert.equal(translateFormula('=SUM(销售A1)+A1+1E2', 1, 1), '=SUM(销售A1)+B2+1E2');
+});
+
+test('Named range edits update formula references atomically and keep plain text intact', () => {
+	const book = new WorkbookModel('names', 'sheet', [['2', '=sum (SUM) + sum_total', '=sum'], ['5', '="sum"', '=Sum!A1']], undefined, () => { });
+	book.setFormats({}, undefined, undefined, { C1: { kind: 'text' } });
+	const current = { name: 'Sum', range: parseSheetRange('A1:A2')! };
+	book.editNamedRange(undefined, current);
+	book.editNamedRange(undefined, { name: 'sum_total', range: parseSheetRange('A1')! });
+	const next = { name: '销售A1', range: parseSheetRange('A1:A2')! };
+	const before = book.version.get();
+	book.editNamedRange(current, next);
+	assert.equal(book.version.get(), before + 1);
+	assert.deepEqual(book.rows[0], ['2', '=sum (销售A1) + sum_total', '=sum']);
+	assert.deepEqual(book.rows[1], ['5', '="sum"', '=Sum!A1']);
+	book.insertLine('column', 0);
+	assert.equal(book.rows[0][2], '=sum (销售A1) + sum_total');
+	assert.equal(SheetCalculation.forSheet(book.sheet).display(0, 2), '9');
+	book.editNamedRange(book.sheet.namedRanges![0]);
+	assert.equal(book.rows[0][2], '=sum (B1:B2) + sum_total');
+});
+
 test('Sheet formulas reject cycles, invalid syntax, unknown functions and non-numeric operands', () => {
 	const values = ['=B1', '=A1', '=1/0', '=NOW()', 'text', '=E1*2', '=2+', '=globalThis.alert(1)', '=SUM(A1:B1)'];
 	const calc = new SheetCalculation([values]);

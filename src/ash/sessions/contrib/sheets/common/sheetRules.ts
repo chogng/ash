@@ -1,4 +1,4 @@
-import { ruleNumber, type ConditionalFormat } from './conditionalFormats.js';
+import { ruleNumber, type CellCondition, type ConditionalFormat } from './conditionalFormats.js';
 import type { SheetRange } from './sheetRanges.js';
 import type { SheetCalculation } from './sheetFormula.js';
 
@@ -27,7 +27,7 @@ export class SheetRules {
 
 	constructor(
 		private readonly rules: readonly ConditionalFormat[],
-		private readonly calculation: SheetCalculation,
+		private readonly calculation: Pick<SheetCalculation, 'display'>,
 		private readonly height: number,
 		private readonly width: number,
 	) { }
@@ -57,7 +57,7 @@ export class SheetRules {
 		return result;
 	}
 
-	private matches(rule: Extract<ConditionalFormat, { kind: 'highlight'; }>, text: string, n: number | undefined): boolean {
+	matches(rule: CellCondition & { range: SheetRange; }, text: string, n = ruleNumber(text)): boolean {
 		const value = rule.value ?? '';
 		const threshold = ruleNumber(value);
 		const equal = n !== undefined && threshold !== undefined ? n === threshold : text.toLowerCase() === value.toLowerCase();

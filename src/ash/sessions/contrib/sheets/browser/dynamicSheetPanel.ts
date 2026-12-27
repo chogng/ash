@@ -100,7 +100,7 @@ export class DynamicSheetPanel extends Disposable {
 		if (dynamic.inputs !== this.inputs) {
 			this.inputs = dynamic.inputs;
 			this.keys = Object.keys(dynamic.inputs);
-			this.baseline = result ? this.host.display(result, new SheetCalculation(sheet.rows, sheet.numberFormats,
+			this.baseline = result ? this.host.display(result, SheetCalculation.forSheet(sheet,
 				(at, raw) => dynamic.inputs[cellName(at)] ?? raw)) : '';
 		}
 		const keys = this.keys;

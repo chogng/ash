@@ -45,7 +45,7 @@ export async function createDynamicSheet(accessor: ServicesAccessor, owner: HTML
 		const value = formula.value.trim();
 		const sheet = dynamicSnapshot(source, range, active, localize({ bundle: 'ash.artifacts', key: 'dynamicSheet' }, 'Dynamic sheet'));
 		if (value) {
-			if (!value.startsWith('=') || !supportsFormula(value.slice(1)) || (sheet.rows.length + 1) * sheet.rows[0].length > maxSheetCells) {
+			if (!value.startsWith('=') || !supportsFormula(value.slice(1), sheet.namedRanges) || (sheet.rows.length + 1) * sheet.rows[0].length > maxSheetCells) {
 				error.textContent = localize({ bundle: 'ash.artifacts', key: 'invalidDynamicFormula' }, 'Enter a supported formula such as =B2*C2 and leave room for a result row.');
 				formula.focus();
 				return;

@@ -1,7 +1,7 @@
 import { localize } from '../../../../nls.js';
 import type { ConditionalFormat, Condition } from '../common/conditionalFormats.js';
-import type { SheetRange } from '../common/sheetRanges.js';
-import { cellName } from '../common/worksheet.js';
+import { rangeLabel } from '../common/worksheet.js';
+export { rangeLabel };
 
 export const ruleKinds = {
 	highlight: localize({ bundle: 'ash.artifacts', key: 'ruleHighlight' }, 'Highlight'),
@@ -28,11 +28,6 @@ export const conditionLabels: Record<Condition, string> = {
 	minimum: localize({ bundle: 'ash.artifacts', key: 'rule_minimum' }, 'Lowest value'),
 	error: localize({ bundle: 'ash.artifacts', key: 'rule_error' }, 'Is an error'),
 };
-
-export function rangeLabel({ top, left, bottom, right }: SheetRange): string {
-	const from = cellName({ row: top, column: left });
-	return top === bottom && left === right ? from : from + ':' + cellName({ row: bottom, column: right });
-}
 
 export function ruleLabel(rule: ConditionalFormat): string {
 	if (rule.kind !== 'highlight') return ruleKinds[rule.kind];

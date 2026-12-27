@@ -30,6 +30,7 @@ export function workbookVersions(sheets: IArtifactDraftService, book: WorkbookMo
 				...(sheet.hidden ? [localize({ bundle: 'ash.artifacts', key: 'sheetHidden' }, 'Hidden sheet')] : []),
 				...(sheet.gridlines === false ? [localize({ bundle: 'ash.artifacts', key: 'gridlinesHidden' }, 'Gridlines hidden')] : []),
 				...(sheet.conditionalFormats ?? []).map(describeRule),
+				...(sheet.namedRanges ?? []).map(item => [localize({ bundle: 'ash.artifacts', key: 'namedRanges' }, 'Named ranges'), item.name, rangeLabel(item.range)].join(' · ')),
 				...(sheet.dropdowns ?? []).map(list => [
 					localize({ bundle: 'ash.artifacts', key: 'sheetDropdown' }, 'Dropdown'), rangeLabel(list.range),
 					list.header && localize({ bundle: 'ash.artifacts', key: 'sheetDropdownHeader' }, 'Header row'),

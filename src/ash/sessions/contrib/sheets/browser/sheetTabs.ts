@@ -31,6 +31,7 @@ export class SheetTabs extends Disposable {
 	private readonly tabs: TabList<number>;
 	private readonly renameSession = this._register(new MutableDisposable<DisposableStore>());
 	private state = '';
+	private readOnly = false;
 
 	constructor(
 		footer: HTMLElement,
@@ -64,6 +65,7 @@ export class SheetTabs extends Disposable {
 			onActivate: index => host.activate(index),
 		}));
 		const menu = (event: MouseEvent | KeyboardEvent) => {
+			if (this.readOnly) return;
 			const tab = (event.target as HTMLElement).closest<HTMLElement>('.ash-tab:not(.renaming)');
 			if (!tab) return;
 			stopEvent(event);
@@ -74,9 +76,15 @@ export class SheetTabs extends Disposable {
 			if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) menu(event);
 		}));
 		this._register(addDisposableListener(this.tabs.element, 'dblclick', event => {
+			if (this.readOnly) return;
 			const tab = (event.target as HTMLElement).closest('[role="tab"]')?.closest<HTMLElement>('.ash-tab.checked');
 			if (tab) this.rename(tab, source.sheet);
 		}));
+	}
+
+	setReadOnly(value: boolean): void {
+		this.readOnly = value;
+		this.update();
 	}
 
 	addBlank(): void {
@@ -86,7 +94,7 @@ export class SheetTabs extends Disposable {
 
 	update(): void {
 		const { activeSheet, sheets, id } = this.source;
-		const state = JSON.stringify([activeSheet, ...sheets.map(sheet => [sheet.name, sheet.hidden, sheet.protected, sheet.tabColor, !!sheet.dynamic])]);
+		const state = JSON.stringify([activeSheet, this.readOnly, ...sheets.map(sheet => [sheet.name, sheet.hidden, sheet.protected, sheet.tabColor, !!sheet.dynamic])]);
 		if (state === this.state) return;
 		this.state = state;
 		const label = localize({ bundle: 'ash.artifacts', key: 'sheetTabMenu' }, 'Sheet actions for {0}', sheets[activeSheet].name);
@@ -101,7 +109,7 @@ export class SheetTabs extends Disposable {
 			id: String(index), label: sheet.name, value: index, tabId: 'sheet-' + id + '-' + index,
 			icon: sheet.protected ? Lxicon.lock : sheet.dynamic ? Lxicon.chart : undefined,
 			ariaDescription: sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'sheetProtected' }, 'Protected sheet') : undefined,
-			primaryAction: index === activeSheet ? menu : undefined,
+			primaryAction: !this.readOnly && index === activeSheet ? menu : undefined,
 		}]), String(activeSheet));
 		for (const tab of this.tabs.element.querySelectorAll<HTMLElement>('.ash-tab')) {
 			const color = sheets[Number(tab.dataset.actionId)].tabColor;

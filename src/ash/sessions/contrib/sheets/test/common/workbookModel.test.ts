@@ -1,7 +1,49 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { CellFormat, createWorksheet, isWorkbook, maxSheetCells, rowHeight } from '../../common/worksheet.js';
+import { CellFormat, createWorksheet, isWorkbook, maxSheetCells, parseSheetRange, rowHeight } from '../../common/worksheet.js';
+
+test('Named ranges survive restore, follow line edits and stay local to their worksheet', () => {
+	const book = new WorkbookModel('ranges', 'sheet', [['']], undefined, () => { });
+	const entry = { name: 'sales_2026', range: parseSheetRange('B2:C4')! };
+	book.editNamedRange(undefined, entry);
+	assert.ok(isWorkbook(book.content));
+	assert.deepEqual(book.rows, [['']]);
+	assert.equal(book.isBlank, false);
+	book.restore(JSON.parse(JSON.stringify(book.content)));
+	const original = book.sheet;
+	book.duplicateSheet(original);
+	book.insertLine('row', 2);
+	book.insertLine('column', 0);
+	assert.deepEqual(book.sheet.namedRanges?.[0].range, parseSheetRange('C2:D5'));
+	assert.deepEqual(original.namedRanges, [entry]);
+	book.deleteRow(1);
+	assert.deepEqual(book.sheet.namedRanges?.[0].range, parseSheetRange('C2:D4'));
+	book.deleteSheet();
+	book.editNamedRange(book.sheet.namedRanges![0]);
+	assert.deepEqual(book.content, [['']]);
+});
+
+test('Named ranges reject ambiguous names, oversized references, stale edits and protected sheet changes', () => {
+	const book = new WorkbookModel('ranges', 'sheet', [['']], undefined, () => { });
+	const entry = { name: 'Budget', range: parseSheetRange('A1:B131072')! };
+	book.editNamedRange(undefined, entry);
+	const version = book.version.get();
+	assert.equal(book.canInsertLine('row', 0), false);
+	for (const name of ['', 'a1', 'budget', 'a b', '12', 'two+three', 'x'.repeat(101)]) {
+		book.editNamedRange(undefined, { ...entry, name });
+		assert.ok(!isWorkbook({ sheets: [{ ...book.sheet, namedRanges: [entry, { ...entry, name }] }], activeSheet: 0 }));
+	}
+	for (const namedRanges of [{}, [null], [{ name: 'Range' }], [{ ...entry, range: { ...entry.range, bottom: maxSheetCells } }]]) {
+		assert.ok(!isWorkbook({ sheets: [{ ...book.sheet, namedRanges }], activeSheet: 0 }));
+	}
+	book.editNamedRange({ ...entry });
+	assert.equal(book.version.get(), version);
+	book.toggleProtection(book.sheet);
+	book.editNamedRange(entry);
+	book.editNamedRange(undefined, { ...entry, name: 'Other' });
+	assert.deepEqual(book.sheet.namedRanges, [entry]);
+});
 
 test('Cell threads persist with the workbook, follow shifted cells and leave plain CSV unchanged', () => {
 	const book = new WorkbookModel('comments', 'sheet', [['one'], ['two']], undefined, () => { });

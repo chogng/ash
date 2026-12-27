@@ -28,6 +28,21 @@ test('Dynamic sheets relocate local formulas and freeze references outside the s
 	assert.ok(isWorkbook(model.content));
 });
 
+test('Dynamic sheets keep local named inputs and freeze outside names, including after agent edits', () => {
+	const sheet = createWorksheet([['8', '2', '3', '=SUM(价格)', '=Tax+D1']]);
+	sheet.namedRanges = [{ name: 'Tax', range: parseSheetRange('A1')! }, { name: '价格', range: parseSheetRange('B1:C1')! }];
+	const copy = dynamicSnapshot(sheet, parseSheetRange('B1:E1')!, { row: 0, column: 3 }, 'Forecast');
+	assert.deepEqual(copy.rows[0], ['2', '3', '=SUM(价格)', '13']);
+	assert.deepEqual(copy.dynamic?.inputs, { A1: '2', B1: '3' });
+	const book = new WorkbookModel('book', 'sheet', { sheets: [copy], activeSheet: 0 }, undefined, () => { });
+	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }], true));
+	assert.deepEqual(copy.namedRanges, [{ name: '价格', range: parseSheetRange('A1') }]);
+	assert.deepEqual(copy.dynamic?.inputs, { A1: '3' });
+	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }], true));
+	assert.equal(copy.namedRanges, undefined);
+	assert.deepEqual(copy.dynamic?.inputs, {});
+});
+
 test('Agent edits to an empty dynamic sheet discover direct, nested and range inputs and respect protection', () => {
 	const book = new WorkbookModel('book', 'sheet', [['']], undefined, () => { });
 	book.appendWorksheet(dynamicSnapshot(book.sheet, parseSheetRange('A1')!, { row: 0, column: 0 }, 'Sheet1'));

@@ -55,11 +55,11 @@ import { sheetChartMenu } from './sheetChartMenu.js';
 import { editSheetNumber, type NumberDialog } from './sheetNumberDialog.js';
 import { getNumberMenuItem, sheetNumberMenu } from './sheetNumberMenu.js';
 import type { MergeMode, SheetRange } from '../common/sheetRanges.js';
-import { CellFormat, cellName, getColumnName, maxSheetCells, parseAddress, type CellAddress, type CellColors, type Worksheet } from '../common/worksheet.js';
+import { CellFormat, cellName, fitsSheet, getColumnName, parseAddress, type CellAddress, type CellColors, type Worksheet } from '../common/worksheet.js';
 import { innerBorders, withBorders, type BorderMode } from '../common/sheetBorders.js';
 import { translateFormula } from '../common/sheetFormula.js';
 import { maxImportSize, parseTableText } from '../../../common/delimitedText.js';
-import { setTableCells } from '../common/sheetCells.js';
+import { selectionText, setTableCells } from '../common/sheetCells.js';
 import { sheetBorderMenu, type BorderTool } from './sheetBorderMenu.js';
 import { pickSheetColor, SheetColorMenu } from './sheetColorMenu.js';
 import { DynamicSheetPanel } from './dynamicSheetPanel.js';
@@ -67,6 +67,8 @@ import { createDynamicSheet } from './dynamicSheetDialog.js';
 import { excelImportNotice, pickWorksheets, type SheetImportSource } from './sheetImport.js';
 import { rangeLabel } from './ruleLabels.js';
 import { SheetTabs } from './sheetTabs.js';
+import { SheetNamedRanges } from './sheetNamedRanges.js';
+import { SheetFilterViews } from './sheetFilterViews.js';
 import { tableInsertActions, tableInsertCommands, tableShortcut, type TableClipboardAction } from './sheetActions.js';
 import { getSheetContextMenuItem, sheetContextActions, type SheetContextActions, type SheetLineActions } from './sheetContextMenu.js';
 import { SheetGrid } from './sheetGrid.js';
@@ -125,6 +127,7 @@ MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
 export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget {
 	readonly domNode: HTMLElement;
 	readonly activeCell = observableValue<CellAddress>(this, origin);
+	readonly viewCell = observableValue<CellAddress | undefined>(this, undefined);
 	private get active(): CellAddress { return this.activeCell.get(); }
 	private end: CellAddress = origin;
 	private selectedLine?: keyof CellAddress;
@@ -135,6 +138,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private readonly dynamic: DynamicSheetPanel;
 	private readonly imports = new AbortController();
 	private readonly address: HTMLInputElement;
+	private readonly names: SheetNamedRanges;
+	private readonly filterViews: SheetFilterViews;
 	private readonly formula: HTMLInputElement;
 	private readonly comments: ResourceComments;
 	private readonly lines: SheetLineActions;
@@ -175,21 +180,41 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 				placeholder: localize({ bundle: 'ash.artifacts', key: 'formulaPlaceholder' }, 'Type a value or start a formula with ='), spellcheck: 'false',
 			}
 		});
-		bar.append(this.address, h(document, 'span', { className: 'ash-sheet-fx', attributes: { 'aria-hidden': 'true' } }, 'ƒx'), this.formula);
-		this.grid = this._register(new SheetGrid(document, source, config,
-			(column, width) => this.change(() => source.setColumnWidth(column, width)),
-			(row, height) => this.change(() => source.setRowHeight(row, height)),
-			(chart, action) => {
+		this.filterViews = this._register(instantiation.createInstance(SheetFilterViews, bar, this.domNode, source, {
+			column: () => this.viewCell.get()?.column ?? this.active.column,
+			calculation: () => this.grid.values,
+			inspect: (cell: CellAddress | undefined) => this.viewCell.set(cell),
+			changed: (active: boolean) => {
+				if (active) {
+					this.hideMenus();
+					this.typing = this.editing = false;
+				}
+				this.grid.element.inert = active;
+				this.comments.element.hidden = active;
+				tabs.setReadOnly(active);
+			},
+			focus: () => this.grid.activeInput?.focus({ preventScroll: true }),
+		}));
+		bar.append(this.address);
+		this.names = this._register(new SheetNamedRanges(bar, this.address, menus, source, {
+			selection: () => this.range,
+			select: range => this.selectRange(range),
+			activate: index => this.activateSheet(index),
+			change: run => this.change(run),
+		}));
+		bar.append(h(document, 'span', { className: 'ash-sheet-fx', attributes: { 'aria-hidden': 'true' } }, 'ƒx'), this.formula);
+		this.grid = this._register(new SheetGrid(document, source, config, {
+			resizeColumn: (column, width) => this.change(() => source.setColumnWidth(column, width)),
+			resizeRow: (row, height) => this.change(() => source.setRowHeight(row, height)),
+			changeChart: (chart, action) => {
 				if (action === 'edit') void this.openChart(chart.type, chart);
 				else this.saveChart(chart, action === 'remove' ? undefined : action);
-			}));
+			},
+		}));
 		this.setTitle(title);
 		const footer = h(document, 'div', { className: 'ash-sheet-footer' });
 		const tabs = this._register(instantiation.createInstance(SheetTabs, footer, source, {
-			activate: (index: number) => {
-				this.localEdit = true;
-				try { source.selectSheet(index); } finally { this.localEdit = false; }
-			},
+			activate: (index: number) => this.activateSheet(index),
 			change: (run: () => void) => this.changeWorkbook(run),
 			focusGrid: () => this.focus(),
 			importSheet: (source: SheetImportSource) => this.importSheet(source),
@@ -250,7 +275,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			change: (run, adjusting) => this.change(run, adjusting),
 			finish: () => this.typing = false,
 		}));
-		this.domNode.append(this.grid.element, tools, this.dynamic.element, footer);
+		this.domNode.append(this.grid.element, tools, this.names.element, this.dynamic.element, footer);
 		dynamicFocus.bindTo(this._register(scope.createScoped(this.dynamic.element))).set(true);
 		this.comments = this._register(new ResourceComments(this.domNode, {
 			title: () => this.domNode.getAttribute('aria-label') ?? '',
@@ -263,10 +288,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			},
 			reveal: target => {
 				const [index, key] = target.id.split(':');
-				if (source.activeSheet !== Number(index)) {
-					this.localEdit = true;
-					try { source.selectSheet(Number(index)); } finally { this.localEdit = false; }
-				}
+				this.activateSheet(Number(index));
 				this.select(parseAddress(key)!);
 				return this.grid.activeInput;
 			},
@@ -289,13 +311,14 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			this._register(addDisposableListener(element, 'keydown', event => {
 				if (event.isComposing || event.defaultPrevented || !matchesResolvedChord(SheetTabs.addKey.chords[0], event)) return;
 				stopEvent(event);
-				if (!event.repeat) tabs.addBlank();
+				if (!event.repeat && !this.filterViews.active) tabs.addBlank();
 			}));
 		}
 		this.listen();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.updateToolbar(); }));
 		this._register(autorun(reader => {
 			source.version.read(reader);
+			this.filterViews.refresh();
 			this.comments.hide();
 			const reset = this.current !== source.sheet;
 			if (!this.localEdit) {
@@ -313,6 +336,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			const anchor = source.merges.anchor(this.active);
 			if (!this.selectedLine && (anchor.row !== this.active.row || anchor.column !== this.active.column)) this.activeCell.set(anchor);
 			this.grid.refresh(reset);
+			this.names.refresh();
 			tabs.update();
 			this.formula.readOnly = !!source.sheet.protected;
 			this.update();
@@ -329,9 +353,16 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	hideMenus(): void {
+		this.filterViews.hide();
+		this.names.hide();
 		this.comments.hide();
 		this.contextMenu.hide();
 		this.toolbar.actions.hideDropdown();
+	}
+
+	private activateSheet(index: number): void {
+		this.localEdit = true;
+		try { this.source.selectSheet(index); } finally { this.localEdit = false; }
 	}
 
 	get range(): SheetRange {
@@ -350,30 +381,45 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			const name = this.selectedLine === 'row' ? String(this.active.row + 1) : getColumnName(this.active.column);
 			return name + ':' + name;
 		}
+		return rangeLabel(this.range);
+	}
+
+	private get addressLabel(): string {
+		if (this.selectedLine || !this.source.sheet.namedRanges) return this.selectionName;
 		const { top, bottom, left, right } = this.range;
-		return top !== bottom || left !== right ? cellName({ row: top, column: left }) + ':' + cellName({ row: bottom, column: right }) : cellName(this.active);
+		return this.source.sheet.namedRanges.find(({ range }) => range.top === top && range.bottom === bottom && range.left === left && range.right === right)?.name ?? this.selectionName;
 	}
 
 	private update(reveal?: CellAddress): void {
 		this.grid.update(this.active, this.range, this.editing, reveal, this.selectedLine);
 		this.dynamic.update(this.active);
-		if (this.address.ownerDocument.activeElement !== this.address) this.address.value = this.selectionName;
+		if (this.address.ownerDocument.activeElement !== this.address) this.address.value = this.addressLabel;
 		if (this.formula.value !== this.raw) this.formula.value = this.raw;
 		this.updateToolbar();
+	}
+
+	private selectRange(range: SheetRange): void {
+		const { top, left, bottom, right } = this.source.merges.expand(range);
+		const start = { row: top, column: left };
+		this.setSelection(start, this.source.merges.anchor({ row: bottom, column: right }), start);
 	}
 
 	private select(next: CellAddress, extend = false, reveal = true): boolean {
 		if (next.row < 0 || next.column < 0) return false;
 		next = this.source.merges.anchor(next);
-		const anchor = extend ? this.active : next;
-		if (!this.fits(Math.max(anchor.row, next.row), Math.max(anchor.column, next.column))) return false;
+		return this.setSelection(extend ? undefined : next, next, reveal ? next : undefined);
+	}
+
+	private setSelection(start: CellAddress | undefined, end: CellAddress, reveal?: CellAddress): boolean {
+		const anchor = start ?? this.active;
+		if (!this.fits(Math.max(anchor.row, end.row), Math.max(anchor.column, end.column))) return false;
 		this.typing = this.editing = false;
 		this.selectedLine = undefined;
-		if (!extend) this.activeCell.set(next);
-		this.end = next;
-		this.update(reveal ? next : undefined);
+		if (start) this.activeCell.set(start);
+		this.end = end;
+		this.update(reveal);
 		const input = this.grid.activeInput;
-		if (input && !extend) {
+		if (input && start) {
 			input.focus({ preventScroll: true });
 			input.select();
 		}
@@ -381,7 +427,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	private fits(row: number, column: number): boolean {
-		if (Math.max(row + 1, this.source.rows.length) * Math.max(column + 1, this.source.columnCount) <= maxSheetCells) return true;
+		if (fitsSheet(this.source.sheet, row, column)) return true;
 		status(localize({ bundle: 'ash.artifacts', key: 'sheetLimit' }, 'This range exceeds the worksheet size limit.'));
 		return false;
 	}
@@ -391,6 +437,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	private changeWorkbook(run: () => void, typing = false): void {
+		if (this.filterViews.active) return;
 		if (!typing || !this.typing) {
 			this.undo.push(JSON.stringify(this.source.content));
 			// Bound retained snapshots for larger imported sheets.
@@ -454,18 +501,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		};
 		this._register(addDisposableListener(grid, 'contextmenu', openMenu));
 		this._register(addDisposableListener(this.address, 'focus', () => this.address.select()));
-		this._register(addDisposableListener(this.address, 'blur', () => this.address.value = this.selectionName));
+		this._register(addDisposableListener(this.address, 'blur', () => this.address.value = this.addressLabel));
 		this._register(addDisposableListener(this.address, 'keydown', event => {
-			if (event.isComposing) return;
-			if (event.key === 'Escape') this.focus();
-			if (event.key !== 'Enter') return;
-			event.preventDefault();
-			const next = parseAddress(this.address.value);
-			if (next) this.select(next);
-			else {
-				this.address.select();
-				status(localize({ bundle: 'ash.artifacts', key: 'invalidAddress' }, 'Enter a cell address such as A1.'));
-			}
+			if (!event.isComposing && event.key === 'Escape') this.grid.activeInput?.focus({ preventScroll: true });
 		}));
 		this._register(addDisposableListener(grid, 'focusin', event => {
 			const address = addressOf(event.target);
@@ -589,9 +627,10 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}
 	}
 
-	canInsertAssetText(): boolean { return !this.source.sheet.protected; }
+	canInsertAssetText(): boolean { return !this.filterViews.active && !this.source.sheet.protected; }
 
 	insertAssetText(text: string): void {
+		if (!this.canInsertAssetText()) return;
 		this.pasteText(text);
 		this.focus();
 	}
@@ -692,17 +731,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	private selectionText(): string {
 		if (!this.multiple && !/[\t\n\r]/u.test(this.raw)) return this.raw;
-		const { top, left, bottom, right } = this.range;
-		const rows: string[] = [];
-		for (let row = top; row <= bottom; row++) {
-			const values: string[] = [];
-			for (let column = left; column <= right; column++) {
-				const value = this.covered(row, column) ? '' : this.source.rows[row]?.[column] ?? '';
-				values.push(/[\t\n"]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value);
-			}
-			rows.push(values.join('\t'));
-		}
-		return rows.join('\n');
+		return selectionText(this.range, (row, column) => this.covered(row, column) ? '' : this.source.rows[row]?.[column] ?? '');
 	}
 
 	private clear(): void {
@@ -718,8 +747,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	private covered(row: number, column: number): boolean {
-		const merge = this.source.merges.at(row, column);
-		return !!merge && (row !== merge.top || column !== merge.left);
+		return this.source.merges.covered(row, column);
 	}
 
 	private canFill(range: SheetRange): boolean {
@@ -1032,7 +1060,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 						const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement | null;
 						if (focused) editor = ArtifactDraftEditor.getFocused(focused)?.editorWidget;
 					}
-					if (editor instanceof SheetEditorWidget && !editor.isDisposed && editor.scope.contextMatchesRules(desc.precondition)) return run(editor);
+					if (editor instanceof SheetEditorWidget && !editor.isDisposed && !editor.filterViews.active && editor.scope.contextMatchesRules(desc.precondition)) return run(editor);
 					return undefined;
 				}
 			});
@@ -1287,11 +1315,18 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.domNode.setAttribute('aria-label', title);
 		this.grid.element.setAttribute('aria-label', title);
 	}
-	focus(): void { this.select(this.active); }
-	getAccessibilityHelp(): string {
-		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. Formulas start with = and support arithmetic, A1 references, SUM, AVERAGE, MIN, MAX and COUNT. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Drag the bottom edge of a row number to set the row height, or use the Up and Down arrow keys on the row separator. Double-click the separator to restore automatic height. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Use Add sheet or Shift+F11 to create a blank sheet. The arrow next to Add sheet imports Excel or CSV, creates a dynamic sheet or restores hidden sheets. On a dynamic sheet, adjust numeric inputs with the arrow keys on a slider. Choose the result to inspect its formula or reset inputs to restore their original values. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
+	focus(): void {
+		if (this.filterViews.active) this.filterViews.focus();
+		else this.select(this.active);
 	}
-	getAccessibleContent(): string { return this.source.sheet.name + '\n' + this.source.rows.map(row => row.join('\t')).join('\n'); }
+	getAccessibilityHelp(): string {
+		if (this.filterViews.active) return localize({ bundle: 'ash.artifacts', key: 'filterViewHelp' }, 'This view is read-only. Use the arrow keys to move and Shift with the arrow keys to select visible cells. Press Escape to return to the worksheet.');
+		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. In Go to cell, enter an address, range or name and press Enter. Press Down Arrow to open Named ranges. Formulas start with = and can use A1 references and names on this sheet. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Drag the bottom edge of a row number to set the row height, or use the Up and Down arrow keys on the row separator. Double-click the separator to restore automatic height. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Use Add sheet or Shift+F11 to create a blank sheet. The arrow next to Add sheet imports Excel or CSV, creates a dynamic sheet or restores hidden sheets. On a dynamic sheet, adjust numeric inputs with the arrow keys on a slider. Choose the result to inspect its formula or reset inputs to restore their original values. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
+	}
+	getAccessibleContent(): string {
+		const text = this.filterViews.active ? this.filterViews.text() : this.source.rows.map(row => row.join('\t')).join('\n');
+		return this.source.sheet.name + '\n' + text;
+	}
 }
 
 SheetEditorWidget.registerActions();

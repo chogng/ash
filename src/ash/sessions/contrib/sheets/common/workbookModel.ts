@@ -5,8 +5,8 @@ import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
 import type { NumberSettings } from './numberFormats.js';
 import { SheetMerges, type MergeMode, type SheetRange } from './sheetRanges.js';
-import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rowHeight, type CellAddress, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
-import { isNumeric } from './sheetFormula.js';
+import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rangeLabel, rowHeight, validNamedRanges, type CellAddress, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { isNumeric, replaceFormulaNames } from './sheetFormula.js';
 import { isResult, updateDynamic } from './dynamicSheet.js';
 import { setTableCells } from './sheetCells.js';
 
@@ -65,7 +65,7 @@ export class WorkbookModel {
 
 	private get isPlainSheet(): boolean {
 		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected && !this.sheet.dynamic
-			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
+			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length && !this.sheet.namedRanges?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
 			&& !Object.keys(this.sheet.comments ?? {}).length && !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
 			&& !Object.keys(this.sheet.widths).length && !Object.keys(this.sheet.heights ?? {}).length;
@@ -99,6 +99,8 @@ export class WorkbookModel {
 		else delete this.sheet.dropdowns;
 		if (sheet.charts?.length) this.sheet.charts = sheet.charts;
 		else delete this.sheet.charts;
+		if (sheet.namedRanges?.length) this.sheet.namedRanges = sheet.namedRanges;
+		else delete this.sheet.namedRanges;
 		this.sheet.widths = sheet.widths;
 		if (sheet.heights) this.sheet.heights = sheet.heights;
 		else delete this.sheet.heights;
@@ -135,6 +137,29 @@ export class WorkbookModel {
 		if (Object.keys(heights).length) this.sheet.heights = heights;
 		else delete this.sheet.heights;
 		this.changed();
+	}
+
+	/** Removing a name leaves its formulas pointing at the same cells. */
+	public editNamedRange(current: NamedRange | undefined, next?: NamedRange): void {
+		if (this.sheet.protected || (!current && !next)) return;
+		const names = [...this.sheet.namedRanges ?? []];
+		const index = current ? names.indexOf(current) : names.length;
+		if (index < 0) return;
+		if (next) names[index] = next;
+		else names.splice(index, 1);
+		if (!validNamedRanges(names)) return;
+		if (current && current.name !== next?.name) {
+			const replacements = new Map([[current.name.toUpperCase(), next?.name ?? rangeLabel(current.range)]]);
+			for (const [row, line] of this.cells.entries()) {
+				for (const [column, raw] of line.entries()) {
+					if (!raw.startsWith('=') || this.sheet.numberFormats?.[cellName({ row, column })]?.kind === 'text') continue;
+					line[column] = replaceFormulaNames(raw, replacements);
+				}
+			}
+		}
+		if (names.length) this.sheet.namedRanges = names;
+		else delete this.sheet.namedRanges;
+		this.cellsChanged();
 	}
 
 	public setCharts(charts: readonly SheetChart[]): void {
