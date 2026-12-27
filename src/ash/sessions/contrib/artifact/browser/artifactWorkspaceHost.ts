@@ -1,6 +1,5 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
-import { observeElementSize } from '../../../../base/browser/observer.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -49,13 +48,6 @@ export class ArtifactWorkspaceHost extends Disposable {
 		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
 		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.artifactEditorToolbar.closeTitleMenu()));
 		const header = this.artifactEditorToolbar.domNode;
-		if (document.mode === 'slides') {
-			this._register(observeElementSize(header, ({ height }) => {
-				// A separate group header already reserves its own space.
-				const inset = header.parentElement === this.domNode.parentElement ? height : 0;
-				this.domNode.style.setProperty('--ash-slide-toolbar-inset', inset + 'px');
-			}));
-		}
 		pages.set(header, this);
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 		this._register(toDisposable(() => { pages.delete(header); }));

@@ -982,10 +982,10 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	await expect(docs).toContainText('Review the visual direction');
 	const body = docs.locator('.stanza-arkdown-prose');
 	await expect(body).toHaveAttribute('data-arkdown-engine', 'wasm');
-	await expect(docs.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
+	await expect(docs.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
 	const header = editor.locator('.ash-artifact-editor-header:visible');
 	const actions = header.getByRole('toolbar', { name: 'Docs actions' });
-	await expect(actions.getByRole('button')).toHaveCount(2);
+	await expect(actions.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
 	await expect(actions.getByRole('button', { name: 'Show Properties' })).toBeVisible();
 	await actions.getByRole('button', { name: 'Artifact menu' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Collaborate', exact: true })).toBeVisible();
@@ -1025,7 +1025,8 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await page.locator('.ash-artifacts-card.docs').click();
 	const toolbar = page.locator('.ash-docs-workspace:visible > .ash-floating-toolbar');
 	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
-	const comments = toolbar.getByRole('button', { name: 'Comments', exact: true });
+	const comments = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comments', exact: true });
+	await expect(toolbar.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
 	await expect(comments).toBeVisible();
 	await expect(more).toHaveCount(1);
 	await page.setViewportSize({ width: 600, height: 700 });
@@ -4298,7 +4299,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	const editor = page.locator('[data-part="editor"]');
 	const titlebar = page.locator('[data-part="titlebar"]');
 	const sidePanel = titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true });
-	const row = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible), .ash-editor-pane-host:has(> .ash-artifact-editor-header:visible)');
+	const row = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
 	const header = row.locator('.ash-artifact-editor-header:visible');
 	const properties = page.locator('[data-part="auxiliarybar"]');
 	const dock = editor.locator('[data-part="tool-editor"] > [data-part="auxiliarybar"]');
@@ -4369,7 +4370,11 @@ test('Artifact details share the conversation and dock their views in the editor
 		}).not.toBe('');
 		await card.click();
 		await expect(header.locator('.ash-artifact-title')).toBeHidden();
+		const comments = header.getByRole('toolbar').getByRole('button', { name: /^(Show all comments|Comments)$/u });
+		if (kind === 'data') await expect(comments).toHaveCount(0);
+		else await expect(comments).toBeVisible();
 		if (kind === 'slides') {
+			await expect(header.locator('.ash-floating-toolbar')).toHaveCount(0);
 			await expect(header.getByRole('button', { name: 'View', exact: true })).toBeVisible();
 			await expect(header.getByRole('button', { name: 'Add slide', exact: true })).toBeVisible();
 		} else if (kind === 'sheet') {
@@ -4429,6 +4434,11 @@ test('Artifact details share the conversation and dock their views in the editor
 			await page.getByRole('menuitem', { name: 'Row below', exact: true }).click();
 			await expect(pane.locator('dd').first()).toHaveText('5');
 		} else if (kind === 'motion') {
+			await comments.click();
+			const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
+			await expect(panel.getByRole('button', { name: 'Add comment' })).toBeEnabled();
+			await page.keyboard.press('Escape');
+			await expect(comments).toBeFocused();
 			await expect(pane.getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
 			await toggle.click();
 			await expect(editor.locator('.ash-design-motion-widget:visible').getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();

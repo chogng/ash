@@ -3,14 +3,12 @@ import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
-import { assert } from '../../../../base/common/assert.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenuId, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { MenuId, MenuItemAction, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -23,24 +21,14 @@ import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/brows
 import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { artifactMenuPresentation } from './widget/artifactContextMenu.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
+import { artifactCommentsAction, ArtifactCommentsActionViewItem } from './artifactComments.js';
 
 const titleMenu = new MenuId('sessions.artifacts.titleActions');
 const showTitle = new RawContextKey<boolean>('sessions.artifacts.showTitleMenu', false);
 const title = localize2('sessions.artifacts.titleActions', 'Artifact menu');
-MenusRegistry.appendMenuItems([
-	{
-		id: Menus.ArtifactEditorToolbar, item: {
-			submenu: titleMenu, title, group: 'navigation', order: -1,
-			when: ContextKeyExpr.and(showTitle.isEqualTo(true), ContextKeyExpr.notEquals(ArtifactKindContext.key, 'slides')),
-		}
-	},
-	{
-		id: Menus.ArtifactEditorToolbar, item: {
-			submenu: titleMenu, title, group: 'navigation', order: 200,
-			when: ContextKeyExpr.and(showTitle.isEqualTo(true), ArtifactKindContext.isEqualTo('slides')),
-		}
-	},
-]);
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+	submenu: titleMenu, title, group: 'navigation', order: -1, when: showTitle.isEqualTo(true),
+});
 
 class ArtifactTitleMenu extends SubmenuAction {
 	override readonly tooltip = this.label;
@@ -53,6 +41,7 @@ export class ArtifactEditorToolbar extends Disposable {
 	private readonly titleIcon: HTMLElement;
 	private readonly titleText: HTMLElement;
 	private titleMenu: TitleMenuActionViewItem | undefined;
+	private commentsItem: ArtifactCommentsActionViewItem | undefined;
 	readonly scope: IContextKeyService;
 	private readonly showTitle: IContextKey<boolean>;
 	private detached = false;
@@ -103,13 +92,15 @@ export class ArtifactEditorToolbar extends Disposable {
 				overflowsLast: isTitle,
 				getOverflowAction: action => isTitle(action) ? titleAction : responsiveBehavior.getOverflowAction?.(action) ?? action,
 			},
-			moreActionsPlacement: kind === 'slides' ? { beforeActionId: 'submenu.' + titleMenu.id } : undefined,
 			actionContext: workspace, iconOnly: true,
 			contextMenuProvider: {
 				showContextMenu: delegate => contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
 			},
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			actionViewItemProvider: (action, options) => {
+				if (action instanceof MenuItemAction && action.id === artifactCommentsAction) {
+					return this.commentsItem = new ArtifactCommentsActionViewItem(action, options);
+				}
 				if (isTitle(action)) {
 					this.titleMenu = new TitleMenuActionViewItem(titleAction, () => this.getTitleActions?.() ?? [], contextMenus);
 					return this.titleMenu;
@@ -117,16 +108,12 @@ export class ArtifactEditorToolbar extends Disposable {
 				return toolbarOptions?.actionViewItemProvider?.(action, options);
 			},
 		};
-		if (kind === 'slides') {
-			const floating = this._register(instantiationService.createInstance(FloatingToolbar, actionsHost, {
-				...options, ariaLabel, menuId: Menus.ArtifactEditorToolbar, compact: true,
-			}));
-			actionsHost.append(floating.element);
-			assert(floating.actions instanceof MenuWorkbenchToolBar);
-			this.toolbar = floating.actions;
-		} else {
-			this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
-		}
+		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
+		workspace?.comments?.bindToolbar(this);
+	}
+
+	get commentsAnchor(): HTMLElement | undefined {
+		return this.commentsItem?.anchor ?? this.toolbar.element.querySelector<HTMLElement>('.ash-toolbar-more-actions button') ?? undefined;
 	}
 
 	/** Move the existing menu and its action context with a detached editor. */

@@ -43,13 +43,13 @@ class SlidesWorkspace extends CanvasWorkspace {
 		for (const { run, ...desc } of [
 			{
 				id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.add,
-				precondition: editable, menu: { ...menu, order: 0 },
+				precondition: editable, menu: { ...menu, order: -3 },
 				run: (workspace: SlidesWorkspace) => workspace.layouts.addSlide(),
 			},
 			// The overflow menu opens the grid when the inline page picker cannot fit.
 			{
 				id: 'sessions.artifacts.slides.pages', title: localize2('sessions.artifacts.pages', 'Pages'),
-				precondition: ContextKeyExpr.and(editable, showPages), menu: { ...menu, when: showPages, order: 1 },
+				precondition: ContextKeyExpr.and(editable, showPages), menu: { ...menu, when: showPages, order: -2 },
 				run: (workspace: SlidesWorkspace) => workspace.view.run('grid'),
 			},
 			{

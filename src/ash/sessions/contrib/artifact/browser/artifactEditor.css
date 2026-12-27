@@ -51,6 +51,7 @@
 }
 
 .window-drag-suspended .ash-artifact-popout-header,
+.ash-artifact-popout-header .ash-artifact-title-actions [data-action-id],
 .ash-artifact-popout-header > button {
 	-webkit-app-region: no-drag;
 }

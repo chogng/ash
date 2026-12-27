@@ -1,4 +1,5 @@
-import { ResourceComments } from '../../../../workbench/contrib/comments/browser/resourceComments.js';
+import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
+import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
@@ -145,7 +146,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private readonly formula: HTMLInputElement;
 	private readonly functions: SheetFunctionPicker;
 	private readonly formulaEditor: SheetFormulaEditor;
-	private readonly comments: ResourceComments;
+	readonly comments: ArtifactComments;
 	private readonly lines: SheetLineActions;
 	private readonly scope: IContextKeyService;
 	private contextActions: SheetContextActions = {};
@@ -162,7 +163,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private toolbarState = '';
 
 	constructor(
-		document: Document, title: string, readonly source: WorkbookModel, header: HTMLElement,
+		document: Document, title: string, readonly source: WorkbookModel, header: ArtifactEditorToolbar,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IClipboardService private readonly clipboard: IClipboardService,
@@ -286,7 +287,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}));
 		this.domNode.append(this.grid.element, tools, this.names.element, this.dynamic.element, footer);
 		dynamicFocus.bindTo(this._register(scope.createScoped(this.dynamic.element))).set(true);
-		this.comments = this._register(new ResourceComments(this.domNode, {
+		this.comments = this._register(new ArtifactComments(this.domNode, {
 			title: () => this.domNode.getAttribute('aria-label') ?? '',
 			list: () => source.sheets.flatMap((sheet, index) => sheet.hidden ? [] :
 				Object.keys(sheet.comments ?? {}).map(key => this.commentTarget(index, key))),
@@ -313,10 +314,10 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			focus: () => this.focus(),
 		}, instantiation));
 		this._register(scope.createScoped(bar));
-		header.prepend(bar);
-		header.append(this.comments.element);
+		header.domNode.prepend(bar);
+		this.comments.bindToolbar(header);
 		this._register(toDisposable(() => bar.remove()));
-		for (const element of [this.domNode, bar, this.comments.element]) {
+		for (const element of [this.domNode, header.domNode]) {
 			this._register(addDisposableListener(element, 'keydown', event => {
 				if (event.isComposing || event.defaultPrevented || !matchesResolvedChord(SheetTabs.addKey.chords[0], event)) return;
 				stopEvent(event);

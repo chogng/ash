@@ -16,6 +16,8 @@ import type { CommentTarget } from '../common/resourceComments.js';
 import { addCommentChatAction, type CommentChatAction } from './commentChat.js';
 
 export interface CommentHost {
+	/** A contributed toolbar action can move into overflow while the panel is open. */
+	getTrigger?(): HTMLElement;
 	title(): string;
 	list(): readonly CommentTarget[];
 	write(target: CommentTarget, thread: ResourceCommentThread | undefined): void;
@@ -28,28 +30,32 @@ export interface CommentHost {
 	createChatAction?(options: HTMLElement, lifetime: DisposableStore): CommentChatAction;
 }
 
-/** A view owns its trigger, popup and unposted text. No saved discussion lives in the view. */
+/** A view owns the popup and unposted text. The host can supply a toolbar trigger. */
 export class ResourceComments extends Disposable {
 	private readonly popup: ContextView;
 	private readonly controls = this._register(new DisposableStore());
 	private readonly drafts = new Map<string, string>();
-	private readonly trigger: Button;
+	private readonly getTrigger: () => HTMLElement;
 	private pins = true;
 	private current?: string;
-	readonly element: HTMLElement;
+	get element(): HTMLElement { return this.getTrigger(); }
 	private readonly unposted = new Map<string, CommentTarget>();
 
 	constructor(private readonly container: HTMLElement, private readonly host: CommentHost, private readonly services: ServicesAccessor) {
 		super();
 		this.popup = this._register(new ContextView(container));
-		this.trigger = this._register(new Button(container, {
-			label: localize('comments.showAll', 'Show all comments'), icon: Lxicon.shapeComment, iconOnly: true,
-			presentation: 'secondary', onClick: () => this.showAll(),
-		}));
-		this.element = this.trigger.element;
-		this.element.classList.add('ash-comments-trigger');
-		this.element.setAttribute('aria-haspopup', 'dialog');
-		this._register(toDisposable(() => { this.popup.hide(); this.element.remove(); }));
+		this._register(toDisposable(() => this.popup.hide()));
+		if (host.getTrigger) {
+			this.getTrigger = host.getTrigger;
+		} else {
+			const trigger = this._register(new Button(container, {
+				label: localize('comments.showAll', 'Show all comments'), icon: Lxicon.shapeComment, iconOnly: true,
+				presentation: 'secondary', onClick: () => this.showAll(),
+			}));
+			trigger.element.classList.add('ash-comments-trigger');
+			trigger.element.setAttribute('aria-haspopup', 'dialog');
+			this.getTrigger = () => trigger.element;
+		}
 	}
 
 	get activeId(): string | undefined { return this.current; }
@@ -76,7 +82,7 @@ export class ResourceComments extends Disposable {
 		const thread = this.current;
 		this.hide();
 		if (thread) this.host.focus();
-		else this.trigger.focus();
+		else this.element.focus();
 	}
 
 	private show(panel: HTMLElement, anchor: HTMLElement, onHide?: () => void, horizontalAnchor?: HTMLElement): boolean {
@@ -90,7 +96,7 @@ export class ResourceComments extends Disposable {
 				this.controls.clear();
 				if (reason === ContextViewHideReason.Escape) {
 					if (thread) this.host.focus();
-					else this.trigger.focus();
+					else this.element.focus();
 				}
 			},
 		});

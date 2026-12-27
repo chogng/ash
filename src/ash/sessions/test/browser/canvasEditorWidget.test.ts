@@ -1788,13 +1788,13 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
 		const top = fixture.page.editorToolbarElement;
 		const bottom = editor.domNode.querySelector('.ash-floating-toolbar')!;
-		assert.equal(top.querySelectorAll('.ash-floating-toolbar').length, mode === ArtifactWorkspaceId.Slides ? 1 : 0);
+		assert.equal(top.querySelectorAll('.ash-floating-toolbar').length, 0);
 		assert.equal(top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 		assert.equal(editor.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
 		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), null);
 		assert.equal(!!bottom.querySelector('[data-action-id="sessions.artifacts.slides.ask"]'), mode === ArtifactWorkspaceId.Slides);
-		const toolbar = mode === ArtifactWorkspaceId.Slides ? top.querySelector('.ash-floating-toolbar')! : bottom;
+		const toolbar = mode === ArtifactWorkspaceId.Slides ? top : bottom;
 		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
 		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
 		assert.equal(fixture.copies.getDocument(mode).model.value.shapes.length, 0);

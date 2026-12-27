@@ -4,7 +4,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../../base/comm
 import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { getActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { MenuItemAction, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import { type MenuId, MenuItemAction, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -55,6 +55,7 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 	return {
 		toolbar, dispose: () => store.dispose(),
 		actions: () => read().primary,
+		comments: (menu: MenuId) => menus.getMenuActions(menu).flatMap(([, actions]) => actions).find(item => item.id === 'sessions.docs.comments'),
 		typography: () => toolbar.getContextActions().find(action => action.id === 'sessions.docs.typography')!,
 		secondary: () => read().secondary,
 	};
@@ -65,6 +66,9 @@ test('shared menu contributions retain the originating document and its scoped s
 	const second = fixture({ readOnly: true });
 	try {
 		const [typography, table] = first.actions();
+		assert.ok(!first.actions().some(item => item.id === 'sessions.docs.comments'));
+		assert.ok(second.comments(Menus.ArtifactEditorToolbar)?.enabled);
+		assert.ok(second.comments(Menus.ArtifactContext)?.enabled);
 		assert.ok(typography instanceof SubmenuItemAction);
 		assert.equal(typography.item.submenu.id, 'sessions.docs.typography');
 		assert.ok(table instanceof MenuItemAction);

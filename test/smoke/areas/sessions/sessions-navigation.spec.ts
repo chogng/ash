@@ -507,12 +507,11 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		await expect(sessions).toBeVisible();
 		await expect(details).toBeHidden();
 		const titlebarBounds = (await titlebar.boundingBox())!;
-		const floating = command === 'sessions.artifacts.open.slides';
-		const host = editor.locator(floating ? '.ash-editor-pane-host:has(> .ash-artifact-editor-header:visible)' : '.ash-editor-group-header:visible');
+		const host = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
 		const bounds = (await host.boundingBox())!;
 		expect(bounds.y).toBeCloseTo(titlebarBounds.y + titlebarBounds.height, 0);
 		expect(bounds.x).toBeCloseTo((await editor.boundingBox())!.x, 0);
-		expect(bounds.y + (floating ? 0 : bounds.height)).toBeLessThanOrEqual((await body.boundingBox())!.y);
+		expect(bounds.y + bounds.height).toBeLessThanOrEqual((await body.boundingBox())!.y);
 		await expect(titlebar.getByRole('button', { name: /^(Close artifact|Document tools|Show Canvas Properties)$/u })).toHaveCount(0);
 		const toggle = header.getByRole('button', { name: toolsLabel, exact: true });
 		if (command === 'workbench.action.document.new') {

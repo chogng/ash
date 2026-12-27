@@ -7,7 +7,7 @@ import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { ResourceComments } from '../../../../workbench/contrib/comments/browser/resourceComments.js';
+import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { canvasBounds } from '../../canvas/common/canvasGeometry.js';
 import { getCanvasShapeEntries, type ShapeEntry } from '../common/model/hitTest.js';
@@ -19,7 +19,7 @@ import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 export class CanvasComments extends Disposable {
 	private readonly layer: HTMLElement;
 	private readonly markers = this._register(new DisposableMap<string, Button>());
-	private readonly view: ResourceComments;
+	readonly view: ArtifactComments;
 	private readonly placement = this._register(new DisposableStore());
 	private pending?: Pick<CanvasCommentPin, 'id' | 'point'>;
 
@@ -30,7 +30,7 @@ export class CanvasComments extends Disposable {
 		editor.addOverlay(this.layer);
 		this._register(toDisposable(() => this.layer.remove()));
 		const { workingCopy, commands, selection } = context;
-		this.view = this._register(new ResourceComments(context.editorDomNode, {
+		this.view = this._register(new ArtifactComments(context.editorDomNode, {
 			title: () => workingCopy.name,
 			list: () => [
 				...this.entries().flatMap((entry, index) => entry.shape.comments?.length ? [this.target(entry, index)] : []),
@@ -63,7 +63,6 @@ export class CanvasComments extends Disposable {
 			togglePins: visible => this.layer.hidden = !visible,
 			focus: () => context.focusCanvas(),
 		}, services));
-		editor.toolbar.prependControl(this.view.element);
 		this._register(workingCopy.model.onDidChange(kind => {
 			if (kind === 'replace') this.view.reset();
 			else this.view.hide();
@@ -142,7 +141,7 @@ export class CanvasComments extends Disposable {
 	}
 
 	update(entries: readonly ShapeEntry[], enabled: boolean): void {
-		this.view.element.hidden = !enabled;
+		this.view.setVisible(enabled);
 		if (!enabled) this.placement.clear();
 		if (!enabled || this.view.activeId && !this.view.activeId.startsWith('point:') && !entries.some(entry => entry.shape.id === this.view.activeId)) this.view.hide();
 		this.view.layout();

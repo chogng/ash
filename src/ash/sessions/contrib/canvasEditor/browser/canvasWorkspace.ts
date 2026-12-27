@@ -65,6 +65,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 	public domNode!: HTMLElement;
 	protected editor!: CanvasEditorWidget;
 	protected assetPicker!: ArtifactAssetMount;
+	public get comments() { return this.editor.comments.view; }
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	protected contentDomNode!: HTMLElement;
 	private toolbarContext: IContextKeyService | undefined;

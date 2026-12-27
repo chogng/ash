@@ -10,6 +10,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
+import type { ArtifactComments } from './artifactComments.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -18,6 +19,7 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 
 export interface IArtifactWorkspace extends IDisposable {
 	readonly domNode: HTMLElement;
+	readonly comments?: ArtifactComments;
 	/** Local scope and item renderers for contributions to Menus.ArtifactEditorToolbar. */
 	readonly editorToolbarOptions?: Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'>;
 	readonly artifactKind?: ChatCreationKind;

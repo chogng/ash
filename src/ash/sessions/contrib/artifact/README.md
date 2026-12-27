@@ -97,9 +97,9 @@ Design 的编辑工具位于画布底部的浮动工具栏。「导出」子菜�
 
 常驻命令通过 `registerAction2` 注册到这两个菜单，子菜单通过 `MenusRegistry` 注册。编辑器用作用域上下文键控制显示、可用和勾选状态。工具栏通过 `actionContext` 和 `shouldForwardArgs` 把来源编辑器传给命令。依赖当前文稿的下拉选项和组合按钮用 `actionViewItemProvider` 渲染。浮动工具栏的 `navigation` 和 `navigation_*` 组显示在主区域，其他组显示在「更多操作」菜单中。选区、工作表标签、图表和预览等局部控件由各自的编辑器管理。
 
-画布工作区、Docs、Sheets 和 Data 共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。顶部编辑器工具栏还提供 Sites 的页码、Sheets 的公式栏和评论入口，以及 Data 的视图切换和数据源操作。
+Canvas workspaces, Docs, Sheets and Data share `ArtifactContextMenu`. `FloatingToolbar` handles placement and available width. `MenuWorkbenchToolBar` handles actions, dropdowns and overflow. The editor supplies its context, selection and custom controls. Sheets supplies the formula bar. Data supplies view switching and data source actions.
 
-Slides 在编辑器工具栏提供视图、添加幻灯片、选页和放映操作。画布右键菜单中的前移和后移可以调整演示顺序。标签移到窗口顶栏后，编辑器工具栏浮在画布顶部，放映时隐藏。适应窗口时，页面在上下工具栏之间水平居中。手动缩放后，页面可以延伸到顶部工具栏和左侧导航下方。独立窗口将作品操作保留在标题栏中。
+Slides contributes View, Add slide, page selection and presentation to the shared editor toolbar. The canvas context menu reorders slides. The bottom toolbar provides insertion tools. Detached editors keep artifact actions in the window header.
 
 Slides 和聊天时间线共用 [IndexRail](../../../workbench/contrib/indexRail/browser/indexRail.ts)。单页视图默认显示左侧导航。编辑区宽度达到 752 像素时，左侧常驻一列缩略图。较窄时，左侧显示翻页箭头和当前页标记。悬停或点击短线可展开缩略图，页面的位置和缩放比例保持不变。键盘聚焦短线后按 Enter 展开列表，按 Escape 收起。在「视图」中关闭缩略图后，顶部工具栏显示页码选择器，调整窗口大小会保留此选择。
 
@@ -107,7 +107,7 @@ Slides 和聊天时间线共用 [IndexRail](../../../workbench/contrib/indexRail
 
 [SlidesTools](../slides/browser/slidesTools.ts) 在浮动工具栏注册文本、媒体、表格、形状和「询问 Ash」。形状主按钮沿用上次选择，展开按钮打开四列网格。工具提示从已注册的快捷键读取按键。媒体菜单可插入图片、视频、视频链接或其他画布作品的静态快照。放映时点击视频链接会在外部打开网址。「询问 Ash」将选中内容或当前页的文字放入对话草稿。
 
-[Comments](../../../workbench/contrib/comments/browser/resourceComments.ts) 提供评论列表、回复、解决和标记显隐。画布把评论保存在图形、页面或画布坐标上，Sheets 按工作表和单元格保存，Docs 沿用文档内的文本锚点和侧栏。选择「询问 Ash」会把当前评论或全部未解决的评论连同对应位置加入聊天草稿。发布评论不会发送消息。
+Canvas workspaces, Sheets and Docs register their comment actions in the fixed top row through `Menus.ArtifactEditorToolbar`. Canvas and Sheets use [ResourceComments](../../../workbench/contrib/comments/browser/resourceComments.ts) for threads, replies, resolution and pin visibility. Canvas comments refer to shapes, pages or coordinates. Sheets stores comments by worksheet and cell. Docs keeps its text anchors and sidebar. Selection tools can still add a comment directly. Ask Ash adds a thread or all open threads and their locations to the chat draft. Posting a comment leaves the draft untouched.
 
 同一编辑器的工具栏和右键菜单共用编辑器作用域的 `ArtifactKindContext`，执行命令时传入来源编辑器。跨入口命令可在 `.contribution.ts` 中通过 `Action2.menu` 注册到 `Menus.ArtifactFloatingToolbar` 和 `Menus.ArtifactContext`，用上下文键控制显隐和可用状态。
 

@@ -1332,7 +1332,11 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		const sheet = page.locator('.ash-sheets-editor:visible');
-		const all = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show all comments' });
+		const all = page.locator('.ash-artifact-editor-header:visible [role="toolbar"]').getByRole('button', { name: 'Show all comments' });
+		await expect(all).toHaveAttribute('aria-haspopup', 'dialog');
+		await all.click();
+		await page.keyboard.press('Escape');
+		await expect(all).toBeFocused();
 		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
 		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		await all.click();
@@ -5522,7 +5526,8 @@ suite('sessions browser component', () => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		await canvas.getByRole('button', { name: 'Desktop', exact: true }).click();
-		const all = canvas.getByRole('button', { name: 'Show all comments' });
+		await expect(canvas.getByRole('button', { name: 'Show all comments' })).toHaveCount(0);
+		const all = page.locator('.ash-artifact-editor-header:visible [role="toolbar"]').getByRole('button', { name: 'Show all comments' });
 		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
 		await all.click();
 		await panel.getByRole('button', { name: 'Add comment' }).click();
@@ -5762,10 +5767,9 @@ suite('sessions browser component', () => {
 		await page.locator('body[data-ready="true"]').waitFor();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
-		const header = page.locator('.ash-artifact-editor-header');
-		const floating = header.locator('.ash-floating-toolbar');
+		const header = page.locator('.ash-editor-group-header .ash-artifact-editor-header');
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
-		await expect(floating).toHaveCount(1);
+		await expect(header.locator('.ash-floating-toolbar')).toHaveCount(0);
 		await expect(canvas.locator('.ash-floating-toolbar')).toHaveCount(1);
 		const view = header.getByRole('button', { name: 'View', exact: true });
 		const add = header.getByRole('button', { name: 'Add slide', exact: true });
@@ -5788,13 +5792,10 @@ suite('sessions browser component', () => {
 		await expect(menu).toBeVisible();
 		await expect(menu.getByText('One slide')).toBeVisible();
 		await expect(menu.getByRole('menuitemcheckbox', { name: 'Slide thumbnails' })).toHaveAttribute('aria-checked', 'true');
-		const top = (await floating.boundingBox())!;
+		const top = (await header.boundingBox())!;
 		const area = (await canvas.boundingBox())!;
-		const bottom = (await canvas.locator('.ash-floating-toolbar').boundingBox())!;
-		expect(top.x + top.width / 2).toBeCloseTo(bottom.x + bottom.width / 2, 0);
-		expect(top.width).toBeLessThan(area.width);
-		expect(top.y).toBeGreaterThan(area.y);
-		await canvas.screenshot({ path: info.outputPath('slides-view.png') });
+		expect(top.y + top.height).toBeLessThanOrEqual(area.y);
+		await page.screenshot({ path: info.outputPath('slides-view.png') });
 		await menu.getByText('Grid', { exact: true }).click();
 		await expect(slide).toBeHidden();
 		await expect(items).toHaveCount(3);
@@ -6217,14 +6218,17 @@ suite('sessions browser component', () => {
 		expect((x - zoomed.x) / zoomed.width).toBeCloseTo((x - fit.x) / fit.width, 3);
 		expect(await page.evaluate(() => window.visualViewport!.scale)).toBe(1);
 
-		// Zoomed content and pointer input reach the space beside the top controls.
+		// The canvas can pan up to the fixed toolbar without moving it.
+		const header = page.locator('.ash-editor-group-header .ash-artifact-editor-header');
+		const top = (await header.boundingBox())!;
+		expect(top.y + top.height).toBeLessThanOrEqual(area.y);
 		await viewport.dispatchEvent('wheel', { ctrlKey: true, deltaY: -160, clientX: x, clientY: y });
 		const enlarged = await bounds();
-		const top = (await page.locator('.ash-artifact-editor-header .ash-floating-toolbar').boundingBox())!;
-		expect(enlarged.y).toBeLessThan(top.y);
-		await page.mouse.move(top.x + top.width + 12, top.y + top.height / 2);
+		expect(enlarged.y).toBeLessThan(area.y);
+		await page.mouse.move(area.x + area.width / 2, area.y + 12);
 		await page.mouse.wheel(0, -24);
 		await expect.poll(async () => (await bounds()).y).toBeCloseTo(enlarged.y + 24, 0);
+		expect(await header.boundingBox()).toEqual(top);
 
 		// The slide and pointer input continue below the floating thumbnails.
 		const last = (await canvas.getByRole('button', { name: 'Next page' }).boundingBox())!;
@@ -6273,11 +6277,17 @@ suite('sessions browser component', () => {
 		await expect(detached.locator('.ash-toolbar')).toHaveCount(1);
 		const detachedTools = popup.getByRole('region', { name: 'Design canvas' }).locator('.ash-floating-toolbar');
 		await expect(detachedTools).toHaveCount(1);
+		const comments = detached.getByRole('button', { name: 'Show all comments' });
+		await comments.click();
+		await expect(popup.getByRole('dialog', { name: 'Comments', exact: true })).toBeVisible();
+		await popup.keyboard.press('Escape');
+		await expect(comments).toBeFocused();
 		await detached.getByRole('button', { name: 'Add slide', exact: true }).click();
 		await detachedTools.getByRole('button', { name: 'Table', exact: true }).click();
 		await detached.getByRole('button', { name: 'Return to main window', exact: true }).click();
 		await expect.poll(() => popup.isClosed()).toBe(true);
 		await expect(add).toBeVisible();
+		await expect(header.getByRole('button', { name: 'Show all comments' })).toBeVisible();
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
 		await expect(page.locator('.ash-floating-toolbar')).toHaveCount(toolbarCount);
 		await expect(canvas.locator('.ash-floating-toolbar')).toHaveCount(1);
@@ -6300,22 +6310,21 @@ suite('sessions browser component', () => {
 		const rail = canvas.locator('.ash-slide-thumbnails');
 		const items = rail.locator('button');
 		const add = page.getByRole('button', { name: 'Add slide', exact: true });
-		const floating = page.locator('.ash-artifact-editor-header .ash-floating-toolbar');
+		const header = page.locator('.ash-editor-group-header .ash-artifact-editor-header');
 		const checkFit = async () => {
 			await expect(slide).toHaveCount(1);
 			await expect.poll(async () => {
 				const bounds = (await viewport.boundingBox())!;
 				const rect = (await slide.boundingBox())!;
-				const top = (await floating.boundingBox())!;
+				const top = (await header.boundingBox())!;
 				const left = await canvas.evaluate(editor =>
 					editor.querySelector(':scope > .ash-slide-thumbnails')?.getBoundingClientRect().right) ?? bounds.x;
 				const right = bounds.x + bounds.width;
-				const topEdge = top.y + top.height;
 				const bottom = await canvas.locator('.ash-floating-toolbar').evaluate(toolbar =>
 					toolbar.getBoundingClientRect().top - parseFloat(getComputedStyle(toolbar).marginTop));
-				return top.y > bounds.y && rect.x > left && rect.y > topEdge && rect.x + rect.width < right && rect.y + rect.height < bottom &&
+				return top.y + top.height <= bounds.y && rect.x > left && rect.y > bounds.y && rect.x + rect.width < right && rect.y + rect.height < bottom &&
 					Math.abs(rect.x + rect.width / 2 - (left + right) / 2) < 1 &&
-					Math.abs(rect.y + rect.height / 2 - (topEdge + bottom) / 2) < 1 &&
+					Math.abs(rect.y + rect.height / 2 - (bounds.y + bottom) / 2) < 1 &&
 					Math.abs(rect.width / rect.height - 16 / 9) < 0.01;
 			}).toBe(true);
 		};
@@ -6379,10 +6388,10 @@ suite('sessions browser component', () => {
 		await expect(slide.locator('svg[data-shape-id]')).toHaveCount(10);
 		await page.getByRole('button', { name: 'Present', exact: true }).click();
 		const preview = page.getByRole('region', { name: 'Presentation preview' });
-		await expect(floating).toBeHidden();
+		await expect(header).toBeHidden();
 		await preview.press('ArrowRight');
 		await preview.press('Escape');
-		await expect(floating).toBeVisible();
+		await expect(header).toBeVisible();
 		await expect(canvas.locator('.ash-index-rail-marks > span').nth(1)).toHaveClass('active');
 		await expect(slide.locator('path[data-shape-id]')).toHaveCount(1);
 		await add.click();
@@ -6705,7 +6714,7 @@ suite('sessions browser component', () => {
 		await expect(panel.getByRole('article')).toHaveCount(2);
 		await panel.getByRole('button', { name: 'Resolve thread' }).click();
 		await expect(marker).toHaveCount(1);
-		await canvas.getByRole('button', { name: 'Show all comments' }).click();
+		await page.locator('.ash-artifact-editor-header:visible [role="toolbar"]').getByRole('button', { name: 'Show all comments' }).click();
 		await expect(panel.getByRole('article')).toHaveCount(2);
 		await panel.getByRole('button', { name: 'Hide comment pins' }).click();
 		await expect(marker).toHaveCount(0);
@@ -6800,10 +6809,10 @@ suite('sessions browser component', () => {
 		await page.setViewportSize({ width: 760, height: 540 });
 		await expect(tools).toBeInViewport({ ratio: 1 });
 		await expect.poll(() => tools.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-		const actions = page.locator('.ash-artifact-editor-header .ash-floating-toolbar');
+		const actions = page.locator('.ash-editor-group-header .ash-artifact-editor-header .ash-toolbar');
 		await expect(actions).toBeInViewport({ ratio: 1 });
 		await expect.poll(() => actions.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-		await canvas.screenshot({ path: info.outputPath('slides-narrow.png') });
+		await page.screenshot({ path: info.outputPath('slides-narrow.png') });
 		await expect(actions.getByRole('button', { name: '演示', exact: true })).toBeInViewport({ ratio: 1 });
 		const thumbnails = canvas.locator('.ash-slide-thumbnails');
 		await expect(thumbnails).toBeHidden();

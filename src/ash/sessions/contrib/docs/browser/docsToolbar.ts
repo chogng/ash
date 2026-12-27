@@ -7,7 +7,7 @@ import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/c
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
+import { artifactCommentsMenu, artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -109,11 +109,11 @@ export class DocsToolbar extends Disposable {
 	}
 
 	static registerActions(): void {
-		function register(id: string, title: ILocalizedString, icon: Icon | undefined, group: string, order: number,
+		function register(id: string, title: ILocalizedString, icon: Icon | undefined, menu: IAction2Options['menu'],
 			run: (editor: DocsToolbar, widget: ArkdownEditor) => unknown, precondition = editable, toggled?: IAction2Options['toggled']): void {
 			registerAction2(class extends Action2 {
 				constructor() {
-					super({ id: 'sessions.docs.' + id, title, icon, precondition, toggled, menu: { id: Menus.ArtifactFloatingToolbar, group, order, when: docs } });
+					super({ id: 'sessions.docs.' + id, title, icon, precondition, toggled, menu });
 				}
 				override async run(_accessor: ServicesAccessor, pane?: { docsToolbar: DocsToolbar; }): Promise<void> {
 					const owner = pane?.docsToolbar;
@@ -124,22 +124,25 @@ export class DocsToolbar extends Disposable {
 				}
 			});
 		}
-		const group = 'navigation_1';
-		register('table', localize2({ bundle: 'ash.docs', key: 'insertTable' }, 'Insert table'), tableIcon, group, 1,
+		const floating = (group: string, order: number) => ({ id: Menus.ArtifactFloatingToolbar, group, order, when: docs });
+		register('table', localize2({ bundle: 'ash.docs', key: 'insertTable' }, 'Insert table'), tableIcon, floating('navigation_1', 1),
 			(_, widget) => widget.insertBlock('|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |'));
-		register('image', localize2({ bundle: 'ash.docs', key: 'insertImage' }, 'Insert image'), Lxicon.imageSimple, group, 2, owner => owner.insertImage());
-		register('checklist', localize2({ bundle: 'ash.docs', key: 'checklist' }, 'Checklist'), checklistIcon, group, 3, (_, widget) => widget.setListKind('task'));
-		register('dropdown', localize2({ bundle: 'ash.docs', key: 'insertDropdown' }, 'Insert dropdown'), Lxicon.dropdown, group, 4, owner => owner.insertDropdown());
-		register('comments', localize2({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), Lxicon.commentSession, group, 5, owner => owner.showComments(), available.isEqualTo(true));
-		register('askAsh', localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), undefined, group, 6, owner => owner.askAsh(), ask.isEqualTo(true));
-		register('bulletedList', localize2({ bundle: 'ash.docs', key: 'bulletedList' }, 'Bulleted list'), Lxicon.listUnordered, 'more_1', 1,
+		register('image', localize2({ bundle: 'ash.docs', key: 'insertImage' }, 'Insert image'), Lxicon.imageSimple, floating('navigation_1', 2), owner => owner.insertImage());
+		register('checklist', localize2({ bundle: 'ash.docs', key: 'checklist' }, 'Checklist'), checklistIcon, floating('navigation_1', 3), (_, widget) => widget.setListKind('task'));
+		register('dropdown', localize2({ bundle: 'ash.docs', key: 'insertDropdown' }, 'Insert dropdown'), Lxicon.dropdown, floating('navigation_1', 4), owner => owner.insertDropdown());
+		register('comments', localize2({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), Lxicon.shapeComment, [
+			{ ...artifactCommentsMenu, when: docs },
+			{ id: Menus.ArtifactContext, when: docs },
+		], owner => owner.showComments(), available.isEqualTo(true));
+		register('askAsh', localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), undefined, floating('navigation_1', 6), owner => owner.askAsh(), ask.isEqualTo(true));
+		register('bulletedList', localize2({ bundle: 'ash.docs', key: 'bulletedList' }, 'Bulleted list'), Lxicon.listUnordered, floating('more_1', 1),
 			(_, widget) => widget.setListKind('bullet'), editable, list.isEqualTo('bullet'));
-		register('numberedList', localize2({ bundle: 'ash.docs', key: 'numberedList' }, 'Numbered list'), Lxicon.listOrdered, 'more_1', 2,
+		register('numberedList', localize2({ bundle: 'ash.docs', key: 'numberedList' }, 'Numbered list'), Lxicon.listOrdered, floating('more_1', 2),
 			(_, widget) => widget.setListKind('ordered'), editable, list.isEqualTo('ordered'));
-		register('codeBlock', localize2({ bundle: 'ash.docs', key: 'codeBlock' }, 'Code block'), Lxicon.code, 'more_2', 1, (_, widget) => widget.insertBlock('```\n\n```'));
-		register('divider', localize2({ bundle: 'ash.docs', key: 'divider' }, 'Divider'), Lxicon.remove, 'more_2', 2, (_, widget) => widget.insertBlock('---'));
-		register('date', localize2({ bundle: 'ash.docs', key: 'date' }, 'Date'), Lxicon.calendar, 'more_3', 1, (_, widget) => widget.insertBlock(new Date().toLocaleDateString()));
-		register('pageWidth', localize2({ bundle: 'ash.docs', key: 'makePageWide' }, 'Make page wide'), Lxicon.arrowSwap, 'more_4', 1, (_, widget) => widget.togglePageWidth(), rich.isEqualTo(true),
+		register('codeBlock', localize2({ bundle: 'ash.docs', key: 'codeBlock' }, 'Code block'), Lxicon.code, floating('more_2', 1), (_, widget) => widget.insertBlock('```\n\n```'));
+		register('divider', localize2({ bundle: 'ash.docs', key: 'divider' }, 'Divider'), Lxicon.remove, floating('more_2', 2), (_, widget) => widget.insertBlock('---'));
+		register('date', localize2({ bundle: 'ash.docs', key: 'date' }, 'Date'), Lxicon.calendar, floating('more_3', 1), (_, widget) => widget.insertBlock(new Date().toLocaleDateString()));
+		register('pageWidth', localize2({ bundle: 'ash.docs', key: 'makePageWide' }, 'Make page wide'), Lxicon.arrowSwap, floating('more_4', 1), (_, widget) => widget.togglePageWidth(), rich.isEqualTo(true),
 			{ condition: wide.isEqualTo(true), title: localize2({ bundle: 'ash.docs', key: 'makePageNarrow' }, 'Make page narrow') });
 	}
 
@@ -289,7 +292,7 @@ export class DocsToolbar extends Disposable {
 			.map(([group, actions]) => [group, actions.filter(action => action.id.startsWith('sessions.docs.'))] as const)
 			.filter(([, actions]) => actions.length);
 		const { primary: own, secondary } = getActionBarActions(documentGroups, artifactFloatingToolbarOptions.primaryGroup);
-		const split = own.findIndex(action => action.id === 'sessions.docs.comments');
+		const split = own.findIndex(action => action.id === 'sessions.docs.askAsh');
 		return { editing: [this.typographyMenu(), ...own.slice(0, split)], more: secondary, document: own.slice(split) };
 	}
 

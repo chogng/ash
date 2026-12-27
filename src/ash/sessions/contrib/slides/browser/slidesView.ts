@@ -40,7 +40,7 @@ const scrollIdleMs = 140;
 
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: slidesViewMenu, title: localize2('sessions.artifacts.slides.view', 'View'),
-	group: 'navigation', order: -1, when: activeSlide,
+	group: 'navigation', order: -4, when: activeSlide,
 });
 MenusRegistry.appendMenuItem(slidesViewMenu, {
 	submenu: zoomMenu, title: localize2('sessions.artifacts.slides.zoom', 'Zoom'), group: '3_zoom',

@@ -181,8 +181,6 @@ export class EditorParts extends WorkbenchEditorParts {
 				...toolOptions,
 				groupViewOptions: {
 					...desktopEditorGroupOptions,
-					// With tabs in the title bar, Slides can host its toolbar over the canvas.
-					showHeaderFor: editor => editor?.resource.scheme !== 'ash-artifacts' || editor.resource.path.split('/')[1] !== 'slides',
 					menuIds: { tabsBarAddTab: Menus.AddArtifactToChat, editorActions: Menus.SessionsEditorTitle },
 				},
 				titleActions, supportsGroupSplitting: false, canDropEditor: input => this.artifactsPart.activeGroup.inputs.includes(input),

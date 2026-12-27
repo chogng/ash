@@ -688,7 +688,7 @@ export class CanvasEditorWidget extends Disposable {
 		const showProperties = this.hasProperties;
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
-		const canComment = this.visible && this.interaction === 'edit' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
+		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
 		this.comments.update(canComment && this.tool === CanvasTool.Select ? entries : [], canComment);
 		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes, entries);
 		this.viewChange.fire();

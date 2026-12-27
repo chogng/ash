@@ -110,6 +110,6 @@ export class SlideShapeControls extends Disposable {
 		const lastTop = limit - bar.offsetHeight - gap;
 		const preferred = bottom + gap <= lastTop ? bottom + gap : top - bar.offsetHeight - gap;
 		bar.style.left = Math.round(Math.max(gap, left)) + 'px';
-		bar.style.top = `max(var(--ash-slide-toolbar-inset, 0px) + ${gap}px, ${Math.round(Math.min(preferred, lastTop))}px)`;
+		bar.style.top = `max(${gap}px, ${Math.round(Math.min(preferred, lastTop))}px)`;
 	}
 }

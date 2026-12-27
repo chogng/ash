@@ -30,7 +30,7 @@
 	display: none;
 }
 
-.ash-artifact-title-actions:not([data-toolbar-kind="slides"])
+.ash-artifact-title-actions
 	[data-action-id="submenu.sessions.artifacts.titleActions"] {
 	margin-inline-end: auto;
 }
@@ -41,9 +41,7 @@
 		display: none;
 	}
 
-	.ash-artifact-title-actions[data-toolbar-kind]:not(
-			[data-toolbar-kind="slides"]
-		)
+	.ash-artifact-title-actions[data-toolbar-kind]
 		[data-action-id="submenu.sessions.artifacts.titleActions"] {
 		margin-inline: auto 0;
 	}
