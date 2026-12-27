@@ -1362,7 +1362,7 @@ test('Sheet inserts beside the selection and deletes the active line from More A
 });
 
 test('Sheet grid virtualizes both axes and preserves the offscreen editor', { tag: '@artifact-examples' }, async ({ page }) => {
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');
@@ -1392,7 +1392,7 @@ test('Sheet grid virtualizes both axes and preserves the offscreen editor', { ta
 });
 
 test('Sheet grid resizes one column at a time and keeps the last column resizable', { tag: '@artifact-examples' }, async ({ page }) => {
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');
@@ -1449,7 +1449,7 @@ test('Sheet grid resizes one column at a time and keeps the last column resizabl
 });
 
 test('Sheet grid pins virtual row headers and restores automatic heights after a manual resize', { tag: '@artifact-examples' }, async ({ page }) => {
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');
@@ -1510,7 +1510,7 @@ test('Sheet grid pins virtual row headers and restores automatic heights after a
 });
 
 test('Sheet grid keeps a merged cell when only its bottom right corner is visible', { tag: '@artifact-examples' }, async ({ page }) => {
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');

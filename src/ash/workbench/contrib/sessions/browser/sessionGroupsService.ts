@@ -37,7 +37,7 @@ export interface ISessionGroup extends ISessionGroupAppearance {
 	readonly sessionIds: readonly string[];
 }
 
-export type SessionGroupDestination = string | null | { readonly newGroup: string; readonly parentId?: string; };
+export type SessionGroupDestination = string | null | { readonly newGroup: string; readonly parentId?: string };
 
 export interface ISessionGroupPlacement {
 	readonly siblingId: string;
@@ -245,7 +245,7 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 		});
 	}
 	async deleteGroup(sectionId: string, signal?: AbortSignal): Promise<() => Promise<void>> {
-		let deleted: { group: ISessionGroup; index: number; }[];
+		let deleted: { group: ISessionGroup; index: number }[];
 		await this.change(groups => {
 			findGroup(groups, sectionId);
 			const subtree = new Set(new SessionGroupTree(groups).getSubtree(sectionId));

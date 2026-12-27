@@ -275,13 +275,11 @@ test('Chat and Code group destinations reflect the clicked session and exclude c
 	const menus = new MenuService(commands, context);
 	const target = { sessionId: 'source', threadId: 'branch' };
 	const sessions = { ...testSessionLookup, sessions: [createSession({ sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService;
-	const groups: ISessionGroupsService = {
-		...emptyGroups, getGroups: () => [
-			{ sectionId: 'review', name: 'Review', sessionIds: ['other'] },
-			{ sectionId: 'comparison', name: 'Compare', kind: 'comparison', sessionIds: [] },
-			{ sectionId: 'design', name: 'Design', sessionIds: ['source'] },
-		]
-	};
+	const groups: ISessionGroupsService = { ...emptyGroups, getGroups: () => [
+		{ sectionId: 'review', name: 'Review', sessionIds: ['other'] },
+		{ sectionId: 'comparison', name: 'Compare', kind: 'comparison', sessionIds: [] },
+		{ sectionId: 'design', name: 'Design', sessionIds: ['source'] },
+	] };
 	for (const mode of ['chat', 'code'] as const) {
 		const actions = conversationMenuActions(mode, menus, commands, context, sessions, groups, configuration, { target });
 		const move = actions.find(action => action.id === 'agentSession.moveToGroup');
