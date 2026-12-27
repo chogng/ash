@@ -42,6 +42,7 @@ import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instan
 import { SyncDescriptor } from '../../../src/ash/platform/instantiation/common/descriptors.js';
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';
 import type { ArtifactResource } from '../../../src/ash/platform/artifactCatalog/common/artifactCatalog.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../src/ash/workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IArtifactCatalogService } from '../../../src/ash/workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import type { } from '../../../src/ash/workbench/browser/web.api.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
@@ -173,6 +174,7 @@ let updateArtifactResource: (itemId: string, markdown: string) => Promise<number
 let searchArtifactAssets: (text: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedData: () => Promise<string>;
 let chooseSheetCsv: (content: string) => Promise<void>;
+let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.artifactCatalog'),
@@ -210,6 +212,14 @@ registerWorkbenchServiceContribution({
 				return [resource];
 			};
 		};
+		bindChatSheet = async bound => {
+			const { saveArtifactSessionBinding, removeArtifactSessionBindings } = await import('../../../src/ash/workbench/contrib/sessions/common/artifactSessionBinding.js');
+			const storage = context.container.get(IStorageService);
+			if (!bound) return removeArtifactSessionBindings(storage, 'layout');
+			const drafts = context.container.get(IArtifactDraftService);
+			const draft = [...drafts.forKind('sheet').drafts.get().values()].find(value => value.kind === 'sheet')!;
+			await saveArtifactSessionBinding(storage, { sessionId: 'layout', threadId: 'thread', resource: drafts.resource(draft), kind: 'sheet' });
+		};
 		setArtifactSheetCell = (row, column, value) => {
 			const drafts = context.container.get(IArtifactDraftService).forKind('sheet').drafts.get();
 			const sheet = [...drafts.values()].find(draft => draft.kind === 'sheet');
@@ -217,7 +227,7 @@ registerWorkbenchServiceContribution({
 			sheet.setCell(row, column, value);
 		};
 		publishArtifactResource = async (itemId, title) => {
-			await files.importMarkdown({ providerId: 'fixture', accountId: null, sessionId: 'layout', threadId: 'thread', itemId, partId: 'markdown' }, `# ${title}`, title);
+			await files.importMarkdown({ providerId: LOCAL_AGENT_HOST_PROVIDER_ID, accountId: null, sessionId: 'layout', threadId: 'thread', itemId, partId: 'markdown' }, `# ${title}`, title);
 		};
 		updateArtifactResource = async (itemId, markdown) => {
 			const entry = [...generatedEntries.values()].find(file => file.source.itemId === itemId);
@@ -466,6 +476,9 @@ if (pinnedProjects.length) {
 }
 if (new URL(location.href).searchParams.has('projectCreation')) {
 	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js');
+	const { getSessionListStatus } = await import('../../../src/ash/workbench/contrib/sessions/browser/views/sessionsListHelpers.js');
+	const review = { status: 'readyForReview', statusChangedAtUnixMs: Date.now() } as const;
+	const question = { status: 'needsInput', statusChangedAtUnixMs: Date.now() } as const;
 	const projectPdfPreview = new URL(location.href).searchParams.has('projectPdfPreview');
 	const missingProjectPdf = new URL(location.href).searchParams.has('missingProjectPdf');
 	const projectRecents = new URL(location.href).searchParams.get('projectRecents');
@@ -478,9 +491,13 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			return {
 				entries: projectRecents ? [{
 					id: 'older', externalConversationId: 'older', title: 'Older chat', updatedAt: Date.now() - 3600000,
+					...getSessionListStatus(question, 'chat'),
 					selected: false, defaultIcon: Lxicon.chatSession, open: async () => {},
 				}, {
-					id: 'recent', externalConversationId: 'recent', projectId: projectRecents === 'remote' && this.member.read(reader) ? 'g-p-research' : undefined, title: 'Recent chat',
+					id: 'recent', externalConversationId: 'recent', projectId: projectRecents === 'remote' && this.member.read(reader) ? 'g-p-research' : undefined,
+					title: projectRecents === 'artifacts' ? 'Create a spreadsheet with multiple worksheets, formulas and a monthly summary' : 'Recent chat',
+					...(projectRecents === 'artifacts' && { sessionId: 'layout', rootThreadId: 'thread' }),
+					...getSessionListStatus(review, 'chat'),
 					selected: false, defaultIcon: Lxicon.chatSession, updatedAt: Date.now(), pinned: true,
 					rename: async () => {}, setPinned: () => {},
 					project: { current: 'g-p-research', destinations: [], move: async () => { this.member.set(false); } },
@@ -1203,6 +1220,7 @@ declare global {
 			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedData(): Promise<string>;
 			chooseSheetCsv(content: string): Promise<void>;
+			bindChatSheet(bound: boolean): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
 			recordModelUsage(): void;
 			getUsageReads(): readonly number[];
@@ -1254,6 +1272,7 @@ window.ashSessionsIntegration = {
 	searchArtifactAssets: text => searchArtifactAssets(text),
 	readSavedData: () => readSavedData(),
 	chooseSheetCsv: content => chooseSheetCsv(content),
+	bindChatSheet: bound => bindChatSheet(bound),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,
 	recordModelUsage: () => {

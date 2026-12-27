@@ -39,7 +39,7 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../../
 import { artifactBindingKey, getThreadArtifactBindings } from '../../common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { getSessionListStatus, sessionManagementLabel } from './sessionsListHelpers.js';
+import { getSessionListStatus } from './sessionsListHelpers.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
 import type { SessionListElement } from './sessionsListCommon.js';
 
@@ -685,9 +685,9 @@ export class SessionItemTemplate extends AbstractDisposable {
 		const item = element?.data.item;
 		if (!element || !item) return;
 		const { catalog, management, forkSource, pullRequest } = item;
-		const state = sessionManagementLabel(management);
-		const status = catalog ? (this.collapsed ? item.collapsedStatus : undefined) ?? catalog.status : getSessionListStatus(management, state);
-		const statusLabel = catalog ? status?.label : state;
+		const presentation = catalog ?? getSessionListStatus(management, this.mode);
+		const status = (this.collapsed ? item.collapsedStatus : undefined) ?? presentation.status;
+		const statusLabel = status?.label ?? presentation.statusLabel;
 		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
 		const branches = item.hasBranches || element.sessionCollapseId;
 		const icon = catalog?.sidebarIcon ?? item.defaultIcon;

@@ -35,7 +35,7 @@ import { INativeChatModelPreferencesService, NativeChatModelPreferencesService }
 import { ChatWorkspaceListModel, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
 registerLibraryPage({
-	id: 'chats', order: 20, get title() { return ChatsPage.title; },
+	id: 'chats', order: 30, get title() { return ChatsPage.title; },
 	mount: (instantiation, host) => instantiation.createInstance(ChatsPage, host),
 });
 

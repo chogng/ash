@@ -40,7 +40,7 @@ import { ArtifactPinService, IArtifactPinService } from './artifactPinService.js
 import { addArtifactToChat, createArtifactSession, openChatArtifact } from './newArtifactAction.js';
 
 registerLibraryPage({
-	id: ArtifactsPage.id, order: 10, get title() { return ArtifactsPage.title; },
+	id: ArtifactsPage.id, order: 20, isDefault: true, get title() { return ArtifactsPage.title; },
 	mount: (instantiation, host) => instantiation.createInstance(ArtifactsPage, host),
 	prepareOpen: prepareArtifactCatalog,
 });

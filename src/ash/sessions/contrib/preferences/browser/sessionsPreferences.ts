@@ -109,7 +109,7 @@ import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsO
 import { chatContentWidthHelp, chatContentWidthTitle } from '../../../../workbench/contrib/sessions/browser/chat/chatPresentation.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
-import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, getAgentWindowMode, SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';
@@ -729,6 +729,14 @@ export class SessionsPreferences extends Disposable {
 				buttons.set(category.id, button);
 			}
 		}
+		const review = buttons.get('code-review');
+		if (review) {
+			const updateIcon = () => review.icon = getAgentWindowMode(this.contextKeys) === 'code' ? Lxicon.codeReview : Lxicon.commentSession;
+			updateIcon();
+			resources.add(this.contextKeys.onDidChangeContext(event => {
+				if (event.keys.has(AgentWindowModeContext.key)) updateIcon();
+			}));
+		}
 		const categoryChildren = (category: SettingsCategory, query: SettingsSearchQuery): readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] => {
 			const id = `sessions.category.${category.id}`;
 			const contents = categoryContents(category);
@@ -1163,7 +1171,7 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.coding', 'Coding'),
 			categories: [
 				{
-					id: 'code-review', title: localize('sessions.settings.codeReview', 'Code Review'), icon: Lxicon.codeReview,
+					id: 'code-review', title: localize('sessions.settings.codeReview', 'Code Review'),
 					settings: defaults.all.filter(setting => setting.id === COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING),
 				},
 				{

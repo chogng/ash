@@ -816,9 +816,11 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	});
 	const withStatus = (status: 'readyForReview' | 'needsInput' | 'failed' | 'working' | 'completed') => {
 		const management = { status, statusChangedAtUnixMs: 1 };
-		return { ...row, status: getSessionListStatus(management, sessionManagementLabel(management)) };
+		return { ...row, ...getSessionListStatus(management, 'chat') };
 	};
 	const review = withStatus('readyForReview');
+	const code = getSessionListStatus({ status: 'readyForReview', statusChangedAtUnixMs: 1 }, 'code').status;
+	assert.ok(code && 'icon' in code && code.icon.id === Lxicon.codeReview.id);
 	const snapshot = observableValue('artifactIcons', catalog(review));
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/first.csv') });
 	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
@@ -834,11 +836,12 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	const button = list.domNode.querySelector('.ash-sessions-list-item')!;
 	assert.equal(list.domNode.querySelector('.ash-session-leading-icon'), null);
 	assert.equal(button.querySelector('[data-ash-icon-id]'), null);
-	assert.equal(icon(), Lxicon.codeReview.id);
-	assert.equal(secondary(), Lxicon.sheet.id);
+	assert.equal(icon(), Lxicon.sheet.id);
+	assert.equal(secondary(), undefined);
+	assert.equal(list.domNode.querySelector('[data-ash-icon-id="code-review"]'), null);
 	assert.match(button.getAttribute('aria-label')!, /Ready for review/);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/second.csv') });
-	assert.equal(icon(), Lxicon.codeReview.id);
+	assert.equal(icon(), Lxicon.sheet.id);
 	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.sheet.id);
 	assert.equal(secondary(), undefined);
@@ -856,6 +859,11 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	removeArtifactSessionBindings(storage, owner.sessionId);
 	assert.equal(icon(), undefined);
 	assert.equal(button.hasAttribute('aria-description'), false);
+	snapshot.set(catalog(review), undefined);
+	assert.equal(icon(), undefined);
+	assert.equal(secondary(), undefined);
+	assert.match(button.getAttribute('aria-label')!, /Ready for review/);
+	snapshot.set(catalog(row), undefined);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	assert.equal(icon(), Lxicon.slides.id);
 	snapshot.set(catalog(withStatus('failed')), undefined);

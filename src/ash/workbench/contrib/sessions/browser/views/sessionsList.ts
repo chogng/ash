@@ -1425,7 +1425,7 @@ export class SessionsList extends DomWidget {
 			if (!thread) continue;
 			if (pinnedProjects.length && projectNames.has(session.sessionId)) {
 				const states = [session.management.get(), ...activeChats.map(chat => chat.management.get())];
-				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, sessionManagementLabel(state)))));
+				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, this.mode).status)));
 			}
 			const workspace = session.workspace.get();
 			const projectName = projectNames.get(session.sessionId)

@@ -1,6 +1,6 @@
 # Sessions：布局、工作集与 Changes
 
-Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。[Library](../src/ash/sessions/contrib/library/README.md) 提供资源库入口和页面挂载位置。Artifacts、Chat、Assets 分别注册作品、聊天和素材页。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。BaseLayoutController 协调 Chat 和 Code 的工作集恢复，EditorParts 提供可用组，EditorService 通过 findGroup 选择打开目标，DesktopMainEditorPart 持有共享的 DesktopAuxiliaryBarPart。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
+Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。[Library](../src/ash/sessions/contrib/library/README.md) 提供资源库入口和页面挂载位置。Assets、Artifacts、Chat 分别注册素材、作品和聊天页。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。BaseLayoutController 协调 Chat 和 Code 的工作集恢复，EditorParts 提供可用组，EditorService 通过 findGroup 选择打开目标，DesktopMainEditorPart 持有共享的 DesktopAuxiliaryBarPart。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
 
 共享模块的归属和依赖方向见 [LAYERS.md](../src/ash/sessions/LAYERS.md)，会话服务契约见 [SESSIONS.md](../src/ash/sessions/SESSIONS.md)，布局见 [LAYOUT.md](../src/ash/sessions/LAYOUT.md)，会话工作集和入口存储见 [EDITOR_WORKING_SETS.md](../src/ash/sessions/EDITOR_WORKING_SETS.md)。
 

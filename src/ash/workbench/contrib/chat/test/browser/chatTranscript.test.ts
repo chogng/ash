@@ -263,6 +263,7 @@ suite('chatTranscript browser component', () => {
 		const button = row.getByRole('button', { name: reference.label, exact: true });
 		await expect(button).toHaveCount(0);
 		await publish([reference]);
+		await expect(button.locator('[data-ash-icon-id="code-review"]')).toHaveCount(0);
 		await button.focus();
 		await publish([{ ...reference, target: 'updated-comparison' }]);
 		await expect(button).toBeFocused();

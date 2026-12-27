@@ -7,19 +7,49 @@
 	border-radius: var(--ash-cornerRadius-large);
 }
 
-.ash-project-recent > button:first-child {
+.ash-project-recent-heading {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	height: 100%;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-project-recent-heading > button {
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
-	width: 100%;
+	min-width: 0;
 	height: 100%;
-	padding: 0 var(--ash-spacing-size80);
+	padding: 0;
 	border: none;
-	border-radius: inherit;
+	border-radius: var(--ash-cornerRadius-large);
 	background: transparent;
 	color: inherit;
 	font: inherit;
 	cursor: default;
+}
+
+/* Extend the title's hit area across the row without nesting the toolbar in a button. */
+.ash-project-recent-heading > button::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+}
+
+.ash-project-recent-heading > button:focus-visible {
+	outline: none;
+
+	&::after {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: -1px;
+	}
+}
+
+.ash-project-recent .ash-session-status-icon:empty,
+.ash-project-recent-heading > .ash-toolbar[hidden] {
+	display: none;
 }
 
 .ash-project-recent-title {
@@ -29,37 +59,61 @@
 }
 
 .ash-project-recent time {
-	margin-inline-start: auto;
 	color: var(--ash-description-foreground);
 	white-space: nowrap;
 }
 
-.ash-project-recent > .ash-button {
+.ash-project-recent-heading > .ash-toolbar {
 	--ash-button-border-radius: var(--ash-cornerRadius-medium);
-	position: absolute;
-	inset-inline-end: var(--ash-spacing-size40);
-	opacity: 0;
-	pointer-events: none;
+	position: relative;
+	flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ash-project-recent:not(:hover, :focus-within, .ash-context-menu-target)
+		.ash-toolbar:not(.ash-toolbar-menu-visible) {
+		opacity: 0;
+		pointer-events: none;
+	}
 }
 
 .ash-project-recent:is(:hover, :focus-within, .ash-context-menu-target) {
 	background: var(--ash-list-hoverBackground);
+}
 
-	> .ash-button {
-		opacity: 1;
-		pointer-events: auto;
+.ash-projects-recents .ash-project-recent {
+	padding-inline: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size80);
+
+	& time {
+		margin-inline-start: auto;
 	}
 
-	&:has(.ash-button:not([hidden])) time {
+	& .ash-toolbar {
+		position: absolute;
+		inset-inline-end: var(--ash-spacing-size40);
+	}
+
+	&:is(:hover, :focus-within, .ash-context-menu-target):has(
+			.ash-toolbar:not([hidden])
+		)
+		time {
 		visibility: hidden;
 		min-inline-size: var(--ash-spacing-size240);
 	}
 
-	&:has(.ash-button:not([hidden])):has(time[hidden]) > button:first-child {
+	@media (hover: none), (pointer: coarse) {
+		&:has(.ash-toolbar:not([hidden])) time {
+			margin-inline-end: var(--ash-spacing-size320);
+		}
+	}
+
+	&:has(.ash-toolbar:not([hidden])):has(time[hidden]) {
 		padding-inline-end: var(--ash-spacing-size400);
 	}
 }
 
-.ash-project-recent:has(> .ash-inline-edit-input) > button {
+.ash-project-recent:has(> .ash-inline-edit-input)
+	> :not(.ash-inline-edit-input) {
 	display: none;
 }

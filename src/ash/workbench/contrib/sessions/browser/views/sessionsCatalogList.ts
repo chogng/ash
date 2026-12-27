@@ -4,7 +4,7 @@ import type { IObservable } from '../../../../../base/common/observable.js';
 import type { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import type { ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import type { SessionPreviewSource, SessionProjectPreview } from '../sessionHoverContent.js';
-import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
+import type { SessionListStatus } from './sessionsListHelpers.js';
 import type { SessionGroupingContext } from './sessionsListCommon.js';
 import type { CatalogProjectDetails } from '../chat/chatListModel.js';
 import type { CatalogProjectAppearance } from '../projects/projectsView.js';
@@ -20,7 +20,7 @@ export interface SessionsCatalogOpenOptions {
 	readonly signal: AbortSignal;
 }
 
-export interface SessionsCatalogRow extends ChatMenuEntry {
+export interface SessionsCatalogRow extends ChatMenuEntry, SessionListStatus {
 	readonly id: string;
 	/** Canonical Session identity for rows backed by the Sessions catalog. */
 	readonly sessionId?: string;
@@ -30,7 +30,6 @@ export interface SessionsCatalogRow extends ChatMenuEntry {
 	readonly updatedAt?: number;
 	readonly timestampSource?: SessionPreviewSource<void>;
 	readonly selected: boolean;
-	readonly status?: ISessionStatusIcon;
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
 	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (options?: SessionsCatalogOpenOptions) => void | Promise<void>; };

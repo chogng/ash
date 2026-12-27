@@ -6,6 +6,8 @@ import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/service
 export type LibraryLayout = 'grid' | 'list';
 
 export interface LibraryPageHost {
+	/** One instance per library editor, shared across its lazily mounted pages. */
+	getShared<T extends IDisposable>(create: (services: IInstantiationService) => T): T;
 	readonly layout: ISettableObservable<LibraryLayout>;
 	readonly scope: HTMLElement;
 	readonly viewport: HTMLElement;
@@ -27,6 +29,7 @@ export interface LibraryPageDescriptor {
 	readonly id: string;
 	readonly title: string;
 	readonly order: number;
+	readonly isDefault?: boolean;
 	mount(instantiation: IInstantiationService, host: LibraryPageHost): ILibraryPage;
 	/** Capture the previous entry before navigation and apply it only after activation. */
 	prepareOpen?(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): () => void;

@@ -7,11 +7,15 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { createLibraryArtifactCatalog } from '../../artifact/browser/artifactCatalog.js';
 import type { ILibraryPage, LibraryPageHost } from '../../library/browser/library.js';
 import { RecentChats } from '../../projects/browser/views/projectRecents.js';
+import { chatArtifactPreviews } from './chatArtifactPreviews.js';
 import './chatsPage.css';
 
 export class ChatsPage extends Disposable implements ILibraryPage {
@@ -20,8 +24,10 @@ export class ChatsPage extends Disposable implements ILibraryPage {
 	private readonly results: HTMLElement;
 
 	constructor(
-		{ viewport, search, actions, content, panelId }: LibraryPageHost,
+		{ viewport, search, actions, content, panelId, getShared }: LibraryPageHost,
 		@IInstantiationService instantiation: IInstantiationService,
+		@IStorageService storage: IStorageService,
+		@IArtifactCatalogService files: IArtifactCatalogService,
 		@IChatWorkspaceListModel model: IChatWorkspaceListModel,
 		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
@@ -40,12 +46,13 @@ export class ChatsPage extends Disposable implements ILibraryPage {
 		const message = h(ownerDocument, 'p', { className: 'ash-chats-empty', attributes: { role: 'status' } });
 		const rows = h(ownerDocument, 'div');
 		content.append(rows, message);
+		const preview = chatArtifactPreviews(getShared(createLibraryArtifactCatalog), storage, files);
 		const query = observableValue(this, '');
 		this._register(input.onDidChange(value => query.set(value.trim().toLocaleLowerCase())));
 		this._register(autorunWithStore((reader, store) => {
 			if (!this.visible.read(reader)) return;
 			store.add(model.attach(getWindow(viewport), () => this.visible.get()));
-			const list = store.add(instantiation.createInstance(RecentChats, rows));
+			const list = store.add(instantiation.createInstance(RecentChats, rows, { showStatusIcon: false, preview }));
 			store.add(autorun(r => {
 				const snapshot = model.snapshot.read(r);
 				const filter = query.read(r);

@@ -1928,6 +1928,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(recapSelector?.textContent?.trim(), 'Automatic');
 	await preferences.open({ section: 'code-review' });
 	await Promise.resolve();
+	const reviewIcon = () => window.document.querySelector('[data-settings-category-id="code-review"] [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
+	assert.equal(reviewIcon(), 'comment-session');
 	const reviewSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.codeReview"] button[aria-haspopup="menu"]')!;
 	assert.ok(reviewSelector.closest('.ash-configuration-setting'));
 	assert.equal(reviewSelector.textContent?.trim(), 'Claude Test');
@@ -2385,6 +2387,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.doesNotMatch(tabPanel.textContent ?? '', /First Code project/u);
 	contextKeys.setContext(AgentWindowModeContext.key, 'code');
 	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(reviewIcon(), 'code-review');
 	assert.equal(tabPanel.querySelector(archivedChatNode), null);
 	assert.match(tabPanel.querySelector('[data-settings-tree-group-id="archivedChats.project.ash.code-a"]')?.textContent ?? '', /First Code project.*Archived Code fixture/u);
 	assert.match(tabPanel.querySelector('[data-settings-tree-group-id="archivedChats.unassigned"]')?.textContent ?? '', /No project.*Standalone Code fixture/u);
@@ -2394,6 +2397,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(collectionPanel.querySelector('[aria-label="Restore project Archived Code project"]'));
 	contextKeys.setContext(AgentWindowModeContext.key, 'chat');
 	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(reviewIcon(), 'comment-session');
 	assert.equal(collectionPanel.querySelector('[aria-label="Restore project Archived Code project"]'), null);
 	assert.doesNotMatch(collectionPanel.textContent ?? '', /Archived Code fixture/u);
 	assert.ok(settingsToolbar.querySelector('[aria-label="More actions"]')?.closest('[hidden]'));

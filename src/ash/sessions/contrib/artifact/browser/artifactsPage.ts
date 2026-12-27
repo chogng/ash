@@ -14,11 +14,11 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactCardPreview, ArtifactCardWidget, type ArtifactCardWidgetOptions } from './artifactCardWidget.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactFoldersKey } from './artifactFolders.js';
-import { ArtifactCatalog, artifactCardId } from './artifactCatalog.js';
+import { type ArtifactCatalog, artifactCardId, createLibraryArtifactCatalog } from './artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwner } from './artifactCatalogFilter.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
 import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
@@ -43,7 +43,6 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	public draftTarget: ChatDraftTarget | undefined;
 	private readonly domNode: HTMLElement;
 	private visible = false;
-	private readonly catalogSources: readonly ArtifactCatalogSource[];
 	private readonly artifactsDomNode: HTMLElement;
 	private readonly cardStore = this._register(new DisposableStore());
 	private readonly cardWidgets: ArtifactCardWidget[] = [];
@@ -64,7 +63,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	private returnToCard: string | undefined;
 
 	constructor(
-		{ scope, search, actions, content, panelId, layout }: LibraryPageHost,
+		{ scope, search, actions, content, panelId, layout, getShared }: LibraryPageHost,
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
@@ -73,18 +72,17 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		super();
 		this.domNode = scope;
 		this.observePreview = this.createPreviewObserver();
-		this.catalogSources = createArtifactCatalogSources(instantiation);
+		this.catalog = getShared(createLibraryArtifactCatalog);
 		this.cardActions = instantiation.createInstance(ArtifactCardActions);
 		this._register(storageService.onDidChangeValue(event => {
 			if (event.scope === StorageScope.WORKSPACE && event.key === artifactFoldersKey) this.renderArtifacts();
 		}));
 		this._register(autorun(reader => {
-			for (const source of this.catalogSources) {
+			for (const source of this.catalog.sources) {
 				const key = source.activeWorkspaceKey?.read(reader);
 				if (key) this.returnToCard = key;
 			}
 		}));
-		this.catalog = this._register(instantiation.createInstance(ArtifactCatalog, this.catalogSources));
 		const { ownerDocument } = content;
 		content.classList.add('ash-artifacts-page');
 		actions.classList.add('ash-catalog-tools');
@@ -101,7 +99,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		content.append(this.creation.domNode, this.artifactsDomNode);
 		this._register(autorun(reader => {
 			this.catalog.cards.read(reader);
-			for (const source of this.catalogSources) {
+			for (const source of this.catalog.sources) {
 				source.isRestoring?.read(reader);
 				source.error?.read(reader);
 			}
@@ -146,7 +144,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 			new SubmenuAction('artifacts.type', localize('sessions.artifacts.type', 'Type'), [
 				typeChoice('any', localize('sessions.artifacts.anyType', 'Any')),
 				...chatCreationKinds.map(kind => typeChoice(kind, getArtifactTitle(kind))),
-				...this.catalogSources.flatMap(source => source.filterKind ? [typeChoice(source.filterKind, getArtifactTitle(source.filterKind))] : []),
+				...this.catalog.sources.flatMap(source => source.filterKind ? [typeChoice(source.filterKind, getArtifactTitle(source.filterKind))] : []),
 			]),
 			...(folders.length ? [new SubmenuAction('artifacts.folder', localize('sessions.artifacts.folder', 'Folder'), [
 				choice('artifacts.folder.all', localize('sessions.artifacts.allFolders', 'All folders'), this.folder === undefined, () => { this.folder = undefined; }),
@@ -213,9 +211,9 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		this.creation.setFiltered(hasFilters || !!this.artifactSearch.value.trim());
 		this.artifactsDomNode.replaceChildren();
 		const cards = this.filteredCards();
-		const restoring = this.catalogSources.some(source => source.isRestoring?.get());
+		const restoring = this.catalog.sources.some(source => source.isRestoring?.get());
 		this.artifactsDomNode.setAttribute('aria-busy', String(restoring));
-		for (const source of this.catalogSources) {
+		for (const source of this.catalog.sources) {
 			const error = source.error?.get();
 			if (error) this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty', attributes: { role: 'status' } }, error));
 		}

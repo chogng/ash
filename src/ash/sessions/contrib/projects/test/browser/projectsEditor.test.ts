@@ -142,6 +142,7 @@ suite('Projects toolbar', () => {
 		const recent = sidebar.locator('.ash-sessions-list-row').filter({ hasText: 'Recent chat' });
 		await expect(older).toHaveAttribute('data-parent-section', 'recent');
 		await expect(recent).toHaveAttribute('data-parent-section', 'pinned');
+		await expect(sidebar.locator('[data-ash-icon-id="code-review"]')).toHaveCount(0);
 		await card.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
 		await expect(project.locator('.ash-sessions-list-appearance-icon')).toBeVisible();

@@ -1,9 +1,74 @@
 .ash-library-chats .ash-project-recent {
-	height: var(--ash-spacing-size400);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-rows: var(--ash-spacing-size240) var(--ash-spacing-size200);
+	align-content: center;
+	column-gap: var(--ash-spacing-size120);
+	box-sizing: border-box;
+	height: 66px;
+	padding-inline: var(--ash-spacing-size80);
 }
+
+.ash-library-chats .ash-project-recent-heading {
+	--ash-toolbar-actionSize: var(--ash-spacing-size240);
+	grid-column: 1;
+	height: var(--ash-spacing-size240);
+}
+
+.ash-library-chats
+	.ash-project-recent:has(time[hidden])
+	.ash-project-recent-heading,
+.ash-library-chats .ash-inline-edit-input {
+	grid-row: 1 / span 2;
+}
+
+.ash-library-chats .ash-toolbar {
+	--ash-toolbar-iconForeground: var(--ash-description-foreground);
+}
+
 .ash-library-chats .ash-project-recent time {
+	grid-column: 1;
 	font-size: var(--ash-fontSize-label1);
+	line-height: var(--ash-spacing-size200);
 }
+
+.ash-chat-artifact-thumbnail {
+	position: relative;
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	display: grid;
+	place-items: center;
+	width: 102px;
+	align-self: center;
+	height: 54px;
+	overflow: hidden;
+	box-sizing: border-box;
+	border-radius: var(--ash-cornerRadius-large);
+	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	background: var(--ash-list-hoverBackground);
+	container-type: inline-size;
+	pointer-events: none;
+}
+
+.ash-chat-artifact-preview:not(:empty) {
+	position: absolute;
+	inset: 0;
+	background: var(--ash-editor-background);
+	overflow: hidden;
+}
+
+.ash-chat-artifact-preview > img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
+.ash-library.compact .ash-chat-artifact-thumbnail {
+	width: 72px;
+	height: 40px;
+}
+
 .ash-chats-empty {
 	margin: 0;
 	color: var(--ash-description-foreground);

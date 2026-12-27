@@ -1,7 +1,6 @@
 import { h } from '../../../../../../base/browser/dom.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import type { ChatMessageReference } from '../../chat.js';
 
@@ -56,7 +55,7 @@ export class ChatReferencesContentPart extends Disposable {
 	private createButton(reference: ChatMessageReference): ReferenceButton {
 		const lifetime = new DisposableStore();
 		const button = lifetime.add(new Button(this.domNode, {
-			...defaultButtonStyles, label: reference.label, icon: Lxicon.codeReview,
+			...defaultButtonStyles, label: reference.label,
 			presentation: 'quiet', size: 'small',
 		}));
 		button.element.dataset.chatReferenceId = reference.id;

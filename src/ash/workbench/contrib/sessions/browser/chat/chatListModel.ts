@@ -7,7 +7,7 @@ import { getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } f
 import { ISessionsService } from '../sessionsService.js';
 import { getMainChat, getSessionWindowMode, isInlineFollowUp, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
 import type { SessionGroupingContext } from '../views/sessionsListCommon.js';
-import { getSessionListStatus, sessionManagementLabel } from '../views/sessionsListHelpers.js';
+import { getSessionListStatus, type SessionListStatus } from '../views/sessionsListHelpers.js';
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../services/sessions/common/chatWorkspace.js';
 import type { Event } from '../../../../../base/common/event.js';
@@ -26,7 +26,6 @@ import { derived, observableFromEvent, observableSignalFromEvent, observableValu
 import type { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../../nls.js';
-import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
 
 import { ISessionsListModelService } from '../sessionsListModelService.js';
 
@@ -47,7 +46,7 @@ export interface ChatListForkEvidence {
 	readonly messages: ReadonlyMap<string, number>;
 }
 
-export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry {
+export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry, SessionListStatus {
 	/** Opaque identity, unique across the entire list. */
 	readonly id: string;
 	readonly title: string;
@@ -62,7 +61,6 @@ export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry {
 	readonly projectId?: string;
 	readonly selected: boolean;
 	readonly selectedThreadId?: string;
-	readonly status?: ISessionStatusIcon;
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
 	readonly defaultIcon: Icon;
@@ -354,29 +352,31 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				const open: ChatListEntry['open'] = (signal, threadId = thread.threadId, sidebarContainerId) => openThread(signal, id, threadId, sidebarContainerId);
 				for (const child of session.chats.read(reader)) {
 					if (child === thread || child.isArchived.read(reader) !== false || child.origin.read(reader).type !== 'fork') continue;
+					const childState = child.management.read(reader);
 					forkEntries.push({
 						id: threads.get(child.threadId)!.id,
 						title: child.title.read(reader) || localize('sessions.list.untitledChat', 'Untitled Chat'),
 						createdAt: child.createdAt?.getTime(),
-						updatedAt: (child.updatedAt.read(reader) ?? child.createdAt)?.getTime(),
+						updatedAt: child.updatedAt.read(reader)?.getTime() ?? childState?.statusChangedAtUnixMs ?? child.createdAt?.getTime(),
 						selected: selectedThreadId === child.threadId,
-						status: getSessionListStatus(child.management.read(reader), sessionManagementLabel(child.management.read(reader))),
+						...getSessionListStatus(childState, 'chat'),
 						defaultIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
 						forkTarget: { session, threadId: child.threadId },
 						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
 					});
 				}
+				const state = thread.management.read(reader) ?? session.management.read(reader);
 				rows.push({
 					id: `ash:${id}`,
 					title,
 					sessionId: id, rootThreadId: thread.threadId,
 					groupingContext: { sessionId: id, workspace: session.workspace, management: session.management },
 					createdAt: thread.createdAt?.getTime(),
-					updatedAt: (thread.updatedAt.get() ?? thread.createdAt)?.getTime(),
+					updatedAt: (thread.updatedAt.read(reader) ?? session.updatedAt.read(reader))?.getTime() ?? state?.statusChangedAtUnixMs ?? thread.createdAt?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					status: getSessionListStatus(thread.management.get() ?? session.management.get(), sessionManagementLabel(thread.management.get() ?? session.management.get())),
+					...getSessionListStatus(state, 'chat'),
 					defaultIcon: Lxicon.chatSession,
 					forkSource: forkSource(thread),
 					pinned: isPinned,
@@ -696,7 +696,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			updatedAt: entry.updatedAt,
 			timestampSource: entry.timestampSource,
 			selected: entry.selected,
-			status: entry.status,
+			status: entry.status, statusLabel: entry.statusLabel,
 			disabled: entry.disabled,
 			actionsDisabled: entry.actionsDisabled,
 			forkSource: forkSource && {

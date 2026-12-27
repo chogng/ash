@@ -1,6 +1,7 @@
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -69,10 +70,19 @@ export class LibraryEditor extends EditorPane {
 		const actions = h(doc, 'div', { className: 'ash-library-actions' });
 		toolbar.append(actions);
 
+		const shared = new Map<(services: IInstantiationService) => IDisposable, IDisposable>();
+		const getShared = <T extends IDisposable>(create: (services: IInstantiationService) => T): T => {
+			let resource = shared.get(create);
+			if (!resource) {
+				resource = this._register(create(this.instantiation));
+				shared.set(create, resource);
+			}
+			return resource as T;
+		};
 		const select = (descriptor: LibraryPageDescriptor) => {
 			let next = this.mounted.get(descriptor.id);
 			if (!next) {
-				const host = { scope, layout, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
+				const host = { getShared, scope, layout, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
 				searches.append(host.search);
 				actions.append(host.actions);
 				panel.append(host.content);
@@ -91,7 +101,8 @@ export class LibraryEditor extends EditorPane {
 			next.host.search.hidden = next.host.actions.hidden = next.host.content.hidden = false;
 			next.page.setVisible(this.isVisible());
 		};
-		if (tabs.length) select(tabs[0].value);
+		const initial = tabs.find(tab => tab.value.isDefault) ?? tabs[0];
+		if (initial) select(initial.value);
 	}
 
 	public getPage(id: string): ILibraryPage | undefined { return this.mounted.get(id)?.page; }

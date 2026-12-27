@@ -2,7 +2,7 @@ import type { IContextMenuDelegate } from '../../../../../base/browser/contextme
 import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
+import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { cancelOnDispose, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { formatTimeAgo } from '../../../../../base/common/date.js';
@@ -12,6 +12,7 @@ import { Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDi
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun } from '../../../../../base/common/observable.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';
+import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -30,6 +31,11 @@ import { sessionNameLabel, validateSessionName } from '../../../../../workbench/
 import { sessionListProjectActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import { IProjectDialogService } from '../projectDialogService.js';
 import './recentChats.css';
+
+interface RecentChatsOptions {
+	readonly showStatusIcon: boolean;
+	readonly preview?: (item: HTMLElement, row: SessionsCatalogRow) => IDisposable;
+}
 
 interface RecentItem extends IDisposable {
 	readonly element: HTMLElement;
@@ -51,7 +57,7 @@ export class ProjectRecents extends Disposable {
 		parent.append(section);
 		const items = h(document, 'div');
 		section.append(items);
-		const list = this._register(instantiation.createInstance(RecentChats, items));
+		const list = this._register(instantiation.createInstance(RecentChats, items, { showStatusIcon: true }));
 		const moreButton = this._register(new MutableDisposable<Button>());
 		this._register(autorun(reader => {
 			const project = chats.snapshot.read(reader).sections.flatMap(section => section.projects).find(project => project.key === id);
@@ -74,6 +80,7 @@ export class RecentChats extends Disposable {
 
 	constructor(
 		private readonly section: HTMLElement,
+		private readonly options: RecentChatsOptions,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IMenuService private readonly menus: IMenuService,
 		@ICommandService private readonly commands: ICommandService,
@@ -101,50 +108,61 @@ export class RecentChats extends Disposable {
 		}
 		let next = this.section.firstElementChild;
 		for (const row of [...rows.values()].sort((a, b) => activity(b) - activity(a))) {
-			const item = this.rows.get(row.id) ?? this.rows.set(row.id, this.createItem(this.section.ownerDocument));
+			const item = this.rows.get(row.id) ?? this.rows.set(row.id, this.createItem(row));
 			item.update(row);
 			if (next !== item.element) this.section.insertBefore(item.element, next);
 			next = item.element.nextElementSibling;
 		}
 	}
 
-	private createItem(document: Document): RecentItem {
+	private createItem(initial: SessionsCatalogRow): RecentItem {
+		const document = this.section.ownerDocument;
 		const store = new DisposableStore();
 		const item = h(document, 'div', { className: 'ash-project-recent' });
 		store.add(toDisposable(() => item.remove()));
-		const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
-		const status = store.add(this.instantiation.createInstance(SessionStatusIcon, icon));
 		const title = h(document, 'span', { className: 'ash-project-recent-title' });
-		const time = h(document, 'time', { attributes: { 'aria-hidden': 'true' } });
-		const open = h(document, 'button', { properties: { type: 'button' } }, icon, title, time);
-		item.append(open);
-		let row: SessionsCatalogRow;
+		const time = h(document, 'time');
+		const open = h(document, 'button', { properties: { type: 'button' } }, title);
+		let status: SessionStatusIcon | undefined;
+		if (this.options.showStatusIcon) {
+			const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
+			open.prepend(icon);
+			status = store.add(this.instantiation.createInstance(SessionStatusIcon, icon));
+		}
+		const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, open);
+		item.append(heading, time);
+		if (this.options.preview) store.add(this.options.preview(item, initial));
+		let row = initial;
 		store.add(addDisposableListener(open, 'click', () => void row.open()));
-		const more = store.add(new Button(item, {
-			...defaultButtonStyles, presentation: 'quiet', size: 'small', iconOnly: true, icon: Lxicon.ellipsis,
-			label: localize('sessions.titlebar.moreChatActions', 'More chat actions'),
+		const label = localize('sessions.titlebar.moreChatActions', 'More chat actions');
+		let dropdown: DropdownMenuActionViewItem;
+		const toolbar = store.add(new WorkbenchToolBar(heading, this.contextMenus, {
+			ariaLabel: initial.title,
+			actionViewItemProvider: (action, options) => dropdown = new DropdownMenuActionViewItem(action,
+				token => this.getActions(row, item, open, token), {
+				showContextMenu: delegate => this.showMenu(item, more, delegate),
+			}, { ...options, iconOnly: true }),
 		}));
-		const dropdown = store.add(new DropdownMenu(more.element, token => this.getActions(row, open, token), {
-			showContextMenu: delegate => this.showMenu(item, more.element, delegate),
-		}));
+		toolbar.setActions([{ id: 'sessions.list.more', label, tooltip: label, icon: Lxicon.ellipsis, enabled: true, run: () => dropdown.show(true) }]);
+		const more = toolbar.element.querySelector('button')!;
 		const showContextMenu = async (event?: MouseEvent) => {
 			const anchor = event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) } : open;
-			const actions = await this.getActions(row, open, CancellationToken.None);
+			const actions = await this.getActions(row, item, open, CancellationToken.None);
 			if (actions.length) this.showMenu(item, open, {
 				getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: !event,
 			});
 		};
 		store.add(addDisposableListener(item, 'contextmenu', event => {
-			if (more.element.hidden || item.querySelector('input')) return;
+			if (toolbar.element.hidden || item.querySelector('input')) return;
 			event.preventDefault();
 			event.stopPropagation();
 			void showContextMenu(event);
 		}));
 		store.add(addDisposableListener(item, 'keydown', event => {
-			if (more.element.hidden || item.querySelector('input') || !(event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) return;
+			if (toolbar.element.hidden || item.querySelector('input') || !(event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) return;
 			event.preventDefault();
 			event.stopPropagation();
-			if (event.target === more.element) dropdown.show(true);
+			if (event.target === more) dropdown.show(true);
 			else void showContextMenu();
 		}));
 		const updateTime = (now: number) => {
@@ -160,11 +178,11 @@ export class RecentChats extends Disposable {
 			update: (current: SessionsCatalogRow) => {
 				row = current;
 				title.textContent = row.title;
+				toolbar.setAriaLabel(row.title);
 				open.disabled = !!row.disabled;
-				open.ariaDescription = row.status?.label ?? null;
-				icon.hidden = !row.status;
-				status.setStatus(row.status);
-				more.element.hidden = !!row.disabled || !!row.actionsDisabled;
+				open.ariaDescription = row.status?.label ?? row.statusLabel ?? null;
+				status?.setStatus(row.status);
+				toolbar.element.hidden = !!row.disabled || !!row.actionsDisabled;
 				updateTime(Date.now());
 			},
 		});
@@ -184,8 +202,7 @@ export class RecentChats extends Disposable {
 		});
 	}
 
-	private async getActions(row: SessionsCatalogRow, open: HTMLElement, token: CancellationToken): Promise<IAction[]> {
-		const item = open.parentElement!;
+	private async getActions(row: SessionsCatalogRow, item: HTMLElement, open: HTMLElement, token: CancellationToken): Promise<IAction[]> {
 		const menu = this.menu.value = new DisposableStore();
 		const controller = new AbortController();
 		menu.add(toDisposable(() => controller.abort()));

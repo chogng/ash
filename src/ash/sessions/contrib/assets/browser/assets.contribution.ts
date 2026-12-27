@@ -7,7 +7,7 @@ import { ISavedAssets, SavedAssets } from './savedAssets.js';
 import './saveChatAsset.contribution.js';
 
 registerLibraryPage({
-	id: 'assets', order: 30, get title() { return AssetsPage.title; },
+	id: 'assets', order: 10, get title() { return AssetsPage.title; },
 	mount: (instantiation, host) => instantiation.createInstance(AssetsPage, host),
 });
 

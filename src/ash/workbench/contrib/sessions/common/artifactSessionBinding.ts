@@ -47,7 +47,7 @@ export function artifactBindingKey(sessionId: string, threadId: string): string 
 	return artifactSessionBindingKeyPrefix + JSON.stringify([sessionId, threadId]);
 }
 
-function selectionKey(sessionId: string, threadId: string): string {
+export function artifactSelectionKey(sessionId: string, threadId: string): string {
 	return 'sessions.artifacts.activeResource.' + JSON.stringify([sessionId, threadId]);
 }
 
@@ -70,12 +70,12 @@ export function getThreadArtifactBindings(storage: IStorageService, sessionId: s
 
 export function getActiveArtifactBinding(storage: IStorageService, sessionId: string, threadId: string): StoredArtifactBinding | undefined {
 	const bindings = getThreadArtifactBindings(storage, sessionId, threadId);
-	const selected = selectedArtifact(storage, selectionKey(sessionId, threadId));
+	const selected = selectedArtifact(storage, artifactSelectionKey(sessionId, threadId));
 	return bindings.find(binding => binding.resource.toString() === selected) ?? bindings.at(-1);
 }
 
 export function selectArtifactBinding(storage: IStorageService, binding: ArtifactSessionBinding): void {
-	rememberArtifact(storage, selectionKey(binding.sessionId, binding.threadId), binding.resource);
+	rememberArtifact(storage, artifactSelectionKey(binding.sessionId, binding.threadId), binding.resource);
 }
 
 function readThreadBindings(storage: IStorageService, key: string): StoredArtifactBinding[] {
@@ -185,7 +185,7 @@ export function removeArtifactSessionBindings(storage: IStorageService, sessionI
 		const keep = removed ? current.filter(item => !removed.has(item.resource.toString())) : [];
 		if (keep.length === current.length) continue;
 		storeBindings(storage, key, keep);
-		const active = selectionKey(sessionId, threadId);
+		const active = artifactSelectionKey(sessionId, threadId);
 		if (!keep.some(item => item.resource.toString() === storage.get(active, StorageScope.WORKSPACE))) storage.remove(active, StorageScope.WORKSPACE);
 	}
 }

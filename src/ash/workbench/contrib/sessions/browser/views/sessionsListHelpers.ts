@@ -5,15 +5,23 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { SessionManagementInfo } from '../../../../services/sessions/common/session.js';
 import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
 
-export function getSessionListStatus(management: SessionManagementInfo | undefined, label: string | undefined): ISessionStatusIcon | undefined {
-	if (!label) return undefined;
+export interface SessionListStatus {
+	readonly status?: ISessionStatusIcon;
+	/** A status can still be announced when there is no visual indicator. */
+	readonly statusLabel?: string;
+}
+
+export function getSessionListStatus(management: SessionManagementInfo | undefined, mode: 'chat' | 'code'): SessionListStatus {
+	const label = sessionManagementLabel(management);
+	if (!label) return {};
 	switch (management?.status) {
-		case 'needsInput': return { label, kind: 'static', icon: Lxicon.question, priority: 4 };
-		case 'failed': return { label, kind: 'static', icon: Lxicon.error, priority: 3 };
-		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 };
-		case 'working': return { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 };
-		case 'completed': return { label, kind: 'static', icon: Lxicon.check, priority: 0 };
-		default: return undefined;
+		case 'needsInput': return { status: { label, kind: 'static', icon: Lxicon.question, priority: 4 } };
+		case 'failed': return { status: { label, kind: 'static', icon: Lxicon.error, priority: 3 } };
+		// Ordinary Chat replies also become ready for review when they finish.
+		case 'readyForReview': return mode === 'chat' ? { statusLabel: label } : { status: { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 } };
+		case 'working': return { status: { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 } };
+		case 'completed': return { status: { label, kind: 'static', icon: Lxicon.check, priority: 0 } };
+		default: return mode === 'code' ? { statusLabel: label } : {};
 	}
 }
 

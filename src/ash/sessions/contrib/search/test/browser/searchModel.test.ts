@@ -49,6 +49,19 @@ function fixture(scope: 'chat' | 'code' = 'code') {
 }
 
 suite('Sessions search model', () => {
+	test('the reviewer uses the bot icon in Chat search and the review icon in Code', () => {
+		const source = fixture('chat');
+		source.results.set([{
+			id: 'bot:reviewer', category: 'bots', title: 'Reviewer', icon: Lxicon.codeReview,
+			target: { kind: 'contributed', open: async () => { } }
+		}]);
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.draftService);
+		model.setQuery('Reviewer');
+		assert.equal(model.state.get().results[0].icon, Lxicon.bot);
+		source.projectState.set({ ...source.projectState.get(), scope: 'code' });
+		assert.equal(model.state.get().results[0].icon, Lxicon.codeReview);
+	});
+
 	test('history search retains message hits outside the window and ignores a superseded query', async () => {
 		const source = fixture();
 		const first = new DeferredPromise<readonly ISession[]>();

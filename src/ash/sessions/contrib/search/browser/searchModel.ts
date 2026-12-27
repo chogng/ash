@@ -287,7 +287,7 @@ export class SessionsSearchModel extends Disposable {
 				});
 			}
 			for (const result of contributed) {
-				if (result.category === 'bots') addResult(result);
+				if (result.category === 'bots') addResult(chat && result.icon.id === Lxicon.codeReview.id ? { ...result, icon: Lxicon.bot } : result);
 			}
 			addResult({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.add, target: { kind: 'newSession' } });
 			return {

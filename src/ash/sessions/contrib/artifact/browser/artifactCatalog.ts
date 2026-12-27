@@ -4,7 +4,12 @@ import { LRUCache } from '../../../../base/common/map.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { autorun, constObservable, observableValue } from '../../../../base/common/observable.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import type { ArtifactCard, ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+
+export function createLibraryArtifactCatalog(services: IInstantiationService): ArtifactCatalog {
+	return services.createInstance(ArtifactCatalog, createArtifactCatalogSources(services));
+}
 
 export function artifactCardId(card: ArtifactCard): string {
 	return card.resource?.toString() ?? card.workspaceKey ?? card.artifactResource ?? `${card.kind}:${card.title}`;
@@ -23,7 +28,7 @@ export class ArtifactCatalog extends Disposable {
 	private readonly refreshSoon = this._register(new RunOnceScheduler(() => this.refresh(), 0));
 
 	constructor(
-		private readonly sources: readonly ArtifactCatalogSource[],
+		readonly sources: readonly ArtifactCatalogSource[],
 		@IFileService private readonly files: IFileService,
 	) {
 		super();

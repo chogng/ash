@@ -555,7 +555,7 @@ suite('sessions browser component', () => {
 		await expect(tiles.last()).toBeInViewport({ ratio: 1 });
 	});
 
-	test('Your library switches between localized Artifacts, Chats and Assets tabs with the keyboard', async function () {
+	test('Your library switches between localized Assets, Artifacts and Chats tabs with the keyboard', async function () {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -578,7 +578,7 @@ suite('sessions browser component', () => {
 		const artifacts = tabs.getByRole('tab', { name: 'Artifacts', exact: true });
 		const chats = tabs.getByRole('tab', { name: '聊天', exact: true });
 		const panel = creator.getByRole('tabpanel');
-		await expect(tabs.getByRole('tab')).toHaveText(['Artifacts', '聊天', '素材']);
+		await expect(tabs.getByRole('tab')).toHaveText(['素材', 'Artifacts', '聊天']);
 		await expect(artifacts).toHaveAttribute('aria-selected', 'true');
 		await expect(panel).toHaveAccessibleName('Artifacts');
 		const searches = creator.getByRole('searchbox', { includeHidden: true });
@@ -602,7 +602,9 @@ suite('sessions browser component', () => {
 		await expect(creator.getByRole('searchbox', { name: '搜索聊天' })).toBeVisible();
 		await expect(creator.getByRole('button', { name: '新建聊天' })).toBeVisible();
 		await expect(creator.locator('.ash-new-artifact')).toBeHidden();
-		await page.keyboard.press('ArrowRight');
+		await page.keyboard.press('ArrowLeft');
+		await expect(artifacts).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
 		await expect(tabs.getByRole('tab', { name: '素材' })).toBeFocused();
 		await page.keyboard.press('Enter');
 		await expect(panel).toHaveAccessibleName('素材');
@@ -761,6 +763,7 @@ suite('sessions browser component', () => {
 		const home = page.locator('.ash-library-home');
 		const artifacts = home.getByRole('tab', { name: 'Artifacts' });
 		const chats = home.getByRole('tab', { name: 'Chats' });
+		await expect(home.getByRole('tab')).toHaveText(['Assets', 'Artifacts', 'Chats']);
 		const search = home.getByRole('searchbox');
 		await search.fill('Slides');
 		await chats.click();
@@ -768,8 +771,31 @@ suite('sessions browser component', () => {
 		await expect(search).toHaveValue('');
 		const rows = home.locator('.ash-project-recent-title');
 		await expect(rows).toHaveText(['Recent chat', 'Older chat']);
+		const recent = home.getByRole('button', { name: 'Recent chat', exact: true });
+		await expect(recent).toHaveAccessibleDescription('Ready for review');
+		await expect(home.getByRole('button', { name: 'Older chat', exact: true })).toHaveAccessibleDescription('Needs input');
+		await expect(home.locator('.ash-project-recent-heading > button :is(.ash-session-status-icon, [data-ash-icon-id])')).toHaveCount(0);
 		await expect(home.getByRole('toolbar', { name: 'Artifact actions' })).toBeHidden();
+		const actions = home.getByRole('toolbar', { name: 'Recent chat', exact: true });
+		const more = actions.getByRole('button', { name: 'More chat actions' });
+		const time = home.locator('.ash-project-recent time').first();
+		await recent.hover();
+		await expect(actions).toHaveCSS('opacity', '1');
+		await expect(time).toBeVisible();
+		const titleBox = (await rows.first().boundingBox())!;
+		const moreBox = (await more.boundingBox())!;
+		const timeBox = (await time.boundingBox())!;
+		expect(moreBox.x - titleBox.x - titleBox.width).toBeLessThanOrEqual(8);
+		expect(moreBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+		expect(timeBox.x).toBeCloseTo(titleBox.x, 0);
+		expect(timeBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+		expect((await rows.last().boundingBox())!.x).toBeCloseTo(titleBox.x, 0);
+		expect((await home.locator('.ash-project-recent time').last().boundingBox())!.x).toBeCloseTo(titleBox.x, 0);
 		await home.screenshot({ path: info.outputPath('library-chats.png') });
+		await more.click();
+		await expect(page.getByRole('menu').getByText('Unpin', { exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
 		await search.fill('absent');
 		await expect(home.getByText('No matching chats.')).toBeVisible();
 		await search.fill('RECENT');
@@ -781,8 +807,47 @@ suite('sessions browser component', () => {
 		await expect(home.locator('.ash-new-artifact')).toBeVisible();
 		await chats.click();
 		await expect(search).toHaveValue('RECENT');
-		await home.getByRole('button', { name: 'Recent chat', exact: true }).click();
+		await recent.click();
 		await expect(page.locator('body')).toHaveAttribute('data-opened-conversation', 'recent');
+	});
+
+	test('Your library shows the bound artifact beside its chat and tracks edits and removal', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?artifacts&artifactExamples&projectCreation&projectRecents=artifacts');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		const home = page.locator('.ash-library-home');
+		await expect(home.locator('.ash-artifacts-card.sheet')).toContainText('Mina');
+		await home.getByRole('tab', { name: 'Chats' }).click();
+		const recent = home.locator('.ash-project-recent').filter({ hasText: 'Create a spreadsheet' });
+		const thumbnail = recent.locator('.ash-chat-artifact-thumbnail');
+		await expect(thumbnail).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+		await expect(thumbnail).toContainText('Mina');
+		await expect(home.locator('.ash-chat-artifact-thumbnail')).toHaveCount(1);
+		await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 1, 'Rui'));
+		await expect(thumbnail).toContainText('Rui');
+		await recent.hover();
+		await expect(recent.locator('time')).toBeVisible();
+		await home.screenshot({ path: info.outputPath('library-chat-sheet.png') });
+		const rowBox = (await recent.boundingBox())!;
+		const previewBox = (await thumbnail.boundingBox())!;
+		expect(rowBox.x + rowBox.width - previewBox.x - previewBox.width).toBeLessThanOrEqual(12);
+		await page.mouse.click(previewBox.x + 10, previewBox.y + 10);
+		await expect(page.locator('body')).toHaveAttribute('data-opened-conversation', 'recent');
+		await page.setViewportSize({ width: 720, height: 740 });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await recent.getByRole('button', { name: /Create a spreadsheet/ }).focus();
+		await page.keyboard.press('Tab');
+		const more = recent.getByRole('button', { name: 'More chat actions' });
+		await expect(more).toBeFocused();
+		const narrowMore = (await more.boundingBox())!;
+		expect(narrowMore.x + narrowMore.width).toBeLessThan((await thumbnail.boundingBox())!.x);
+		await home.screenshot({ path: info.outputPath('library-chat-narrow.png') });
+		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(false));
+		await expect(thumbnail).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('note', 'Quarterly report'));
+		await expect(thumbnail).toContainText('Quarterly report');
 	});
 
 	test('Artifacts refreshes a visible DOCX preview larger than 2 MiB without reopening the file', async function () {
