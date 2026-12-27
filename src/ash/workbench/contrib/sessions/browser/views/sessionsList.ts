@@ -965,14 +965,6 @@ export class SessionsList extends DomWidget {
 			const label = localize('sessions.list.openForkSource', 'Go to source chat');
 			actions.push({ id: 'sessions.openForkSource', label, tooltip: source.title, enabled: true, run: source.open });
 		}
-		if (item?.hasBranches || element.sessionCollapseId) {
-			const collapsed = this.tree.isCollapsed(element.id);
-			const label = collapsed ? localize('sessions.list.expandBranches', 'Expand branches') : localize('sessions.list.collapseBranches', 'Collapse branches');
-			actions.push({
-				id: 'sessions.list.toggleBranches', label, tooltip: label, enabled: true,
-				run: () => this.tree.setRowCollapsed(element.id, !collapsed),
-			});
-		}
 		if (element.template === 'reference' && item?.catalog?.forkTarget) {
 			const fork = createConversationForkAction('chat', item.catalog.forkTarget, this.commands);
 			if (fork) actions.push(fork);
@@ -1129,7 +1121,8 @@ export class SessionsList extends DomWidget {
 			default:
 				return new SessionItemTemplate(document, this.contextMenus, this.mode, this.instantiation,
 					(item, delegate) => this.showRowMenu(item, delegate),
-					id => this.tree.syncSelection(id));
+					id => this.tree.syncSelection(id),
+					id => this.tree.setRowCollapsed(id));
 		}
 	}
 
@@ -1159,7 +1152,7 @@ export class SessionsList extends DomWidget {
 		const { catalog, standalone, selection } = item;
 		let getActions: ((token: CancellationToken) => IAction[] | Promise<IAction[]>) | undefined;
 		if (element.template === 'reference') {
-			if (item.forkSource?.open || item.hasBranches || catalog?.forkTarget) getActions = () => this.getBranchActions(element);
+			if (item.forkSource?.open || catalog?.forkTarget) getActions = () => this.getBranchActions(element);
 		} else if (standalone) getActions = () => standalone.getActions();
 		else if (catalog) getActions = token => this.getCatalogActions(catalog, element, token);
 		else if (selection) getActions = () => this.getItemActions(selection, element);
@@ -1354,7 +1347,6 @@ export class SessionsList extends DomWidget {
 				forkSource: row.forkSource && {
 					title: row.forkSource.title, open: openForkSource && (() => this.openCatalogConversation(openForkSource)),
 				},
-				hasBranches: !!children?.length,
 				collapsedStatus: children?.length ? highestForkStatus(row, forkChildren, path) : undefined,
 			}, reference ? undefined : row.sessionId);
 			if (children?.length) {

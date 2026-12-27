@@ -11,6 +11,7 @@ import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../../bas
 import { AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { setAriaAttribute } from '../../../../../base/browser/ui/aria/aria.js';
+import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { createLoadingSpinner } from '../../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { Icon } from '../../../../../base/common/icon.js';
@@ -184,7 +185,7 @@ export class SessionListRowRenderer extends Disposable {
 		if (status) this.statusIcon ??= this.createIndicator().icon;
 		if (detail) this.detailIcon ??= this.createIndicator();
 		this.statusIcon?.setStatus(status);
-		// Keep the same detail node when an activity or branch takes the rightmost cell.
+		// Keep the same detail node when an activity takes the rightmost cell.
 		if (this.detailIcon) {
 			this.detailIcon.slot.classList.toggle('ash-sessions-list-secondary', !!status && !!detail);
 			this.detailIcon.icon.setStatus(detail);
@@ -534,6 +535,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private readonly row: SessionListRowRenderer;
 	private leadingIcon?: HTMLSpanElement;
 	private readonly statusAnnouncement: HTMLSpanElement;
+	private branchToggle?: Button;
 	private collapsed = false;
 	private hoverService?: IHoverService;
 	private readonly clickListener;
@@ -544,6 +546,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 		instantiation: IInstantiationService,
 		showMenuForRow: (item: SessionListElement, delegate: IContextMenuDelegate) => void,
 		private readonly onActivate: (id: string) => void,
+		private readonly onToggleBranches: (id: string) => void,
 	) {
 		super();
 		this.row = new SessionListRowRenderer(ownerDocument, instantiation);
@@ -601,9 +604,25 @@ export class SessionItemTemplate extends AbstractDisposable {
 	}
 
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
-		setAriaAttribute(this.button, 'expanded', collapsible ? !collapsed : undefined);
-		if (this.collapsed === collapsed) return;
+		if (this.collapsed === collapsed && !!this.branchToggle === collapsible) return;
 		this.collapsed = collapsed;
+		setAriaAttribute(this.button, 'expanded', collapsible ? !collapsed : undefined);
+		if (!collapsible) {
+			this.branchToggle?.dispose();
+			this.branchToggle = undefined;
+		} else {
+			if (!this.branchToggle) {
+				this.branchToggle = new Button(this.trailing, {
+					label: '', iconOnly: true,
+					onClick: () => { if (this.element) this.onToggleBranches(this.element.id); },
+				});
+				this.branchToggle.element.classList.add('ash-sessions-list-branch-toggle');
+				this.actions.element.before(this.branchToggle.element);
+			}
+			this.branchToggle.label = collapsed ? localize('sessions.list.expandBranches', 'Expand branches') : localize('sessions.list.collapseBranches', 'Collapse branches');
+			this.branchToggle.icon = collapsed ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
+			setAriaAttribute(this.branchToggle.element, 'expanded', !collapsed);
+		}
 		if (this.element?.data.item?.collapsedStatus) this.updateStatus();
 	}
 
@@ -636,7 +655,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 		this.row.setStatus(undefined);
 		this.artifactKey = undefined;
 		this.artifact = undefined;
-		this.collapsed = false;
+		this.renderCollapse(false, false);
 		this.getActions = undefined;
 		this.actions.element.hidden = true;
 		this.button.removeAttribute('aria-description');
@@ -652,7 +671,8 @@ export class SessionItemTemplate extends AbstractDisposable {
 		if (this.button.disabled !== disabled) this.button.disabled = disabled;
 		const disableActions = disabled || actionsDisabled;
 		for (const button of this.domNode.querySelectorAll('button')) {
-			if (button !== this.button && button.disabled !== disableActions) button.disabled = disableActions;
+			if (button === this.button || button === this.branchToggle?.element) continue;
+			if (button.disabled !== disableActions) button.disabled = disableActions;
 		}
 	}
 

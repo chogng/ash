@@ -1540,12 +1540,10 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(list.getViewState().top, 37);
 	assert.deepEqual(opened, []);
 	assert.equal(button.getAttribute('aria-expanded'), 'true');
-	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
-	const collapse = menu!.getActions().find(action => action.id === 'sessions.list.toggleBranches')!;
-	assert.equal(collapse.label, 'Collapse branches');
-	collapse.run();
-	menu!.onHide?.(false);
+	const toggle = button.parentElement!.querySelector<HTMLButtonElement>('button[aria-label="Collapse branches"]')!;
+	toggle.click();
 	assert.equal(button.getAttribute('aria-expanded'), 'false');
+	assert.equal(toggle.getAttribute('aria-label'), 'Expand branches');
 	assert.equal(list.domNode.querySelector('[data-item^="chat:"]'), null);
 	assert.equal(new SessionsListStateStorage('chat', storage).getSavedCollapseState('session:background'), true);
 	button.focus();
@@ -1562,7 +1560,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(menu!.iconPlacement, 'none');
 	assert.deepEqual(actions.map(action => action.menuShortcut).filter(Boolean), ['P', 'R', 'A', menuDeleteKey]);
 	assert.deepEqual(actions.map(action => action.id), [
-		'sessions.openInNewWindow', 'sessions.list.toggleBranches', 'sessions.list.togglePin', 'agentSession.rename', 'sessions.copyConversation',
+		'sessions.openInNewWindow', 'sessions.list.togglePin', 'agentSession.rename', 'sessions.copyConversation',
 		'agentSession.moveToGroup', 'agentSession.addToProject', 'agentSession.archive', 'agentSession.delete',
 	]);
 	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);

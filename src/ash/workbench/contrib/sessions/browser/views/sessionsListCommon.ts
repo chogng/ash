@@ -83,7 +83,6 @@ export interface SessionItemData {
 	readonly standalone?: ISessionsListRecentItem;
 	readonly projectName?: string;
 	readonly collapsedStatus?: SessionsCatalogRow['status'];
-	readonly hasBranches?: boolean;
 	readonly forkSource?: { readonly title: string; readonly open?: () => void; };
 	readonly defaultIcon?: Icon;
 	readonly preview?: SessionListPreviewContent;
