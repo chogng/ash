@@ -105,12 +105,6 @@ export function sessionDateFromNow(sessionTime: number, appendAgoLabel = false):
 	return new Intl.NumberFormat(getNLSLanguage(), { style: 'unit', unit, unitDisplay: 'short' }).format(amount);
 }
 
-export function agentSessionSectionId(item: IAgentSession): string {
-	if (item.isPinned()) return 'pinned';
-	if (item.kind === 'draft') return 'drafts';
-	return item.group ? `group:${item.group.sectionId}` : 'sessions';
-}
-
 /** Groups the current model snapshot without owning session or selection state. */
 export class AgentSessionsDataSource implements AsyncTreeDataSource<IAgentSessionsModel, AgentSessionListItem> {
 	constructor(private readonly query: () => string, private readonly include: (item: IAgentSession) => boolean = () => true) { }
@@ -128,8 +122,9 @@ export class AgentSessionsDataSource implements AsyncTreeDataSource<IAgentSessio
 			const label = sessionLabel(item);
 			const description = sessionDescription(item);
 			if (query && !label.toLocaleLowerCase().includes(query) && !description.toLocaleLowerCase().includes(query)) continue;
-			const id = agentSessionSectionId(item);
-			const sectionLabel = item.isPinned() ? localize('sessions.list.pinned', 'Pinned') : item.kind === 'draft' ? localize('chat.sessions.drafts', 'Drafts') : item.group?.name ?? localize('chat.sessions.sessions', 'Sessions');
+			const pinned = item.isPinned();
+			const id = pinned ? 'pinned' : item.kind === 'draft' ? 'drafts' : item.group ? `group:${item.group.sectionId}` : 'sessions';
+			const sectionLabel = pinned ? localize('sessions.list.pinned', 'Pinned') : item.kind === 'draft' ? localize('chat.sessions.drafts', 'Drafts') : item.group?.name ?? localize('chat.sessions.sessions', 'Sessions');
 			if (!groups.has(id)) groups.set(id, { label: sectionLabel, items: [] });
 			groups.get(id)!.items.push(item);
 		}

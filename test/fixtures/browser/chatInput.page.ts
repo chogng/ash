@@ -2,7 +2,6 @@ import { AgentHostQuestionAnswerCompletions } from '../../../src/ash/workbench/c
 import { AgentHostInputCompletions } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/agentHostInputCompletions.js';
 import { IChatSessionsService } from '../../../src/ash/workbench/contrib/chat/common/chatSessionsService.js';
 import { ChatSessionsService } from '../../../src/ash/workbench/contrib/chat/browser/chatSessions/chatSessions.contribution.js';
-import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../src/ash/workbench/common/contributions.js';
 import '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../src/ash/platform/dialogs/common/dialogs.js';
@@ -150,6 +149,10 @@ import { InstantiationService } from '../../../src/ash/platform/instantiation/co
 import { IContextViewService, IContextMenuService } from '../../../src/ash/platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { BrowserContextMenuService } from '../../../src/ash/platform/contextview/browser/contextMenuService.js';
+import { WorkbenchKeybindingService } from '../../../src/ash/workbench/services/keybinding/browser/keybindingService.js';
+import { BrowserKeyboardLayoutService } from '../../../src/ash/workbench/services/keybinding/browser/keyboardLayoutService.js';
+import { IUserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/common/userDataProfile.js';
+import { UserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/browser/userDataProfileService.js';
 import type { IKeybindingService } from '../../../src/ash/platform/keybinding/common/keybinding.js';
 import { ILabelService } from '../../../src/ash/platform/label/common/label.js';
 import { IAccessibleViewService } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
@@ -327,7 +330,7 @@ const recordDestination = (value: unknown): void => { destinations.textContent =
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 services.registerInstance(IOpenerService, { open: async (resource, options) => { recordDestination({ resource: resource.toString(), options }); return true; } } as IOpenerService);
-services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.cancel' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
+services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'history.showPrevious' || id === 'history.showNext' || id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.cancel' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
 services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 const contextKeys = resources.add(new ContextKeyService());
 const draftProject = new URLSearchParams(location.search).has('draftProject');
@@ -935,10 +938,9 @@ services.registerInstance(IFileTextModelService, {
 services.registerInstance(ISearchService, resources.add(services.createInstance(SearchService)));
 registerTestWorkbenchHostServices(services, createDisconnectedRendererApi());
 services.registerSingleton(IChatSessionsService, () => services.createInstance(ChatSessionsService));
-const completionContributions = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, [
-	AgentHostInputCompletions.ID, AgentHostQuestionAnswerCompletions.ID,
-]));
-await completionContributions.advance(WorkbenchPhase.Eventually);
+// Install one instance per fixture window before page load, without waiting for an idle callback.
+resources.add(services.createInstance(AgentHostInputCompletions));
+resources.add(services.createInstance(AgentHostQuestionAnswerCompletions));
 services.registerInstance(IPathService, services.createInstance(BrowserPathService));
 
 const submission = document.createElement('output');
@@ -1027,6 +1029,14 @@ if (conversationDrop) {
 		if (!event.dataTransfer) return;
 		const drag = resources.add(fillChatReferenceDragData(event.dataTransfer, LocalChatSessionUri.forSession('previous-session', 'previous-thread')));
 		row.addEventListener('dragend', () => drag.dispose(), { once: true });
+	}));
+}
+if (historyEnabled) {
+	services.registerInstance(IUserDataProfileService, new UserDataProfileService());
+	resources.add(services.createInstance(WorkbenchKeybindingService, {
+		ownerDocument: document, commandService: services.get(ICommandService), contextKeyService: contextKeys,
+		keyboardLayoutService: resources.add(new BrowserKeyboardLayoutService({ navigator })),
+		canDispatchCommand: (id: string) => id.startsWith('history.'),
 	}));
 }
 registerCodeEditorServices(services);

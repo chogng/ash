@@ -1,6 +1,7 @@
+import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { IndexedDB } from '../../../../base/browser/indexedDB.js';
-import { DeferredPromise, ResourceQueue } from '../../../../base/common/async.js';
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { ResourceQueue } from '../../../../base/common/async.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
@@ -88,7 +89,7 @@ function serviceUnavailable(): Error {
 async function shareCredential(handle: ShareHandle, purpose: 'owner' | 'reader'): Promise<string> {
 	const value = purpose === 'owner' ? handle.id : `reader:${handle.id}`;
 	const signature = await crypto.subtle.sign('HMAC', handle.key, encoder.encode(value));
-	return Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, '0')).join('');
+	return encodeHex(VSBuffer.wrap(new Uint8Array(signature)));
 }
 
 /** Owns the preview and lease for each native branch shared from the Agents window. */
@@ -214,16 +215,9 @@ export class NativeChatShare extends Disposable {
 			const handle = readHandle(value);
 			return { label: handle.title, description: new Date(Number(handle.id.slice(0, 13))).toLocaleString(getNLSLanguage()), conversation: handle.conversation };
 		});
-		using resources = new DisposableStore();
-		const picker = resources.add(this.quickInput.createQuickPick<(typeof items)[number]>());
-		const selected = new DeferredPromise<(typeof items)[number] | undefined>();
-		picker.items = items;
-		picker.placeholder = localize('sessions.chat.shareChoose', 'Choose a shared chat');
-		resources.add(picker.onDidAccept(() => { void selected.complete(picker.selectedItems[0]); }));
-		resources.add(picker.onDidHide(() => { void selected.complete(undefined); }));
-		picker.show();
-		const choice = await selected.p;
-		picker.hide();
+		const choice = await this.quickInput.pick(items, {
+			placeHolder: localize('sessions.chat.shareChoose', 'Choose a shared chat'),
+		});
 		if (!choice) return;
 		await this.runExclusive(choice.conversation, async () => {
 			const value = await database.runInTransaction(storeName, 'readonly', store => store.get(choice.conversation));

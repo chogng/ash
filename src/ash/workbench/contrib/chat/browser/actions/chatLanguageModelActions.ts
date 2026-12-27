@@ -1,4 +1,3 @@
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
@@ -11,18 +10,6 @@ import { MANAGE_CHAT_COMMAND_ID } from '../../common/constants.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 import { CHAT_CATEGORY } from './chatActions.js';
-
-async function choose<T extends IQuickPickItem>(input: IQuickInputService, title: string, items: readonly T[]): Promise<T | undefined> {
-	using picker = input.createQuickPick<T>();
-	using listeners = new DisposableStore();
-	picker.title = title;
-	picker.items = items;
-	return await new Promise<T | undefined>(resolve => {
-		listeners.add(picker.onDidAccept(() => { const item = picker.selectedItems[0]; if (item) { resolve(item); picker.hide(); } }));
-		listeners.add(picker.onDidHide(() => resolve(undefined)));
-		picker.show();
-	});
-}
 
 class ManageLanguageModelAuthenticationAction extends Action2 {
 	constructor() {
@@ -46,10 +33,10 @@ class ManageLanguageModelAuthenticationAction extends Action2 {
 			await commands.executeCommand(MANAGE_CHAT_COMMAND_ID);
 			return;
 		}
-		const selected = await choose(input, localize('chat.models.chooseAccess', 'Choose a model connection'), providers.map(provider => ({
+		const selected = await input.pick(providers.map(provider => ({
 			label: provider.displayName, description: provider.connection, provider,
 			detail: provider.ready ? localize('chat.models.accessReady', 'Ready') : localize('chat.models.accessNotReady', 'Not ready'),
-		})));
+		})), { title: localize('chat.models.chooseAccess', 'Choose a model connection') });
 		if (!selected || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		const provider = selected.provider;
 		const actions: Array<IQuickPickItem & { action: 'settings' | 'update' | 'remove'; }> = [];
@@ -58,7 +45,7 @@ class ManageLanguageModelAuthenticationAction extends Action2 {
 			if (provider.apiKeyConfigured) actions.push({ action: 'remove', label: localize('chat.models.removeKey', 'Remove API Key...') });
 		}
 		actions.push({ action: 'settings', label: localize('chat.models.accessSettings', 'Open Models') });
-		const action = await choose(input, provider.displayName, actions);
+		const action = await input.pick(actions, { title: provider.displayName });
 		if (!action || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		if (action.action === 'settings') {
 			await commands.executeCommand(MANAGE_CHAT_COMMAND_ID, provider.connection);

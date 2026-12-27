@@ -17,4 +17,5 @@ export namespace Schemas {
 	export const vscodeRemoteResource = 'vscode-remote-resource';
 	export const vscodeNotebookCell = 'vscode-notebook-cell';
 	export const vscodeChatEditor = 'ash-chat-editor';
+	export const vscodeChatCodeBlock = 'ash-chat-code-block';
 }

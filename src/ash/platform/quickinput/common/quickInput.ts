@@ -152,7 +152,7 @@ export interface IQuickPick<TItem extends IQuickPickItem>
 	readonly onDidBlur: Event<void>;
 	readonly onDidTriggerItemButton: Event<{ readonly item: TItem; readonly button: IQuickPickItemButton; readonly anchor?: unknown; readonly fromKeyboard?: boolean; }>;
 
-	items: readonly (TItem | IQuickPickSeparator)[];
+	items: readonly QuickPickInput<TItem>[];
 	/** Disable search sorting when the provider owns item order and grouping. */
 	sortByLabel: boolean;
 	canSelectMany: boolean;
@@ -176,6 +176,21 @@ export interface IQuickPick<TItem extends IQuickPickItem>
 	hide(): void;
 	focus(what?: QuickPickFocus): void;
 	toggle(): void;
+}
+
+export type QuickPickInput<T extends IQuickPickItem> = T | IQuickPickSeparator;
+
+export type QuickPickItems<T extends IQuickPickItem> = readonly QuickPickInput<T>[] | Promise<readonly QuickPickInput<T>[]>;
+
+export interface IPickOptions<T extends IQuickPickItem> {
+	readonly title?: string;
+	readonly placeHolder?: string;
+	readonly ariaLabel?: string;
+	readonly canPickMany?: boolean;
+	readonly activeItem?: T;
+	readonly sortByLabel?: boolean;
+	readonly ignoreFocusLost?: boolean;
+	readonly canAcceptInBackground?: boolean;
 }
 
 export interface IInputOptions {
@@ -203,6 +218,8 @@ export interface IQuickInputService {
 	createQuickPick<TItem extends IQuickPickItem>(options?: IQuickPickOptions): IQuickPick<TItem>;
 	createQuickTree<TItem extends IQuickTreeItem>(): IQuickTree<TItem>;
 	createQuickWidget(): IQuickWidget;
+	pick<T extends IQuickPickItem>(picks: QuickPickItems<T>, options: IPickOptions<T> & { canPickMany: true; }, token?: CancellationToken): Promise<T[] | undefined>;
+	pick<T extends IQuickPickItem>(picks: QuickPickItems<T>, options?: IPickOptions<T> & { canPickMany?: false; }, token?: CancellationToken): Promise<T | undefined>;
 	input(options: IInputOptions, token?: CancellationToken): Promise<string | undefined>;
 }
 

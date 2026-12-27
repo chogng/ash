@@ -1,6 +1,7 @@
-import type { IQuickInputService, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import type { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { Emitter } from '../../../../../base/common/event.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
 import { localize } from '../../../../../nls.js';
 import { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
@@ -179,28 +180,19 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 }
 function sameSource(left: AgentVoiceSource | undefined, right: AgentVoiceSource | undefined): boolean { return left?.sessionId === right?.sessionId && left?.threadId === right?.threadId; }
 
-export function pickVoiceConversation(quickInput: IQuickInputService, connections: readonly AgentVoiceConnectionChoice[], signal: AbortSignal): Promise<AgentVoiceSelection | undefined> {
+export async function pickVoiceConversation(quickInput: IQuickInputService, connections: readonly AgentVoiceConnectionChoice[], signal: AbortSignal): Promise<AgentVoiceSelection | undefined> {
 	const items = connections.flatMap(connection => connection.models.flatMap(model => model.voices.map(voice => ({
 		label: voice, description: connection.name, detail: model.modelId,
 		selection: { connectionId: connection.connectionId, modelId: model.modelId, voice },
 		picked: model.modelId === connection.defaultModel && voice === model.defaultVoice,
 	}))));
-	if (signal.aborted) return Promise.resolve(undefined);
-	if (items.length === 1) return Promise.resolve(items[0]!.selection);
-	const resources = new DisposableStore();
-	const picker = resources.add(quickInput.createQuickPick<IQuickPickItem & { readonly selection: AgentVoiceSelection; }>());
-	picker.items = items; picker.sortByLabel = false;
-	picker.placeholder = localize('chat.voice.selection.hint', 'Choose a voice and provider for this chat.');
-	picker.ariaLabel = localize('chat.voice.selection.label', 'Voice chat options');
-	picker.activeItems = [items.find(item => item.picked) ?? items[0]!].filter(Boolean);
-	return new Promise(resolve => {
-		let settled = false;
-		const finish = (selection?: AgentVoiceSelection) => { if (settled) return; settled = true; resolve(selection); picker.hide(); resources.dispose(); };
-		const abort = () => finish();
-		resources.add(toDisposable(() => signal.removeEventListener('abort', abort)));
-		resources.add(picker.onDidAccept(() => finish(picker.activeItems[0]?.selection)));
-		resources.add(picker.onDidHide(() => finish()));
-		signal.addEventListener('abort', abort, { once: true });
-		if (signal.aborted) finish(); else picker.show();
-	});
+	if (signal.aborted || !items.length) return undefined;
+	if (items.length === 1) return items[0]!.selection;
+	using cancellation = CancellationTokenSource.fromAbortSignal(signal);
+	const selected = await quickInput.pick(items, {
+		placeHolder: localize('chat.voice.selection.hint', 'Choose a voice and provider for this chat.'),
+		ariaLabel: localize('chat.voice.selection.label', 'Voice chat options'),
+		sortByLabel: false, activeItem: items.find(item => item.picked) ?? items[0],
+	}, cancellation.token);
+	return selected?.selection;
 }

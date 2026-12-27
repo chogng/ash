@@ -1,5 +1,4 @@
-import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
@@ -31,24 +30,6 @@ const canStartSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(tru
 
 function isLocalFolder(folder: URI): boolean {
 	return folder.scheme === 'file' && !folder.authority && folder.path.startsWith('/') && !folder.query && !folder.fragment;
-}
-
-async function pickFolder(quickInput: IQuickInputService, items: FolderPick[], token: CancellationToken): Promise<FolderPick | undefined> {
-	using resources = new DisposableStore();
-	const picker = resources.add(quickInput.createQuickPick<FolderPick>());
-	picker.placeholder = localize('sessions.newSession.pickFolderQuickPick.placeholder', 'Select a folder to start a new session in');
-	picker.ariaLabel = picker.placeholder;
-	picker.sortByLabel = false;
-	picker.items = items;
-	return await new Promise<FolderPick | undefined>(resolve => {
-		resources.add(picker.onDidHide(() => resolve(undefined)));
-		resources.add(picker.onDidAccept(() => {
-			resolve(picker.selectedItems[0]);
-			picker.hide();
-		}));
-		resources.add(token.onCancellationRequested(() => picker.hide()));
-		picker.show();
-	});
 }
 
 export class NewSessionFolderQuickPickAction extends Action2 {
@@ -94,7 +75,10 @@ export class NewSessionFolderQuickPickAction extends Action2 {
 			? [{ folder: entry.folderUri, label: entry.label || basename(entry.folderUri) || entry.folderUri.fsPath, description: entry.folderUri.fsPath }]
 			: []);
 		picks.push({ label: localize('sessions.workspace.changeFolder', 'Open Folder…'), alwaysShow: true });
-		const picked = await pickFolder(quickInput, picks, cancellation.token);
+		const picked = await quickInput.pick(picks, {
+			placeHolder: localize('sessions.newSession.pickFolderQuickPick.placeholder', 'Select a folder to start a new session in'),
+			sortByLabel: false,
+		}, cancellation.token);
 		if (!picked || signal.signal.aborted) return;
 		const folder = picked.folder ?? (await dialogs.showOpenDialog({
 			canSelectFiles: false, canSelectFolders: true, canSelectMany: false, availableFileSystems: ['file'],

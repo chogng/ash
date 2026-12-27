@@ -1,6 +1,7 @@
+import { observeResize } from '../../../../../../base/browser/observer.js';
 import { getWindow } from '../../../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
-import { DisposableStore, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
+import { DisposableStore, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import { autorun, type IObservable } from '../../../../../../base/common/observable.js';
 import { EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
 import type { IChatInputEditor } from './chatInputEditorRegistry.js';
@@ -50,11 +51,7 @@ export function installChatInputLayout(container: HTMLElement, input: IChatInput
 		}));
 		store.add(input.codeEditor.onDidChangeModelDecorations(schedule));
 	}
-	const observer = new ResizeObserver(schedule);
-	store.add(toDisposable(() => observer.disconnect()));
-	observer.observe(container);
-	observer.observe(actions);
-	observer.observe(attachments);
+	store.add(observeResize([container, actions, attachments], schedule));
 	schedule();
 	return store;
 }

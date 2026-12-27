@@ -1,3 +1,5 @@
+import type { IFindInputState } from '../../../../../../base/browser/ui/findinput/findInput.js';
+import { createRegExp } from '../../../../../../base/common/strings.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import type { ChatMarkdownRichContent } from '../../../common/model/chatMarkdownRichContent.js';
@@ -8,11 +10,7 @@ export const MAX_FIND_MATCHES = 9999;
 // Finding the newest occurrences requires a forward scan. Bound the work per text part as VS Code does.
 const MAX_SEGMENT_SCAN = 100_000;
 
-export interface IChatFindOptions {
-	readonly isRegex: boolean;
-	readonly matchCase: boolean;
-	readonly wholeWord: boolean;
-}
+export type IChatFindOptions = IFindInputState;
 
 export interface IChatFindMatch {
 	readonly itemId: string;
@@ -88,15 +86,10 @@ export class ChatFindModel extends Disposable {
 		this.results = [];
 		this.suspendedMatch = undefined;
 		if (query) {
-			let source = options.isRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 			try {
-				// Validate the expression itself before wrapping it in word boundaries.
-				// Otherwise an unmatched character class can consume the wrapper.
-				if (options.isRegex) { new RegExp(source, 'u'); }
-				if (options.wholeWord) {
-					source = `(?<![\\p{L}\\p{N}_])(?:${source})(?![\\p{L}\\p{N}_])`;
-				}
-				this.pattern = new RegExp(source, options.matchCase ? 'gu' : 'giu');
+				this.pattern = createRegExp(query, options.isRegex, {
+					global: true, unicode: true, matchCase: options.matchCase, wholeWord: options.wholeWord && 'unicode',
+				});
 			} catch {
 				this.invalid = true;
 			}

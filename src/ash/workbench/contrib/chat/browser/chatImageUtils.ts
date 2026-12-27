@@ -1,3 +1,4 @@
+import { encodeBase64, encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import type { IImageResizeService } from '../../../../platform/imageResize/common/imageResizeService.js';
 import { localize } from '../../../../nls.js';
 import type { ChatContextAttachment } from '../../../services/chat/common/chatContextService.js';
@@ -18,11 +19,7 @@ export async function createImageAttachment(name: string, data: Uint8Array, mime
 		mimeType = mimeType === 'image/jpeg' || mimeType === 'image/jpg' ? 'image/jpeg' : 'image/png';
 	}
 	const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(data));
-	const id = `image:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
-	let binary = '';
-	for (let offset = 0; offset < bytes.length; offset += 8192) {
-		binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-	}
-	const content = `data:${mimeType};base64,${btoa(binary)}`;
+	const id = `image:${encodeHex(VSBuffer.wrap(new Uint8Array(digest)))}`;
+	const content = `data:${mimeType};base64,${encodeBase64(VSBuffer.wrap(bytes))}`;
 	return { id, kind: 'image', name, resolve: async () => ({ name, content, kind: 'image' }) };
 }

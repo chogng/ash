@@ -66,16 +66,6 @@ export class ChatToolGroupPart extends Disposable {
 			const card = this.item.toolGroup?.card;
 			if (card) void commands.executeCommand(card.command, ...card.args).catch(error => notifications.error(error));
 		}));
-		// A held Tab key can outrun the browser's next scroll event. Mount the
-		// neighbor before the browser resolves its native sequential focus target.
-		this._register(addDisposableListener<KeyboardEvent>(this.body, 'keydown', event => {
-			if (!this.virtualized || event.key !== 'Tab') return;
-			const id = this.list?.activeItem?.call.toolCallId;
-			if (id && this.list?.hasUnrenderedNeighbor(id, event.shiftKey ? 'previous' : 'next')) {
-				this.scrollTop = this.list.scrollTop;
-				this.renderCalls();
-			}
-		}));
 		bindChatDisclosure(this._store, this.disclosure, () => {
 			this.renderCalls();
 			this.height.fire();

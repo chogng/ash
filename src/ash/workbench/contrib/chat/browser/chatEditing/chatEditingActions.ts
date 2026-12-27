@@ -7,7 +7,6 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 import { VIEW_PANE_ID } from '../../../scm/common/scm.js';
 import { IAgentSessionActionsService } from '../agentSessions/agentSessionsService.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../../multiDiffEditor/browser/multiDiffEditorInput.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { createSshRemoteWorkspaceUri, createProviderRemoteWorkspaceUri, withRemoteWorkspacePath } from '../../../../../platform/remote/common/remote.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -16,8 +15,8 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import { IChatService, ChatHistoryConflictError, createThreadChangeFileResource, type ChatCheckpoint } from '../../../../services/chat/common/chatService.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IChatService, ChatHistoryConflictError, createThreadChangeFileResource } from '../../../../services/chat/common/chatService.js';
 import { raceCancellationError } from '../../../../../base/common/async.js';
 import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -87,16 +86,11 @@ export function registerChatRestoreCheckpointAction(): void {
 				notifications.info(localize('chat.restoreCheckpoint.empty', 'No restorable checkpoints are available. {0}', checkpoints.map(checkpoint => checkpoint.unavailableReason).filter(Boolean).join('\n')));
 				return;
 			}
-			const store = new DisposableStore();
-			type CheckpointItem = IQuickPickItem & { checkpoint: ChatCheckpoint; boundary: 'before' | 'after'; };
-			const picker = store.add(quickInput.createQuickPick<CheckpointItem>());
-			picker.ariaLabel = picker.placeholder = localize('chat.restoreCheckpoint.choose', 'Choose a checkpoint to restore into a new chat');
-			picker.sortByLabel = false;
 			const messageLabels = itemId === undefined ? undefined : {
 				before: localize('chat.restoreCheckpoint.beforeMessage', 'Before this message'),
 				after: localize('chat.restoreCheckpoint.afterMessage', 'After this message'),
 			};
-			picker.items = available.flatMap((checkpoint, index) => (['before', 'after'] as const).map(boundary => ({
+			const items = available.flatMap((checkpoint, index) => (['before', 'after'] as const).map(boundary => ({
 				checkpoint, boundary,
 				label: messageLabels?.[boundary] ?? (boundary === 'before'
 					? localize('chat.restoreCheckpoint.before', 'Before checkpoint {0}', index + 1)
@@ -106,14 +100,9 @@ export function registerChatRestoreCheckpointAction(): void {
 					? localize('chat.restoreCheckpoint.files', 'Creates a new chat and restores checkpoint files in a new directory. The original chat and directory are kept.')
 					: localize('chat.restoreCheckpoint.noFiles', 'Creates a new chat at this message boundary. This checkpoint contains no files.'),
 			}))).reverse();
-			const selected = await new Promise<CheckpointItem | undefined>(resolve => {
-				store.add(picker.onDidAccept(() => {
-					const item = picker.selectedItems[0];
-					if (!item) return;
-					resolve(item); picker.hide();
-				}));
-				store.add(picker.onDidHide(() => { resolve(undefined); store.dispose(); }));
-				picker.show();
+			const selected = await quickInput.pick(items, {
+				placeHolder: localize('chat.restoreCheckpoint.choose', 'Choose a checkpoint to restore into a new chat'),
+				sortByLabel: false,
 			});
 			if (!selected || !viewingSource()) { return; }
 			const restored = await chat.restoreCheckpoint({

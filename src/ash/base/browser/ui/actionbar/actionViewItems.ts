@@ -20,6 +20,9 @@ export interface ActionViewItemOptions {
 	readonly buttonStyles?: IButtonStyles;
 	/** Selects the shared Button presentation for this action's triggers. */
 	readonly buttonPresentation?: IButtonOptions['presentation'];
+	readonly buttonSize?: IButtonOptions['size'];
+	/** Block repeated activation of the button while its runner is pending, retaining focus. */
+	readonly busyWhileRunning?: boolean;
 	/** An owning component's class for layout of the action's button root. */
 	readonly buttonClassName?: string;
 	/** Hides button captions while retaining their accessible names and tooltips. */
@@ -43,7 +46,7 @@ export abstract class ActionViewItem extends Disposable {
 
 	protected constructor(
 		readonly action: IAction,
-		private readonly actionViewItemOptions: ActionViewItemOptions = {},
+		protected readonly actionViewItemOptions: ActionViewItemOptions = {},
 	) {
 		super();
 		this.hoverGroupId = actionViewItemOptions.hoverGroupId;
@@ -93,6 +96,7 @@ export abstract class ActionViewItem extends Disposable {
 		const button = this._register(new Button(container, {
 			...this.actionViewItemOptions.buttonStyles,
 			presentation: this.actionViewItemOptions.buttonPresentation,
+			size: this.actionViewItemOptions.buttonSize,
 			...options,
 			iconOnly,
 			title: undefined,
@@ -187,7 +191,15 @@ export class ButtonActionViewItem extends ActionViewItem {
 	}
 
 	protected runAction(_event?: MouseEvent | KeyboardEvent): unknown {
-		return this.runActionWithContext();
+		if (!this.actionViewItemOptions.busyWhileRunning) return this.runActionWithContext();
+		if (this.button.busy) return;
+		return this.runWithBusyIndicator();
+	}
+
+	private async runWithBusyIndicator(): Promise<void> {
+		this.button.busy = true;
+		try { await this.runActionWithContext(); }
+		finally { this.button.busy = false; }
 	}
 }
 

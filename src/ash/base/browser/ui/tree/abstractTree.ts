@@ -1,6 +1,7 @@
 import './tree.css';
+import { findLastIdxMonotonous } from '../../../common/arraysFind.js';
 import type { TreeContextMenuEvent } from './tree.js';
-import type { DynamicListOptions, ListAccessibilityProvider } from '../list/list.js';
+import type { DynamicListOptions, IListViewportAnchor, ListAccessibilityProvider } from '../list/list.js';
 import type { IInputBoxStyles } from '../inputbox/inputbox.js';
 import type { IButtonStyles } from '../button/button.js';
 import type { IListStyles } from '../list/listWidget.js';
@@ -219,6 +220,9 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 
 	get items(): readonly TNode[] { return this.list.items; }
 	get contentHeight(): number { return this.list.contentHeight; }
+	get scrollable() { return this.list.scrollable; }
+	layoutViewport(anchor?: 'bottom' | IListViewportAnchor): void { this.list.layoutViewport(anchor); }
+	getViewportAnchor(edge: 'top' | 'bottom' = 'top') { return this.list.getViewportAnchor(edge); }
 	indexOfId(id: string): number { return this.list.indexOfId(id); }
 	elementAt(position: number): T | undefined { return this.list.items[this.list.indexAt(position)]?.element; }
 	measureRows(width: number | undefined, measurements: readonly [string, number][]): boolean { return this.list.measureRows(width, measurements); }
@@ -384,6 +388,16 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		const index = this.list.indexOfId(id);
 		if (index >= 0) this.list.updateElementHeight(index, height);
 		this.updateStickyScroll();
+	}
+
+	/** Native section headers can have a compact sticky renderer independent of the source row. */
+	getStickyScrollState(headers: readonly { id: string; }[]): { index: number; pinned: boolean; } {
+		const viewport = this.list.scrollElement;
+		const top = viewport.scrollTop;
+		// Tolerate fractional positions after a reveal without duplicating the header at the edge.
+		const offset = (header: { id: string; }) => (this.getElementTop(header.id) ?? Infinity) - top;
+		const index = findLastIdxMonotonous(headers, header => offset(header) <= 1);
+		return { index, pinned: index >= 0 && viewport.clientHeight > 0 && offset(headers[index]!) < -2 };
 	}
 
 	getElementTop(id: string): number | undefined {

@@ -45,7 +45,7 @@ test('shared Guardian command reports an unavailable capability without resolvin
 });
 
 function registerSessionActions(services: InstantiationService, workspace: IWorkspaceContextService = { getWorkspace: () => ({ id: 'empty', folders: [] }) } as unknown as IWorkspaceContextService): void {
-	services.registerInstance(IStorageService, { get: () => undefined, onDidChangeValue: Event.None } as unknown as IStorageService);
+	services.registerInstance(IStorageService, { get: () => undefined, keys: () => [], remove: () => { }, onDidChangeValue: Event.None } as unknown as IStorageService);
 	services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));

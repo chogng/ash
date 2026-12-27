@@ -1068,6 +1068,71 @@ test('AsyncDataTree refreshes expanded descendants while preserving rows', async
 	dom.window.close();
 });
 
+test('AsyncDataTree moves stable IDs between expanded parents in one refresh and rejects duplicates atomically', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const root = 'root';
+		let groups = ['one', 'two'];
+		let children: Record<string, string[]> = { one: ['item', 'sibling'], two: [] };
+		using tree = new AsyncDataTree<string, string>(dom.window.document.body, {
+			hasChildren: item => groups.includes(item),
+			getChildren: async item => item === root ? groups : children[item]!,
+		}, {
+			identityProvider: { getId: id => id },
+			atomicRefresh: true, collapseByDefault: () => false,
+			renderElement: () => dom.window.document.createElement('span'),
+		});
+		await tree.setInput(root);
+		tree.setFocus('item');
+		tree.setSelection(['item']);
+		groups = ['new', 'two', 'one'];
+		children = { new: ['item'], one: ['sibling'], two: [] };
+		await tree.updateChildren();
+		assert.equal(tree.focus, 'item');
+		assert.deepEqual(tree.selection, ['item']);
+		assert.deepEqual(tree.getVisibleElements(), ['new', 'item', 'two', 'one', 'sibling']);
+		children.two = ['item'];
+		await assert.rejects(tree.updateChildren(), /Duplicate tree node ID: item/);
+		assert.deepEqual(tree.getVisibleElements(), ['new', 'item', 'two', 'one', 'sibling']);
+		assert.equal(tree.focus, 'item');
+	} finally { dom.window.close(); }
+});
+
+test('AsyncDataTree keeps a branch expanded and focused during an atomic refresh', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const started = new DeferredPromise<void>();
+		const release = new DeferredPromise<void>();
+		let hold = false;
+		using tree = new AsyncDataTree<string, string>(dom.window.document.body, {
+			hasChildren: item => item === 'first' || item === 'second',
+			getChildren: async item => {
+				if (item === 'root') return ['first', 'second'];
+				if (item === 'first' && hold) {
+					void started.complete();
+					await release.p;
+				}
+				return [item + '-child'];
+			},
+		}, {
+			identityProvider: { getId: id => id },
+			atomicRefresh: true, collapseByDefault: item => item === 'second',
+			renderElement: () => dom.window.document.createElement('span'),
+		});
+		await tree.setInput('root');
+		tree.setFocus('first-child');
+		hold = true;
+		const refresh = tree.updateChildren();
+		await started.p;
+		await tree.expand('second');
+		tree.setFocus('second-child');
+		await release.complete();
+		await refresh;
+		assert.equal(tree.focus, 'second-child');
+		assert.deepEqual(tree.getVisibleElements(), ['first', 'first-child', 'second', 'second-child']);
+	} finally { dom.window.close(); }
+});
+
 test('AsyncDataTree preserves loaded children after an invalid refresh', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const root: TestNode = { id: 'root', label: 'Root', expanded: true };

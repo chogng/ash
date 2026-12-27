@@ -3,6 +3,16 @@ import { test } from 'mocha';
 import { URI } from '../../../base/common/uri.js';
 import { LanguagesRegistry } from '../../common/services/languagesRegistry.js';
 
+test('language membership accepts arbitrary fence labels while registration still validates IDs', () => {
+	using registry = new LanguagesRegistry();
+	using cpp = registry.register({ id: 'cpp', aliases: ['C++'] });
+	assert.equal(registry.isRegisteredLanguageId('cpp'), true);
+	assert.equal(registry.isRegisteredLanguageId('C++'), false);
+	assert.equal(registry.getLanguageIdByLanguageName('C++'), 'cpp');
+	assert.equal(registry.isRegisteredLanguageId('typescript title=file.ts'), false);
+	assert.throws(() => registry.register({ id: 'C++' }), TypeError);
+});
+
 test('a language description group replaces itself after validating the complete candidate', () => {
 	using registry = new LanguagesRegistry();
 	using descriptions = registry.registerMany([{ description: { id: 'demo', extensions: ['.demo'] } }]);

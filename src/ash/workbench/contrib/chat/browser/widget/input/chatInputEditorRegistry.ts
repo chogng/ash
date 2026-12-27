@@ -1,3 +1,4 @@
+import { observeResize } from '../../../../../../base/browser/observer.js';
 import { addDisposableListener, getWindow, h } from '../../../../../../base/browser/dom.js';
 import { StandardKeyboardEvent } from '../../../../../../base/browser/keyboardEvent.js';
 import { Emitter, type Event } from '../../../../../../base/common/event.js';
@@ -154,9 +155,7 @@ class TextareaChatInputEditor extends Disposable implements IChatInputEditor {
 		}));
 		this._register(toDisposable(() => this.element.remove()));
 		const layout = this._register(new RunOnceScheduler(() => this.layout(), 0));
-		const observer = new ResizeObserver(() => layout.schedule());
-		this._register(toDisposable(() => observer.disconnect()));
-		observer.observe(this.element);
+		this._register(observeResize(this.element, () => layout.schedule()));
 	}
 
 	get value(): string {

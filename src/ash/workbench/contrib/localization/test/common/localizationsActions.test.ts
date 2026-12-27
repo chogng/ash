@@ -54,7 +54,7 @@ test('display language commands select an installed catalog and clear the prefer
 
 test('the language picker can switch to Chinese while extension discovery is pending', async () => {
 	using environment = new LanguageActionEnvironment();
-	environment.languagePacks.getInstalledLanguages = () => new Promise(() => {});
+	environment.languagePacks.getInstalledLanguages = () => new Promise(() => { });
 	try {
 		await environment.commands.executeCommand(ConfigureDisplayLanguageAction.ID);
 		const picker = environment.quickInput.picker!;
@@ -209,6 +209,7 @@ class TestLanguagePacks extends Disposable implements ILanguagePackService {
 }
 
 class TestQuickInputService implements IQuickInputService {
+	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;
 	readonly onHide = quickInputServiceTestControls.onHide;

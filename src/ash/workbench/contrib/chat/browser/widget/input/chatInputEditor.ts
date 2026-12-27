@@ -1,3 +1,4 @@
+import { observeResize } from '../../../../../../base/browser/observer.js';
 import { onDidChangeLanguage } from '../../../../../../nls.js';
 import { Selection } from '../../../../../../editor/common/core/selection.js';
 import type { ChatInputEditorSelection } from './chatInputEditorRegistry.js';
@@ -9,7 +10,7 @@ import './editor/chatInputEditorHover.js';
 import { ChatInlineAttachments } from './editor/chatInlineAttachments.js';
 import { addDisposableListener, stopEvent, h } from '../../../../../../base/browser/dom.js';
 import { StandardKeyboardEvent } from '../../../../../../base/browser/keyboardEvent.js';
-import { Emitter, type Event } from '../../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { EditorLineWrapping, EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
@@ -18,8 +19,8 @@ import { IConfigurationService } from '../../../../../../platform/configuration/
 import { ChatInputConfiguration } from '../../../common/constants.js';
 import { EditorCoreCommandId } from '../../../../../../editor/browser/coreCommands.js';
 import { Position } from '../../../../../../editor/common/core/position.js';
-import { Range } from '../../../../../../editor/common/core/range.js';
-import { TextModel } from '../../../../../../editor/common/model/textModel.js';
+import type { ITextModel } from '../../../../../../editor/common/model.js';
+import { IModelService } from '../../../../../../editor/common/services/model.js';
 import { LineInjectedText } from '../../../../../../editor/common/textModelEvents.js';
 import { CHAT_INPUT_DEFAULT_MAX_HEIGHT, createChatInputUri, type ChatInputEditorOptions, type IChatInputEditor } from './chatInputEditorRegistry.js';
 import { CHAT_INPUT_LANGUAGE_ID, createChatCommandCompletionProvider, createChatSkillCompletionProvider } from './editor/chatInputCompletions.js';
@@ -42,7 +43,7 @@ const CHAT_INPUT_MIN_HEIGHT = 40;
 /** Stanza-backed embedded editor hosted by the Chat input part. */
 export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	readonly element: HTMLDivElement;
-	private readonly model: TextModel;
+	private readonly model: ITextModel;
 	private readonly editor: CodeEditorWidget;
 	private readonly verticalScrollbarSize: number;
 	private scrollbarInset = 0;
@@ -65,9 +66,10 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		options: ChatInputEditorOptions & { readonly expandedMinLines?: number; },
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
+		@IModelService models: IModelService,
 	) {
 		super();
-		this.model = this._register(new TextModel('', { languageId: CHAT_INPUT_LANGUAGE_ID, resource: options.inputUri ?? createChatInputUri() }));
+		this.model = this._register(models.createModel('', { languageId: CHAT_INPUT_LANGUAGE_ID, onDidChange: Event.None }, options.inputUri ?? createChatInputUri(), false));
 		this.minimumHeight = options.height?.minimum ?? CHAT_INPUT_MIN_HEIGHT;
 		this.maximumHeight = options.height?.maximum ?? CHAT_INPUT_DEFAULT_MAX_HEIGHT;
 		this.expandedMinLines = options.expandedMinLines ?? 0;
@@ -91,7 +93,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		const contributionIds = [EditorCoreCommandId.selectAll, 'editor.contrib.codeServices', SuggestController.ID, 'editor.contrib.hover', CopyPasteController.ID, LinkDetector.ID, 'chatTokenDeleter'];
 		this.editor = this._register(instantiationService.createInstance(CodeEditorWidget, {
 			container: this.element,
-			model: this.model,
+			model: null,
 			...this.getFontOptions(),
 			ariaLabel: options.ariaLabel,
 			placeholder: options.placeholder,
@@ -114,6 +116,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 			contributions: [{ id: PlaceholderTextContribution.ID, ctor: PlaceholderTextContribution, instantiation: EditorContributionInstantiation.Eager }],
 			completionProviders,
 		}));
+		this.editor.setModel(this.model);
 		SuggestController.get(this.editor)?.forceRenderingAbove();
 		this.verticalScrollbarSize = this.editor.getOption(EditorOption.scrollbar).verticalScrollbarSize;
 		if (options.ariaDescribedBy) {
@@ -162,17 +165,15 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 			this._onDidSubmit.fire();
 		}));
 		this._register(toDisposable(() => this.element.remove()));
-		const observer = new ResizeObserver(() => layout.schedule());
-		this._register(toDisposable(() => observer.disconnect()));
-		observer.observe(this.element);
+		this._register(observeResize(this.element, () => layout.schedule()));
 		layout.schedule();
 	}
 
 	get value(): string {
-		return this.model.getText();
+		return this.model.getValue();
 	}
 
-	getModel(): TextModel {
+	getModel(): ITextModel {
 		return this.model;
 	}
 
@@ -185,23 +186,22 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	set value(value: string) {
-		if (this.model.getText() === value) return;
-		const range = Range.fromPositions(new Position((0) + 1, (0) + 1), this.model.positionAt(this.model.length));
-		this.model.applyEdits([{ range, text: value }]);
-		this.editor.setPosition(this.model.positionAt(this.model.length));
+		if (this.model.getValue() === value) return;
+		this.model.applyEdits([{ range: this.model.getFullModelRange(), text: value }]);
+		this.editor.setPosition(this.model.getFullModelRange().getEndPosition());
 	}
 
 	getSelection(): ChatInputEditorSelection {
 		const selection = this.editor.getSelection()!;
 		return {
-			anchor: this.model.offsetAt(new Position(selection.selectionStartLineNumber, selection.selectionStartColumn)),
-			active: this.model.offsetAt(selection.getPosition()),
+			anchor: this.model.getOffsetAt(new Position(selection.selectionStartLineNumber, selection.selectionStartColumn)),
+			active: this.model.getOffsetAt(selection.getPosition()),
 		};
 	}
 
 	setSelection(selection: ChatInputEditorSelection): void {
-		const anchor = this.model.positionAt(selection.anchor);
-		const active = this.model.positionAt(selection.active);
+		const anchor = this.model.getPositionAt(selection.anchor);
+		const active = this.model.getPositionAt(selection.active);
 		this.editor.setSelection(new Selection(anchor.lineNumber, anchor.column, active.lineNumber, active.column));
 	}
 
@@ -211,7 +211,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		if (!position) return false;
 		const top = this.editor.getTopForPosition(position.lineNumber, position.column);
 		return direction === 'previous' ? top === this.editor.getTopForPosition(1, 1)
-			: top === this.editor.getTopForPosition(this.model.lineCount, this.model.getLineLength(this.model.lineCount) + 1);
+			: top === this.editor.getTopForPosition(this.model.getLineCount(), this.model.getLineLength(this.model.getLineCount()) + 1);
 	}
 
 	focus(): void {
@@ -230,7 +230,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 
 	public insertText(text: string): void {
 		const selection = this.editor.getSelection()!;
-		const before = this.value.slice(0, this.model.offsetAt(selection.getStartPosition()));
+		const before = this.value.slice(0, this.model.getOffsetAt(selection.getStartPosition()));
 		const separator = /[A-Za-z0-9]$/u.test(before) && /^[A-Za-z0-9]/u.test(text) ? ' ' : '';
 		this.editor.pushUndoStop();
 		this.editor.executeEdits('dictation', [{ range: selection, text: separator + text }], inverseEdits =>
@@ -239,7 +239,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	fitsOnSingleLine(width: number): boolean {
-		if (this.model.lineCount !== 1) return false;
+		if (this.model.getLineCount() !== 1) return false;
 		const font = this.editor.getOption(EditorOption.fontInfo);
 		const layout = this.editor.getOption(EditorOption.layoutInfo);
 		// The compact editor keeps a caret inset, with no space reserved for a scrollbar.
@@ -287,7 +287,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		// Check fit at full width so a scrollbar cannot keep itself visible after text is deleted.
 		if (hadScrollbar) this.editor.updateOptions({ scrollbar: { verticalScrollbarSize: 0 } });
 		this.editor.layout({ width, height: this.height });
-		const contentHeight = this.editor.getBottomForLineNumber(this.model.lineCount) + CHAT_INPUT_EDITOR_PADDING.bottom;
+		const contentHeight = this.editor.getBottomForLineNumber(this.model.getLineCount()) + CHAT_INPUT_EDITOR_PADDING.bottom;
 		const needsScrollbar = this.scrollbarInset === 0 && contentHeight > this.maximumHeight;
 		if (needsScrollbar) this.editor.updateOptions({ scrollbar: { verticalScrollbarSize: this.verticalScrollbarSize } });
 		const height = Math.min(this.maximumHeight, Math.max(this.minimumHeight, expandedHeight, contentHeight));

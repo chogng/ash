@@ -1,3 +1,4 @@
+import { IModelService } from '../../../../../editor/common/services/model.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { ChatAttachmentModel } from '../../browser/attachments/chatAttachmentModel.js';
 import { SCMHistoryItemUri } from '../../../scm/common/history.js';
@@ -447,6 +448,7 @@ test('Chat input URI resolves only its live editor and releasing an edit never d
 	const model = editor.getModel();
 	editor.value = 'Keep this draft';
 	assert.equal(model.uri.scheme, 'ash-chat-input');
+	assert.equal(services.get(IModelService).getModel(model.uri), model);
 	const ref = await resolver.createModelReference(model.uri);
 	assert.equal(ref.object.textEditorModel, model);
 	ref.dispose();
@@ -454,6 +456,7 @@ test('Chat input URI resolves only its live editor and releasing an edit never d
 	assert.equal(editor.value, 'Keep this draft');
 	await assert.rejects(resolver.createModelReference(model.uri.with({ path: '/unknown' })), /not found/u);
 	editor.dispose();
+	assert.equal(services.get(IModelService).getModel(model.uri), null);
 	await assert.rejects(resolver.createModelReference(model.uri), /not found/u);
 });
 
@@ -1905,7 +1908,7 @@ test('host-backed @ and # still find attached snapshots by alias, type and fuzzy
 	const start = fixture.editor.getModel().getPositionAt(fixture.editor.value.length);
 	const queryAtEnd = async (query: string) => {
 		const model = fixture.editor.getModel();
-		fixture.editor.codeEditor.executeEdits('test.typeQuery', [{ range: Range.fromPositions(start, model.getPositionAt(model.length)), text: query }]);
+		fixture.editor.codeEditor.executeEdits('test.typeQuery', [{ range: Range.fromPositions(start, model.getFullModelRange().getEndPosition()), text: query }]);
 		return fixture.suggest(fixture.editor.value);
 	};
 	for (const query of ['#attachment:screen-', '@att', '#file', '@scro']) {

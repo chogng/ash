@@ -1,3 +1,4 @@
+import { observeMutations } from '../../../../../../base/browser/observer.js';
 import './media/chatInputChangesRow.css';
 import { h } from '../../../../../../base/browser/dom.js';
 import { Action } from '../../../../../../base/common/actions.js';
@@ -46,9 +47,7 @@ export class ChatInputChangesRow extends Disposable {
 		this.pill = this._register(instantiationService.createInstance(ChatChangesPillActionViewItem, this.action, {}, this.statistics));
 		this.pill.render(this.actionsDomNode);
 		this.pill.hidden = true;
-		const observer = new container.ownerDocument.defaultView!.MutationObserver(() => this.updateRowVisibility());
-		observer.observe(this.domNode, { childList: true, subtree: true, attributeFilter: ['hidden'] });
-		this._register(toDisposable(() => observer.disconnect()));
+		this._register(observeMutations(this.domNode, () => this.updateRowVisibility(), { childList: true, subtree: true, attributeFilter: ['hidden'] }));
 	}
 
 	setVisible(visible: boolean): void {

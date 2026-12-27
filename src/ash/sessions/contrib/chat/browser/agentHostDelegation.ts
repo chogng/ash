@@ -79,32 +79,28 @@ registerAction2(class CompareAgentsAction extends Action2 {
 			notifications.warn(localize('sessions.compare.needAgents', 'This host needs at least two configured agents to compare.'));
 			return;
 		}
-		const selected = await pickItems(quickInput, agents.map(agent => ({
-			label: agent.name, description: agent.sourceId, detail: agent.description, agent,
-		})), localize('sessions.compare.pickAgents', 'Select at least two agents. Press Space to toggle and Enter to continue.'), 2);
+		const selected = await pickAgents(quickInput, agents);
 		if (!selected || views.navigationRevision !== revision) return;
 		const modes: readonly (IQuickPickItem & { readonly isolated: boolean; })[] = [
 			{ label: localize('sessions.compare.answers', 'Compare answers'), detail: localize('sessions.compare.answersDetail', 'Investigate and answer without changing files.'), isolated: false },
 			{ label: localize('sessions.compare.code', 'Compare code changes'), detail: localize('sessions.compare.codeDetail', 'Run each agent in its own Git worktree.'), isolated: true },
 		];
-		const execution = (await pickItems(quickInput, modes, localize('sessions.compare.pickMode', 'Choose how the agents should run')))?.[0];
+		const execution = await quickInput.pick(modes, { placeHolder: localize('sessions.compare.pickMode', 'Choose how the agents should run') });
 		if (!execution || views.navigationRevision !== revision) return;
-		const judgeAgent = (await pickItems(quickInput, agents.map(agent => ({ label: agent.name, description: agent.sourceId, agent })),
-			localize('sessions.compare.pickJudge', 'Choose a Judge agent')))?.[0]?.agent;
+		const judgeAgent = await pickComparisonAgent(quickInput, agents, 'judge');
 		if (!judgeAgent || views.navigationRevision !== revision) return;
 		const isCurrent = () => views.navigationRevision === revision && providers.getProvider(provider.id) === provider && !configuration.getValue<boolean>(ChatAIDisabledSettingId);
-		const setup = (await pickItems(quickInput, [
+		const setup = await quickInput.pick([
 			{ label: localize('sessions.compare.defaults', 'Use participant defaults'), configure: false },
 			{ label: localize('sessions.compare.configure', 'Configure participants…'), configure: true },
-		], localize('sessions.compare.setup', 'Choose participant settings')))?.[0];
+		], { placeHolder: localize('sessions.compare.setup', 'Choose participant settings') });
 		if (!setup || !isCurrent()) return;
 		let synthesisAgent: DirectoryChatAgent | undefined;
 		let judgeSettings: ComparisonParticipantSettings | undefined;
 		let synthesisSettings: ComparisonParticipantSettings | undefined;
 		const attemptSettings: ComparisonParticipantSettings[] = [];
 		if (setup.configure) {
-			synthesisAgent = (await pickItems(quickInput, agents.map(agent => ({ label: agent.name, description: agent.sourceId, agent })),
-				localize('sessions.compare.pickSynthesizer', 'Choose a synthesis agent')))?.[0]?.agent;
+			synthesisAgent = await pickComparisonAgent(quickInput, agents, 'synthesis');
 			if (!synthesisAgent || !isCurrent()) return;
 			const scope = scopes.getScope(session.sessionId);
 			const models = await scope.services.models.listModels();
@@ -378,7 +374,7 @@ async function evaluateComparison(dependencies: ComparisonDependencies & {
 		action: 'judge',
 	}];
 	if (!isCurrent()) return;
-	const choice = (await pickItems(quickInput, choices, localize('sessions.compare.chooseAction', 'Choose a comparison action')))?.[0];
+	const choice = await quickInput.pick(choices, { placeHolder: localize('sessions.compare.chooseAction', 'Choose a comparison action') });
 	if (!choice || !isCurrent()) return;
 	const target = choice.action === 'winner' ? winner : choice.action === 'openSynthesis' ? comparison.synthesis : undefined;
 	if (target) {
@@ -394,8 +390,7 @@ async function evaluateComparison(dependencies: ComparisonDependencies & {
 	if (!isCurrent()) return;
 	const agents = await provider.listAgents();
 	if (!isCurrent()) return;
-	const agent = (await pickItems(quickInput, agents.map(agent => ({ label: agent.name, description: agent.sourceId, agent })),
-		choice.action === 'judge' ? localize('sessions.compare.pickJudge', 'Choose a Judge agent') : localize('sessions.compare.pickSynthesizer', 'Choose a synthesis agent')))?.[0]?.agent;
+	const agent = await pickComparisonAgent(quickInput, agents, choice.action === 'judge' ? 'judge' : 'synthesis');
 	if (!agent || !isCurrent()) return;
 	const instructions = choice.action === 'synthesize' ? await quickInput.input({
 		title: localize('sessions.compare.synthesisInstructions', 'Additional synthesis instructions (optional)'),
@@ -562,45 +557,46 @@ async function pickParticipantSettings(
 	isCurrent: () => boolean,
 ): Promise<ComparisonParticipantSettings | undefined> {
 	const defaultItem = { label: localize('sessions.compare.defaultSetting', 'Use host default'), value: undefined };
-	const model = (await pickItems(quickInput, [defaultItem, ...models.map(value => ({ label: value.displayName, description: value.model.provider, value }))],
-		localize('sessions.compare.participantModel', 'Choose model for {0}', participant)))?.[0];
+	const model = await quickInput.pick([defaultItem, ...models.map(value => ({
+		label: value.displayName, description: value.model.provider, value,
+	}))], { placeHolder: localize('sessions.compare.participantModel', 'Choose model for {0}', participant) });
 	if (!model || !isCurrent()) return;
 	const efforts = model.value?.supportedReasoningEfforts ?? [];
-	const effort = efforts.length ? (await pickItems(quickInput, [defaultItem, ...efforts.map(value => ({ label: modelPickerEffortLabel(value.effort), description: value.description ?? undefined, value }))],
-		localize('sessions.compare.participantEffort', 'Choose thinking effort for {0}', participant)))?.[0] : defaultItem;
+	const effort = efforts.length ? await quickInput.pick([defaultItem, ...efforts.map(value => ({
+		label: modelPickerEffortLabel(value.effort), description: value.description ?? undefined, value,
+	}))], { placeHolder: localize('sessions.compare.participantEffort', 'Choose thinking effort for {0}', participant) }) : defaultItem;
 	if (!effort || !isCurrent()) return;
-	const approval = (await pickItems(quickInput, [defaultItem, ...approvalModeDefinitions.filter(value => !value.requiresConfirmation).map(value => ({
+	const approval = await quickInput.pick([defaultItem, ...approvalModeDefinitions.filter(value => !value.requiresConfirmation).map(value => ({
 		label: localize(value.label.key, value.label.text), value: value.id,
-	}))], localize('sessions.compare.participantPermissions', 'Choose permissions for {0}', participant)))?.[0];
+	}))], { placeHolder: localize('sessions.compare.participantPermissions', 'Choose permissions for {0}', participant) });
 	if (!approval || !isCurrent()) return;
 	return { model: model.value?.model, reasoningEffort: effort.value?.effort, approvalMode: approval.value };
 }
 
-function pickItems<T extends IQuickPickItem>(quickInput: IQuickInputService, items: readonly T[], label: string, minimum = 1): Promise<readonly T[] | undefined> {
-	const lifetime = new DisposableStore();
-	return new Promise<readonly T[] | undefined>((resolve, reject) => {
-		try {
-			const picker = lifetime.add(quickInput.createQuickPick<T>());
-			picker.items = items;
-			picker.ariaLabel = picker.placeholder = label;
-			picker.canSelectMany = minimum > 1;
-			lifetime.add(picker.onDidAccept(() => {
-				if (picker.selectedItems.length < minimum) {
-					status(label);
-					return;
-				}
-				resolve(picker.selectedItems);
-				picker.hide();
-			}));
-			lifetime.add(picker.onDidHide(() => {
-				resolve(undefined);
-				lifetime.dispose();
-			}));
-			picker.show();
-		} catch (error) {
-			lifetime.dispose();
-			reject(error);
-		}
+async function pickComparisonAgent(quickInput: IQuickInputService, agents: readonly DirectoryChatAgent[], role: 'judge' | 'synthesis'): Promise<DirectoryChatAgent | undefined> {
+	const selected = await quickInput.pick(agents.map(agent => ({ label: agent.name, description: agent.sourceId, agent })), {
+		placeHolder: role === 'judge' ? localize('sessions.compare.pickJudge', 'Choose a Judge agent') : localize('sessions.compare.pickSynthesizer', 'Choose a synthesis agent'),
+	});
+	return selected?.agent;
+}
+
+async function pickAgents(quickInput: IQuickInputService, agents: readonly DirectoryChatAgent[]) {
+	using picker = quickInput.createQuickPick<IQuickPickItem & { agent: DirectoryChatAgent; }>();
+	using listeners = new DisposableStore();
+	picker.items = agents.map(agent => ({ label: agent.name, description: agent.sourceId, detail: agent.description, agent }));
+	picker.ariaLabel = picker.placeholder = localize('sessions.compare.pickAgents', 'Select at least two agents. Press Space to toggle and Enter to continue.');
+	picker.canSelectMany = true;
+	return await new Promise<readonly { agent: DirectoryChatAgent; }[] | undefined>(resolve => {
+		listeners.add(picker.onDidAccept(() => {
+			if (picker.selectedItems.length < 2) {
+				status(picker.placeholder);
+				return;
+			}
+			resolve(picker.selectedItems);
+			picker.hide();
+		}));
+		listeners.add(picker.onDidHide(() => resolve(undefined)));
+		picker.show();
 	});
 }
 
@@ -833,7 +829,6 @@ export class SessionComparisonControls extends Disposable {
 		const provider = this.providers.getProvider(comparison.providerId);
 		const agents = await provider?.listAgents();
 		if (!agents?.length || this.providers.getProvider(comparison.providerId) !== provider || this.current?.id !== comparison.id || this.isDisposed) return undefined;
-		return (await pickItems(this.quickInput, agents.map(agent => ({ label: agent.name, description: agent.sourceId, agent })),
-			role === 'judge' ? localize('sessions.compare.pickJudge', 'Choose a Judge agent') : localize('sessions.compare.pickSynthesizer', 'Choose a synthesis agent')))?.[0]?.agent;
+		return pickComparisonAgent(this.quickInput, agents, role);
 	}
 }

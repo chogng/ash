@@ -4139,6 +4139,38 @@ suite('chatInput browser component', () => {
 		}
 	}
 
+	test('Input history respects editor suggestions and restores the draft through the shared history bindings', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?history&hostInputCompletions&inlineCode&locale=en');
+		const input = page.locator('.ash-chat-input-editor').getByRole('textbox');
+		const text = () => page.evaluate(() => window.ashChatInputIntegration.dropState().text);
+		await input.pressSequentially('#bri');
+		const suggestion = page.getByRole('option').filter({ hasText: '#brief.txt' });
+		await expect(suggestion).toBeVisible();
+		await input.press('ArrowUp');
+		await expect(suggestion).toBeVisible();
+		expect(await page.evaluate(() => window.ashChatInputIntegration.historyState())).toMatchObject({ reads: [] });
+		await input.press('Escape');
+		await expect(suggestion).toBeHidden();
+		await input.press('Alt+ArrowUp');
+		await expect.poll(text).toBe('third input');
+		await input.press('Alt+ArrowDown');
+		await expect.poll(text).toBe('#bri');
+	});
+
+	test('Input history leaves arrows inside a multiline textarea to the caret', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?history');
+		const input = page.locator('.ash-chat-textarea-input');
+		await input.fill('line one\nline two');
+		await input.press('ArrowUp');
+		await expect(input).toHaveValue('line one\nline two');
+		expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe('line one'.length);
+		await input.press('Home');
+		await input.press('ArrowUp');
+		await expect(input).toHaveValue('third input');
+	});
+
 	test('Input history pages older records and restores draft selection, attachments and pinned skills', async function () {
 		const { page } = browserTests;
 

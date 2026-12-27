@@ -204,6 +204,24 @@ suite('chatTranscript browser component', () => {
 		expect(live).toEqual(away);
 	});
 
+	test('virtual history renders a native scroll captured before the browser sends its scroll event', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showLongCodeHistory(80, true));
+		const viewport = page.locator('#app-chat .ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		const latest = viewport.getByText('Final result 79.', { exact: true });
+		await expect(latest).toBeInViewport();
+		const capture = (end: boolean) => viewport.evaluate((node, end) => {
+			node.scrollTop = end ? node.scrollHeight : 0;
+			return window.ashChatTranscriptIntegration.appReadingState().shouldFollow;
+		}, end);
+		expect(await capture(false)).toBe(false);
+		await expect(viewport.locator('[data-item-id="code-prompt-0"]')).toBeInViewport();
+		await expect(latest).toHaveCount(0);
+		expect(await capture(true)).toBe(true);
+		await expect(latest).toBeInViewport();
+	});
+
 	test('virtual history keeps its reading anchor and bottom when chat content width changes', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');
@@ -1630,6 +1648,18 @@ suite('chatTranscript browser component', () => {
 		await original?.dispose();
 		await paragraphNode?.dispose();
 		expect(errors).toEqual([]);
+	});
+
+	test('code blocks use the shared highlighting provider across theme changes and release their models', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.stream('```ts\nconst value = 42;\n```', false));
+		const tokens = () => page.evaluate(() => window.ashChatTranscriptIntegration.codeTokenCount());
+		await expect.poll(tokens).toBeGreaterThan(0);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setTheme('light'));
+		await expect.poll(tokens).toBeGreaterThan(0);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.remove());
+		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.state().codeModelCount)).toBe(0);
 	});
 
 	test('streaming code updates append without replacing the prefix and reset corrections', async function () {

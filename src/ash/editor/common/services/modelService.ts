@@ -106,8 +106,8 @@ export class ModelService extends Disposable implements IModelService {
 	}
 
 	updateModel(model: ITextModel, value: string | ITextBufferFactory, reason?: TextModelEditSource): void {
-		const modelData = [...this._models].find(([, candidate]) => candidate.model === model)?.[1];
-		if (!modelData) throw new ReferenceError('Text model is not registered with this model service');
+		const modelData = this._models.get(model.uri.toString());
+		if (modelData?.model !== model) throw new ReferenceError('Text model is not registered with this model service');
 		const concreteModel = modelData.model;
 		if (typeof value !== 'string' && !isTextBufferFactory(value)) throw new TypeError('Model value must be a string or ITextBufferFactory');
 		const { textBuffer, disposable } = createModelBuffer(value, concreteModel.getOptions().defaultEOL);
@@ -137,8 +137,7 @@ export class ModelService extends Disposable implements IModelService {
 	}
 
 	getModel(resource: URI): TextModel | null {
-		const key = resource.toString();
-		return [...this._models].find(([candidate]) => candidate === key)?.[1].model ?? null;
+		return this._models.get(resource.toString())?.model ?? null;
 	}
 
 	getModels(): TextModel[] {
@@ -147,7 +146,7 @@ export class ModelService extends Disposable implements IModelService {
 
 	getCreationOptions(languageIdOrSelection: string | ILanguageSelection, resource: URI | undefined, isForSimpleWidget: boolean): ITextModelCreationOptions {
 		const language = typeof languageIdOrSelection === 'string' ? languageIdOrSelection : languageIdOrSelection.languageId;
-		const cacheKey = `${language}\0${resource?.toString() ?? ''}\0${isForSimpleWidget ? 'simple' : 'full'}`;
+		const cacheKey = modelOptionsKey(language, resource, isForSimpleWidget);
 		let options = this._modelCreationOptionsByLanguageAndResource[cacheKey];
 		if (!options) {
 			// The current Profile configuration owns language settings, without resource overrides.
@@ -202,8 +201,7 @@ export class ModelService extends Disposable implements IModelService {
 			const model = modelData.model;
 			const overrides = { overrideIdentifier: model.getLanguageId(), resource: model.uri };
 			if (!MODEL_CONFIGURATION_KEYS.some(key => event.affectsConfiguration(key, overrides))) continue;
-			const cachePrefix = `${model.getLanguageId()}\0${model.uri.toString()}\0`;
-			const currentOptions = oldOptionsByLanguageAndResource[`${cachePrefix}${model.isForSimpleWidget ? 'simple' : 'full'}`];
+			const currentOptions = oldOptionsByLanguageAndResource[modelOptionsKey(model.getLanguageId(), model.uri, model.isForSimpleWidget)];
 			const newOptions = this.getCreationOptions(model.getLanguageId(), model.uri, model.isForSimpleWidget);
 			ModelService._setModelOptionsForModel(model, newOptions, currentOptions);
 		}
@@ -291,10 +289,10 @@ export class ModelService extends Disposable implements IModelService {
 	}
 
 	private _onWillDispose(key: string, model: TextModel): void {
-		const modelData = [...this._models].find(([, candidate]) => candidate.model === model)?.[1];
-		if (!modelData || modelData.model.uri.toString() !== key) return;
-		const snapshot = model.createUndoRedoSnapshot();
-		if (snapshot && snapshot.contentLength <= DefaultModelSHA1Computer.MAX_MODEL_SIZE && this._shouldRestoreUndoStack() && this._schemaShouldMaintainUndoRedoElements(model.uri)) {
+		if (this._models.get(key)?.model !== model) return;
+		delete this._modelCreationOptionsByLanguageAndResource[modelOptionsKey(model.getLanguageId(), model.uri, model.isForSimpleWidget)];
+		const snapshot = this._schemaShouldMaintainUndoRedoElements(model.uri) && this._shouldRestoreUndoStack() && model.createUndoRedoSnapshot();
+		if (snapshot && snapshot.contentLength <= DefaultModelSHA1Computer.MAX_MODEL_SIZE) {
 			this._insertDisposedModel(new DisposedModelInfo(model.uri, snapshot, Date.now(), snapshot.contentLength + snapshot.history.textUnits, snapshot.contentSHA1));
 			this._ensureDisposedModelsHeapSize(ModelService.MAX_MEMORY_FOR_CLOSED_FILES_UNDO_STACK);
 		}
@@ -339,6 +337,10 @@ export class ModelService extends Disposable implements IModelService {
 			this._removeDisposedModel(disposedModel.uri);
 		}
 	}
+}
+
+function modelOptionsKey(language: string, resource: URI | undefined, isForSimpleWidget: boolean): string {
+	return `${language}\0${resource?.toString() ?? ''}\0${isForSimpleWidget ? 'simple' : 'full'}`;
 }
 
 interface RawModelConfiguration {

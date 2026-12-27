@@ -168,20 +168,6 @@ async function scanOptions(input: IQuickInputService, initial: ReviewEnvironment
 	}
 }
 
-function pick(input: IQuickInputService, title: string, items: readonly Item[]): Promise<Item | undefined> {
-	return new Promise(resolve => {
-		const store = new DisposableStore();
-		const picker = store.add(input.createQuickPick<Item>());
-		picker.ariaLabel = title;
-		picker.placeholder = title;
-		picker.items = items;
-		let selected: Item | undefined;
-		store.add(picker.onDidAccept(() => {
-			const item = picker.selectedItems[0];
-			if (!item) return;
-			selected = item; picker.hide();
-		}));
-		store.add(picker.onDidHide(() => { store.dispose(); resolve(selected); }));
-		picker.show();
-	});
+function pick(input: IQuickInputService, placeHolder: string, items: readonly Item[]): Promise<Item | undefined> {
+	return input.pick(items, { placeHolder });
 }

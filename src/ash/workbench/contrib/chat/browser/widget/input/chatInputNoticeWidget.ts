@@ -1,3 +1,4 @@
+import { observeMutations } from '../../../../../../base/browser/observer.js';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { status } from '../../../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
@@ -41,9 +42,7 @@ export function registerChatInputNoticeAccessibleViews(container: HTMLElement, f
 	const registrations = new DisposableStore();
 	const id = generateUuid();
 	const changed = registrations.add(new Emitter<void>());
-	const observer = new container.ownerDocument.defaultView!.MutationObserver(() => changed.fire());
-	observer.observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
-	registrations.add(toDisposable(() => observer.disconnect()));
+	registrations.add(observeMutations(container, () => changed.fire(), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] }));
 	for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		registrations.add(AccessibleViewRegistry.register({
 			type,

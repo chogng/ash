@@ -9,9 +9,14 @@ export interface IChatAttachmentWidgetInstance extends IDisposable {
 	readonly onDidOpen: Event<void>;
 }
 
+export interface IChatAttachmentWidgetOptions {
+	readonly shouldFocusClearButton: boolean;
+	readonly supportsDeletion: boolean;
+}
+
 export type ChatAttachmentWidgetFactory = (
 	attachment: ChatContextAttachment,
-	options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+	options: IChatAttachmentWidgetOptions,
 	container: HTMLElement,
 ) => IChatAttachmentWidgetInstance;
 
@@ -21,7 +26,7 @@ export interface IChatAttachmentWidgetRegistry {
 	/** The receiving input owns each created widget; unregistered kinds use its existing renderer. */
 	createWidget(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 	): IChatAttachmentWidgetInstance | undefined;
 }
@@ -50,7 +55,7 @@ export class ChatAttachmentWidgetRegistry extends Disposable implements IChatAtt
 
 	createWidget(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 	): IChatAttachmentWidgetInstance | undefined {
 		this.assertNotDisposed();

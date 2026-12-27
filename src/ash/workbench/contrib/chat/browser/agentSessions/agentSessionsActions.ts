@@ -452,15 +452,10 @@ export function registerAgentSessionActions(): void {
 			let id = requested;
 			if (!id) {
 				if (!archived.length) throw new Error(localize('chatSession.archived.none', 'No archived sessions are available.'));
-				using resources = new DisposableStore();
-				const picker = resources.add(input.createQuickPick<IQuickPickItem & { sessionId: string; }>());
-				picker.ariaLabel = picker.placeholder = localize('chatSession.delete.pick', 'Choose an archived session to delete');
-				picker.items = archived.map(session => ({ label: session.title, sessionId: session.sessionId }));
-				id = await new Promise<string | undefined>(resolve => {
-					resources.add(picker.onDidAccept(() => { const item = picker.selectedItems[0]; if (item) { resolve(item.sessionId); picker.hide(); } }));
-					resources.add(picker.onDidHide(() => resolve(undefined)));
-					picker.show();
+				const selected = await input.pick(archived.map(session => ({ label: session.title, sessionId: session.sessionId })), {
+					placeHolder: localize('chatSession.delete.pick', 'Choose an archived session to delete'),
 				});
+				id = selected?.sessionId;
 			}
 			if (!id) return;
 			const session = sessions.sessions.find(candidate => candidate.sessionId === id);

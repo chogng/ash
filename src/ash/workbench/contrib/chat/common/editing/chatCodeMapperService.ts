@@ -1,4 +1,4 @@
-import { DeferredPromise, raceCancellationError } from '../../../../../base/common/async.js';
+import { DeferredPromise, IntervalTimer, raceCancellationError } from '../../../../../base/common/async.js';
 import { findLast } from '../../../../../base/common/arraysFind.js';
 import type { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { canceled } from '../../../../../base/common/errors.js';
@@ -102,12 +102,11 @@ class ChatCodeMapperProvider {
 		};
 		// A captured remote owner may retire without a local transport event.
 		let checking = false;
-		const watch = setInterval(() => {
+		lifetime.add(new IntervalTimer()).cancelAndSet(() => {
 			if (checking) return;
 			checking = true;
 			void assertCurrent().catch(() => { abort.abort(); notify(); }).finally(() => { checking = false; });
 		}, 1000);
-		lifetime.add(toDisposable(() => clearInterval(watch)));
 		await assertCurrent();
 		const origin = await raceCancellationError(this.chat.readThread(source.sessionId, source.threadId), abort.signal);
 		await assertCurrent();

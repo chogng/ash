@@ -1,5 +1,5 @@
 import { IndexedDB } from '../../../../../base/browser/indexedDB.js';
-import { decodeBase64, encodeBase64, VSBuffer } from '../../../../../base/common/buffer.js';
+import { decodeBase64Strict, encodeBase64, VSBuffer } from '../../../../../base/common/buffer.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { validateJsonValue, type JsonValue } from '../../../../../base/common/jsonValue.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -133,8 +133,9 @@ export class McpChatArchive extends Disposable implements IChatSessionArchive {
 			for (let start = 0, index = 0; start < bytes; start += pageSize, index++) {
 				const result = await this.invoke({ action: 'read', transferId, index }, signal);
 				const encoded = text(result.data, 174764);
-				const chunk = decodeBase64(encoded);
-				if (chunk.byteLength !== Math.min(pageSize, bytes - start) || encoded !== encodeBase64(chunk)) throw invalid();
+				let chunk: VSBuffer;
+				try { chunk = decodeBase64Strict(encoded); } catch { throw invalid(); }
+				if (chunk.byteLength !== Math.min(pageSize, bytes - start)) throw invalid();
 				output.set(chunk.buffer, start);
 			}
 			finished = true;

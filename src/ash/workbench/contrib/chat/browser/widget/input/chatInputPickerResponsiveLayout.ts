@@ -1,5 +1,6 @@
+import { observeMutations, observeResize } from '../../../../../../base/browser/observer.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
-import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
 
 // Preserve a readable model name in toolbars that only compact the Agent picker.
 const minimumReadableModelWidth = 48;
@@ -11,7 +12,7 @@ export interface IChatInputPickerResponsiveLayoutItem {
 /** Keeps the chat input pickers readable as their toolbar changes width. */
 export class ChatInputPickerResponsiveLayout extends Disposable {
 	private readonly relayout = this._register(new RunOnceScheduler(() => this.layout(), 0));
-	private readonly resizeObserver: ResizeObserver;
+	private readonly observers = this._register(new DisposableStore());
 	private footer: {
 		readonly element: HTMLElement;
 		readonly getGroups: () => readonly (readonly IChatInputPickerResponsiveLayoutItem[])[];
@@ -19,20 +20,18 @@ export class ChatInputPickerResponsiveLayout extends Disposable {
 
 	constructor(private readonly toolbar: HTMLElement) {
 		super();
-		this.resizeObserver = new ResizeObserver(() => this.relayout.schedule());
-		this.resizeObserver.observe(toolbar);
-		this._register(toDisposable(() => this.resizeObserver.disconnect()));
+		this.observers.add(observeResize(toolbar, () => this.relayout.schedule()));
 	}
 
 	public setFooter(element: HTMLElement, getGroups: () => readonly (readonly IChatInputPickerResponsiveLayoutItem[])[]): void {
 		this.footer = { element, getGroups };
 		this.toolbar.querySelector('.ash-chat-input-agent-selector.compact')?.classList.remove('compact');
-		this.resizeObserver.unobserve(this.toolbar);
-		this.resizeObserver.observe(element);
+		this.observers.clear();
+		this.observers.add(observeResize(element, () => this.relayout.schedule()));
 		// Labels and visibility can change while the footer retains the same width.
-		const observer = new element.ownerDocument.defaultView!.MutationObserver(() => this.relayout.schedule());
-		observer.observe(element, { subtree: true, childList: true, characterData: true, attributeFilter: ['hidden'] });
-		this._register(toDisposable(() => observer.disconnect()));
+		this.observers.add(observeMutations(element, () => this.relayout.schedule(), {
+			subtree: true, childList: true, characterData: true, attributeFilter: ['hidden'],
+		}));
 		this.relayout.schedule();
 	}
 

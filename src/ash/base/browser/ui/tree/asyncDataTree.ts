@@ -29,6 +29,8 @@ interface AsyncDataTreeCommonOptions<T> {
 	readonly sorter?: TreeSorter<T>;
 	readonly filter?: TreeFilter<T>;
 	readonly collapseByDefault?: (element: T) => boolean;
+	/** Read expanded branches together on root refresh so IDs can move between parents. Folded branches stay lazy. */
+	readonly atomicRefresh?: boolean;
 	readonly isIncompressible?: (element: T) => boolean;
 	readonly onWillRender?: () => void;
 	readonly reuseRows?: boolean;
@@ -177,7 +179,7 @@ abstract class AbstractAsyncDataTree<TInput, T, TOptions extends AsyncDataTreeCo
 	private nextChildRead = 0;
 	private readonly _onDidChangeLoadState = this._register(new Emitter<AsyncDataTreeLoadStateEvent<T>>());
 	private readonly _onDidError = this._register(new Emitter<AsyncDataTreeErrorEvent<T>>());
-	private readonly states = new Map<string, AsyncNodeState<T>>();
+	private states = new Map<string, AsyncNodeState<T>>();
 	private rootChildren: readonly string[] = [];
 	private input: TInput | undefined;
 	private generatedId = 0;
@@ -355,6 +357,10 @@ abstract class AbstractAsyncDataTree<TInput, T, TOptions extends AsyncDataTreeCo
 			.then(() => this.readChildren(parent, () => this.isCurrentRequest(requestKey, request)))
 			.then(async children => {
 				if (!this.isCurrentRequest(requestKey, request)) return;
+				if (parentId === undefined && this.options.atomicRefresh && options.recursive !== false) {
+					await this.refreshExpanded(children, request);
+					return;
+				}
 				this.replaceChildren(parentId, [...children]);
 				const resolvedCompact = new Set<string>();
 				if (this.compressionEnabled && this.options.isIncompressible) {
@@ -406,6 +412,44 @@ abstract class AbstractAsyncDataTree<TInput, T, TOptions extends AsyncDataTreeCo
 		if (parentId !== undefined) this.tree.rerender(parent as T);
 		start?.();
 		await promise;
+	}
+
+	private async refreshExpanded(roots: Iterable<T>, request: AsyncTreeRequest): Promise<void> {
+		const current = () => this.isCurrentRequest(undefined, request);
+		const states = new Map<string, AsyncNodeState<T>>();
+		const unresolved = new Set<AsyncNodeState<T>>();
+		const collect = (elements: Iterable<T>, parentId?: string): string[] => {
+			const ids: string[] = [];
+			for (const element of elements) {
+				const id = this.getId(element);
+				if (states.has(id)) throw new Error(`Duplicate tree node ID: ${id}`);
+				const node = { id, element, parentId, hasChildren: this.dataSource.hasChildren(element), children: undefined };
+				states.set(id, node);
+				ids.push(id);
+				if (node.hasChildren) unresolved.add(node);
+			}
+			return ids;
+		};
+		const ids = collect(roots);
+		// Recheck folded branches after each await. A user can expand one while another is loading.
+		while (current()) {
+			const expanded = [...unresolved].filter(({ element }) =>
+				(this.tree.isCollapsed(element) ?? this.options.collapseByDefault?.(element)) === false);
+			if (!expanded.length) break;
+			await Promise.all(expanded.map(async node => {
+				unresolved.delete(node);
+				const children = await this.readChildren(node.element, current);
+				if (current()) states.set(node.id, { ...node, children: collect(children, node.id) });
+			}));
+		}
+		if (!current()) return;
+		// Keep the old view live until every read and identity check succeeds. Input during the read wins.
+		const viewState = this.getViewState();
+		for (const id of this.requests.keys()) if (id !== undefined) this.requests.delete(id);
+		this.states = states;
+		this.rootChildren = ids;
+		this.render();
+		this.restoreLoadedState(viewState);
 	}
 
 	private restoreLoadedState(state: IAsyncDataTreeViewState): void {

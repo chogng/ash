@@ -53,7 +53,7 @@ export class LanguageService extends Disposable implements IAshLanguageService {
 		return this.languages.resolveLanguageId(input);
 	}
 
-	isRegisteredLanguageId(languageId: string | null | undefined): boolean { return languageId !== null && languageId !== undefined && this.languages.get(languageId) !== undefined; }
+	isRegisteredLanguageId(languageId: string | null | undefined): boolean { return this.languages.isRegisteredLanguageId(languageId); }
 	getRegisteredLanguageIds(): string[] { return this.languages.getRegisteredLanguageIds(); }
 	getSortedRegisteredLanguageNames(): ILanguageNameIdPair[] { return this.languages.getSortedRegisteredLanguageNames(); }
 	getLanguageName(languageId: string): string | null { return this.languages.getLanguageName(languageId); }

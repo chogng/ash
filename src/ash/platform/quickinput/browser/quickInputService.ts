@@ -1,7 +1,7 @@
 import { containingDialog } from '../../../base/browser/ui/contextview/overlay.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { Emitter } from '../../../base/common/event.js';
-import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { addDisposableListener, getActiveElement, isHTMLElement } from '../../../base/browser/dom.js';
 import { onWillUnregisterWindow } from '../../../base/browser/window.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../contextkey/browser/contextKeyService.js';
@@ -9,7 +9,7 @@ import type { IContextKey } from '../../contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { ILayoutService } from '../../layout/browser/layoutService.js';
 import type { IQuickAccessController } from '../common/quickAccess.js';
-import { QuickInputHideReason, QuickInputType, QuickPickFocus, type IInputOptions, type IKeyMods, type IQuickInput, type IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickPickOptions, type IQuickWidget } from '../common/quickInput.js';
+import { QuickInputHideReason, QuickInputType, QuickPickFocus, type IInputOptions, type IPickOptions, type QuickPickInput, type QuickPickItems, type IKeyMods, type IQuickInput, type IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickPickOptions, type IQuickWidget } from '../common/quickInput.js';
 import { endOfQuickInputBoxContext, inQuickInputContext, quickInputFocusContext, quickInputTypeContextKey } from './quickInput.js';
 import { QuickAccessController } from './quickAccess.js';
 import { QuickInputController } from './quickInputController.js';
@@ -156,6 +156,48 @@ export class QuickInputService extends Disposable implements IQuickInputService 
 
 	public createQuickTree<T extends IQuickTreeItem>(): IQuickTree<T> {
 		return this.controller.createQuickTree<T>();
+	}
+
+	public pick<T extends IQuickPickItem>(picks: QuickPickItems<T>, options: IPickOptions<T> & { canPickMany: true; }, token?: CancellationToken): Promise<T[] | undefined>;
+	public pick<T extends IQuickPickItem>(picks: QuickPickItems<T>, options?: IPickOptions<T> & { canPickMany?: false; }, token?: CancellationToken): Promise<T | undefined>;
+	public async pick<T extends IQuickPickItem>(picks: QuickPickItems<T>, options: IPickOptions<T> = {}, token: CancellationToken = CancellationToken.None): Promise<T | T[] | undefined> {
+		if (token.isCancellationRequested) {
+			if (!Array.isArray(picks)) void Promise.resolve(picks).catch(() => undefined);
+			return undefined;
+		}
+		using lifetime = new DisposableStore();
+		const picker = lifetime.add(this.createQuickPick<T>());
+		picker.title = options.title;
+		picker.placeholder = options.placeHolder ?? '';
+		picker.ariaLabel = options.ariaLabel ?? options.placeHolder ?? options.title ?? picker.ariaLabel;
+		picker.canSelectMany = !!options.canPickMany;
+		picker.canAcceptInBackground = !!options.canAcceptInBackground;
+		picker.ignoreFocusOut = !!options.ignoreFocusLost;
+		picker.sortByLabel = options.sortByLabel ?? true;
+		return await new Promise<T | T[] | undefined>((resolve, reject) => {
+			const setItems = (items: readonly QuickPickInput<T>[]) => {
+				if (lifetime.isDisposed) return;
+				picker.items = items;
+				if (options.activeItem) picker.activeItems = [options.activeItem];
+				picker.busy = false;
+			};
+			lifetime.add(picker.onDidHide(() => resolve(undefined)));
+			lifetime.add(picker.onDidAccept(() => {
+				if (picker.busy || token.isCancellationRequested) return;
+				const selected = picker.selectedItems;
+				if (!options.canPickMany && !selected.length) return;
+				resolve(options.canPickMany ? [...selected] : selected[0]);
+				picker.hide();
+			}));
+			if (Array.isArray(picks)) setItems(picks);
+			else {
+				picker.busy = true;
+				void Promise.resolve(picks).then(setItems).catch(reject);
+			}
+			lifetime.add(token.onCancellationRequested(() => { resolve(undefined); picker.hide(); }));
+			if (token.isCancellationRequested) resolve(undefined);
+			else picker.show();
+		});
 	}
 
 	public input(options: IInputOptions = {}, token: CancellationToken = CancellationToken.None): Promise<string | undefined> {

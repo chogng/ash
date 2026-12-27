@@ -1,4 +1,4 @@
-import type { IListElementRenderDetails, IListVirtualDelegate, ListAccessibilityProvider } from '../list/list.js';
+import type { IListElementRenderDetails, IListViewportAnchor, IListVirtualDelegate, ListAccessibilityProvider } from '../list/list.js';
 import { RowCache, type IRow } from '../list/rowCache.js';
 import type { DynamicTreeOptions, IFindWidgetStyles } from './abstractTree.js';
 import type { IListStyles } from '../list/listWidget.js';
@@ -343,6 +343,9 @@ export class ObjectTree<TNode> extends Disposable {
 	}
 
 	get contentHeight(): number { return this.tree.contentHeight; }
+	get scrollable() { return this.tree.scrollable; }
+	layoutViewport(anchor?: 'bottom' | IListViewportAnchor): void { this.tree.layoutViewport(anchor); }
+	getViewportAnchor(edge: 'top' | 'bottom' = 'top') { return this.tree.getViewportAnchor(edge); }
 	indexOfId(id: string): number { return this.tree.indexOfId(id); }
 	elementAt(position: number): TNode | undefined { return this.tree.elementAt(position); }
 	measureRows(width: number | undefined, measurements: readonly [string, number][]): boolean { return this.tree.measureRows(width, measurements); }
@@ -364,6 +367,7 @@ export class ObjectTree<TNode> extends Disposable {
 	clearFind(): void { this.tree.clearFind(); }
 
 	updateElementHeight(id: string, height: number | undefined): void { this.tree.updateElementHeight(id, height); }
+	getStickyScrollState(headers: readonly { id: string; }[]) { return this.tree.getStickyScrollState(headers); }
 	getElementTop(id: string): number | undefined { return this.tree.getElementTop(id); }
 
 	private render(structureChanged: boolean, visibleSplice?: TreeVisibleSplice<ObjectTreeNode<TNode>>): void {

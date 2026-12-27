@@ -18,6 +18,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { quickInputServiceTestControls } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { IQuickInputService, QuickInputHideReason, type IQuickPick, type IQuickPickDidAcceptEvent, type IQuickInputHideEvent, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
@@ -169,6 +170,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 		},
 	} as unknown as IChatService);
 	services.registerInstance(IQuickInputService, {
+		pick: quickInputServiceTestControls.pick,
 		createQuickPick<T extends IQuickPickItem>(): IQuickPick<T> {
 			const accept = new Emitter<IQuickPickDidAcceptEvent>();
 			const hide = new Emitter<IQuickInputHideEvent>();

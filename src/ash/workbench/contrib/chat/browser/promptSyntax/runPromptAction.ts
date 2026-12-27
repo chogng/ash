@@ -1,9 +1,10 @@
+import { disposableTimeout } from '../../../../../base/common/async.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ResourceContext } from '../../../../common/contextkeys.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
-import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -11,17 +12,14 @@ import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/cha
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import type { SkillSelectorDefinition } from '../../../../services/chat/common/chatService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { visibleSkillSelectors } from '../../common/skillSelectors.js';
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
 import { IChatWidgetService } from '../chat.js';
 
-interface SkillPick extends IQuickPickItem { readonly definition: SkillSelectorDefinition; }
 
 function sameSkill(a: SkillReference, b: SkillReference): boolean {
 	return a.id.source === b.id.source && a.id.name === b.id.name && a.version.digest === b.version.digest;
@@ -71,8 +69,7 @@ async function runSkill(accessor: ServicesAccessor, current: boolean): Promise<v
 	if (!ready()) {
 		using readiness = new DisposableStore();
 		await new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error(localize('prompt.run.notReady', 'The new chat’s Skill list is not ready. Try again when the chat finishes loading.'))), 15_000);
-			readiness.add(toDisposable(() => clearTimeout(timer)));
+			disposableTimeout(() => reject(new Error(localize('prompt.run.notReady', 'The new chat’s Skill list is not ready. Try again when the chat finishes loading.'))), 15_000, readiness);
 			readiness.add(cancellation.token.onCancellationRequested(() => reject(new CancellationError())));
 			readiness.add(model.onDidChange(() => { if (ready()) resolve(); }));
 			if (ready()) resolve();
@@ -83,17 +80,11 @@ async function runSkill(accessor: ServicesAccessor, current: boolean): Promise<v
 	const available = required ? model.inputState.skillSelectors : visibleSkillSelectors(model.inputState.skillSelectors);
 	let selected = required ? available.find(skill => sameSkill(skill.skill, required)) : undefined;
 	if (!required && available.length) {
-		const picker = lifetime.add(quickInput.createQuickPick<SkillPick>());
 		const items = available.map(definition => ({ label: `$${definition.name}`, description: definition.source, detail: definition.description, definition }));
-		picker.items = items;
-		picker.placeholder = picker.ariaLabel = localize('prompt.run.chooseSkill', 'Choose a Skill to run in this new chat');
-		lifetime.add(picker.onDidChangeValue(value => { picker.items = filterQuickPickItems(items, value); }));
-		selected = await new Promise<SkillSelectorDefinition | undefined>(resolve => {
-			lifetime.add(picker.onDidAccept(() => { const item = picker.selectedItems[0]; if (item) { resolve(item.definition); picker.hide(); } }));
-			lifetime.add(picker.onDidHide(() => resolve(undefined)));
-			lifetime.add(cancellation.token.onCancellationRequested(() => { resolve(undefined); picker.hide(); }));
-			picker.show();
-		});
+		const picked = await quickInput.pick(items, {
+			placeHolder: localize('prompt.run.chooseSkill', 'Choose a Skill to run in this new chat'),
+		}, cancellation.token);
+		selected = picked?.definition;
 	}
 	assertCurrent();
 	if (!selected) {

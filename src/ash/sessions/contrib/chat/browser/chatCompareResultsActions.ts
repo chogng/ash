@@ -1,4 +1,3 @@
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -54,22 +53,13 @@ registerAction2(class CompareChatVersionResultsAction extends Action2 {
 });
 
 async function pickVersion(quickInput: IQuickInputService, session: ISession, pairs: readonly ChatRequestVersionPair[]): Promise<ChatRequestVersionPair | undefined> {
-	const store = new DisposableStore();
-	try {
-		const picker = store.add(quickInput.createQuickPick<{ readonly pair: ChatRequestVersionPair; readonly label: string; readonly description?: string; }>());
-		picker.ariaLabel = picker.placeholder = localize('sessions.requestVersions.pick', 'Choose a version to compare with the original run');
-		picker.sortByLabel = false;
-		picker.items = pairs.map((pair, index) => ({
-			pair,
-			label: localize('sessions.requestVersions.pickLabel', 'Version {0}', index + 1),
-			description: session.getChat(pair.alternate.threadId)?.title.get(),
-		}));
-		return await new Promise(resolve => {
-			store.add(picker.onDidAccept(() => resolve(picker.selectedItems[0]?.pair)));
-			store.add(picker.onDidHide(() => resolve(undefined)));
-			picker.show();
-		});
-	} finally {
-		store.dispose();
-	}
+	const selected = await quickInput.pick(pairs.map((pair, index) => ({
+		pair,
+		label: localize('sessions.requestVersions.pickLabel', 'Version {0}', index + 1),
+		description: session.getChat(pair.alternate.threadId)?.title.get(),
+	})), {
+		placeHolder: localize('sessions.requestVersions.pick', 'Choose a version to compare with the original run'),
+		sortByLabel: false,
+	});
+	return selected?.pair;
 }

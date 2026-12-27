@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { Keybinding, logicalKey } from '../../../../../base/common/keybindings.js';
@@ -12,7 +13,7 @@ import { ChatRequestQueueKind } from '../../../../services/chat/common/chatServi
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { IChatWidgetService, type IChatWidget } from '../chat.js';
 import { IChatService, type QueuedMessage, type QueueMessageTarget } from '../../../../services/chat/common/chatService.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
@@ -127,28 +128,19 @@ async function selectMessage(accessor: ServicesAccessor, value?: unknown, immedi
 	}
 	if (!messages.length) { notifications.info(localize('chat.queue.empty', 'This chat has no queued messages.')); return; }
 	using lifetime = new DisposableStore();
-	const picker = lifetime.add(quickInput.createQuickPick<IQuickPickItem & { message: QueuedMessage; }>());
-	picker.title = localize('chat.queue.choose', 'Choose a queued message');
-	picker.ariaLabel = picker.title;
-	picker.placeholder = localize('chat.queue.chooseHint', 'Messages are listed in queue order. Escape keeps the queue unchanged.');
-	picker.sortByLabel = false;
-	picker.items = messages.map(message => ({
+	const cancellation = lifetime.add(new CancellationTokenSource());
+	lifetime.add(widget.onDidHide(() => cancellation.cancel()));
+	lifetime.add(widget.onDidChangeViewModel(() => { if (!current()) cancellation.cancel(); }));
+	const title = localize('chat.queue.choose', 'Choose a queued message');
+	const selected = await quickInput.pick(messages.map(message => ({
 		label: message.text.replace(/\s+/gu, ' ').trim() || localize('chat.queue.contextOnly', 'Message with attached context'),
 		description: message.status === 'paused' ? localize('chat.queue.paused', 'Paused') : message.status === 'rejected' ? localize('chat.queue.rejected', 'Failed') : localize('chat.queue.pending', 'Queued'),
 		detail: localize('chat.queue.contextCount', '{0} attached inputs', message.contextCount), message,
-	}));
-	return await new Promise(resolve => {
-		lifetime.add(widget.onDidHide(() => picker.hide()));
-		lifetime.add(widget.onDidChangeViewModel(() => { if (!current()) picker.hide(); }));
-		lifetime.add(picker.onDidAccept(() => {
-			const item = picker.selectedItems[0];
-			if (!item || !current()) return;
-			resolve({ message: item.message, widget });
-			picker.hide();
-		}));
-		lifetime.add(picker.onDidHide(() => resolve(undefined)));
-		picker.show();
-	});
+	})), {
+		title, ariaLabel: title, sortByLabel: false,
+		placeHolder: localize('chat.queue.chooseHint', 'Messages are listed in queue order. Escape keeps the queue unchanged.'),
+	}, cancellation.token);
+	return selected && current() ? { message: selected.message, widget } : undefined;
 }
 
 

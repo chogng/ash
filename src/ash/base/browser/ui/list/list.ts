@@ -23,6 +23,11 @@ export interface IListRenderer<T, TTemplateData> {
 	disposeTemplate(templateData: TTemplateData): void;
 }
 
+export interface IListViewportAnchor {
+	readonly id: string;
+	readonly viewportTop: number;
+}
+
 export interface DynamicListOptions<T> {
 	readonly supportDynamicHeights: true;
 	readonly ariaLabel?: string;
@@ -31,8 +36,8 @@ export interface DynamicListOptions<T> {
 	/** Omit for rows addressed by position, such as blank lines in a large grid. */
 	readonly getId?: (item: T) => string;
 	readonly getHeight: (item: T) => number;
-	/** Native scroll host. The caller decides when to reconcile during its layout pass. */
-	readonly viewport: HTMLDivElement;
+	/** Omit to let the list create its own ScrollableElement. Hosted rows share an existing viewport. */
+	readonly viewport?: HTMLDivElement;
 	/** Keep native text selections and their intervening rows attached. */
 	readonly userSelection?: boolean;
 	/** Extra tab stops on either side of an offscreen focused or selected row. */
@@ -40,14 +45,15 @@ export interface DynamicListOptions<T> {
 	/** Observe the viewport and the border boxes of mounted rows while windowing. */
 	readonly onDidResize?: (entries: readonly ResizeObserverEntry[]) => void;
 	/** Hosted rows share scrolling with their parent. Sheet also supplies the owners of merged cells. */
-	readonly getRenderRange?: () => (VirtualRange & { additionalRows?: Iterable<number> }) | undefined;
+	readonly getRenderRange?: () => (VirtualRange & { additionalRows?: Iterable<number>; }) | undefined;
+	/** Supplying a pending scroll position lets the owner coordinate layout with its own rendering pass. */
 	readonly getScrollTop?: () => number;
 	readonly overscan?: () => number;
 	readonly neighbors?: () => number;
 	/** Keep active content such as editors and media attached across scrolls. */
 	readonly keepMounted?: (id: string) => boolean;
-	/** Pointer origin before the browser has updated the native selection. */
-	readonly selectionStart?: () => string | undefined;
+	/** Reconcile pinned rows after the native selection or its pointer origin changes. */
+	readonly onDidChangePinnedRows?: () => void;
 
 	/** Snapshot state for the entire batch before removing any nodes. */
 	readonly beforeRemove?: (ids: readonly string[]) => void;

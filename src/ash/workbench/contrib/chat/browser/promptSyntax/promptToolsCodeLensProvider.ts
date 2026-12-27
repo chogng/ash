@@ -1,4 +1,4 @@
-import type { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
@@ -87,22 +87,13 @@ async function selectTools(accessor: ServicesAccessor, editorId: string, model: 
 		}
 	}
 	using lifetime = new DisposableStore();
-	const picker = lifetime.add(quickInput.createQuickPick<{ label: string; description: string; }>());
-	picker.title = picker.ariaLabel = localize('prompt.tools.selectField', 'Select Tools for {0}', field.key);
-	picker.canSelectMany = true;
-	picker.items = [...entries.values()];
-	picker.selectedItems = field.names.map(name => entries.get(name)!);
-	lifetime.add(editor.onDidChangeModel(() => picker.hide()));
-	lifetime.add(editor.onDidDispose(() => picker.hide()));
-	lifetime.add(model.onDidChangeContent(() => picker.hide()));
-	const selected = await new Promise<readonly { label: string; }[] | undefined>(resolve => {
-		lifetime.add(picker.onDidHide(() => resolve(undefined)));
-		lifetime.add(picker.onDidAccept(() => {
-			resolve([...picker.selectedItems]);
-			picker.hide();
-		}));
-		picker.show();
-	});
+	const cancellation = lifetime.add(new CancellationTokenSource());
+	lifetime.add(editor.onDidChangeModel(() => cancellation.cancel()));
+	lifetime.add(editor.onDidDispose(() => cancellation.cancel()));
+	lifetime.add(model.onDidChangeContent(() => cancellation.cancel()));
+	const selected = await quickInput.pick([...entries.values()].map(item => ({ ...item, picked: field.names.includes(item.label) })), {
+		title: localize('prompt.tools.selectField', 'Select Tools for {0}', field.key), canPickMany: true,
+	}, cancellation.token);
 	if (!selected || !current()) return;
 	const names = selected.map(item => item.label);
 	if (names.length === field.names.length && names.every((name, index) => name === field.names[index])) return;

@@ -1,4 +1,3 @@
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -104,14 +103,8 @@ export class OpenChatInWorkspaceAction extends Action2 {
 			notifications.info(localize('chat.transfer.noTrustedWorkspace', 'No other trusted local workspace is available in your recent workspaces.'));
 			return;
 		}
-		using lifetime = new DisposableStore();
-		const picker = lifetime.add(input.createQuickPick<typeof candidates[number]>());
-		picker.placeholder = localize('chat.transfer.pickWorkspace', 'Select a trusted workspace to open this chat');
-		picker.items = candidates;
-		const selected = await new Promise<typeof candidates[number] | undefined>(resolve => {
-			lifetime.add(picker.onDidAccept(() => { resolve(picker.selectedItems[0]); picker.hide(); }));
-			lifetime.add(picker.onDidHide(() => resolve(undefined)));
-			picker.show();
+		const selected = await input.pick(candidates, {
+			placeHolder: localize('chat.transfer.pickWorkspace', 'Select a trusted workspace to open this chat'),
 		});
 		if (!selected || !(await trust.getUriTrustInfo(selected.uri)).trusted || navigation.revision !== revision
 			|| workspaceIdentity(workspaceContext.getWorkspace())?.toString() !== currentUri) { return; }

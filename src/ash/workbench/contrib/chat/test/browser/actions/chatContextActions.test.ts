@@ -165,7 +165,10 @@ suite('chatContextActions browser component', () => {
 			const picker = page.getByRole('dialog');
 			await picker.getByRole('combobox').fill(chinese ? '其他上下文来源' : 'Other context sources');
 			await page.keyboard.press('Enter');
-			await picker.getByRole('option', { name: 'Extension records', exact: true }).press('Enter');
+			const records = picker.getByRole('option', { name: 'Extension records', exact: true });
+			await expect(records).toBeVisible();
+			await expect(picker).toHaveClass(/\banchored\b/);
+			await records.press('Enter');
 			await expect(picker.getByRole('option', { name: 'Extension record', exact: true })).toBeVisible();
 			await page.keyboard.press('Enter');
 			const source = page.getByRole('button', { name: chinese ? '打开 Extension record' : 'Open Extension record', exact: true });

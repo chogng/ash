@@ -2,14 +2,15 @@ import { CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { toError } from '../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
-import { type TextModel } from '../model/textModel.js';
+import type { ITextModel } from '../model.js';
+import { TextModel } from '../model/textModel.js';
 import { type DiffSnapshotAlignment, type IDocumentDiffProvider, type IDocumentDiffProviderOptions } from './documentDiffProvider.js';
 import { readReviewPatch } from './reviewSnapshot.js';
 import { toLineDiff, type LineDiff } from './lineDiff.js';
 
 export interface DiffModelOptions {
-	readonly original: TextModel;
-	readonly modified: TextModel;
+	readonly original: ITextModel;
+	readonly modified: ITextModel;
 	readonly diffProvider: IDocumentDiffProvider;
 	readonly diffOptions: IDocumentDiffProviderOptions;
 	/** A provider patch is only valid for the initial snapshot. */
@@ -56,17 +57,25 @@ export class DiffModel extends Disposable {
 	private requestGeneration = 0;
 	private _state: DiffModelState;
 	private diffOptions: IDocumentDiffProviderOptions;
+	readonly original: TextModel;
+	readonly modified: TextModel;
 
 	readonly onDidChange: Event<DiffModelState> = this.changeEmitter.event;
 
 	constructor(private readonly options: DiffModelOptions) {
 		super();
 		validateOptions(options);
+		// Inline and multi-diff views require the editor's token and tracked range implementations.
+		if (!(options.original instanceof TextModel) || !(options.modified instanceof TextModel)) {
+			throw new TypeError('Diff views require editor text models');
+		}
+		this.original = options.original;
+		this.modified = options.modified;
 		this.diffOptions = options.diffOptions;
 		this._state = Object.freeze({
 			kind: 'loading',
-			originalVersion: options.original.version,
-			modifiedVersion: options.modified.version,
+			originalVersion: options.original.getVersionId(),
+			modifiedVersion: options.modified.getVersionId(),
 		});
 		this._register(options.original.onDidChangeContent(() => this.refresh()));
 		this._register(options.modified.onDidChangeContent(() => this.refresh()));
@@ -80,14 +89,6 @@ export class DiffModel extends Disposable {
 			this.activeRequest = undefined;
 		}));
 		this.refresh();
-	}
-
-	get original(): TextModel {
-		return this.options.original;
-	}
-
-	get modified(): TextModel {
-		return this.options.modified;
 	}
 
 	get state(): DiffModelState {
@@ -136,7 +137,7 @@ export class DiffModel extends Disposable {
 				generation === 1 ? this.options.initialAlignment : undefined,
 			);
 			if (!this.isCurrentRequest(generation, source, originalVersion, modifiedVersion)) return;
-			const diff = toLineDiff(result, this.original.lineCount, this.modified.lineCount);
+			const diff = toLineDiff(result, this.original.getLineCount(), this.modified.getLineCount());
 			source.dispose();
 			this.activeRequest = undefined;
 			this.setState(Object.freeze({

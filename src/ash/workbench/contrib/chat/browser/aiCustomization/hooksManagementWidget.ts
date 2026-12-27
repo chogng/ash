@@ -990,15 +990,10 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 	}
 
 	private async pickTarget(items: readonly { label: string; target: HookConfigurationTarget; }[]): Promise<HookConfigurationTarget | undefined> {
-		using picker = this.quickInput.createQuickPick<typeof items[number]>();
-		using listeners = new DisposableStore();
-		picker.items = items;
-		picker.ariaLabel = picker.placeholder = this.label('selectProjectConfig', 'Select a project configuration file');
-		return await new Promise(resolve => {
-			listeners.add(picker.onDidAccept(() => resolve(picker.selectedItems[0]?.target)));
-			listeners.add(picker.onDidHide(() => resolve(undefined)));
-			picker.show();
+		const selected = await this.quickInput.pick(items, {
+			placeHolder: this.label('selectProjectConfig', 'Select a project configuration file'),
 		});
+		return selected?.target;
 	}
 
 	private async viewBuiltins(event: HookEvent, entries: readonly HookEntry[]): Promise<void> {

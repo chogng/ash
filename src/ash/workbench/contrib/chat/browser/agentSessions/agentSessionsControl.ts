@@ -21,7 +21,6 @@ import {
 	AgentSessionsDataSource,
 	AgentSessionsDragAndDrop,
 	AgentSessionsKeyboardNavigationLabelProvider,
-	agentSessionSectionId,
 } from './agentSessionsViewer.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -139,8 +138,8 @@ export class AgentSessionsControl extends Disposable {
 				multipleSelectionSupport: false,
 				indent: 0,
 				indentGuides: 'none',
-				// Each section refreshes independently; resource-only IDs need atomic reparenting in AsyncDataTree first.
-				identityProvider: { getId: item => isAgentSessionSection(item) ? `section:${item.id}` : `session:${agentSessionSectionId(item)}:${item.id}` },
+				atomicRefresh: true,
+				identityProvider: { getId: item => isAgentSessionSection(item) ? `section:${item.id}` : `session:${item.id}` },
 				collapseByDefault: item => isAgentSessionSection(item) && storage.getBoolean(`chat.agentSessions.collapsed.${encodeURIComponent(item.id)}`, StorageScope.PROFILE, false),
 				getHeight: elements => isAgentSessionSection(elements[0]!) ? 28 : 64,
 				expandOnlyOnTwistieClick: elements => !isAgentSessionSection(elements[0]!),
@@ -288,10 +287,7 @@ export class AgentSessionsControl extends Disposable {
 				}));
 			}
 			const treeHadFocus = this.sessionsList.domNode.contains(this.element.ownerDocument.activeElement);
-			const revision = this.focusRevision;
-			const focused = this.sessionsList.focus;
-			const focusedSessionId = focused && !isAgentSessionSection(focused) ? focused.id : undefined;
-			if (this.sessionsList.getInput()) await this.sessionsList.updateChildren(this.model, { deferIfCollapsed: true });
+			if (this.sessionsList.getInput()) await this.sessionsList.updateChildren();
 			else {
 				await this.sessionsList.setInput(this.model);
 			}
@@ -310,9 +306,6 @@ export class AgentSessionsControl extends Disposable {
 				if (!searching && this.sectionsBeforeSearch?.get(item.id) === true) {
 					this.sessionsList.collapse(item);
 				}
-				if (this.sessionsList.isCollapsed(section.element as AgentSessionListItem) === false && !section.children?.length) {
-					await this.sessionsList.updateChildren(section.element as AgentSessionListItem);
-				}
 			}
 			if (this.isDisposed || !this.visible) {
 				return false;
@@ -321,15 +314,7 @@ export class AgentSessionsControl extends Disposable {
 				this.sectionsBeforeSearch = undefined;
 			}
 			const items = this.sessionsList.getVisibleElements();
-			const previous = items.find(item => !isAgentSessionSection(item) && item.id === focusedSessionId);
 			const active = items.find(item => !isAgentSessionSection(item) && item.active);
-			// A refresh cannot replay focus captured before more recent keyboard or pointer input.
-			if (revision === this.focusRevision) {
-				const nextFocused = previous ?? (focusedSessionId ? active : undefined);
-				if (nextFocused) {
-					this.sessionsList.setFocus(nextFocused);
-				}
-			}
 			if (treeHadFocus && this.element.ownerDocument.activeElement === this.element.ownerDocument.body) {
 				this.sessionsList.domFocus();
 			}

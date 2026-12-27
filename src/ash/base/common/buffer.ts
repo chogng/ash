@@ -8,8 +8,9 @@ export class VSBuffer {
 		return new VSBuffer(new Uint8Array(byteLength));
 	}
 
-	public static wrap(actual: Uint8Array<ArrayBuffer>): VSBuffer {
-		return new VSBuffer(actual);
+	/** Keep ordinary byte views intact and snapshot shared memory for ArrayBuffer consumers. */
+	public static wrap(actual: Uint8Array): VSBuffer {
+		return new VSBuffer(actual.buffer instanceof ArrayBuffer ? actual as Uint8Array<ArrayBuffer> : new Uint8Array(actual));
 	}
 
 	public static fromString(source: string): VSBuffer {
@@ -104,6 +105,16 @@ export function decodeBase64(encoded: string): VSBuffer {
 		append(0);
 	}
 	return VSBuffer.wrap(buffer).slice(0, unpaddedLength);
+}
+
+/**
+ * Requires standard padded base64 with zero unused bits. Protocols that accept
+ * URL-safe or unpadded input should use decodeBase64 instead.
+ */
+export function decodeBase64Strict(encoded: string): VSBuffer {
+	const result = decodeBase64(encoded);
+	if (encodeBase64(result) !== encoded) throw new SyntaxError('Noncanonical base64');
+	return result;
 }
 
 const hexChars = '0123456789abcdef';

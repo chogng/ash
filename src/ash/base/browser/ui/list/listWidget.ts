@@ -8,7 +8,8 @@ import { disposableWindowTimeout } from '../../scheduler.js';
 import { rot } from '../../../common/numbers.js';
 import { isMacintosh } from '../../../common/platform.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import type { DynamicListOptions, IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop } from './list.js';
+import type { DynamicListOptions, IListViewportAnchor, IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop } from './list.js';
+import { getTabbableElements } from '../../focus.js';
 import { ListView, type ListViewOptions } from './listView.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
@@ -130,7 +131,11 @@ export class List<T> extends Disposable {
 			this.domNode = this.view.domNode;
 			this.onDidScroll = this.view.onDidScroll;
 			this.onDidRenderRows = this.view.onDidRenderRows;
-			// Native controls own Tab, pointer selection and ARIA. Track logical focus by ID across splices.
+			// Keep native Tab order within mounted rows. Intervene only at a gap.
+			if (!options.viewport || options.focusNeighbors) {
+				this._register(addDisposableListener<KeyboardEvent>(this.element, 'keydown', event => this.onNativeTab(event, !!options.focusNeighbors)));
+			}
+			// Track logical focus by ID across splices without stealing focus from native controls.
 			this._register(addDisposableListener(this.element, 'focusin', event => {
 				const index = this.view.getRowIndex(event);
 				if (index !== undefined) this.setActiveIndex(index, event, { reveal: false });
@@ -233,10 +238,35 @@ export class List<T> extends Disposable {
 		this._register(addDisposableListener(this.element, 'focusout', () => { contextMenuKeyDown = false; this.resetNavigationPrefix(); }));
 	}
 
+	private onNativeTab(event: KeyboardEvent, retainNeighbors: boolean): void {
+		if (event.key !== 'Tab' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+		const index = this.view.getRowIndex(event);
+		if (index === undefined) return;
+		const reverse = event.shiftKey;
+		const next = index + (reverse ? -1 : 1);
+		if (next < 0 || next >= this.items.length || this.row(next)) return;
+		if (retainNeighbors) {
+			// A held key can outrun the next native scroll event.
+			this.view.rerender();
+			return;
+		}
+		const current = getTabbableElements(this.row(index)!);
+		if (current.length && (reverse ? current[0] : current.at(-1)) !== event.target) return;
+		this.reveal(next, 0);
+		const row = this.row(next);
+		if (!row) return;
+		event.preventDefault();
+		const targets = getTabbableElements(row);
+		((reverse ? targets.at(-1) : targets[0]) ?? row).focus({ preventScroll: true });
+	}
+
 	updateOptions(options: Pick<ListOptions<T>, 'smoothScrolling'>): void { this.view.updateOptions(options); }
 
 	get items(): readonly T[] { return this.view.items; }
 	get contentHeight(): number { return this.view.contentHeight; }
+	get scrollable() { return this.view.scrollable; }
+	layoutViewport(anchor?: 'bottom' | IListViewportAnchor): void { this.view.layoutViewport(anchor); }
+	getViewportAnchor(edge: 'top' | 'bottom' = 'top') { return this.view.getViewportAnchor(edge); }
 	get geometry() { return this.view.geometry; }
 	remeasureRows(sizeAt: (index: number) => number): void { this.view.remeasureRows(sizeAt); }
 	get measurements(): readonly [string, number][] { return this.view.measurements; }

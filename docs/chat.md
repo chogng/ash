@@ -10,7 +10,7 @@ VS Code 只读对照为 `../vscode/src/vs/workbench/contrib/chat`，首次参照
 
 `AgentSessionsControl` 拥有 Tree、搜索、焦点、菜单和刷新调度，通过 `element` 暴露自身 DOM。`agentSessionsViewer.ts` 拥有目录投影、行渲染、无障碍与键盘标签及编辑器拖拽；草稿的可见说明、搜索与朗读共用同一描述。拖拽取消或来源释放时回收临时 editor input，成功交给编辑器后由编辑器接管。
 
-control／viewer 仍有底层差异：当前 AsyncDataTree 逐父节点刷新时拒绝跨分组复用同一 ID，因此行身份仍包含分组，重分组后由 control 恢复逻辑焦点。上游基于资源的身份要先闭合 Tree 的跨父节点更新；模板 renderer／list delegate 也要先迁移本地 Tree 的渲染端口。审批行、provider／已读状态、仓库分组及没有本地调用方的 reveal／批量选择端口仍待对应 owner 和真实入口就绪。
+会话树以会话 ID 标识行。启用 `atomicRefresh` 后，`AsyncDataTree` 读取展开的分组，校验整棵树的 ID，再一次更新视图。置顶和重新分组时，树按 ID 保留焦点和选择。折叠分组在展开时读取，搜索结束后由 `AgentSessionsControl` 恢复分组的折叠状态。
 
 ## 会话提交与运行摘要
 
@@ -34,9 +34,9 @@ control／viewer 仍有底层差异：当前 AsyncDataTree 逐父节点刷新时
 
 2026-11-02 已确认保留 Ash 的 `CHAT_INPUT_LANGUAGE_ID`、`createChatCommandCompletionProvider`、`createChatSkillCompletionProvider` 和 `createChatFileAttachments` 入口及职责。补全读取捕获的 Stanza snapshot，沿当前命令／Skill 目录生成替换；前导空白与提交端的 trim 规则一致，接受补全复用已有分隔空格。`SlashCommandCatalog` 发布同一份命令快照的变化，`editor/chatInputCommandArgumentHint.ts` 借用它投影参数提示；提示不进入文本、撤销历史或提交内容，键入参数和只读状态会隐藏提示，目录更新、撤销和恢复可重新计算它。提示使用输入占位文字的主题 token，并通过现有 ARIA 状态和输入帮助提供同一说明。
 
-上述导出名与上游不同，不表示职责没有对应归属：命令补全对应同路径 `chatInputCompletions.ts` 的 `SlashCommandCompletions`；`BuiltinDynamicCompletions` 在上游同文件中已有同名内部类，Ash 为逐输入释放而导出。`AgentHostInputCompletionHost` 借用原 composer 的上下文和接收回调，对应上游 `agentHostInputCompletions.ts` 对输入 widget 的接入；host 技能候选的接受也归该模块。Ash 的本地 `$skill` 目录补全仍位于 `chatInputCompletions.ts`。输入语言标识对应上游 `chatEditorInputContentProvider.ts` 创建输入模型的职责；Ash 目前直接创建模型，不为无调用方的 URI 解析另加 provider。`createChatFileAttachments` 已从粘贴 provider 移入 `attachments/chatAttachmentResolveService.ts`，文件选择和拖放复用该采集入口，仍由原 composer 接收捕获结果。
+`ChatInputEditor` 通过 `IModelService` 创建输入模型，并在关闭时释放。粘贴和工作区编辑通过 `ChatInputBoxContentProvider` 查找同一 URI 的存活模型。关闭后的输入不会因延迟到达的编辑重新创建。
 
-host 查询的触发条件由 `editor/chatInputCompletionUtils.ts / isAtTriggerCharacterToken` 提供，`AgentHostInputCompletionsBase` 在读取当前模型版本后使用它：只查询 host 声明的触发词，行首斜杠命令可以继续补全参数；普通文字、邮箱中的 `@`、引用词后的空白和过期 snapshot 不发起 host 查询。注册、取消和附件状态继续由原输入及领域服务拥有。
+`AgentHostInputCompletions` 与 `AgentHostQuestionAnswerCompletions` 按窗口注册。两者通过 `AgentHostInputCompletionsBase` 跟踪会话提供方的触发字符、取消请求、核对模型版本和会话身份。普通输入可以接收资源和技能，问题回答只插入文本。命令和本地 Skill 补全继续使用 `chatInputCompletions.ts`。
 
 上下文补全也先核对捕获的模型版本，再通过同文件的 `computeCompletionRanges` 和 `getCompletionRangeWord` 区分光标前的查询与完整替换词，保留词后消息及已有分隔空格。范围工具不维护候选或草稿状态。host 补全结果沿用 App Server 的 command／skill／resource 契约。
 
@@ -46,7 +46,6 @@ host 查询的触发条件由 `editor/chatInputCompletionUtils.ts / isAtTriggerC
 
 | 上游职责                                                        | Ash 当前调用链                                                                                                                             |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `chatEditorInputContentProvider.ts` 的 URI 内容解析             | `ChatInputEditor` 创建并释放模型；粘贴的 `BulkEditService` 直接借用匹配的嵌入模型及其撤销栈，没有外部 URI resolver 消费者。                |
 | `chatInputInlineSuggestions.ts`                                 | 上游绑定 Copilot Chat provider 专属设置；Ash 没有该 provider，通用编辑器补全由原 Editor 层提供。                                           |
 | `editorHoverWrapper.ts` 和样式                                  | Agent 信息卡已由原托管 Hover／编辑器 Hover 容器承载；没有扩展 participant 的 hover action producer，不另建并行容器。                       |
 | 内联附件的 prompt rebasing                                      | Ash 的引用标签直接保存在正文中。`ChatDynamicVariableModel.variables` 提供当前偏移。`chatVariables.ts` 负责复制选区和可移交草稿的坐标投影。 |
@@ -74,7 +73,9 @@ Stanza 与 textarea 默认文本高度 40px，含工具栏默认总高 84px，�
 
 新建 Chat 使用共享注册的 `workbench.action.chat.newChat`；菜单、`/new` 与宿主调用共用 `NEW_CHAT_COMMAND_ID`。创建、显示及输入焦点均由窗口导航 owner 负责：IDE 打开原 Chat ViewPane，现代 Agent 委派已有 `sessions.newSession`，沿用当前产品模式及提供方选择策略。移动 Chat 的命令分别为 `workbench.action.chat.openInEditor`、`workbench.action.chat.openInNewWindow` 和 `workbench.action.chat.openInSidebar`，继续由原 host 保存草稿并完成移动。`workbench.action.chat.openWorkspacePicker` 打开最近聚焦输入已有的工作区选择器；选择仍归 Welcome host，隐藏、提交或禁用 AI 时不会打开选择器。
 
-Find 入口优先选择当前聚焦且具有 Find controller 的可见 Chat，再回到最近聚焦的可见 Chat。选区只有包含非空白文本时才作为查询初值，纯空白选区保留已有查询；查找控件、结果和焦点恢复继续由原 `ChatFindWidget` 拥有。
+Find 入口优先选择当前聚焦且具有 Find controller 的可见 Chat，再回到最近聚焦的可见 Chat。选区包含非空白文本时作为查询初值。纯空白选区保留已有查询。`SimpleFindWidget` 通过 `ContextScopedFindInput` 管理输入法、查找选项和当前控件的查询历史。`ChatFindWidget` 负责加载更早的消息、标记结果和恢复焦点。全词查找使用 `createRegExp` 的 Unicode 边界。
+
+普通单选、多选和异步候选使用 `IQuickInputService.pick`。列表负责过滤，筛选时保留已勾选项。需要分步更新、实时刷新或校验最少选择数量的交互仍由调用方通过 `createQuickPick` 管理。
 
 `actions/chatDeveloperActions.ts` 在共享入口注册三个只读诊断命令：`workbench.action.chat.logInputHistory` 分页读取原 Profile 历史，将已提交的 Chat 输入写入窗口日志；`workbench.action.chat.logChatIndex` 刷新原窗口目录后记录 Session、子 Thread 及归档／置顶投影；`workbench.action.chat.inspectChatModel` 从原连接读取聚焦对话的完整 `ThreadRead` 快照，在标准 untitled JSON 编辑器中查看。快照不替代实时模型或保存为会话；连接退役、切换对话或禁用 AI 后，迟到的读取不会打开编辑器。命令不提交草稿、不改变导航或原历史。Trusted CA、Copilot 订阅和模型引用诊断尚无对应领域契约。
 
@@ -86,7 +87,9 @@ Find 入口优先选择当前聚焦且具有 Find controller 的可见 Chat，�
 
 拖入接收由同一个 `widget/chatDragAndDrop.ts` 处理 Code、Sessions Chat 与 Cowork；Cowork 的重复接收文件已在获准后删除。接收入口在原生事件期间复制文件对象与资源 URI，合并 `ResourceURLs`／URI 列表及本机文件的重复表示，普通文本和网页链接继续由原输入行为处理。整个批次通过当前输入的 `acquireContext` 准备：文件和文件夹复用附件解析逻辑，图片走已有字节处理，带范围的资源先剥离导航片段再读取，并校验、截取对应源文本；来源 URI 和捕获后的换行保持不变。全部准备成功后，`ChatWidgetPasteTarget` 用一次正文插入绑定整批引用，撤销和重做由原文本模型版本恢复同一批快照。任一资源读取失败或图片能力不满足都不会部分插入；发送等待准备完成，隐藏、释放或切换草稿会撤销未完成的接收，迟到结果不能修改或聚焦下一份草稿。
 
-同一 `chatAttachmentWidgets.ts` 中的 `FileAttachmentWidget`、`ImageAttachmentWidget` 和 `TerminalCommandAttachmentWidget` 分别拥有真实标签、主题图标、图片缩略图或终端预览，以及原生打开／预览和移除按钮。`editor/chatInlineAttachments.ts` 的 `ChatInlineAttachments` 拥有模型装饰、内联控件投影、宽度测量、选区与键盘导航，并沿现有 `IChatInputEditor.renderContextReferences` 接收引用位置模型发布的投影；私有 pill 只承载一个原生控件。保存内容的打开与异步生命周期也归该投影，仍通过 `IEditorService` 打开同一份只读快照。图片仅显示原 resolver 已准备的内容，不重新读来源；加载期间仍能 Tab 到达移除按钮。预览按钮等待浏览器确认图片加载成功；已存图片无法解码或其快照读取失败时结束忙碌状态，以可读提示和原主题图标表示不可预览，保留移除操作，不能打开空预览。移除与释放会清理加载监听及图片地址；撤销、草稿恢复和复制粘贴仍保留原快照，不因预览失败修改捕获字节。终端预览借用捕获的文字与列数创建只读镜像，来源关闭后仍可查看；返回来源使用原终端身份与已有 Focus 命令。预览的 Escape／关闭返回引用，移除或释放控件清理自己的预览，不能关闭后续其他弹层。三个控件的 Delete／Backspace、中键和移除按钮都回到同一引用模型，撤销／重做保留原快照。生成图片动画与转录附件不在这一链路内。
+`AbstractChatAttachmentWidget` 统一处理打开、移除和释放后的回调。网页元素、提交和修订文件通过 `CapturedAttachmentWidget` 共用快照悬浮提示，来源按钮分别打开网页或 SCM。附件菜单、编辑器和多文件差异视图通过 `StaticResourceContextKey` 发布同一组资源上下文键。
+
+`editor/chatInlineAttachments.ts` 的 `ChatInlineAttachments` 拥有模型装饰、内联控件投影、宽度测量、选区与键盘导航，并沿现有 `IChatInputEditor.renderContextReferences` 接收引用位置模型发布的投影；私有 pill 只承载一个原生控件。保存内容的打开与异步生命周期也归该投影，仍通过 `IEditorService` 打开同一份只读快照。图片仅显示原 resolver 已准备的内容，不重新读来源；加载期间仍能 Tab 到达移除按钮。预览按钮等待浏览器确认图片加载成功；已存图片无法解码或其快照读取失败时结束忙碌状态，以可读提示和原主题图标表示不可预览，保留移除操作，不能打开空预览。移除与释放会清理加载监听及图片地址；撤销、草稿恢复和复制粘贴仍保留原快照，不因预览失败修改捕获字节。终端预览借用捕获的文字与列数创建只读镜像，来源关闭后仍可查看；返回来源使用原终端身份与已有 Focus 命令。预览的 Escape／关闭返回引用，移除或释放控件清理自己的预览，不能关闭后续其他弹层。三个控件的 Delete／Backspace、中键和移除按钮都回到同一引用模型，撤销／重做保留原快照。生成图片动画与转录附件不在这一链路内。
 
 剩余现有上下文在同一控件文件内接入 `DefaultChatAttachmentWidget`、`PromptFileAttachmentWidget` 和 `ToolSetOrToolItemAttachmentWidget`。目录由 `FileAttachmentWidget` 返回 Explorer；指令只打开原授权 URI，提交仍由后端读取指令路径；工具与工具选择打开已有工具设置，不修改执行选择。通用控件保留符号位置、搜索视图和 GitHub 链接的原目标；没有可导航来源的调试和其他捕获内容，通过打开事件交回 `ChatInlineAttachments` 的同一只读快照 owner。移除、撤销、草稿恢复和复制粘贴保留原 resolver。所有现有控件均以完整原生按钮组替换正文标签，旧的前后独立按钮和来源分支已退出；按钮上的删除键只作用于其引用，异步导航和快照打开不能在控件退休后生效。`ElementChatAttachmentWidget`、`SCMHistoryItemAttachmentWidget` 和 `SCMHistoryItemChangeAttachmentWidget` 分别承接浏览器元素、提交和历史文件。主按钮及 Alt+Enter 交回同一只读快照入口；浏览器 HTML/CSS 作为捕获文本显示，不执行标记。独立来源按钮打开原 HTTP(S) 页面、SCM 提交更改或只读历史版本文件，不会同时打开快照。保存内容控件的鼠标悬停和编辑器键盘悬停共用同一份限定为 12 行、4,000 字符的捕获预览，HTML 和命令链接只作为代码文本显示；移除、替换或切换草稿后迟到结果不能更新新控件。内部来源标识不进入预览，完整内容仍由只读快照入口打开。SCM producer 通过领域 URI 固定仓库、提交、比较父版本和文件路径，草稿与复制粘贴沿既有 resource 契约保留它们；来源导航由原 SCM 命令及编辑器 owner 执行，不从显示名或复合 id 猜测身份，也不读取当前工作文件。来源失效时快照仍可查看；移除控件会取消其待完成的 SCM 导航，仓库移除或替换后迟到结果不能打开编辑器。
 
@@ -130,7 +133,9 @@ Ash Code TUI、IDE 和 Agents Window Code 共用三个触发符。候选取自�
 
 ## 响应与工具
 
-Markdown 沿 `ChatListWidget` → `ChatMarkdownContentPart` → `MarkdownElement`／`ChatMarkdownDecorationsRenderer`／`CodeBlockPart` 渲染。列表保留滚动／阅读锚点，part 拥有净化内容、provider 链接和子编辑器释放；代码块持只读 Stanza 模型、布局与工具栏。字体、换行和语言解析使用原配置与 LanguageService；超过 20 行仍可滚动。
+`ChatListWidget` 将提示和回复交给 `WorkbenchObjectTree`。列表负责滚动容器、动态行高、选区保留、跨行 Tab 和阅读位置恢复。树根据提示行的位置计算吸顶状态。Chat 决定何时跟随新回复、何时保留阅读位置，并渲染提示摘要、时间线和工具内容。屏幕阅读器模式保留所有已加载行。
+
+Markdown 沿 `ChatListWidget` → `ChatMarkdownContentPart` → `MarkdownElement`／`ChatMarkdownDecorationsRenderer`／`CodeBlockPart` 渲染。列表保留阅读锚点，内容组件负责净化内容、处理提供方链接和释放子编辑器。可见代码块通过 `IModelService` 创建只读编辑器使用的模型，复用窗口的语法高亮服务。卡片和行内代码块都使用 `WorkbenchToolBar`。字体和换行沿用编辑器配置，超过 20 行仍可滚动。
 
 `chatCodeblockActions.ts` 注册复制、插入和新文件动作。插入通过实际活动 pane 的控制器和原 Undo 栈完成，拒绝只读输入；新文件使用 Untitled 服务，复制使用宿主剪贴板并保留焦点。消息移除释放模型、编辑器、ResizeObserver 和调度器。流式 Markdown 只处理变化尾部的实现、回退与测量见[数据链路审计第 15 节](ash-app-server-data-path-audit.md#15-p1流式-markdown-只处理变化尾部2026-10-17)。
 

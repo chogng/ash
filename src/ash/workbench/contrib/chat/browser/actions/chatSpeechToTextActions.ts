@@ -8,7 +8,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { ILocalTranscriptionModelService, isModelPreparing } from '../../../../../platform/localTranscription/common/localTranscription.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ISpeechService } from '../../../speech/common/speechService.js';
@@ -180,27 +180,14 @@ class SelectDictationMicrophoneAction extends Action2 {
 		const service = accessor.get(IChatSpeechToTextService);
 		const quickInput = accessor.get(IQuickInputService);
 		const { choices, selectedDeviceId } = await readDictationMicrophones(target, configuration);
-		const lifetime = new DisposableStore();
-		const picker = lifetime.add(quickInput.createQuickPick<IQuickPickItem & { deviceId: string; }>());
-		picker.placeholder = picker.ariaLabel = localize('dictation.selectMicrophone', 'Select microphone');
 		const items = choices.filter(choice => !choice.disconnected).map(({ id, label }) => ({ label, deviceId: id }));
-		picker.items = items;
-		picker.activeItems = items.filter(item => item.deviceId === selectedDeviceId);
-		await new Promise<void>((resolve, reject) => {
-			let accepted = false;
-			lifetime.add(picker.onDidHide(() => { if (!accepted) resolve(); }));
-			lifetime.add(picker.onDidAccept(() => {
-				const selected = picker.selectedItems[0] ?? picker.activeItems[0];
-				if (!selected || accepted) return;
-				accepted = true;
-				picker.hide();
-				void (async () => {
-					await configuration.updateValue(DictationConfiguration.inputDevice, selected.deviceId);
-					if (service.isBusy) await service.switchMicrophone(target, selected.deviceId);
-				})().then(resolve, reject);
-			}));
-			picker.show();
-		}).finally(() => lifetime.dispose());
+		const selected = await quickInput.pick(items, {
+			placeHolder: localize('dictation.selectMicrophone', 'Select microphone'),
+			activeItem: items.find(item => item.deviceId === selectedDeviceId),
+		});
+		if (!selected) return;
+		await configuration.updateValue(DictationConfiguration.inputDevice, selected.deviceId);
+		if (service.isBusy) await service.switchMicrophone(target, selected.deviceId);
 	}
 }
 

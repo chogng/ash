@@ -1,3 +1,7 @@
+import { disposableTimeout } from '../../../../../../../base/common/async.js';
+import { subscribeCancellation } from '../../../../../../../base/common/cancellation.js';
+import { observeResize } from '../../../../../../../base/browser/observer.js';
+import { decodeBase64Strict, encodeBase64, VSBuffer } from '../../../../../../../base/common/buffer.js';
 import { IImageResizeService } from '../../../../../../../platform/imageResize/common/imageResizeService.js';
 import { createImageAttachment } from '../../../chatImageUtils.js';
 import type { ChatContextAttachment } from '../../../../../../services/chat/common/chatContextService.js';
@@ -106,13 +110,11 @@ export class ChatMcpAppModel extends Disposable {
 			}
 			this.height.fire();
 		}));
-		const resize = new ResizeObserver(() => {
+		listeners.add(observeResize(container, () => {
 			if (this.initialized && !this.isDisposed) {
 				void this.post('ui/notifications/host-context-changed', this.context());
 			}
-		});
-		resize.observe(container);
-		listeners.add(toDisposable(() => resize.disconnect()));
+		}));
 		void this.retry();
 		return toDisposable(() => {
 			if (this.attachment === attachment) {
@@ -261,7 +263,7 @@ export class ChatMcpAppModel extends Disposable {
 										uri: params!.uri, mimeType: resource.mimeType,
 										...(resource.resourceMetadata ? { _meta: JSON.parse(resource.resourceMetadata) } : {}),
 										...((resource.encoding === 'text' || resource.encoding === undefined && /^(?:text\/|application\/(?:json|xml)(?:;|$))/iu.test(resource.mimeType))
-											? { text: new TextDecoder('utf-8', { fatal: true }).decode(resource.bytes) } : { blob: bytesBase64(resource.bytes) }),
+											? { text: new TextDecoder('utf-8', { fatal: true }).decode(resource.bytes) } : { blob: encodeBase64(VSBuffer.wrap(resource.bytes)) }),
 									}]
 								}));
 			if (contextUpdate) {
@@ -322,10 +324,10 @@ export class ChatMcpAppModel extends Disposable {
 				const resource = block.type === 'resource_link'
 					? await this.threads.readAppResource(this.coordinate, block.uri as string, signal)
 					: block.type === 'image'
-						? { bytes: decodeBase64(block.data as string), mimeType: block.mimeType as string, encoding: 'binary' as const }
+						? { bytes: decodeBase64Strict(block.data as string).buffer, mimeType: block.mimeType as string, encoding: 'binary' as const }
 						: typeof embedded.text === 'string'
 							? { bytes: new TextEncoder().encode(embedded.text), mimeType: String(embedded.mimeType ?? 'text/plain'), encoding: 'text' as const }
-							: { bytes: decodeBase64(embedded.blob as string), mimeType: String(embedded.mimeType ?? 'application/octet-stream'), encoding: 'binary' as const };
+							: { bytes: decodeBase64Strict(embedded.blob as string).buffer, mimeType: String(embedded.mimeType ?? 'application/octet-stream'), encoding: 'binary' as const };
 				if (signal.aborted || this.isDisposed || !isCurrent()) throw canceled();
 				bytes += resource.bytes.byteLength;
 				if (bytes > 262_144) throw new Error(localize('chat.mcpApp.contextTooLarge', 'The App context exceeds the size limit.'));
@@ -381,11 +383,11 @@ export class ChatMcpAppModel extends Disposable {
 	private async download(entries: readonly DownloadEntry[], signal: AbortSignal): Promise<{ readonly isError?: boolean; }> {
 		if (signal.aborted) throw canceled();
 		const confirmation = this.dialogs.show({ kind: 'confirmation', title: localize('chat.mcpApp.downloadTitle', 'Download App files'), message: localize('chat.mcpApp.downloadConfirm', 'Download these files from the interactive App?'), detail: entries.map(entry => entry.name).join('\n'), primaryButton: localize('chat.mcpApp.downloadButton', 'Download'), cancelButton: localize('chat.mcpApp.downloadCancel', 'Cancel') });
-		const cancel = () => confirmation.item.cancel();
-		signal.addEventListener('abort', cancel, { once: true });
 		let confirmed: boolean;
-		try { confirmed = (await confirmation.result).button === DialogResult.Primary; }
-		finally { signal.removeEventListener('abort', cancel); }
+		{
+			using cancellation = subscribeCancellation(signal, () => confirmation.item.cancel());
+			confirmed = (await confirmation.result).button === DialogResult.Primary;
+		}
 		if (signal.aborted) throw canceled();
 		if (!confirmed) return { isError: true };
 		const files: { readonly name: string; readonly blob: Blob; }[] = [];
@@ -474,8 +476,7 @@ export class ChatMcpAppModel extends Disposable {
 				let finished = false;
 				const finish = (): void => { if (finished) return; finished = true; this.retiringViews.delete(lifetime); lifetime.dispose(); };
 				lifetime.add(view.onMessage(event => { if (boundedObject(event.message) && event.message.id === 'ash-teardown') finish(); }));
-				const timer = mainWindow.setTimeout(finish, 250);
-				lifetime.add(toDisposable(() => mainWindow.clearTimeout(timer)));
+				disposableTimeout(finish, 250, lifetime);
 				void view.postMessage({ jsonrpc: '2.0', id: 'ash-teardown', method: 'ui/resource-teardown', params: {} }).then(sent => { if (!sent) finish(); }, finish);
 			}
 		}
@@ -505,7 +506,7 @@ async function resultPayload(result: ToolResult, threads: IAgentThreadService, s
 		if (part.type === 'text') content.push({ type: 'text', text: part.text });
 		else if (part.type === 'imageAttachment' || part.type === 'audioAttachment') {
 			const media = await threads.readAttachment({ ...source, itemId: result.itemId, contentIndex }, signal);
-			content.push({ type: part.type === 'imageAttachment' ? 'image' : 'audio', mimeType: media.mimeType, data: bytesBase64(media.bytes) });
+			content.push({ type: part.type === 'imageAttachment' ? 'image' : 'audio', mimeType: media.mimeType, data: encodeBase64(VSBuffer.wrap(media.bytes)) });
 		} else if (part.type === 'imageUrl' || part.type === 'audioUrl') {
 			// Persisted attachments are preferred. Legacy inline media still contains its exact SDK bytes.
 			const data = /^data:([^;,]+);base64,([A-Za-z0-9+/]*={0,2})$/u.exec(part.url);
@@ -521,7 +522,7 @@ async function resultPayload(result: ToolResult, threads: IAgentThreadService, s
 				else if (artifact.source.type === 'mcpApp' && boundedObject(json) && Object.hasOwn(json, 'meta')) metadata ??= json.meta ?? undefined;
 			}
 			if (artifact.source.type === 'embeddedResource') {
-				const resource = artifact.data.type === 'bytes' ? { uri: artifact.source.uri, mimeType: artifact.mimeType, blob: bytesBase64(artifact.data.bytes) } : { uri: artifact.source.uri, mimeType: artifact.mimeType, text: artifact.data.type === 'text' ? artifact.data.text : artifact.data.json };
+				const resource = artifact.data.type === 'bytes' ? { uri: artifact.source.uri, mimeType: artifact.mimeType, blob: encodeBase64(VSBuffer.wrap(artifact.data.bytes)) } : { uri: artifact.source.uri, mimeType: artifact.mimeType, text: artifact.data.type === 'text' ? artifact.data.text : artifact.data.json };
 				content.push({ type: 'resource', resource: { ...resource, ...(artifact.resourceMetadata ? { _meta: JSON.parse(artifact.resourceMetadata) } : {}) } });
 			} else if (artifact.source.type === 'resourceLink') {
 				const description = artifact.data.type === 'json' && !artifact.truncated ? JSON.parse(artifact.data.json) : {};
@@ -537,12 +538,6 @@ async function resultPayload(result: ToolResult, threads: IAgentThreadService, s
 	}
 	if (!result.content) content.push({ type: 'text', text: result.text });
 	return { content, isError: result.isError, ...(structuredContent === undefined ? {} : { structuredContent }), ...(metadata === undefined ? {} : { _meta: metadata }) };
-}
-
-function bytesBase64(bytes: Uint8Array): string {
-	const chunks: string[] = [];
-	for (let offset = 0; offset < bytes.length; offset += 8192) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
-	return btoa(chunks.join(''));
 }
 
 /** Limits untrusted postMessage values before inspecting or serializing them. Cycles are invalid JSON. */
@@ -589,7 +584,7 @@ function downloadContents(value: unknown): readonly DownloadEntry[] {
 		} else {
 			const blob = resource.blob;
 			if (typeof blob !== 'string') throw new Error('Invalid download base64');
-			bytes = decodeBase64(blob);
+			bytes = decodeBase64Strict(blob).buffer;
 		}
 		return { kind: 'embedded', name, bytes, mimeType };
 	});
@@ -607,7 +602,7 @@ function validContextBlock(value: unknown): boolean {
 	if (value.type === 'text') return typeof value.text === 'string';
 	if (value.type === 'image') {
 		if (typeof value.data !== 'string' || !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(String(value.mimeType))) return false;
-		try { decodeBase64(value.data); return true; } catch { return false; }
+		try { decodeBase64Strict(value.data); return true; } catch { return false; }
 	}
 	if (value.type !== 'resource' && value.type !== 'resource_link') return false;
 	if (value.type === 'resource' && !boundedObject(value.resource)) return false;
@@ -616,11 +611,5 @@ function validContextBlock(value: unknown): boolean {
 	if (value.type === 'resource_link') return typeof resource.name === 'string';
 	if ((typeof resource.text === 'string') === (typeof resource.blob === 'string')) return false;
 	if (typeof resource.text === 'string') return true;
-	try { decodeBase64(resource.blob as string); return true; } catch { return false; }
-}
-function decodeBase64(value: string): Uint8Array {
-	if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)) throw new Error('Invalid base64');
-	const bytes = Uint8Array.from(atob(value), character => character.charCodeAt(0));
-	if (bytesBase64(bytes) !== value) throw new Error('Noncanonical base64');
-	return bytes;
+	try { decodeBase64Strict(resource.blob as string); return true; } catch { return false; }
 }

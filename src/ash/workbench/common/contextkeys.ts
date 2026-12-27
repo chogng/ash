@@ -1,4 +1,6 @@
-import { ContextKeyExpr, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
+import { posix, win32 } from '../../base/common/path.js';
+import type { URI } from '../../base/common/uri.js';
+import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import type { WorkbenchStateValue } from '../../platform/workspace/common/workspace.js';
 
 export const BannerFocused = new RawContextKey<boolean>('bannerFocused', false);
@@ -163,6 +165,46 @@ export const ResourceExtensionContext = new RawContextKey<string | undefined>('r
 
 /** Whether an active editor resource is present. */
 export const ResourceSetContext = new RawContextKey<boolean | undefined>('resourceSet', undefined);
+
+/** A resource projection for a menu, toolbar or editor scope. Its owner supplies the current language. */
+export class StaticResourceContextKey {
+	private readonly keys;
+
+	constructor(private readonly context: IContextKeyService) {
+		this.keys = {
+			resource: ResourceContext.bindTo(context),
+			scheme: ResourceSchemeContext.bindTo(context),
+			path: ResourcePathContext.bindTo(context),
+			filename: ResourceFilenameContext.bindTo(context),
+			dirname: ResourceDirnameContext.bindTo(context),
+			extension: ResourceExtensionContext.bindTo(context),
+			language: ResourceLanguageIdContext.bindTo(context),
+			hasResource: ResourceSetContext.bindTo(context),
+		};
+	}
+
+	set(resource: URI | undefined, languageId?: string): void {
+		const path = resource?.scheme === 'file' ? resource.fsPath : resource?.path;
+		const paths = resource?.scheme === 'file' && path?.includes('\\') ? win32 : posix;
+		const filename = path && paths.basename(path);
+		this.context.bufferChangeEvents(() => {
+			this.keys.resource.set(resource?.toString());
+			this.keys.hasResource.set(!!resource);
+			this.keys.scheme.set(resource?.scheme);
+			this.keys.path.set(path);
+			this.keys.filename.set(filename || undefined);
+			this.keys.dirname.set(path ? paths.dirname(path) : undefined);
+			this.keys.extension.set(filename ? paths.extname(filename) : undefined);
+			this.keys.language.set(languageId);
+		});
+	}
+
+	reset(): void {
+		this.context.bufferChangeEvents(() => {
+			for (const key of Object.values(this.keys)) key.reset();
+		});
+	}
+}
 
 /** Returns the context key used to expose one view's visibility. */
 export function getVisibleViewContextKey(viewId: string): string {

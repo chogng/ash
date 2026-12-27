@@ -22,6 +22,14 @@ test('createRegExp and getLeadingWhitespace preserve editor search boundaries', 
 	assert.equal(getLeadingWhitespace('x\t  value', 1), '\t  ');
 });
 
+test('Unicode whole words group alternatives and reject invalid expressions before wrapping', () => {
+	const options = { wholeWord: 'unicode', global: true } as const;
+	const words = createRegExp('猫|cat', true, options);
+	assert.deepEqual(Array.from('小猫 猫 cat猫 Cat 猫_ 猫１'.matchAll(words), match => match[0]), ['猫', 'Cat']);
+	assert.equal(createRegExp('a.b', false, options).test('a-b'), false);
+	assert.throws(() => createRegExp('[', true, options), SyntaxError);
+});
+
 test('ASCII and line helpers share editor text boundary semantics', () => {
 	assert.deepEqual({
 		plain: isBasicASCII('plain\ttext'),

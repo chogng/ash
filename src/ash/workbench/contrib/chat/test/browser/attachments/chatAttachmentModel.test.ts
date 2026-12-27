@@ -110,6 +110,22 @@ test('Preparation failure cancels sibling reads, rejects the waiting submission 
 	assert.equal(model.hasPendingContext, false);
 });
 
+test('external attachment cancellation rejects promptly and cannot accept late reads into a new draft', async () => {
+	using model = new ChatAttachmentModel();
+	const parent = new AbortController();
+	const read = new DeferredPromise<readonly ChatContextAttachment[]>();
+	let accepted = false;
+	const pending = model.acquireContext(() => read.p, parent.signal, items => { accepted = true; return items; });
+	await Promise.resolve();
+	parent.abort();
+	await assert.rejects(pending, isCancellationError);
+	assert.equal(model.hasPendingContext, false);
+	await model.acquireContext(async () => [attachment('current')]);
+	await read.complete([attachment('late')]);
+	assert.equal(accepted, false);
+	assert.deepEqual(model.attachments.map(item => item.id), ['current']);
+});
+
 test('Disposing the composer cancels unfinished context and rejects later acquisition', async () => {
 	const model = new ChatAttachmentModel();
 	const result = new DeferredPromise<readonly ChatContextAttachment[]>();

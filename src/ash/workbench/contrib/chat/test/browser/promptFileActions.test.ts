@@ -1,3 +1,4 @@
+import { quickInputServiceTestControls } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
@@ -73,6 +74,7 @@ class ImportFixture extends Disposable {
 			},
 		} as unknown as INotificationService);
 		this.services.registerInstance(IQuickInputService, {
+			pick: quickInputServiceTestControls.pick,
 			createQuickPick: () => {
 				const accepted = this._register(new Emitter<void>());
 				const hidden = this._register(new Emitter<void>());

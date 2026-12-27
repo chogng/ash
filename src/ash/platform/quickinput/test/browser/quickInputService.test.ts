@@ -1,7 +1,9 @@
 import { URI } from '../../../../base/common/uri.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import type { CancellationToken } from '../../../../base/common/cancellation.js';
+import { DeferredPromise } from '../../../../base/common/async.js';
+import type { IQuickPick, IQuickPickItem } from '../../common/quickInput.js';
+import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { browserEnvironment } from '../../../../editor/test/browser/testEditorDom.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -103,4 +105,49 @@ test('Quick Input releases the cancellation listener if cancelled during registr
 	assert.equal(await quickInput.input({ title: 'Cancelled prompt' }, token), undefined);
 	assert.equal(quickInput.currentQuickInput, undefined);
 	assert.equal(cancellation.hasListeners(), false);
+});
+
+test('pick preserves item identity and hidden selections across filtering and disposes on close', async () => {
+	using resources = new DisposableStore();
+	const root = browserEnvironment.window.document.createElement('main');
+	root.ownerDocument.body.append(root);
+	resources.add(toDisposable(() => root.remove()));
+	const input = resources.add(new TestQuickInputService({ container: root }));
+	const one = { label: 'alpha', picked: true, id: '1' };
+	const two = { label: 'beta', id: '2' };
+	const multiple = input.pick([one, two], { canPickMany: true, placeHolder: 'Choose', sortByLabel: false });
+	const picker = input.currentQuickInput as IQuickPick<IQuickPickItem>;
+	assert.equal(picker.ariaLabel, 'Choose');
+	picker.value = 'beta';
+	assert.deepEqual(picker.selectedItems, [one]);
+	input.toggle();
+	await input.accept();
+	const selected = await multiple;
+	assert.deepEqual(selected, [one, two]);
+	assert.equal(selected?.[0], one);
+	assert.equal(input.currentQuickInput, undefined);
+	const single = input.pick([one, two], { activeItem: two });
+	await input.accept();
+	assert.equal(await single, two);
+});
+
+test('cancelling pending picks isolates late results from the next prompt', async () => {
+	using resources = new DisposableStore();
+	const root = browserEnvironment.window.document.createElement('main');
+	root.ownerDocument.body.append(root);
+	resources.add(toDisposable(() => root.remove()));
+	const input = resources.add(new TestQuickInputService({ container: root }));
+	using cancellation = new CancellationTokenSource();
+	const items = new DeferredPromise<readonly IQuickPickItem[]>();
+	const pending = input.pick(items.p, {}, cancellation.token);
+	assert.equal(input.currentQuickInput?.busy, true);
+	cancellation.cancel();
+	assert.equal(await pending, undefined);
+	assert.equal(await input.pick([], {}, cancellation.token), undefined);
+	const current = input.pick([{ label: 'new' }]);
+	await items.complete([{ label: 'old' }]);
+	await input.accept();
+	assert.equal((await current)?.label, 'new');
+	await assert.rejects(input.pick(Promise.reject(new Error('pick source failed'))), /pick source failed/);
+	assert.equal(input.currentQuickInput, undefined);
 });

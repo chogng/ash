@@ -1,3 +1,4 @@
+import { observeResize } from '../../../../../base/browser/observer.js';
 import { addDisposableListener, getWindow, scheduleAtNextAnimationFrame } from '../../../../../base/browser/dom.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
@@ -23,9 +24,8 @@ export class GlyphSurface extends Disposable {
 		this.canvas.setAttribute('aria-hidden', 'true');
 		container.append(this.canvas);
 		const window = getWindow(container);
-		const observer = new window.ResizeObserver(() => this.schedule());
-		observer.observe(this.canvas);
-		this._register(toDisposable(() => { observer.disconnect(); this.revealState?.clock.cancel(); this.canvas.remove(); this.canvas.width = this.canvas.height = 0; }));
+		this._register(observeResize(this.canvas, () => this.schedule()));
+		this._register(toDisposable(() => { this.revealState?.clock.cancel(); this.canvas.remove(); this.canvas.width = this.canvas.height = 0; }));
 		this._register(accessibility.onDidChangeReducedMotion(() => this.schedule()));
 		this._register(themes.onDidColorThemeChange(() => this.schedule()));
 		this._register(addDisposableListener(window.document, 'visibilitychange', () => this.schedule()));

@@ -17,7 +17,7 @@
 
 ## 交互
 
-- 上、下方向键进入历史回查；普通文本编辑和补全优先保留原有行为。Stanza 按首末可视行判断边界，textarea 后备实现按文本起止位置判断。
+- 工作台的 `history.showPrevious` 和 `history.showNext` 处理上、下方向键及 Alt 组合键。补全框可见时，方向键留给候选列表。Stanza 按首末可视行判断边界，textarea 后备实现按文本起止位置判断。
 - Ctrl+R 打开后端搜索，旧记录通过“加载更多输入”分页。Enter/点击结果只回填文本，不发送；Escape 取消搜索或恢复回查前的草稿。
 - 继续编辑或修改附件会结束旧导航。迟到查询、旧搜索结果及释放后的结果不会覆盖输入；输入区关闭会释放搜索控件。
 - 命令面板 `workbench.action.chat.clearInputHistory` 清空 Profile 输入历史。

@@ -1,4 +1,6 @@
+import { encodeHex, VSBuffer } from '../../../../../base/common/buffer.js';
 import { IAppServerHookApi } from '../../../../../platform/agentHost/common/appServerApi.js';
+import { cancelOnDispose } from '../../../../../base/common/cancellation.js';
 import { CancellationError, isCancellationError } from '../../../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
@@ -13,34 +15,12 @@ import { IDialogService, IFileDialogService } from '../../../../../platform/dial
 import { IInstructionService, type InstructionImportPreview, type InstructionImportSource } from '../../../../../platform/instructions/common/instructionService.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
-import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { parseClaudeHooks } from '../../common/promptSyntax/hookClaudeCompat.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
-
-async function pick<T extends IQuickPickItem>(quickInput: IQuickInputService, lifetime: DisposableStore, items: readonly T[], label: string, many = false): Promise<readonly T[] | undefined> {
-	using controls = new DisposableStore();
-	const picker = controls.add(quickInput.createQuickPick<T>());
-	picker.items = items;
-	picker.canSelectMany = many;
-	picker.placeholder = picker.ariaLabel = label;
-	controls.add(picker.onDidChangeValue(value => { picker.items = filterQuickPickItems(items, value); }));
-	const stop = lifetime.add(toDisposable(() => picker.hide()));
-	try {
-		return await new Promise(resolve => {
-			controls.add(picker.onDidAccept(() => {
-				if (!picker.selectedItems.length) return;
-				resolve([...picker.selectedItems]);
-				picker.hide();
-			}));
-			controls.add(picker.onDidHide(() => resolve(undefined)));
-			picker.show();
-		});
-	} finally { lifetime.delete(stop); stop.dispose(); }
-}
 
 function reviewText(preview: InstructionImportPreview): string {
 	return [
@@ -80,11 +60,16 @@ async function importInstructions(accessor: ServicesAccessor, lifetime: Disposab
 		notifications.info(localize('prompt.import.noDirectories', 'This chat has no project directory available for import.'));
 		return;
 	}
-	const selectedDirectory = await pick(quickInput, lifetime, directories.map(directory => ({ label: directory.path, description: directory.resource.toString(), directory })), scope === 'user' ? localize('prompt.import.userSource', 'Choose the external user home directory') : localize('prompt.import.directory', 'Choose the project directory whose Instructions you want to import'));
+	const token = cancelOnDispose(lifetime);
+	const selectedDirectory = await quickInput.pick(directories.map(directory => ({ label: directory.path, description: directory.resource.toString(), directory })), {
+		placeHolder: scope === 'user' ? localize('prompt.import.userSource', 'Choose the external user home directory') : localize('prompt.import.directory', 'Choose the project directory whose Instructions you want to import'),
+	}, token);
 	if (!selectedDirectory) return;
 	assertCurrent();
-	const directory = selectedDirectory[0].directory;
-	const selectedSource = await pick(quickInput, lifetime, (scope === 'user' ? ['claude', 'codex'] as const : ['copilot', 'claude', 'codex', 'cursor'] as const).map(source => ({ label: ({ copilot: 'Copilot', claude: 'Claude', codex: 'Codex', cursor: 'Cursor' })[source], source: source as InstructionImportSource })), localize('prompt.import.source', 'Choose the source format'));
+	const directory = selectedDirectory.directory;
+	const selectedSource = await quickInput.pick((scope === 'user' ? ['claude', 'codex'] as const : ['copilot', 'claude', 'codex', 'cursor'] as const).map(source => ({ label: ({ copilot: 'Copilot', claude: 'Claude', codex: 'Codex', cursor: 'Cursor' })[source], source: source as InstructionImportSource })), {
+		placeHolder: localize('prompt.import.source', 'Choose the source format'),
+	}, token);
 	if (!selectedSource) return;
 	assertCurrent();
 	if (directory.needsAccess && scope === 'user') {
@@ -103,7 +88,7 @@ async function importInstructions(accessor: ServicesAccessor, lifetime: Disposab
 		await imports.grantAccess(directory.path);
 		assertCurrent();
 	}
-	const selection = { ...(scope === 'user' ? { scope } : {}), directory: directory.path, source: selectedSource[0].source, sources: [] as readonly string[] };
+	const selection = { ...(scope === 'user' ? { scope } : {}), directory: directory.path, source: selectedSource.source, sources: [] as readonly string[] };
 	const catalog = await imports.preview(selection);
 	assertCurrent();
 	const eligible = catalog.items.filter(item => item.status === 'ready' || item.status === 'unchanged');
@@ -113,8 +98,10 @@ async function importInstructions(accessor: ServicesAccessor, lifetime: Disposab
 		notifications.info(localize('prompt.import.noCandidates', 'No Instructions can be imported from this source. Review the diagnostics and existing target files.'));
 		return;
 	}
-	const selected = await pick(quickInput, lifetime, eligible.map(item => ({ label: item.source, description: item.target, item })), localize('prompt.import.chooseFiles', 'Select the Instructions to review and import'), true);
-	if (!selected) return;
+	const selected = await quickInput.pick(eligible.map(item => ({ label: item.source, description: item.target, item })), {
+		placeHolder: localize('prompt.import.chooseFiles', 'Select the Instructions to review and import'), canPickMany: true,
+	}, token);
+	if (!selected?.length) return;
 	assertCurrent();
 	const exact = { ...selection, sources: selected.map(entry => entry.item.source) };
 	// The backend digest binds the exact selected source set, not the discovery preview.
@@ -227,7 +214,7 @@ export function registerPromptActions(): DisposableStore {
 			const id = generateUuid();
 			const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
 			if (!current()) return;
-			const sourceIdentity = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+			const sourceIdentity = encodeHex(VSBuffer.wrap(digest));
 			const { toml, commands, skipped } = parseClaudeHooks(settings, sourceIdentity);
 			if (!current()) return;
 			const notes = [

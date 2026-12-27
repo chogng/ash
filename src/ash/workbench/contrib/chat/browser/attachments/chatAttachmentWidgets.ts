@@ -34,37 +34,148 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { cancelOnDispose, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { SCMHistoryItemUri } from '../../../scm/common/history.js';
-import type { IChatAttachmentWidgetInstance } from './chatAttachmentWidgetRegistry.js';
+import type { IChatAttachmentWidgetInstance, IChatAttachmentWidgetOptions } from './chatAttachmentWidgetRegistry.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { MenuId } from '../../../../../platform/actions/common/actions.js';
-import {
-	ResourceContext, ResourceSchemeContext, ResourceSetContext, ResourcePathContext,
-	ResourceFilenameContext, ResourceDirnameContext, ResourceExtensionContext, MultipleEditorsSelectedInGroupContext,
-} from '../../../../common/contextkeys.js';
+import { StaticResourceContextKey, MultipleEditorsSelectedInGroupContext } from '../../../../common/contextkeys.js';
+import { IModelService } from '../../../../../editor/common/services/model.js';
+import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { ExplorerFolderContext } from '../../../files/common/files.js';
 import { fillEditorsDragData } from '../../../../browser/dnd.js';
 import { isRemoteResource } from '../../../../../platform/remote/common/remote.js';
-import { basename, dirname } from '../../../../../base/common/resources.js';
-import { extname } from '../../../../../base/common/path.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ImagePreviewPopup, type IImagePreviewAnnotationTarget } from '../../../mediaPreview/browser/imagePreviewPopup.js';
 import { decodeBase64 } from '../../../../../base/common/buffer.js';
 import { createChatPillImagePreview } from '../../../../browser/chatPills.js';
 import { createChatPillHover } from '../../../../browser/chatPillHover.js';
 
-/** Generic sources keep their original navigation; source-less contexts expose their saved-content intent. */
-export class DefaultChatAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
-	readonly element: HTMLElement;
-	private readonly contentHover: AttachmentContentHover;
+abstract class AbstractChatAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+	abstract readonly element: HTMLElement;
+	private opening = false;
 	private readonly deleted = this._register(new Emitter<globalThis.Event>());
 	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
+	protected readonly opened = this._register(new Emitter<void>());
 	readonly onDidOpen = this.opened.event;
+
+	/** Native controls own their keys even while the text caret remains at another attachment. */
+	protected wireActions(
+		element: HTMLElement,
+		source: HTMLElement,
+		name: string,
+		options: IChatAttachmentWidgetOptions,
+		open: () => void = () => this.opened.fire(),
+		removeButton?: Button,
+	): void {
+		const resources = this._register(new DisposableStore());
+		const remove = (event: globalThis.Event) => this.deleted.fire(event);
+		resources.add(addDisposableListener(source, 'click', open));
+		resources.add(addDisposableListener(element, 'click', event => { if (event.target === element) open(); }));
+		resources.add(addDisposableListener(element, 'keydown', event => {
+			if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+			if (options.supportsDeletion && removeButton?.enabled !== false && (event.key === 'Delete' || event.key === 'Backspace')) {
+				event.preventDefault();
+				event.stopPropagation();
+				remove(event);
+			}
+		}));
+		if (options.supportsDeletion) {
+			const button = resources.add(removeButton ?? new Button(element, {
+				...defaultButtonStyles,
+				label: localize('chat.attach.remove', 'Remove {0}', name),
+				icon: Lxicon.close, iconOnly: true, size: 'small', presentation: 'quiet',
+			}));
+			button.element.classList.add('ash-chat-attachment-remove');
+			resources.add(button.onDidClick(remove));
+			resources.add(addDisposableListener(element, 'auxclick', event => {
+				if (event.button !== 1 || !button.enabled) return;
+				event.preventDefault();
+				event.stopPropagation();
+				remove(event);
+			}));
+			if (options.shouldFocusClearButton) button.focus();
+		}
+	}
+
+	protected async openSource(attachment: ChatContextAttachment, activate: () => unknown, notifications: INotificationService, intent: 'open' | 'origin' = 'open'): Promise<void> {
+		if (this.isDisposed || this.opening) return;
+		this.opening = true;
+		try {
+			await activate();
+			if (!this.isDisposed && intent === 'open') this.opened.fire();
+		} catch (error) {
+			if (!this.isDisposed) notifications.error(localize('chat.context.openFailed', 'Could not open {0}: {1}', attachment.name, String(error)));
+		} finally {
+			this.opening = false;
+		}
+	}
+
+	protected wireSourceActions(
+		element: HTMLElement,
+		source: HTMLButtonElement,
+		attachment: ChatContextAttachment,
+		options: IChatAttachmentWidgetOptions,
+		activate: () => unknown,
+		notifications: INotificationService,
+	): void {
+		this.wireActions(element, source, attachment.name, options, () => {
+			if (!source.disabled) void this.openSource(attachment, () => Promise.resolve().then(() => {
+				if (!this.isDisposed) return activate();
+			}), notifications);
+		});
+	}
+}
+
+/** Captured content opens independently of the optional action back to its source. */
+export abstract class CapturedAttachmentWidget extends AbstractChatAttachmentWidget {
+	private readonly control: ReturnType<typeof createSourceAttachmentControl>;
+	readonly element: HTMLElement;
+
+	constructor(
+		attachment: ChatContextAttachment,
+		options: IChatAttachmentWidgetOptions,
+		container: HTMLElement,
+		icon: Icon,
+		notifications: INotificationService,
+		origin?: { label: string; icon: Icon; activate: (token: CancellationToken) => unknown; },
+	) {
+		super();
+		this.control = this._register(createSourceAttachmentControl(attachment, icon, container));
+		this.element = this.control.element;
+		// The optional origin follows the saved snapshot in Tab order. Removal always comes last.
+		if (origin) {
+			const token = cancelOnDispose(this.control);
+			const button = this._register(new Button(this.element, {
+				...defaultButtonStyles, label: origin.label, title: origin.label, icon: origin.icon,
+				iconOnly: true, size: 'small', presentation: 'quiet',
+			}));
+			button.element.classList.add('ash-chat-attachment-origin');
+			this._register(button.onDidClick(() => {
+				void this.openSource(attachment, () => Promise.resolve().then(() => {
+					if (!token.isCancellationRequested) return origin.activate(token);
+				}), notifications, 'origin');
+			}));
+		}
+		this.wireActions(this.element, this.control.source, attachment.name, options);
+	}
+
+	setHoverMessage(message: MarkdownString): void {
+		this.control.contentHover.update(message);
+	}
+
+	hideHover(): void {
+		this.control.contentHover.hide();
+	}
+}
+
+/** Generic sources keep their original navigation; source-less contexts expose their saved-content intent. */
+export class DefaultChatAttachmentWidget extends AbstractChatAttachmentWidget {
+	readonly element: HTMLElement;
+	private readonly contentHover: AttachmentContentHover;
 	private readonly providerTooltip: string | undefined;
 
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@IOpenerService opener: IOpenerService,
 		@ICommandService commands: ICommandService,
@@ -82,7 +193,7 @@ export class DefaultChatAttachmentWidget extends Disposable implements IChatAtta
 		if (attachment.kind === 'symbol' && isAttachmentResource(attachment.resource)) {
 			this._register(instantiation.createInstance(AttachmentResourceActions, control.element, control.source, attachment.resource, false, MenuId.ChatInputSymbolAttachmentContext));
 		}
-		this._register(wireSourceAttachmentActions(this, control.element, control.source, attachment, options, () => {
+		this.wireSourceActions(control.element, control.source, attachment, options, () => {
 			if (attachment.open) return attachment.open();
 			const resource = attachment.resource;
 			if (!resource) return;
@@ -90,7 +201,7 @@ export class DefaultChatAttachmentWidget extends Disposable implements IChatAtta
 				return commands.executeCommand(FOCUS_SEARCH_COMMAND_ID);
 			}
 			return opener.open(resource, { fromUserGesture: true, openExternal: resource.scheme === Schemas.https || resource.scheme === Schemas.http });
-		}, this.opened, this.deleted, notifications));
+		}, notifications);
 	}
 
 	setHoverMessage(message: MarkdownString): void {
@@ -116,154 +227,66 @@ function getDefaultAttachmentIcon(kind: string): Icon {
 }
 
 /** Element markup is captured text. Its source page is a separate action, never a live DOM lookup. */
-export class ElementChatAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
-	readonly element: HTMLElement;
-	private readonly contentHover: AttachmentContentHover;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
-
+export class ElementChatAttachmentWidget extends CapturedAttachmentWidget {
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@IOpenerService opener: IOpenerService,
 		@INotificationService notifications: INotificationService,
 	) {
-		super();
-		const control = this._register(createSourceAttachmentControl(attachment, Lxicon.code, container));
-		this.element = control.element;
-		this.contentHover = control.contentHover;
 		const resource = attachment.resource;
-		if (resource && (resource.scheme === Schemas.https || resource.scheme === Schemas.http)) {
-			addAttachmentSourceAction(control, attachment, localize('chat.context.openElementSource', 'Open source page for {0}', attachment.name), Lxicon.linkExternal,
-				() => opener.open(resource, { fromUserGesture: true, openExternal: true }), notifications);
-		}
-		this._register(wireAttachmentActions(this.element, control.source, attachment.name, options, () => this.opened.fire(), event => this.deleted.fire(event)));
+		super(attachment, options, container, Lxicon.code, notifications, resource && (resource.scheme === Schemas.https || resource.scheme === Schemas.http) ? {
+			label: localize('chat.context.openElementSource', 'Open source page for {0}', attachment.name),
+			icon: Lxicon.linkExternal,
+			activate: () => opener.open(resource, { fromUserGesture: true, openExternal: true }),
+		} : undefined);
 	}
-
-	setHoverMessage(message: MarkdownString): void {
-		this.contentHover.update(message);
-	}
-
-	hideHover(): void {
-		this.contentHover.hide();
-	}
-
 }
 
 /** Commit identity belongs to SCM; captured content continues to belong to the input snapshot owner. */
-export class SCMHistoryItemAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
-	readonly element: HTMLElement;
-	private readonly contentHover: AttachmentContentHover;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
-
+export class SCMHistoryItemAttachmentWidget extends CapturedAttachmentWidget {
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
 	) {
-		super();
-		const control = this._register(createSourceAttachmentControl(attachment, Lxicon.gitCommit, container));
-		this.element = control.element;
-		this.contentHover = control.contentHover;
 		const source = SCMHistoryItemUri.fromUri(attachment.resource);
-		if (source && source.path === undefined) {
-			addAttachmentSourceAction(control, attachment, localize('chat.context.openCommitSource', 'Open commit changes for {0}', attachment.name), Lxicon.diffMultiple1,
-				token => commands.executeCommand('workbench.scm.action.graph.viewChanges', attachment.resource, attachment.name, token), notifications);
-		}
-		this._register(wireAttachmentActions(this.element, control.source, attachment.name, options, () => this.opened.fire(), event => this.deleted.fire(event)));
+		super(attachment, options, container, Lxicon.gitCommit, notifications, source && source.path === undefined ? {
+			label: localize('chat.context.openCommitSource', 'Open commit changes for {0}', attachment.name),
+			icon: Lxicon.diffMultiple1,
+			activate: token => commands.executeCommand('workbench.scm.action.graph.viewChanges', attachment.resource, attachment.name, token),
+		} : undefined);
 	}
-
-	setHoverMessage(message: MarkdownString): void {
-		this.contentHover.update(message);
-	}
-
-	hideHover(): void {
-		this.contentHover.hide();
-	}
-
 }
 
 /** A history file source opens its captured revision through SCM, never the current working file. */
-export class SCMHistoryItemChangeAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
-	readonly element: HTMLElement;
-	private readonly contentHover: AttachmentContentHover;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
-
+export class SCMHistoryItemChangeAttachmentWidget extends CapturedAttachmentWidget {
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
 	) {
-		super();
-		const control = this._register(createSourceAttachmentControl(attachment, Lxicon.gitCommit, container));
-		this.element = control.element;
-		this.contentHover = control.contentHover;
 		const source = SCMHistoryItemUri.fromUri(attachment.resource);
-		if (source?.path) {
-			addAttachmentSourceAction(control, attachment, localize('chat.context.openHistoryFileSource', 'Open revision file for {0}', attachment.name), Lxicon.goToFile,
-				token => commands.executeCommand('workbench.scm.action.graph.openFile', attachment.resource, attachment.name, token), notifications);
-		}
-		this._register(wireAttachmentActions(this.element, control.source, attachment.name, options, () => this.opened.fire(), event => this.deleted.fire(event)));
+		super(attachment, options, container, Lxicon.gitCommit, notifications, source?.path ? {
+			label: localize('chat.context.openHistoryFileSource', 'Open revision file for {0}', attachment.name),
+			icon: Lxicon.goToFile,
+			activate: token => commands.executeCommand('workbench.scm.action.graph.openFile', attachment.resource, attachment.name, token),
+		} : undefined);
 	}
-
-	setHoverMessage(message: MarkdownString): void {
-		this.contentHover.update(message);
-	}
-
-	hideHover(): void {
-		this.contentHover.hide();
-	}
-
-}
-
-/** Secondary navigation does not publish a captured-content intent or install another deletion owner. */
-function addAttachmentSourceAction(
-	control: DisposableStore & { element: HTMLElement; },
-	attachment: ChatContextAttachment,
-	label: string,
-	icon: Icon,
-	activate: (token: CancellationToken) => unknown,
-	notifications: INotificationService,
-): void {
-	const token = cancelOnDispose(control);
-	const source = control.add(new Button(control.element, { ...defaultButtonStyles, label, title: label, icon, iconOnly: true, size: 'small', presentation: 'quiet' }));
-	source.element.classList.add('ash-chat-attachment-origin');
-	let opening = false;
-	control.add(source.onDidClick(() => {
-		if (control.isDisposed || opening) return;
-		opening = true;
-		void Promise.resolve().then(() => {
-			if (!token.isCancellationRequested) return activate(token);
-		}).catch(error => {
-			if (!token.isCancellationRequested) notifications.error(localize('chat.context.openFailed', 'Could not open {0}: {1}', attachment.name, String(error)));
-		}).finally(() => { opening = false; });
-	}));
 }
 
 /** An instruction is an authorized catalog reference; opening it never resolves its backend path as text. */
-export class PromptFileAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+export class PromptFileAttachmentWidget extends AbstractChatAttachmentWidget {
 	readonly element: HTMLElement;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
 
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@IOpenerService opener: IOpenerService,
 		@INotificationService notifications: INotificationService,
@@ -277,23 +300,18 @@ export class PromptFileAttachmentWidget extends Disposable implements IChatAttac
 				control.element, control.source, attachment.resource, false, MenuId.ChatInputResourceAttachmentContext));
 		}
 		control.source.disabled = !attachment.resource;
-		this._register(wireSourceAttachmentActions(this, control.element, control.source, attachment, options,
-			() => attachment.resource ? opener.open(attachment.resource, { fromUserGesture: true, openExternal: false }) : undefined,
-			this.opened, this.deleted, notifications));
+		this.wireSourceActions(control.element, control.source, attachment, options,
+			() => attachment.resource ? opener.open(attachment.resource, { fromUserGesture: true, openExternal: false }) : undefined, notifications);
 	}
 }
 
 /** Tool references only navigate to their owner; catalog selection and execution remain with the original services. */
-export class ToolSetOrToolItemAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+export class ToolSetOrToolItemAttachmentWidget extends AbstractChatAttachmentWidget {
 	readonly element: HTMLElement;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
 
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
@@ -301,9 +319,8 @@ export class ToolSetOrToolItemAttachmentWidget extends Disposable implements ICh
 		super();
 		const control = this._register(createSourceAttachmentControl(attachment, Lxicon.settings, container));
 		this.element = control.element;
-		this._register(wireSourceAttachmentActions(this, control.element, control.source, attachment, options,
-			() => commands.executeCommand('workbench.action.chat.showToolCatalog'),
-			this.opened, this.deleted, notifications));
+		this.wireSourceActions(control.element, control.source, attachment, options,
+			() => commands.executeCommand('workbench.action.chat.showToolCatalog'), notifications);
 	}
 }
 
@@ -384,44 +401,14 @@ function createSourceAttachmentControl(attachment: ChatContextAttachment, icon: 
 	return Object.assign(resources, { element, source: source.element, contentHover });
 }
 
-/** A retired or still-opening source cannot navigate again or publish a late result. */
-function wireSourceAttachmentActions(
-	owner: Disposable,
-	element: HTMLElement,
-	source: HTMLButtonElement,
-	attachment: ChatContextAttachment,
-	options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
-	activate: () => unknown,
-	opened: Emitter<void>,
-	deleted: Emitter<globalThis.Event>,
-	notifications: INotificationService,
-): DisposableStore {
-	let opening = false;
-	return wireAttachmentActions(element, source, attachment.name, options, () => {
-		if (owner.isDisposed || opening || source.disabled) return;
-		opening = true;
-		void Promise.resolve().then(() => {
-			if (!owner.isDisposed) return activate();
-		}).then(() => {
-			if (!owner.isDisposed) opened.fire();
-		}, error => {
-			if (!owner.isDisposed) notifications.error(localize('chat.context.openFailed', 'Could not open {0}: {1}', attachment.name, String(error)));
-		}).finally(() => { opening = false; });
-	}, event => deleted.fire(event));
-}
-
 /** Owns a file label, theme icons and hover. Opening delegates to the input's saved-content owner. */
-export class FileAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+export class FileAttachmentWidget extends AbstractChatAttachmentWidget {
 	readonly element: HTMLElement;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
 	private readonly contentHover: AttachmentContentHover;
 
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@IResourceIconRenderer resourceIcons: IResourceIconRenderer,
 		@ICommandService commands: ICommandService,
@@ -465,11 +452,10 @@ export class FileAttachmentWidget extends Disposable implements IChatAttachmentW
 		this._register(resourceIcons.onDidChangeResourceIcons(renderIcon));
 		if (attachment.kind === 'directory') {
 			source.disabled = !attachment.resource;
-			this._register(wireSourceAttachmentActions(this, chip, source, attachment, options,
-				() => attachment.resource ? commands.executeCommand(REVEAL_IN_EXPLORER_COMMAND_ID, attachment.resource) : undefined,
-				this.opened, this.deleted, notifications));
+			this.wireSourceActions(chip, source, attachment, options,
+				() => attachment.resource ? commands.executeCommand(REVEAL_IN_EXPLORER_COMMAND_ID, attachment.resource) : undefined, notifications);
 		} else {
-			this._register(wireAttachmentActions(chip, source, attachment.name, options, () => this.opened.fire(), event => this.deleted.fire(event)));
+			this.wireActions(chip, source, attachment.name, options);
 		}
 	}
 
@@ -496,13 +482,9 @@ class AttachmentResourceActions extends Disposable {
 	) {
 		super();
 		const context = this._register(contextKeys.createScoped(element));
-		ResourceContext.bindTo(context).set(resource.toString());
-		ResourceSetContext.bindTo(context).set(true);
-		ResourceSchemeContext.bindTo(context).set(resource.scheme);
-		ResourcePathContext.bindTo(context).set(resource.path);
-		ResourceFilenameContext.bindTo(context).set(basename(resource));
-		ResourceDirnameContext.bindTo(context).set(dirname(resource).path);
-		ResourceExtensionContext.bindTo(context).set(extname(resource.path));
+		const language = isDirectory ? undefined : instantiation.getOptional(IModelService)?.getModel(resource)?.getLanguageId()
+			?? instantiation.getOptional(ILanguageService)?.guessLanguageIdByFilepathOrFirstLine(resource) ?? undefined;
+		new StaticResourceContextKey(context).set(resource, language);
 		ExplorerFolderContext.bindTo(context).set(isDirectory);
 		MultipleEditorsSelectedInGroupContext.bindTo(context).set(false);
 		const token = cancelOnDispose(this._register(new DisposableStore()));
@@ -552,22 +534,16 @@ interface ImageAttachment {
 export type IChatImageAnnotationTarget = IImagePreviewAnnotationTarget;
 
 /** Displays the image supplied by the attachment owner in either input presentation. */
-export class ImageAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+export class ImageAttachmentWidget extends AbstractChatAttachmentWidget {
 	readonly element: HTMLElement;
 	private readonly previewResolved = this._register(new Emitter<boolean>());
 	readonly onDidResolvePreview = this.previewResolved.event;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
 	private readonly preview = this._register(new MutableDisposable<DisposableStore>());
 	private readonly thumbnailRemove?: Button;
 
 	constructor(
 		attachment: ImageAttachment,
-		options: {
-			shouldFocusClearButton: boolean;
-			supportsDeletion: boolean;
+		options: IChatAttachmentWidgetOptions & {
 			imagePresentation?: 'inline' | 'thumbnail';
 			allowProviderImageUrls?: boolean;
 			retryOnFailure?: boolean;
@@ -742,7 +718,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 				unavailable();
 			}
 		};
-		this._register(wireAttachmentActions(element, source.element, attachment.name, options, activate, event => this.deleted.fire(event), this.thumbnailRemove));
+		this.wireActions(element, source.element, attachment.name, options, activate, this.thumbnailRemove);
 		void load();
 	}
 
@@ -755,18 +731,13 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 }
 
 /** Owns frozen terminal rendering and the optional action back to its original terminal. */
-export class TerminalCommandAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+export class TerminalCommandAttachmentWidget extends AbstractChatAttachmentWidget {
 	readonly element: HTMLElement;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
 	private readonly preview = this._register(new MutableDisposable<DisposableStore>());
-	private opening = false;
 
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@IContextViewService contextViews: IContextViewService,
 		@IInstantiationService instantiation: IInstantiationService,
@@ -791,16 +762,7 @@ export class TerminalCommandAttachmentWidget extends Disposable implements IChat
 			icon: Lxicon.terminal, enabled: !!(snapshot || terminalId), size: 'small', presentation: 'quiet',
 		}));
 		source.element.classList.add('ash-chat-attachment-source');
-		const openSource = async () => {
-			if (this.isDisposed || this.opening || !terminalId) return;
-			this.opening = true;
-			try {
-				await commands.executeCommand(TerminalCommandId.Focus, terminalId);
-				if (!this.isDisposed) this.opened.fire();
-			} catch (error) {
-				if (!this.isDisposed) notifications.error(localize('chat.context.openFailed', 'Could not open {0}: {1}', attachment.name, String(error)));
-			} finally { this.opening = false; }
-		};
+		const openSource = () => terminalId && this.openSource(attachment, () => commands.executeCommand(TerminalCommandId.Focus, terminalId), notifications);
 		const open = () => {
 			if (this.isDisposed) return;
 			if (!snapshot) { void openSource(); return; }
@@ -835,22 +797,17 @@ export class TerminalCommandAttachmentWidget extends Disposable implements IChat
 				if (!this.isDisposed) notifications.error(localize('chat.context.previewFailed', 'Preview unavailable: {0}', attachment.name));
 			}
 		};
-		this._register(wireAttachmentActions(element, source.element, attachment.name, options, open, event => this.deleted.fire(event)));
+		this.wireActions(element, source.element, attachment.name, options, open);
 	}
 }
 
 /** Owns the session chip's actions; the referenced conversation and captured content are borrowed. */
-export class ChatReferenceAttachmentWidget extends Disposable implements IChatAttachmentWidgetInstance {
+export class ChatReferenceAttachmentWidget extends AbstractChatAttachmentWidget {
 	readonly element: HTMLElement;
-	private readonly deleted = this._register(new Emitter<globalThis.Event>());
-	readonly onDidDelete = this.deleted.event;
-	private readonly opened = this._register(new Emitter<void>());
-	readonly onDidOpen = this.opened.event;
-	private opening = false;
 
 	constructor(
 		attachment: ChatContextAttachment,
-		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
+		options: IChatAttachmentWidgetOptions,
 		container: HTMLElement,
 		@IChatSessionNavigationService navigation: IChatSessionNavigationService,
 		@INotificationService notifications: INotificationService,
@@ -874,60 +831,10 @@ export class ChatReferenceAttachmentWidget extends Disposable implements IChatAt
 			presentation: 'quiet',
 		}));
 		source.element.classList.add('ash-chat-reference-attachment-source');
-		const open = async () => {
-			if (this.isDisposed || this.opening || !conversation) return;
-			this.opening = true;
-			try {
-				await navigation.openConversation(conversation.sessionId, conversation.threadId);
-				if (!this.isDisposed) this.opened.fire();
-			} catch (error) {
-				if (!this.isDisposed) notifications.error(localize('chat.context.openFailed', 'Could not open {0}: {1}', attachment.name, String(error)));
-			} finally {
-				this.opening = false;
-			}
-		};
-		this._register(wireAttachmentActions(element, source.element, attachment.name, options, () => { void open(); }, event => this.deleted.fire(event)));
+		this.wireActions(element, source.element, attachment.name, options, () => {
+			if (conversation) void this.openSource(attachment, () => navigation.openConversation(conversation.sessionId, conversation.threadId), notifications);
+		});
 	}
-}
-
-/** Native controls own their keys even while the text caret remains at another attachment. */
-function wireAttachmentActions(
-	element: HTMLElement,
-	source: HTMLElement,
-	name: string,
-	options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; },
-	open: () => void,
-	remove: (event: globalThis.Event) => void,
-	removeButton?: Button,
-): DisposableStore {
-	const resources = new DisposableStore();
-	resources.add(addDisposableListener(source, 'click', open));
-	resources.add(addDisposableListener(element, 'click', event => { if (event.target === element) open(); }));
-	resources.add(addDisposableListener(element, 'keydown', event => {
-		if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-		if (options.supportsDeletion && removeButton?.enabled !== false && (event.key === 'Delete' || event.key === 'Backspace')) {
-			event.preventDefault();
-			event.stopPropagation();
-			remove(event);
-		}
-	}));
-	if (options.supportsDeletion) {
-		const button = resources.add(removeButton ?? new Button(element, {
-			...defaultButtonStyles,
-			label: localize('chat.attach.remove', 'Remove {0}', name),
-			icon: Lxicon.close, iconOnly: true, size: 'small', presentation: 'quiet',
-		}));
-		button.element.classList.add('ash-chat-attachment-remove');
-		resources.add(button.onDidClick(remove));
-		resources.add(addDisposableListener(element, 'auxclick', event => {
-			if (event.button !== 1 || !button.enabled) return;
-			event.preventDefault();
-			event.stopPropagation();
-			remove(event);
-		}));
-		if (options.shouldFocusClearButton) button.focus();
-	}
-	return resources;
 }
 
 function imageDataUrlToBlob(source: string): Blob {

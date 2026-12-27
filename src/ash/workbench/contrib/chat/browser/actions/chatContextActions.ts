@@ -24,7 +24,7 @@ import { basename, extUri } from '../../../../../base/common/resources.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { FileKind } from '../../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickPickOptions } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import {
 	IChatContextPickService,
@@ -197,8 +197,8 @@ export class AttachContextAction extends Disposable {
 		// Keeping the scope in DI covers multi-step sources without changing their attachment logic.
 		const quickInput = this.quickInput;
 		const contextBackground = { value: false };
-		const createQuickPick = <T extends IQuickPickItem>(): IQuickPick<T> => {
-			const picker = quickInput.createQuickPick<T>();
+		const createQuickPick = <T extends IQuickPickItem>(options?: IQuickPickOptions): IQuickPick<T> => {
+			const picker = quickInput.createQuickPick<T>(options);
 			picker.anchor = anchor;
 			picker.anchorPosition = 'above';
 			this.pickers.add(picker.onDidAccept(event => { contextBackground.value = event.inBackground; }));
@@ -207,6 +207,8 @@ export class AttachContextAction extends Disposable {
 		const scopedQuickInput = new Proxy(quickInput, {
 			get: (owner, key) => {
 				if (key === 'createQuickPick') return createQuickPick;
+				// Keep the scoped receiver so pick() uses the composer's createQuickPick.
+				if (key === 'pick') return owner.pick;
 				const value = Reflect.get(owner, key, owner);
 				return typeof value === 'function' ? value.bind(owner) : value;
 			},
@@ -301,20 +303,20 @@ export class AttachContextAction extends Disposable {
 						const picker = this.quickInput.currentQuickInput;
 						transitioning = true;
 						picker?.hide();
-						if (item.source === 'contextPicker') {
-							const selected = item as Extract<ContextSourceItem, { source: 'contextPicker'; }>;
+						if (item.source === 'contextPicker' || item.source === 'providers') {
+							const provider = item.source === 'contextPicker' ? (item as Extract<ContextSourceItem, { source: 'contextPicker'; }>).picker : undefined;
 							contextBackground.value = false;
 							let invoked = false;
 							const attachments = await this.host.target.acquireContext(async draftSignal => {
-								const selection = await pickRegisteredChatContext(this.contextPicks, quickInput, this.commands, AbortSignal.any([signal, draftSignal]), selected.picker, widget);
+								const selection = await pickRegisteredChatContext(this.contextPicks, quickInput, this.commands, AbortSignal.any([signal, draftSignal]), provider, widget);
 								invoked = selection === 'noop';
 								const entries = !selection || selection === 'noop' ? [] : Array.isArray(selection) ? selection : [selection];
 								if (entries.some(entry => entry.kind === 'image') && !this.host.supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 								return entries;
 							}, signal);
 							if (finished || signal.aborted) return;
-							if (attachments[0]) status(localize('chat.context.added', 'Added {0}', attachments[0].name));
-							if (invoked || selected.picker.commandId === ATTACH_SCREENSHOT_COMMAND_ID && !attachments.length
+							if (provider && attachments[0]) status(localize('chat.context.added', 'Added {0}', attachments[0].name));
+							if (provider && (invoked || provider.commandId === ATTACH_SCREENSHOT_COMMAND_ID && !attachments.length)
 								|| attachments.length > 0 && !background && !contextBackground.value) finish();
 							else show();
 							return;
@@ -339,18 +341,6 @@ export class AttachContextAction extends Disposable {
 							return;
 						}
 						if (item.source === 'upload') { await this.showFilePicker(signal); finish(); return; }
-						if (item.source === 'providers') {
-							contextBackground.value = false;
-							const attachments = await this.host.target.acquireContext(async draftSignal => {
-								const selection = await pickRegisteredChatContext(this.contextPicks, quickInput, this.commands, AbortSignal.any([signal, draftSignal]), undefined, widget);
-								const entries = !selection || selection === 'noop' ? [] : Array.isArray(selection) ? selection : [selection];
-								if (entries.some(entry => entry.kind === 'image') && !this.host.supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
-								return entries;
-							}, signal);
-							const attachment = attachments[0];
-							if (attachment && !background && !contextBackground.value) finish(); else show();
-							return;
-						}
 						const editors = [...new Map(this.editors.groups.flatMap(group => group.inputs).map(input => [extUri.getComparisonKey(input.resource), input])).values()];
 						await this.host.target.acquireContext(async draftSignal => {
 							const attachments = await Promise.all(editors.map(editor => this.attachmentResolver.resolveEditorAttachContext(editor, AbortSignal.any([signal, draftSignal]))));
@@ -404,25 +394,17 @@ async function pickRegisteredChatContext(service: IChatContextPickService, quick
 	const available = await raceCancellationError(Promise.all(items.map(async item => await item.isEnabled?.(widget) ?? true)), signal);
 	const enabled = items.filter((item, index) => available[index] && [...service.items].includes(item));
 	if (signal.aborted || enabled.length === 0) return undefined;
-	const provider = enabled.length === 1 ? enabled[0] : await new Promise<IChatContextValueItem | IChatContextPickerItem | undefined>(resolve => {
-		const resources = new DisposableStore();
-		const picker = resources.add(quickInput.createQuickPick<IQuickPickItem & { provider: IChatContextValueItem | IChatContextPickerItem; }>());
-		let done = false;
-		const finish = (value: IChatContextValueItem | IChatContextPickerItem | undefined) => {
-			if (done) return;
-			done = true;
-			resolve(value);
-			resources.dispose();
-		};
-		picker.items = enabled.map(provider => ({ label: provider.label, iconClass: ThemeIcon.asClassName(provider.icon), provider }));
-		picker.placeholder = localize('chat.context.selectSource', 'Select context source');
-		picker.ariaLabel = picker.placeholder;
-		picker.canAcceptInBackground = true;
-		resources.add(picker.onDidAccept(() => finish(picker.selectedItems[0]?.provider)));
-		resources.add(picker.onDidHide(() => finish(undefined)));
-		resources.add(addDisposableListener(signal, 'abort', () => finish(undefined)));
-		picker.show();
-	});
+	let provider = enabled[0];
+	if (enabled.length > 1) {
+		using source = CancellationTokenSource.fromAbortSignal(signal);
+		const selected = await quickInput.pick(enabled.map(provider => ({
+			label: provider.label, iconClass: ThemeIcon.asClassName(provider.icon), provider,
+		})), {
+			placeHolder: localize('chat.context.selectSource', 'Select context source'), canAcceptInBackground: true,
+		}, source.token);
+		if (!selected) return undefined;
+		provider = selected.provider;
+	}
 	if (!provider || signal.aborted || ![...service.items].includes(provider)) return undefined;
 	if (provider.type === 'valuePick') {
 		const value = await raceCancellationError(provider.asAttachment(widget, signal), signal);

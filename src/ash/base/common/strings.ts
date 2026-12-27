@@ -52,7 +52,8 @@ export function convertSimple2RegExpPattern(pattern: string): string {
 
 export interface RegExpOptions {
 	matchCase?: boolean;
-	wholeWord?: boolean;
+	/** Use 'unicode' to treat letters and numbers from every script as word characters. */
+	wholeWord?: boolean | 'unicode';
 	multiline?: boolean;
 	global?: boolean;
 	unicode?: boolean;
@@ -61,15 +62,19 @@ export interface RegExpOptions {
 export function createRegExp(searchString: string, isRegex: boolean, options: RegExpOptions = {}): RegExp {
 	if (!searchString) throw new Error('Cannot create regex from empty string');
 	if (!isRegex) searchString = escapeRegExpCharacters(searchString);
-	if (options.wholeWord) {
-		if (!/\B/.test(searchString.charAt(0))) searchString = '\\b' + searchString;
-		if (!/\B/.test(searchString.charAt(searchString.length - 1))) searchString += '\\b';
-	}
 	let modifiers = '';
 	if (options.global) modifiers += 'g';
 	if (!options.matchCase) modifiers += 'i';
 	if (options.multiline) modifiers += 'm';
-	if (options.unicode) modifiers += 'u';
+	if (options.unicode || options.wholeWord === 'unicode') modifiers += 'u';
+	if (options.wholeWord === 'unicode') {
+		// An unterminated character class could otherwise consume the closing boundary.
+		if (isRegex) new RegExp(searchString, modifiers);
+		searchString = '(?<![\\p{L}\\p{N}_])(?:' + searchString + ')(?![\\p{L}\\p{N}_])';
+	} else if (options.wholeWord) {
+		if (!/\B/.test(searchString.charAt(0))) searchString = '\\b' + searchString;
+		if (!/\B/.test(searchString.charAt(searchString.length - 1))) searchString += '\\b';
+	}
 	return new RegExp(searchString, modifiers);
 }
 

@@ -82,6 +82,11 @@ export class LanguagesRegistry extends Disposable {
 		return registration;
 	}
 
+	isRegisteredLanguageId(languageId: string | null | undefined): boolean {
+		this.assertNotDisposed();
+		return !!languageId && this.descriptions.has(languageId);
+	}
+
 	get(languageId: string): LanguageDescription | undefined {
 		this.assertNotDisposed();
 		assertLanguageId(languageId);

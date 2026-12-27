@@ -70,6 +70,59 @@ test('WorkbenchObjectTree projects dynamic children into a native log and tracks
 	dom.window.close();
 });
 
+test('WorkbenchObjectTree owns native row measurements, scroll anchors, sticky headers and Tab across gaps', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const document = dom.window.document;
+		using configuration = new InMemoryConfigurationService();
+		const rows = new Map<string, HTMLElement>();
+		using tree = new WorkbenchObjectTree<TestItem>(document.body, {
+			configurationService: configuration,
+			modelOptions: { identityProvider: { getId: item => item.id } },
+			supportDynamicHeights: true, getHeight: () => 20,
+			renderRow: item => {
+				const previous = rows.get(item.id);
+				if (previous) return previous;
+				const button = h(document, 'button', {}, item.id);
+				const row = h(document, 'div', {}, button);
+				row.style.marginBottom = '4px';
+				row.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 200, 26);
+				Object.defineProperty(button, 'getClientRects', { value: () => [row.getBoundingClientRect()] });
+				rows.set(item.id, row);
+				return row;
+			},
+			disposeItem: id => rows.delete(id),
+		});
+		const viewport = tree.scrollElement;
+		Object.defineProperties(viewport, { clientHeight: { value: 15 }, scrollHeight: { value: 100 } });
+		Object.defineProperty(tree.element, 'clientWidth', { value: 200 });
+		tree.element.style.paddingTop = '5px';
+		const items = ['a', 'b', 'c'].map(id => ({ id }));
+		tree.setChildren(items.map(element => ({ element })));
+		tree.layout(15);
+		tree.layoutViewport();
+		assert.equal(tree.getElementTop('b'), 35);
+		assert.deepEqual(tree.getViewportAnchor(), { id: 'a', viewportTop: 5 });
+		assert.deepEqual(tree.getStickyScrollState(items), { index: -1, pinned: false });
+		const button = rows.get('a')!.querySelector('button')!;
+		button.focus();
+		assert.equal(rows.has('b'), false);
+		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+		assert.equal(tree.focus?.id, 'b');
+		assert.equal(tree.scrollTop, 35);
+		assert.deepEqual(tree.getViewportAnchor('bottom'), { id: 'b', viewportTop: 0 });
+		assert.deepEqual(tree.getStickyScrollState(items), { index: 1, pinned: false });
+		tree.scrollTop = 40;
+		assert.deepEqual(tree.getStickyScrollState(items), { index: 1, pinned: true });
+		tree.layoutViewport({ id: 'c', viewportTop: 2 });
+		assert.equal(tree.scrollTop, 63);
+		assert.equal(rows.has('c'), true);
+		tree.scrollTop = 0;
+		assert.equal(rows.has('a'), true);
+		assert.equal(rows.has('c'), false);
+	} finally { dom.window.close(); }
+});
+
 test('Platform List owns and validates its shared interaction configuration', () => {
 	assert.equal(configurationRegistry.owns(ListConfiguration.openMode), true);
 	const openMode = configurationRegistry.getConfiguration(ListConfiguration.openMode);

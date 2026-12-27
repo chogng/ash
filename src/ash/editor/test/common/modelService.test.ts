@@ -49,6 +49,20 @@ test('ModelService owns model creation options and applies indentation detection
 	assert.equal(model.isForSimpleWidget, true);
 });
 
+test('disposing a transient model retires its resource options without accepting stale updates', () => {
+	using configuration = new TestResourceConfigurationService();
+	using service = new ModelService(configuration, new TestTextResourcePropertiesService(configuration));
+	const resource = URI.parse('inmemory://model-service/transient');
+	const model = service.createModel('first', null, resource, true);
+	const options = service.getCreationOptions('plaintext', resource, true);
+	model.dispose();
+	assert.equal(service.getModel(resource), null);
+	assert.notEqual(service.getCreationOptions('plaintext', resource, true), options);
+	using replacement = service.createModel('second', null, resource, true);
+	assert.throws(() => service.updateModel(model, 'stale'), /not registered/);
+	assert.equal(replacement.getValue(), 'second');
+});
+
 test('ModelService applies large-file optimizations only when creating a model', async () => {
 	using configuration = new TestResourceConfigurationService();
 	using service = new ModelService(configuration, new TestTextResourcePropertiesService(configuration));

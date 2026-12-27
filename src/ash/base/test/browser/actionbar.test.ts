@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../common/keybindings.js';
 import type { IAction } from '../../common/actions.js';
 import { Action, ActionRunner, Separator } from '../../common/actions.js';
+import { DeferredPromise } from '../../common/async.js';
 import { Lxicon } from '../../common/lxicons.js';
 import { ActionBar } from '../../browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem, LabelActionViewItem } from '../../browser/ui/actionbar/actionViewItems.js';
@@ -16,6 +17,33 @@ import { addDisposableListener } from '../../browser/dom.js';
 
 suite('ActionBar open dropdown updates', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('a busy action retains focus and blocks repeated activation until its runner settles', async () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			const pending = new DeferredPromise<void>();
+			let runs = 0;
+			using bar = new ActionBar(dom.window.document.body, {
+				actionViewItemOptions: { busyWhileRunning: true, buttonSize: 'small' },
+				actions: [{ id: 'apply', label: 'Apply', tooltip: '', enabled: true, run: () => { runs++; return pending.p; } }],
+			});
+			const button = bar.domNode.querySelector('button')!;
+			button.focus();
+			button.click();
+			button.click();
+			assert.equal(runs, 1);
+			assert.equal(button.getAttribute('aria-busy'), 'true');
+			assert.equal(dom.window.document.activeElement, button);
+			const finished = new DeferredPromise<void>();
+			using listener = bar.onDidRun(() => finished.complete());
+			await pending.complete();
+			await finished.p;
+			await Promise.resolve();
+			assert.equal(button.hasAttribute('aria-busy'), false);
+			button.click();
+			assert.equal(runs, 2);
+		} finally { dom.window.close(); }
+	});
 
 	test('mutable actions update retained buttons and keep an enabled keyboard tab stop', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');

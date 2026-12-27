@@ -15,6 +15,14 @@
 	flex-wrap: wrap;
 }
 
+.ash-chat-code-block:not(.ash-chat-code-block-card)
+	> .ash-chat-code-block-toolbar
+	> .ash-toolbar {
+	min-width: 0;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40);
+}
+
 .ash-chat-code-block-language {
 	min-width: 0;
 	flex: 1 1 auto;

@@ -40,6 +40,7 @@ class Fixture extends Disposable {
 		this._register(setARIAContainer(container));
 		this.quick = this._register(new TestQuickInputService({ container }));
 		this.services.registerInstance(IQuickInputService, {
+			pick: this.quick.pick.bind(this.quick),
 			createQuickPick: this.quick.createQuickPick.bind(this.quick),
 			input: async (options: IInputOptions) => { this.passwords.push(options); return this.key; },
 		} as unknown as IQuickInputService);
@@ -65,10 +66,7 @@ class Fixture extends Disposable {
 
 suite('Manage model connection access', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
-	suiteSetup(() => {
-		setNlsMessages('zh-CN', chinese);
-		try { registerLanguageModelActions(); } finally { resetNlsResolver(); }
-	});
+	suiteSetup(() => { registerLanguageModelActions(); });
 
 	test('sets a key through the original credential owner using a password input', async () => {
 		using f = new Fixture(); const operation = f.run();
@@ -126,6 +124,9 @@ suite('Manage model connection access', () => {
 	test('the registered command has a Chinese palette label', () => {
 		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
 		assert.ok(item && 'command' in item);
-		assert.equal(commandActionLabel(item.command.title), '管理模型访问…');
+		setNlsMessages('zh-CN', chinese);
+		try { assert.equal(commandActionLabel(item.command.title), '管理模型访问…'); }
+		finally { resetNlsResolver(); }
+		assert.equal(commandActionLabel(item.command.title), 'Manage Model Access...');
 	});
 });

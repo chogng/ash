@@ -4,6 +4,7 @@ import { expect } from '@playwright/test';
 import '../../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { mock } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
 import { Emitter } from '../../../../../../base/common/event.js';
@@ -106,6 +107,48 @@ suite('ChatFindWidget', () => {
 		f.widget.hide();
 		assert.equal(f.document.activeElement, f.before);
 		assert.equal(f.root.querySelector('article pre')!.textContent, 'term');
+	});
+
+	test('find history recalls committed queries, keeps the draft and shares options with commands', () => {
+		using resources = new DisposableStore();
+		const f = fixture(resources);
+		f.render([item('message', 'cat CAT 猫')]);
+		f.widget.show();
+		mock.timers.enable({ apis: ['setTimeout'] });
+		resources.add(toDisposable(() => mock.timers.reset()));
+		const window = f.document.defaultView!;
+		const input = f.input();
+		const type = (text: string) => {
+			input.value = text;
+			input.dispatchEvent(new window.Event('input', { bubbles: true }));
+		};
+		const arrow = (key: string) => input.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key }));
+		type('cat');
+		mock.timers.tick(501);
+		input.dispatchEvent(new window.Event('compositionstart'));
+		type('mao');
+		mock.timers.tick(501);
+		assert.equal(f.status(), '1 of 2 matches');
+		input.value = '猫';
+		input.dispatchEvent(new window.Event('compositionend'));
+		assert.equal(f.status(), '1 of 1 matches');
+		mock.timers.tick(501);
+		type('draft');
+		arrow('ArrowUp');
+		assert.equal(input.value, '猫');
+		arrow('ArrowUp');
+		assert.equal(input.value, 'cat');
+		assert.equal(f.status(), '1 of 2 matches');
+		const toggle = f.root.querySelector<HTMLButtonElement>('.ash-simple-find-options button')!;
+		toggle.click();
+		assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+		assert.equal(f.status(), '1 of 1 matches');
+		f.widget.toggleCaseSensitive();
+		assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+		arrow('ArrowDown');
+		arrow('ArrowDown');
+		assert.equal(input.value, 'draft');
+		assert.equal(f.status(), 'No results');
 	});
 
 	test('streamed text updates results and closed Find releases highlights and ignores further updates', async () => {

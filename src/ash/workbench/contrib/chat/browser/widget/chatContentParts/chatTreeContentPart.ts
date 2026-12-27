@@ -1,6 +1,7 @@
+import { observeResize } from '../../../../../../base/browser/observer.js';
 import { setChatDisclosureExpanded } from './chatDisclosure.js';
 import './media/chatTreeContentPart.css';
-import { addDisposableListener, getWindow, h } from '../../../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { ObjectTree } from '../../../../../../base/browser/ui/tree/objectTree.js';
 import type { ObjectTreeElement } from '../../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { Emitter } from '../../../../../../base/common/event.js';
@@ -53,9 +54,7 @@ export class ChatTreeContentPart extends Disposable {
 		this._register(this.tree.onDidChangeCollapseState(() => { this.layout(this.domNode.clientWidth); this.heightChanged.fire(); }));
 		this._register(addDisposableListener(this.domNode, 'focusin', () => this.focused.fire()));
 		this._register(toDisposable(() => this.domNode.remove()));
-		const observer = new (getWindow(this.domNode).ResizeObserver)(() => this.layout(this.domNode.clientWidth));
-		observer.observe(this.domNode);
-		this._register(toDisposable(() => observer.disconnect()));
+		this._register(observeResize(this.domNode, () => this.layout(this.domNode.clientWidth)));
 		this.layout(0);
 	}
 

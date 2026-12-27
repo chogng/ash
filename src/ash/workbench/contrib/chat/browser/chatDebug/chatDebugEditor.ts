@@ -1,3 +1,4 @@
+import { subscribeCancellation } from '../../../../../base/common/cancellation.js';
 import { Event } from '../../../../../base/common/event.js';
 import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { chatDebugFocused, chatDebugTitle, ExportChatDebugLogCommandId, ImportChatDebugLogCommandId, OpenChatDebugCommandId, OpenChatDebugForSessionCommandId } from '../../common/chatDebug.js';
@@ -382,7 +383,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 					label.setAttribute('aria-disabled', 'true');
 				}
 			},
-			disposeTemplate: () => {},
+			disposeTemplate: () => { },
 		}], {
 			configurationService: this.configuration,
 			selectionNavigation: false,
@@ -470,8 +471,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.inputSignal = signal;
 		if (this.location?.filter !== undefined) { this.filters.setTextFilter(this.location.filter); }
 		const abort = (): void => { if (this.inputSignal === signal) { this.clearInput(); } };
-		signal.addEventListener('abort', abort, { once: true });
-		this.pendingInput.value = toDisposable(() => signal.removeEventListener('abort', abort));
+		this.pendingInput.value = subscribeCancellation(signal, abort);
 		if (signal.aborted) { abort(); return; }
 		if (this.sessionId) { await this.refresh(); }
 		else { this.home.show(); this.render(); }

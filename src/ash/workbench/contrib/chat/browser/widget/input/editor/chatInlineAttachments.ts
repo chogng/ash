@@ -19,7 +19,7 @@ import type { ChatContextAttachment } from '../../../../../../services/chat/comm
 import { dynamicVariableDecorationType } from '../../../attachments/chatDynamicVariables.js';
 import { IChatAttachmentWidgetRegistry, type IChatAttachmentWidgetInstance } from '../../../attachments/chatAttachmentWidgetRegistry.js';
 import {
-	DefaultChatAttachmentWidget, FileAttachmentWidget, ImageAttachmentWidget, TerminalCommandAttachmentWidget,
+	CapturedAttachmentWidget, DefaultChatAttachmentWidget, FileAttachmentWidget, ImageAttachmentWidget, TerminalCommandAttachmentWidget,
 	ElementChatAttachmentWidget, SCMHistoryItemAttachmentWidget, SCMHistoryItemChangeAttachmentWidget,
 	PromptFileAttachmentWidget, ToolSetOrToolItemAttachmentWidget,
 	type IChatImageAnnotationTarget,
@@ -322,7 +322,7 @@ class InlineChatAttachmentWidget extends Disposable {
 				editor.focus();
 			}));
 		}
-		if (content instanceof ElementChatAttachmentWidget || content instanceof SCMHistoryItemAttachmentWidget || content instanceof SCMHistoryItemChangeAttachmentWidget || content instanceof DefaultChatAttachmentWidget && !attachment.resource) {
+		if (content instanceof CapturedAttachmentWidget || content instanceof DefaultChatAttachmentWidget && !attachment.resource) {
 			this.contentHoverWidget = content;
 		}
 		if (this.contentHoverWidget) {

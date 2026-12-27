@@ -43,17 +43,13 @@ import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { createMultiDiffEditorInput, isMultiDiffEditorInput, MULTI_DIFF_EDITOR_ID, multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from './multiDiffEditorInput.js';
 import { MultiDiffEditorToolbar } from './multiDiffEditorToolbar.js';
 import { localize } from '../../../../nls.js';
-import { extname, posix } from '../../../../base/common/path.js';
-import { basename, dirname } from '../../../../base/common/resources.js';
+import { posix } from '../../../../base/common/path.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { RevealOptions } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorWidgetImpl.js';
 import type { IMultiDiffResourceId, IMultiDiffEditorOptionsViewState } from '../../../../editor/common/multiDiffEditor.js';
 import {
-	ActiveEditorContext, ActiveEditorReadonlyContext, ResourceContext, ResourceSchemeContext,
-	ResourcePathContext, ResourceFilenameContext, ResourceDirnameContext, ResourceExtensionContext,
-	ResourceLanguageIdContext, ResourceSetContext,
-	IsSessionsWindowContext,
+	ActiveEditorContext, ActiveEditorReadonlyContext, IsSessionsWindowContext, StaticResourceContextKey,
 } from '../../../common/contextkeys.js';
 import { CodeEditorConfiguration } from '../../codeEditor/common/editorConfiguration.js';
 import { getDiffComputationOptions, getDiffWordWrap } from '../../../services/editor/common/editorConfiguration.js';
@@ -770,18 +766,11 @@ class MultiDiffEditorSession extends Disposable {
 		for (const [key, value] of Object.entries(input.contextKeys ?? {})) { scoped.createKey(key, value); }
 		const resource = (input.goToFile ?? input.modified).resource;
 		ActiveEditorReadonlyContext.bindTo(scoped).set(input.modified.readOnly === true);
-		ResourceContext.bindTo(scoped).set(resource.toString());
-		ResourceSetContext.bindTo(scoped).set(true);
-		ResourceSchemeContext.bindTo(scoped).set(resource.scheme);
-		ResourcePathContext.bindTo(scoped).set(resource.scheme === 'file' ? resource.fsPath : resource.path);
-		ResourceFilenameContext.bindTo(scoped).set(basename(resource));
-		ResourceDirnameContext.bindTo(scoped).set(resource.scheme === 'file' ? dirname(resource).fsPath : dirname(resource).path);
-		ResourceExtensionContext.bindTo(scoped).set(extname(basename(resource)));
-		const language = ResourceLanguageIdContext.bindTo(scoped);
+		const resourceContext = new StaticResourceContextKey(scoped);
 		const languageListener = resources.add(new MutableDisposable<IDisposable>());
 		const updateLanguage = (): void => {
-			language.set(item.model?.modified.getLanguageId() ?? input.modified.languageId);
-			languageListener.value = item.model?.modified.onDidChangeLanguage(() => language.set(item.model!.modified.getLanguageId()));
+			resourceContext.set(resource, item.model?.modified.getLanguageId() ?? input.modified.languageId);
+			languageListener.value = item.model?.modified.onDidChangeLanguage(() => resourceContext.set(resource, item.model!.modified.getLanguageId()));
 		};
 		resources.add(item.onDidChange(updateLanguage));
 		updateLanguage();

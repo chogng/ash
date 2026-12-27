@@ -1,28 +1,26 @@
-import { withAbortSignal } from '../../../../../../base/common/cancellation.js';
+import { observeResize } from '../../../../../../base/browser/observer.js';
 import './media/codeBlockPart.css';
-import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
-import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../../base/browser/dom.js';
-import type { ActionViewItemOptions } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { getWindow, h } from '../../../../../../base/browser/dom.js';
+import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { getWindowId } from '../../../../../../base/browser/window.js';
 import { status } from '../../../../../../base/browser/ui/aria/aria.js';
-import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IAction } from '../../../../../../base/common/actions.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
-import { Event } from '../../../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import type { URI } from '../../../../../../base/common/uri.js';
+import { Schemas } from '../../../../../../base/common/network.js';
+import { URI } from '../../../../../../base/common/uri.js';
+import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { CodeEditorWidget } from '../../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { getChatResultEditorOptions } from '../chatOptions.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
-import { TextModel } from '../../../../../../editor/common/model/textModel.js';
-import { SyntaxProviderRegistry } from '../../../../../../editor/common/languageFeatureRegistry.js';
+import type { ITextModel } from '../../../../../../editor/common/model.js';
+import { IModelService } from '../../../../../../editor/common/services/model.js';
 import { ILanguageService } from '../../../../../../editor/common/languages/language.js';
 import { PLAINTEXT_LANGUAGE_ID } from '../../../../../../editor/common/languages/modesRegistry.js';
-import { ITreeSitterLibraryService } from '../../../../../../editor/common/services/treeSitter/treeSitterLibraryService.js';
 import { localize } from '../../../../../../nls.js';
 import { IActionViewItemService } from '../../../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuId } from '../../../../../../platform/actions/common/actions.js';
@@ -34,12 +32,10 @@ import { IContextMenuService } from '../../../../../../platform/contextview/brow
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
-import { createTreeSitterSyntaxSession } from '../../../../../services/treeSitter/browser/treeSitterLibraryService.js';
 import { CodeEditorConfiguration } from '../../../../codeEditor/common/editorConfiguration.js';
 import { CopyCodeBlockActionId } from '../../actions/chatCodeblockActions.js';
 import { ChatEditorConfiguration } from '../../../common/constants.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
-import { ICodeHighlightingService } from '../../../../../services/codeHighlighting/browser/codeHighlightingService.js';
 
 export interface ICodeBlockActionContext {
 	readonly code: string;
@@ -69,7 +65,7 @@ type CodeBlockAction = Pick<IAction, 'id' | 'label' | 'icon'> & { readonly annou
 /** Owns a read-only Stanza document; actions operate on its source text, never rendered markup. */
 export class CodeBlockPart extends Disposable {
 	public readonly element: HTMLElement;
-	private readonly documentModel = this._register(new MutableDisposable<TextModel>());
+	private readonly documentModel = this._register(new MutableDisposable<ITextModel>());
 	private readonly editorContainer: HTMLElement;
 	private readonly toolbar: HTMLElement;
 	private readonly language: HTMLElement;
@@ -80,7 +76,6 @@ export class CodeBlockPart extends Disposable {
 	private readonly relayout: RunOnceScheduler;
 	private editor: CodeEditorWidget | undefined;
 	private readonly editorLifetime = this._register(new MutableDisposable<DisposableStore>());
-	private readonly highlighter: ICodeHighlightingService | undefined;
 	private layoutWidth: number | undefined;
 	private visible = true;
 	private measuredHeight = false;
@@ -96,11 +91,12 @@ export class CodeBlockPart extends Disposable {
 		@ILanguageService private readonly languages: ILanguageService,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IActionViewItemService private readonly actionViewItems: IActionViewItemService,
-		@IThemeService private readonly themes: IThemeService,
+		@IThemeService themes: IThemeService,
+		@IModelService private readonly models: IModelService,
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
 		super();
-		this.highlighter = instantiationService.getOptional(ICodeHighlightingService);
+		this._register(themes.onDidColorThemeChange(() => this.model?.tokenization.resetTokenization()));
 		this.element = h(document, 'div');
 		this.element.className = 'ash-chat-code-block';
 		const header = h(document, 'div', { className: 'ash-chat-code-block-toolbar' });
@@ -111,7 +107,7 @@ export class CodeBlockPart extends Disposable {
 		const copy: CodeBlockAction = {
 			id: CopyCodeBlockActionId,
 			label: localize('chat.code.copy', 'Copy'),
-			icon: Lxicon.copy,
+			icon: presentation === 'card' ? Lxicon.copy : undefined,
 			announcement: copied,
 		};
 		const apply: CodeBlockAction = { id: 'workbench.action.chat.applyInEditor', label: localize('chat.code.apply', 'Apply to editor') };
@@ -120,40 +116,40 @@ export class CodeBlockPart extends Disposable {
 			{ id: 'workbench.action.chat.insertCodeBlock', label: localize('chat.code.insert', 'Insert at cursor') },
 			{ id: 'workbench.action.chat.insertIntoNewFile', label: localize('chat.code.newFile', 'Open in new file') },
 		];
-		if (presentation === 'card') {
+		const card = presentation === 'card';
+		if (card) {
 			this.element.classList.add('ash-chat-code-block-card');
 			appendIcon(Lxicon.code, header);
-			header.append(this.language);
 			this._register(getHoverDelegate().setupDelayedHover(this.language, () => ({
 				content: this.language.textContent ?? '',
 			}), { appearance: { compact: true } }));
-			const toolbar = this._register(new WorkbenchToolBar(header, contextMenus, {
-				ariaLabel: toolbarLabel,
-				tabNavigation: 'each-action',
-				moreActionsPlacement: { beforeActionId: copy.id },
-				actionViewItemProvider: (entry, options) => entry.id === copy.id ? this.createCopyView(entry, options, header) : undefined,
-			}));
-			const canApply = () => {
-				const data = this.data;
-				return !!(data?.getActionContext?.().chatSessionResource ?? data?.chatSessionResource);
-			};
-			const action = (entry: CodeBlockAction): IAction => ({
-				...entry,
-				get enabled() { return entry !== apply || canApply(); },
-				get tooltip() {
-					return this.enabled ? entry.label : localize('chat.code.applyUnavailable', 'Available on completed replies that support applying code.');
-				},
-				run: () => this.runAction(entry),
-			});
-			toolbar.setActions([action(copy)], edits.map(action));
-			this.toolbar = toolbar.element;
-		} else {
-			this.toolbar = header;
-			header.setAttribute('role', 'toolbar');
-			header.setAttribute('aria-label', toolbarLabel);
-			header.append(this.language);
-			this.createInlineActions(header, [copy, ...edits]);
 		}
+		header.append(this.language);
+		const toolbar = this._register(new WorkbenchToolBar(header, contextMenus, {
+			ariaLabel: toolbarLabel,
+			tabNavigation: 'each-action',
+			moreActionsPlacement: card ? { beforeActionId: copy.id } : undefined,
+			actionViewItemProvider: (entry, options) => {
+				const controls: ActionViewItemOptions = card ? options : { ...options, iconOnly: false, buttonSize: 'small', busyWhileRunning: true };
+				const view = entry.id === copy.id ? this.createCopyView(entry, controls, header) : undefined;
+				return view ?? (card ? undefined : new ButtonActionViewItem(entry, controls));
+			},
+		}));
+		const canApply = () => {
+			const data = this.data;
+			return !!(data?.getActionContext?.().chatSessionResource ?? data?.chatSessionResource);
+		};
+		const action = (entry: CodeBlockAction): IAction => ({
+			...entry,
+			get enabled() { return !card || entry !== apply || canApply(); },
+			get tooltip() {
+				return this.enabled ? entry.label : localize('chat.code.applyUnavailable', 'Available on completed replies that support applying code.');
+			},
+			run: () => this.runAction(entry),
+		});
+		if (card) toolbar.setActions([action(copy)], edits.map(action));
+		else toolbar.setActions([copy, ...edits].map(action));
+		this.toolbar = toolbar.element;
 		this.editorContainer = h(document, 'div', { className: 'ash-chat-code-block-editor' });
 		this.element.append(header, this.editorContainer);
 		this.relayout = this._register(new RunOnceScheduler(() => this.layout(), 0));
@@ -174,34 +170,6 @@ export class CodeBlockPart extends Disposable {
 		}, options, this.instantiationService, getWindowId(getWindow(host)) ?? 0);
 	}
 
-	private createInlineActions(toolbar: HTMLElement, actions: readonly CodeBlockAction[]): void {
-		const buttons = actions.map(action => {
-			if (action.id === CopyCodeBlockActionId) {
-				const view = this.createCopyView({ ...action, tooltip: action.label, enabled: true, run: () => this.runAction(action) },
-					{ buttonStyles: defaultButtonStyles, iconOnly: false }, toolbar);
-				if (view) {
-					const host = h(toolbar.ownerDocument, 'span');
-					toolbar.append(host);
-					this._register(view).render(host);
-					return { element: host, focus: () => view.focus() };
-				}
-			}
-			const button = this._register(new Button(toolbar, { ...defaultButtonStyles, label: action.label, size: 'small' }));
-			this._register(button.onDidClick(() => { void this.runAction(action, button.element); }));
-			return { element: button.element, focus: () => button.focus() };
-		});
-		this._register(addDisposableListener(toolbar, 'keydown', event => {
-			const current = buttons.findIndex(button => button.element.contains(toolbar.ownerDocument.activeElement));
-			if (current < 0) return;
-			const next = event.key === 'ArrowRight' ? (current + 1) % buttons.length
-				: event.key === 'ArrowLeft' ? (current + buttons.length - 1) % buttons.length
-					: event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined;
-			if (next === undefined) return;
-			stopEvent(event);
-			buttons[next]?.focus();
-		}));
-	}
-
 	private executeAction(id: string, data: ICodeBlockData): Promise<unknown> {
 		const context: ICodeBlockActionContext = {
 			code: data.text,
@@ -218,11 +186,10 @@ export class CodeBlockPart extends Disposable {
 		if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(localize('chat.code.failed', 'Could not perform the code block action: {0}', String(error)));
 	}
 
-	private async runAction(action: CodeBlockAction, trigger?: HTMLElement): Promise<void> {
+	private async runAction(action: CodeBlockAction): Promise<void> {
 		const data = this.data;
 		if (!data || this.pendingActions.has(action.id)) return;
 		this.pendingActions.add(action.id);
-		trigger?.setAttribute('aria-busy', 'true');
 		try {
 			await this.executeAction(action.id, data);
 			if (!this.isDisposed && action.announcement) status(action.announcement);
@@ -230,11 +197,10 @@ export class CodeBlockPart extends Disposable {
 			this.reportActionError(error);
 		} finally {
 			this.pendingActions.delete(action.id);
-			if (!this.isDisposed) trigger?.removeAttribute('aria-busy');
 		}
 	}
 
-	public get model(): TextModel | undefined { return this.documentModel.value; }
+	public get model(): ITextModel | undefined { return this.documentModel.value; }
 
 	private createEditor(): CodeEditorWidget {
 		const lifetime = new DisposableStore();
@@ -268,18 +234,16 @@ export class CodeBlockPart extends Disposable {
 		lifetime.add(editor.onDidContentSizeChange(event => {
 			if (event.contentHeightChanged) this.relayout.schedule();
 		}));
-		const resize = new ResizeObserver(([entry]) => {
+		lifetime.add(observeResize(this.editorContainer, ([entry]) => {
 			if (this.model && Math.round(entry.contentRect.width) !== this.layoutWidth) this.relayout.schedule();
-		});
-		resize.observe(this.editorContainer);
-		lifetime.add(toDisposable(() => resize.disconnect()));
+		}));
 		return editor;
 	}
 
 	private updateLanguage(info: string): void {
 		const fenceChanged = this.fence !== info;
 		this.fence = info;
-		const resolved = this.languages.getRegisteredLanguageIds().includes(info) ? info : this.languages.getLanguageIdByLanguageName(info);
+		const resolved = this.languages.isRegisteredLanguageId(info) ? info : this.languages.getLanguageIdByLanguageName(info);
 		this.languageId = resolved ?? PLAINTEXT_LANGUAGE_ID;
 		let label = info;
 		if (this.presentation === 'card') {
@@ -288,8 +252,13 @@ export class CodeBlockPart extends Disposable {
 		}
 		if (this.language.textContent !== label) this.language.textContent = label;
 		const model = this.documentModel.value;
-		if (model && model.getLanguageId() !== this.languageId) model.setLanguage(this.languageId);
-		else if (this.highlighter && fenceChanged) model?.tokenization.resetTokenization();
+		if (model && fenceChanged && this.languageId === PLAINTEXT_LANGUAGE_ID) {
+			// An unregistered fence is highlighted by its extension, part of the model URI.
+			this.editor?.setModel(null);
+			this.documentModel.clear();
+		} else if (model && model.getLanguageId() !== this.languageId) {
+			model.setLanguage(this.languageId);
+		}
 	}
 
 	public render(data: ICodeBlockData, width?: number): void {
@@ -310,28 +279,11 @@ export class CodeBlockPart extends Disposable {
 		const editor = this.editor ??= this.createEditor();
 		const model = this.documentModel.value;
 		if (!model) {
-			const highlighter = this.highlighter;
-			const syntax = highlighter ? undefined : this.instantiationService.getOptional(ITreeSitterLibraryService);
-			const syntaxProviderRegistry = highlighter ? this.editorLifetime.value!.add(new SyntaxProviderRegistry()) : undefined;
-			if (syntaxProviderRegistry && highlighter) syntaxProviderRegistry.register({
-				id: 'ash.chat.highlight',
-				languageIds: ['*'],
-				tokenPriority: 100,
-				provideTokens: (request, token) => withAbortSignal(token, async signal => highlighter.highlight(this.fence, request.snapshot.getText(), signal)),
-			});
-			const created = new TextModel(data.text, {
-				languageId: this.languageId,
-				tokenization: {
-					...(syntaxProviderRegistry ? { syntaxProviderRegistry } : {}),
-					...(syntax ? {
-						createSyntaxSession: model => createTreeSitterSyntaxSession(model, this.configuration, syntax, this.themes),
-						onDidChangeSyntaxBackend: syntax.onDidChange,
-					} : {}),
-					onDidChangeLanguageSupport: Event.map(this.themes.onDidColorThemeChange, () => undefined),
-				},
-			});
-			editor.setModel(created);
-			this.documentModel.value = created;
+			// The shared syntax provider uses the extension for unregistered fence aliases.
+			const extension = this.fence.match(/^[\w+#-]+(?=\s|$)/u)?.[0];
+			const resource = URI.from({ scheme: Schemas.vscodeChatCodeBlock, path: generateUuid() + (extension ? '.' + extension : '') });
+			this.documentModel.value = this.models.createModel(data.text, this.languages.createById(this.languageId), resource, true);
+			editor.setModel(this.documentModel.value);
 		} else {
 			const previous = model.getValue();
 			if (previous !== data.text) {
@@ -382,7 +334,7 @@ export class CodeBlockPart extends Disposable {
 		this.layoutWidth = width;
 		const { font } = getChatResultEditorOptions(this.configuration);
 		const maximum = this.data?.renderOptions?.maxHeightInLines ?? 20;
-		const contentHeight = editor.getContentHeight() || model.lineCount * font.lineHeight + 16;
+		const contentHeight = editor.getContentHeight() || model.getLineCount() * font.lineHeight + 16;
 		const height = Math.max(font.lineHeight + 16, Math.min(contentHeight, maximum * font.lineHeight + 16));
 		this.editorContainer.style.height = `${height}px`;
 		this.measuredHeight = true;

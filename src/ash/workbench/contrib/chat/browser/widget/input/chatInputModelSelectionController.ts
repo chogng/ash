@@ -1,3 +1,4 @@
+import { subscribeCancellation } from '../../../../../../base/common/cancellation.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../../../base/common/observable.js';
 
@@ -12,12 +13,12 @@ export class ChatInputModelSelectionController extends Disposable {
 		const release = () => {
 			if (this.pending.value === operation) this.pending.clear();
 		};
+		const cancellation = lifetime && subscribeCancellation(lifetime, release);
 		const operation = toDisposable(() => {
-			lifetime?.removeEventListener('abort', release);
+			cancellation?.dispose();
 			this.selecting.set(false, undefined);
 		});
 		this.pending.value = operation;
-		lifetime?.addEventListener('abort', release, { once: true });
 		this.selecting.set(true, undefined);
 		try {
 			if (this.pending.value !== operation) return false;

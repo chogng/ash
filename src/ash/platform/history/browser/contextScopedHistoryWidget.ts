@@ -92,13 +92,12 @@ export class ContextScopedHistoryInputBox<Flexible extends boolean = false> exte
 
 export class ContextScopedFindInput<Flexible extends boolean = false> extends FindInput<Flexible> {
 	constructor(container: HTMLElement, options: IFindInputOptions<Flexible>, @IInstantiationService instantiationService: IInstantiationService) {
+		const { commonFindToggles, ...inputOptions } = options;
 		super(instantiationService.createInstance(ContextScopedHistoryInputBox<Flexible>, container, {
-			...options,
+			...inputOptions,
 			ariaLabel: options.label,
 			placeholder: options.placeholder ?? options.label,
-			history: options.history,
-			showHistoryHint: options.showHistoryHint,
-		}));
+		}), commonFindToggles);
 	}
 }
 

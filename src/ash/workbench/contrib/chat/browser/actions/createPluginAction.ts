@@ -7,7 +7,7 @@ import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/cha
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { FileKind, IFileService } from '../../../../../platform/files/common/files.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
@@ -46,17 +46,11 @@ class CreatePluginAction extends Action2 {
 		if (!folders.length) throw new Error(localize('chat.plugin.create.noWorkspace', 'Open a workspace folder before creating a plugin.'));
 		let folder = folders[0];
 		if (folders.length > 1) {
-			using picker = input.createQuickPick<IQuickPickItem & { folder: typeof folder; }>();
-			using listeners = new DisposableStore();
-			picker.title = localize('chat.plugin.create.workspace', 'Choose the workspace for the new plugin');
-			picker.items = folders.map(folder => ({ label: folder.name, description: folder.uri.toString(), folder }));
-			const selected = await new Promise<typeof folder | undefined>(resolve => {
-				listeners.add(picker.onDidAccept(() => { const item = picker.selectedItems[0]; if (item) { resolve(item.folder); picker.hide(); } }));
-				listeners.add(picker.onDidHide(() => resolve(undefined)));
-				picker.show();
+			const selected = await input.pick(folders.map(folder => ({ label: folder.name, description: folder.uri.toString(), folder })), {
+				title: localize('chat.plugin.create.workspace', 'Choose the workspace for the new plugin'),
 			});
 			if (!selected) return;
-			folder = selected;
+			folder = selected.folder;
 		}
 		const id = (await input.input({ title: localize('chat.plugin.create.id', 'Plugin identifier'), placeHolder: 'publisher/plugin-name', validateInput: async value => validatePluginId(value) }))?.trim();
 		if (!id) return;

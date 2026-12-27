@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
 import { Keybinding, physicalKey } from '../../../../../base/common/keybindings.js';
 import { ContextKeyExpr, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -13,7 +14,7 @@ import { IChatService, type RewriteChatRequestOptions } from '../../../../servic
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { approvalModeDefinitions, type ApprovalMode } from '../../../../../platform/agentHost/common/approvalModes.js';
 import { OPEN_CHAT_PERMISSIONS_COMMAND_ID } from '../../common/chat.js';
 import { applyAgentHostCompletionAction } from '../agentHostCompletionAction.js';
@@ -146,35 +147,25 @@ class ChooseChatPermissionAction extends Action2 {
 		if (value && !definition) {
 			throw new Error(localize('chat.permission.usage', 'Use /permission manual|auto|bypassPermissions.'));
 		}
-		const mode = definition?.id ?? await this.pickMode(accessor.get(IQuickInputService), model.inputState.approvalMode);
+		const mode = definition?.id ?? await this.pickMode(accessor.get(IQuickInputService), model.inputState.approvalMode, signal);
 		const current = () => !signal?.aborted && generation === model.composerGeneration && !model.inputState.aiDisabled;
 		if (mode && current()) {
 			await applyAgentHostCompletionAction(mode, confirmation => dialogs.confirm(confirmation), current, selected => model.selectApprovalMode?.(selected));
 		}
 	}
 
-	private pickMode(input: IQuickInputService, current: ApprovalMode): Promise<ApprovalMode | undefined> {
-		return new Promise(resolve => {
-			const resources = new DisposableStore();
-			const picker = resources.add(input.createQuickPick<IQuickPickItem & { readonly id: ApprovalMode; }>());
-			picker.ariaLabel = picker.placeholder = localize('chat.permission.choose', 'Permissions');
-			const items = approvalModeDefinitions.map(mode => ({
-				id: mode.id,
-				label: localize(mode.label.key, mode.label.text),
-				description: localize(mode.description.key, mode.description.text),
-			}));
-			picker.items = items;
-			picker.activeItems = items.filter(item => item.id === current);
-			resources.add(picker.onDidAccept(() => {
-				resolve(picker.selectedItems[0]?.id);
-				picker.hide();
-			}));
-			resources.add(picker.onDidHide(() => {
-				resolve(undefined);
-				resources.dispose();
-			}));
-			picker.show();
-		});
+	private async pickMode(input: IQuickInputService, current: ApprovalMode, signal?: AbortSignal): Promise<ApprovalMode | undefined> {
+		const items = approvalModeDefinitions.map(mode => ({
+			id: mode.id,
+			label: localize(mode.label.key, mode.label.text),
+			description: localize(mode.description.key, mode.description.text),
+		}));
+		using source = signal && CancellationTokenSource.fromAbortSignal(signal);
+		const selected = await input.pick(items, {
+			placeHolder: localize('chat.permission.choose', 'Permissions'),
+			activeItem: items.find(item => item.id === current),
+		}, source?.token);
+		return selected?.id;
 	}
 }
 

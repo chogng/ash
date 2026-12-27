@@ -1,3 +1,4 @@
+import { Emitter } from '../../../../../base/common/event.js';
 import { TaskQueue } from '../../../../../base/common/async.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { IMessageHistoryService, type MessageHistoryEntry, type MessageHistoryKind, type MessageHistoryPage } from '../../../../../platform/messageHistory/common/messageHistory.js';
@@ -9,7 +10,15 @@ type Navigation<TDraft> = { readonly draft: TDraft; readonly entries: MessageHis
 /** Owns one composer's temporary navigation, while the backend remains the only input store. */
 export class ChatHistoryNavigator<TDraft> extends Disposable {
 	private readonly operations = new TaskQueue();
-	private navigation: Navigation<TDraft> | undefined;
+	private readonly activeChanged = this._register(new Emitter<void>());
+	readonly onDidChangeActive = this.activeChanged.event;
+	private _navigation: Navigation<TDraft> | undefined;
+	private get navigation() { return this._navigation; }
+	private set navigation(value: Navigation<TDraft> | undefined) {
+		const wasActive = this.active;
+		this._navigation = value;
+		if (wasActive !== this.active) this.activeChanged.fire();
+	}
 	private generation = 0;
 	private _scope: string | undefined;
 	get scope(): string | undefined { return this._scope; }

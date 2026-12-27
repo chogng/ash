@@ -3,7 +3,7 @@ import { Disposable, MutableDisposable, type IDisposable, toDisposable } from '.
 import type { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { isTextResourceLanguageInput, resolveTextResourceLanguageId, type TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
-import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalVisibleContext, ResourceContext, ResourceDirnameContext, ResourceExtensionContext, ResourceFilenameContext, ResourceLanguageIdContext, ResourcePathContext, ResourceSchemeContext, ResourceSetContext } from '../../../common/contextkeys.js';
+import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalVisibleContext, StaticResourceContextKey } from '../../../common/contextkeys.js';
 import type { EditorGroupChangeEvent, EditorGroupState, EditorIdentifier, IEditorStateSource } from '../../../services/editor/common/editorState.js';
 import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
@@ -152,18 +152,11 @@ function createEditorContextKeyBindings(contextKeyService: IContextKeyService) {
 		activeEditorAvailableEditorIds: ActiveEditorAvailableEditorIdsContext.bindTo(contextKeyService),
 		editorGroupEditorsCount: EditorGroupEditorsCountContext.bindTo(contextKeyService),
 		editorPartModalVisible: EditorPartModalVisibleContext.bindTo(contextKeyService),
-		resource: ResourceContext.bindTo(contextKeyService),
-		resourceScheme: ResourceSchemeContext.bindTo(contextKeyService),
-		resourceFilename: ResourceFilenameContext.bindTo(contextKeyService),
-		resourceDirname: ResourceDirnameContext.bindTo(contextKeyService),
-		resourcePath: ResourcePathContext.bindTo(contextKeyService),
-		resourceLanguageId: ResourceLanguageIdContext.bindTo(contextKeyService),
-		resourceExtension: ResourceExtensionContext.bindTo(contextKeyService),
-		resourceSet: ResourceSetContext.bindTo(contextKeyService),
+		resource: new StaticResourceContextKey(contextKeyService),
 	};
 	return {
 		...bindings,
-		all: Object.values(bindings) as readonly Pick<IContextKey<never>, 'reset'>[],
+		all: Object.values(bindings),
 	};
 }
 
@@ -190,8 +183,6 @@ function applyEditorContextKeys(
 ): void {
 	const resourceInput = projection.input && isDiffEditorInput(projection.input) ? projection.input.modified : projection.input;
 	const resource = EditorResourceAccessor.getOriginalUri(projection.input, { supportSideBySide: SideBySideEditor.PRIMARY });
-	const path = resource ? resourceContextPath(resource) : undefined;
-	const filename = path ? resourceFilename(path) : undefined;
 	contextKeyService.bufferChangeEvents(() => {
 		keys.activeEditor.set(projection.paneId ?? '');
 		keys.activeEditorDirty.set(projection.isDirty);
@@ -204,14 +195,7 @@ function applyEditorContextKeys(
 		keys.activeEditorAvailableEditorIds.set(projection.input ? editorRegistry.getEditorPanesForInput(projection.input).map(editor => editor.id).join(',') : '');
 		keys.editorGroupEditorsCount.set(projection.groupEditorCount);
 		keys.editorPartModalVisible.set(projection.isModal);
-		keys.resource.set(resource?.toString());
-		keys.resourceScheme.set(resource?.scheme);
-		keys.resourceFilename.set(filename);
-		keys.resourceDirname.set(path ? resourceDirname(path) : undefined);
-		keys.resourcePath.set(path);
-		keys.resourceLanguageId.set(resourceInput ? resourceLanguageId(resourceInput, languageResolver) : undefined);
-		keys.resourceExtension.set(filename ? resourceExtension(filename) : undefined);
-		keys.resourceSet.set(resource !== undefined);
+		keys.resource.set(resource, resourceInput ? resourceLanguageId(resourceInput, languageResolver) : undefined);
 	});
 }
 
@@ -219,31 +203,6 @@ function resetEditorContextKeys(contextKeyService: IContextKeyService, keys: Edi
 	contextKeyService.bufferChangeEvents(() => {
 		for (const key of keys.all) key.reset();
 	});
-}
-
-function resourceContextPath(resource: IResourceEditorInput['resource']): string {
-	return resource.scheme === 'file' ? resource.fsPath : resource.path;
-}
-
-function resourceFilename(path: string): string | undefined {
-	const normalized = path.replace(/[\\/]+$/u, '');
-	if (!normalized) return undefined;
-	const separator = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
-	return normalized.slice(separator + 1) || undefined;
-}
-
-function resourceDirname(path: string): string | undefined {
-	const normalized = path.replace(/[\\/]+$/u, '');
-	const separator = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
-	if (separator < 0) return undefined;
-	if (separator === 0) return normalized[0];
-	if (separator === 2 && /^[A-Za-z]:[\\/]/u.test(normalized)) return normalized.slice(0, 3);
-	return normalized.slice(0, separator);
-}
-
-function resourceExtension(filename: string): string {
-	const dot = filename.lastIndexOf('.');
-	return dot > 0 ? filename.slice(dot) : '';
 }
 
 function resourceLanguageId(input: IResourceEditorInput, resolver: TextResourceLanguageResolver | undefined): string | undefined {

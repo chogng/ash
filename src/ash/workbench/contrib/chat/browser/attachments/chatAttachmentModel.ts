@@ -1,3 +1,5 @@
+import { raceCancellationError } from '../../../../../base/common/async.js';
+import { subscribeCancellation, throwIfCancelled } from '../../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -37,35 +39,24 @@ export class ChatAttachmentModel extends Disposable {
 	public acquireContext(prepare: (signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>, signal?: AbortSignal, accept?: (attachments: readonly ChatContextAttachment[], signal: AbortSignal) => readonly ChatContextAttachment[]): Promise<readonly ChatContextAttachment[]> {
 		if (this.isDisposed || signal?.aborted) return Promise.reject(new CancellationError());
 		const controller = new AbortController();
-		const cancel = () => controller.abort();
-		signal?.addEventListener('abort', cancel, { once: true });
-		let cancelled!: () => void;
-		const operation = new Promise<readonly ChatContextAttachment[]>((resolve, reject) => {
-			cancelled = () => reject(new CancellationError());
-			controller.signal.addEventListener('abort', cancelled, { once: true });
-			void Promise.resolve().then(() => {
-				if (controller.signal.aborted) throw new CancellationError();
-				return prepare(controller.signal);
-			}).then(attachments => {
-				if (controller.signal.aborted || this.isDisposed) return;
-				const accepted = accept ? accept(attachments, controller.signal) : undefined;
-				if (!accept) this.addContext(...attachments);
-				if (controller.signal.aborted) return;
-				resolve(accepted ?? attachments.map(attachment => this.entries.get(attachment.id) ?? attachment));
-			}).catch(error => {
-				// Preserve the failing read's error before cancelling the other reads in this batch.
-				reject(error);
-				controller.abort();
-			});
+		const parent = signal && subscribeCancellation(signal, () => controller.abort());
+		const preparation = Promise.resolve().then(() => {
+			throwIfCancelled(controller.signal);
+			return prepare(controller.signal);
+		}).then(attachments => {
+			throwIfCancelled(controller.signal);
+			if (accept) return accept(attachments, controller.signal);
+			this.addContext(...attachments);
+			return attachments.map(attachment => this.entries.get(attachment.id) ?? attachment);
 		});
+		const operation = raceCancellationError(preparation, controller.signal);
 		this.pending.set(operation, { controller, editsMessage: accept !== undefined });
 		const settled = () => {
-			controller.signal.removeEventListener('abort', cancelled);
-			signal?.removeEventListener('abort', cancel);
+			parent?.dispose();
 			if (this.pending.delete(operation)) this.preparationChanges.fire();
 		};
-		// Observe both outcomes without replacing the promise that a submission awaits.
-		void operation.then(settled, settled);
+		// Cancel sibling reads after the race has retained the original failure.
+		void operation.then(settled, () => { controller.abort(); settled(); });
 		this.preparationChanges.fire();
 		return operation;
 	}

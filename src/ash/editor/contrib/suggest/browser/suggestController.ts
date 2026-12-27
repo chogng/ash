@@ -81,6 +81,11 @@ export class SuggestController extends Disposable {
 				session,
 				languageService,
 			));
+			if (this.contexts) {
+				const visible = this.contexts.createKey<boolean>('suggestWidgetVisible', false);
+				this._register(session.onDidChange(() => visible.set(this.widget.visible)));
+				this._register(toDisposable(() => visible.reset()));
+			}
 			this._register(view.onWillBeforeInput(event => this.handleBeforeInput(event)));
 			this._register(view.onWillTextUpdate(event => this.handleTextUpdate(event)));
 			this._register(view.onWillKeydown(event => this.handleKeydown(event)));

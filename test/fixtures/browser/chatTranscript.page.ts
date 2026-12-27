@@ -86,6 +86,7 @@ import { ITextModelService } from '../../../src/ash/editor/common/services/resol
 import { LinkDetector } from '../../../src/ash/editor/contrib/links/browser/links.js';
 import { IPromptsService } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { PromptsService } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsServiceImpl.js';
+import { Schemas } from '../../../src/ash/base/common/network.js';
 import { CancellationToken } from '../../../src/ash/base/common/cancellation.js';
 import { ILanguageModelToolsService } from '../../../src/ash/workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { IAgentConnection, IAgentThreadService, IAgentHostInputCompletionService } from '../../../src/ash/platform/agentHost/common/agentService.js';
@@ -109,6 +110,8 @@ import { Lexer } from '../../../src/ash/base/common/marked/marked.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { Selection } from '../../../src/ash/editor/common/core/selection.js';
+import { ILanguageFeaturesService } from '../../../src/ash/editor/common/services/languageFeatures.js';
+import { ModelService } from '../../../src/ash/editor/common/services/modelService.js';
 import { IModelService } from '../../../src/ash/editor/common/services/model.js';
 import { ILanguageService } from '../../../src/ash/editor/common/languages/language.js';
 import { IMarkerService } from '../../../src/ash/platform/markers/common/markers.js';
@@ -176,7 +179,7 @@ import { IThemeService } from '../../../src/ash/platform/theme/common/themeServi
 import { bindTestColorTheme } from './themeFixture.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../src/ash/platform/theme/test/common/testThemeService.js';
-import { CodeHighlightingService, ICodeHighlightingService } from '../../../src/ash/workbench/services/codeHighlighting/browser/codeHighlightingService.js';
+import { CodeHighlightingService, createCodeHighlightingProvider, ICodeHighlightingService } from '../../../src/ash/workbench/services/codeHighlighting/browser/codeHighlightingService.js';
 import { WebWorkerService } from '../../../src/ash/platform/webWorker/browser/webWorkerServiceImpl.js';
 import { localize } from '../../../src/ash/nls.js';
 import type { IChatSessionHistoryStatus } from '../../../src/ash/platform/chat/common/chatSessionHistory.js';
@@ -300,7 +303,14 @@ if (!services.has(IChatSpeechToTextService)) services.registerSingleton(IChatSpe
 services.registerSingleton(ITerminalLogService, () => services.createInstance(TerminalLogService));
 services.registerInstance(ILanguageModelsService, { listModelCatalog: async () => [] } as unknown as ILanguageModelsService);
 services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({ isAvailable: true, read: async () => ({ tools: [{ name: 'read_file', description: 'Read authorized files', source: 'local', sourceDetails: ['Ash'], exposure: 'direct', authority: 'directoryRead' }, { name: 'internal_tool', description: 'Internal', source: 'local', sourceDetails: [], exposure: 'hidden', authority: 'providerDefined' }], toolSets: [], sourceGroups: [] }) }));
+if (services.has(ICodeHighlightingService)) {
+	services.registerSingleton(IModelService, accessor => new ModelService(accessor.get(IConfigurationService),
+		{ _serviceBrand: undefined, getEOL: () => '\n' }, accessor.get(ILanguageService), accessor.get(ILanguageFeaturesService)));
+}
 registerCodeEditorServices(services);
+if (services.has(ICodeHighlightingService)) {
+	resources.add(services.get(ILanguageFeaturesService).syntaxProvider.register(createCodeHighlightingProvider(services.get(ICodeHighlightingService))));
+}
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
 const skillResourceRequests: unknown[] = [];
 const prompts = resources.add(new PromptsService({
@@ -835,6 +845,7 @@ declare global {
 			messageCheckpointState(): { requests: readonly RestoreChatCheckpointOptions[]; opened: readonly string[]; };
 			captureMessageRowCommands(): void;
 			messageRowCommands(): readonly { id: string; args: readonly unknown[]; }[];
+			appReadingState(): ReturnType<ChatWidget['getViewState']>;
 			readingState(): ReturnType<ChatListWidget['getViewState']>;
 			delayAttachments(value: boolean): void;
 			setTranscriptVisible(value: boolean): void;
@@ -843,6 +854,7 @@ declare global {
 			queueStreamingResponse(update: ChatStreamingResponseUpdate): boolean;
 			runMarkdownBenchmark(kind: MarkdownWorkload): Promise<MarkdownBenchmarkResult>;
 			markdownWorkload(kind: MarkdownWorkload): string;
+			codeTokenCount(): Promise<number>;
 			inspectRawCodeUpdates(values: readonly string[]): Promise<{ readonly snapshots: readonly { readonly text: string; readonly eol: string; readonly copied: string; }[]; readonly released: boolean; }>;
 			inspectCodeUpdates(values: readonly string[]): { readonly updates: readonly { readonly text: string; readonly reason: string; readonly replacedCharacters: number; readonly insertedCharacters: number; }[]; readonly sameModel: boolean; readonly canUndo: boolean; };
 			compareStreamingMarkdown(value: string, complete: boolean, measureLayout?: boolean): Promise<{ actual: string; expected: string; layoutError: number; layout: unknown[]; }>;
@@ -996,7 +1008,7 @@ window.ashChatTranscriptIntegration = {
 		return {
 			copied: clipboardText, copiedImage: clipboardImage, file: file.getModel()!.getValue(), resource: activeResource.toString(),
 			editorCount: editors.length,
-			codeModelCount: responseEditors.filter(editor => editor.getModel()).length,
+			codeModelCount: services.get(IModelService).getModels().filter(model => model.uri.scheme === Schemas.vscodeChatCodeBlock).length,
 			selection: selected?.getSelection(),
 			notifications: (services.get(INotificationService) as NotificationService).model.getNotifications().map(item => item.message),
 		};
@@ -1153,6 +1165,7 @@ window.ashChatTranscriptIntegration = {
 		window.ashChatTranscriptIntegration.setMessageForkEnabled(true);
 	},
 	messageRowCommands: () => messageRowCommands,
+	appReadingState: () => appChat!.getViewState(),
 	readingState: () => list.getViewState(),
 	delayAttachments: value => { delayMedia = value; },
 	setTranscriptVisible: value => {
@@ -1235,22 +1248,31 @@ window.ashChatTranscriptIntegration = {
 		for (const table of copy.querySelectorAll('table')) table.closest(`.${chatMarkdownTableScrollClass}`)?.replaceWith(table);
 		return { actual: copy.innerHTML, expected: expected.element.innerHTML, layoutError, layout };
 	},
+	codeTokenCount: async () => {
+		const model = services.get(IModelService).getModels().find(model => model.uri.scheme === Schemas.vscodeChatCodeBlock);
+		if (!model) return 0;
+		await model.tokenization.whenReady(CancellationToken.None);
+		return model.tokenization.getLanguageTokens(0).length;
+	},
 	inspectRawCodeUpdates: async values => {
 		const part = services.createInstance(CodeBlockPart, document, undefined);
 		document.body.append(part.element);
 		const snapshots: { text: string; eol: string; copied: string; }[] = [];
-		let model: TextModel | null = null;
+		let model: ReturnType<IModelService['getModel']> = null;
 		try {
 			for (const value of values) {
 				part.render({ text: value, languageId: 'typescript', codeBlockIndex: 0, element: undefined, chatSessionResource: undefined }, 600);
 				model = part.model!;
+				if (services.get(IModelService).getModel(model.uri) !== model || !model.isForSimpleWidget) {
+					throw new Error('Expected a registered simple editor model for the code block');
+				}
 				clipboardText = '';
 				part.element.querySelector('button')!.click();
 				await new Promise<void>(resolve => setTimeout(resolve, 0));
 				snapshots.push({ text: model.getValue(), eol: model.getEOL(), copied: clipboardText });
 			}
 		} finally { part.dispose(); }
-		return { snapshots, released: model?.isDisposed() ?? true };
+		return { snapshots, released: !model || (model.isDisposed() && !services.get(IModelService).getModel(model.uri)) };
 	},
 	inspectCodeUpdates: values => {
 		list.render([{ id: 'stream', type: 'agentMessage', text: '```typescript\ninitial', transient: true }]);

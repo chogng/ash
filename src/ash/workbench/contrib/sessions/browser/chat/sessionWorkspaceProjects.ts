@@ -1,3 +1,4 @@
+import { encodeHex, VSBuffer } from '../../../../../base/common/buffer.js';
 import { localize } from '../../../../../nls.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import type { URI } from '../../../../../base/common/uri.js';
@@ -38,7 +39,7 @@ export async function projectForFolder(service: IProjectService, projects: reado
 	if (matching) return matching;
 	// A folder opened in two windows at once uses the same Project creation command.
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(extUriBiasedIgnorePathCase.getComparisonKey(resource)));
-	const id = `folder-${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+	const id = `folder-${encodeHex(VSBuffer.wrap(new Uint8Array(digest)))}`;
 	const name = basename(resource) || resource.fsPath;
 	const materials = [{ kind: 'folder', resource, name }] as const;
 	const created = await service.create(projects.some(project => project.id === id) ? generateUuid() : id, name, '', materials, 'code');

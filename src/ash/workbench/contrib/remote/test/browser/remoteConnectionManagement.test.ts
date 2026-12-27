@@ -178,6 +178,7 @@ class TestRemoteConnectionService implements IRemoteConnectionApi {
 }
 
 class TestQuickInputService implements IQuickInputService {
+	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;
 	readonly onHide = quickInputServiceTestControls.onHide;

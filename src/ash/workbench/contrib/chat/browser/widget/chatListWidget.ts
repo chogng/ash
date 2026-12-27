@@ -21,8 +21,10 @@ import { findLast, findLastIdx } from '../../../../../base/common/arraysFind.js'
 import { PromptTimelineStickyHeader } from '../promptTimeline/promptTimelineStickyHeader.js';
 import './media/chatListWidget.css';
 import { addDisposableListener, getWindow, h, isElement, isHTMLElement, stopEvent } from '../../../../../base/browser/dom.js';
+import { getRevealOffset } from '../../../../../base/common/virtualizer.js';
 import { observeMutations, observeResize } from '../../../../../base/browser/observer.js';
-import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
+import type { IListViewportAnchor } from '../../../../../base/browser/ui/list/list.js';
+import type { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
@@ -58,7 +60,6 @@ import { ChatAccessibilityProvider } from '../accessibility/chatAccessibilityPro
 import { ChatResponseAccessibleView } from '../accessibility/chatResponseAccessibleView.js';
 import { getChatLinkPreviewAccessibilityHelp, getChatPickerAccessibilityHelp, getChatSelectionAccessibilityHelp, getChatTableAccessibilityHelp } from '../actions/chatAccessibilityHelp.js';
 import { CopyItemActionId } from '../actions/chatCopyActions.js';
-import { computeRevealScrollTop } from './chatFind/chatFindWidget.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import type { TreeElement } from '../../../../../base/browser/ui/tree/tree.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
@@ -97,11 +98,6 @@ const focusableSelector = 'button, a, summary, textarea, audio, [role="textbox"]
 const viewportMargin = 600;
 const virtualOverscan = 1000;
 
-interface ReadingAnchor {
-	readonly id: string;
-	readonly viewportTop: number;
-}
-
 type RenderedImageBatch = DisposableStore & {
 	readonly part: ChatImageGenerationBatchPart;
 	readonly turnId: string;
@@ -113,7 +109,7 @@ interface ChatListViewState {
 	readonly lastFocusedItemId?: string;
 	readonly shouldFollow: boolean;
 	readonly top: number;
-	readonly anchor: ReadingAnchor | undefined;
+	readonly anchor: IListViewportAnchor | undefined;
 	readonly advisorExpansion: readonly [string, boolean][];
 	readonly contextExpansion?: readonly [string, boolean][];
 	readonly pendingInlineFollowUps?: readonly string[];
@@ -138,7 +134,7 @@ export class ChatListWidget extends DomWidget {
 	private working: IChatWorkingProgress | undefined;
 	private workingStatus: ChatWorkingProgressContentPart | undefined;
 	private readonly stickyPrompt: PromptTimelineStickyHeader;
-	private promptModel = new PromptTimelineModel<IChatListItem>([], id => this.promptTop(id));
+	private promptModel = new PromptTimelineModel<IChatListItem>([], id => this.tree.getElementTop(id) ?? 0);
 	private readonly promptTimeline: PromptTimelineWidgetContrib | undefined;
 	private pinnedPrompt: { readonly item: IChatListItem; readonly index: number; readonly total: number; } | undefined;
 	private readonly layoutTrace: ChatLayoutTrace;
@@ -163,20 +159,22 @@ export class ChatListWidget extends DomWidget {
 	private pausedReplyScrollTop: number | undefined;
 	private activeRequestEdit: { readonly id: string; readonly close: (restoreFocus: boolean) => boolean; } | undefined;
 	private readonly refreshAfterRequestEdit = this._register(new RunOnceScheduler(() => this.render(this.items, this.working), 0));
-	private readingPosition: ReadingAnchor | undefined;
+	private readingPosition: IListViewportAnchor | undefined;
 	private layingOut = false;
 	private readonly relayout = this._register(new RunOnceScheduler(() => { if (this.visible) this.layout(); }, 0));
-	private pendingReadingPosition: { readonly top: number; readonly anchor: ReadingAnchor | undefined; } | undefined;
+	private pendingReadingPosition: { readonly top: number; readonly anchor: IListViewportAnchor | undefined; } | undefined;
 	private pendingItems: readonly IChatListItem[] | undefined;
 	private readonly viewportObserver: IntersectionObserver | undefined;
 	private readonly pendingViewportMeasurements = new Set<string>();
 	private readonly refreshViewport = this._register(new RunOnceScheduler(() => this.refreshRowViewports(), 0));
 	private readonly tree: WorkbenchObjectTree<ChatTreeItem>;
 	private virtualized = false;
-	private virtualPadding = 0;
-	private selectionStart: string | undefined;
-	private rowLayout?: { top: number; beforeLayout: () => void; changed: boolean; rendered: boolean };
-	private readonly refreshSelection = this._register(new RunOnceScheduler(() => this.refreshVirtualWindow(), 0));
+	private rowLayout?: { top: number; beforeLayout: () => void; changed: boolean; rendered: boolean; };
+	private readonly refreshVirtualRows = this._register(new RunOnceScheduler(() => {
+		// A selection change can arrive before the native scroll event too.
+		if (this.visible) this.captureFollowState();
+		this.refreshVirtualWindow();
+	}, 0));
 	private readonly selectionMenu = this._register(new MutableDisposable<IDisposable>());
 	private readonly responseSelection: ResponseSelectionSideChatController | undefined;
 
@@ -260,7 +258,7 @@ export class ChatListWidget extends DomWidget {
 		const part = this.renderedItems.get(id)?.inlineFollowUp;
 		if (part) setChatDisclosureExpanded(part.domNode, true);
 	}
-	public getViewportAnchorItemId(): string | undefined { return this.readingAnchor('bottom')?.id; }
+	public getViewportAnchorItemId(): string | undefined { return this.tree.getViewportAnchor('bottom')?.id; }
 
 	public focusCodeBlock(reverse = false): void {
 		if (this.isDisposed || !this.visible) { return; }
@@ -319,7 +317,7 @@ export class ChatListWidget extends DomWidget {
 	/** Return focus to the message at the current reading position without scrolling. */
 	public focusReadingPosition(): void {
 		if (!this.visible) return;
-		const anchor = this.readingAnchor();
+		const anchor = this.tree.getViewportAnchor();
 		const row = anchor && this.renderedItems.get(anchor.id);
 		(row?.element ?? this.transcript).focus({ preventScroll: true });
 	}
@@ -340,34 +338,17 @@ export class ChatListWidget extends DomWidget {
 		super();
 		this.layoutTrace = this.layoutTraceStore.add(new ChatLayoutTrace(() => performance.now(), loggerService.createLogger('chat.layout')));
 		this.classPrefix = options.classPrefix ?? 'ash-chat';
-		this.scrollable = this._register(new ScrollableElement(container, {
-			direction: 'vertical',
-			vertical: 'auto',
-			tabIndex: -1,
-		}));
-		this._register(this.scrollable.onDidScroll(event => {
-			if (this.layingOut || !this.visible) return;
-			this.updateReplyFollowing(event.current.top, event.current.maximumTop);
-			if (this.refreshVirtualWindow()) return;
-			this.updateStickyPrompt();
-			this.updateScrollToLatestVisibility();
-		}));
-		this.domNode = this.scrollable.element;
-		this.element.classList.add('ash-chat-transcript-viewport', 'ash-fade-vertical', `${this.classPrefix}-list-widget`, `${this.classPrefix}-transcript-scrollable`);
-		// Keep the native scroll container out of the Tab order when it has no tabbable children.
-		this.scrollable.scrollableElement.tabIndex = -1;
-		this.transcript = this.scrollable.contentElement;
-		this.tree = this._register(new WorkbenchObjectTree<ChatTreeItem>(this.transcript, {
+		this.tree = this._register(new WorkbenchObjectTree<ChatTreeItem>(container, {
 			configurationService,
 			ariaLabel: this.accessibilityProvider.getWidgetAriaLabel(),
 			modelOptions: { identityProvider: { getId: node => node.item.id } },
-			supportDynamicHeights: true, viewport: this.scrollable.scrollableElement, userSelection: true,
+			supportDynamicHeights: true, userSelection: true,
 			getHeight: node => this.virtualized ? estimateHeight(node.item) : 22,
 			onDidResize: () => { if (this.visible) this.relayout.schedule(); },
-			getScrollTop: () => this.rowLayout?.top ?? this.scrollable.state.top - this.virtualPadding,
+			getScrollTop: () => this.rowLayout?.top ?? this.scrollable.state.top,
 			overscan: () => virtualOverscan,
 			beforeLayout: () => this.rowLayout?.beforeLayout(),
-			selectionStart: () => this.selectionStart,
+			onDidChangePinnedRows: () => this.refreshVirtualRows.schedule(),
 			keepMounted: id => {
 				const row = this.renderedItems.get(id);
 				return id === this.activeRequestEdit?.id || !!(row?.hasActivePlayback || row?.toolPart?.keepMounted || row?.toolGroupPart?.keepMounted);
@@ -391,6 +372,17 @@ export class ChatListWidget extends DomWidget {
 				if (tool) row.toolPart?.restoreDisclosure(tool);
 			},
 		}));
+		this.scrollable = this.tree.scrollable!;
+		this.transcript = this.tree.element;
+		this._register(this.tree.onDidScroll(top => {
+			if (this.layingOut || !this.visible) return;
+			this.updateReplyFollowing(top, this.scrollable.state.maximumTop);
+			if (this.refreshVirtualWindow()) return;
+			this.updateStickyPrompt();
+			this.updateScrollToLatestVisibility();
+		}));
+		this.domNode = this.scrollable.element;
+		this.element.classList.add('ash-chat-transcript-viewport', 'ash-fade-vertical', `${this.classPrefix}-list-widget`, `${this.classPrefix}-transcript-scrollable`);
 		this._register(this.tree.onDidRenderRows(() => {
 			if (this.rowLayout) this.rowLayout.rendered = true;
 		}));
@@ -414,19 +406,6 @@ export class ChatListWidget extends DomWidget {
 			this._register(accessibilityService.onDidChangeScreenReaderOptimized(() => {
 				if (this.virtualized || this.items.length >= (virtualizeHistoryFrom.get() ?? Infinity)) this.render(this.items, this.working);
 			}));
-			this._register(addDisposableListener<PointerEvent>(this.transcript, 'pointerdown', event => {
-				if (!this.virtualized || event.button !== 0 || event.pointerType !== 'mouse') return;
-				const target = event.target as HTMLElement;
-				if (!target.closest(focusableSelector)) this.selectionStart = this.rowId(target);
-			}));
-			const endSelection = () => {
-				if (!this.selectionStart) return;
-				this.selectionStart = undefined;
-				this.refreshSelection.schedule();
-			};
-			this._register(addDisposableListener(this.transcript.ownerDocument, 'pointerup', endSelection));
-			this._register(addDisposableListener(this.transcript.ownerDocument, 'pointercancel', endSelection));
-			this._register(addDisposableListener<KeyboardEvent>(this.transcript, 'keydown', event => this.navigateVirtualRows(event)));
 		}
 		const scrollToLatestLabel = localize('chat.scrollToLatest', 'Scroll to Latest');
 		this.scrollToLatestButton = this._register(new Button(this.element, {
@@ -517,7 +496,6 @@ export class ChatListWidget extends DomWidget {
 			this._register(addDisposableListener(this.transcript, 'focusout', () => this.refreshViewport.schedule()));
 			this._register(addDisposableListener(this.element.ownerDocument, 'selectionchange', () => {
 				this.refreshViewport.schedule();
-				if (this.virtualized) this.refreshSelection.schedule();
 			}));
 		}
 		const accessibilityId = generateUuid();
@@ -575,10 +553,7 @@ export class ChatListWidget extends DomWidget {
 			},
 		})));
 		// Keep the position measured before an image, editor wrap or disclosure changes height.
-		const resize = new ResizeObserver(() => this.relayout.schedule());
-		resize.observe(this.transcript);
-		resize.observe(this.element);
-		this._register(toDisposable(() => resize.disconnect()));
+		this._register(observeResize([this.transcript, this.element], () => this.relayout.schedule()));
 		this.updateCodeBlockOptions();
 		this._register(this.configurationService.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(PROMPT_TIMELINE_STICKY_SCROLL_SETTING)) this.updateStickyPrompt();
@@ -787,20 +762,20 @@ export class ChatListWidget extends DomWidget {
 					if (this.activeRequestEdit && !this.activeRequestEdit.close(false)) return undefined;
 					const edit = this.activeRequestEdit = { id: item.id, close };
 					this.shouldFollow = false;
-					this.readingPosition = this.readingAnchor();
+					this.readingPosition = this.tree.getViewportAnchor();
 					return toDisposable(() => {
 						if (this.activeRequestEdit === edit) this.activeRequestEdit = undefined;
 					});
 				},
 				onWillCloseRequestEditor: ({ heightChanges, sent }: { readonly heightChanges: boolean; readonly sent: boolean; }) => {
-					const anchor = heightChanges ? this.readingAnchor() : undefined;
+					const anchor = heightChanges ? this.tree.getViewportAnchor() : undefined;
 					return () => {
 						if (heightChanges) this.layout(anchor, false);
 						const viewport = this.scrollable.scrollableElement;
 						const top = viewport.scrollTop;
 						this.pausedReplyScrollTop = sent ? undefined : top;
 						if (sent) this.updateReplyFollowing(top, viewport.scrollHeight - viewport.clientHeight);
-						else this.readingPosition = this.readingAnchor();
+						else this.readingPosition = this.tree.getViewportAnchor();
 					};
 				},
 				onDidChangeMarkdownHeight: (id: string) => {
@@ -818,9 +793,10 @@ export class ChatListWidget extends DomWidget {
 		return row.element;
 	}
 
-	private reconcile(items: readonly IChatListItem[], viewportOnly = false, top = this.scrollable.state.top): boolean {
+	private reconcile(items: readonly IChatListItem[], viewportOnly = false): boolean {
+		let top = this.scrollable.state.top;
 		let needsLayout = false;
-		let anchor: ReadingAnchor | undefined;
+		let anchor: IListViewportAnchor | undefined;
 		const beforeLayout = () => {
 			if (needsLayout) return;
 			needsLayout = true;
@@ -838,23 +814,18 @@ export class ChatListWidget extends DomWidget {
 			if (useVirtualRows || this.virtualized) beforeLayout();
 			this.virtualized = useVirtualRows;
 			this.tree.setChildren(createRequestTreeItems(items));
-			if (useVirtualRows) {
-				this.virtualPadding = this.readVirtualPadding();
-			} else {
-				this.selectionStart = undefined;
-			}
 			if (changedVirtualMode) {
 				this.element.classList.toggle('ash-chat-transcript-virtualized', useVirtualRows);
 				// Mounting old history must not announce it as a new reply.
 				this.transcript.setAttribute('aria-live', useVirtualRows ? 'off' : 'polite');
 			}
-			this.promptModel = new PromptTimelineModel(items.filter(item => item.type === 'userMessage'), id => this.promptTop(id));
+			this.promptModel = new PromptTimelineModel(items.filter(item => item.type === 'userMessage'), id => this.tree.getElementTop(id) ?? 0);
 			if (this.virtualized) {
 				const saved = this.pendingReadingPosition?.anchor ?? anchor;
 				const savedTop = saved && this.tree.getElementTop(saved.id);
 				const height = this.scrollable.scrollableElement.clientHeight || 800;
 				top = this.shouldFollow ? Math.max(0, this.tree.contentHeight - height)
-					: saved && savedTop !== undefined ? savedTop + this.virtualPadding - saved.viewportTop : top;
+					: saved && savedTop !== undefined ? savedTop - saved.viewportTop : top;
 			}
 		}
 		const active = this.element.ownerDocument.activeElement;
@@ -869,7 +840,7 @@ export class ChatListWidget extends DomWidget {
 		const queueReorderFocused = focusedActionRowId && isHTMLElement(active) && active.dataset.chatQueueReorder === 'true';
 		const imageFocus = isHTMLElement(active) && [...this.imageBatches].some(([, entry]) => entry.part.domNode.contains(active)) ? active : undefined;
 		let changed = needsLayout;
-		const pass = this.rowLayout = { top: top - this.virtualPadding, beforeLayout, changed: false, rendered: false };
+		const pass = this.rowLayout = { top, beforeLayout, changed: false, rendered: false };
 		try {
 			this.tree.layout(this.virtualized ? this.scrollable.state.height || this.scrollable.scrollableElement.clientHeight || 800 : Infinity);
 		} finally {
@@ -952,34 +923,14 @@ export class ChatListWidget extends DomWidget {
 		return rowId ? this.renderedItems.get(rowId) : undefined;
 	}
 
-	private readVirtualPadding(): number {
-		return parseFloat(this.transcript.ownerDocument.defaultView!.getComputedStyle(this.transcript).paddingTop) || 0;
-	}
-
-	private refreshVirtualWindow(top = this.scrollable.state.top): boolean {
+	private refreshVirtualWindow(): boolean {
 		if (!this.virtualized || !this.visible || this.layingOut) return false;
-		return this.reconcile(this.items, true, top);
-	}
-
-	private measureVirtualRows(): void {
-		if (!this.virtualized || !this.scrollable.scrollableElement.clientHeight) return;
-		this.virtualPadding = this.readVirtualPadding();
-		const measured = [...this.renderedItems].flatMap(([id, row]) => {
-			const height = row.element.getBoundingClientRect().height;
-			const margin = parseFloat(this.transcript.ownerDocument.defaultView!.getComputedStyle(row.element).marginBottom) || 0;
-			return height > 0 ? [[id, height + margin] as [string, number]] : [];
-		});
-		const style = this.transcript.ownerDocument.defaultView!.getComputedStyle(this.transcript);
-		const width = this.transcript.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-		if (width > 0) this.tree.measureRows(width, measured);
+		this.refreshVirtualRows.cancel();
+		return this.reconcile(this.items, true);
 	}
 
 	private ensureRow(id: string): ChatListItemRenderer | undefined {
-		const existing = this.renderedItems.get(id);
-		if (existing || !this.virtualized || !this.visible) return existing;
-		const top = this.tree.getElementTop(id);
-		if (top === undefined) return undefined;
-		this.moveVirtualViewport(top + this.virtualPadding);
+		if (this.virtualized && this.visible && !this.renderedItems.has(id)) this.tree.reveal(id, 0);
 		return this.renderedItems.get(id);
 	}
 
@@ -991,30 +942,6 @@ export class ChatListWidget extends DomWidget {
 		} finally { this.layingOut = false; }
 		this.updateReplyFollowing(this.scrollable.state.top, this.scrollable.state.maximumTop);
 		this.refreshVirtualWindow();
-	}
-
-	private navigateVirtualRows(event: KeyboardEvent): void {
-		if (event.key !== 'Tab' || event.defaultPrevented || !this.virtualized) return;
-		const id = this.rowId(event.target as Node);
-		const row = id && this.renderedItems.get(id);
-		if (!row) return;
-		const reverse = event.shiftKey;
-		if (!this.tree.hasUnrenderedNeighbor(row.item.id, reverse ? 'previous' : 'next')) return;
-		const controls = this.tabbableControls(row.element);
-		if (controls.length && (reverse ? controls[0] : controls.at(-1)) !== event.target) return;
-		const adjacent = this.getSibling(row.item, reverse ? 'previous' : 'next');
-		if (!adjacent) return;
-		event.preventDefault();
-		this.reveal(adjacent);
-		const element = this.renderedItems.get(adjacent.id)?.element;
-		if (!element) return;
-		const targets = this.tabbableControls(element);
-		((reverse ? targets.at(-1) : targets[0]) ?? element).focus({ preventScroll: true });
-	}
-
-	private tabbableControls(row: HTMLElement): HTMLElement[] {
-		return [...row.querySelectorAll<HTMLElement>(focusableSelector)].filter(control => control.tabIndex >= 0
-			&& !control.matches(':disabled') && control.getClientRects().length > 0);
 	}
 
 	private renderWorkingStatus(): void {
@@ -1080,9 +1007,8 @@ export class ChatListWidget extends DomWidget {
 			this.pendingDrag?.cancelDrag();
 			this.relayout.cancel();
 			this.refreshViewport.cancel();
-			this.refreshSelection.cancel();
-			this.selectionStart = undefined;
 			this.captureFollowState();
+			this.refreshVirtualRows.cancel();
 			this.pendingReadingPosition = { top: this.scrollable.state.top, anchor: this.shouldFollow ? undefined : this.readingPosition };
 		}
 		if (visible && this.pendingItems) {
@@ -1115,7 +1041,7 @@ export class ChatListWidget extends DomWidget {
 				const { top, anchor } = this.pendingReadingPosition;
 				const anchorTop = anchor && this.tree.getElementTop(anchor.id);
 				if (this.virtualized) {
-					const target = anchor && anchorTop !== undefined ? anchorTop + this.virtualPadding - anchor.viewportTop : top;
+					const target = anchor && anchorTop !== undefined ? anchorTop - anchor.viewportTop : top;
 					this.moveVirtualViewport(target);
 				} else {
 					this.layingOut = true;
@@ -1150,7 +1076,7 @@ export class ChatListWidget extends DomWidget {
 		const height = visible ? this.element.querySelector<HTMLElement>('.ash-chat-find')?.getBoundingClientRect().height ?? 0 : 0;
 		const padding = visible ? `${height + 16}px` : '';
 		if (this.transcript.style.paddingTop === padding) { return; }
-		const anchor = this.readingAnchor();
+		const anchor = this.tree.getViewportAnchor();
 		// The first message needs real scroll space below the floating Find controls.
 		this.transcript.style.paddingTop = padding;
 		if (this.visible) { this.layout(anchor, false); }
@@ -1169,10 +1095,11 @@ export class ChatListWidget extends DomWidget {
 			const bounds = target ?? row.element.getBoundingClientRect();
 			const top = viewport.top + overlay + 8;
 			const bottom = viewport.bottom + Math.min(0, parseFloat(this.element.ownerDocument.defaultView!.getComputedStyle(this.element).marginBlockEnd));
-			const next = alignToTop ? this.scrollable.state.top + bounds.top - viewport.top
-				: computeRevealScrollTop(this.scrollable.state.top, Math.max(1, bottom - top - 8), bounds.top - top, bounds.bottom - top);
-			if (next !== undefined) { this.scrollable.scrollTo(0, next); }
-			this.readingPosition = this.readingAnchor();
+			const current = this.scrollable.state.top;
+			const next = alignToTop ? current + bounds.top - viewport.top
+				: getRevealOffset(current, Math.max(1, bottom - top - 8), current + bounds.top - top, current + bounds.bottom - top);
+			if (next !== current) { this.scrollable.scrollTo(0, next); }
+			this.readingPosition = this.tree.getViewportAnchor();
 			this.updateStickyPrompt();
 			this.updateScrollToLatestVisibility();
 		} finally { this.layingOut = false; }
@@ -1276,19 +1203,13 @@ export class ChatListWidget extends DomWidget {
 		}
 	}
 
-	private layoutViewport(follow: boolean): void {
-		if (follow) this.tree.withScrollAnchorAtBottom(() => this.measureVirtualRows());
-		else this.measureVirtualRows();
-		this.scrollable.layout();
-	}
-
 	private scrollToLatest(): void {
 		if (!this.visible) return;
 		this.pausedReplyScrollTop = undefined;
 		if (this.virtualized) this.moveVirtualViewport(this.scrollable.state.maximumTop);
 		this.layingOut = true;
 		try {
-			this.layoutViewport(true);
+			this.tree.layoutViewport('bottom');
 			const { top, maximumTop } = this.scrollable.state;
 			this.updateReplyFollowing(top, maximumTop);
 			this.updateStickyPrompt();
@@ -1315,7 +1236,7 @@ export class ChatListWidget extends DomWidget {
 		if (top !== this.pausedReplyScrollTop) this.pausedReplyScrollTop = undefined;
 		// The native scroll position and rounded scroll range can differ by one pixel at the bottom.
 		this.shouldFollow = this.pausedReplyScrollTop === undefined && !this.activeRequestEdit && maximumTop - top <= 1;
-		this.readingPosition = this.shouldFollow ? undefined : this.readingAnchor();
+		this.readingPosition = this.shouldFollow ? undefined : this.tree.getViewportAnchor();
 	}
 
 	private captureFollowState(): boolean {
@@ -1334,27 +1255,20 @@ export class ChatListWidget extends DomWidget {
 		this.layingOut = true;
 		try { this.scrollable.layout(); }
 		finally { this.layingOut = false; }
+		// layout() acknowledged the native scroll while tree events were suppressed.
+		// Refresh after the current render so the virtual range follows that position.
+		if (this.virtualized) this.refreshVirtualRows.schedule();
 		this.updateScrollToLatestVisibility();
 		return true;
 	}
 
-	private layout(anchor?: ReadingAnchor, captureScroll = true, stickToBottom = false): void {
+	private layout(anchor?: IListViewportAnchor, captureScroll = true, stickToBottom = false): void {
 		if ((captureScroll && this.captureFollowState()) || !anchor) anchor = this.readingPosition;
 		this.layingOut = true;
 		try {
 			const follow = this.shouldFollow || stickToBottom;
-			this.layoutViewport(follow);
-			if (!follow && anchor) {
-				const row = this.renderedItems.get(anchor.id);
-				if (row) {
-					const contentTop = row.element.getBoundingClientRect().top - this.transcript.getBoundingClientRect().top;
-					this.scrollable.scrollTo(0, contentTop - anchor.viewportTop);
-				} else if (this.virtualized) {
-					const top = this.tree.getElementTop(anchor.id);
-					if (top !== undefined) this.scrollable.scrollTo(0, top + this.virtualPadding - anchor.viewportTop);
-				}
-			}
-			this.readingPosition = this.shouldFollow ? undefined : this.readingAnchor();
+			this.tree.layoutViewport(follow ? 'bottom' : anchor);
+			this.readingPosition = this.shouldFollow ? undefined : this.tree.getViewportAnchor();
 			this.updateStickyPrompt();
 			this.updateScrollToLatestVisibility();
 		} finally { this.layingOut = false; }
@@ -1365,15 +1279,6 @@ export class ChatListWidget extends DomWidget {
 		this.promptTimeline?.render(this.promptModel, this.visible && !this.transcript.style.paddingTop);
 	}
 
-	private promptTop(id: string): number {
-		if (this.virtualized) {
-			const top = this.tree.getElementTop(id) ?? 0;
-			const viewport = this.scrollable.scrollableElement;
-			return viewport.getBoundingClientRect().top - viewport.scrollTop + this.virtualPadding + top;
-		}
-		return this.renderedItems.get(id)!.element.getBoundingClientRect().top;
-	}
-
 	private updateStickyPrompt(): void {
 		let item: IChatListItem | undefined;
 		let index = 0;
@@ -1381,9 +1286,9 @@ export class ChatListWidget extends DomWidget {
 		const total = prompts.length;
 		if (this.visible && !this.transcript.style.paddingTop) {
 			const viewport = this.scrollable.scrollableElement.getBoundingClientRect();
-			// A reveal can round the scroll position, leaving its prompt just below the top edge.
-			index = this.promptModel.firstPromptAfter(viewport.top + 1);
-			const active = prompts[index - 1];
+			const sticky = this.tree.getStickyScrollState(prompts);
+			index = sticky.index + 1;
+			const active = prompts[sticky.index];
 			if (this.promptTimeline) {
 				const focused = this.getFocus();
 				const focusedRow = focused?.type === 'userMessage' ? this.renderedItems.get(focused.id)?.element : undefined;
@@ -1393,9 +1298,7 @@ export class ChatListWidget extends DomWidget {
 					? focused : undefined;
 				this.promptTimeline.setActive((focusedPrompt ?? active ?? prompts[0])?.id);
 			}
-			// Keep the original row at the top when revealing it. Pin only after
-			// it crosses the edge by enough to absorb fractional scroll positions.
-			if (viewport.height > 0 && active && this.promptModel.top(active) < viewport.top - 2
+			if (sticky.pinned && active
 				&& this.configurationService.getValue<boolean>(PROMPT_TIMELINE_STICKY_SCROLL_SETTING) !== false) {
 				item = active;
 			}
@@ -1416,40 +1319,6 @@ export class ChatListWidget extends DomWidget {
 			this.stickyPrompt.setVisible(false);
 		}
 	}
-
-	/** Scrolling preserves the top row. Find starts at the newest row the reader can see. */
-	private readingAnchor(edge: 'top' | 'bottom' = 'top'): ReadingAnchor | undefined {
-		if (this.virtualized) {
-			const viewport = this.scrollable.scrollableElement;
-			const top = viewport.scrollTop - this.virtualPadding;
-			const offset = edge === 'top' ? top : top + Math.max(0, viewport.clientHeight - 1);
-			const item = this.tree.elementAt(offset)?.item;
-			return item && { id: item.id, viewportTop: this.tree.getElementTop(item.id)! - top };
-		}
-		const viewport = this.scrollable.scrollableElement.getBoundingClientRect();
-		const children = this.transcript.children;
-		// Rows are in normal document flow. Find the first possible intersection
-		// without reading the geometry of the entire loaded conversation on scroll.
-		let low = 0;
-		let high = children.length;
-		while (low < high) {
-			const middle = (low + high) >>> 1;
-			if (children[middle].getBoundingClientRect().bottom <= viewport.top) low = middle + 1;
-			else high = middle;
-		}
-		let anchor: ReadingAnchor | undefined;
-		for (let index = low; index < children.length; index++) {
-			const element = children[index];
-			const rect = element.getBoundingClientRect();
-			if (rect.top >= viewport.bottom) break;
-			if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
-				anchor = { id: (element as HTMLElement).dataset.itemId!, viewportTop: rect.top - viewport.top };
-				if (edge === 'top') break;
-			}
-		}
-		return anchor;
-	}
-
 }
 
 /** Plain text appends replace only this snapshot, including for an offscreen response. */

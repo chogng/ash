@@ -1,4 +1,4 @@
-import { CancellationTokenSource, type CancellationToken } from './cancellation.js';
+import { cancellationReason, CancellationTokenSource, isCancellationRequested, subscribeCancellation, type CancellationToken } from './cancellation.js';
 import { canceled, CancellationError, isCancellationError, onUnexpectedError } from './errors.js';
 import { AbstractDisposable, DisposableStore, toDisposable, type IDisposable } from './lifecycle.js';
 import { extUri, type IExtUri } from './resources.js';
@@ -126,25 +126,6 @@ export function raceCancellationError<T>(promise: PromiseLike<T>, cancellation: 
 			});
 		}
 	});
-}
-
-function isCancellationRequested(cancellation: AbortSignal | CancellationToken): boolean {
-	return isAbortSignal(cancellation) ? cancellation.aborted : cancellation.isCancellationRequested;
-}
-
-function cancellationReason(cancellation: AbortSignal | CancellationToken): unknown {
-	return isAbortSignal(cancellation) ? cancellation.reason : undefined;
-}
-
-function subscribeCancellation(cancellation: AbortSignal | CancellationToken, listener: () => void): IDisposable {
-	if (!isAbortSignal(cancellation)) return cancellation.onCancellationRequested(listener);
-	cancellation.addEventListener('abort', listener, { once: true });
-	return toDisposable(() => cancellation.removeEventListener('abort', listener));
-}
-
-function isAbortSignal(cancellation: AbortSignal | CancellationToken): cancellation is AbortSignal {
-	const candidate = cancellation as AbortSignal;
-	return typeof candidate.aborted === 'boolean' && typeof candidate.addEventListener === 'function' && typeof candidate.removeEventListener === 'function';
 }
 
 export function rejectIfNotCanceled(error: unknown): undefined {

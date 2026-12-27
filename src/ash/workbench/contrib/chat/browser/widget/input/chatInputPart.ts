@@ -51,6 +51,8 @@ import { ChatInputChangesRow } from './chatInputChangesRow.js';
 import { ChatSessionWorkingSet } from './chatSessionWorkingSet.js';
 import { ChatWorkingLogo } from '../chatWorkingLogo.js';
 import type { SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
+import { trackFocus } from '../../../../../../base/browser/focus.js';
+import { registerAndCreateHistoryNavigationContext } from '../../../../../../platform/history/browser/contextScopedHistoryWidget.js';
 import { ChatHistoryNavigator } from '../../../common/widget/chatWidgetHistoryService.js';
 import type { MessageHistoryEntry } from '../../../../../../platform/messageHistory/common/messageHistory.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../../platform/quickinput/common/quickInput.js';
@@ -605,16 +607,35 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (this.inputToolbar) {
 			this.pickerResponsiveLayout = this._register(new ChatInputPickerResponsiveLayout(this.inputToolbar.element));
 		}
-		const updateCursorAtTop = (): void => cursorAtTop.set(this.input.isAtHistoryBoundary('previous'));
-		this._register(this.input.onDidChange(updateCursorAtTop));
-		if (this.input.codeEditor) {
-			this._register(this.input.codeEditor.onDidChangeCursorSelection(updateCursorAtTop));
-			this._register(this.input.codeEditor.onDidLayoutChange(updateCursorAtTop));
+		const editor = this.input.codeEditor;
+		const focus = editor ? { onDidFocus: editor.onDidFocusEditorText, onDidBlur: editor.onDidBlurEditorText }
+			: this._register(trackFocus(this.input.element));
+		const navigation = this._register(registerAndCreateHistoryNavigationContext(context.getContextKeyService(this.input.element), {
+			element: this.input.element,
+			onDidFocus: focus.onDidFocus,
+			onDidBlur: focus.onDidBlur,
+			showPreviousValue: () => this.navigateHistory('previous'),
+			showNextValue: () => this.navigateHistory('next'),
+		}));
+		const updateHistoryNavigation = () => {
+			const atTop = this.input.isAtHistoryBoundary('previous');
+			cursorAtTop.set(atTop);
+			navigation.historyNavigationBackwardsEnablement.set(this.history.available && (this.history.active || atTop));
+			navigation.historyNavigationForwardsEnablement.set(this.history.available && (this.history.active || this.input.isAtHistoryBoundary('next')));
+		};
+		this._register(this.history.onDidChangeActive(updateHistoryNavigation));
+		this._register(this.input.onDidChange(updateHistoryNavigation));
+		this._register(focus.onDidFocus(updateHistoryNavigation));
+		if (editor) {
+			this._register(editor.onDidChangeCursorSelection(updateHistoryNavigation));
+			this._register(editor.onDidLayoutChange(updateHistoryNavigation));
+		} else {
+			// Textarea selectionchange can lag the next key in a held arrow sequence.
+			for (const event of ['keyup', 'click', 'select', 'selectionchange'] as const) {
+				this._register(addDisposableListener(this.input.element, event, updateHistoryNavigation));
+			}
 		}
-		for (const event of ['focusin', 'keyup', 'click'] as const) {
-			this._register(addDisposableListener(this.input.element, event, updateCursorAtTop));
-		}
-		updateCursorAtTop();
+		updateHistoryNavigation();
 		this.inlineContext = this._register(new ChatDynamicVariableModel(this.input, this.attachmentModel, options.stageImages));
 		this.pasteTarget = this._register(instantiationService.createInstance(ChatWidgetPasteTarget, this.input, this.inlineContext, this.attachmentModel));
 		this._register(addDisposableListener(this.inputContainer, 'keydown', (event: KeyboardEvent) => {
@@ -940,11 +961,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (!event.repeat) void this.interrupt();
 			return;
 		}
-		if (!this.history.available) return;
-		const direction = event.key === 'ArrowUp' ? 'previous' : event.key === 'ArrowDown' ? 'next' : undefined;
-		if (!direction || completing) return;
-		if (!this.history.active && !this.input.isAtHistoryBoundary(direction)) return;
-		stopEvent(event);
+	}
+
+	private navigateHistory(direction: 'previous' | 'next'): void {
+		if (!this.visible || !this.history.available || !this.history.active && !this.input.isAtHistoryBoundary(direction)) return;
 		const revision = this.historyInputRevision;
 		const operation = direction === 'previous' ? this.history.previous(this.captureHistoryDraft()) : this.history.next();
 		void operation.then(result => {

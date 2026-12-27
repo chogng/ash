@@ -17,7 +17,6 @@ import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
 import { createSshRemoteWorkspaceUri } from '../../../../../platform/remote/common/remote.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { EditorPartModalVisibleContext, ResourceContext } from '../../../../common/contextkeys.js';
@@ -225,7 +224,6 @@ export async function showConfigureHooksQuickPick(accessor: ServicesAccessor, op
 	const dismissed = new Promise<undefined>(resolve => {
 		lifetime.add(picker.onDidHide(() => { cancelled = true; accept(undefined); resolve(undefined); }));
 	});
-	lifetime.add(picker.onDidChangeValue(value => { picker.items = filterQuickPickItems(items, value); }));
 	const next = (): Promise<IQuickPickItem | undefined> => new Promise(resolve => { accept = resolve; });
 	const eventChoice = next();
 	picker.show();

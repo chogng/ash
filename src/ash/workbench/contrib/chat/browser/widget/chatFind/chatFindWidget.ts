@@ -1,3 +1,4 @@
+import { observeResize } from '../../../../../../base/browser/observer.js';
 import { setChatDisclosureExpanded } from '../chatContentParts/chatDisclosure.js';
 import './chatFindWidget.css';
 import { revealMarkdownTableRange } from '../chatContentParts/chatMarkdownTableScrolling.js';
@@ -7,13 +8,12 @@ import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
 import type { Event } from '../../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import type { ICodeEditor } from '../../../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../../../editor/browser/services/codeEditorService.js';
 import type { IEditorDecorationsCollection } from '../../../../../../editor/common/editorCommon.js';
 import { Range as EditorRange } from '../../../../../../editor/common/core/range.js';
 import { localize } from '../../../../../../nls.js';
-import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
@@ -94,17 +94,11 @@ export function openAncestorDisclosures(root: HTMLElement, node: Node): boolean 
 	return changed;
 }
 
-export function computeRevealScrollTop(scrollTop: number, renderHeight: number, top: number, bottom: number): number | undefined {
-	if (top >= 0 && bottom <= renderHeight) { return undefined; }
-	return Math.max(0, scrollTop + (top < 0 || bottom - top > renderHeight ? top : bottom - renderHeight));
-}
-
 /** Shared Find presentation. The host retains message, history and scroll ownership. */
 export class ChatFindWidget extends Disposable implements IChatFindController {
 	private readonly domNode: HTMLElement;
 	private readonly view: SimpleFindWidget;
 	private readonly historyButton: Button;
-	private readonly toggles = new Map<keyof IChatFindOptions, Button>();
 	private readonly model: ChatFindModel;
 	private readonly decorations = new Map<ICodeEditor, IEditorDecorationsCollection>();
 	private readonly highlights: IChatFindHighlightRegistry;
@@ -122,7 +116,7 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 
 	constructor(
 		private readonly host: IChatFindHost,
-		@IContextKeyService contextKeys: IContextKeyService,
+		@IInstantiationService instantiation: IInstantiationService,
 		@ICodeEditorService private readonly editors: ICodeEditorService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
@@ -131,33 +125,29 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 		const document = host.element.ownerDocument;
 		this.highlights = getChatFindHighlightRegistry(document.defaultView as IChatFindHighlightWindow);
 		this.model = this._register(new ChatFindModel(() => host.getItems(), () => host.getViewportAnchorItemId()));
-		this.view = this._register(new SimpleFindWidget(host.element, {
+		this.view = this._register(instantiation.createInstance(SimpleFindWidget, host.element, {
 			label: localize('chat.find', 'Find in Chat'),
 			placeholder: localize('chat.find.input', 'Find in chat'),
 			previousLabel: localize('chat.find.previous', 'Previous match'),
 			nextLabel: localize('chat.find.next', 'Next match'),
 			closeLabel: localize('chat.find.close', 'Close Find'),
-			onInput: value => {
+			optionLabels: {
+				matchCase: localize('chat.find.case', 'Match case'),
+				wholeWord: localize('chat.find.word', 'Whole word'),
+				isRegex: localize('chat.find.regex', 'Regular expression'),
+			},
+			onToggle: (key: keyof IChatFindOptions) => this.toggleOption(key),
+			onInput: (value: string) => {
 				if (this.visible && value !== this.model.query) { this.search(value, this.model.options); }
 			},
-			onNavigate: previous => this.navigate(previous),
+			onNavigate: (previous: boolean) => this.navigate(previous),
 			onClose: () => this.hide(),
 		}));
 		this.domNode = this.view.getDomNode();
 		this.domNode.classList.add('ash-chat-find');
-		const scope = this._register(contextKeys.createScoped(this.domNode));
+		const scope = this.view.contextKeyService;
 		ChatContextKeys.findWidgetFocused.bindTo(scope).set(true);
 		const inputFocused = ChatContextKeys.findInputFocused.bindTo(scope);
-		for (const [key, icon, label] of [
-			['matchCase', Lxicon.caseSensitive, localize('chat.find.case', 'Match case')],
-			['wholeWord', Lxicon.wholeWord, localize('chat.find.word', 'Whole word')],
-			['isRegex', Lxicon.regex, localize('chat.find.regex', 'Regular expression')],
-		] as const) {
-			this.toggles.set(key, this._register(new Button(this.view.optionsElement, {
-				...defaultButtonStyles, size: 'small', label, title: label, icon, iconOnly: true, checked: false,
-				onClick: () => this.changeOptions({ [key]: !this.model.options[key] }),
-			})));
-		}
 		this.historyButton = this._register(new Button(this.domNode, {
 			...defaultButtonStyles, size: 'small', label: localize('chat.find.earlier', 'Search earlier messages'),
 			onClick: () => { void this.loadHistory(); },
@@ -176,14 +166,9 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 			const active = document.activeElement;
 			if (isHTMLElement(active)) { this.lastFocus = active; }
 		}));
-		const Resize = document.defaultView?.ResizeObserver;
-		if (Resize) {
-			const observer = new Resize(() => {
-				if (this.visible) { this.pendingReveal = true; this.refresh.schedule(); }
-			});
-			observer.observe(this.domNode);
-			this._register(toDisposable(() => observer.disconnect()));
-		}
+		this._register(observeResize(this.domNode, () => {
+			if (this.visible) { this.pendingReveal = true; this.refresh.schedule(); }
+		}));
 		this._register(this.model.onDidChange(() => this.update()));
 		this._register(host.onDidChange(() => { if (this.visible) { this.refresh.schedule(); } }));
 		this._register(toDisposable(() => {
@@ -238,13 +223,13 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 	public next(): void { this.navigate(false); }
 	public previous(): void { this.navigate(true); }
 	public focus(): void { if (this.visible) { (this.lastFocus?.isConnected ? this.lastFocus : this.view.getFindInputDomNode()).focus(); } }
-	public toggleCaseSensitive(): void { this.changeOptions({ matchCase: !this.model.options.matchCase }); }
-	public toggleWholeWord(): void { this.changeOptions({ wholeWord: !this.model.options.wholeWord }); }
-	public toggleRegex(): void { this.changeOptions({ isRegex: !this.model.options.isRegex }); }
+	public toggleCaseSensitive(): void { this.toggleOption('matchCase'); }
+	public toggleWholeWord(): void { this.toggleOption('wholeWord'); }
+	public toggleRegex(): void { this.toggleOption('isRegex'); }
 
-	private changeOptions(options: Partial<IChatFindOptions>): void {
+	private toggleOption(key: keyof IChatFindOptions): void {
 		if (!this.visible) { return; }
-		this.search(this.model.query, { ...this.model.options, ...options });
+		this.search(this.model.query, { ...this.model.options, [key]: !this.model.options[key] });
 	}
 
 	private navigate(previous: boolean): void {
@@ -264,7 +249,7 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 	}
 
 	private update(): void {
-		for (const [key, button] of this.toggles) { button.checked = this.model.options[key]; }
+		this.view.setOptions(this.model.options);
 		const invalid = this.model.isInvalidRegex;
 		const hasMatches = this.model.matches.length > 0;
 		const hasHistory = !!this.host.getHistoryState?.();

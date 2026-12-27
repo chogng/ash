@@ -1,3 +1,4 @@
+import { quickInputServiceTestControls } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
@@ -63,6 +64,7 @@ class RunFixture extends Disposable {
 		this.services.registerInstance(IEditorService, { get activeEditor() { return { resource: fixture.activeResource }; } } as unknown as IEditorService);
 		this.services.registerInstance(INotificationService, { info: (message: string) => this.notices.push(message) } as unknown as INotificationService);
 		this.services.registerInstance(IQuickInputService, {
+			pick: quickInputServiceTestControls.pick,
 			createQuickPick: () => {
 				let items: readonly IQuickPickItem[] = [];
 				return {

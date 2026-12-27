@@ -96,11 +96,7 @@ export class CancellationTokenSource implements IDisposable {
 	static fromAbortSignal(signal: AbortSignal): CancellationTokenSource {
 		const source = new CancellationTokenSource();
 		if (signal.aborted) source.cancel();
-		else {
-			const cancel = () => source.cancel();
-			signal.addEventListener('abort', cancel, { once: true });
-			source.parentListener = toDisposable(() => signal.removeEventListener('abort', cancel));
-		}
+		else source.parentListener = subscribeCancellation(signal, () => source.cancel());
 		return source;
 	}
 
@@ -195,15 +191,19 @@ export function throwIfCancelled(cancellation: AbortSignal | CancellationToken, 
 	if (isCancellationRequested(cancellation)) throw new CancellationError(message, cancellationReason(cancellation));
 }
 
-function isCancellationRequested(cancellation: AbortSignal | CancellationToken): boolean {
+export function isCancellationRequested(cancellation: AbortSignal | CancellationToken): boolean {
 	return isAbortSignal(cancellation) ? cancellation.aborted : cancellation.isCancellationRequested;
 }
 
-function cancellationReason(cancellation: AbortSignal | CancellationToken): unknown {
+export function cancellationReason(cancellation: AbortSignal | CancellationToken): unknown {
 	return isAbortSignal(cancellation) ? cancellation.reason : undefined;
 }
 
-function subscribeCancellation(cancellation: AbortSignal | CancellationToken, listener: () => void): IDisposable {
+/**
+ * Subscribes to future cancellation. Callers handling an already-aborted signal
+ * must check its state since AbortSignal does not replay events.
+ */
+export function subscribeCancellation(cancellation: AbortSignal | CancellationToken, listener: () => void): IDisposable {
 	if (!isAbortSignal(cancellation)) return cancellation.onCancellationRequested(listener);
 	cancellation.addEventListener('abort', listener, { once: true });
 	return toDisposable(() => cancellation.removeEventListener('abort', listener));

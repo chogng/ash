@@ -1,3 +1,4 @@
+import { createRegExp } from '../../../../base/common/strings.js';
 import type { IChatSlashCommandData } from './participants/chatSlashCommands.js';
 import type { SlashCommandParameter } from './slashCommandParameters.js';
 import { OPEN_LANGUAGE_SERVERS_COMMAND_ID } from '../../../../platform/language/common/languageServerService.js';
@@ -183,7 +184,7 @@ function commandMatchScore(name: string, query: string): MatchScore | undefined 
 function descriptionMatchScore(description: string, query: string): MatchScore | undefined {
 	if ([...query].length < 2) return undefined;
 	const normalized = description.replace(/[A-Z]/g, character => character.toLowerCase());
-	for (const match of normalized.matchAll(new RegExp(escapeRegExp(query), 'g'))) {
+	for (const match of normalized.matchAll(createRegExp(query, false, { global: true, matchCase: true }))) {
 		const start = match.index;
 		if (start === 0 || !/[\p{L}\p{N}]/u.test([...normalized.slice(0, start)].at(-1)!)) return [MatchKind.DescriptionWordPrefix, 0, [...normalized.slice(0, start)].length];
 	}
@@ -193,10 +194,6 @@ function descriptionMatchScore(description: string, query: string): MatchScore |
 	return subsequence?.[0] === MatchKind.Subsequence
 		? [MatchKind.DescriptionSubsequence, subsequence[1], subsequence[2]]
 		: undefined;
-}
-
-function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function compareMatchScores(left: MatchScore, right: MatchScore): number {

@@ -32,9 +32,11 @@ By default, a list creates a [scrollable element](../scrollbar/scrollable-elemen
 
 ListView keeps measured sizes and offsets in its own [RangeMap](rangeMap.ts). Other components can read the positions through `List.geometry`. [getVisibleRange](../../../common/virtualizer.ts) expands the viewport by a pixel buffer before adding any requested neighboring items. ListView uses a 200 px buffer by default. Set `overscanRows` to buffer a fixed number of rows instead.
 
-## Dynamic rows in an existing viewport
+## Dynamic rows
 
-For a flat sequence of native controls, pass the content element to [List](listWidget.ts) with `supportDynamicHeights: true`, the existing `viewport`, a stable `getId` and a height estimate from `getHeight`. List tracks logical focus when a child control receives focus. The host retains its accessibility role, native keyboard behavior and reading position. Calling `layout(0)` releases mounted controls through `disposeItem` and keeps measured heights for reopening.
+Use `supportDynamicHeights: true` with a stable `getId` and a height estimate from `getHeight`. By default [List](listWidget.ts) creates its own scrollable element. Pass an existing `viewport` when native controls share their parent’s scroll container. The host keeps its accessibility role and List tracks logical focus as controls receive focus.
+
+Call `layout(height)` to mount the visible rows. After the renderer updates their content, `layoutViewport()` measures the rows and updates the scroll range. Pass a saved `getViewportAnchor()` result to retain a row’s position or `'bottom'` to follow appended content. Calling `layout(0)` releases mounted controls through `disposeItem` and keeps measured heights for reopening.
 
 For hierarchical data, [ObjectTree](../tree/objectTree.ts) takes identity from `modelOptions.identityProvider`. Set the hierarchy with `setChildren` or replace one branch with `setNodeChildren`. [AbstractTree](../tree/abstractTree.ts) passes the visible nodes to List in display order. This lets a log group replies under their requests while its rows stay in document flow.
 

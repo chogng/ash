@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../../../base/common/uri.js';
-import { ICodeEditorService } from '../../../../../../../editor/browser/services/codeEditorService.js';
+import { IModelService } from '../../../../../../../editor/common/services/model.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
 import { ITextModelService, type ITextModelContentProvider } from '../../../../../../../editor/common/services/resolverService.js';
 import { CHAT_INPUT_LANGUAGE_ID } from './chatInputCompletions.js';
@@ -12,7 +12,7 @@ export class ChatInputBoxContentProvider extends Disposable implements ITextMode
 
 	constructor(
 		@ITextModelService textModels: ITextModelService,
-		@ICodeEditorService private readonly editors: ICodeEditorService,
+		@IModelService private readonly models: IModelService,
 	) {
 		super();
 		this._register(textModels.registerTextModelContentProvider(chatInputScheme, this));
@@ -20,10 +20,7 @@ export class ChatInputBoxContentProvider extends Disposable implements ITextMode
 
 	async provideTextContent(resource: URI): Promise<ITextModel | null> {
 		if (resource.scheme !== chatInputScheme) return null;
-		for (const editor of this.editors.listCodeEditors()) {
-			const model = editor.getModel();
-			if (model && !model.isDisposed() && model.uri.toString() === resource.toString() && model.getLanguageId() === CHAT_INPUT_LANGUAGE_ID) return model;
-		}
-		return null;
+		const model = this.models.getModel(resource);
+		return model && !model.isDisposed() && model.getLanguageId() === CHAT_INPUT_LANGUAGE_ID ? model : null;
 	}
 }

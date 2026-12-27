@@ -1,3 +1,5 @@
+import { ILanguageService } from '../../../../../editor/common/languages/language.js';
+import { IModelService } from '../../../../../editor/common/services/model.js';
 import { IDiffService } from '../../../../services/diff/common/diffService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { DiffEditorWidget } from '../../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
@@ -173,13 +175,15 @@ export class ChatDebugCacheExplorerView extends Disposable {
 		const operation = {}; this.diffOperation = operation;
 		const resources = new DisposableStore();
 		try {
-			const [{ TextModel }, { DiffModel }, { DiffEditorWidget }] = await Promise.all([
-				import('../../../../../editor/common/model/textModel.js'), import('../../../../../editor/common/diff/diffModel.js'),
+			const [{ DiffModel }, { DiffEditorWidget }] = await Promise.all([
+				import('../../../../../editor/common/diff/diffModel.js'),
 				import('../../../../../editor/browser/widget/diffEditor/diffEditorWidget.js'),
 			]);
 			if (this.isDisposed || revision !== this.revision || this.container.hidden) { resources.dispose(); return; }
-			const original = resources.add(new TextModel(before, { languageId: 'json', isForSimpleWidget: true }));
-			const modified = resources.add(new TextModel(current, { languageId: 'json', isForSimpleWidget: true }));
+			const models = this.instantiation.get(IModelService);
+			const language = this.instantiation.get(ILanguageService).createById('json');
+			const original = resources.add(models.createModel(before, language, undefined, true));
+			const modified = resources.add(models.createModel(current, language, undefined, true));
 			const provider = resources.add(this.diffs.createComputationService());
 			const model = resources.add(new DiffModel({ original, modified, diffProvider: provider, diffOptions: { ignoreTrimWhitespace: false, maxComputationTimeMs: 3000, computeMoves: false } }));
 			this.diffHost = h(this.content.ownerDocument, 'div', { className: 'ash-chat-debug-cache-diff' }); this.content.append(this.diffHost);
