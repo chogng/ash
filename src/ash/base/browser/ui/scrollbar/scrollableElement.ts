@@ -1,7 +1,6 @@
 import '../edgeFade.css';
 import './scrollbar.css';
 import { localize } from '../../../../nls.js';
-import { RunOnceScheduler } from '../../../common/async.js';
 import { Scrollable, SmoothScrollingOperation, ScrollbarVisibility as ScrollbarVisibilityOption, type INewScrollPosition } from '../../../common/scrollable.js';
 import { isReducedMotion } from '../animations/animations.js';
 import type { IMouseWheelEvent } from '../../mouseEvent.js';
@@ -14,7 +13,7 @@ import { observeResize } from '../../observer.js';
 import { AnimationFrameScheduler, disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable, MutableDisposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
-import type { ScrollbarAxis } from './abstractScrollbar.js';
+import type { ScrollbarAxis, ScrollbarHost } from './abstractScrollbar.js';
 import { HorizontalScrollbar } from './horizontalScrollbar.js';
 import {
 	clampScrollbarPosition,
@@ -83,6 +82,65 @@ const initialState: ScrollableElementState = {
 let nextScrollableId = 1;
 const SCROLLBAR_HIDE_DELAY = 500;
 
+/** Both axes stay visible while the pointer is over the content or its edge, or a thumb is held. */
+class ScrollbarActivity extends Disposable implements ScrollbarHost {
+	private hovered = false;
+	private edgeHovered = false;
+	private dragging = false;
+	private readonly hideTimer = this._register(new MutableDisposable<IDisposable>());
+
+	constructor(private readonly target: HTMLElement, private readonly update: () => void) {
+		super();
+	}
+
+	listen(): void {
+		this.hovered = this.target.matches(':hover');
+		this._register(addDisposableListener(this.target, 'mouseenter', () => {
+			this.hovered = true;
+			this.updateInteraction();
+		}));
+		this._register(addDisposableListener(this.target, 'mouseleave', () => {
+			this.hovered = false;
+			this.updateInteraction();
+		}));
+	}
+
+	onEdgeHover(hovered: boolean): void {
+		this.edgeHovered = hovered;
+		this.updateInteraction();
+	}
+
+	onDragStart(): void {
+		this.dragging = true;
+		this.updateInteraction();
+	}
+
+	onDragEnd(): void {
+		this.dragging = false;
+		this.updateInteraction();
+	}
+
+	private updateInteraction(): void {
+		this.hideTimer.clear();
+		this.update();
+	}
+
+	private get interacting(): boolean {
+		return this.hovered || this.edgeHovered || this.dragging;
+	}
+
+	get visible(): boolean {
+		return this.interacting || !!this.hideTimer.value;
+	}
+
+	onScroll(): void {
+		if (this.interacting) return;
+		const wasVisible = this.visible;
+		this.hideTimer.value = disposableWindowTimeout(ownerWindow(this.target), () => this.updateInteraction(), SCROLLBAR_HIDE_DELAY);
+		if (!wasVisible) this.update();
+	}
+}
+
 /**
  * Themeable two-axis scroll container with managed wheel and pointer input.
  *
@@ -101,13 +159,11 @@ export class ScrollableElement extends Disposable {
 	private readonly cornerNode: FastDomNode<HTMLDivElement>;
 	private options: ResolvedScrollableElementOptions;
 	private explicitScrollbarSize: boolean;
-	private hovered = false;
-	private scrolling = false;
+	private readonly activity: ScrollbarActivity;
 	private readonly onScrollOption: ((position: ScrollPosition) => void) | undefined;
 	private readonly onDidScrollEmitter: Emitter<ScrollableScrollEvent>;
 	private _state = initialState;
 	private pendingReveal: Element | undefined;
-	private readonly scrollActivityTimeout = this._register(new MutableDisposable<IDisposable>());
 	private readonly smoothScroll = this._register(new MutableDisposable<IDisposable>());
 	private smoothScrolling: SmoothScrollingOperation | undefined;
 	private readonly wheelClassifier = new MouseWheelClassifier();
@@ -122,7 +178,9 @@ export class ScrollableElement extends Disposable {
 		const viewport = h(ownerDocument, 'div');
 		const content = h(ownerDocument, 'div');
 		viewport.id = `ash-scrollable-${nextScrollableId++}`;
+		this.activity = this._register(new ScrollbarActivity(element, () => this.updateVisibility()));
 		const horizontal = this._register(new HorizontalScrollbar(element, {
+			host: this.activity,
 			viewport,
 			nativeScrolling: options.handleMouseWheel === false,
 			tabStop: options.scrollbarTabStop,
@@ -132,6 +190,7 @@ export class ScrollableElement extends Disposable {
 				this.setAxisPosition('horizontal', position),
 		}));
 		const vertical = this._register(new VerticalScrollbar(element, {
+			host: this.activity,
 			viewport,
 			nativeScrolling: options.handleMouseWheel === false,
 			tabStop: options.scrollbarTabStop,
@@ -174,17 +233,7 @@ export class ScrollableElement extends Disposable {
 			corner,
 		);
 		container.append(element);
-		this.hovered = element.matches(':hover');
-		this._register(addDisposableListener(element, 'mouseenter', () => {
-			this.hovered = true;
-			this.updateVisibility();
-		}));
-		this._register(addDisposableListener(element, 'mouseleave', () => {
-			this.hovered = false;
-			this.scrolling = false;
-			this.scrollActivityTimeout.clear();
-			this.updateVisibility();
-		}));
+		this.activity.listen();
 		this.updateVisibility();
 
 		this._register(toDisposable(() => {
@@ -376,7 +425,7 @@ export class ScrollableElement extends Disposable {
 			previous.left === this._state.left &&
 			previous.top === this._state.top
 		) return;
-		this.showScrollbars();
+		this.activity.onScroll();
 	}
 
 	private handleWheel(browserEvent: WheelEvent): void {
@@ -534,7 +583,7 @@ export class ScrollableElement extends Disposable {
 		this.scrollableElement.scrollTop = top;
 		// Read the viewport's rounded position so its later scroll event acknowledges this frame.
 		this.commitState({ ...this._state, left: this.scrollableElement.scrollLeft, top: this.scrollableElement.scrollTop });
-		this.showScrollbars();
+		this.activity.onScroll();
 		return true;
 	}
 
@@ -633,20 +682,8 @@ export class ScrollableElement extends Disposable {
 			);
 	}
 
-	private showScrollbars(): void {
-		const targetWindow = ownerWindow(this.element);
-		this.scrolling = true;
-		this.updateVisibility();
-		this.scrollActivityTimeout.value = disposableWindowTimeout(targetWindow, () => {
-			this.scrollActivityTimeout.clear();
-			this.scrolling = false;
-			this.updateVisibility();
-		}, SCROLLBAR_HIDE_DELAY);
-	}
-
 	private updateVisibility(): void {
-		// Text focus is independent of scrollbar activity, including keyboard scrolling.
-		const visible = this.hovered || this.scrolling;
+		const visible = this.activity.visible;
 		this.horizontal.setShouldBeVisible(visible);
 		this.vertical.setShouldBeVisible(visible);
 	}
@@ -738,9 +775,7 @@ export class SmoothScrollableElement extends Disposable {
 	private readonly vertical: VerticalScrollbar;
 	private horizontalMetrics = createScrollbarAxisMetrics(0, 0, 0, 0, 0);
 	private verticalMetrics = createScrollbarAxisMetrics(0, 0, 0, 0, 0);
-	private hovered = false;
-	private scrolling = false;
-	private readonly activity: RunOnceScheduler;
+	private readonly activity: ScrollbarActivity;
 	private readonly arrows: { button: HTMLButtonElement; axis: ScrollbarAxis; direction: number; }[] = [];
 	private readonly arrowPress = this._register(new GlobalPointerMoveMonitor());
 	private readonly arrowRepeat = this._register(new MutableDisposable<IDisposable>());
@@ -760,13 +795,17 @@ export class SmoothScrollableElement extends Disposable {
 		root.append(element);
 		if (!element.id) element.id = `ash-scrollable-${nextScrollableId++}`;
 		const owner = this;
+		const eventTarget = options.listenOnDomNode ?? root;
+		this.activity = this._register(new ScrollbarActivity(eventTarget, () => this.updateVisibility()));
 		this.horizontal = this._register(new HorizontalScrollbar(root, {
+			host: this.activity,
 			viewport: element,
 			get trackClickBehavior() { return owner.options.scrollByPage ? 'page' : 'jump'; },
 			getMetrics: () => this.horizontalMetrics,
 			setPosition: scrollLeft => scrollable.setScrollPositionNow({ scrollLeft }),
 		}));
 		this.vertical = this._register(new VerticalScrollbar(root, {
+			host: this.activity,
 			viewport: element,
 			get trackClickBehavior() { return owner.options.scrollByPage ? 'page' : 'jump'; },
 			getMetrics: () => this.verticalMetrics,
@@ -823,26 +862,11 @@ export class SmoothScrollableElement extends Disposable {
 				if (this.arrowPress.isMonitoring()) { this.arrowRepeat.value = disposableWindowTimeout(targetWindow, tick, 300); }
 			}));
 		}
-		this.activity = this._register(new RunOnceScheduler(() => {
-			this.scrolling = false;
-			this.updateVisibility();
-		}, SCROLLBAR_HIDE_DELAY));
-		const eventTarget = options.listenOnDomNode ?? root;
+		this.activity.listen();
 		for (const type of ['pointerdown', 'keydown']) {
 			this._register(addDisposableListener(eventTarget, type, () => this.inertia.clear(), true));
 		}
 		this._register(addDisposableListener(element.ownerDocument.defaultView!, 'blur', () => this.inertia.clear()));
-		this.hovered = eventTarget.matches(':hover');
-		this._register(addDisposableListener(eventTarget, 'mouseenter', () => {
-			this.hovered = true;
-			this.updateVisibility();
-		}));
-		this._register(addDisposableListener(eventTarget, 'mouseleave', () => {
-			this.hovered = false;
-			this.scrolling = false;
-			this.activity.cancel();
-			this.updateVisibility();
-		}));
 		this._register(addDisposableListener(eventTarget, 'wheel', (event: WheelEvent) => {
 			const dimensions = scrollable.getScrollDimensions();
 			this.delegateScrollFromMouseWheelEvent(new StandardWheelEvent(event, { pageWidth: dimensions.width, pageHeight: dimensions.height }));
@@ -852,9 +876,7 @@ export class SmoothScrollableElement extends Disposable {
 				this.inertia.clear();
 			}
 			if (event.scrollLeftChanged || event.scrollTopChanged) {
-				this.scrolling = true;
-				this.activity.schedule();
-				this.updateVisibility();
+				this.activity.onScroll();
 			}
 			if (!this.options.lazyRender) this.renderNow();
 		}));
@@ -1008,7 +1030,7 @@ export class SmoothScrollableElement extends Disposable {
 	}
 
 	private updateVisibility(): void {
-		const reveal = this.hovered || this.scrolling;
+		const reveal = this.activity.visible;
 		this.horizontal.setVisibility(this.options.horizontal ?? ScrollbarVisibilityOption.Auto);
 		this.vertical.setVisibility(this.options.vertical ?? ScrollbarVisibilityOption.Auto);
 		this.horizontal.setShouldBeVisible(reveal);

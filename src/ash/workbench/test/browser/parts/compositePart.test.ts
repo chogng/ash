@@ -1154,6 +1154,36 @@ suite('composite browser component', () => {
 		}
 	});
 
+	test('Modern window edge hands hover to the editor and terminal until the pointer leaves', async function () {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs&edgeScrollbar');
+		await page.waitForFunction(() => !!window.ashEdgeScrollbarIntegration);
+		const host = page.locator('#editor-tabs-host');
+		const bounds = (await host.boundingBox())!;
+		const edge = bounds.x + bounds.width - 1;
+		const editorRail = host.locator('.stanza-editor:visible .ash-scrollbar-track-vertical');
+		const terminalRail = host.locator('.xterm-scrollbar.xterm-vertical');
+		for (const rail of [editorRail, terminalRail]) {
+			const box = (await rail.boundingBox())!;
+			const y = box.y + box.height / 2;
+			await expect(rail).toHaveCSS('opacity', '0');
+			await page.mouse.move(edge, y);
+			await expect(rail).toHaveCSS('transition-duration', '0.1s');
+			await expect(rail).toHaveCSS('opacity', '1');
+			await page.mouse.move(box.x - 50, y);
+			await expect(rail).toHaveCSS('pointer-events', 'auto');
+			await page.mouse.move(bounds.x - 10, y);
+			await expect(rail).toHaveCSS('pointer-events', 'none');
+			await expect(rail).toHaveCSS('transition-duration', '0.8s');
+			await expect(rail).toHaveCSS('opacity', '0');
+		}
+		const editorBox = (await editorRail.boundingBox())!;
+		await page.mouse.move(edge, editorBox.y + 10);
+		await expect(editorRail).toHaveAttribute('data-visibility', 'visible');
+		await page.evaluate(() => window.ashEdgeScrollbarIntegration.disable());
+		await expect(editorRail).toHaveAttribute('data-visibility', 'auto');
+	});
+
 	test('Modern window edge forwards editor and terminal thumb drags without jumping', async function () {
 		const { page } = browserTests;
 		await page.goto('/composite.html?editorTabs&edgeScrollbar');
@@ -1181,6 +1211,8 @@ suite('composite browser component', () => {
 		}
 		const arrow = terminalRail.locator('.xterm-arrow-down');
 		const arrowBounds = (await arrow.boundingBox())!;
+		await page.mouse.move(bounds.x - 10, arrowBounds.y);
+		await expect(terminalRail).toHaveCSS('opacity', '0');
 		const beforeArrow = await readTerminal();
 		await page.mouse.click(edge, arrowBounds.y + arrowBounds.height / 2);
 		await expect.poll(readTerminal).toBeGreaterThan(beforeArrow);
@@ -1200,14 +1232,14 @@ suite('composite browser component', () => {
 		}, railBounds);
 		await page.mouse.click(edge, trackY - 90);
 		expect(await readEditor()).toBe(beforeOverlay);
-		await expect(host.locator('.ash-edge-scrollbar-hover')).toHaveCount(0);
+		await expect(editorRail).toHaveCSS('pointer-events', 'none');
 		await page.locator('#edge-scrollbar-test-overlay').evaluate(element => element.remove());
 
 		await page.evaluate(() => window.ashEdgeScrollbarIntegration.setTerminalScrollbarVisible(false));
 		const beforeHidden = await readTerminal();
 		await page.mouse.click(edge, arrowBounds.y);
 		expect(await readTerminal()).toBe(beforeHidden);
-		await expect(host.locator('.ash-edge-scrollbar-hover')).toHaveCount(0);
+		await expect(terminalRail).toBeHidden();
 		await page.evaluate(() => window.ashEdgeScrollbarIntegration.disable());
 		await page.mouse.click(edge, trackY - 90);
 		expect(await readEditor()).toBe(beforeOverlay);

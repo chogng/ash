@@ -9,7 +9,14 @@ import { ScrollbarVisibilityController } from './scrollbarVisibilityController.j
 
 export type ScrollbarAxis = 'horizontal' | 'vertical';
 
+export interface ScrollbarHost {
+	onEdgeHover(hovered: boolean): void;
+	onDragStart(): void;
+	onDragEnd(): void;
+}
+
 export interface AbstractScrollbarOptions {
+	readonly host: ScrollbarHost;
 	readonly viewport: HTMLElement;
 	readonly nativeScrolling?: boolean;
 	readonly tabStop?: boolean;
@@ -26,7 +33,7 @@ export abstract class AbstractScrollbar extends Disposable {
 	private readonly thumbNode: FastDomNode<HTMLDivElement>;
 	private readonly scrollEffect: KeyframeEffect | undefined;
 	private thumbTravel = -1;
-	private readonly options: AbstractScrollbarOptions;
+	protected readonly options: AbstractScrollbarOptions;
 	private readonly getMetrics: () => ScrollbarAxisMetrics;
 	private readonly setPosition: (position: number) => void;
 	private readonly drag = this._register(new GlobalPointerMoveMonitor());
@@ -86,8 +93,12 @@ export abstract class AbstractScrollbar extends Disposable {
 		));
 	}
 
+	public canDelegatePointerDown(): boolean {
+		return !this.isDisposed && this.rendered && !this.track.classList.contains('disabled');
+	}
+
 	public delegatePointerDown(event: PointerEvent): void {
-		if (!this.rendered || this.getMetrics().maximumPosition <= 0) return;
+		if (!this.canDelegatePointerDown()) return;
 		if (event.target === this.thumb) this.beginThumbDrag(event);
 		else this.handleTrackPointerDown(event);
 	}
@@ -202,6 +213,7 @@ export abstract class AbstractScrollbar extends Disposable {
 		const thumbTravel = startMetrics.trackSize - startMetrics.thumbSize;
 		if (thumbTravel <= 0 || startMetrics.maximumPosition <= 0) return;
 		this.trackNode.toggleClassName('active', true);
+		this.options.host.onDragStart();
 		this.drag.startMonitoring(this.track, browserEvent.pointerId, browserEvent.buttons, nextBrowserEvent => {
 			const next = new StandardPointerEvent(nextBrowserEvent);
 			const pointerDelta =
@@ -210,7 +222,10 @@ export abstract class AbstractScrollbar extends Disposable {
 				startMetrics.position +
 				pointerDelta * startMetrics.maximumPosition / thumbTravel,
 			);
-		}, () => this.trackNode.toggleClassName('active', false), browserEvent.pointerType);
+		}, () => {
+			this.trackNode.toggleClassName('active', false);
+			this.options.host.onDragEnd();
+		}, browserEvent.pointerType);
 	}
 
 	private handleTrackPointerDown(browserEvent: PointerEvent): void {

@@ -27,8 +27,41 @@ const { ScrollableElement, Scrollbar } = await import(
 	'../../browser/ui/scrollbar/scrollbar.js'
 );
 const { DEFAULT_SCROLLBAR_SIZE, setGlobalDefaultScrollbarSize, SmoothScrollableElement } = await import('../../browser/ui/scrollbar/scrollableElement.js');
+const { getVerticalScrollbar } = await import('../../browser/ui/scrollbar/verticalScrollbar.js');
 const { ScrollPager } = await import('../../browser/ui/scrollbar/scrollPager.js');
 const { Scrollable } = await import('../../common/scrollable.js');
+
+test('edge hover shares both axes with content hover and thumb dragging', () => {
+	const { window } = new JSDOM('<!doctype html><body></body>');
+	try {
+		using view = new ScrollableElement(window.document.body);
+		installMetrics(view.scrollableElement, { width: 200, height: 100, scrollWidth: 600, scrollHeight: 400 });
+		view.layout();
+		const track = requireElement(view.element, '.ash-scrollbar-track-vertical');
+		const vertical = getVerticalScrollbar(track)!;
+		const horizontal = requireElement(view.element, '.ash-scrollbar-track-horizontal');
+		const visibility = () => [track.dataset.visibility, horizontal.dataset.visibility];
+		assert.deepEqual(visibility(), ['auto', 'auto']);
+		vertical.setEdgeHover(true);
+		assert.deepEqual(visibility(), ['visible', 'visible']);
+		view.element.dispatchEvent(new window.MouseEvent('mouseenter'));
+		vertical.setEdgeHover(false);
+		assert.deepEqual(visibility(), ['visible', 'visible']);
+		view.element.dispatchEvent(new window.MouseEvent('mouseleave'));
+		assert.deepEqual(visibility(), ['auto', 'auto']);
+
+		vertical.setEdgeHover(true);
+		vertical.thumb.dispatchEvent(pointerEvent(window, 'pointerdown', 5));
+		vertical.setEdgeHover(false);
+		assert.deepEqual(visibility(), ['visible', 'visible']);
+		window.dispatchEvent(pointerEvent(window, 'pointerup', 5));
+		assert.deepEqual(visibility(), ['auto', 'auto']);
+		view.updateOptions({ vertical: 'hidden' });
+		assert.equal(vertical.canDelegatePointerDown(), false);
+		view.dispose();
+		assert.equal(getVerticalScrollbar(track), undefined);
+	} finally { window.close(); }
+});
 
 test('Scrollbar arrows stop repeating when the pointer button is released outside', () => {
 	const { window } = new JSDOM('<!doctype html><body></body>');
@@ -38,6 +71,9 @@ test('Scrollbar arrows stop repeating when the pointer button is released outsid
 		using view = new SmoothScrollableElement(h(window.document, 'div'), { verticalHasArrows: true }, state);
 		view.renderNow();
 		const arrow = requireElement(view.getDomNode(), 'button[aria-label="Scroll down"]');
+		const vertical = getVerticalScrollbar(requireElement(view.getDomNode(), '.ash-scrollbar-track-vertical'))!;
+		vertical.setEdgeHover(true);
+		assert.equal(arrow.dataset.visibility, 'visible');
 		const pending = new Map<number, () => void>();
 		let nextId = 0;
 		window.setTimeout = callback => {
@@ -53,6 +89,8 @@ test('Scrollbar arrows stop repeating when the pointer button is released outsid
 		pending.delete(1);
 		repeat();
 		assert.equal(state.getCurrentScrollPosition().scrollTop, 80);
+		vertical.setEdgeHover(false);
+		assert.equal(arrow.dataset.visibility, 'auto');
 		window.dispatchEvent(new window.PointerEvent('pointermove', { pointerId: 7, pointerType: 'mouse', buttons: 0 }));
 		assert.equal(pending.size, 0);
 	} finally {

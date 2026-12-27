@@ -77,14 +77,18 @@
 	width: 100%;
 }
 
-.ash-scrollbar-track {
+.ash-scrollbar-track,
+.ash-scrollbar-arrow {
 	position: absolute;
 	z-index: 3;
-	background: var(--ash-scrollbar-background);
 	opacity: 1;
-	outline: none;
 	touch-action: none;
 	transition: opacity 100ms linear;
+}
+
+.ash-scrollbar-track {
+	background: var(--ash-scrollbar-background);
+	outline: none;
 }
 
 .ash-scrollbar-track-horizontal {
@@ -108,14 +112,11 @@
 	inset-inline-end: 0;
 }
 
-.ash-scrollbar-track[data-visibility="auto"] {
+.ash-scrollbar-track[data-visibility="auto"]:not(:focus-visible),
+.ash-scrollbar-arrow[data-visibility="auto"]:not(:focus-visible) {
 	opacity: 0;
 	pointer-events: none;
-}
-
-.ash-scrollbar-track.active {
-	opacity: 1;
-	pointer-events: auto;
+	transition-duration: 800ms;
 }
 
 .ash-scrollbar-track.disabled {
@@ -153,10 +154,8 @@
 	background: var(--ash-scrollbarSlider-activeBackground);
 }
 
-.ash-scrollbar-track:focus-visible {
-	/* Reveal only the keyboard-focused control, not every bar around a focused editor. */
-	opacity: 1;
-	pointer-events: auto;
+.ash-scrollbar-track:focus-visible,
+.ash-scrollbar-arrow:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }
@@ -199,8 +198,6 @@
 }
 
 .ash-scrollbar-arrow {
-	position: absolute;
-	z-index: 3;
 	display: grid;
 	place-items: center;
 	padding: 0;
@@ -210,16 +207,10 @@
 	font: inherit;
 	line-height: 1;
 	cursor: default;
-	touch-action: none;
 }
 
 .ash-scrollbar-arrow[hidden] {
 	display: none;
-}
-
-.ash-scrollbar-arrow[data-visibility="auto"] {
-	opacity: 0;
-	pointer-events: none;
 }
 
 .ash-scrollbar-arrow:hover:not(:disabled) {
@@ -232,13 +223,6 @@
 
 .ash-scrollbar-arrow:disabled:not([data-visibility="auto"]) {
 	opacity: 0.4;
-}
-
-.ash-scrollbar-arrow:focus-visible {
-	opacity: 1;
-	pointer-events: auto;
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
 }
 
 @media (forced-colors: active) {

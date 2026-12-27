@@ -1,10 +1,9 @@
-import { addDisposableListener, isHTMLElement } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, isHTMLElement } from '../../../../base/browser/dom.js';
+import { getVerticalScrollbar } from '../../../../base/browser/ui/scrollbar/verticalScrollbar.js';
 import { DisposableStore, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import './media/edgeScrollbar.css';
 
-const editorTrack = '.ash-smooth-scrollable > .ash-scrollbar-track-vertical';
+const verticalTrack = '.ash-scrollbar-track-vertical';
 const terminalTrack = '.xterm-scrollable-element > .xterm-scrollbar.xterm-vertical';
-const hoverClass = 'ash-edge-scrollbar-hover';
 const maxTrackInset = 12;
 const collapsedEdgeSash = '.ash-sash-vertical.ash-sash-maximum';
 
@@ -12,31 +11,41 @@ const collapsedEdgeSash = '.ash-sash-vertical.ash-sash-maximum';
 export function registerEdgeScrollbar(container: HTMLElement): IDisposable {
 	const listeners = new DisposableStore();
 	let hovered: HTMLElement | undefined;
-	const setHovered = (owner: HTMLElement | undefined): void => {
-		if (hovered === owner) return;
-		hovered?.classList.remove(hoverClass);
-		hovered = owner;
-		hovered?.classList.add(hoverClass);
+	const setHovered = (track: HTMLElement | undefined, event?: PointerEvent): void => {
+		if (hovered === track) return;
+		if (hovered) setEdgeHover(hovered, false, event);
+		hovered = track;
+		if (track) setEdgeHover(track, true);
 	};
 	const getTarget = (event: PointerEvent): Element | undefined => {
 		const track = findEdgeTrack(container, event);
 		const owner = track?.parentElement;
 		if (!track || !owner) {
-			// Entering the scrollable content hands hover back to its normal input path.
-			if (!isHTMLElement(event.target) || !hovered?.contains(event.target)) setHovered(undefined);
+			if (event.type === 'pointermove') setHovered(undefined, event);
 			return;
 		}
-		setHovered(owner);
+		setHovered(track, event);
 		const { left, width } = track.getBoundingClientRect();
 		const hit = container.ownerDocument.elementFromPoint(left + width / 2, event.clientY);
 		if (hit && (track.contains(hit) || hit.parentElement === owner && hit.matches('.ash-scrollbar-arrow-vertical:not(:disabled)'))) {
 			return hit;
 		}
+		// xterm reveals on a timer. A press can arrive before its track accepts pointer events.
+		if (track.matches(terminalTrack) && owner.contains(hit)) {
+			if (event.type === 'pointerdown') {
+				for (const control of track.querySelectorAll('.xterm-slider, .xterm-scra')) {
+					const bounds = control.getBoundingClientRect();
+					if (event.clientY >= bounds.top && event.clientY < bounds.bottom) return control;
+				}
+				return track;
+			}
+			return;
+		}
 		// A widget above the rail keeps its own hit area.
 		setHovered(undefined);
 	};
 	listeners.add(addDisposableListener(container, 'pointermove', (event: PointerEvent) => {
-		if (event.pointerType === 'mouse' && event.buttons === 0) getTarget(event);
+		if (event.pointerType === 'mouse') getTarget(event);
 	}, true));
 	listeners.add(addDisposableListener(container, 'pointerdown', (event: PointerEvent) => {
 		if (event.pointerType !== 'mouse' || event.button !== 0 || event.defaultPrevented) return;
@@ -56,9 +65,24 @@ export function registerEdgeScrollbar(container: HTMLElement): IDisposable {
 			event.stopPropagation();
 		}
 	}, true));
-	listeners.add(addDisposableListener(container, 'pointerleave', () => setHovered(undefined)));
+	listeners.add(addDisposableListener(container, 'pointerleave', (event: PointerEvent) => {
+		if (event.pointerType === 'mouse') setHovered(undefined);
+	}));
 	listeners.add(toDisposable(() => setHovered(undefined)));
 	return listeners;
+}
+
+function setEdgeHover(track: HTMLElement, hovered: boolean, event?: PointerEvent): void {
+	if (track.matches(verticalTrack)) {
+		getVerticalScrollbar(track)?.setEdgeHover(hovered);
+		return;
+	}
+	// xterm owns its hover state. Moving into its content continues the same hover.
+	const owner = track.parentElement;
+	if (!owner) return;
+	const window = getWindow(owner);
+	if (!hovered && event && owner.contains(window.document.elementFromPoint(event.clientX, event.clientY))) return;
+	owner.dispatchEvent(new window.MouseEvent(hovered ? 'mouseover' : 'mouseleave'));
 }
 
 function findEdgeTrack(container: HTMLElement, event: PointerEvent): HTMLElement | undefined {
@@ -85,13 +109,13 @@ function findEdgeTrack(container: HTMLElement, event: PointerEvent): HTMLElement
 	// An editor border or terminal padding may separate the rail from the Part.
 	// A rail farther inside belongs to a different column or nested surface.
 	let closestRight = bounds.right - maxTrackInset;
-	for (const track of part.querySelectorAll<HTMLElement>(`${editorTrack}, ${terminalTrack}`)) {
+	for (const track of part.querySelectorAll<HTMLElement>(`${verticalTrack}, ${terminalTrack}`)) {
 		const rect = track.getBoundingClientRect();
 		if (rect.width <= 0 || rect.height <= 0 || rect.right <= closestRight || rect.right > event.clientX) continue;
 		const ownerBounds = track.parentElement!.getBoundingClientRect();
 		if (event.clientY < ownerBounds.top || event.clientY >= ownerBounds.bottom) continue;
-		if (track.matches(editorTrack)) {
-			if (track.hidden || track.classList.contains('disabled')) continue;
+		if (track.matches(verticalTrack)) {
+			if (!getVerticalScrollbar(track)?.canDelegatePointerDown()) continue;
 		} else {
 			const thumb = track.querySelector('.xterm-slider');
 			const arrows = track.querySelectorAll('.xterm-scra');

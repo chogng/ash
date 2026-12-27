@@ -981,18 +981,25 @@ suite('standalone browser component', () => {
 		await page.clock.install();
 		await page.goto('/standalone.html');
 		await page.evaluate(() => window.ashStandaloneIntegration.prepareScrollGeometry(100));
+		await page.evaluate(() => window.ashStandaloneIntegration.updateContributionOptions({ scrollbar: { verticalHasArrows: true } }));
 		const editor = page.locator('#caller > .stanza-editor');
 		const input = editor.locator('.stanza-editor-input');
 		const track = editor.locator('.ash-scrollbar-track-vertical');
+		const down = editor.getByRole('button', { name: 'Scroll down', exact: true });
 		await expect(input).toBeFocused();
 		await page.mouse.move(900, 600);
 		await expect(track).toHaveCSS('opacity', '0');
 		await editor.hover();
+		await expect(track).toHaveCSS('transition-duration', '0.1s');
+		await expect(down).toHaveCSS('transition-duration', '0.1s');
 		await expect(track).toHaveCSS('opacity', '1');
 		await page.clock.runFor(800);
 		await expect(track).toHaveCSS('opacity', '1');
 		await page.mouse.move(900, 600);
+		await expect(track).toHaveCSS('transition-duration', '0.8s');
+		await expect(down).toHaveCSS('transition-duration', '0.8s');
 		await expect(track).toHaveCSS('opacity', '0');
+		await expect(down).toHaveCSS('opacity', '0');
 		await input.press('PageDown');
 		await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readScrollGeometry().logicalTop)).toBeGreaterThan(0);
 		await expect(track).toHaveCSS('opacity', '1');
@@ -1000,6 +1007,7 @@ suite('standalone browser component', () => {
 		await expect(input).toBeFocused();
 		// Keyboard users can still see and operate the scrollbar itself.
 		await track.focus();
+		await expect(track).toHaveCSS('transition-duration', '0.1s');
 		await expect(track).toHaveCSS('opacity', '1');
 		await expect(track).toHaveCSS('outline-style', 'solid');
 		await track.press('ArrowDown');

@@ -166,6 +166,7 @@ test('Modern editor scrollbar can be dragged from the outer window gutter', { ta
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText(Array.from({ length: 450 }, (_, index) => `// Line ${index + 1}`).join('\n'));
 	await page.keyboard.press('ControlOrMeta+Home');
+	await page.mouse.move(0, 0);
 	const rail = editor.element.locator('.ash-scrollbar-track-vertical');
 	const thumb = rail.locator('.ash-scrollbar-thumb');
 	await expect.poll(async () => Number(await rail.getAttribute('aria-valuemax'))).toBeGreaterThan(0);
@@ -175,8 +176,9 @@ test('Modern editor scrollbar can be dragged from the outer window gutter', { ta
 	const y = thumbBounds.y + thumbBounds.height / 2;
 	expect(x).toBeGreaterThan(thumbBounds.x + thumbBounds.width);
 	const before = (await readEditorScrollPosition(editor.element)).top;
+	await expect(rail).toHaveCSS('opacity', '0');
 	await page.mouse.move(x, y);
-	await expect(rail.locator('..')).toHaveClass(/ash-edge-scrollbar-hover/u);
+	await expect(rail).toHaveAttribute('data-visibility', 'visible');
 	await expect(rail).toHaveCSS('opacity', '1');
 	await page.mouse.down();
 	expect((await readEditorScrollPosition(editor.element)).top).toBe(before);
