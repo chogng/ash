@@ -1117,13 +1117,14 @@ test('Queue adapters preserve durable identity and revision and map guarded muta
 	const expected = { sessionId: 'session', threadId: 'thread', commandId: 'queued', revision: 9, execution: 'agent', status: 'paused', text: 'Before\nAfter', contextCount: 2, turnId: undefined, error: undefined };
 	assert.deepEqual(await api.listQueued({ sessionId: 'session', threadId: 'thread' }), { messages: [expected] });
 	const target = { sessionId: 'session', threadId: 'thread', commandId: 'queued', expectedRevision: 9 };
-	for (const action of [{ type: 'pause' }, { type: 'resume' }, { type: 'replaceText', text: 'Edited' }, { type: 'send' }] as const) {
+	for (const action of [{ type: 'pause' }, { type: 'resume' }, { type: 'replaceText', text: 'Edited' }, { type: 'send' }, { type: 'send', turnId: 'running' }] as const) {
 		assert.deepEqual(await api.editQueued(target, action, action.type === 'replaceText' ? 'literal' : undefined), expected);
 	}
 	assert.deepEqual(await api.cancelQueued(target), expected);
 	assert.deepEqual(calls.slice(1), [
 		['queue/edit', { ...target, action: { type: 'pause' } }], ['queue/edit', { ...target, action: { type: 'resume' } }],
-		['queue/edit', { ...target, action: { type: 'replaceText', text: 'Edited' }, commandInterpretation: 'literal' }], ['queue/edit', { ...target, action: { type: 'send', turnId: null } }], ['queue/cancel', target],
+		['queue/edit', { ...target, action: { type: 'replaceText', text: 'Edited' }, commandInterpretation: 'literal' }], ['queue/edit', { ...target, action: { type: 'send', turnId: null } }],
+		['queue/edit', { ...target, action: { type: 'send', turnId: 'running' } }], ['queue/cancel', target],
 	]);
 	for (const kind of ['QueueConflict', 'QueueBusy', 'QueueNotFound'] as const) {
 		failure = new AppServerRemoteError(-32122, 'wire diagnostic', { kind });

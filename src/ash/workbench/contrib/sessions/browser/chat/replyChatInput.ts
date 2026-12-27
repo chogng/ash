@@ -176,7 +176,7 @@ export class ReplyChatInputFactory {
 			...options,
 			layout: 'compact',
 			modelPickerPosition: 'inline',
-			separateSendButton: true,
+			agentWindowControls: true,
 			alwaysExpanded: observeSessionsChatInputExpanded(this.configuration),
 			agentPicker: 'hidden', renderSecondaryToolbar: false, draftStorage: 'host',
 		});

@@ -59,7 +59,7 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../../../platf
 import type { ChatInputEditorSelection } from './chatInputEditorRegistry.js';
 import '../media/chat.css';
 import { IChatSpeechToTextService, ChatSpeechToTextState } from '../../speechToText/chatSpeechToTextService.js';
-import { DictationActionViewItem, DictationToolbarAction } from '../../speechToText/dictationActionViewItem.js';
+import { DictationControls, DictationToolbarAction } from '../../speechToText/dictationActionViewItem.js';
 import { DictationWaveformViewItem } from '../../speechToText/dictationMicFeedback.js';
 import { addMicButtonContextMenuListener, getDictationContextMenuActions } from '../../speechToText/micButtonMenuActions.js';
 import { IVoiceInputModeService } from '../../voiceInputMode/voiceInputMode.js';
@@ -149,6 +149,8 @@ import { CHAT_SETUP_ACTION_ID } from '../../actions/chatActions.js';
 import { ServiceCollection } from '../../../../../../platform/instantiation/common/serviceCollection.js';
 import type { IMenu } from '../../../../../../platform/actions/common/actions.js';
 import { SubmenuItemAction } from '../../../../../../platform/actions/common/actions.js';
+import { ChatInputQueue } from './chatInputQueue.js';
+import type { ChatQueuePickerOptions } from './chatQueuePickerActionItem.js';
 import { ChatSubmitAction, type IChatExecuteActionContext } from '../../actions/chatExecuteActions.js';
 import { ChatQueueMessageAction, ChatSteerWithMessageAction } from '../../actions/chatQueueActions.js';
 import { ChatConfiguration, CONFIGURE_CUSTOM_AGENTS_COMMAND_ID } from '../../../common/constants.js';
@@ -219,8 +221,8 @@ export interface ChatInputPartOptions {
 	readonly replySkills?: true;
 	/** Inline places the model before voice and send controls in an adaptive input. */
 	readonly modelPickerPosition: ChatInputModelPickerPosition;
-	/** Append a primary Send button to the voice controls when the draft has content. */
-	readonly separateSendButton?: boolean;
+	/** Keep the microphone beside the primary action in Agent Window Chat and Code. */
+	readonly agentWindowControls?: boolean;
 	readonly configureModelInMenu?: boolean;
 	/** The host supplies its own catalog and model settings when false. */
 	readonly useWorkbenchModelManagement?: boolean;
@@ -271,6 +273,7 @@ export interface IChatInputPart extends IDisposable {
 	readonly changesActionsHost?: HTMLElement;
 	readonly changesSummaryVisible?: IObservable<boolean>;
 	readonly composerForm?: HTMLElement;
+	readonly queueHost?: HTMLElement;
 	readonly attachmentModel: ChatAttachmentModel;
 	readonly replyOnly?: boolean;
 	/** The tool catalog of the provider that owns this input. */
@@ -403,6 +406,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly slashCommands: SlashCommandCatalog;
 	private readonly skills: SkillSelectorCatalog;
 	private readonly skillTools = this._register(new MutableDisposable<ILanguageModelToolCatalog>());
+	readonly queueHost?: HTMLElement;
+	private inputQueue: ChatInputQueue | undefined;
 	private state: ChatInputState = { queuedMessages: 0, approvalMode: 'manual', phase: 'loading', canInterrupt: false, models: [], isAutomaticModel: false, slashCommands: [], skillSelectors: [], canSelectAgent: false };
 	private toolbarState: ChatInputToolbarState = { voiceAvailable: false, voiceActive: false, voiceConnecting: false, voiceConnected: false, canSubmit: false, hasInput: false, canInterrupt: false, inputKind: 'message', models: [], isAutomaticModel: false, canSelectAgent: false };
 	private draftPlaceholder: string | undefined;
@@ -785,6 +790,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}));
 		if (!this.secondaryToolbarContainer) this.element.append(this.status);
 		this.element.append(this.dictationPreview, this.interaction, this.followups.domNode, this.changesRow.domNode, this.sessionWorkingSet.domNode, this.inputContainer);
+		if (options.agentWindowControls && !this.delegate.draft) {
+			this.queueHost = h(this.element.ownerDocument, 'div', { className: 'ash-chat-input-queue' });
+			this.queueHost.hidden = true;
+			this.inputContainer.before(this.queueHost);
+		}
 		if (this.canvasPills) { this.element.insertBefore(this.canvasPills.domNode, this.changesRow.domNode); }
 		if (this.inputFooter) this.element.append(this.inputFooter);
 		if (this.secondaryToolbarContainer) this.element.append(this.secondaryToolbarContainer);
@@ -813,7 +823,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.renderStatus();
 			this.renderToolbar();
 		}));
-		this._register(addDisposableListener(this.input.element, 'keydown', event => this.handleHistoryKey(event), true));
+		this._register(addDisposableListener(this.input.element, 'keydown', event => this.handleInputKeyDown(event), true));
 
 		this._register(this.inlineContext.onDidChangeReferences(() => {
 			this.draftRevision++;
@@ -920,7 +930,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		announceStatus(localize('chat.history.recalled', 'Recalled input. Press Escape to restore your draft.'));
 	}
 
-	private handleHistoryKey(event: KeyboardEvent): void {
+	private handleInputKeyDown(event: KeyboardEvent): void {
 		if (event.isComposing || event.defaultPrevented) return;
 		if (event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'r') {
 			stopEvent(event);
@@ -945,7 +955,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (draft) this.applyHistoryDraft(draft);
 			return;
 		}
-		if (!this.history.available || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.key === 'Escape' && this.options.agentWindowControls && this.toolbarState.canInterrupt) {
+			stopEvent(event);
+			if (!event.repeat) void this.interrupt();
+			return;
+		}
+		if (!this.history.available) return;
 		const direction = event.key === 'ArrowUp' ? 'previous' : event.key === 'ArrowDown' ? 'next' : undefined;
 		if (!direction || completing) return;
 		if (!this.history.active && !this.input.isAtHistoryBoundary(direction)) return;
@@ -1504,6 +1520,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	invalidatePendingInput(): void {
+		this.inputQueue?.closeMenu();
 		this.agentPickerActionItem?.hide();
 		this.permissionWidget?.hide();
 		this.modelPickerActionItem?.hide();
@@ -1662,12 +1679,17 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		return [
 			this.replyOnly && this.state.aiDisabled && this.statusText(this.state),
 			this.replyOnly
-				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar || this.isModelPickerInline, chatMenu: this.options.attachMenuHost?.mode === 'chat' })
+				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, {
+					hasModelControl: !!this.inputToolbar || this.isModelPickerInline,
+					chatMenu: this.options.attachMenuHost?.mode === 'chat',
+					agentWindowControls: this.options.agentWindowControls,
+				})
 				: getChatInputAccessibilityHelp(this.imageEditors.accessibilityHelp, !!this.secondaryToolbarContainer, commands.length > 0,
 					{
 						changes: this.delegate.readWorkspaceChanges ? 'workspace' : this.delegate.openChanges ? 'conversation' : undefined,
 						canEditCode: this.executeContext.getValue(ChatContextKeys.messageActionSurface.key) !== 'chat',
 						folderMenu: this.options.attachMenuHost?.mode === 'code',
+						agentWindowControls: this.options.agentWindowControls,
 						agentPicker: this.agentPickerHidden.get() ? 'hidden' : 'visible',
 					}),
 			taskCommands.length > 0 && localize('chat.input.taskSlashCommandsHelp', 'Type / to find available task commands ({0}).', taskCommands.join(', ')),
@@ -1805,6 +1827,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		const previousDraft = this.state.draft;
 		this.state = state;
+		if (this.queueHost && state.pendingRequests?.length && !this.inputQueue) {
+			this.inputQueue = this._register(this.executeInstantiation.createInstance(ChatInputQueue, this.queueHost, () => this.executionContext().widget));
+		}
+		this.inputQueue?.render(state);
 		if (state.draft) {
 			if (previousDraft?.readOnly === false && state.draft.readOnly) {
 				void this.dictationSession.cancel().catch(() => undefined);
@@ -2178,52 +2204,57 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const micAction = this.dictationSession.action;
 		const voice = this.delegate.voiceConversation;
 		const commandInput = this.toolbarState.inputKind === 'command';
-		const separateSend = this.options.separateSendButton;
+		const { agentWindowControls } = this.options;
 		const segmentedVoice = !this.inlineActionsToolbar && !this.state.aiDisabled && voice?.isActive &&
 			(isVoiceInputModeAvailable(this.voiceInputMode) === 'both' || this.voiceInputMode.voiceAvailable.get() && voice.isConnected);
 		const recording = !segmentedVoice && !this.state.aiDisabled && !commandInput &&
 			this.dictationSession.isActive && this.speechToText.state === ChatSpeechToTextState.Recording;
-		// Availability controls whether Voice can be used, not which action represents an empty draft.
-		const showIdleVoice = !segmentedVoice &&
-			(!this.inlineActionsToolbar || !voice?.isActive && (this.delegate.draft || !this.toolbarState.canInterrupt));
+		const beforeDictation: IAction[] = [];
 		const trailingActions: IAction[] = [];
 		const executionActions = this.delegate.draft ? [] : this.executeMenu.getActions({ arg: this.executionContext() }).flatMap(([, actions]) => actions);
+		const canSubmitDictation = !!this.delegate.draft && this.dictationSession.isActive && !this.submitting && !this.isSubmissionBlocked(false);
+		const showSend = this.toolbarState.hasInput || !agentWindowControls && canSubmitDictation;
+		// A sendable follow-up takes Stop's place. Keep Stop reachable when the draft is blocked.
+		const showStop = this.toolbarState.canInterrupt && (!agentWindowControls || !showSend || !this.toolbarState.canSubmit || recording);
+		const showSubmission = !agentWindowControls || !showStop;
+		const showIdleVoice = agentWindowControls
+			? !voice?.isActive
+			: !commandInput && !showSend && executionActions.length === 0 &&
+			(!this.inlineActionsToolbar || !voice?.isActive && (this.delegate.draft || !this.toolbarState.canInterrupt));
+		if (!recording && !segmentedVoice && showIdleVoice) {
+			const label = voice?.isActive ? localize('chat.voice.stop', 'Stop voice chat') : localize('chat.input.voice', 'Voice chat');
+			const enabled = voice?.isActive === true || this.toolbarState.voiceAvailable && (!this.speechToText.isBusy || this.dictationSession.isActive);
+			const actions = agentWindowControls && (showSend || this.toolbarState.canInterrupt || executionActions.length) ? beforeDictation : trailingActions;
+			actions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice chat is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
+		}
 		if (recording) {
 			trailingActions.push(new ChatInputAction('ash.chat.input.finishDictation', micAction.label, micAction.tooltip, Lxicon.check, micAction.enabled, 'dictation-finish', () => this.stopDictation().catch(() => undefined)));
 		}
-		if (executionActions.length) {
+		if (showSubmission && executionActions.length) {
 			trailingActions.push(...executionActions);
-		} else if (!recording) {
-			const canSubmitDictation = !!this.delegate.draft && this.dictationSession.isActive && !this.submitting && !this.isSubmissionBlocked(false);
-			const showSend = this.toolbarState.hasInput || !separateSend && canSubmitDictation;
-			if (showIdleVoice && !commandInput && (separateSend || !showSend)) {
-				const label = voice?.isActive ? localize('chat.voice.stop', 'Stop voice chat') : localize('chat.input.voice', 'Voice chat');
-				const enabled = voice?.isActive === true || this.toolbarState.voiceAvailable && (!this.speechToText.isBusy || this.dictationSession.isActive);
-				trailingActions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice chat is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
-			}
-			if (showSend) {
-				const label = localize('chat.input.send', 'Send');
-				const tooltip = commandInput ? localize('chat.input.runCommand', 'Run command') : localize('chat.input.sendMessage', 'Send message');
-				const icon = commandInput || separateSend ? Lxicon.arrowUp : Lxicon.enter;
-				trailingActions.push(new ChatInputAction('ash.chat.input.send', label, tooltip, icon, this.toolbarState.canSubmit || canSubmitDictation, 'send', () => this.inputContainer.requestSubmit()));
-			}
+		} else if (showSubmission && !recording && showSend) {
+			const label = localize('chat.input.send', 'Send');
+			const tooltip = commandInput ? localize('chat.input.runCommand', 'Run command') : localize('chat.input.sendMessage', 'Send message');
+			const icon = commandInput || agentWindowControls ? Lxicon.arrowUp : Lxicon.enter;
+			trailingActions.push(new ChatInputAction('ash.chat.input.send', label, tooltip, icon, this.toolbarState.canSubmit || canSubmitDictation, 'send', () => this.inputContainer.requestSubmit()));
 		}
-		if (this.toolbarState.canInterrupt) {
+		if (showStop) {
 			const label = this.state.interruptKind === 'reply' ? localize('chat.input.stopReply', 'Stop') : localize('chat.input.stopTask', 'Stop task');
 			trailingActions.push(new ChatInputAction('ash.chat.input.interrupt', label, label, this.inlineActionsToolbar ? Lxicon.stop : Lxicon.close, true, 'interrupt', () => void this.interrupt()));
 		}
 		if (voice?.isActive) {
 			if (this.inlineActionsToolbar) {
-				if (!this.toolbarState.canInterrupt) {
+				if (agentWindowControls || !this.toolbarState.canInterrupt) {
+					const actions = this.toolbarState.canInterrupt ? beforeDictation : trailingActions;
 					const stop = () => voice.toggle();
 					if (voice.isConnecting !== undefined && (this.toolbarState.voiceConnecting || this.toolbarState.voiceConnected)) {
 						const connecting = this.toolbarState.voiceConnecting;
 						const label = connecting ? localize('chat.voice.cancel', 'Cancel') : localize('chat.voice.stopLabel', 'Stop');
 						const tooltip = connecting ? localize('chat.voice.cancelConnection', 'Cancel voice connection') : localize('chat.voice.stop', 'Stop voice chat');
-						trailingActions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, tooltip, undefined, true, 'voice-session', stop));
+						actions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, tooltip, undefined, true, 'voice-session', stop));
 					} else {
 						const label = localize('chat.voice.stop', 'Stop voice chat');
-						trailingActions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, label, Lxicon.primitiveSquareFilled, true, 'voice', stop));
+						actions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, label, Lxicon.primitiveSquareFilled, true, 'voice', stop));
 					}
 				}
 			} else {
@@ -2257,9 +2288,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const inputActions = commandInput ? pickerActions : [...additionalActions, ...pickerActions, ...(this.inlineActionsToolbar ? [] : dictationActions)];
 		if (!commandInput || this.secondaryToolbarContainer) inputActions.unshift(...this.inputMenuActions);
 		const showInlineDictation = recording || trailingActions.length === 0
-			|| executionActions.length === 0 && !this.toolbarState.canInterrupt && !voice?.isActive;
+			|| !voice?.isActive && (agentWindowControls || executionActions.length === 0 && !this.toolbarState.canInterrupt);
 		this.inlineActionsToolbar?.setActions([
-			...(inlineModelPicker && !commandInput ? [this.modelAction] : []),
+			...(inlineModelPicker ? [this.modelAction] : []),
+			...beforeDictation,
 			...(showInlineDictation ? dictationActions : []),
 			...trailingActions,
 		]);
@@ -2541,7 +2573,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		if (action instanceof SubmenuItemAction) {
 			const factory = this.presentations.lookUp(MenuId.ChatExecute, action.item.submenu);
-			if (factory) return factory(action, { buttonStyles: defaultButtonStyles, actionContext: this.executionContext() }, this.executeInstantiation, 0);
+			if (factory) {
+				const options: ChatQueuePickerOptions = {
+					buttonStyles: defaultButtonStyles, actionContext: this.executionContext(),
+					singleButton: this.options.agentWindowControls,
+				};
+				return factory(action, options, this.executeInstantiation, 0);
+			}
 		}
 		if (action.id === attachActionId && action instanceof MenuItemAction) {
 			const menuTrigger = (anchor: HTMLElement, fromKeyboard: boolean) => new AttachMenuContext(this, anchor, fromKeyboard || !this.options.attachMenuHost);
@@ -2551,13 +2589,14 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				: new MenuEntryActionViewItem(action, { menuTrigger });
 		}
 		if (action instanceof DictationToolbarAction) {
-			return this.instantiationService.createInstance(DictationActionViewItem, action.primary, this.dictationSession.activeState);
+			const controls = this.instantiationService.createInstance(DictationControls, this.dictationSession.activeState);
+			return controls.createViewItem(action, this.options.agentWindowControls === true);
 		}
 		if (action === this.dictationWaveform) {
 			return this.instantiationService.createInstance(DictationWaveformViewItem, action);
 		}
 		if (!(action instanceof ChatInputAction)) return undefined;
-		if (action.presentation === 'send' && this.options.separateSendButton) {
+		if (action.presentation === 'send' && this.options.agentWindowControls) {
 			return new ChatInputButtonViewItem(action, { buttonPresentation: 'primary', iconOnly: true });
 		}
 		if (action.presentation === 'dictation-cancel') {
@@ -2719,7 +2758,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			case 'error':
 				return localize('chat.input.unavailable', 'Chat is unavailable.');
 			case 'ready':
-				if (state.queuedMessages > 0) return localize('chat.input.queuedMessages', '{0} messages queued', state.queuedMessages);
+				if (state.queuedMessages > 0 && !this.queueHost) return localize('chat.input.queuedMessages', '{0} messages queued', state.queuedMessages);
 				return state.canInterrupt && !this.delegate.responseProgressInTranscript ? localize('chat.input.working', 'Working…') : '';
 		}
 	}

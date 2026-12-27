@@ -361,6 +361,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		resumePendingRequest: async () => { throw new Error('Unexpected queue operation'); },
 		editPendingRequest: async () => { throw new Error('Unexpected queue operation'); },
 		removePendingRequest: async () => { throw new Error('Unexpected queue operation'); },
+		steerPendingRequest: async () => { throw new Error('Unexpected queue operation'); },
 		sendPendingRequestImmediately: async () => { throw new Error('Unexpected queue operation'); },
 		async compactContext() { },
 		async steerTurn() { },

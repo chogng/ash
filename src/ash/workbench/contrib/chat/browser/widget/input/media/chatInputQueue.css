@@ -1,0 +1,68 @@
+.ash-chat-input-queue {
+	position: relative;
+	margin-inline: var(--ash-spacing-size160);
+	margin-block-end: calc(-1 * var(--ash-cornerRadius-large));
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80)
+		calc(var(--ash-cornerRadius-large) + var(--ash-spacing-size40));
+	overflow-y: auto;
+	max-block-size: min(25vh, 9rem);
+	scroll-padding-block: var(--ash-spacing-size40) var(--ash-spacing-size120);
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	background: var(--ash-editor-background);
+	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border-radius: var(--ash-cornerRadius-xLarge) var(--ash-cornerRadius-xLarge) 0 0;
+}
+
+.ash-chat-input-queue-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	padding-inline-start: var(--ash-spacing-size40);
+	min-block-size: 32px;
+	color: var(--ash-description-foreground);
+}
+
+.ash-chat-input-queue-row + .ash-chat-input-queue-row {
+	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-chat-input-queue-row > .ash-icon {
+	flex: none;
+	margin-inline-end: var(--ash-spacing-size40);
+}
+
+.ash-chat-input-queue-row:only-child > .ash-chat-pending-drag-handle,
+.ash-chat-input-queue-row:not(:only-child):has(> .ash-chat-pending-drag-handle:not([hidden])) > .ash-icon {
+	display: none;
+}
+
+.ash-chat-input-queue-preview,
+.ash-chat-input-queue-detail {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-chat-input-queue-preview {
+	flex: 1;
+	color: var(--ash-foreground);
+}
+
+.ash-chat-input-queue-detail {
+	max-inline-size: 30%;
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-chat-input-queue-row.failed > :is(.ash-icon, .ash-chat-input-queue-detail) {
+	color: var(--ash-error-foreground);
+}
+
+.ash-chat-input-queue-row > .ash-button {
+	flex: none;
+	color: inherit;
+}
+
+.ash-chat-input-queue-row > .ash-button-quiet:not(:hover, :active, [aria-expanded="true"]) {
+	background: transparent;
+}

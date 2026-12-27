@@ -1287,6 +1287,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 			sessionId: 'session', threadId: 'A', commandId, expectedRevision: 5,
 		})));
 		assert.equal(f.model.inputState.queuedMessages, 2);
+		assert.deepEqual(f.model.inputState.pendingRequests?.map(message => message.commandId), ['first', 'delivering', 'rejected']);
 		f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: 2, update: { type: 'committed', event: { type: 'turnAccepted' } } });
 		assert.equal(f.model.items.some(item => item.type === 'historyRedo'), false);
 	});
@@ -2466,6 +2467,38 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		assert.equal(interrupted, 1);
 	});
 }
+
+test('Chat changes the default for future follow-ups without changing an explicit queue choice', async () => {
+	const f = fixture('Cowork', undefined, true);
+	using resources = f.resources;
+	await f.model.initialize();
+	assert.ok(f.model instanceof AshChatModel);
+	assert.equal(f.model.inputState.steerTurnId, 'turn-A');
+	f.model.queueRepliesByDefault = true;
+	await f.model.send('Later');
+	assert.equal(f.queues.length, 1);
+	assert.equal(f.steers.length, 0);
+	f.model.queueRepliesByDefault = false;
+	await f.model.send('Now');
+	assert.equal(f.steers.length, 1);
+	await f.model.send('Also later', undefined, undefined, { queue: ChatRequestQueueKind.Queued });
+	assert.equal(f.queues.length, 2);
+});
+
+test('Steering a queued message preserves its revision and attachments without interrupting or resubmitting the turn', async () => {
+	const f = fixture('Code', undefined, true);
+	using resources = f.resources;
+	const calls: unknown[] = [];
+	const target = { sessionId: 'session', threadId: 'A', commandId: 'queued', expectedRevision: 7 };
+	f.turnApi.editQueued = async (value, action) => {
+		calls.push(['edit', value, action]);
+		return { ...target, revision: 8, execution: 'agent', status: 'pending', text: 'Original', contextCount: 2 };
+	};
+	f.turnApi.interrupt = async value => { calls.push(['interrupt', value]); return { sequence: 5 }; };
+	await f.chat.steerPendingRequest(target, 'turn-A');
+	assert.deepEqual(calls, [['edit', target, { type: 'send', turnId: 'turn-A' }]]);
+	assert.equal(f.starts.length + f.queues.length + f.steers.length, 0);
+});
 
 for (const racedCompletion of [false, true]) test(`Immediate queue send promotes the original durable message before stopping only the captured turn (completion race ${racedCompletion})`, async () => {
 	const f = fixture('Code', undefined, true);

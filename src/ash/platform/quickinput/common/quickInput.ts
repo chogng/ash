@@ -147,6 +147,7 @@ export interface IQuickPick<TItem extends IQuickPickItem>
 	navigation?: IQuickInputNavigation;
 	readonly onDidAccept: Event<IQuickPickDidAcceptEvent>;
 	activeItems: readonly TItem[];
+	readonly onDidChangeActive?: Event<readonly TItem[]>;
 	readonly onDidChangeValue: Event<string>;
 	readonly onDidBlur: Event<void>;
 	readonly onDidTriggerItemButton: Event<{ readonly item: TItem; readonly button: IQuickPickItemButton; readonly anchor?: unknown; readonly fromKeyboard?: boolean; }>;

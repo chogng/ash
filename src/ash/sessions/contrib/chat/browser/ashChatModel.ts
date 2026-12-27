@@ -9,7 +9,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ModelRef, ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
-import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { ResolvedChatContext } from '../../../../workbench/services/chat/common/chatContextService.js';
 import { ChatRequestQueueKind, IChatService, type ChatSubmissionOptions } from '../../../../workbench/services/chat/common/chatService.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
@@ -134,8 +134,17 @@ export class AshChatModel extends ChatWidgetModel {
 		if (!this.isDisposed && this.presentation === 'session') this.preferences?.rememberSelectedModel(undefined);
 	}
 
+	get queueRepliesByDefault(): boolean {
+		const preference = this.artifactStorage.get('chat.replyDefaultAction', StorageScope.PROFILE);
+		return preference === undefined ? this.presentation === 'compact' : preference === 'queue';
+	}
+
+	set queueRepliesByDefault(value: boolean) {
+		this.artifactStorage.store('chat.replyDefaultAction', value ? 'queue' : 'steer', StorageScope.PROFILE, StorageTarget.USER);
+	}
+
 	override send(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions): Promise<void> {
-		if (this.presentation === 'session') return super.send(text, skills, contexts, options);
+		if (!this.queueRepliesByDefault) return super.send(text, skills, contexts, options);
 		return super.send(text, skills, contexts, {
 			...options, queue: options?.queue ?? ChatRequestQueueKind.Queued,
 		});

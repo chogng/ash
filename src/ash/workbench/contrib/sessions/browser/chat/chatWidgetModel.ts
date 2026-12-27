@@ -346,7 +346,8 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	get inputState(): ChatInputState {
-		const pendingInteraction = activeTurn(this._thread)?.pendingInteraction;
+		const turn = activeTurn(this._thread);
+		const pendingInteraction = turn?.pendingInteraction;
 		const active = this.activeSession;
 		const forkSource = this.selection.kind === 'untitled' ? this.selection.session.forkSource : undefined;
 		const agentSession = forkSource ? getSessionById(this.sessionService, forkSource.sessionId) : active?.session;
@@ -356,6 +357,8 @@ export class ChatWidgetModel extends Disposable {
 		return {
 			draftIdentity: { id: this.composerIdentity, generation: this.composerGeneration },
 			draftReferenceProviderId: this.selection.kind === 'untitled' ? this.selection.session.providerId : undefined,
+			pendingRequests: this._thread?.status === 'active' && this.queue.length ? this.queue : undefined,
+			steerTurnId: turn?.execution === 'agent' && isSteerableTurn(turn) ? turn.turnId : undefined,
 			queuedMessages: this.queue.filter(message => message.status !== 'rejected').length,
 			phase: this._state,
 			inputBlocked: this.readOnly || modelUnavailableMessage !== undefined || this.requiresWorkspaceSelection || this.historyStatus !== undefined || this.configuration.getValue<boolean>(ChatAIDisabledSettingId),

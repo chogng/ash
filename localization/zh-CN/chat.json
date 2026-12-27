@@ -410,6 +410,7 @@
     "chat.changes.repositoryFile": "{0} · {1}",
     "chat.changes.invalidIdentity": "查看变更需要一个会话。",
     "chat.changes.unavailable": "此会话已不可用。",
+    "chat.dictation.contextMenuHelp": "右键单击听写按钮，或聚焦后按 Shift+F10，可选择麦克风或转写语言、查看输入电平或打开听写设置。按 Escape 返回听写按钮。",
     "chat.dictation.settingsMenuHelp": "从听写按钮按右方向键聚焦听写设置，再按回车选择麦克风或转写语言。菜单打开时会显示实时麦克风输入电平。按 Escape 关闭菜单并返回按钮。录音时，选择“取消听写”可丢弃录音，选择“结束听写”可将文字保留在草稿中。",
     "chat.plan.inProgress": "进行中：",
     "chat.plan.stepCompleted": "已完成",

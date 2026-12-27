@@ -1,12 +1,14 @@
 import './media/dictationActionViewItem.css';
-import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../base/browser/dom.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
-import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ActionViewItem, ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { createLoadingSpinner } from '../../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { Emitter } from '../../../../../base/common/event.js';
+import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { autorun, type IObservable } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
@@ -17,6 +19,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IVoiceCodeTranscriptionBackendService } from '../../../../../platform/dictation/common/dictation.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
+import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { ISpeechService } from '../../../speech/common/speechService.js';
 import { DictationConfiguration } from '../../common/constants.js';
 import { IChatSpeechToTextService } from './chatSpeechToTextService.js';
@@ -30,14 +33,67 @@ export class DictationToolbarAction implements IAction {
 	get id(): string { return this.primary.id; }
 	get label(): string { return this.primary.label; }
 	get tooltip(): string { return this.primary.tooltip; }
+	get icon() { return this.primary.icon; }
 	readonly enabled = true;
 	run(): unknown { return this.primary.enabled ? this.primary.run() : undefined; }
 }
 
-/** The split button owns presentation; settings and capture retain their existing owners. */
-export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
+class DictationButtonViewItem extends ButtonActionViewItem {
+	private readonly visibility = this._register(new Emitter<boolean>());
+	readonly onDidChangeDropdownVisibility = this.visibility.event;
+	private menu: DropdownMenu | undefined;
+
+	constructor(private readonly dictation: DictationToolbarAction, private readonly controls: DictationControls) {
+		super(dictation, { buttonStyles: defaultButtonStyles, iconOnly: true });
+		this._register(controls);
+	}
+
+	override render(container: HTMLElement): void {
+		super.render(container);
+		const button = this.button.element;
+		this.controls.renderButton(container, button, this.dictation.primary);
+		// Keep settings reachable even if the current provider cannot start dictation.
+		if (!this.dictation.primary.enabled) button.setAttribute('aria-disabled', 'true');
+		button.setAttribute('aria-keyshortcuts', 'Shift+F10');
+		const menu = this.menu = this._register(new DropdownMenu(button, [this.controls.settings], this.controls, undefined, 'command'));
+		this._register(menu.onDidChangeVisibility(visible => this.visibility.fire(visible)));
+		this._register(addDisposableListener(container, 'contextmenu', event => {
+			stopEvent(event);
+			menu.show();
+		}));
+		this._register(addDisposableListener(button, 'keydown', event => {
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			stopEvent(event);
+			menu.show(true);
+		}));
+	}
+
+	protected override setupTooltip(): void {
+		const hint = localize('dictation.contextMenuHint', 'Right-click for dictation settings.');
+		this.button.setTitle(`${this.action.tooltip}\n${hint}`, this.action.id);
+	}
+
+	hideDropdown(): void { this.menu?.hide(); }
+}
+
+class DictationSplitButtonViewItem extends DropdownWithPrimaryActionViewItem {
+	constructor(action: MenuItemAction, private readonly controls: DictationControls) {
+		super(action, controls.settings, [controls.settings], controls, { separateButtons: true });
+		this._register(controls);
+	}
+
+	override render(container: HTMLElement): void {
+		super.render(container);
+		this.controls.renderButton(container, this.primaryButton!, this.action);
+		this.controls.registerSplitButtonMenu(container, this.action.id);
+	}
+}
+
+/** Both microphone presentations use the same settings, live input level and capture feedback. */
+export class DictationControls extends Disposable {
+	readonly settings: IAction;
+
 	constructor(
-		action: MenuItemAction,
 		private readonly isActive: IObservable<boolean>,
 		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -48,29 +104,36 @@ export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
 		@IChatSpeechToTextService private readonly speech: IChatSpeechToTextService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
+		super();
 		const label = localize('dictation.openSettings', 'Dictation settings');
-		const dropdown: IAction = { id: 'chat.dictation.settings', label, tooltip: label, enabled: true, run() { } };
-		super(action, dropdown, [dropdown], {
-			showContextMenu: delegate => {
-				void this.openSettingsMenu(delegate).catch(error => {
-					delegate.onHide?.(true);
-					onUnexpectedError(error);
-				});
-			},
-		}, { separateButtons: true });
+		this.settings = createDictationSettingsAction(this.commands, label);
 	}
 
-	public override render(container: HTMLElement): void {
-		super.render(container);
+	createViewItem(action: DictationToolbarAction, singleButton: boolean): ActionViewItem {
+		return singleButton ? new DictationButtonViewItem(action, this) : new DictationSplitButtonViewItem(action.primary, this);
+	}
+
+	showContextMenu(delegate: IContextMenuDelegate): void {
+		void this.openSettingsMenu(delegate).catch(error => {
+			delegate.onHide?.(true);
+			onUnexpectedError(error);
+		});
+	}
+
+	registerSplitButtonMenu(container: HTMLElement, id: string): void {
+		this._register(addMicButtonContextMenuListener(container, () =>
+			getDictationContextMenuActions(this.commands, this.keybindings, id), this.contextMenus));
+	}
+
+	renderButton(container: HTMLElement, button: HTMLButtonElement, action: IAction): void {
 		container.classList.add('ash-chat-input-mic');
-		const button = this.primaryButton!;
 		button.classList.add('ash-chat-input-action', 'ash-chat-input-mic-action');
-		button.classList.toggle('disabled', !this.action.enabled);
+		button.classList.toggle('disabled', !action.enabled);
 		if (this.isActive.get() && this.speech.isPreparingModel) {
 			const label = h(button.ownerDocument, 'span');
-			label.textContent = this.action.label;
+			label.textContent = action.label;
 			button.classList.add('ash-dictation-preparing');
-			button.setAttribute('aria-label', this.action.tooltip);
+			button.setAttribute('aria-label', action.tooltip);
 			button.append(createLoadingSpinner(button.ownerDocument), label);
 		}
 		this._register(autorun(reader => {
@@ -79,8 +142,6 @@ export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
 			button.classList.toggle('idle', !active);
 		}));
 		this._register(showDictationMicFeedback(button, this.isActive, this.speech, this.accessibility));
-		this._register(addMicButtonContextMenuListener(container, () =>
-			getDictationContextMenuActions(this.commands, this.keybindings, this.action.id), this.contextMenus));
 	}
 
 	private async openSettingsMenu(delegate: IContextMenuDelegate): Promise<void> {
@@ -118,7 +179,7 @@ export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
 		const actions: IAction[] = [level];
 		if (options) actions.push(...this.inputChoices(window, options), new Separator());
 		else actions.push(createSelectMicrophoneAction(this.commands, localize('dictation.selectMicrophone', 'Select microphone')));
-		actions.push(createDictationSettingsAction(this.commands, localize('dictation.openSettings', 'Dictation settings')));
+		actions.push(this.settings);
 		const deviceId = options?.microphones.hasMicrophone ? options.microphones.selectedDeviceId : undefined;
 		this.contextMenus.showContextMenu({
 			...delegate,

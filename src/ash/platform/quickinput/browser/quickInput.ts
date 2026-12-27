@@ -17,7 +17,7 @@ import {
 	searchBoxOptions,
 	type InputSelection,
 } from '../../../base/browser/ui/inputbox/inputbox.js';
-import { Emitter, type Event } from '../../../base/common/event.js';
+import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../base/common/lifecycle.js';
 import { getRegisteredIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
 import { onUnexpectedError } from '../../../base/common/errors.js';
@@ -397,6 +397,7 @@ export class QuickPick<TItem extends IQuickPickItem>
 
 	readonly onDidAccept: Event<IQuickPickDidAcceptEvent> = this._onDidAccept.event;
 	public get activeItems(): readonly TItem[] { return this.list.activeItem ? [this.list.activeItem] : []; }
+	public get onDidChangeActive(): Event<readonly TItem[]> { return Event.map(this.list.onDidChangeActive, ({ item }) => item ? [item] : []); }
 	public set activeItems(items: readonly TItem[]) { if (items[0]) this.list.setActiveItem(items[0]); }
 	readonly onDidChangeValue: Event<string> =
 		this._onDidChangeValue.event;

@@ -178,6 +178,9 @@ export class SessionsChatService extends Disposable implements IChatService {
 			return pair(result, scope);
 		});
 	}
+	steerPendingRequest(...[target, turnId]: Parameters<IChatService['steerPendingRequest']>): Promise<void> {
+		return this.run(target.sessionId, scope => scope.services.chat.steerPendingRequest(backendOptions(target, scope), turnId));
+	}
 	sendPendingRequestImmediately(...args: Parameters<IChatService['sendPendingRequestImmediately']>): ReturnType<IChatService['sendPendingRequestImmediately']> {
 		const [target, ...rest] = args;
 		return this.run(target.sessionId, async scope => {

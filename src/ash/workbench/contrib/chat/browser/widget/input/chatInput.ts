@@ -1,7 +1,7 @@
 import type { Event } from '../../../../../../base/common/event.js';
 import type { IChatWidgetModel } from '../chatWidget.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
-import type { ChatRequestQueueKind, ChatContextUsage, TaskSlashCommandName } from '../../../../../services/chat/common/chatService.js';
+import type { ChatRequestQueueKind, QueuedMessage, ChatContextUsage, TaskSlashCommandName } from '../../../../../services/chat/common/chatService.js';
 import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TurnInteraction } from '../../../../../services/chat/common/chatService.js';
 import type { TurnChangeSetSummary } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
@@ -61,6 +61,8 @@ export interface ChatInputState {
 	/** Generation changes on navigation, but stays stable when first send materializes a draft. */
 	readonly draftIdentity?: { readonly id: string; readonly generation: number; };
 	readonly queuedMessages: number;
+	readonly pendingRequests?: readonly QueuedMessage[];
+	readonly steerTurnId?: string;
 	readonly phase: ChatInputPhase;
 	/** Keeps the draft editable when history or the window's AI preference prevents sending. */
 	readonly inputBlocked?: boolean;

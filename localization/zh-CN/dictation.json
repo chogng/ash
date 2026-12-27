@@ -120,6 +120,7 @@
     "dictation.introduction.needsChat": "请打开聊天以查看听写介绍。",
     "dictation.introduction.unavailable": "麦克风预览不可用。请检查输入设备和麦克风权限。",
     "dictation.selectMicrophone": "选择麦克风",
+    "dictation.contextMenuHint": "右键单击可打开听写设置。",
     "dictation.openSettings": "听写设置",
     "dictation.hold": "听写：按住录音",
     "dictation.managedCache": "本地转写使用受管理的缓存目录：{0}",

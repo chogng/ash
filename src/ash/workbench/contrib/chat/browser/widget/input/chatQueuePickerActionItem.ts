@@ -19,11 +19,16 @@ import { IKeybindingService } from '../../../../../../platform/keybinding/common
 import { IActionViewItemService } from '../../../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuId, SubmenuItemAction } from '../../../../../../platform/actions/common/actions.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
-import { ChatSubmitAction, type IChatExecuteActionContext } from '../../actions/chatExecuteActions.js';
+import { CancelChatActionId, ChatSubmitAction, type IChatExecuteActionContext } from '../../actions/chatExecuteActions.js';
 import type { IChatWidget } from '../../chat.js';
 import { ChatAskInSideChatAction, ChatQueueMessageAction, ChatSteerWithMessageAction } from '../../actions/chatQueueActions.js';
 import { IChatSideChatService } from '../../../common/chatSideChatService.js';
 import { LocalChatSessionUri } from '../../../common/model/chatUri.js';
+
+export interface ChatQueuePickerOptions extends ActionViewItemOptions {
+	/** Use the primary button as the context menu trigger in the Agent Window. */
+	readonly singleButton?: boolean;
+}
 
 /** The composer owns submission and draft lifetime; this item only chooses how to submit. */
 export class ChatQueuePickerActionItem extends ActionViewItem {
@@ -35,7 +40,7 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 
 	constructor(
 		action: IAction,
-		private readonly options: ActionViewItemOptions,
+		private readonly options: ChatQueuePickerOptions,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IActionWidgetService private readonly menus: IActionWidgetService,
 		@ICommandService private readonly commands: ICommandService,
@@ -60,29 +65,40 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		container.setAttribute('role', 'group');
 		container.setAttribute('aria-label', localize('chat.queuePicker.label', 'Send a Follow-up Message'));
 		this.primary = this.createButton(container, {
-			label: this.action.label, icon: Lxicon.add, iconOnly: true,
+			label: this.action.label, icon: this.options.singleButton ? Lxicon.arrowUp : Lxicon.add, iconOnly: true,
+			presentation: this.options.singleButton ? 'primary' : this.options.buttonPresentation,
 			onClick: () => {
 				if (this.replyOnly) return this.execute(ChatSubmitAction.ID);
 				return this.execute(this.effectiveKind() === ChatRequestQueueKind.Queued ? ChatQueueMessageAction.ID : ChatSteerWithMessageAction.ID);
 			},
 		});
-		const moreLabel = localize('chat.queuePicker.more', 'More Send Options');
-		this.more = this.createButton(container, {
-			label: moreLabel, icon: Lxicon.chevronDown, iconOnly: true, title: moreLabel,
-			onClick: () => this.menuOpen ? this.closeMenu() : this.openMenu(),
-		});
 		this.primary.element.classList.add('ash-chat-input-send-action');
-		this.more.element.setAttribute('aria-haspopup', 'menu');
-		this.more.element.setAttribute('aria-expanded', 'false');
+		if (this.options.singleButton) {
+			this.primary.element.setAttribute('aria-keyshortcuts', 'Shift+F10');
+			this._register(addDisposableListener(container, 'contextmenu', event => {
+				stopEvent(event);
+				this.openMenu();
+			}));
+		} else {
+			const moreLabel = localize('chat.queuePicker.more', 'More Send Options');
+			this.more = this.createButton(container, {
+				label: moreLabel, icon: Lxicon.chevronDown, iconOnly: true, title: moreLabel,
+				onClick: () => this.menuOpen ? this.closeMenu() : this.openMenu(),
+			});
+		}
+		const trigger = this.more ?? this.primary;
+		trigger.element.setAttribute('aria-haspopup', 'menu');
+		trigger.element.setAttribute('aria-expanded', 'false');
 		this._register(addDisposableListener(container, 'keydown', event => {
 			if (event.isComposing) return;
-			if (event.key === 'ArrowRight' && event.target === this.primary?.element) {
+			if (this.more && event.key === 'ArrowRight' && event.target === this.primary?.element) {
 				stopEvent(event);
-				this.more?.focus();
-			} else if (event.key === 'ArrowLeft' && event.target === this.more?.element) {
+				this.more.focus();
+			} else if (this.more && event.key === 'ArrowLeft' && event.target === this.more.element) {
 				stopEvent(event);
 				this.primary?.focus();
-			} else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.target === this.more?.element) {
+			} else if (event.target === trigger.element && (event.key === 'ArrowDown' || event.key === 'ArrowUp' ||
+				this.options.singleButton && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10'))) {
 				stopEvent(event);
 				this.openMenu();
 			}
@@ -129,16 +145,18 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 	}
 
 	private refresh(): void {
-		if (!this.primary || !this.more) return;
+		if (!this.primary) return;
 		const queue = !this.replyOnly && this.effectiveKind() === ChatRequestQueueKind.Queued;
 		this.primary.label = this.replyOnly ? localize('chat.input.send', 'Send')
 			: queue ? localize('chat.queuePicker.queue', 'Add to Queue') : localize('chat.queuePicker.steer', 'Steer with Message');
-		this.primary.icon = queue ? Lxicon.add : Lxicon.enter;
-		this.primary.setTitle(this.primary.label);
+		if (!this.options.singleButton) this.primary.icon = queue ? Lxicon.add : Lxicon.enter;
+		this.primary.setTitle(this.options.singleButton
+			? localize('chat.queuePicker.contextHint', '{0}\nRight-click for send options.', this.primary.label)
+			: this.primary.label);
 		const context = this.actionContext as IChatExecuteActionContext | undefined;
 		this.primary.enabled = this.canSubmit();
-		this.more.enabled = this.primary.enabled && (!this.replyOnly || this.canAskInSideChat(context?.widget));
-		if (!this.more.enabled) this.closeMenu();
+		if (this.more) this.more.enabled = this.primary.enabled && (!this.replyOnly || this.canAskInSideChat(context?.widget));
+		if (!(this.more ?? this.primary).enabled) this.closeMenu();
 	}
 
 	private async execute(commandId: string, current: () => boolean = () => true): Promise<void> {
@@ -154,7 +172,8 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 	}
 
 	private openMenu(): void {
-		if (!this.more || !this.canSubmit() || this.isDisposed) return;
+		const trigger = this.more ?? this.primary;
+		if (!trigger?.enabled || !this.canSubmit() || this.isDisposed || this.menuOpen) return;
 		const widget = (this.actionContext as IChatExecuteActionContext | undefined)?.widget;
 		if (!widget?.visible) return;
 		const editing = this.contextKeys.getValue(ChatContextKeys.editingRequestType.key);
@@ -163,18 +182,20 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		const lookup: Context = {
 			getValue: <T extends ContextKeyValue>(key: string) => (key === ChatContextKeys.inChatInput.key ? true : this.contextKeys.getValue(key)) as T | undefined,
 		};
-		const items: IActionListItem<string>[] = this.replyOnly ? [] : [
-			{
-				kind: ActionListItemKind.Action, label: localize('chat.queuePicker.stop', 'Stop and Send'),
-				description: localize('chat.queuePicker.stopDescription', 'Stop the current task and send this message.'),
-				group: { title: '', icon: Lxicon.arrowUp }, item: ChatSubmitAction.ID,
-			},
-			{
-				kind: ActionListItemKind.Action, label: localize('chat.queuePicker.queue', 'Add to Queue'), checked: queueDefault,
+		const items: IActionListItem<string>[] = [];
+		const stopAndSend: IActionListItem<string> = {
+			kind: ActionListItemKind.Action, label: localize('chat.queuePicker.stop', 'Stop and Send'),
+			description: localize('chat.queuePicker.stopDescription', 'Stop the current task and send this message.'),
+			group: { title: '', icon: Lxicon.arrowUp }, item: ChatSubmitAction.ID,
+		};
+		if (!this.replyOnly && !this.options.singleButton) items.push(stopAndSend);
+		if (!this.replyOnly || this.options.singleButton) {
+			items.push({
+				kind: ActionListItemKind.Action, label: localize('chat.queuePicker.queue', 'Add to Queue'), checked: this.replyOnly ? undefined : queueDefault,
 				description: localize('chat.queuePicker.queueDescription', 'Send after the current task finishes without interrupting it.'),
-				group: { title: '', icon: Lxicon.add }, item: ChatQueueMessageAction.ID, keybinding: this.keybindings.lookupKeybinding(ChatQueueMessageAction.ID, lookup),
-			},
-		];
+				group: { title: '', icon: Lxicon.add }, item: ChatQueueMessageAction.ID, keybinding: this.replyOnly ? undefined : this.keybindings.lookupKeybinding(ChatQueueMessageAction.ID, lookup),
+			});
+		}
 		if (!this.replyOnly && !startsTaskCommand) {
 			items.push({
 				kind: ActionListItemKind.Action, label: localize('chat.queuePicker.steer', 'Steer with Message'), checked: !queueDefault,
@@ -188,8 +209,19 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 				description: localize('slash.side.description', ProductSlashCommands.side.description), group: { title: '', icon: Lxicon.chat },
 			});
 		}
+		if (this.options.singleButton) {
+			const canStop = this.contextKeys.getValue(ChatContextKeys.requestInProgress.key);
+			if (!this.replyOnly || canStop) items.push({ kind: ActionListItemKind.Separator, label: '' });
+			if (!this.replyOnly) items.push(stopAndSend);
+			if (canStop) {
+				items.push({
+					kind: ActionListItemKind.Action, label: localize('chat.input.stopTask', 'Stop task'),
+					group: { title: '', icon: Lxicon.stop }, item: CancelChatActionId,
+				});
+			}
+		}
 		if (items.length === 0) return;
-		this.more.focus();
+		trigger.focus();
 		const lifetime = new DisposableStore();
 		let active = true;
 		const sessionId = widget.sessionId;
@@ -206,7 +238,11 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 				this.menuOpen = false;
 				this.menuLifetime.clear();
 			},
-		}, this.more.element, { dropdownTrigger: this.more.element, anchorPosition: AnchorPosition.Above, presentation: 'details' });
+		}, trigger.element, {
+			dropdownTrigger: trigger.element, anchorPosition: AnchorPosition.Above,
+			presentation: this.options.singleButton ? 'menu' : 'details',
+			showRowTooltips: this.options.singleButton || undefined,
+		});
 	}
 
 	private closeMenu(): void {

@@ -8,35 +8,302 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
-	test('Chat appends Send after voice controls only while the draft has content', async () => {
+	async function openComposer(mode: 'Chat' | 'Code') {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
-		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
+		if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: mode === 'Chat' ? 'New Chat' : 'New Session', exact: true }).click();
+		return page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
+	}
+
+	for (const mode of ['Chat', 'Code'] as const) test(`${mode} keeps the microphone in place between Voice and Send when typing`, async () => {
+		const { page } = browserTests;
+		const form = await openComposer(mode);
 		const editor = form.getByRole('textbox');
+		const model = form.locator('.ash-chat-input-model-action');
+		const mic = form.getByRole('button', { name: 'Dictate message', exact: true });
 		const voice = form.getByRole('button', { name: 'Voice chat', exact: true });
 		const send = form.locator('.ash-chat-input-send-action');
 		await editor.focus();
-		await expect(send).toHaveCount(0);
 		await page.keyboard.insertText(' ');
+		await expect(model).toBeVisible();
 		await expect(voice).toBeVisible();
-		const emptyVoiceBox = await voice.boundingBox();
 		await expect(send).toHaveCount(0);
+		const emptyMic = await mic.boundingBox();
+		const emptyVoice = await voice.boundingBox();
+		expect(emptyMic!.x + emptyMic!.width).toBeLessThanOrEqual(emptyVoice!.x);
 		await page.keyboard.insertText('1');
 		await expect(editor).toBeFocused();
 		await expect(send).toHaveAccessibleName('Send');
 		await expect(send.locator('[data-ash-icon-id="arrow-up"]')).toBeVisible();
 		await expect(send).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		const [micBox, voiceBox, sendBox] = await Promise.all([form.locator('.ash-chat-input-mic'), voice, send].map(control => control.boundingBox()));
-		expect(voiceBox!.x).toBeGreaterThanOrEqual(micBox!.x + micBox!.width);
-		expect(sendBox!.x).toBeGreaterThanOrEqual(voiceBox!.x + voiceBox!.width);
-		expect(sendBox!.x).toBe(emptyVoiceBox!.x);
+		await expect(voice).toBeVisible();
+		const [micBox, voiceBox, sendBox] = await Promise.all([mic, voice, send].map(control => control.boundingBox()));
+		expect(micBox!.x).toBe(emptyMic!.x);
+		expect(voiceBox!.x + voiceBox!.width).toBeLessThanOrEqual(micBox!.x);
+		expect(sendBox!.x).toBe(emptyVoice!.x);
 		expect(sendBox!.y).toBe(voiceBox!.y);
 		expect(sendBox!.width).toBe(sendBox!.height);
 		await editor.press('Backspace');
 		await expect(send).toHaveCount(0);
-		expect(await voice.boundingBox()).toEqual(emptyVoiceBox);
+		expect(await voice.boundingBox()).toEqual(emptyVoice);
+	});
+
+	for (const mode of ['Chat', 'Code'] as const) test(`${mode} keeps Voice and the microphone in place when Send becomes Stop and accepts follow-ups`, async () => {
+		const { page } = browserTests;
+		await page.goto(`/chatInput.html?inlineCode&compact&agentScreenshot&voiceInput&dictation&sideChat${mode === 'Chat' ? '&replyChat' : '&codeMenu'}`);
+		await page.evaluate(() => {
+			window.ashChatInputIntegration.showModels();
+			window.ashChatInputIntegration.setRunning(false);
+		});
+		const form = page.locator('.ash-chat-input-container');
+		const editor = form.getByRole('textbox');
+		const voice = form.getByRole('button', { name: 'Voice chat', exact: true });
+		const mic = form.getByRole('button', { name: 'Dictate message', exact: true });
+		const send = form.getByRole('button', { name: 'Send', exact: true });
+		const stop = form.getByRole('button', { name: 'Stop task', exact: true });
+		const events = () => page.evaluate(() => window.ashChatInputIntegration.queueState());
+		await editor.pressSequentially('First message');
+		const [voiceBox, micBox, sendBox] = await Promise.all([voice, mic, send].map(button => button.boundingBox()));
+		await send.click();
+		const first = { kind: 'send', text: 'First message' };
+		await expect.poll(events).toEqual([first]);
+		await page.evaluate(() => window.ashChatInputIntegration.setRunning(true));
+		await expect(stop).toBeEnabled();
+		await expect(send).toHaveCount(0);
+		await expect(voice).toBeEnabled();
+		await expect(mic).toBeEnabled();
+		expect((await voice.boundingBox())!.x).toBe(voiceBox!.x);
+		expect((await mic.boundingBox())!.x).toBe(micBox!.x);
+		expect((await stop.boundingBox())!.x).toBe(sendBox!.x);
+		await editor.pressSequentially('Follow up');
+		const picker = form.getByRole('group', { name: 'Send a Follow-up Message' });
+		const followUpButton = picker.getByRole('button');
+		await expect(followUpButton).toHaveCount(1);
+		await expect(followUpButton.locator('[data-ash-icon-id="arrow-up"]')).toBeVisible();
+		await expect(stop).toHaveCount(0);
+		await expect(voice).toBeEnabled();
+		await expect(mic).toBeEnabled();
+		expect((await voice.boundingBox())!.x).toBe(voiceBox!.x);
+		expect((await mic.boundingBox())!.x).toBe(micBox!.x);
+		expect((await followUpButton.boundingBox())!.x).toBe(sendBox!.x);
+		await followUpButton.click({ button: 'right' });
+		const menu = page.locator('.ash-action-widget');
+		await expect(menu.getByText('Add to Queue', { exact: true })).toBeVisible();
+		await expect(menu.getByText('Ask in Side Chat', { exact: true })).toBeVisible();
+		await expect(menu.getByText('Stop task', { exact: true })).toBeVisible();
+		expect(await events()).toEqual([first]);
+		await page.keyboard.press('Escape');
+		await expect(followUpButton).toBeFocused();
+		if (mode === 'Chat') {
+			await followUpButton.click();
+		} else {
+			await followUpButton.press('Shift+F10');
+			await expect(menu.getByText('Steer with Message', { exact: true })).toBeVisible();
+			await expect(menu.getByText('Stop and Send', { exact: true })).toBeVisible();
+			await menu.getByText('Add to Queue', { exact: true }).click();
+		}
+		const followUp = { kind: 'send', text: 'Follow up', ...(mode === 'Code' && { queue: 'queued' }) };
+		await expect.poll(events).toEqual([first, followUp]);
+		await expect(picker).toHaveCount(0);
+		await expect(stop).toBeEnabled();
+		expect((await stop.boundingBox())!.x).toBe(sendBox!.x);
+		expect((await mic.boundingBox())!.x).toBe(micBox!.x);
+		await stop.click();
+		await expect.poll(events).toEqual([first, followUp, { kind: 'interrupt' }]);
+		await page.evaluate(() => window.ashChatInputIntegration.setRunning(false));
+		await expect(stop).toHaveCount(0);
+		expect((await voice.boundingBox())!.x).toBe(sendBox!.x);
+		expect((await mic.boundingBox())!.x).toBe(micBox!.x);
+	});
+
+	for (const mode of ['Chat', 'Code'] as const) test(`${mode} follow-up send options can stop without losing the running draft`, async () => {
+		const { page } = browserTests;
+		await page.goto(`/chatInput.html?inlineCode&compact&agentScreenshot${mode === 'Chat' ? '&replyChat' : '&codeMenu'}`);
+		await page.evaluate(() => {
+			window.ashChatInputIntegration.showModels();
+			window.ashChatInputIntegration.setRunning(true);
+		});
+		const form = page.locator('.ash-chat-input-container');
+		const editor = form.getByRole('textbox');
+		const stop = form.getByRole('button', { name: 'Stop task', exact: true });
+		const send = form.locator('.ash-chat-input-send-action');
+		const menu = page.locator('.ash-action-widget');
+		const events = () => page.evaluate(() => window.ashChatInputIntegration.queueState());
+		await expect(stop).toBeVisible();
+		await editor.pressSequentially('Keep this draft');
+		await send.click({ button: 'right' });
+		await menu.getByText('Stop task', { exact: true }).click();
+		await expect.poll(events).toEqual([{ kind: 'interrupt' }]);
+		expect(await page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Keep this draft');
+		await editor.press('Control+a');
+		await editor.press('Backspace');
+		await expect(send).toHaveCount(0);
+		await expect(stop).toBeVisible();
+		await editor.pressSequentially('Save for later');
+		await send.press('Shift+F10');
+		await menu.getByText('Add to Queue', { exact: true }).click();
+		await expect.poll(events).toEqual([{ kind: 'interrupt' }, { kind: 'send', text: 'Save for later', queue: 'queued' }]);
+		await expect(stop).toBeVisible();
+	});
+
+	for (const mode of ['Chat', 'Code'] as const) test(`${mode} shows the pending queue above the composer and preserves the draft through row actions`, async () => {
+		const { page } = browserTests;
+		await page.goto(`/chatInput.html?inlineCode&compact&agentScreenshot&sideChat${mode === 'Chat' ? '&replyChat' : '&codeMenu'}`);
+		const form = page.locator('.ash-chat-input-container');
+		const editor = form.getByRole('textbox');
+		const list = page.getByRole('list', { name: 'Queued messages' });
+		const events = () => page.evaluate(() => window.ashChatInputIntegration.queueState());
+		await page.evaluate(() => {
+			window.ashChatInputIntegration.showModels();
+			window.ashChatInputIntegration.setRunning(true);
+		});
+		await editor.pressSequentially('Unsent draft');
+		await expect(list).toHaveCount(0);
+		await page.evaluate(async () => {
+			const fixture = window.ashChatInputIntegration;
+			await fixture.setQueueDefault('queue');
+			fixture.setPendingRequests([{ id: 'one', text: 'Queued text', revision: 7, contextCount: 1 }, { id: 'two', text: 'Later' }], 'current-turn');
+		});
+		const rows = list.getByRole('listitem');
+		await expect(rows).toHaveCount(2);
+		const first = rows.first();
+		await expect(first).toContainText('Queued text');
+		await expect(first).toContainText('1 attached inputs');
+		const box = (await list.boundingBox())!;
+		const card = (await form.boundingBox())!;
+		expect(box.y).toBeLessThan(card.y);
+		expect(box.y + box.height).toBeGreaterThanOrEqual(card.y);
+		expect(box.width).toBeLessThan(card.width);
+		const more = first.getByRole('button', { name: 'More queued message actions' });
+		const menu = page.locator('.ash-action-widget');
+		await more.press('Enter');
+		await expect(menu.getByText('Open in side chat', { exact: true })).toBeVisible();
+		await expect(menu.getByText('Send queued message immediately', { exact: true })).toHaveCount(mode === 'Chat' ? 0 : 1);
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		expect(await events()).toEqual([]);
+		await more.click();
+		await menu.getByText('Turn off queueing', { exact: true }).click();
+		await more.click();
+		await expect(menu.getByText('Turn on queueing', { exact: true })).toBeVisible();
+		await menu.getByText('Edit message', { exact: true }).click();
+		await first.click({ button: 'right' });
+		await menu.getByText('Open in side chat', { exact: true }).click();
+		await first.getByRole('button', { name: 'Reorder queued message' }).dragTo(rows.last());
+		await first.getByRole('button', { name: 'Steer', exact: true }).click();
+		await rows.last().getByRole('button', { name: 'Remove queued message' }).click();
+		const target = { sessionId: 'input-session', threadId: 'input-thread' };
+		await expect.poll(events).toEqual([
+			{ kind: 'edit', id: 'one' },
+			{ kind: 'branch', turnId: 'current-turn', text: 'Queued text' },
+			{ kind: 'move', target: { ...target, commandId: 'one', expectedRevision: 7 }, direction: 'down' },
+			{ kind: 'steer', target: { ...target, commandId: 'one', expectedRevision: 7 }, turnId: 'current-turn' },
+			{ kind: 'remove', target: { ...target, commandId: 'two', expectedRevision: 1 } },
+		]);
+		await page.evaluate(() => window.ashChatInputIntegration.setPendingRequests([], 'current-turn'));
+		await expect(list).toHaveCount(0);
+		await expect(editor).toBeFocused();
+		expect(await page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Unsent draft');
+	});
+
+	test('The pending queue dismisses obsolete menus, filters delivered messages and only steers eligible requests', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode&compact&agentScreenshot&codeMenu');
+		await page.evaluate(() => {
+			window.ashChatInputIntegration.showModels();
+			window.ashChatInputIntegration.setPendingRequests([{ id: 'one', text: 'Original' }], 'current-turn');
+		});
+		const list = page.getByRole('list', { name: 'Queued messages' });
+		const menu = page.locator('.ash-action-widget');
+		await expect(list.getByRole('button', { name: 'Steer', exact: true })).toBeVisible();
+		await list.getByRole('button', { name: 'More queued message actions' }).click();
+		await expect(menu).toBeVisible();
+		await page.evaluate(() => window.ashChatInputIntegration.setPendingRequests([
+			{ id: 'one', text: 'Changed', revision: 2, status: 'paused' },
+			{ id: 'two', text: 'Busy', status: 'delivering' },
+			{ id: 'three', text: 'Retry', status: 'rejected' },
+			{ id: 'four', text: '/plan Separately' },
+		], 'current-turn'));
+		await expect(menu).toHaveCount(0);
+		await expect(list.getByRole('listitem')).toHaveCount(3);
+		await expect(list).toContainText('Paused');
+		await expect(list).toContainText('Failed');
+		await expect(list.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0);
+		await list.getByRole('button', { name: 'More queued message actions' }).first().click();
+		await menu.getByText('Send queued message immediately', { exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([
+			{ kind: 'immediate', target: { sessionId: 'input-session', threadId: 'input-thread', commandId: 'one', expectedRevision: 2 } },
+		]);
+		await list.getByRole('button', { name: 'More queued message actions' }).last().click();
+		await expect(menu).toBeVisible();
+		await page.evaluate(() => window.ashChatInputIntegration.setVisible(false));
+		await expect(menu).toHaveCount(0);
+	});
+
+	test('Code follow-up button respects the default, Alt and the stop and send option', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode&compact&agentScreenshot&codeMenu');
+		await page.evaluate(async () => {
+			window.ashChatInputIntegration.showModels();
+			window.ashChatInputIntegration.setRunning(true);
+			await window.ashChatInputIntegration.setQueueDefault('steer');
+		});
+		const form = page.locator('.ash-chat-input-container');
+		const editor = form.getByRole('textbox');
+		const send = form.locator('.ash-chat-input-send-action');
+		await editor.pressSequentially('Steer');
+		await send.click();
+		await editor.pressSequentially('Later');
+		await send.click({ modifiers: ['Alt'] });
+		await editor.pressSequentially('Replace');
+		await send.click({ button: 'right' });
+		await page.locator('.ash-action-widget').getByText('Stop and Send', { exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([
+			{ kind: 'send', text: 'Steer', queue: 'steering' },
+			{ kind: 'send', text: 'Later', queue: 'queued' },
+			{ kind: 'interrupt' }, { kind: 'send', text: 'Replace' },
+		]);
+	});
+
+	for (const mode of ['Chat', 'Code'] as const) test(`${mode} keeps the model available while entering a slash command`, async () => {
+		const { page } = browserTests;
+		const form = await openComposer(mode);
+		const editor = form.getByRole('textbox');
+		const model = form.locator('.ash-chat-input-model-action');
+		await expect(model).toBeVisible();
+		await editor.focus();
+		await page.keyboard.insertText('/');
+		await expect(form.locator('.stanza-editor-completion.visible')).toBeVisible();
+		await expect(model).toBeVisible();
+		await page.keyboard.press('Escape');
+		await page.keyboard.insertText('config');
+		await expect(model).toBeVisible();
+		await expect(form.locator('.ash-chat-input-voice-action')).toBeVisible();
+		await expect(form.locator('.ash-chat-input-send-action')).toBeVisible();
+	});
+
+	for (const mode of ['Chat', 'Code'] as const) test(`${mode} opens dictation settings from the microphone with right-click and Shift+F10`, async () => {
+		const { page } = browserTests;
+		const form = await openComposer(mode);
+		const mic = form.getByRole('button', { name: 'Dictate message', exact: true });
+		await expect(mic).toBeVisible();
+		await expect(form.locator('.ash-chat-input-mic button')).toHaveCount(1);
+		const settings = page.getByRole('menuitem', { name: 'Dictation settings', exact: true });
+		// Dictation is unavailable in this fixture, but its context menu is still usable.
+		await expect(mic).toBeDisabled();
+		await mic.hover();
+		await page.mouse.down({ button: 'right' });
+		await page.mouse.up({ button: 'right' });
+		await expect(settings).toBeVisible();
+		await expect(page.getByRole('meter', { name: 'Microphone input level' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(mic).toBeFocused();
+		await mic.press('Shift+F10');
+		await expect(settings).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(mic).toBeFocused();
 	});
 
 	test('New project in the draft picker runs the Agent Window creation command', async () => {
@@ -593,6 +860,47 @@ suite('Sessions input stack browser layout', () => {
 		expect(await spacing()).toEqual(before);
 	});
 
+	test('Agent Window keeps Stop task independent of voice chat and dictation during generation', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode&compact&agentScreenshot&voiceInput&dictation');
+		await page.evaluate(() => window.ashChatInputIntegration.setRunning(true));
+		const form = page.locator('.ash-chat-input-container');
+		const stop = form.getByRole('button', { name: 'Stop task', exact: true });
+		const voice = form.getByRole('button', { name: 'Voice chat', exact: true });
+		await expect(stop).toBeEnabled();
+		await voice.click();
+		const endCall = form.getByRole('button', { name: 'Stop voice chat', exact: true });
+		await expect(endCall).toBeVisible();
+		await expect(stop).toBeEnabled();
+		await endCall.click();
+		await expect(voice).toBeEnabled();
+		await form.getByRole('button', { name: 'Dictate message', exact: true }).click();
+		const cancel = form.getByRole('button', { name: 'Cancel dictation', exact: true });
+		await expect(cancel).toBeVisible();
+		await expect(stop).toBeEnabled();
+		await cancel.click();
+		await expect(voice).toBeEnabled();
+		expect(await page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([]);
+	});
+
+	test('Agent Window microphone starts dictation only on primary activation', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode&compact&dictation&agentScreenshot');
+		const mic = page.getByRole('button', { name: 'Dictate message', exact: true });
+		const cancel = page.getByRole('button', { name: 'Cancel dictation', exact: true });
+		await mic.click({ button: 'right' });
+		await expect(page.getByRole('meter', { name: 'Microphone input level' })).toBeVisible();
+		await expect(cancel).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(mic).toBeFocused();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dictationCapture().activeTracks)).toBe(0);
+		await mic.click();
+		await expect(cancel).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Stop dictation', exact: true })).toBeEnabled();
+		await cancel.click();
+		await expect(mic).toBeEnabled();
+	});
+
 	test('Agent Window dictation hover lifts the microphone and opens its cradle without moving the stem', async () => {
 		const { page } = browserTests;
 		const mic = page.locator('.ash-chat-input-mic-action');
@@ -601,7 +909,7 @@ suite('Sessions input stack browser layout', () => {
 		const stem = mic.locator('[data-ash-icon-layer="part-stem"]');
 		const isStill = () => mic.locator('.ash-icon-mic').evaluate(icon => icon.getAnimations({ subtree: true }).length === 0);
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		await page.goto('/chatInput.html?inlineCode&dictation&agentScreenshot');
+		await page.goto('/chatInput.html?inlineCode&compact&dictation&agentScreenshot');
 		await expect(mic).toBeEnabled();
 		expect(await isStill()).toBe(true);
 		await expect(capsule).toBeHidden();
@@ -623,7 +931,7 @@ suite('Sessions input stack browser layout', () => {
 		});
 		await expect.poll(isStill).toBe(true);
 		expect(await capsule.boundingBox()).toEqual(icon);
-		await page.getByRole('button', { name: 'Dictation settings', exact: true }).hover();
+		await page.mouse.move(0, 0);
 		expect(await isStill()).toBe(true);
 		await expect(capsule).toBeHidden();
 		await page.emulateMedia({ reducedMotion: 'reduce' });

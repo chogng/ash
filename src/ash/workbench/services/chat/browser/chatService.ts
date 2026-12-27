@@ -388,6 +388,11 @@ export class ChatService extends Disposable implements IChatService {
 		return this.turnApi.cancelQueued(target);
 	}
 
+	async steerPendingRequest(target: QueueMessageTarget, turnId: string): Promise<void> {
+		this.assertAIEnabled();
+		await this.turnApi.editQueued(target, { type: 'send', turnId });
+	}
+
 	async sendPendingRequestImmediately(target: QueueMessageTarget, text?: string, commandInterpretation?: CommandInterpretation): Promise<void> {
 		this.assertAIEnabled();
 		const generation = this.connectionEpoch;

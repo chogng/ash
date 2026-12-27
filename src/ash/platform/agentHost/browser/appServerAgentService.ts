@@ -712,7 +712,7 @@ export function createAppServerAgentTurnService(connection: AppServerProtocolCli
 			appServerRequest(connection, 'queue/list', params).then((result) => ({
 				messages: result.messages.map(queuedMessage)
 			})),
-		editQueued: (params, action, commandInterpretation) => appServerRequest(connection, 'queue/edit', { ...params, ...(commandInterpretation && { commandInterpretation }), action: action.type === 'send' ? { type: 'send', turnId: null } : action }).then(queuedMessage).catch(queueFailure),
+		editQueued: (params, action, commandInterpretation) => appServerRequest(connection, 'queue/edit', { ...params, ...(commandInterpretation && { commandInterpretation }), action: action.type === 'send' ? { type: 'send', turnId: action.turnId ?? null } : action }).then(queuedMessage).catch(queueFailure),
 		cancelQueued: params => appServerRequest(connection, 'queue/cancel', params).then(queuedMessage).catch(queueFailure),
 		start: (params, signal) =>
 			withHostResourceInput(connection, snapshots, params.input, input => appServerRequest(

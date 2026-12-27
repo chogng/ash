@@ -217,6 +217,7 @@ declare global {
 		replaceDraftOnClear(): void;
 		recoveryState(): { pending: boolean; drafts: NonNullable<Parameters<ChatInputPart['restoreDraft']>[0]>[]; };
 		setRunning(running: boolean): void;
+		setPendingRequests(messages: { text: string; id: string; revision?: number; status?: 'pending' | 'rejected' | 'paused' | 'delivering'; contextCount?: number; }[], turnId?: string): void;
 		setQueueDefault(value: 'queue' | 'steer'): Promise<void>;
 		queueState(): unknown;
 		modelSelections(): readonly string[];
@@ -245,6 +246,8 @@ const services = resources.add(new InstantiationService());
 const uriIdentityServices = resources.add(new TestUriIdentityServices());
 services.registerInstance(IUriIdentityService, uriIdentityServices.get(IUriIdentityService));
 const agentScreenshot = new URLSearchParams(location.search).has('agentScreenshot');
+const compact = new URLSearchParams(location.search).has('compact');
+const replyChat = new URLSearchParams(location.search).has('replyChat');
 const screenshotContainer = document.querySelector('main')!;
 if (agentScreenshot) screenshotContainer.classList.add('ash-sessions-window');
 services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: screenshotContainer })));
@@ -317,7 +320,7 @@ const recordDestination = (value: unknown): void => { destinations.textContent =
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 services.registerInstance(IOpenerService, { open: async (resource, options) => { recordDestination({ resource: resource.toString(), options }); return true; } } as IOpenerService);
-services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
+services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.cancel' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
 services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 const contextKeys = resources.add(new ContextKeyService());
 const draftProject = new URLSearchParams(location.search).has('draftProject');
@@ -331,6 +334,10 @@ let composerVisible = true;
 const composerWidget = {
 	domNode: document.querySelector('main')!, get input() { return part; }, get visible() { return composerVisible; }, sessionId: 'input-session', threadId: 'input-thread',
 	onDidHide: composerHidden.event, onDidChangeViewModel: composerChanged.event,
+	model: { thread: { turns: [{ turnId: 'current-turn' }] }, queueRepliesByDefault: true },
+	focusInput: () => part.focus(),
+	startEditing: async (message: { commandId: string }) => { queueEvents.push({ kind: 'edit', id: message.commandId }); },
+	cancelTranscriptProgress: () => { queueEvents.push({ kind: 'interrupt' }); return true; },
 	acceptInput: ((text, options) => part.acceptInput(text, options)) satisfies IChatWidget['acceptInput'],
 } as unknown as IChatWidget;
 services.registerInstance(IChatWidgetService, { get lastFocusedWidget() { return composerWidget; }, getAllWidgets: () => [composerWidget] } as unknown as IChatWidgetService);
@@ -345,7 +352,7 @@ const sideChatFixture = new URLSearchParams(location.search).has('sideChat');
 if (sideChatFixture) {
 	resources.add(services.get(IChatSideChatService).registerProvider({
 		canAskInSideChat: () => true,
-		openSideChatWithSelection: async () => { throw new Error('Unexpected Side Chat draft in the input fixture'); },
+		openSideChatWithSelection: async (_resource, turnId, selection) => { queueEvents.push({ kind: 'branch', turnId, text: selection.text }); },
 		askInSideChat: async (resource, query, selection, options) => {
 			queueEvents.push({ kind: 'sideChat', query, ...(options?.presentation && { presentation: options.presentation }) });
 			if (selection) {
@@ -461,6 +468,10 @@ services.registerInstance(IChatSessionNavigationService, {
 	appendToActiveDraft: () => { }, captureActiveDraft: async () => undefined, openConversation: async (sessionId, threadId) => { recordDestination({ sessionId, threadId }); },
 });
 services.registerInstance(IChatService, {
+	movePendingRequest: async (target: unknown, direction: string) => { queueEvents.push({ kind: 'move', target, direction }); },
+	steerPendingRequest: async (target: unknown, turnId: string) => { queueEvents.push({ kind: 'steer', target, turnId }); },
+	removePendingRequest: async (target: unknown) => { queueEvents.push({ kind: 'remove', target }); },
+	sendPendingRequestImmediately: async (target: unknown) => { queueEvents.push({ kind: 'immediate', target }); },
 	readThread: async () => { throw new Error('Conversation references should be sent as identities'); },
 } as unknown as IChatService);
 resources.add(CommandsRegistry.register('git.getRepositoryContexts', () => [{ id: 'repo', label: 'workspace', path: '/workspace', root: 'file:///workspace', head: { type: 'branch', name: 'main', objectId: 'abc' }, remotes: [{ name: 'origin', identity: { provider: 'github', host: 'github.com', owner: 'team', repository: 'alpha' } }] }]));
@@ -945,6 +956,7 @@ const delegate: ChatInputDelegate = {
 	voiceConversation: voiceFixture ? {
 		get isAvailable() { return voiceAvailable; },
 		get isActive() { return voiceState?.state === 'connected' || voiceState?.state === 'connecting'; },
+		get isConnecting() { return voiceState?.state === 'connecting'; },
 		get isConnected() { return voiceState?.state === 'connected'; },
 		toggle: async () => {
 			if (voiceState?.state === 'connected' || voiceState?.state === 'connecting') await voice.stop();
@@ -1026,7 +1038,10 @@ let part!: ChatInputPart;
 const inputServices = scopedTools ? resources.add(services.createChild()) : services;
 if (scopedTools) inputServices.registerSingleton(ILanguageModelToolsService, () => createToolsService(true));
 part = resources.add(inputServices.createInstance(ChatInputPart, document.querySelector('main')!, delegate, services.get(IContextMenuService), services.get(IContextViewService), accessibleView, notifications, editorProvider, [], {
-	layout: new URLSearchParams(location.search).has('compact') ? 'compact' : undefined,
+	layout: compact ? 'compact' : undefined,
+	agentWindowControls: agentScreenshot && compact,
+	replyOnly: replyChat || undefined,
+	replySideChat: replyChat || undefined,
 	attachMenuHost: draftProject ? { mode: 'chat' } : codeMenu ? { mode: 'code' } : undefined,
 	renderCompactControls: draftProject ? (hosts: ChatInputControlHosts) => {
 		inputServices.registerInstance(IProjectService, createDisconnectedRendererApi().projects);
@@ -1046,7 +1061,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 		} satisfies ChatDraftProjectPickerSource);
 	} : undefined,
 	agentPicker: cowork ? 'hidden' : 'visible',
-	modelPickerPosition: cowork ? 'trailing' : 'leading',
+	modelPickerPosition: agentScreenshot && compact && inlineCode ? 'inline' : cowork ? 'trailing' : 'leading',
 	configureModelInMenu: new URLSearchParams(location.search).has('modelMenuConfiguration'),
 	chatModelSlider,
 	renderSecondaryToolbar: !cowork,
@@ -1339,6 +1354,16 @@ window.ashChatInputIntegration = {
 	removeFooterStatus: () => footerStatus?.dispose(),
 	historyState: () => ({ writes: historyWrites, submissions: historySubmissions, reads: historyReads }),
 	setRunning: running => { state = { ...state, canInterrupt: running, interaction: undefined }; part.render(state); },
+	setPendingRequests: (messages, turnId) => {
+		const conversation = { sessionId: 'input-session', threadId: 'input-thread' };
+		state = {
+			...state, conversation, canInterrupt: !!turnId, steerTurnId: turnId, queuedMessages: messages.length,
+			pendingRequests: messages.map(({ text, id, status, revision, contextCount }) => ({
+				...conversation, text, status: status ?? 'pending', commandId: id, revision: revision ?? 1, contextCount: contextCount ?? 0, execution: 'agent',
+			})),
+		};
+		part.render(state);
+	},
 	setQueueDefault: value => services.get(IConfigurationService).updateValue('chat.requestQueuing.defaultAction', value),
 	queueState: () => queueEvents,
 	dropState: () => ({ text: part.inputEditor!.getModel()!.getValue(), pending: part.attachmentModel.hasPendingContext, reads: [...dropReads] }),

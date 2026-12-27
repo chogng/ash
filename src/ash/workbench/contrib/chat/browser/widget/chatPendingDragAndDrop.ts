@@ -55,6 +55,7 @@ export class ChatPendingDragController extends Disposable {
 
 	attachDragHandle(row: HTMLElement, container: HTMLElement, currentTarget: () => QueueMessageTarget | undefined, lifetime: DisposableStore): void {
 		this.handles.set(row, currentTarget);
+		row.dataset.chatPendingRow = 'true';
 		const label = localize('chat.queue.reorder', 'Reorder queued message');
 		const button = lifetime.add(new Button(container, {
 			...defaultButtonStyles,
@@ -100,6 +101,7 @@ export class ChatPendingDragController extends Disposable {
 		lifetime.add(addDisposableListener(button.element, 'dragend', () => this.cancelDrag()));
 		lifetime.add(toDisposable(() => {
 			this.handles.delete(row);
+			delete row.dataset.chatPendingRow;
 			if (this.dragging?.row === row) this.cancelDrag();
 			else if (this.highlighted === row) this.highlight(undefined);
 		}));
@@ -112,7 +114,7 @@ export class ChatPendingDragController extends Disposable {
 
 	private getDrop(event: DragEvent): { readonly row: HTMLElement; readonly direction: MoveDirection; } | undefined {
 		if (!this.dragging || this.moving || !this.isVisible()) return undefined;
-		const row = (event.target as Element | null)?.closest?.<HTMLElement>('.ash-chat-item');
+		const row = (event.target as Element | null)?.closest?.<HTMLElement>('[data-chat-pending-row]');
 		if (!row || row.parentElement !== this.transcript) return undefined;
 		const destination = this.handles.get(row)?.();
 		if (!destination) return undefined;

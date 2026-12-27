@@ -1600,7 +1600,7 @@ test('Cowork composer submits the exact Skill reference through the shared input
 	assert.deepEqual(submissions, [{ text: '$commit staged changes', skills: [skill] }]);
 });
 
-for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with Enter and replaces dictation with Stop task in ${locale}`, async () => {
+for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with Enter and keeps voice and dictation beside Stop task in ${locale}`, async () => {
 	initializeTestLocalization(locale);
 	try {
 		const sent: string[] = [];
@@ -1624,8 +1624,8 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		assert.equal((await fixture.input.captureDraft())?.draft.text, 'Keep this text');
 		assert.deepEqual(sent, []);
 		assert.equal(form.querySelector<HTMLButtonElement>(sendButton)?.disabled, false);
-		assert.ok(form.querySelector(`${sendButton} .ash-icon-enter`));
-		assert.equal(form.querySelector(voiceButton), null);
+		assert.ok(form.querySelector(`${sendButton} .ash-icon-arrow-up`));
+		assert.ok(form.querySelector(voiceButton));
 		const actions = form.querySelector('.ash-chat-input-toolbars.ash-chat-input-inline-toolbar');
 		assert.ok(actions);
 		assert.ok(actions.contains(form.querySelector(sendButton)));
@@ -1646,14 +1646,18 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		await waitFor(() => sent.length === 1);
 		assert.deepEqual(sent, ['Keep this text']);
 
-		fixture.input.appendToDraft('Keep the next draft');
 		fixture.input.render({ ...fixture.model.inputState, canInterrupt: true });
 		const stop = form.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.interrupt"] button')!;
 		assert.equal(stop.getAttribute('aria-label'), locale === 'en' ? 'Stop task' : '停止任务');
 		assert.ok(stop.querySelector('.ash-icon-stop'));
-		assert.equal(form.querySelector('[data-action-id="workbench.action.chat.toggleSpeechToText"]'), null);
+		assert.ok(form.querySelector(voiceButton));
+		assert.ok(form.querySelector('[data-action-id="workbench.action.chat.toggleSpeechToText"] .ash-icon-mic'));
 		assert.equal(form.querySelector(sendButton), null);
-		stop.click();
+		fixture.input.appendToDraft('Keep the next draft');
+		assert.equal(form.querySelector('[data-action-id="ash.chat.input.interrupt"]'), null);
+		editor.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }));
+		assert.equal(interrupted, 0);
+		editor.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		assert.equal(interrupted, 1);
 		assert.deepEqual(sent, ['Keep this text']);
 		assert.equal((await fixture.input.captureDraft())?.draft.text, 'Keep the next draft');

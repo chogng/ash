@@ -60,7 +60,9 @@ test('Agents Code reorders durable queued messages with the keyboard and by drag
 			});
 		}
 		const original = await queue();
-		const rows = chat.locator('[data-item-id^="queue:"]');
+		const rows = chat.locator('.ash-chat-input-queue-row');
+		await expect(rows).toHaveCount(2);
+		await expect(chat.locator('.ash-chat-list-widget [data-item-id^="queue:"]')).toHaveCount(0);
 		const first = rows.filter({ hasText: 'First queued fixture' });
 		const second = rows.filter({ hasText: 'Second queued fixture' });
 		const reorder = first.getByRole('button', { name: 'Reorder queued message', exact: true });
@@ -266,12 +268,13 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 				await draft.focus();
 				await page.keyboard.insertText(`${entry === 'slash' ? '/side ' : ''}side-question-fixture ${entry}`);
 				if (entry === 'menu') {
-					await composer.getByRole('button', { name: 'More Send Options' }).press('Enter');
+					if (agents) await composer.locator('.ash-chat-input-send-action').press('Shift+F10');
+					else await composer.getByRole('button', { name: 'More Send Options' }).press('Enter');
 					await page.getByRole('menuitem', { name: 'Ask in Side Chat', exact: true }).click();
 				} else {
 					await expect(composer.locator('.view-lines')).toContainText('/side side-question-fixture slash');
 					if (!agents) await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-					await page.keyboard.press('Escape');
+					if (await composer.locator('.stanza-editor-completion.visible').isVisible()) await page.keyboard.press('Escape');
 					await draft.press('Enter');
 				}
 				try { await expect(chat).not.toHaveAttribute('data-thread-id', threadId); }
@@ -336,6 +339,19 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			});
 			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('running');
 			const managedTurn = (await read()).turns.at(-1)!;
+			if (agents) {
+				const commandId = 'steer-from-queue';
+				const input = [{ type: 'text' as const, text: 'Follow up from queue' }, { type: 'context' as const, name: 'Queue note', content: 'Captured text' }];
+				await client.request(methods['queue/enqueue'], { sessionId, threadId, commandId, approvalMode: 'manual', model, input });
+				const row = composer.locator('.ash-chat-input-queue-row').filter({ hasText: input[0].text });
+				await row.getByRole('button', { name: 'Steer', exact: true }).click();
+				await expect.poll(async () => (await queued()).find(message => message.request.commandId === commandId)).toMatchObject({
+					status: 'started', request: { steerTurn: managedTurn.turnId, input },
+				});
+				await expect(row).toHaveCount(0);
+				expect((await read()).turns.at(-1)).toMatchObject({ turnId: managedTurn.turnId, status: 'running' });
+				await expect(composer.locator('.view-lines')).toContainText('Keep this unsent execution draft');
+			}
 			for (const [commandId, text] of [['managed-edit', 'queue-edit-fixture\noriginal'], ['managed-remove', 'queue-remove-fixture'], ['managed-now', 'execution-queued-fixture immediate'], ['managed-steer-edit', 'queue-switch-fixture']] as const) {
 				await client.request(methods['queue/enqueue'], {
 					sessionId, threadId, commandId, approvalMode: 'manual', model,
@@ -408,10 +424,12 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			expect((await findQueued('managed-now')).status).toBe('started');
 			expect((await read()).turns.find(turn => turn.turnId === immediate.turnId)?.status).toBe('running');
 			if (!('windows' in application)) { await page.context().grantPermissions(['clipboard-read', 'clipboard-write']); }
-			const previousClipboard = 'windows' in application ? await application.evaluate(({ clipboard }) => clipboard.readText()) : await page.evaluate(() => navigator.clipboard.readText());
+			const readClipboard = () => 'windows' in application ? application.evaluate(({ clipboard }) => clipboard.readText()) : page.evaluate(() => navigator.clipboard.readText());
+			const previousClipboard = await readClipboard();
 			try {
 				await window.quickaccess.runCommand('workbench.action.chat.copyFinalResponse');
-				await expect.poll(async () => 'windows' in application ? application.evaluate(({ clipboard }) => clipboard.readText()) : page.evaluate(() => navigator.clipboard.readText())).toBe(controlledReply);
+				// Windows exposes clipboard text with CRLF line endings.
+				await expect.poll(async () => (await readClipboard()).replaceAll('\r\n', '\n')).toBe(controlledReply);
 			} finally {
 				if ('windows' in application) { await application.evaluate(({ clipboard }, text) => clipboard.writeText(text), previousClipboard); }
 				else { await page.evaluate(text => navigator.clipboard.writeText(text), previousClipboard); }

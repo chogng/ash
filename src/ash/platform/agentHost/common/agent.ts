@@ -350,7 +350,7 @@ export type QueueMessageEdit =
 	| { readonly type: 'move'; readonly direction: 'up' | 'down'; }
 	| { readonly type: 'replaceText'; readonly text: string; }
 	| { readonly type: 'replaceTextWithDelivery'; readonly text: string; readonly delivery: { readonly type: 'queued' | 'immediate'; } | { readonly type: 'steering'; readonly turnId: string; }; }
-	| { readonly type: 'send'; };
+	| { readonly type: 'send'; readonly turnId?: string; };
 
 export interface QueueListParams extends SessionReadParams {
 	readonly threadId: string;

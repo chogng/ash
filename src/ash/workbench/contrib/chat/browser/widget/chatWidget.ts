@@ -82,6 +82,8 @@ import { ChatViewWelcomePart } from '../viewsWelcome/chatViewWelcomeController.j
 
 /** The presentation consumes one conversation model owned by its product. */
 export interface IChatWidgetModel extends IDisposable {
+	/** Native Chat owns its reply preference independently of the Code task setting. */
+	queueRepliesByDefault?: boolean;
 	readonly memoryNamespace?: MemoryNamespace;
 	readonly thread?: import('../../../../services/chat/common/chatService.js').Thread;
 	readonly onDidChange: Event<void>;
@@ -511,7 +513,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			));
 			this.element.insertBefore(this.backgroundShells.element, this.input.element);
 		}
-		this.listWidget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element);
+		this.listWidget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element, this.input.queueHost);
 		this._register(listWidgets.onDidChange(widget => {
 			const previous = this.listWidget;
 			const state = previous.getViewState();
@@ -519,7 +521,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			this.findController.clear();
 			previous.element.replaceWith(widget.element);
 			this.listWidget = widget;
-			widget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element);
+			widget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element, this.input.queueHost);
 			widget.restoreViewState(state, this.presentationItems(), this.workingProgress);
 		}));
 		this._register(this.model.onDidChangeComposer(() => {
@@ -869,7 +871,9 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	private presentationItems(items = this.model.items) {
-		return this.model.presentTranscript?.(items) ?? items;
+		const transcript = this.input.queueHost && items.some(item => item.queueTarget)
+			? items.filter(item => !item.queueTarget) : items;
+		return this.model.presentTranscript?.(transcript) ?? transcript;
 	}
 
 	private updateBackgroundShells(state?: ChatInputState): void {

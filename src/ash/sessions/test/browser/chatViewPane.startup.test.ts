@@ -352,6 +352,7 @@ function unavailableChatService(): IChatService & ILanguageModelsService {
 		movePendingRequest: async () => { throw new Error('Unexpected queue operation'); },
 		editPendingRequest: async () => { throw new Error('Unexpected queue operation'); },
 		removePendingRequest: async () => { throw new Error('Unexpected queue operation'); },
+		steerPendingRequest: async () => { throw new Error('Unexpected queue operation'); },
 		sendPendingRequestImmediately: async () => { throw new Error('Unexpected queue operation'); },
 		compactContext: () => pending as Promise<void>,
 		steerTurn: () => pending as Promise<void>,

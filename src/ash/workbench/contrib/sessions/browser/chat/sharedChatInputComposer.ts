@@ -82,6 +82,7 @@ export class SharedChatInputComposer extends Disposable {
 			layout,
 			alwaysExpanded: hasFooter ? observeSessionsChatInputExpanded(configuration) : undefined,
 			modelPickerPosition: hasFooter ? 'inline' : 'leading',
+			agentWindowControls: hasFooter,
 			configureModelInMenu: true,
 			chatModelSlider: true,
 			renderSecondaryToolbar: false,

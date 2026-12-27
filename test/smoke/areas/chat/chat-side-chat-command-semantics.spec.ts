@@ -77,7 +77,7 @@ for (const surface of ['Code', 'native Chat'] as const) {
 			if (surface === 'Code') {
 				await draft.focus();
 				await page.keyboard.insertText('/btw Explain the synthetic source.');
-				await page.keyboard.press('Escape');
+				if (await composer.locator('.stanza-editor-completion.visible').isVisible()) await page.keyboard.press('Escape');
 				await draft.press('Enter');
 				const inline = chat.locator('.ash-chat-inline-follow-up');
 				await expect(inline).toContainText('Synthetic side question received.');
@@ -99,7 +99,7 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				await expect(chat).toHaveAttribute('data-thread-id', threadId);
 				await draft.focus();
 				await page.keyboard.insertText(`${entry === 'slash' ? '/side ' : ''}${query}`);
-				await page.keyboard.press('Escape');
+				if (await composer.locator('.stanza-editor-completion.visible').isVisible()) await page.keyboard.press('Escape');
 				// Keep the command first: a prepended file label would itself bypass command selection.
 				expect(await draft.evaluate(element => {
 					const transfer = new DataTransfer();
@@ -111,13 +111,13 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				await expect(composer.locator('.ash-chat-code-reference').filter({ hasText: 'side-context.txt' })).toBeVisible();
 				await draft.focus();
 				if (entry === 'slash') {
-					await page.keyboard.press('Escape');
+					if (await composer.locator('.stanza-editor-completion.visible').isVisible()) await page.keyboard.press('Escape');
 					await draft.press('Enter');
 				} else {
 					await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
-					await composer.getByRole('button', { name: 'More Send Options' }).press('ArrowDown');
+					await composer.getByRole('button', { name: 'Send', exact: true }).press('Shift+F10');
 					const sideChat = page.getByRole('menuitem', { name: 'Ask in Side Chat', exact: true });
-					await expect(page.getByRole('menu').filter({ has: sideChat }).getByRole('menuitem')).toHaveCount(1);
+					await expect(sideChat).toBeVisible();
 					await sideChat.press('Enter');
 				}
 				await expect(chat).not.toHaveAttribute('data-thread-id', threadId);
@@ -148,6 +148,30 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				const sidePane = page.locator('.ash-sessions-chat-slot:visible').filter({ has: page.locator(`[data-thread-id="${sideThreadId}"]`) });
 				await sidePane.getByRole('button', { name: 'Close Session', exact: true }).click();
 				await expect(sidePane).toHaveCount(0);
+			}
+			if (surface === 'native Chat') {
+				const question = 'Review the pending idea in a separate draft';
+				await draft.focus();
+				await page.keyboard.insertText(question);
+				await composer.getByRole('button', { name: 'Send', exact: true }).press('Shift+F10');
+				await page.getByRole('menuitem', { name: 'Add to Queue', exact: true }).click();
+				const row = composer.locator('.ash-chat-input-queue-row').filter({ hasText: question });
+				await expect(row).toBeVisible();
+				await expect.poll(async () => {
+					const transcript = await chat.locator('.ash-chat-list-widget, .ash-native-chat-list-widget').boundingBox();
+					const queued = await row.boundingBox();
+					return transcript && queued && transcript.y + transcript.height <= queued.y;
+				}).toBe(true);
+				await row.getByRole('button', { name: 'More queued message actions' }).click({ timeout: 10_000 });
+				await page.getByRole('menuitem', { name: 'Open in side chat', exact: true }).click();
+				await expect(chat).not.toHaveAttribute('data-thread-id', threadId);
+				await expect(composer.locator('.view-lines')).toContainText(question);
+				await chat.locator('.ash-chat-side-chat-origin').getByRole('button').click();
+				await expect(chat).toHaveAttribute('data-thread-id', threadId);
+				await expect(row).toBeVisible();
+				await row.getByRole('button', { name: 'Remove queued message' }).click();
+				await expect(row).toHaveCount(0);
+				expect((await readSource()).turns[0].status).toBe('running');
 			}
 			await client.request(methods['session/request'], { sessionId, commandId: 'stop-side-chat-source', request: { type: 'interruptTurn', threadId, turnId: source.turns[0].turnId, expectedSequence: (await readSource()).sequence } });
 			await expect.poll(async () => (await readSource()).turns[0].status).toBe('interrupted');

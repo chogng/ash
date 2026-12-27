@@ -9,6 +9,10 @@
 	--ash-chat-input-toolbar-gap: var(--ash-spacing-size80);
 }
 
+.ash-sessions-chat-input > .ash-chat-input-queue {
+	background: var(--ash-sessions-raisedBackground);
+}
+
 .ash-sessions-chat-input-card.stacked {
 	--ash-chat-input-padding: var(--ash-spacing-size160);
 }

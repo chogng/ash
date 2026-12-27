@@ -182,8 +182,9 @@ export class ChatListWidget extends DomWidget {
 	public get element(): HTMLElement { return this.domNode; }
 
 	/** Places the list-owned control in the composer action row when the host supplies one. */
-	public setScrollToLatestHost(host: HTMLElement | undefined, composerForm: HTMLElement | undefined, changesSummaryVisible?: IObservable<boolean>, overlapBoundary?: HTMLElement): void {
+	public setScrollToLatestHost(host: HTMLElement | undefined, composerForm: HTMLElement | undefined, changesSummaryVisible?: IObservable<boolean>, ...overlapBoundaries: (HTMLElement | undefined)[]): void {
 		this.scrollToLatestHostObserver.clear();
+		const boundaries = overlapBoundaries.filter((element): element is HTMLElement => !!element);
 		const overlapProperty = '--ash-chat-transcript-composer-overlap';
 		const updateOverlap = () => {
 			if (!host || !composerForm) {
@@ -193,8 +194,12 @@ export class ChatListWidget extends DomWidget {
 			}
 			const composer = composerForm.getBoundingClientRect();
 			if (!composer.height || !this.element.clientHeight) return;
-			const boundary = overlapBoundary?.getBoundingClientRect();
-			const limit = boundary?.height ? Math.min(boundary.top, composer.top) : composer.top;
+			// Keep the scrollable transcript above the queue and voice controls, including in native Chat.
+			let limit = composer.top;
+			for (const boundary of boundaries) {
+				const rect = boundary.getBoundingClientRect();
+				if (rect.height) limit = Math.min(limit, rect.top);
+			}
 			// Measure from the unextended edge so observing the list cannot accumulate overlap.
 			const appliedMargin = parseFloat(host.ownerDocument.defaultView!.getComputedStyle(this.element).marginBlockEnd);
 			const overlap = Math.max(0, Math.round(limit - this.element.getBoundingClientRect().bottom - appliedMargin));
@@ -221,8 +226,7 @@ export class ChatListWidget extends DomWidget {
 		if (host && composerForm) {
 			// Updating the list margin changes an observed box. Apply it outside observer delivery.
 			const layout = new RunOnceScheduler(updateOverlap, 0);
-			const targets = [this.element, host, composerForm];
-			if (overlapBoundary) targets.push(overlapBoundary);
+			const targets = [this.element, host, composerForm, ...boundaries];
 			if (host.parentElement) targets.push(host.parentElement);
 			const resize = observeResize(targets, () => layout.schedule());
 			// The jump button can hide its entire composer row on the last scroll event.
@@ -508,7 +512,8 @@ export class ChatListWidget extends DomWidget {
 							localize('chat.history.redoRowHelp', 'After undoing a request, use Redo last request in the transcript to restore the request and its recorded file changes.'),
 						]),
 						...(code ? [localize('chat.forkConversation.codeHelp', 'Focus an eligible request and press Shift+F10. Choose Fork chat from this point to open a new session with the history before that request.')] : []),
-						localize('chat.queue.rowHelp', 'On a queued message, use Tab to reach Edit queued message, Send queued message immediately, or Remove queued message. Press Enter or Space to apply the action to that message.'),
+						sessions ? localize('chat.queue.composerHelp', 'Queued messages are above the input. Use Tab to reach Reorder, Steer when available, Remove, or More actions. More actions lets you edit the message and change queueing for future messages.')
+							: localize('chat.queue.rowHelp', 'On a queued message, use Tab to reach Edit queued message, Send queued message immediately, or Remove queued message. Press Enter or Space to apply the action to that message.'),
 						localize('chat.turnError.limitHelp', 'After a provider limit error, use Tab to reach the available recovery actions. Try again asks Ash to continue after the failure. Choose another model opens the model picker.'),
 						localize('chat.modelFeedback.rowHelp', 'On a completed reply, open More Actions and choose Give model feedback to open an editable report about the model used for that reply.'),
 						localize('chat.response.voteHelp', 'In the Agents window, open More Actions on a completed Ash reply to mark it Good response or Bad response. The mark is saved in your Ash profile.'),

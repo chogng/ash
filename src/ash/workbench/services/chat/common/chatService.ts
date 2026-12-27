@@ -356,6 +356,8 @@ export interface IChatService {
 	movePendingRequest(target: QueueMessageTarget, direction: 'up' | 'down'): Promise<QueuedMessage>;
 	editPendingRequest(target: QueueMessageTarget, text: string, queue?: ChatRequestQueueKind, commandInterpretation?: CommandInterpretation): Promise<QueuedMessage>;
 	removePendingRequest(target: QueueMessageTarget): Promise<QueuedMessage>;
+	/** Promote the original queued input to this exact turn without interrupting it. */
+	steerPendingRequest(target: QueueMessageTarget, turnId: string): Promise<void>;
 	/** Promote the durable message before interrupting the captured active task. */
 	sendPendingRequestImmediately(target: QueueMessageTarget, text?: string, commandInterpretation?: CommandInterpretation): Promise<void>;
 	setRecapPresence?(sessionId: SessionId, threadId: ThreadId, surface: string, focused: boolean | null): Promise<void>;
