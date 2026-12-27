@@ -14,8 +14,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { SlideAssetsPanel } from './slideAssetsPanel.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -61,8 +60,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	readonly toolMenu: ICanvasEditorContribution['toolMenu'];
 	readonly videos: CanvasVideos;
 	private pages?: CanvasFrameNavigator;
-	private assets?: SlideAssetsPanel;
-	private createAssets?: () => SlideAssetsPanel;
+	openAssets?: () => void;
 	private readonly placeholder: SVGForeignObjectElement;
 	private visible = false;
 	private currentShape: SlideShape = 'rectangle';
@@ -75,7 +73,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		@IContextMenuService menus: IContextMenuService,
 		@IContextViewService views: IContextViewService,
 		@IConfigurationService config: IConfigurationService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
 		this.currentTool = tool.bindTo(contexts);
@@ -117,17 +114,10 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		}));
 	}
 
-	attachPages(pages: CanvasFrameNavigator, parent: HTMLElement, create: (children: readonly CanvasShape[], group: object) => void): SlideLayouts {
+	attachPages(pages: CanvasFrameNavigator, openAssets: () => void, create: (children: readonly CanvasShape[], group: object) => void): SlideLayouts {
 		this.pages = pages;
-		this.createAssets = () => this._register(this.instantiation.createInstance(SlideAssetsPanel, parent, this.context, pages, () => this.enabled));
+		this.openAssets = openAssets;
 		return this._register(new SlideLayouts(this.context, pages, create));
-	}
-
-	toggleAssets(open?: boolean): void {
-		if (!this.enabled || !this.pages?.selectedFrame || !this.createAssets) return;
-		this.assets ??= this.createAssets();
-		this.assets.setActive(this.visible);
-		this.assets.toggle(open);
 	}
 
 	get available(): boolean {
@@ -140,7 +130,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 
 	setVisible(visible: boolean): void {
 		this.visible = visible;
-		this.assets?.setActive(visible);
 		if (!visible) this.videos.close();
 	}
 
@@ -333,7 +322,7 @@ register(media, 0, { id: 'image', title: localize2('sessions.design.image', 'Ima
 register(media, 1, { id: 'video', title: localize2('sessions.artifacts.whiteboard.video', 'Video'), icon: Lxicon.play, run: tools => tools.insertMedia('video') });
 register(media, 2, { id: 'videoLink', title: localize2('sessions.artifacts.slides.videoLink', 'Embed a video link'), icon: Lxicon.link, run: (tools, services) => tools.insertLink(services.get(IQuickInputService)) });
 register(media, 3, { id: 'artifact', title: localize2('sessions.artifacts.slides.artifact', 'Artifact'), icon: Lxicon.artifacts, run: (tools, services) => tools.insertArtifact(services.get(IQuickInputService), services.get(ICanvasWorkingCopyService)) });
-register(media, 4, { id: 'fromLibrary', title: localize2('sessions.assets.fromLibrary', 'From library'), icon: Lxicon.library, run: tools => tools.toggleAssets(true) });
+register(media, 4, { id: 'fromLibrary', title: localize2('sessions.assets.fromLibrary', 'From library'), icon: Lxicon.library, run: tools => tools.openAssets?.() });
 (Object.keys(slideShapes) as SlideShape[]).forEach((kind, order) => {
 	register(shapes, order, { id: kind, title: slideShapes[kind], toggled: shape.isEqualTo(kind), run: tools => tools.activate(kind) });
 });

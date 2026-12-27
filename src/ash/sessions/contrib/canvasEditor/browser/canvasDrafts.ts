@@ -1,5 +1,5 @@
 import type { ArtifactCaller, ArtifactCanvasEdit } from '../../../../platform/agentHost/common/appServerApi.js';
-import { IArtifactAssetAccess } from '../../artifact/browser/artifactAssetAccess.js';
+import { IArtifactAssetAccess } from '../../assets/browser/artifactAssetAccess.js';
 import { hashCanvasMedia } from './rendering/canvasMedia.js';
 import { canvasEdits } from './tools/canvasEdits.js';
 import { type CanvasAsset, documentFromShapes, serializeCanvasDocument } from '../common/model/canvasDocument.js';

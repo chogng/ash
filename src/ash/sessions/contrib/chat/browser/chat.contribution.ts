@@ -1,3 +1,5 @@
+import { registerLibraryPage } from '../../../browser/ui/libraryPage.js';
+import { ChatsPage } from './chatsPage.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { NewChatInSessionsWindowAction, NewSessionFromNavigationAction } from './newSessionAction.js';
@@ -31,6 +33,11 @@ import { IChatTipService } from '../../../../workbench/contrib/chat/browser/chat
 import { SessionsChatCopyActionRendering } from './chatCopyActionRendering.js';
 import { INativeChatModelPreferencesService, NativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 import { ChatWorkspaceListModel, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+
+registerLibraryPage({
+	id: 'chats', order: 20, get title() { return ChatsPage.title; },
+	mount: (instantiation, host) => instantiation.createInstance(ChatsPage, host),
+});
 
 registerWorkbenchContribution(SessionsChatCopyActionRendering.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SessionsChatCopyActionRendering));
 

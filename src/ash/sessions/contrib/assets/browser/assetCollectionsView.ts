@@ -143,7 +143,7 @@ export class AssetCollectionsView extends Disposable {
 			const result = await this.dialogs.input({
 				message: group ? renameLabel : createLabel, detail,
 				inputs: [{ placeholder: localize('sessions.assets.collectionName', 'Collection name'), value }],
-				primaryButton: group ? localize('sessions.assets.save', 'Save') : localize('sessions.artifacts.create', 'Create'),
+				primaryButton: group ? localize('sessions.assets.save', 'Save') : localize('sessions.assets.create', 'Create'),
 			});
 			if (!result.confirmed || this.isDisposed) return;
 			value = result.values?.[0]?.trim() ?? '';

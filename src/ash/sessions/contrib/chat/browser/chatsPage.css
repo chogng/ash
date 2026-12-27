@@ -1,0 +1,11 @@
+.ash-library-chats .ash-project-recent {
+	height: var(--ash-spacing-size400);
+}
+.ash-library-chats .ash-project-recent time {
+	font-size: var(--ash-fontSize-label1);
+}
+.ash-chats-empty {
+	margin: 0;
+	color: var(--ash-description-foreground);
+	line-height: 1.5;
+}

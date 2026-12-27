@@ -12,6 +12,7 @@ import type { IInstantiationService, ServicesAccessor } from '../../../../platfo
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
 import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
@@ -40,15 +41,6 @@ class SlidesWorkspace extends CanvasWorkspace {
 		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
 		const showPages = ContextKeyExpr.and(activeSlide, slidesThumbnails.isEqualTo(false));
 		for (const { run, ...desc } of [
-			{
-				id: 'sessions.artifacts.slides.assets', title: localize2('sessions.assets.title', 'Assets'), icon: Lxicon.library,
-				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, order: 3 },
-				run: (workspace: SlidesWorkspace) => {
-					const showSlide = workspace.view.isGrid;
-					if (showSlide) workspace.view.run('one');
-					workspace.tools.toggleAssets(showSlide ? true : undefined);
-				},
-			},
 			{
 				id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.add,
 				precondition: editable, menu: { ...menu, order: 0 },
@@ -82,7 +74,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 		const tools = this.tools = this.editor.getContribution<SlidesTools>(SlidesTools.id)!;
 		this.editor.usePageView({ pages: this.pages, add: () => this.layouts.addSlide(), scroll: wheel => this.view.scroll(wheel) });
 		this.view = this._register(new SlidesView(this.editor, this.pages, contextKeyService));
-		this.layouts = tools.attachPages(this.pages, this.contentDomNode, (children, group) => {
+		this.layouts = tools.attachPages(this.pages, () => this.assetsPanel.toggle(true), (children, group) => {
 			this.view.run('one');
 			this.pages.select(this.addFrame(1280, 720, children, group));
 		});
@@ -102,7 +94,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 					}, { ...options, iconOnly: false, indicator: 'visible' });
 				}
 				if (action instanceof MenuItemAction) {
-					if (action.id === 'sessions.artifacts.slides.add' || action.id === 'sessions.artifacts.slides.assets') return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
+					if (action.id === 'sessions.artifacts.slides.add' || action.id === artifactAssetsAction) return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
 					if (action.id === 'sessions.artifacts.slides.pages') return new CanvasPageActionViewItem(action, this.pages);
 				}
 				return undefined;
@@ -139,6 +131,12 @@ class SlidesWorkspace extends CanvasWorkspace {
 			}
 		}));
 	}
+	protected override revealAssets(): boolean {
+		if (!this.view.isGrid) return false;
+		this.view.run('one');
+		return true;
+	}
+
 	protected override bindToolbarContext(contextKeys: IContextKeyService): () => void {
 		const earlier = CanMoveSlideEarlier.bindTo(contextKeys);
 		const later = CanMoveSlideLater.bindTo(contextKeys);
@@ -150,7 +148,11 @@ class SlidesWorkspace extends CanvasWorkspace {
 			later.set(index >= 0 && index < frames.length - 1);
 			hasSlides.set(frames.length > 0);
 		};
-		this._register(this.pages.onDidChangeSelection(() => contextKeys.bufferChangeEvents(update)));
+		this._register(this.pages.onDidChangeSelection(() => {
+			this.assetsPanel.clearDrag();
+			if (!this.pages.selectedFrame) this.assetsPanel.toggle(false);
+			contextKeys.bufferChangeEvents(update);
+		}));
 		return update;
 	}
 	public override focus(): void { if (this.pages.isPresenting) { this.pages.focus(); } else { super.focus(); } }

@@ -158,9 +158,9 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 		await expect(button).toBeFocused();
 	};
 	await openPage('Projects', '.ash-projects');
-	await openPage('Your library', '.ash-artifacts-home');
+	await openPage('Your library', '.ash-library-home');
 	await navigation.getByRole('button', { name: 'Your library', exact: true }).press('Enter');
-	await expect(page.locator('.ash-artifacts')).toBeFocused();
+	await expect(page.locator('.ash-library')).toBeFocused();
 	if (target.appServerMode !== 'disabled') {
 		await openPage('Scheduled', '[data-custom-view-id="sessions.customView.scheduled"]');
 	}
@@ -401,7 +401,7 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 test('Artifacts creation cards select a toolbar icon without saving a blank artifact', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
-	const home = page.locator('.ash-artifacts-home');
+	const home = page.locator('.ash-library-home');
 	const sessions = page.locator('[data-part="sessions"]');
 	const conversation = new Editor(sessions.locator(':is(.chat-composer, .native-chat-composer):visible'));
 	const pill = sessions.locator('.ash-chat-input-artifact-pill:visible');
@@ -703,7 +703,7 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	const conversations = sidebar.locator('.ash-sessions-navigation-view');
 	await expect(conversations).toBeVisible();
 	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
-	const home = page.locator('.ash-artifacts-home');
+	const home = page.locator('.ash-library-home');
 	await expect(home).toBeVisible();
 	await expect(page.locator('.ash-artifact-editor-header:visible')).toHaveCount(0);
 	await expect(conversations).toBeVisible();
@@ -786,7 +786,7 @@ test('Your library keeps creation shortcuts and tabs legible across themes', { t
 		await workbench.quickaccess.select(label);
 		await expect(workbench.page.locator('.ash-quick-pick')).toHaveCount(0);
 		await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
-		const home = page.locator('.ash-artifacts-home');
+		const home = page.locator('.ash-library-home');
 		await expect(home.getByRole('tab', { name: 'Artifacts', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(home.locator('.ash-new-artifact-button')).toHaveCount(7);
 		for (const illustration of await home.locator('.ash-new-artifact-button > .ash-new-artifact-illustration').all()) {

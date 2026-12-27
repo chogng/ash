@@ -87,7 +87,7 @@ test.describe('Artifacts conversation ownership', () => {
 		await mode.getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(agents.locator('.ash-session-artifacts:visible')).toHaveCount(0);
 		await creationPage.click();
-		await expect(agents.locator('.ash-artifacts-home')).toBeVisible();
+		await expect(agents.locator('.ash-library-home')).toBeVisible();
 	});
 
 	test('Artifacts reuses the ordinary Chat composer without bringing the Code workspace', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
@@ -329,7 +329,7 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 	const selectors = ['[data-part="sidebar"]', '[data-part="sessions"]', '[data-part="editor"]:not(.ash-sessions-chat-grid)', '[data-part="auxiliarybar"].ash-desktop-auxiliarybar'];
 	const parts = await Promise.all(selectors.map(selector => page.locator(selector).elementHandle()));
 	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
-	const creatorNavigation = page.locator('.ash-artifacts-home');
+	const creatorNavigation = page.locator('.ash-library-home');
 	await expect(creatorNavigation).toBeVisible();
 	const sidebarContent = page.locator('[data-part="sidebar"] [data-view-container-id]:visible');
 	const retainedSidebar = await sidebarContent.elementHandle();
@@ -370,12 +370,12 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 test('Sessions Artifacts retains Design and Slides canvases independently', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	const creator = page.locator('.ash-artifacts:visible');
+	const creator = page.locator('.ash-library');
 	const artifactHeader = page.locator('.ash-artifact-editor-header:visible');
 	await expect(creator.locator('.ash-new-artifact-button')).toHaveCount(7);
 	await expect(artifactHeader).toHaveCount(0);
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-	await expect(page.locator('[data-part="editor"] .ash-artifacts')).toBeVisible();
+	await expect(page.locator('[data-part="editor"] .ash-library')).toBeVisible();
 	await expect(page.locator('[data-part="creator"], [data-part="projects"]')).toHaveCount(0);
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	const design = creator.getByRole('button', { name: 'Design', exact: true });
@@ -393,7 +393,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	for (const part of ['sidebar', 'sessions']) {
 		await expect(page.locator(`[data-part="${part}"]`)).toBeVisible();
 	}
-	let workspace = creator.locator('.ash-artifacts-workspace:visible');
+	let workspace = page.locator('.ash-artifacts-workspace:visible');
 	let canvas = workspace.getByRole('region', { name: 'Design canvas' });
 	await canvas.press('r');
 	await canvas.press('+');
@@ -406,7 +406,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await artifacts.press('Enter');
 	await expect(creator).toBeFocused();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-	workspace = creator.locator('.ash-artifacts-workspace:visible');
+	workspace = page.locator('.ash-artifacts-workspace:visible');
 	canvas = workspace.getByRole('region', { name: 'Design canvas' });
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(0);
 	await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
@@ -416,7 +416,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await expect(tabs).toHaveCount(2);
 	await tabs.first().click();
 	await expect(artifactHeader.getByRole('heading', { name: 'Untitled design', exact: true })).toBeVisible();
-	canvas = creator.locator('.ash-artifacts-workspace:visible').getByRole('region', { name: 'Design canvas' });
+	canvas = page.locator('.ash-artifacts-workspace:visible').getByRole('region', { name: 'Design canvas' });
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);
 	await expect.poll(() => world.evaluate(element => (element as HTMLElement).style.transform)).toBe(transform);
 	await canvas.press('ControlOrMeta+z');
@@ -512,7 +512,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const artifacts = navigation.getByRole('button', { name: '资源库', exact: true });
 	const creator = page.locator('.ash-artifacts');
-	const home = creator.locator('.ash-artifacts-home');
+	const home = page.locator('.ash-library-home');
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
@@ -546,7 +546,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	}
 	for (const title of ['文档', '幻灯片', '设计']) { await expect(home.getByRole('button', { name: title, exact: true })).toBeVisible(); }
 	await home.getByRole('button', { name: '幻灯片', exact: true }).press('Alt+F1');
-	await expect(help).toHaveValue(/点击「资源库」可返回目录/u);
+	await expect(help).toHaveValue(/在 Artifacts 中，打开「新建」可选择作品类型/u);
 	await page.keyboard.press('Escape');
 	await commands.runCommand('sessions.artifacts.open.slides');
 	const pages = creator.getByRole('combobox', { name: '页面', exact: true });

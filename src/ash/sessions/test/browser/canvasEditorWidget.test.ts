@@ -98,11 +98,12 @@ const { SessionsViewRegistry } = await import('../../common/views.js');
 const { ArtifactWorkspaceId, artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
 const { EditorPanes } = await import('../../../workbench/browser/editor.js');
 const { ArtifactEditor } = await import('../../contrib/artifact/browser/artifactEditor.js');
-const { ArtifactsView } = await import('../../contrib/artifact/browser/artifactsView.js');
+const { LibraryView } = await import('../../contrib/library/browser/libraryView.js');
 const { ArtifactWorkspaceHost } = await import('../../contrib/artifact/browser/artifactWorkspaceHost.js');
 const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/artifact/browser/artifactPinService.js');
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
+await import('../../contrib/library/browser/library.contribution.js');
 await import('../../contrib/artifact/browser/artifact.contribution.js');
 await import('../../contrib/docs/browser/docsArtifactCatalog.js');
 await import('../../contrib/design/browser/design.contribution.js');
@@ -1446,10 +1447,10 @@ test('Design reuses the exact Library version without importing again or duplica
 });
 
 class ArtifactFixture extends Disposable {
-	private readonly home: InstanceType<typeof ArtifactsView>;
+	private readonly home: InstanceType<typeof LibraryView>;
 	private readonly child: InstantiationService;
 	private readonly workspaces = new Map<string, InstanceType<typeof ArtifactWorkspaceHost>>();
-	page: InstanceType<typeof ArtifactsView> | InstanceType<typeof ArtifactWorkspaceHost>;
+	page: InstanceType<typeof LibraryView> | InstanceType<typeof ArtifactWorkspaceHost>;
 	private readonly commands: CommandService;
 	readonly editors: InstanceType<typeof CanvasEditorService>;
 	readonly copies: InstanceType<typeof CanvasWorkingCopyService>;
@@ -1497,7 +1498,7 @@ class ArtifactFixture extends Disposable {
 		child.registerInstance(IAuxiliaryWindowService, this._register(child.createInstance(BrowserAuxiliaryWindowService, browser.window as unknown as Window, root)));
 		child.registerInstance(IArtifactPinService, this._register(child.createInstance(ArtifactPinService)));
 		this.commands = this._register(new CommandService(child));
-		this.page = this.home = this._register(child.createInstance(ArtifactsView));
+		this.page = this.home = this._register(child.createInstance(LibraryView));
 		const homeHost = root.appendChild(root.ownerDocument.createElement('div'));
 		this._register(toDisposable(() => homeHost.remove()));
 		this.home.create(homeHost);
@@ -1547,9 +1548,9 @@ class ArtifactFixture extends Disposable {
 test('Artifacts home and individual canvases resolve to separate editor panes', () => {
 	const home = { resource: URI.parse('ash-artifacts:/page') };
 	const canvas = { resource: DESIGN_EDITOR_RESOURCE, editorId: ArtifactEditor.ID };
-	assert.equal(EditorPanes.getEditorPane(home)?.id, ArtifactsView.ID);
+	assert.equal(EditorPanes.getEditorPane(home)?.id, LibraryView.ID);
 	assert.equal(EditorPanes.getEditorPane(canvas)?.id, ArtifactEditor.ID);
-	assert.notEqual(ArtifactsView.ID, ArtifactEditor.ID);
+	assert.notEqual(LibraryView.ID, ArtifactEditor.ID);
 });
 
 test('switching Artifacts content leaves focus with the invoking control until the window requests it', () => {
@@ -1752,7 +1753,7 @@ test('Whiteboard cancels port gestures, connects by drag and reroutes the arrow 
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
-	assert.equal(fixture.page instanceof ArtifactsView, true);
+	assert.equal(fixture.page instanceof LibraryView, true);
 	fixture.openMode(ArtifactWorkspaceId.Design);
 	const design = fixture.editors.activeEditor.get()!;
 	pressCanvas(design, 'r');
@@ -1959,7 +1960,7 @@ test('Artifacts opens a published file independently of the original chat', asyn
 	assert.equal(refreshes, 1);
 	assert.ok(URI.isUri(target));
 	assert.equal(target.toString(), file.resource.toString());
-	assert.equal(fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-home')?.hidden, false);
+	assert.equal(fixture.page.domNode.querySelector<HTMLElement>('.ash-library-home')?.hidden, false);
 });
 
 test('Artifacts reports generated file open failures and retains the published card', async () => {
@@ -1981,7 +1982,7 @@ test('Artifacts reports generated file open failures and retains the published c
 	const retained = fixture.page.domNode.querySelectorAll<HTMLButtonElement>('[data-artifact-resource]');
 	assert.equal(retained.length, 1);
 	assert.equal(retained[0].dataset.artifactResource, file.resource.toString());
-	assert.equal(fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-home')?.hidden, false);
+	assert.equal(fixture.page.domNode.querySelector<HTMLElement>('.ash-library-home')?.hidden, false);
 });
 
 test('Slides creates a single editable first slide from each quick layout and undo restores the picker', () => {
@@ -4460,7 +4461,7 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
-	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
+	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRroAAAAASUVORK5CYII=', 'base64');

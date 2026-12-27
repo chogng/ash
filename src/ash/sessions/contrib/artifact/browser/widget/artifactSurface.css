@@ -17,3 +17,11 @@
 	margin: var(--ash-spacing-size160) auto;
 	z-index: 2;
 }
+
+.ash-artifact-draft-pane:has(> .ash-assets-panel:not([hidden])) {
+	display: flex;
+}
+.ash-artifact-draft-pane:has(> .ash-assets-panel:not([hidden])) > :first-child {
+	flex: 1;
+	min-width: 0;
+}

@@ -125,13 +125,14 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 	const widget = widgets[selected];
 	const query = widget && model.queryFor(widget);
 	const sourceId = query?.sourceId ?? model.current.id;
+	const addText = (title: string) => {
+		if (title.trim()) save([...widgets, { id: generateUuid(), type: 'text', title, queryId: null }], queries, widgets.length, model.current.id);
+	};
 	const add = new ToolBarMenu('data.add', labels.add, visualTypes.map(type =>
 		action('add.' + type, labels[type], icons[type], async () => {
-			const title = type === 'text' ? (await quick.input({ title: labels.editText }))?.trim() : null;
-			if (type === 'text' && !title) return;
-			const next = type === 'text' ? undefined : baseQuery(model.current.id, model.analysis, type === 'metric');
-			save([...widgets, { id: generateUuid(), type, title: title ?? null, queryId: next?.id ?? null }],
-				next ? [...queries, next] : queries, widgets.length, model.current.id);
+			if (type === 'text') return addText((await quick.input({ title: labels.editText }))?.trim() ?? '');
+			const next = baseQuery(model.current.id, model.analysis, type === 'metric');
+			save([...widgets, { id: generateUuid(), type, title: null, queryId: next.id }], [...queries, next], widgets.length, model.current.id);
 		})), Lxicon.add);
 	let type: ToolBarMenu | undefined, group: ToolBarMenu | undefined, field: ToolBarMenu | undefined, aggregate: ToolBarMenu | undefined;
 	let sourceForItem: SubmenuAction | undefined;
@@ -203,5 +204,5 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 		[sourceForItem, ...Object.values(queryMenu ?? {})].filter(item => !!item),
 		[rename, up, down, remove, reset].filter(item => !!item),
 	);
-	return { menu, add, type, group, field, aggregate, sourceForItem, ...queryMenu, query, rename, up, down, remove, reset };
+	return { menu, add, addText, type, group, field, aggregate, sourceForItem, ...queryMenu, query, rename, up, down, remove, reset };
 }

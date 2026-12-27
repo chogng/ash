@@ -135,7 +135,7 @@ export class ArtifactWorkspaceHost extends Disposable {
 			const header = h(document, 'header', { className: 'ash-artifact-popout-header' });
 			const title = h(document, 'h1');
 			header.append(title);
-			if (workspace.editorToolbarOptions) resources.add(this.artifactEditorToolbar.moveActionsTo(header));
+			resources.add(this.artifactEditorToolbar.moveActionsTo(header));
 			const updateTitle = () => { title.textContent = title.title = document.title = workspace.title; };
 			updateTitle();
 			if (workspace.onDidChangeTitle) resources.add(workspace.onDidChangeTitle(updateTitle));

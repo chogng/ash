@@ -1,37 +1,30 @@
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { CatalogFilterToolbar, registerCatalogFilter } from '../../../browser/ui/catalogFilterToolbar.js';
 
+const sort = 'sessions.artifacts.sortAndFilter';
 const commands = {
-	sort: { id: 'sessions.artifacts.sortAndFilter', title: localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), icon: Lxicon.listFilter },
-	filter: { id: 'sessions.assets.filterMenu', title: localize2('sessions.assets.filterMenu', 'Filter assets'), icon: Lxicon.listFilter },
 	grid: { id: 'sessions.artifacts.layoutGrid', title: localize2('sessions.artifacts.layoutGrid', 'Grid view'), icon: Lxicon.layoutGrid },
 	list: { id: 'sessions.artifacts.layoutList', title: localize2('sessions.artifacts.layoutList', 'List view'), icon: Lxicon.listUnordered },
 };
 type CatalogTarget = Partial<Record<keyof typeof commands, () => void>>;
 
 export function registerArtifactCatalogActions(): void {
-	for (const [key, menu, order] of [
-		['sort', Menus.ArtifactCatalogToolbar, 1],
-		['filter', Menus.AssetCatalogToolbar, 1],
-		['grid', Menus.ArtifactCatalogLayout, 1], ['list', Menus.ArtifactCatalogLayout, 2],
-	] as const) {
+	registerCatalogFilter(Menus.ArtifactCatalogToolbar, sort, localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'));
+	for (const [key, order] of [['grid', 1], ['list', 2]] as const) {
 		const command = commands[key];
 		CommandsRegistry.register(command.id, (_accessor, target) => {
 			const run = (target as CatalogTarget | undefined)?.[key];
 			if (typeof run === 'function') run();
 		});
-		MenusRegistry.appendMenuItem(menu, { command, group: 'navigation', order });
+		MenusRegistry.appendMenuItem(Menus.ArtifactCatalogLayout, { command, group: 'navigation', order });
 	}
 	MenusRegistry.appendMenuItem(Menus.ArtifactCatalogToolbar, {
 		submenu: Menus.ArtifactCatalogLayout, title: localize2('sessions.artifacts.layout', 'Artifact view'),
@@ -66,55 +59,24 @@ class ArtifactLayoutActionViewItem extends ActionViewItem {
 	override setTabbable(tabbable: boolean): void { this.control.setTabbable(tabbable); }
 }
 
-export class LibraryCatalogToolbar extends Disposable {
-	private readonly toolbar: MenuWorkbenchToolBar;
-	private sort!: DropdownMenuActionViewItem;
-	private readonly activeLabel: string;
-
+export class ArtifactCatalogToolbar extends CatalogFilterToolbar {
 	constructor(
-		parent: HTMLElement, panel: HTMLElement | undefined, sortActions: () => readonly IAction[],
+		parent: HTMLElement, panel: HTMLElement, sortActions: () => readonly IAction[],
 		@IInstantiationService instantiation: IInstantiationService,
-		@IContextMenuService menus: IContextMenuService,
 	) {
-		super();
 		let layout: ArtifactLayoutActionViewItem;
-		this.activeLabel = panel ? localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active')
-			: localize('sessions.assets.filterActive', 'Filter assets, filter active');
-		const target: CatalogTarget = panel ? {
-			sort: () => this.sort.show(true),
-			grid: () => layout.setLayout('grid'),
-			list: () => layout.setLayout('list'),
-		} : { filter: () => this.sort.show(true) };
-		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, parent, panel ? Menus.ArtifactCatalogToolbar : Menus.AssetCatalogToolbar, {
-			ariaLabel: panel ? localize('sessions.artifacts.actions', 'Artifact actions') : localize('sessions.assets.actions', 'Asset actions'),
-			menuOptions: { arg: target },
+		super(parent, {
+			menu: Menus.ArtifactCatalogToolbar, filterId: sort, buttonClassName: 'ash-artifacts-sort',
+			ariaLabel: localize('sessions.artifacts.actions', 'Artifact actions'),
+			activeLabel: localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active'),
+			actions: sortActions,
+			target: { grid: () => layout.setLayout('grid'), list: () => layout.setLayout('list') },
 			actionViewItemProvider: (action, options) => {
-				if (action.id === commands.sort.id || action.id === commands.filter.id) {
-					return this.sort = new DropdownMenuActionViewItem(action, sortActions, {
-						showContextMenu: delegate => menus.showContextMenu({
-							...delegate, iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
-						}),
-					}, { ...options, iconOnly: true, buttonClassName: panel ? 'ash-artifacts-sort' : 'ash-assets-filter' });
-				}
-				if (panel && action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCatalogLayout) {
+				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCatalogLayout) {
 					return layout = new ArtifactLayoutActionViewItem(action, options, panel);
 				}
 				return undefined;
 			},
-		} satisfies IMenuWorkbenchToolBarOptions));
-		this.toolbar.element.classList.add('ash-artifacts-actions');
-		this._register(this.toolbar.onDidChangeMenuItems(() => this.updateSortLabel()));
+		}, instantiation);
 	}
-
-	setFiltered(filtered: boolean): void {
-		if (this.toolbar.element.classList.contains('filtered') === filtered) return;
-		this.toolbar.element.classList.toggle('filtered', filtered);
-		this.updateSortLabel();
-	}
-
-	private updateSortLabel(): void {
-		this.sort.setLabel(this.sort.action.label, this.toolbar.element.classList.contains('filtered') ? this.activeLabel : this.sort.action.label);
-	}
-
-	hide(): void { this.sort.hide(); }
 }

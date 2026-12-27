@@ -52,6 +52,7 @@ export interface ICanvasEditorContribution extends IDisposable {
 	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'compact' | 'actionViewItemProvider'>;
 	readonly registeredToolKeys?: ReadonlySet<string>;
 	getDocumentActions?(): readonly IAction[];
+	getSelectionActions?(shape: CanvasShape): readonly IAction[];
 	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
 	readonly layer?: HTMLElement;
 	readonly overlay?: HTMLElement;
@@ -126,7 +127,6 @@ export interface CanvasEditorContributionContext {
 	getTool(): CanvasTool;
 	setTool(tool: CanvasTool): void;
 	editText(id: string, returnTo?: string): void;
-	insertTextAtCaret(text: string): boolean;
 	ensureVisible(bounds: CanvasBounds): void;
 	getMode(): CanvasEditorMode;
 	getInteraction(): CanvasInteraction;

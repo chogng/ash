@@ -59,7 +59,7 @@ SidebarPart | EditorPart | AuxiliaryBarPart
 
 `IWorkingCopyService` 只登记工作副本，不自动合并同一 URI 的内容，也不提供共享撤销。内容领域需要按资源取得和释放模型引用；同一资源的多个编辑器使用同一模型及保存状态。现有文本模型引用服务绑定 TextModel，空间文档不能直接冒用该类型。
 
-`ArtifactsView` 在 `DesktopMainEditorPart` 的保留页面组中展示首页。`ArtifactEditor` 在 `EditorPart` 的作品编辑组中承载单个画布工作区。图层与属性使用左右 ViewContainer；会话工作集恢复保留产品编辑组。按网站文件身份打开多个编辑器、共享同一网站文档模型和资源恢复仍属于 Sites 的目标能力。涉及的窗口契约见 [LAYOUT.md](LAYOUT.md) 和 [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md)。
+`LibraryView` 在 `DesktopMainEditorPart` 的保留页面组中挂载作品页。`ArtifactEditor` 在 `EditorPart` 的作品编辑组中承载单个画布工作区。图层与属性使用左右 ViewContainer；会话工作集恢复保留产品编辑组。按网站文件身份打开多个编辑器、共享同一网站文档模型和资源恢复仍属于 Sites 的目标能力。涉及的窗口契约见 [LAYOUT.md](LAYOUT.md) 和 [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md)。
 
 ## 职责与数据归属
 

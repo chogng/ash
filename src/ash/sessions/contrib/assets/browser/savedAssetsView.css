@@ -171,6 +171,8 @@
 }
 .ash-saved-assets.picker .ash-asset-open {
 	font-size: var(--ash-fontSize-label1);
+}
+.ash-saved-assets.picker .ash-asset-open[draggable="true"] {
 	cursor: grab;
 }
 

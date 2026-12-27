@@ -3,6 +3,7 @@ import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionView
 import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { isRecord } from '../../../../base/common/types.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -15,6 +16,7 @@ export const artifactFoldersKey = 'sessions.artifacts.folders';
 interface Folder {
 	readonly name: string;
 	items: string[];
+	modifiedAt?: number;
 }
 
 /** Workspace folders organize references only. Moving never changes a document's URI. */
@@ -29,8 +31,21 @@ export class ArtifactFolders {
 		try {
 			const data: unknown = JSON.parse(this.storage.get(artifactFoldersKey, StorageScope.WORKSPACE, '[]'));
 			return Array.isArray(data) ? data.filter((folder): folder is Folder =>
-				isRecord(folder) && isArtifactName(folder.name) && Array.isArray(folder.items) && folder.items.every(id => typeof id === 'string')) : [];
+				isRecord(folder) && (folder.modifiedAt === undefined || (typeof folder.modifiedAt === 'number' && Number.isFinite(new Date(folder.modifiedAt).getTime())))
+				&& isArtifactName(folder.name) && Array.isArray(folder.items) && folder.items.every(id => typeof id === 'string')) : [];
 		} catch { return []; }
+	}
+
+	list(): readonly Folder[] {
+		return this.read().sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0) || a.name.localeCompare(b.name));
+	}
+
+	names(): string[] {
+		return this.read().map(folder => folder.name).sort((a, b) => a.localeCompare(b));
+	}
+
+	private save(folders: Folder[]): void {
+		this.storage.store(artifactFoldersKey, JSON.stringify(folders), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	membership(): ReadonlyMap<string, string> {
@@ -39,14 +54,50 @@ export class ArtifactFolders {
 
 	move(id: string, name?: string): void {
 		const folders = this.read();
-		if (folders.find(folder => folder.items.includes(id))?.name === name) return;
-		for (const folder of folders) folder.items = folder.items.filter(item => item !== id);
+		const current = folders.find(folder => folder.items.includes(id));
+		if (current?.name === name) return;
+		const modifiedAt = Date.now();
+		if (current) {
+			current.items = current.items.filter(item => item !== id);
+			current.modifiedAt = modifiedAt;
+		}
 		if (name) {
 			const existing = folders.find(folder => folder.name === name);
-			if (existing) existing.items.push(id);
-			else folders.push({ name, items: [id] });
+			if (existing) {
+				existing.items.push(id);
+				existing.modifiedAt = modifiedAt;
+			} else folders.push({ name, items: [id], modifiedAt });
 		}
-		this.storage.store(artifactFoldersKey, JSON.stringify(folders), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.save(folders);
+	}
+
+	createAction(query = '', move?: (name: string) => void): IAction {
+		return {
+			id: 'sessions.artifacts.newFolder', tooltip: '', enabled: true, icon: move ? undefined : Lxicon.newFolder,
+			label: query ? localize('sessions.artifacts.createFolder', 'Create “{0}”', query) : localize('sessions.artifacts.newFolder', 'New folder'),
+			run: async () => {
+				let name = query;
+				if (!name) {
+					const result = await this.dialogs.input({
+						message: localize('sessions.artifacts.newFolder', 'New folder'),
+						inputs: [{ placeholder: localize('sessions.artifacts.folderName', 'Folder name') }],
+						primaryButton: localize('sessions.artifacts.create', 'Create'),
+					});
+					if (!result.confirmed) return;
+					name = result.values?.[0]?.trim() ?? '';
+				}
+				if (!isArtifactName(name)) throw new Error(localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.'));
+				const folders = this.read();
+				const existing = folders.find(folder => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+				if (move) return move(existing?.name ?? name);
+				if (existing) {
+					await this.dialogs.info(localize('sessions.artifacts.folderExists', 'A folder named “{0}” already exists.', existing.name));
+					return;
+				}
+				this.save([...folders, { name, items: [], modifiedAt: Date.now() }]);
+				this.accessibility.status(localize('sessions.artifacts.folderCreated', 'Created folder “{0}”.', name));
+			},
+		};
 	}
 
 	actions(id: string): readonly IAction[] {
@@ -67,30 +118,12 @@ export class ArtifactFolders {
 			class: 'ash-artifacts-no-folder', labelDescription: localize('sessions.artifacts.noFolderDetail', 'Moves it out of any folder.'),
 			enabled: true, checked: !current, run: () => move(),
 		};
-		const create = (query: string): IAction => ({
-			id: 'sessions.artifacts.newFolder', tooltip: '', enabled: true,
-			label: query ? localize('sessions.artifacts.createFolder', 'Create “{0}”', query) : localize('sessions.artifacts.newFolder', 'New folder'),
-			run: async () => {
-				let name = query;
-				if (!name) {
-					const result = await this.dialogs.input({
-						message: localize('sessions.artifacts.newFolder', 'New folder'),
-						inputs: [{ placeholder: localize('sessions.artifacts.folderName', 'Folder name') }],
-						primaryButton: localize('sessions.artifacts.create', 'Create'),
-					});
-					if (!result.confirmed) return;
-					name = result.values?.[0]?.trim() ?? '';
-				}
-				if (!isArtifactName(name)) throw new Error(localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.'));
-				move(name);
-			},
-		});
 		const search = new FolderSearchAction(query => {
-			if (!query) return Separator.join([none], destinations, [create('')]);
+			if (!query) return Separator.join([none], destinations, [this.createAction('', move)]);
 			const lower = query.toLocaleLowerCase();
 			const matches = destinations.filter(item => item.label.toLocaleLowerCase().includes(lower));
 			const exact = matches.find(item => item.label.toLocaleLowerCase() === lower);
-			return exact ? [exact, ...matches.filter(item => item !== exact)] : Separator.join(matches, [create(query)]);
+			return exact ? [exact, ...matches.filter(item => item !== exact)] : Separator.join(matches, [this.createAction(query, move)]);
 		});
 		return [search, ...search.results('')];
 	}

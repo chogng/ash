@@ -515,6 +515,13 @@ export class DataEditorWidget extends Disposable {
 		card.append(footer);
 	}
 
+	canInsertAssetText(): boolean { return !this.refreshing; }
+
+	insertAssetText(text: string): void {
+		this.switchTo('dashboard');
+		this.commands().addText(text);
+	}
+
 	private commands() {
 		const version = this.source.version.get();
 		return visualActions(this.source, this.selected, this.quickInput, (widgets, queries, index, sourceId) => {

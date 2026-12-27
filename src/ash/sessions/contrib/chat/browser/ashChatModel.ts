@@ -1,6 +1,6 @@
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import { ArtifactAssetComposer } from './artifactAssetComposer.js';
-import { assetDocumentId, IArtifactAssetAccess } from '../../artifact/browser/artifactAssetAccess.js';
+import { assetDocumentId, IArtifactAssetAccess } from '../../assets/browser/artifactAssetAccess.js';
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';

@@ -910,7 +910,7 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 });
 
 for (const kind of chatCreationKinds) test(`Artifact chat shares approved assets when creating and editing ${kind}`, async () => {
-	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
+	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
 	const asset = { id: 'note', title: 'Brief', text: 'Private text', kind: 'text' as const, pinned: false, addedAt: 1 };
 	const collection = { id: 'notes', name: 'Notes', assetIds: new Set([asset.id]) };
 	const resource = URI.file('/drafts/work');
@@ -951,7 +951,7 @@ for (const kind of chatCreationKinds) test(`Artifact chat shares approved assets
 
 test('Slides chat shares only mentioned assets through a private turn grant and keeps the pinned collection for later messages', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
-	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
+	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
 	const ref = { sessionId: f.session.sessionId, threadId: 'A', bindingId: 'first' };
 	await saveArtifactSessionBinding(f.storage, { ...ref, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	using services = new InstantiationService();
@@ -1011,7 +1011,7 @@ test('Slides chat shares only mentioned assets through a private turn grant and 
 });
 
 test('Artifact chat disambiguates duplicate asset names and pages long text without splitting Unicode characters', async () => {
-	const { ArtifactAssetAccess, artifactAssetReferences, mentionedArtifactAssets } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
+	const { ArtifactAssetAccess, artifactAssetReferences, mentionedArtifactAssets } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
 	const text = '海岸'.repeat(1999) + '🚲' + '🌊'.repeat(12002);
 	const asset = { id: 'first', title: 'Trip', text, kind: 'text' as const, pinned: false, addedAt: 1 };
 	const snapshot = { assets: [asset, { ...asset, id: 'second', text: 'Private' }], collections: [], pins: new Map<string, string>() };

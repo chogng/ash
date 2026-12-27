@@ -136,7 +136,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 		await sidePanel.press('Enter');
 		await artifacts.press('Enter');
-		await expect(page.locator('.ash-artifacts-home')).toBeVisible();
+		await expect(page.locator('.ash-library-home')).toBeVisible();
 		await expect(sessions).toBeHidden();
 		await expect(editor).toBeVisible();
 		await page.locator('.ash-artifacts-card.docs:not([data-artifact-example])').filter({ hasText: locale === 'en' ? 'Untitled' : '未命名' }).first().click();

@@ -32,6 +32,7 @@ interface CardPreview {
 export interface ArtifactCardWidgetOptions {
 	readonly onOpen: () => void;
 	readonly actions?: ArtifactCardActions;
+	readonly showFolder?: boolean;
 	readonly catalog?: Pick<ArtifactCatalog, 'getPreview'>;
 	/** A grid can share one observer and keep the mounted preview across reordering. */
 	readonly observe?: (cover: Element, onVisibility: (visible: boolean) => void) => IDisposable;
@@ -48,7 +49,8 @@ export class ArtifactCardWidget extends Disposable {
 	private readonly button: Button;
 	private readonly date: HTMLTimeElement;
 	private menu?: SubmenuEntryActionViewItem;
-	private displayedPreview?: CardPreview;
+	private readonly coverPreview?: ArtifactCardPreview;
+	private readonly showFolder: boolean;
 
 	constructor(
 		parent: HTMLElement,
@@ -59,6 +61,7 @@ export class ArtifactCardWidget extends Disposable {
 		super();
 		const { ownerDocument } = parent;
 		this.id = artifactCardId(card);
+		this.showFolder = options.showFolder ?? true;
 		this.element = h(ownerDocument, 'div', { className: 'ash-artifacts-item' });
 		parent.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
@@ -89,13 +92,13 @@ export class ArtifactCardWidget extends Disposable {
 		button.append(this.date);
 
 		if (options.actions) this.createToolbar(options.actions);
-		if (card.createPreview) this.observePreview(cover, options);
+		if (card.createPreview) this.coverPreview = this._register(new ArtifactCardPreview(cover, card, options));
 	}
 
 	updateDate(): void {
 		const { modifiedAt, createdAt, showDetailWithDate, detail, folder } = this.card;
 		const formatted = artifactDate(modifiedAt ?? createdAt);
-		const label = (showDetailWithDate ? detail + ' · ' : '') + (folder ? folder + ' · ' : '') + formatted.label;
+		const label = (showDetailWithDate ? detail + ' · ' : '') + (this.showFolder && folder ? folder + ' · ' : '') + formatted.label;
 		if (this.date.textContent !== label) this.date.textContent = label;
 		if (this.date.title !== formatted.title) this.date.title = formatted.title;
 	}
@@ -113,9 +116,56 @@ export class ArtifactCardWidget extends Disposable {
 
 	hideMenu(): void { this.menu?.hide(); }
 
+	get preview(): CardPreview | undefined { return this.coverPreview?.preview; }
+
+	private createToolbar(actions: ArtifactCardActions): void {
+		const { element: item, card, instantiation } = this;
+		const contextMenus = instantiation.get(IContextMenuService);
+		const context = this._register(instantiation.get(IContextKeyService).getContextKeyService(item).createScoped(item));
+		const target = actions.bind(card, item, context, this._store);
+		const toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, item, Menus.ArtifactCardToolbar, {
+			ariaLabel: card.title, contextKeyService: context,
+			menuOptions: { arg: target, preserveEmptySubmenus: true },
+			actionViewItemProvider: (action, options) => {
+				if (!(action instanceof SubmenuItemAction) || action.item.submenu !== Menus.ArtifactCardContext) return undefined;
+				return this.menu = new SubmenuEntryActionViewItem(action, {
+					showContextMenu: delegate => contextMenus.showContextMenu({
+						...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading-with-trailing-check',
+						menuTarget: { element: item }, getActionViewItem: folderSearchViewItem,
+						getMenuClassName: () => 'ash-artifacts-card-menu', submenuClassName: 'ash-artifacts-folder-menu',
+					}),
+				}, { ...options, iconOnly: true, buttonPresentation: 'secondary', buttonClassName: 'ash-artifacts-more' },
+					() => actions.getActions(card, action.actions));
+			},
+		} satisfies IMenuWorkbenchToolBarOptions));
+		toolbar.element.classList.add('ash-artifacts-card-toolbar');
+		const updateLabel = () => this.menu?.setLabel(this.menu.action.label, localize('sessions.artifacts.more', 'More actions for {0}', card.title));
+		updateLabel();
+		this._register(toolbar.onDidChangeMenuItems(updateLabel));
+		this._register(addDisposableListener(item, 'contextmenu', event => {
+			stopEvent(event);
+			this.menu?.show();
+		}));
+		this._register(addDisposableListener(item, 'keydown', event => {
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			stopEvent(event);
+			this.menu?.show(true);
+		}));
+	}
+}
+
+/** Cards and folder thumbnails share cancellation, caching and visibility tracking. */
+export class ArtifactCardPreview extends Disposable {
+	private displayedPreview?: CardPreview;
+
 	get preview(): CardPreview | undefined { return this.displayedPreview; }
 
-	private observePreview(cover: HTMLElement, { catalog, observe, preview }: ArtifactCardWidgetOptions): void {
+	constructor(
+		cover: HTMLElement,
+		private readonly card: ArtifactCard,
+		{ catalog, observe, preview }: Pick<ArtifactCardWidgetOptions, 'catalog' | 'observe' | 'preview'>,
+	) {
+		super();
 		if (preview) {
 			this.displayedPreview = preview;
 			cover.append(preview.content);
@@ -151,40 +201,5 @@ export class ArtifactCardWidget extends Disposable {
 		} catch {
 			// A missing or unsupported preview must not prevent opening the artifact.
 		}
-	}
-
-	private createToolbar(actions: ArtifactCardActions): void {
-		const { element: item, card, instantiation } = this;
-		const contextMenus = instantiation.get(IContextMenuService);
-		const context = this._register(instantiation.get(IContextKeyService).getContextKeyService(item).createScoped(item));
-		const target = actions.bind(card, item, context, this._store);
-		const toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, item, Menus.ArtifactCardToolbar, {
-			ariaLabel: card.title, contextKeyService: context,
-			menuOptions: { arg: target, preserveEmptySubmenus: true },
-			actionViewItemProvider: (action, options) => {
-				if (!(action instanceof SubmenuItemAction) || action.item.submenu !== Menus.ArtifactCardContext) return undefined;
-				return this.menu = new SubmenuEntryActionViewItem(action, {
-					showContextMenu: delegate => contextMenus.showContextMenu({
-						...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading-with-trailing-check',
-						menuTarget: { element: item }, getActionViewItem: folderSearchViewItem,
-						getMenuClassName: () => 'ash-artifacts-card-menu', submenuClassName: 'ash-artifacts-folder-menu',
-					}),
-				}, { ...options, iconOnly: true, buttonPresentation: 'secondary', buttonClassName: 'ash-artifacts-more' },
-					() => actions.getActions(card, action.actions));
-			},
-		} satisfies IMenuWorkbenchToolBarOptions));
-		toolbar.element.classList.add('ash-artifacts-card-toolbar');
-		const updateLabel = () => this.menu?.setLabel(this.menu.action.label, localize('sessions.artifacts.more', 'More actions for {0}', card.title));
-		updateLabel();
-		this._register(toolbar.onDidChangeMenuItems(updateLabel));
-		this._register(addDisposableListener(item, 'contextmenu', event => {
-			stopEvent(event);
-			this.menu?.show();
-		}));
-		this._register(addDisposableListener(item, 'keydown', event => {
-			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-			stopEvent(event);
-			this.menu?.show(true);
-		}));
 	}
 }

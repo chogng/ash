@@ -2,6 +2,8 @@ import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { canvasModes } from '../common/canvasKinds.js';
 import { openCanvasDocument } from './canvasOpener.js';
 import { canvasVersions } from './canvasVersions.js';
+import type { AssetsPanel, AssetTarget } from '../../assets/browser/assetsPanel.js';
+import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
 import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
 import './canvasWorkspace.css';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
@@ -62,6 +64,7 @@ const CanvasWorkspaceOffersOpen = new RawContextKey<boolean>('sessions.artifacts
 export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 	public domNode!: HTMLElement;
 	protected editor!: CanvasEditorWidget;
+	protected assetsPanel!: AssetsPanel;
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	protected contentDomNode!: HTMLElement;
 	private toolbarContext: IContextKeyService | undefined;
@@ -150,6 +153,22 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 			: [exportSvg];
 		this.editor.toolbar.actions.context = this;
 		this.createModeContent(scopedInstantiation);
+		this.assetsPanel = this._register(scopedInstantiation.createInstance(ArtifactAssetMount, this, this.contentDomNode, {
+			get documentId() { return document.model.value.documentId; },
+			supportsImages: true,
+			dropTarget: this.editor.assetDropTarget,
+			canInsert: event => this.editor.canInsertAsset(event),
+			insert: (asset, event) => this.editor.insertAsset(asset, event),
+			focus: () => this.focus(),
+			layout: () => this.editor.layout({ width: this.editor.domNode.clientWidth, height: this.editor.domNode.clientHeight }),
+			reveal: () => this.revealAssets(),
+		} satisfies AssetTarget)).panel;
+		let documentId = document.model.value.documentId;
+		this._register(document.model.onDidChange(() => {
+			if (documentId === document.model.value.documentId) return;
+			documentId = document.model.value.documentId;
+			this.assetsPanel.restorePinnedCollection();
+		}));
 		if (document.artifactKind) { this.initialFrame = document.model.value.shapes[0]?.id; }
 		const editorMode = getCanvasDocumentOptions(document.kind)?.initialMode;
 		if (editorMode) { this.editor.setMode(editorMode); }
@@ -173,6 +192,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		return action;
 	}
 
+	protected revealAssets(): boolean { return false; }
 	protected createModeContent(_instantiation: IInstantiationService): void { }
 	protected bindToolbarContext?(contextKeys: IContextKeyService): () => void;
 	protected addFrame(width: number, height: number, children: readonly CanvasShape[] = [], undoGroup?: object): string {
@@ -185,6 +205,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		return frame.id;
 	}
 	protected setToolbarActive(active: boolean): void {
+		this.assetsPanel.setActive(active);
 		this.activeWorkspace?.set(active ? this.document.mode : undefined);
 	}
 	public setVisible(visible: boolean): void {
@@ -195,7 +216,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 	}
 	public layout(dimension: IDimension): void {
 		this.domNode.classList.toggle('narrow', dimension.width < 600);
-		this.editor.layout(dimension);
+		this.editor.layout({ width: this.editor.domNode.clientWidth || dimension.width, height: dimension.height });
 	}
 	protected revealInitialShape(id: string): void { this.editor.revealShape(id); }
 	public revealInitialContent(): void {

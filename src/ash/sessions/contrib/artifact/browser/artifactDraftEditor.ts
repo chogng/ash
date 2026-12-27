@@ -16,6 +16,9 @@ import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
+import { assetDocumentId } from '../../assets/browser/artifactAssetAccess.js';
+import type { AssetTarget } from '../../assets/browser/assetsPanel.js';
+import { ArtifactAssetMount } from './artifactAssets.js';
 import { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPinService } from './artifactPinService.js';
@@ -30,6 +33,8 @@ export interface ArtifactDraftWidget extends IDisposable {
 	readonly domNode: HTMLElement;
 	readonly source: ArtifactDraft;
 	layout?(width: number): void;
+	canInsertAssetText(): boolean;
+	insertAssetText(text: string): void;
 	hideMenus(): void;
 	setTitle(title: string): void;
 	focus(): void;
@@ -46,6 +51,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	protected abstract versions(source: ArtifactDraft): ArtifactVersionTarget;
 	private body!: HTMLElement;
 	protected artifactEditorToolbar!: ArtifactEditorToolbar;
+	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly widget = this._register(new MutableDisposable<W>());
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: ArtifactDraft | undefined;
@@ -120,6 +126,14 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		const title = this.getDocumentTitle(source);
 		const widget = this.widget.value = this.createWidget(document, title, source);
 		this.body.append(widget.domNode);
+		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, widget, this.body, {
+			documentId: assetDocumentId(input.resource),
+			supportsImages: false,
+			canInsert: () => widget.canInsertAssetText(),
+			insert: asset => { if (asset.kind === 'text') widget.insertAssetText(asset.text); },
+			focus: () => widget.focus(),
+			layout: () => widget.layout?.(widget.domNode.clientWidth - 48),
+		} satisfies AssetTarget);
 		this.artifactEditorToolbar.toolbar.context = widget;
 		this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, source.kind);
 		widget.layout?.(this.body.clientWidth - 48);
@@ -139,6 +153,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			this.artifactEditorToolbar.toolbar.context = undefined;
 		}
 		this.titleObserver.clear();
+		this.assets.clear();
 		this.widget.clear();
 		this.source = undefined;
 	}
@@ -147,12 +162,14 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			this.artifactEditorToolbar.resetTitleInteraction();
 			this.widget.value?.hideMenus();
 		}
+		this.assets.value?.panel.setActive(visible);
 		super.setVisible(visible);
 	}
 	override layout(dimension: IDimension): void {
 		this.body.style.width = `${dimension.width}px`;
 		this.body.style.height = `${dimension.height}px`;
-		this.widget.value?.layout?.(dimension.width - 48);
+		const widget = this.widget.value;
+		widget?.layout?.((widget.domNode.clientWidth || dimension.width) - 48);
 	}
 	override focus(): void { this.widget.value?.focus(); }
 	public static getFocused(element: HTMLElement): ArtifactDraftEditor | undefined {

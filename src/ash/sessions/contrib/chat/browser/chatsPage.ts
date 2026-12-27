@@ -1,0 +1,74 @@
+import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun, autorunWithStore, observableValue } from '../../../../base/common/observable.js';
+import { localize } from '../../../../nls.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import type { ILibraryPage, LibraryPageHost } from '../../../browser/ui/libraryPage.js';
+import { RecentChats } from '../../projects/browser/views/projectRecents.js';
+import './chatsPage.css';
+
+export class ChatsPage extends Disposable implements ILibraryPage {
+	static get title(): string { return localize('sessions.list.chats', 'Chats'); }
+	private readonly visible = observableValue(this, false);
+	private readonly results: HTMLElement;
+
+	constructor(
+		{ viewport, search, actions, content, panelId }: LibraryPageHost,
+		@IInstantiationService instantiation: IInstantiationService,
+		@IChatWorkspaceListModel model: IChatWorkspaceListModel,
+		@ICommandService commands: ICommandService,
+		@INotificationService notifications: INotificationService,
+	) {
+		super();
+		this.results = content;
+		content.classList.add('ash-library-chats');
+		this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.add, label: localize('sessions.library.newChat', 'New chat'),
+			onClick: () => void commands.executeCommand('sessions.newSession').catch(error => notifications.error(error)),
+		}));
+		const input = this._register(new SessionsSearchBox(search, localize('sessions.library.searchChats', 'Search chats'), { ariaControls: panelId }));
+		const { ownerDocument } = viewport;
+		const message = h(ownerDocument, 'p', { className: 'ash-chats-empty', attributes: { role: 'status' } });
+		const rows = h(ownerDocument, 'div');
+		content.append(rows, message);
+		const query = observableValue(this, '');
+		this._register(input.onDidChange(value => query.set(value.trim().toLocaleLowerCase())));
+		this._register(autorunWithStore((reader, store) => {
+			if (!this.visible.read(reader)) return;
+			store.add(model.attach(getWindow(viewport), () => this.visible.get()));
+			const list = store.add(instantiation.createInstance(RecentChats, rows));
+			store.add(autorun(r => {
+				const snapshot = model.snapshot.read(r);
+				const filter = query.read(r);
+				// Pinned, grouped and project rows can all point to the same conversation.
+				const chats = snapshot.sections.flatMap(section => [...section.rows, ...section.projects.flatMap(project => project.rows)]);
+				chats.push(...(snapshot.forkEntries ?? []));
+				const matches = chats.filter(chat => chat.title.toLocaleLowerCase().includes(filter));
+				list.setRows(matches);
+				message.hidden = matches.length > 0;
+				message.textContent = snapshot.loading ? localize('sessions.library.loadingChats', 'Loading chats…')
+					: filter ? localize('sessions.library.noMatches', 'No matching chats.') : localize('sessions.library.noChats', 'Your chats will appear here.');
+			}));
+			store.add(addDisposableListener(viewport, 'scroll', () => {
+				if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 100) model.loadMore?.();
+			}));
+		}));
+	}
+
+	setVisible(visible: boolean): void { this.visible.set(visible); }
+
+	getAccessibilityHelp(): string {
+		return localize('sessions.chats.catalogHelp', 'In Chats, search by title and press Enter on a chat to open it.');
+	}
+
+	getAccessibleContent(): string {
+		return [ChatsPage.title, this.results.innerText].join('\n');
+	}
+}

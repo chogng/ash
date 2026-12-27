@@ -1,0 +1,33 @@
+.ash-assets-panel:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: min(284px, 42%);
+	min-width: 0;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size160);
+	flex: none;
+	container-type: inline-size;
+	background: var(--ash-editor-background);
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-input-border);
+}
+.ash-assets-panel-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.ash-assets-panel-heading h2 {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-medium);
+	margin: 0;
+}
+.ash-asset-drop-target {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+@container (width < 220px) {
+	.ash-assets-panel .ash-saved-assets.picker .ash-asset-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

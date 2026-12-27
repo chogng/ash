@@ -1,4 +1,5 @@
 import './canvasDrafts.js';
+import './canvasAssetActions.js';
 import './canvasEditorCommands.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import './canvasCatalog.js';

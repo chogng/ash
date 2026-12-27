@@ -455,7 +455,7 @@ suite('Sessions input stack browser layout', () => {
 			await expect(input).toBeFocused();
 			await expect(pill).toHaveAttribute('data-artifact-kind', kind);
 			await expect(form.locator('.view-lines')).toHaveText('Keep this draft');
-			await expect(page.locator('.ash-artifacts')).toBeHidden();
+			await expect(page.locator('.ash-library')).toBeHidden();
 		}
 		await pill.getByRole('button').click();
 		await expect(pill).toHaveCount(0);
@@ -587,7 +587,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(form.locator('.view-lines')).not.toContainText('Parked draft');
 	});
 
-	test('the session Chat gallery returns to the selected draft', async () => {
+	test('the session Chat gallery returns to the selected draft after switching library tabs', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog&search');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -597,6 +597,10 @@ suite('Sessions input stack browser layout', () => {
 		await form.getByRole('textbox').focus();
 		await page.keyboard.insertText('Session draft');
 		await nav.getByRole('button', { name: 'Your library', exact: true }).click();
+		const tabs = page.getByRole('tablist', { name: 'Your library' });
+		await tabs.getByRole('tab', { name: 'Chats' }).click();
+		await expect(page.getByRole('searchbox', { name: 'Search chats' })).toBeVisible();
+		await tabs.getByRole('tab', { name: 'Artifacts' }).click();
 		await page.locator('.ash-new-artifact-button[data-creation-kind="motion"]').click();
 		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'motion');
 		await expect(form.locator('.view-lines')).toContainText('Session draft');

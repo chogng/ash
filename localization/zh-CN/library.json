@@ -1,0 +1,9 @@
+{
+  "ash": {
+    "sessions.library.title": "资源库",
+    "sessions.library.help": "用左右方向键在标签页之间移动，按 Enter 或空格键打开。",
+    "sessions.library.verbosityTitle": "资源库辅助功能帮助",
+    "sessions.library.verbosityInvalid": "资源库辅助功能详细程度必须为布尔值。",
+    "sessions.library.verbosityDescription": "在资源库中提示如何打开辅助功能帮助。"
+  }
+}

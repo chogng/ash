@@ -25,14 +25,14 @@ import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.
 import { canvasBounds, type CanvasBounds, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasImageCopy, CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import type { CanvasFrameNavigator } from '../canvasFrameNavigator.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { CanvasMediaPreview } from '../rendering/canvasMedia.js';
 import { CanvasViewport } from '../../../canvas/common/canvasViewport.js';
 import { CanvasEditorInputController } from '../controller/canvasEditorInputController.js';
-import { ISavedAssets } from '../../../artifact/browser/savedAssets.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/widget/artifactContextMenu.js';
 import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
 import { CanvasEditorActions, canvasInteraction } from '../canvasEditorActions.js';
@@ -41,6 +41,8 @@ import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawing
 const KEYBOARD_ZOOM_FACTOR = 1.2;
 const KEYBOARD_PAN_DISTANCE = 60;
 const focusedViews = new WeakMap<Element, CanvasEditorWidget>();
+
+type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasImageCopy & { readonly kind: 'image'; });
 
 interface PageView {
 	readonly pages: CanvasFrameNavigator;
@@ -80,7 +82,7 @@ export class CanvasEditorWidget extends Disposable {
 		public readonly workingCopy: CanvasWorkingCopy,
 		contributionsFactory: CanvasEditorContributionFactory,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IInstantiationService private readonly instantiationService: IInstantiationService,
+		@IInstantiationService instantiationService: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
@@ -104,7 +106,7 @@ export class CanvasEditorWidget extends Disposable {
 			canvasDomNode: this.canvas.domNode,
 			viewport: this.camera,
 			overlayDomNode: this.canvas.overlayDomNode,
-			toDesignPoint: point => { const rect = this.canvas.domNode.getBoundingClientRect(); return this.camera.toWorld({ x: point.clientX - rect.left, y: point.clientY - rect.top }); },
+			toDesignPoint: point => this.toDesignPoint(point),
 			workingCopy,
 			commands: this.commands,
 			selection: this.selection,
@@ -113,7 +115,6 @@ export class CanvasEditorWidget extends Disposable {
 			getMode: () => this.mode,
 			setTool: tool => this.setTool(tool),
 			editText: (id, returnTo) => this.text.edit(id, returnTo),
-			insertTextAtCaret: text => this.text.insertText(text),
 			ensureVisible: bounds => this.ensureVisible(bounds),
 			importVideo: () => this.importMedia('video'),
 			finishEditing: () => { this.text.finish(); this.cancelGesture(); },
@@ -472,6 +473,69 @@ export class CanvasEditorWidget extends Disposable {
 		return this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 });
 	}
 
+	public get assetDropTarget(): HTMLElement { return this.canvas.domNode; }
+
+	private toDesignPoint(point: { clientX: number; clientY: number; }): CanvasPoint {
+		const rect = this.canvas.domNode.getBoundingClientRect();
+		return this.camera.toWorld({ x: point.clientX - rect.left, y: point.clientY - rect.top });
+	}
+
+	public canInsertAsset(event?: DragEvent): boolean {
+		if (this.isDisposed || !this.visible || this.workingCopy.isBusy || (this.interaction !== 'edit' && this.mode !== CanvasEditorMode.Motion) || this.pageView?.pages.isPresenting) return false;
+		const frame = this.pageView?.pages.selectedFrame;
+		if (!event || !frame) return true;
+		const point = this.toDesignPoint(event);
+		return point.x >= frame.x && point.y >= frame.y && point.x <= frame.x + frame.width && point.y <= frame.y + frame.height;
+	}
+
+	/** A panel can resize the viewport. Keep click insertion in the selected frame. */
+	private selectedAssetFrame() {
+		if (!this.selection.ids.size) return undefined;
+		const entries = getCanvasShapeEntries(this.workingCopy.model.value.shapes);
+		const selected = entries.find(entry => this.selection.ids.has(entry.shape.id));
+		if (!selected) return undefined;
+		const frame = selected.world.kind === 'frame' ? selected.world : entries.find(entry =>
+			entry.world.kind === 'frame' && selected.ancestors.includes(entry.shape.id))?.world;
+		return frame?.kind === 'frame' && !frame.instance && frame.component?.kind !== 'set' ? frame : undefined;
+	}
+
+	public async insertAsset(asset: CanvasInsert, event?: DragEvent): Promise<void> {
+		const page = this.pageView?.pages.selectedFrame;
+		const frame = page ?? (event ? undefined : this.selectedAssetFrame());
+		const point = event ? this.toDesignPoint(event) : frame ? { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 } : this.viewportCenter();
+		const target = event ? hitTestCanvasShapes(page ? [page] : this.workingCopy.model.value.shapes, point) : undefined;
+		if (asset.kind === 'text' && (!event || target?.kind === 'text' && isElement(event.target) && event.target.closest('[contenteditable=true]'))
+			&& this.text.insertText(asset.text)) return;
+		this.setTool(CanvasTool.Select);
+		let id: string | undefined;
+		if (asset.kind === 'image') {
+			const slot = target?.kind === 'rectangle' && target.imagePlaceholder ? target
+				: !event ? frame?.children.find(child => child.kind === 'rectangle' && child.imagePlaceholder && child.visible !== false) : undefined;
+			const replace = target?.kind === 'image' && !this.commands.components.isInstanceChild(target.id)
+				&& !this.workingCopy.model.value.assets.find(item => item.id === target.assetId)?.versions.some(version => version.id === target.assetVersionId && version.video);
+			id = await this.workingCopy.insertImageCopy(asset, replace ? { imageId: target.id } : slot ? { placeholderId: slot.id } : point);
+			if (!this.canInsertAsset() || this.pageView?.pages.selectedId !== page?.id) return;
+		} else {
+			id = generateUuid();
+			const width = Math.min(frame?.width ?? 460, 460);
+			const fontSize = 32;
+			this.commands.insertShape({
+				id, kind: 'text', text: asset.text, width, height: 40, fontSize, rotation: 0,
+				x: frame ? Math.max(frame.x, Math.min(point.x - width / 2, frame.x + frame.width - width)) : point.x - width / 2,
+				y: frame ? Math.max(frame.y, Math.min(point.y - 20, frame.y + frame.height - 40)) : point.y - 20,
+				textAutoResize: 'height', fill: '#242424',
+			});
+		}
+		if (id) {
+			this.selectShape(id);
+			if (!page && !event) {
+				const inserted = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === id);
+				if (inserted) this.ensureVisible(inserted.world);
+			}
+		}
+		this.focus();
+	}
+
 	public importImage(): Promise<void> { return this.importMedia('image'); }
 
 	private async importMedia(kind: 'image' | 'video'): Promise<void> {
@@ -619,25 +683,6 @@ export class CanvasEditorWidget extends Disposable {
 		this.contextMenu.show({ anchor, actions: this.getContextMenuActions(), restoreFocus, autoSelectFirstItem: isElement(anchor) });
 	}
 
-	private saveAssetActions(shape: CanvasShape | undefined): IAction[] {
-		if (shape?.kind !== 'image' && shape?.kind !== 'text') return [];
-		const library = this.instantiationService.getOptional(ISavedAssets);
-		if (!library) return [];
-		const save = (run: () => Promise<void>) => this.action('saveToLibrary', localize('sessions.assets.saveSelection', 'Save to library'), async () => {
-			try {
-				await run();
-				this.notifications.info(localize('sessions.assets.saved', 'Saved to Your library · Assets'));
-			} catch (error) {
-				this.notifications.error(String(error));
-			}
-		}, !this.workingCopy.isBusy);
-		if (shape.kind === 'text') return shape.text.trim() ? [save(() => library.addText(shape.text))] : [];
-		const image = this.workingCopy.model.value.assets.find(asset => asset.id === shape.assetId);
-		const version = image?.versions.find(item => item.id === shape.assetVersionId);
-		if (!image || !version || version.video) return [];
-		return [save(() => library.addImage(new Blob([new Uint8Array(this.workingCopy.readMedia(version))], { type: version.mediaType }), image.name))];
-	}
-
 	private getContextMenuActions(): readonly IAction[] {
 		const shapes = this.workingCopy.model.value.shapes;
 		const selected = this.selectedShape;
@@ -648,7 +693,7 @@ export class CanvasEditorWidget extends Disposable {
 			this.action('delete', localize('sessions.design.delete', 'Delete'), () => this.deleteSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('selectAll', localize('sessions.design.selectAll', 'Select all'), () => this.selectAll(), !this.workingCopy.isBusy && shapes.length > 0),
 			this.action('duplicate', localize('sessions.design.duplicate', 'Duplicate'), () => this.duplicateSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			...this.saveAssetActions(selected),
+			...(selected ? [...this.contributions.byId.values()].flatMap(feature => feature.getSelectionActions?.(selected) ?? []) : []),
 			this.action('bringToFront', localize('sessions.design.bringToFront', 'Bring to front'), () => this.reorderSelected('front'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('sendToBack', localize('sessions.design.sendToBack', 'Send to back'), () => this.reorderSelected('back'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('addAutoLayout', localize('sessions.design.addAutoLayout', 'Add auto layout'), () => this.addAutoLayout(), !this.workingCopy.isBusy && this.commands.canAddAutoLayout(this.selection.ids)),

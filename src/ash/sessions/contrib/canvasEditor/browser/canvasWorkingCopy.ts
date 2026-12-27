@@ -34,6 +34,8 @@ import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessio
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
+export type CanvasImageCopy = { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; };
+
 type MediaTarget = CanvasPoint | { readonly placeholderId: string; } | { readonly imageId: string; };
 
 function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
@@ -316,7 +318,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return this.runImageImport(token => this.placeImage(metadata, center, token));
 	}
 
-	public insertImageCopy(image: { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; }, target: MediaTarget): Promise<string | undefined> {
+	public insertImageCopy(image: CanvasImageCopy, target: MediaTarget): Promise<string | undefined> {
 		return this.runImageImport(async token => {
 			const bytes = new Uint8Array(await image.blob.arrayBuffer());
 			const sha256 = await hashCanvasMedia(bytes);

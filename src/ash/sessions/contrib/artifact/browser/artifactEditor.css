@@ -9,12 +9,8 @@
 	font-size: var(--ash-fontSize-body1);
 	outline: none;
 }
-.ash-artifacts[hidden],
-.ash-artifacts-home[hidden] {
+.ash-artifacts[hidden] {
 	display: none;
-}
-.ash-artifacts-home > .ash-scrollbar-viewport > .ash-scrollbar-content {
-	display: flex;
 }
 .ash-artifact-popout {
 	display: flex;
@@ -69,88 +65,4 @@
 	display: grid;
 	place-content: center;
 	height: 100%;
-}
-.ash-artifacts .ash-catalog-toolbar {
-	flex-basis: 100%;
-}
-.ash-artifacts .ash-catalog-header {
-	row-gap: var(--ash-spacing-size160);
-	margin-bottom: var(--ash-spacing-size240);
-}
-.ash-library-search {
-	width: min(240px, 100%);
-	min-width: 0;
-	margin-inline-start: auto;
-}
-.ash-library-search > [hidden],
-.ash-library-actions > [hidden] {
-	display: none;
-}
-.ash-library-tools {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size120);
-}
-.ash-library-chats .ash-project-recent {
-	height: var(--ash-spacing-size400);
-}
-.ash-library-chats .ash-project-recent time {
-	font-size: var(--ash-fontSize-label1);
-}
-.ash-artifacts-actions {
-	--ash-actionBar-gap: var(--ash-spacing-size80);
-
-	align-items: center;
-}
-.ash-artifacts
-	.ash-catalog-scroll
-	> .ash-scrollbar-viewport
-	> .ash-scrollbar-content {
-	display: flex;
-}
-.ash-artifacts-results {
-	display: flex;
-	flex-direction: column;
-	flex: 1 0 auto;
-	gap: var(--ash-spacing-size200);
-}
-.ash-artifacts-work-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-	gap: var(--ash-spacing-size320) var(--ash-spacing-size200);
-}
-.list-view .ash-artifacts-work-grid {
-	grid-template-columns: minmax(0, 1fr);
-	gap: var(--ash-spacing-size40);
-}
-.ash-artifacts-empty {
-	margin: 0;
-	color: var(--ash-description-foreground);
-	line-height: 1.5;
-}
-.ash-artifacts.compact .ash-library-search {
-	width: 100%;
-}
-
-.ash-artifacts-actions .ash-segmented-control-icon {
-	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
-	--ash-description-foreground: var(--ash-foreground);
-}
-.ash-artifacts-sort,
-.ash-assets-filter {
-	position: relative;
-}
-.ash-artifacts-actions.filtered
-	:is(.ash-artifacts-sort, .ash-assets-filter)::after {
-	position: absolute;
-	inset-block-start: var(--ash-spacing-size40);
-	inset-inline-end: var(--ash-spacing-size40);
-	width: var(--ash-spacing-size60);
-	height: var(--ash-spacing-size60);
-	border-radius: var(--ash-cornerRadius-circle);
-	background: var(--ash-focusBorder);
-	content: "";
-	pointer-events: none;
 }

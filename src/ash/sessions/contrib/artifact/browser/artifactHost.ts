@@ -1,4 +1,4 @@
-import { IArtifactAssetAccess } from './artifactAssetAccess.js';
+import { IArtifactAssetAccess } from '../../assets/browser/artifactAssetAccess.js';
 import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { createChatArtifact } from './newArtifactAction.js';

@@ -14,8 +14,8 @@ import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/w
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
 import { getActiveArtifactBinding, onDidChangeDraftArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import { ISavedAssets, artifactAssetSnapshot, type AssetCollection } from '../../artifact/browser/savedAssets.js';
-import { assetDocumentId, IArtifactAssetAccess, mentionedArtifactAssets, artifactAssetReferences, type ArtifactAssetReference } from '../../artifact/browser/artifactAssetAccess.js';
+import { ISavedAssets, artifactAssetSnapshot, type AssetCollection } from '../../assets/browser/savedAssets.js';
+import { assetDocumentId, IArtifactAssetAccess, mentionedArtifactAssets, artifactAssetReferences, type ArtifactAssetReference } from '../../assets/browser/artifactAssetAccess.js';
 import type { AshChatModel } from './ashChatModel.js';
 import './media/artifactAssetComposer.css';
 

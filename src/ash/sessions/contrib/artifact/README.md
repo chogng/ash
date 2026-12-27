@@ -1,18 +1,8 @@
 # Artifacts
 
-活动栏的“资源库”包含 Artifacts、聊天和素材三个标签页。Artifacts 默认展示七张彩色新建卡片。选择“收起”后，可从右上角的“新建”菜单使用这些卡片，或选择“固定到页面”恢复整行。固定状态随用户配置保存。搜索或筛选时卡片暂时收起，清除条件后恢复用户的选择。聊天页按最近活动展示对话。三个标签页分别保留搜索内容。
+[作品页](browser/artifactsPage.ts) 注册到[资源库](../library/README.md)，默认展示七张彩色新建卡片。右上角的“新建”菜单可以创建作品或文件夹，也可收起或显示新建快捷入口。页面会记住这个选择。搜索、筛选或进入文件夹时，页面会暂时隐藏快捷入口。
 
-Artifacts 用于继续编辑作品。素材页收纳可反复使用的内容，例如演示稿用到的照片、数据文件和文案。导入、拖入或粘贴文件时，PNG、JPEG 和 WebP 图片按图片保存，其他文件按原文件保存。直接添加或粘贴的文字按文本保存。在“筛选素材”菜单中打开“类型”，可按图片、文件或文本筛选。打开文件卡片可另存原文件。
-
-在聊天中选中文字或加载图片后，选择“存到资源库”即可收藏。也可在 Slides 或 Design 中右键点击文本框或图片，选择“存到资源库”保存文字或原图。素材保存在当前设备的用户配置中。打开卡片可编辑名称或文本，卡片下方提供置顶和移除操作。
-
-素材页将素材集显示为文件夹，未加入素材集的素材直接显示在旁边。可将素材拖入文件夹，或勾选多张卡片加入已有素材集或新建素材集。在文件夹内导入文件或新建文本会直接加入该集。同一素材可加入多个素材集，编辑内容会在各集同步。从最后一个素材集移除素材或删除该集时，原素材会重新出现在素材页。
-
-七类原生作品共用资源库素材。新建或编辑作品时，在 Chat 输入框中用 @ 选择素材集、图片或文本。已有作品可在提及单个素材集后将它固定到当前作品。固定设置保存在当前设备，删除素材集会清除相关设置。固定后仍需单独授权 Ash 使用，可随时暂停。单条消息中提及的素材仅用于本轮，临时替代固定的素材集。
-
-授权后，模型通过 `search_artifact_assets` 搜索本轮分享的素材，获取文本、图片预览和素材 ID。Docs、Sheets 和 Data 可据此编写内容。Slides、Design、Whiteboard 和 Motion 还可以用 `libraryImage` 将原图副本插入画布。其他文件保留在资源库中。
-
-Slides 的“素材”面板也可以固定素材集。临时切换其他集不会更改固定设置，重新打开面板会恢复固定的集。在“素材”面板中，点击卡片或将它拖到当前幻灯片上即可插入副本。文字可以继续编辑，图片可拖到图片占位符或已有图片上。修改或移除素材不会改变已插入的副本。
+Artifacts 用于继续编辑作品。[素材页](../assets/browser/assetsPage.ts)与[编辑器素材面板](../assets/browser/assetsPanel.ts)由 [Assets](../assets/README.md) 提供。资源库负责标签入口和页面挂载，[编辑器入口](browser/artifactAssets.ts) 将面板绑定到当前作品。各编辑器处理素材插入。
 
 七项新建入口在新聊天中选中作品类型。输入框左侧工具栏在项目选择器后显示类型图标。移除图标会保留文字和附件。聊天保留所选类型，提问和澄清期间不创建作品。模型用 `create_artifact` 提交标题和首批内容。保存成功后绑定对话，当前对话自动打开编辑器，后台对话保留可打开的作品卡片。用户明确要求空白作品时允许空白内容。Chat 生成的 DOCX 卡片返回来源聊天，文件可从该对话用 Ash Docs 打开。其他已有作品卡片打开对应编辑器。首页和作品编辑器保留 Chat 侧栏。首页可在“排序和筛选”菜单中按类型筛选作品。作品首页隐藏编辑器标签栏。作品列表从生成文件目录、已有文档编辑器、画布文档、工作簿和数据看板派生，不持久化第二份目录。
 
@@ -163,7 +153,7 @@ Slides 和聊天时间线共用 [IndexRail](../../../workbench/contrib/indexRail
 | [browser/canvasWorkingCopyService.ts](../canvasEditor/browser/canvasWorkingCopyService.ts)                                                                               | 工作副本解析、注册、恢复、自动保存和窗口关闭检查                                                                  |
 | [browser/canvasWorkspace.ts](../canvasEditor/browser/canvasWorkspace.ts)                                                                                                 | 直接装配编辑器，管理布局、焦点、显隐和工作区菜单上下文                                                            |
 | [browser/canvasEditorService.ts](../canvasEditor/browser/canvasEditorService.ts)、[canvasLayersView.ts](../canvasEditor/browser/canvasLayersView.ts)                     | 编辑器服务跟踪可见编辑器和焦点。共享图层视图按绘制顺序列出对象，并与活动画布同步选区。                            |
-| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsView.ts](browser/artifactsView.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)               | `ArtifactsView` 和 `ArtifactEditor` 分别注册为首页和单个作品的编辑器，后者通过 `ArtifactWorkspaceHost` 挂载工作区 |
+| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsPage.ts](browser/artifactsPage.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)               | `ArtifactsPage` 展示目录。`ArtifactEditor` 通过 `ArtifactWorkspaceHost` 挂载单个作品的工作区 |
 | [browser/artifact.contribution.ts](browser/artifact.contribution.ts)、[canvasEditor.contribution.ts](../canvasEditor/browser/canvasEditor.contribution.ts)               | 前者注册 Artifacts 导航、属性开关及帮助，后者注册共享图层视图、画布快捷键和帮助                                   |
 
 一个文件可以承接紧密相关的完整职责。几何和文档序列化目前各自保持在小模块中；新增能力时按实际职责拆分。

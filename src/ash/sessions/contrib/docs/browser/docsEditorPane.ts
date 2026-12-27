@@ -36,6 +36,10 @@ import { IFileTextModelService } from '../../../../workbench/services/textmodelR
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import type { DocumentTextFormat } from '../../../../workbench/services/documentEditor/common/documentCodec.js';
 import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
+import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
+import { assetDocumentId } from '../../assets/browser/artifactAssetAccess.js';
+import type { AssetTarget } from '../../assets/browser/assetsPanel.js';
+import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
 import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleActions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -57,6 +61,7 @@ export class DocsEditorPane extends EditorPane {
 	private main!: HTMLElement;
 	private preview!: HTMLElement;
 	private status!: HTMLElement;
+	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly copyListeners = this._register(new MutableDisposable<DisposableStore>());
 	private documentInput: IResourceEditorInput | undefined;
 	private readonly autoSaveScope = this._register(new MutableDisposable());
@@ -125,10 +130,7 @@ export class DocsEditorPane extends EditorPane {
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
 		this.comments = this._register(scopedInstantiation.createInstance(DocsCommentsWidget, main));
-		this._register(this.comments.onDidChangeVisibility(() => {
-			this.editor.layout({ width: this.body.clientWidth, height: this.body.clientHeight });
-			this.selectionToolbar?.update();
-		}));
+		this._register(this.comments.onDidChangeVisibility(() => this.layoutBody()));
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
 			...menuOptions,
 			getActionsContext: () => this,
@@ -183,6 +185,7 @@ export class DocsEditorPane extends EditorPane {
 		this.hideMenus();
 		if (this.workingCopy && extUri.isEqual(this.workingCopy.resource, input.resource)) return;
 		this.hidePreview();
+		this.assets.clear();
 		this.copyListeners.clear();
 		const word = isDocsResource(input.resource);
 		const backup = !word && this.models.getModel(input.resource) ? undefined : await this.backups.resolve(input.resource, word ? DOCS_EDITOR_ID : undefined);
@@ -206,6 +209,29 @@ export class DocsEditorPane extends EditorPane {
 		this.root.dataset.docsFormat = word ? 'docx' : 'markdown';
 		this.updateStatus();
 		this.documentInput = input;
+		this.artifactEditorToolbar.toolbar.context = this;
+		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, this, this.main, {
+			documentId: assetDocumentId(input.resource),
+			supportsImages: true,
+			canInsert: () => this.preview.hidden && !this.editor.isReadonly && this.editor.getControl()?.getMode() === 'rich',
+			insert: async asset => {
+				const widget = this.editor.getControl();
+				if (!widget) return;
+				if (asset.kind === 'text') widget.insertPlainText(asset.text);
+				else await widget.insertImages(async () => {
+					checkDocsImageSize(asset.blob.size);
+					return [await readArkdownImage(new Uint8Array(await asset.blob.arrayBuffer()), asset.title)];
+				});
+				if (widget === this.editor.getControl()) widget.focus();
+			},
+			focus: () => this.focus(),
+			layout: () => this.layoutBody(),
+			reveal: () => {
+				if (this.preview.hidden) return false;
+				this.hidePreview();
+				return true;
+			},
+		} satisfies AssetTarget);
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
 		const updateTitle = () => this.artifactEditorToolbar.setTitle(input.label ?? basename(input.resource), 'docs');
@@ -215,15 +241,18 @@ export class DocsEditorPane extends EditorPane {
 		this.refreshActions();
 	}
 
-	override clearInput(): void { this.copyListeners.clear(); this.hidePreview(); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
+	override clearInput(): void { this.assets.clear(); this.copyListeners.clear(); this.hidePreview(); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.comments?.setEditor(undefined); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput(); }
 	override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
 		this.root.style.height = `${dimension.height}px`;
+		this.layoutBody();
+	}
+	private layoutBody(): void {
 		this.editor.layout({ width: this.body.clientWidth, height: this.body.clientHeight });
-		this.selectionToolbar.update();
+		this.selectionToolbar?.update();
 	}
 	override focus(): void { if (this.preview.hidden) this.editor.focus(); else this.preview.focus(); }
-	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); if (!visible) { this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); } }
+	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); this.assets.value?.panel.setActive(visible); if (!visible) { this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); } }
 	override getControl(): ArkdownEditor | undefined { return this.editor.getControl(); }
 	get isDirty(): boolean { return this.editor.isDirty; }
 	get hasExternalChange(): boolean { return this.editor.hasExternalChange; }

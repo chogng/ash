@@ -516,6 +516,13 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}
 	}
 
+	canInsertAssetText(): boolean { return !this.source.sheet.protected; }
+
+	insertAssetText(text: string): void {
+		this.pasteText(text);
+		this.focus();
+	}
+
 	private pasteText(text: string): void {
 		const values = /[\t\n\r]/u.test(text) ? parseTableText(text, '\t') : [[text]];
 		if (!values || text.length > maxImportSize) {

@@ -206,7 +206,7 @@ export class ArkdownEditor extends Disposable {
 			if (!this.readOnly) {
 				const files = [...((event as ClipboardEvent).clipboardData?.files ?? [])];
 				if (files.length) { void this.insertImages(() => Promise.all(files.map(readArkdownImageFile))).catch(this.onError); return; }
-				this.insertText(this.readSelection(), (event as ClipboardEvent).clipboardData?.getData('text/plain') ?? '');
+				this.insertPlainText((event as ClipboardEvent).clipboardData?.getData('text/plain') ?? '');
 			}
 		}));
 		this._register(addDisposableListener(this.prose, 'cut', event => {
@@ -580,6 +580,11 @@ export class ArkdownEditor extends Disposable {
 	}
 	setHeading(level: number): void { if (!this.tables.setBlock({ kind: 'heading', level }, this.readSelection().start)) this.structure({ kind: 'set_heading', offset: this.readSelection().start, level }); }
 	setListKind(list: 'bullet' | 'ordered' | 'task'): void { if (!this.tables.setBlock({ kind: 'list', list }, this.readSelection().start)) this.structure({ kind: 'set_list_kind', offset: this.readSelection().start, list }); }
+	insertPlainText(text: string): void {
+		if (this.readOnly || this.composition || this.mode !== 'rich') return;
+		this.insertText(this.readSelection(), text);
+	}
+
 	/** Inserts a complete block after the current top-level block without splitting its Markdown syntax. */
 	insertBlock(markdown: string): void {
 		if (this.readOnly || this.composition) return;

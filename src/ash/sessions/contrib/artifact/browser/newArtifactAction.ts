@@ -17,16 +17,14 @@ import { ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND
 import { isChatCreationKind, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { getActiveArtifactBinding, getThreadArtifactBindings, removeArtifactSessionBindings, saveArtifactSessionBinding, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { openChatDraftWith } from '../../chat/browser/chatDraftContext.js';
-import { ArtifactsView } from './artifactsView.js';
+import { libraryDraftTarget } from './artifactWorkspaceOpener.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { selectedArtifactChat } from './artifactSessionEntry.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 
 export async function createArtifactSession(accessor: ServicesAccessor, kind: unknown): Promise<void> {
 	if (!isChatCreationKind(kind)) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));
-	const gallery = accessor.getOptional(IEditorService)?.activeEditorPane;
-	const origin = gallery instanceof ArtifactsView && gallery.isVisible() && gallery.domNode.checkVisibility() ? gallery.draftTarget : undefined;
-	await openChatDraftWith(accessor, { creationKind: kind }, origin);
+	await openChatDraftWith(accessor, { creationKind: kind }, libraryDraftTarget(accessor));
 }
 
 export async function openChatArtifact(accessor: ServicesAccessor, sessionId: string, threadId: string, id: string): Promise<unknown> {

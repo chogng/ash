@@ -180,7 +180,7 @@ registerWorkbenchServiceContribution({
 	install: context => {
 		const files = context.container.get(IDocsService);
 		searchArtifactAssets = async text => {
-			const { IArtifactAssetAccess } = await import('../../../src/ash/sessions/contrib/artifact/browser/artifactAssetAccess.js');
+			const { IArtifactAssetAccess } = await import('../../../src/ash/sessions/contrib/assets/browser/artifactAssetAccess.js');
 			const service = context.container.get(IArtifactAssetAccess);
 			const target = { sessionId: 'fixture', threadId: 'artifact', kind: 'docs' as const };
 			const signal = new AbortController().signal;

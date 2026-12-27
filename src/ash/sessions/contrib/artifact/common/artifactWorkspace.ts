@@ -1,5 +1,6 @@
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 export { getArtifactWorkspaceTitle } from '../../../../workbench/contrib/sessions/common/artifact/artifactWorkspaceTitle.js';
+import { libraryActivityContext } from '../../library/common/library.js';
 import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 export const handoffArtifactToCodeCommand = 'sessions.artifacts.handoffToCode';
@@ -13,7 +14,7 @@ export function isArtifactName(value: unknown): value is string {
 
 export const artifactDetailEntry = {
 	agentWindowMode: 'chat',
-	activityContext: 'sessions.activity.artifactsSelected',
+	activityContext: libraryActivityContext,
 	content: 'editor',
 	sessionsVisibility: 'visible',
 	editorTool: 'artifacts',

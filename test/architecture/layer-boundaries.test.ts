@@ -399,6 +399,33 @@ test('Shared canvas does not depend on Artifacts modes or Sessions composition',
 });
 
 
+test('Library hosts independently registered pages and Assets owns the editor panel', () => {
+	const contributions = join(sourceRoot, 'sessions/contrib');
+	const violations: string[] = [];
+	for (const name of ['library', 'assets']) {
+		const root = join(contributions, name);
+		for (const file of productionTypeScriptFiles(root)) {
+			for (const target of localImports(file)) {
+				if (target.startsWith(contributions + sep) && !target.startsWith(root + sep)) {
+					violations.push(sourceName(file) + ' -> ' + sourceName(target));
+				}
+			}
+		}
+	}
+	assert.deepEqual(violations, []);
+
+	const registry = join(sourceRoot, 'sessions/browser/ui/libraryPage.ts');
+	assert.ok(localImports(join(contributions, 'library/browser/libraryView.ts')).includes(registry));
+	for (const [owner, page] of [['artifact', 'artifactsPage'], ['chat', 'chatsPage'], ['assets', 'assetsPage']]) {
+		const browser = join(contributions, owner, 'browser');
+		const imports = localImports(join(browser, owner + '.contribution.ts'));
+		assert.ok(imports.includes(registry) && imports.includes(join(browser, page + '.ts')), owner + ' contributes its own library page');
+	}
+	const panel = localImports(join(contributions, 'artifact/browser/artifactAssets.ts'));
+	assert.ok(panel.includes(join(contributions, 'assets/browser/assetsPanel.ts')));
+	assert.ok(!panel.includes(join(contributions, 'assets/browser/savedAssetsView.ts')));
+});
+
 test('The Artifacts catalog, documents, spreadsheets and dashboards are independent of the canvas', () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const canvas = ['canvas', 'canvasEditor'].map(name => join(contributions, name) + sep);
