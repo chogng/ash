@@ -69,6 +69,8 @@ import { rangeLabel } from './ruleLabels.js';
 import { SheetTabs } from './sheetTabs.js';
 import { SheetNamedRanges } from './sheetNamedRanges.js';
 import { SheetFilterViews } from './sheetFilterViews.js';
+import { SheetFormulaEditor } from './sheetFormulaEditor.js';
+import { SheetFunctionPicker } from './sheetFunctionPicker.js';
 import { tableInsertActions, tableInsertCommands, tableShortcut, type TableClipboardAction } from './sheetActions.js';
 import { getSheetContextMenuItem, sheetContextActions, type SheetContextActions, type SheetLineActions } from './sheetContextMenu.js';
 import { SheetGrid } from './sheetGrid.js';
@@ -141,6 +143,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private readonly names: SheetNamedRanges;
 	private readonly filterViews: SheetFilterViews;
 	private readonly formula: HTMLInputElement;
+	private readonly functions: SheetFunctionPicker;
+	private readonly formulaEditor: SheetFormulaEditor;
 	private readonly comments: ResourceComments;
 	private readonly lines: SheetLineActions;
 	private readonly scope: IContextKeyService;
@@ -191,6 +195,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 				}
 				this.grid.element.inert = active;
 				this.comments.element.hidden = active;
+				this.functions.enabled = !active && !source.sheet.protected;
 				tabs.setReadOnly(active);
 			},
 			focus: () => this.grid.activeInput?.focus({ preventScroll: true }),
@@ -202,7 +207,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			activate: index => this.activateSheet(index),
 			change: run => this.change(run),
 		}));
-		bar.append(h(document, 'span', { className: 'ash-sheet-fx', attributes: { 'aria-hidden': 'true' } }, 'ƒx'), this.formula);
+		this.functions = this._register(instantiation.createInstance(SheetFunctionPicker, bar, this.formula,
+			() => source.sheet.namedRanges ?? []));
+		bar.append(this.formula);
 		this.grid = this._register(new SheetGrid(document, source, config, {
 			resizeColumn: (column, width) => this.change(() => source.setColumnWidth(column, width)),
 			resizeRow: (row, height) => this.change(() => source.setRowHeight(row, height)),
@@ -211,6 +218,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 				else this.saveChart(chart, action === 'remove' ? undefined : action);
 			},
 		}));
+		this.formulaEditor = this._register(new SheetFormulaEditor(this.formula, this.grid, this.functions,
+			() => source.sheet.namedRanges ?? [], () => this.cancelEdit()));
 		this.setTitle(title);
 		const footer = h(document, 'div', { className: 'ash-sheet-footer' });
 		const tabs = this._register(instantiation.createInstance(SheetTabs, footer, source, {
@@ -322,6 +331,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			this.comments.hide();
 			const reset = this.current !== source.sheet;
 			if (!this.localEdit) {
+				this.formulaEditor.clear();
 				this.undo.length = this.redo.length = 0;
 				this.editing = this.typing = false;
 			}
@@ -339,6 +349,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			this.names.refresh();
 			tabs.update();
 			this.formula.readOnly = !!source.sheet.protected;
+			this.functions.enabled = !this.filterViews.active && !source.sheet.protected;
 			this.update();
 		}));
 	}
@@ -354,6 +365,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	hideMenus(): void {
 		this.filterViews.hide();
+		this.formulaEditor.clear();
 		this.names.hide();
 		this.comments.hide();
 		this.contextMenu.hide();
@@ -391,7 +403,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	private update(reveal?: CellAddress): void {
-		this.grid.update(this.active, this.range, this.editing, reveal, this.selectedLine);
+		const formulaDraft = this.typing && this.formula.ownerDocument.activeElement === this.formula && this.raw.startsWith('=');
+		this.grid.update(this.active, this.range, this.editing || formulaDraft, reveal, this.selectedLine);
 		this.dynamic.update(this.active);
 		if (this.address.ownerDocument.activeElement !== this.address) this.address.value = this.addressLabel;
 		if (this.formula.value !== this.raw) this.formula.value = this.raw;
@@ -511,7 +524,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			if (address.row !== this.active.row || address.column !== this.active.column) this.select(address);
 			else if (!this.editing) this.grid.activeInput?.select();
 		}));
-		let drag: 'select' | 'fill' | undefined;
+		let drag: 'select' | 'fill' | 'reference' | undefined;
 		this._register(addDisposableListener(grid, 'pointerdown', event => {
 			const target = event.target as HTMLElement;
 			const axis = headerAxis(target);
@@ -534,13 +547,19 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			const address = addressOf(event.target);
 			if (!address || this.editing && this.grid.activeInput === event.target) return;
 			event.preventDefault();
+			if (this.formulaEditor.point(address, event.shiftKey)) {
+				drag = 'reference';
+				return;
+			}
 			this.select(address, event.shiftKey);
 			drag = 'select';
 		}));
 		this._register(addDisposableListener(grid, 'pointerover', event => {
 			if (!drag || event.buttons !== 1) return;
 			const address = addressOf(event.target);
-			if (address) this.select(address, true);
+			if (!address) return;
+			if (drag === 'reference') this.formulaEditor.point(address, true);
+			else this.select(address, true);
 		}));
 		this._register(addDisposableListener(grid.ownerDocument, 'pointerup', () => {
 			if (drag === 'fill' && this.multiple) this.fill('anchor');
@@ -569,11 +588,14 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		for (const element of [grid, this.formula]) {
 			this._register(addDisposableListener(element, 'input', event => {
 				if (this.source.sheet.protected || event.target !== this.formula && event.target !== this.grid.activeInput) return;
-				const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+				const input = event.target as HTMLInputElement | HTMLTextAreaElement;
+				const value = input.value;
 				this.selectedLine = undefined;
 				this.end = this.active;
 				this.editing = event.target !== this.formula;
 				this.change(() => this.source.setCell(this.active.row, this.active.column, value), true);
+				if ((event as InputEvent).isComposing) this.formulaEditor.clear();
+				else this.formulaEditor.refresh(input, true);
 			}));
 			this._register(addDisposableListener(element, 'keydown', event => {
 				if (element === grid && !event.isComposing && (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) {
@@ -583,7 +605,11 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 				this.keyDown(event);
 			}));
 		}
-		this._register(addDisposableListener(this.formula, 'blur', () => this.typing = false));
+		this._register(addDisposableListener(this.formula, 'blur', () => {
+			const draft = this.typing && this.raw.startsWith('=');
+			this.typing = false;
+			if (draft) this.update();
+		}));
 		this._register(addDisposableListener(grid, 'paste', event => {
 			if (this.source.sheet.protected || !isClipboardTarget(event.target)) return;
 			const text = event.clipboardData?.getData('text/plain');
@@ -658,10 +684,16 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.update();
 		const input = this.grid.activeInput;
 		input?.setSelectionRange(input.value.length, input.value.length);
+		if (input) this.formulaEditor.refresh(input);
+	}
+
+	private cancelEdit(): void {
+		if (this.typing) this.restore(this.undo, this.redo);
+		else this.focus();
 	}
 
 	private keyDown(event: KeyboardEvent): void {
-		if (event.isComposing) return;
+		if (event.isComposing || this.functions.keyDown(event) || this.formulaEditor.keyDown(event, this.active)) return;
 		if (!this.source.sheet.protected && event.target === this.grid.activeInput && !this.editing && !event.ctrlKey && !event.metaKey
 			&& (event.altKey ? event.key === 'ArrowDown' : event.key === ' ' || event.key === 'Enter' && !event.shiftKey)
 			&& dropdownAt(this.source.sheet.dropdowns, this.active)) {
@@ -701,8 +733,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}
 		if (key === 'Escape') {
 			event.preventDefault();
-			if (this.typing) this.restore(this.undo, this.redo);
-			else this.focus();
+			this.cancelEdit();
 			return;
 		}
 		if (event.target === this.formula && key !== 'Enter') return;
@@ -1321,7 +1352,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 	getAccessibilityHelp(): string {
 		if (this.filterViews.active) return localize({ bundle: 'ash.artifacts', key: 'filterViewHelp' }, 'This view is read-only. Use the arrow keys to move and Shift with the arrow keys to select visible cells. Press Escape to return to the worksheet.');
-		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. In Go to cell, enter an address, range or name and press Enter. Press Down Arrow to open Named ranges. Formulas start with = and can use A1 references and names on this sheet. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Drag the bottom edge of a row number to set the row height, or use the Up and Down arrow keys on the row separator. Double-click the separator to restore automatic height. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Use Add sheet or Shift+F11 to create a blank sheet. The arrow next to Add sheet imports Excel or CSV, creates a dynamic sheet or restores hidden sheets. On a dynamic sheet, adjust numeric inputs with the arrow keys on a slider. Choose the result to inspect its formula or reset inputs to restore their original values. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
+		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. In Go to cell, enter an address, range or name and press Enter. Press Down Arrow to open Named ranges. Formulas start with = and can use A1 references and names on this sheet. Choose Functions to browse by category, or type a function or range name and use the arrow keys and Enter to insert it. The current argument is highlighted. Click a cell or drag across a range to insert a reference. Leave space for functions that return multiple cells. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Drag the bottom edge of a row number to set the row height, or use the Up and Down arrow keys on the row separator. Double-click the separator to restore automatic height. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Use Add sheet or Shift+F11 to create a blank sheet. The arrow next to Add sheet imports Excel or CSV, creates a dynamic sheet or restores hidden sheets. On a dynamic sheet, adjust numeric inputs with the arrow keys on a slider. Choose the result to inspect its formula or reset inputs to restore their original values. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
 	}
 	getAccessibleContent(): string {
 		const text = this.filterViews.active ? this.filterViews.text() : this.source.rows.map(row => row.join('\t')).join('\n');

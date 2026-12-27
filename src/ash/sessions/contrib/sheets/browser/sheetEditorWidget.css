@@ -49,6 +49,7 @@
 }
 
 .ash-sheet-bar {
+	position: relative;
 	display: flex;
 	align-items: center;
 	flex: 1;
@@ -357,10 +358,137 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-sheet-fx {
+.ash-sheet-bar > .ash-sheet-fx {
+	flex: none;
+	width: 28px;
+	min-width: 0;
+	padding: 0;
 	font-style: italic;
-	font-size: var(--ash-fontSize-label1);
+	font-size: var(--ash-fontSize-body1);
 	user-select: none;
+}
+
+.ash-sheet-functions {
+	width: min(200px, 80vw);
+	padding: var(--ash-spacing-size60);
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-sheet-function-heading,
+.ash-sheet-function {
+	padding-inline: var(--ash-spacing-size100);
+	line-height: 28px;
+}
+
+.ash-sheet-function-heading {
+	line-height: 24px;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-sheet-function {
+	border-radius: var(--ash-cornerRadius-large);
+	cursor: pointer;
+}
+
+.ash-sheet-function:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-sheet-functions .focused .ash-sheet-function {
+	background: var(--ash-menu-selectionBackground);
+	color: var(--ash-menu-selectionForeground);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	outline-offset: -1px;
+}
+
+.ash-sheet-function-hint {
+	max-width: min(210px, 75vw);
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.ash-sheet-function-hint > :last-child {
+	margin-top: var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-label1);
+	opacity: 0.8;
+}
+
+.ash-sheet-function.named {
+	display: flex;
+	gap: var(--ash-spacing-size60);
+	justify-content: space-between;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.ash-sheet-function.named span {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-context-view:has(> .ash-sheet-argument-guide) {
+	pointer-events: none;
+}
+
+.ash-sheet-argument-guide {
+	box-sizing: border-box;
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	max-width: min(420px, calc(100vw - 12px));
+	line-height: 20px;
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+	overflow-wrap: anywhere;
+}
+
+.ash-sheet-argument-guide strong {
+	color: var(--ash-foreground);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-sheet-reference {
+	position: absolute;
+	box-sizing: border-box;
+	z-index: 2;
+	border: 2px solid currentColor;
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	pointer-events: none;
+}
+
+.ash-sheet-formula-mirror {
+	position: absolute;
+	pointer-events: none;
+	user-select: none;
+	box-sizing: border-box;
+	padding-inline: var(--ash-spacing-size80);
+	font: inherit;
+	text-align: inherit;
+	line-height: 30px;
+	white-space: pre;
+	overflow: hidden;
+}
+
+.ash-sheet-cell .ash-sheet-formula-mirror {
+	line-height: inherit;
+	padding-block: var(--ash-spacing-size20);
+}
+
+.ash-sheet-cell.wrap .ash-sheet-formula-mirror {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.ash-sheet-formula-mirror .bracket {
+	background: color-mix(in srgb, var(--ash-focusBorder) 16%, transparent);
+	outline: 1px solid var(--ash-focusBorder);
+	border-radius: var(--ash-cornerRadius-small);
+}
+
+.ash-sheet-bar input.formula-colored,
+.ash-sheet-cell.editing textarea.formula-colored {
+	caret-color: var(--ash-foreground);
+	-webkit-text-fill-color: transparent;
 }
 
 .ash-sheet-formula {
@@ -368,12 +496,9 @@
 }
 
 @container (width < 160px) {
+	.ash-sheet-bar .ash-sheet-formula-mirror,
 	.ash-sheet-bar input {
 		padding-inline: var(--ash-spacing-size40);
-	}
-
-	.ash-sheet-fx {
-		display: none;
 	}
 }
 

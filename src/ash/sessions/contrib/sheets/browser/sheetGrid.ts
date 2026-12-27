@@ -121,6 +121,7 @@ export class SheetGrid extends Disposable {
 	private readonly list: WorkbenchList<number>;
 	private readonly layout: SheetRowLayout;
 	private readonly occupied = new Map<number, number[]>();
+	private readonly referenceBoxes: { range: SheetRange; box: HTMLElement; }[] = [];
 	private readonly dropdowns = new Map<number, Map<number, SheetDropdown>>();
 	private readonly pills = new WeakMap<HTMLElement, { list: SheetDropdown; value: string; }>();
 	private selectedLine?: keyof CellAddress;
@@ -244,8 +245,8 @@ export class SheetGrid extends Disposable {
 		}));
 	}
 
-	get rowCount(): number { return this.order?.length ?? Math.max(minRows, this.extraRows, this.source.rows.length, this.layout.minimumCount); }
-	get columnCount(): number { return this.order ? this.source.columnCount : Math.max(minColumns, this.extraColumns, this.source.columnCount); }
+	get rowCount(): number { return this.order?.length ?? Math.max(minRows, this.extraRows, this.calculation.rowCount, this.layout.minimumCount); }
+	get columnCount(): number { return this.order ? this.source.columnCount : Math.max(minColumns, this.extraColumns, this.calculation.columnCount); }
 
 	readChart(range: SheetRange, type?: ChartType) {
 		return chartData(this.calculation, range, type, this.source.sheet.formats);
@@ -325,10 +326,10 @@ export class SheetGrid extends Disposable {
 			}
 			this.layout.setHeights(visible);
 		} else this.layout.setHeights(sheet.heights);
+		if (!this.order) this.calculation = SheetCalculation.forSheet(sheet);
 		this.columnLayout.setColumns(this.columnCount, columnWidth.default);
 		this.columnLayout.clearWidths();
 		for (const [key, width] of Object.entries(this.source.sheet.widths)) this.columnLayout.setColumnWidth(Number(key), width);
-		if (!this.order) this.calculation = SheetCalculation.forSheet(sheet);
 		this.numbers = new SheetNumbers(this.source);
 		if (sheet.charts?.length || this.charts.size) this.refreshCharts(sheet.charts);
 		this.rules = sheet.conditionalFormats?.length ? new SheetRules(sheet.conditionalFormats, this.calculation, rows.length, columnCount) : undefined;
@@ -354,6 +355,31 @@ export class SheetGrid extends Disposable {
 			if (position.left !== scrollLeft) this.element.scrollLeft = position.left;
 		}
 		this.render();
+	}
+
+	setFormulaReferences(references: readonly { range: SheetRange; color: string; }[]): void {
+		for (const { box } of this.referenceBoxes) box.remove();
+		this.referenceBoxes.length = 0;
+		for (const { range, color } of references) {
+			const box = h(this.document, 'div', { className: 'ash-sheet-reference', attributes: { 'aria-hidden': 'true' } });
+			box.style.color = color;
+			this.canvas.append(box);
+			this.referenceBoxes.push({ range, box });
+		}
+		this.positionReferences();
+	}
+
+	private positionReferences(): void {
+		for (const { range, box } of this.referenceBoxes) {
+			const { left, top, right, bottom } = range;
+			box.hidden = top >= this.rowCount || left >= this.columnCount;
+			if (box.hidden) continue;
+			const x = this.columnLayout.columnOffset(left);
+			box.style.left = gutter + x + 'px';
+			box.style.top = rowHeight.default + this.layout.offset(top) + 'px';
+			box.style.width = this.columnLayout.columnOffset(Math.min(right + 1, this.columnCount)) - x + 'px';
+			box.style.height = this.layout.height(top, Math.min(bottom, this.rowCount - 1)) + 'px';
+		}
 	}
 
 	private size(): void {
@@ -574,6 +600,7 @@ export class SheetGrid extends Disposable {
 			this.element.scrollTop = scrollTop + this.layout.offset(anchor) - anchorTop;
 			this.scheduler.schedule();
 		}
+		this.positionReferences();
 		this.rowHeaders.layout(this.list.contentHeight, gutter);
 		for (const [r, row] of this.rows) {
 			// An offscreen editor or merged cell can outlive its virtual row header.
@@ -602,6 +629,8 @@ export class SheetGrid extends Disposable {
 					if (values[column] || merges.at(row, column)) occupied.push(column);
 				}
 			}
+			const outputs = this.calculation.spilledColumns(row);
+			if (outputs) for (const column of outputs) occupied.push(column);
 			// A blank dropdown also blocks text spilling from its neighbour.
 			for (const list of this.order ? [] : this.source.sheet.dropdowns ?? []) {
 				const { top, bottom, left, right } = list.range;
@@ -613,7 +642,7 @@ export class SheetGrid extends Disposable {
 					if (!values?.[column] && !this.source.merges.at(row, column)) occupied.push(column);
 				}
 			}
-			if (this.dropdowns.has(row)) occupied.sort((a, b) => a - b);
+			if (outputs || this.dropdowns.has(row)) occupied.sort((a, b) => a - b);
 			this.occupied.set(row, occupied);
 		}
 		return occupied;

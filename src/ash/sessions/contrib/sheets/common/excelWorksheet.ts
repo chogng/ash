@@ -46,7 +46,7 @@ export function excelWorksheet(name: string, date1904: boolean, source: Iterable
 		const { row, column, type, formula } = cell;
 		if (!fits(row, column) || cells.length >= maxSheetCells) return { error: 'size' };
 		let { value, format } = cell;
-		const expression = formula?.replace(/\$(?=[A-Z]|\d)/giu, '');
+		const expression = formula?.replace(/"(?:[^"]|"")*"|\$(?=[A-Z]|\d)/giu, token => token === '$' ? '' : token);
 		if (expression && supportsFormula(expression)) {
 			value = '=' + expression;
 			if (format?.kind === 'text') format = undefined;

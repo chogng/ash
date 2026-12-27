@@ -177,7 +177,7 @@ test('Named range edits update formula references atomically and keep plain text
 });
 
 test('Sheet formulas reject cycles, invalid syntax, unknown functions and non-numeric operands', () => {
-	const values = ['=B1', '=A1', '=1/0', '=NOW()', 'text', '=E1*2', '=2+', '=globalThis.alert(1)', '=SUM(A1:B1)'];
+	const values = ['=B1', '=A1', '=1/0', '=UNKNOWN()', 'text', '=E1*2', '=2+', '=globalThis.alert(1)', '=SUM(A1:B1)'];
 	const calc = new SheetCalculation([values]);
 	assert.deepEqual(values.map((_, c) => calc.display(0, c)), ['#CYCLE!', '#CYCLE!', '#DIV/0!', '#NAME?', 'text', '#VALUE!', '#ERROR!', '#NAME?', '#CYCLE!']);
 });

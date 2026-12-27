@@ -58,10 +58,16 @@ test('Excel import converts dates from the 1904 calendar without shifting times 
 	assert.deepEqual((await read(file))?.sheet.rows, [['1463', '0.5', '2']]);
 });
 
+test('Excel import preserves supported calls and dollar signs inside text', async () => {
+	const result = await read(excelFixture('<row><c><v>3</v></c><c><f>IF($A$1,ROUND(A1,1),"$5")</f></c></row>'));
+	assert.deepEqual(result?.sheet.rows, [['3', '=IF(A1,ROUND(A1,1),"$5")']]);
+	assert.equal(result?.frozen, 0);
+});
+
 test('Excel import rejects invalid files, expansion past the grid limit and unsupported formulas without saved values', async () => {
 	await assert.rejects(read(new Uint8Array(4)));
 	await assert.rejects(read(excelFixture('<row r="40000"><c r="Z40000"><v>1</v></c></row>')), /262,144/);
-	await assert.rejects(read(excelFixture('<row><c><f>IF(A1,1,0)</f></c></row>')), /A1/);
+	await assert.rejects(read(excelFixture('<row><c><f>UNKNOWN(A1,1,0)</f></c></row>')), /A1/);
 	await assert.rejects(read(excelFixture('<row><c t="s"><v>3</v></c></row>')));
 });
 
