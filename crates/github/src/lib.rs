@@ -927,6 +927,54 @@ impl GitHub {
             )),
         }
     }
+    pub async fn commit_descends_from(
+        &self,
+        repository: &Repository,
+        base: &str,
+        head: &str,
+    ) -> Result<bool> {
+        match self
+            .invoke(GitHubRequest::CommitDescendsFrom {
+                repository: repository.clone(),
+                base: base.into(),
+                head: head.into(),
+            })
+            .await?
+        {
+            GitHubResponse::CommitDescendsFrom(value) => Ok(value),
+            _ => Err(Error::InvalidResponse(
+                "Missing GitHub commit comparison".into(),
+            )),
+        }
+    }
+
+    pub async fn actions_retest(
+        &self,
+        repository: &Repository,
+        number: u64,
+        commit: &str,
+        branch: &str,
+        workflow: &str,
+        artifact: &str,
+    ) -> Result<Option<ActionsRetest>> {
+        match self
+            .invoke(GitHubRequest::ActionsRetest {
+                repository: repository.clone(),
+                number,
+                commit: commit.into(),
+                branch: branch.into(),
+                workflow: workflow.into(),
+                artifact: artifact.into(),
+            })
+            .await?
+        {
+            GitHubResponse::ActionsRetest(report) => Ok(report),
+            _ => Err(Error::InvalidResponse(
+                "GitHub provider returned a different operation".into(),
+            )),
+        }
+    }
+
     pub async fn pull_request_checks(
         &self,
         repository: &Repository,

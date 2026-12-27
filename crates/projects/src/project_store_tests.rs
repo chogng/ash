@@ -363,3 +363,359 @@ fn fixture(path: &std::path::Path) -> ash_sqlite::Database {
     ))
     .unwrap()
 }
+
+#[test]
+fn workflow_catalog_survives_restart_and_rejects_stale_links() {
+    use crate::WorkflowError;
+    use ash_protocol::WorkflowRecord;
+    use serde_json::json;
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let create = CommandId::new("workflow-create").unwrap();
+        let edit = CommandId::new("workflow-edit").unwrap();
+        let original: WorkflowRecord = serde_json::from_value(json!({
+            "workflowId":"release","revision":1,"sessionId":"main","threadId":"root",
+            "definition":{"name":"Release","goal":"Ship","projectIds":["a","b"],"targets":[
+                {"type":"session","sessionId":"existing","threadId":"task"},
+                {"type":"issue","projectId":"a","jobId":"local:1"}
+            ]}
+        }))
+        .unwrap();
+        let mut changed = original.clone();
+        changed.revision = 2;
+        changed.definition.goal = "Ship version 2".into();
+        {
+            let store = SqliteProjectStore::open(&path).await.unwrap();
+            let catalog = store.workflows().unwrap();
+            assert!(catalog.commit(&create, &original).await.unwrap());
+            let mut duplicate = changed.clone();
+            duplicate
+                .definition
+                .targets
+                .push(original.definition.targets[1].clone());
+            assert!(matches!(
+                catalog.commit(&edit, &duplicate).await,
+                Err(WorkflowError::Invalid)
+            ));
+            let mut replaced = changed.clone();
+            replaced.thread_id = ash_protocol::ThreadId::new("other").unwrap();
+            assert!(matches!(
+                catalog.commit(&edit, &replaced).await,
+                Err(WorkflowError::Conflict)
+            ));
+            assert!(catalog.commit(&edit, &changed).await.unwrap());
+        }
+        let store = SqliteProjectStore::open(&path).await.unwrap();
+        let catalog = store.workflows().unwrap();
+        assert!(!catalog.commit(&create, &original).await.unwrap());
+        assert!(matches!(
+            catalog
+                .commit(&CommandId::new("stale").unwrap(), &changed)
+                .await,
+            Err(WorkflowError::Conflict)
+        ));
+        assert_eq!(
+            catalog.for_session(&original.session_id).await.unwrap(),
+            Some(changed.clone())
+        );
+        assert_eq!(catalog.list().await.unwrap(), vec![changed]);
+    });
+}
+
+#[test]
+fn workflow_reservation_survives_restart_and_finishes_once_without_lost_edits() {
+    use crate::WorkflowError;
+    use ash_protocol::WorkflowDispatch;
+    use ash_protocol::WorkflowRecord;
+    use ash_protocol::WorkflowTarget;
+    use serde_json::json;
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let mut main: WorkflowRecord = serde_json::from_value(json!({
+            "workflowId":"release","revision":1,"sessionId":"main","threadId":"root",
+            "definition":{"name":"Release","goal":"Ship","projectIds":["app"],"targets":[]}
+        }))
+        .unwrap();
+        let request: WorkflowDispatch = serde_json::from_value(json!({
+            "workflowId":"release","commandId":"first","expectedRevision":1,"objective":"Test",
+            "destination":{"type":"session","projectId":"app","root":directory.path(),"team":null}
+        }))
+        .unwrap();
+        let target: WorkflowTarget = serde_json::from_value(
+            json!({"type":"session","sessionId":"task","threadId":"task-root"}),
+        )
+        .unwrap();
+        {
+            let store = SqliteProjectStore::open(&path).await.unwrap();
+            let catalog = store.workflows().unwrap();
+            catalog
+                .commit(&CommandId::new("create").unwrap(), &main)
+                .await
+                .unwrap();
+            catalog.reserve(&request, Some("checkout")).await.unwrap();
+            let mut other = request.clone();
+            other.command_id = CommandId::new("second").unwrap();
+            assert!(matches!(
+                catalog.reserve(&other, Some("checkout")).await,
+                Err(WorkflowError::Conflict)
+            ));
+            other.command_id = request.command_id.clone();
+            other.objective = "Changed".into();
+            assert!(matches!(
+                catalog.reserve(&other, Some("checkout")).await,
+                Err(WorkflowError::Conflict)
+            ));
+            assert!(matches!(
+                catalog
+                    .dismiss(&main.workflow_id, &request.command_id)
+                    .await,
+                Err(WorkflowError::Conflict)
+            ));
+            main.revision += 1;
+            main.definition.goal = "Updated".into();
+            catalog
+                .commit(&CommandId::new("edit").unwrap(), &main)
+                .await
+                .unwrap();
+        }
+        let store = SqliteProjectStore::open(&path).await.unwrap();
+        let catalog = store.workflows().unwrap();
+        assert_eq!(
+            catalog.activity(&main.workflow_id).await.unwrap().pending,
+            vec![request.clone()]
+        );
+        catalog.reserve(&request, Some("checkout")).await.unwrap();
+        catalog.finish(&request, &target).await.unwrap();
+        catalog.finish(&request, &target).await.unwrap();
+        main.revision += 1;
+        main.definition.targets.push(target.clone());
+        assert_eq!(catalog.list().await.unwrap(), vec![main.clone()]);
+        main.revision += 1;
+        main.definition.targets.clear();
+        catalog
+            .commit(&CommandId::new("unlink").unwrap(), &main)
+            .await
+            .unwrap();
+        catalog.finish(&request, &target).await.unwrap();
+        assert_eq!(catalog.list().await.unwrap(), vec![main]);
+    });
+}
+
+#[test]
+fn workflow_reports_follow_confirmation_order_even_after_replay() {
+    use ash_protocol::WorkflowDispatch;
+    use ash_protocol::WorkflowRecord;
+    use serde_json::json;
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let store = SqliteProjectStore::open(&directory.path().join("state.sqlite3"))
+            .await
+            .unwrap();
+        let catalog = store.workflows().unwrap();
+        let main: WorkflowRecord = serde_json::from_value(json!({
+            "workflowId":"release","revision":1,"sessionId":"main","threadId":"root",
+            "definition":{"name":"Release","goal":"Ship","projectIds":[],"targets":[
+                {"type":"session","sessionId":"task","threadId":"task-root"}
+            ]}
+        }))
+        .unwrap();
+        catalog
+            .commit(&CommandId::new("create").unwrap(), &main)
+            .await
+            .unwrap();
+        let target = &main.definition.targets[0];
+        let append = |command: &str| -> WorkflowDispatch {
+            serde_json::from_value(json!({
+                "workflowId":"release","commandId":command,"expectedRevision":1,"objective":command,
+                "destination":{"type":"append","sessionId":"task","threadId":"task-root"}
+            }))
+            .unwrap()
+        };
+        let first = append("first");
+        let second = append("second");
+        for request in [&first, &second] {
+            catalog
+                .propose(
+                    &main.workflow_id,
+                    &ash_protocol::WorkflowProposal {
+                        command_id: request.command_id.clone(),
+                        turn_id: ash_protocol::TurnId::new("turn").unwrap(),
+                        route: ash_protocol::WorkflowRoute::Append,
+                        objective: request.objective.clone(),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        for request in [&second, &first, &second] {
+            catalog.reserve(request, None).await.unwrap();
+            catalog.finish(request, target).await.unwrap();
+        }
+        assert_eq!(
+            catalog
+                .activity(&main.workflow_id)
+                .await
+                .unwrap()
+                .dispatched,
+            vec![(first, target.clone()), (second, target.clone())]
+        );
+    });
+}
+
+#[test]
+fn workflow_steps_freeze_once_and_unlink_revokes_authority_across_restart() {
+    use crate::WorkflowStep;
+    use serde_json::json;
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let mut main: ash_protocol::WorkflowRecord = serde_json::from_value(json!({
+            "workflowId":"release","revision":1,"sessionId":"main","threadId":"root",
+            "definition":{"name":"Release","goal":"Ship","projectIds":["app"],"targets":[{"type":"session","sessionId":"qa","threadId":"task"}]}
+        })).unwrap();
+        let rule = serde_json::from_value(json!({
+            "source": main.definition.targets[0], "objective":"Publish notes", "automatic":true,"maxP95Ms":1500,
+            "destination":{"type":"session","projectId":"app","root":null,"team":{"teamId":"docs","revision":1}}
+        })).unwrap();
+        let mut step = WorkflowStep::new(
+            main.workflow_id.clone(),
+            CommandId::new("step").unwrap(),
+            rule,
+        );
+        {
+            let store = SqliteProjectStore::open(&path).await.unwrap();
+            let catalog = store.workflows().unwrap();
+            catalog
+                .commit(&CommandId::new("setup").unwrap(), &main)
+                .await
+                .unwrap();
+            catalog.insert_step(&main, &step).await.unwrap();
+            catalog.insert_step(&main, &step).await.unwrap();
+            let mut other = step.clone();
+            other.id = CommandId::new("duplicate").unwrap();
+            assert!(catalog.insert_step(&main, &other).await.is_err());
+            let mut stale = step.clone();
+            step.confirmed = true;
+            catalog.save_step(&mut step, 1).await.unwrap();
+            assert!(catalog.save_step(&mut stale, 1).await.is_err());
+        }
+        let store = SqliteProjectStore::open(&path).await.unwrap();
+        let catalog = store.workflows().unwrap();
+        assert_eq!(catalog.pending_steps().await.unwrap(), vec![step.clone()]);
+        let task = main.definition.targets.pop().unwrap();
+        main.revision += 1;
+        catalog
+            .commit(&CommandId::new("unlink").unwrap(), &main)
+            .await
+            .unwrap();
+        main.definition.targets.push(task);
+        main.revision += 1;
+        catalog
+            .commit(&CommandId::new("relink").unwrap(), &main)
+            .await
+            .unwrap();
+        assert!(catalog.pending_steps().await.unwrap()[0].detached);
+        assert!(catalog.save_step(&mut step, 3).await.is_err());
+    });
+}
+
+#[test]
+fn joint_workflow_rules_deduplicate_permutations_and_revoke_partial_unlinks() {
+    use crate::WorkflowStep;
+    use serde_json::json;
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let store = SqliteProjectStore::open(&path).await.unwrap();
+        let catalog = store.workflows().unwrap();
+        let mut main: ash_protocol::WorkflowRecord = serde_json::from_value(json!({
+            "workflowId":"joint","revision":1,"sessionId":"main","threadId":"root",
+            "definition":{"name":"Release","goal":"Release","projectIds":["app","bench"],"targets":[
+                {"type":"session","sessionId":"qa","threadId":"qa"},
+                {"type":"issue","projectId":"app","jobId":"fix"}]}
+        }))
+        .unwrap();
+        catalog
+            .commit(&CommandId::new("setup").unwrap(), &main)
+            .await
+            .unwrap();
+        let step = |id: &str, i: usize| {
+            WorkflowStep::new(main.workflow_id.clone(),CommandId::new(id).unwrap(),serde_json::from_value(json!({
+            "source":main.definition.targets[i],"additionalSources":[main.definition.targets[1-i]],
+            "reportFile":{"projectId":"bench","root":directory.path(),"path":"run.json"},
+            "objective":"Ship","automatic":true,"maxP95Ms":1500,
+            "destination":{"type":"session","projectId":"app","root":null,"team":{"teamId":"docs","revision":1}}
+        })).unwrap())
+        };
+        let original = step("joint", 0);
+        catalog.insert_step(&main, &original).await.unwrap();
+        assert!(
+            catalog
+                .insert_step(&main, &step("permuted", 1))
+                .await
+                .is_err()
+        );
+        let mut no_report = main.clone();
+        no_report.definition.project_ids.pop();
+        assert!(!original.linked(&no_report));
+        main.definition.targets.pop();
+        main.revision += 1;
+        catalog
+            .commit(&CommandId::new("detach").unwrap(), &main)
+            .await
+            .unwrap();
+        assert!(catalog.pending_steps().await.unwrap()[0].detached);
+    });
+}
+
+#[test]
+fn workflow_repair_claim_and_limit_survive_replay_and_restart() {
+    use crate::{WorkflowRepairAttempt, WorkflowStep};
+    use serde_json::json;
+    ash_async_utils::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite3");
+        let source = json!({"type":"session","sessionId":"build","threadId":"build"});
+        let main: ash_protocol::WorkflowRecord = serde_json::from_value(json!({
+            "workflowId":"release","revision":1,"sessionId":"main","threadId":"root",
+            "definition":{"name":"Release","goal":"Ship","projectIds":["app"],"targets":[source]}
+        }))
+        .unwrap();
+        let rule = serde_json::from_value(json!({
+            "source":source,"ciSources":[source],"repair":{"source":source,"maxAttempts":1},
+            "objective":"Publish notes","automatic":true,"maxP95Ms":null,
+            "destination":{"type":"session","projectId":"app","root":null,"team":{"teamId":"docs","revision":1}}
+        })).unwrap();
+        let initial = WorkflowStep::new(
+            main.workflow_id.clone(),
+            CommandId::new("step").unwrap(),
+            rule,
+        );
+        let mut claim = initial.clone();
+        claim.repair.attempts = 1;
+        claim.repair.failed_heads.push("a".repeat(40));
+        claim.repair.pending = Some(WorkflowRepairAttempt {
+            command: CommandId::new("repair").unwrap(),
+            turns: vec![ash_protocol::TurnId::new("v1").unwrap()],
+            started_ms: 42,
+        });
+        {
+            let store = SqliteProjectStore::open(&path).await.unwrap();
+            let catalog = store.workflows().unwrap();
+            catalog
+                .commit(&CommandId::new("setup").unwrap(), &main)
+                .await
+                .unwrap();
+            catalog.insert_step(&main, &initial).await.unwrap();
+            let mut other = claim.clone();
+            catalog.save_step(&mut claim, 1).await.unwrap();
+            assert!(catalog.save_step(&mut other, 1).await.is_err());
+        }
+        let store = SqliteProjectStore::open(&path).await.unwrap();
+        let catalog = store.workflows().unwrap();
+        catalog.insert_step(&main, &initial).await.unwrap();
+        assert_eq!(catalog.pending_steps().await.unwrap(), vec![claim]);
+    });
+}

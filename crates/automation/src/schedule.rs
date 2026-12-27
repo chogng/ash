@@ -37,7 +37,34 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Auto
             )));
         }
     }
-    if definition.session == ash_protocol::AutomationSession::NewChat {
+    if let ash_protocol::AutomationSession::Workflow { destination, .. } = &definition.session {
+        use ash_protocol::WorkflowDestination;
+        let folder = match destination {
+            None => None,
+            Some(WorkflowDestination::Session {
+                team: Some(team),
+                project_id,
+                root,
+            }) if team.revision > 0 && (root.is_none() || project_id.is_some()) => root.as_deref(),
+            Some(WorkflowDestination::Issue { directory, .. }) => Some(directory.as_str()),
+            _ => {
+                return Err(AutomationError::Invalid(
+                    "invalid workflow destination".into(),
+                ));
+            }
+        };
+        if !definition.directory.is_empty()
+            || definition.project_id.is_some()
+            || definition.condition.is_some()
+            || definition.model.is_some()
+            || definition.prompt.len() > 4000
+            || folder.is_some_and(|p| {
+                p.contains('\0') || p.len() > 4096 || !std::path::Path::new(p).is_absolute()
+            })
+        {
+            return Err(AutomationError::Invalid("invalid workflow schedule".into()));
+        }
+    } else if definition.session == ash_protocol::AutomationSession::NewChat {
         if !definition.directory.is_empty() {
             return Err(AutomationError::Invalid(
                 "Chat schedules do not accept an execution directory".into(),

@@ -1,4 +1,5 @@
 //! GitHub API implementation, executed by the independently supervised Rust extension.
+mod actions_retest;
 mod api;
 mod checks;
 mod dispatch;

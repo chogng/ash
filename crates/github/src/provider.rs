@@ -236,6 +236,19 @@ pub enum GitHubRequest {
         commit: String,
         page: u32,
     },
+    CommitDescendsFrom {
+        repository: Repository,
+        base: String,
+        head: String,
+    },
+    ActionsRetest {
+        repository: Repository,
+        number: u64,
+        commit: String,
+        branch: String,
+        workflow: String,
+        artifact: String,
+    },
     PullRequestChecks {
         repository: Repository,
         number: u64,
@@ -429,6 +442,8 @@ impl GitHubRequest {
             | Self::MergeOptions { .. }
             | Self::FindPullRequest { .. }
             | Self::Checks { .. }
+            | Self::CommitDescendsFrom { .. }
+            | Self::ActionsRetest { .. }
             | Self::PullRequestChecks { .. }
             | Self::CheckDetails { .. }
             | Self::CheckLog { .. }
@@ -499,6 +514,8 @@ pub enum GitHubResponse {
     MergeOptions(MergeOptions),
     FindPullRequest(Option<PullRequest>),
     Checks(CheckStatus),
+    CommitDescendsFrom(bool),
+    ActionsRetest(Option<ActionsRetest>),
     PullRequestChecks(PullRequestChecks),
     CheckDetails(CheckDetails),
     CheckLog(String),

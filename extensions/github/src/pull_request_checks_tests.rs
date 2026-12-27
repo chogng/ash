@@ -243,3 +243,144 @@ fn failing_rollup_keeps_the_latest_timestamp_after_the_first_failure() {
         },
     );
 }
+
+/// Exercise the production PR, ruleset and Check Run parsers against an open PR.
+/// The opt-in test uses gh's own login. No credentials pass through test output.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires gh and ASH_WORKFLOW_GITHUB_PR=owner/repo#number"]
+async fn live_workflow_checks() {
+    use ash_http_client::{HttpClient, HttpRequest, HttpResponse};
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    // gh follows the artifact redirect itself. Replay the downloaded bytes
+    // on the extension's separate unauthenticated read without exposing a URL.
+    #[derive(Default)]
+    struct LiveRead(std::sync::Mutex<Option<Vec<u8>>>);
+    const DOWNLOAD: &str = "https://fixture.blob.core.windows.net/artifact";
+    impl HttpClient for LiveRead {
+        fn send_async<'a>(
+            &'a self,
+            request: &'a HttpRequest,
+            _: &'a ash_http_client::CancellationToken,
+            _: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+        ) -> ash_http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                if request.url() == DOWNLOAD {
+                    assert_eq!(request.method(), HttpMethod::Get);
+                    assert!(
+                        request
+                            .headers()
+                            .iter()
+                            .all(|h| !h.name().eq_ignore_ascii_case("authorization"))
+                    );
+                    return Ok(HttpResponse::new(
+                        200,
+                        vec![],
+                        self.0.lock().unwrap().take().unwrap(),
+                    ));
+                }
+                let path = request
+                    .url()
+                    .strip_prefix("https://api.github.com/")
+                    .unwrap();
+                let mut cmd = Command::new("gh");
+                cmd.args(["api", "--hostname", "github.com", path]);
+                if path == "graphql" {
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(request.body()).unwrap()["query"],
+                        QUERY
+                    );
+                    cmd.args(["--input", "-"]);
+                } else {
+                    assert!(
+                        path.starts_with("repos/")
+                            && request.method() == HttpMethod::Get
+                            && request.body().is_empty()
+                    );
+                }
+                let mut child = cmd
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                child
+                    .stdin
+                    .take()
+                    .unwrap()
+                    .write_all(request.body())
+                    .unwrap();
+                let output = child.wait_with_output().unwrap();
+                assert!(output.status.success(), "GitHub read failed");
+                if path.contains("/actions/artifacts/") && path.ends_with("/zip") {
+                    *self.0.lock().unwrap() = Some(output.stdout);
+                    return Ok(HttpResponse::new(
+                        302,
+                        vec![ash_http_client::HttpHeader::new("Location", DOWNLOAD)],
+                        vec![],
+                    ));
+                }
+                Ok(HttpResponse::new(200, vec![], output.stdout))
+            })
+        }
+    }
+    let input = std::env::var("ASH_WORKFLOW_GITHUB_PR").unwrap();
+    let (repo, n) = input.split_once('#').unwrap();
+    let (owner, name) = repo.split_once('/').unwrap();
+    let repo = Repository::new("github.com".into(), owner.into(), name.into()).unwrap();
+    let number = n.parse().unwrap();
+    let client = github(Arc::new(LiveRead::default())).await;
+    let before = client.pull_request(&repo, number).await.unwrap();
+    assert_eq!(before.state, "open");
+    let sha = before.head.sha;
+    if std::env::var_os("ASH_WORKFLOW_PR_GATE").is_some() {
+        let reviews = client.pull_request_reviews(&repo, number, 1).await.unwrap();
+        let contains_base = client
+            .commit_descends_from(&repo, &before.base.sha, &sha)
+            .await
+            .unwrap();
+        println!(
+            "Draft {}, merge status {:?}, {} reviews on page 1, head contains base {contains_base}",
+            before.draft,
+            before.mergeable_state,
+            reviews.items.len()
+        );
+    }
+    if let Ok(file) = std::env::var("ASH_WORKFLOW_ACTIONS_FILE") {
+        let artifact = std::env::var("ASH_WORKFLOW_ARTIFACT").expect("set ASH_WORKFLOW_ARTIFACT");
+        let report = client
+            .actions_retest(&repo, number, &sha, &before.head.name, &file, &artifact)
+            .await
+            .unwrap()
+            .expect("no push or PR run matched the workflow, branch and commit");
+        println!(
+            "Actions run {}, attempt {}, artifact {:?}, result {:?}",
+            report.run_id, report.attempt, report.artifact_id, report.result
+        );
+    }
+    let ci = client
+        .pull_request_checks(&repo, number, &sha)
+        .await
+        .unwrap();
+    let runs = client.checks(&repo, &sha, 1).await.unwrap();
+    let run = runs
+        .checks
+        .iter()
+        .find(|r| r.status == "completed" && r.conclusion.as_deref() == Some("success"))
+        .expect("choose a PR with a successful check");
+    let details = client
+        .check_details(&repo, number, &sha, run.id, 1)
+        .await
+        .unwrap();
+    assert!(details.app_slug.is_some());
+    assert_eq!(
+        client.pull_request(&repo, number).await.unwrap().head.sha,
+        sha
+    );
+    println!(
+        "Head {sha}, rollup {:?}, {} Check Runs on page 1, publisher {:?}, {} summary bytes",
+        ci.status,
+        runs.checks.len(),
+        details.app_slug,
+        details.summary.len()
+    );
+}

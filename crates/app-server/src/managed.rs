@@ -106,6 +106,10 @@ pub(crate) async fn run(
         .as_ref()
         .map(|registry| registry.start_symphony())
         .transpose()?;
+    let mut steps = registry
+        .as_ref()
+        .map(|registry| registry.start_workflow_steps())
+        .transpose()?;
     let mut automation = registry
         .as_ref()
         .map(|registry| registry.start_automation())
@@ -135,6 +139,7 @@ pub(crate) async fn run(
                 web_stopping.send_replace(true);
                 execution.stop()?;
             }
+            if let Some(steps) = steps.take() { steps.shutdown().await; }
             if let Some(symphony) = symphony.take() { symphony.shutdown().await; }
             if let Some(automation) = automation.take() {
                 automation.shutdown().await;
@@ -272,6 +277,9 @@ pub(crate) async fn run(
     }.await;
     web_stopping.send_replace(true);
     connection_workers.shutdown().await;
+    if let Some(steps) = steps {
+        steps.shutdown().await;
+    }
     if let Some(symphony) = symphony {
         symphony.shutdown().await;
     }

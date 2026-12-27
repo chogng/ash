@@ -354,17 +354,69 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
         store.board_job(&id).unwrap().1,
         SymphonyBoardStage::InProgress
     );
-    store
-        .observe(&job, observation(SymphonyTaskStatus::Completed), 2)
-        .unwrap();
+    let mut result = observation(SymphonyTaskStatus::Completed);
+    let turn = ash_protocol::TurnId::new("implementation").unwrap();
+    result.turn_id = Some(turn.clone());
+    store.observe(&job, result, 2).unwrap();
     assert_eq!(
         store.board_job(&id).unwrap().1,
         SymphonyBoardStage::InReview
     );
-    store
-        .control("accept", &id, SymphonyControl::Complete)
-        .unwrap();
+    assert!(
+        store
+            .accept_result("old", &id, &ash_protocol::TurnId::new("plan").unwrap())
+            .is_err()
+    );
+    let mut tracked = store.job(&id).unwrap();
+    assert!(tracked.accepted_turn_id.is_none());
+    assert_eq!(tracked.review_turn_id(), Some(&turn));
+    tracked.issue.local = false;
+    assert!(tracked.review_turn_id().is_none());
+    store.accept_result("accept", &id, &turn).unwrap();
+    store.accept_result("accept", &id, &turn).unwrap();
     assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Done);
+    assert_eq!(store.job(&id).unwrap().accepted_turn_id, Some(turn.clone()));
+    assert!(
+        store
+            .repair_result(
+                "wrong",
+                &id,
+                &ash_protocol::TurnId::new("plan").unwrap(),
+                "retest"
+            )
+            .is_err()
+    );
+    store
+        .repair_result("repair", &id, &turn, "Fix and retest")
+        .unwrap();
+    store
+        .repair_result("repair", &id, &turn, "Fix and retest")
+        .unwrap();
+    assert!(
+        store
+            .repair_result("duplicate", &id, &turn, "Fix and retest")
+            .is_err()
+    );
+    let job = store.reserve(3).unwrap().remove(0);
+    assert_eq!(job.workflow_repair_command(), Some("repair"));
+    assert!(
+        job.invocation
+            .as_ref()
+            .unwrap()
+            .prompt
+            .ends_with("Fix and retest")
+    );
+    store
+        .observe(&job, observation(SymphonyTaskStatus::Retrying), 4)
+        .unwrap();
+    assert_eq!(store.job(&id).unwrap().status, SymphonyTaskStatus::Paused);
+    store.control("reopen", &id, SymphonyControl::Run).unwrap();
+    assert_eq!(store.job(&id).unwrap().workflow_repair_command(), None);
+    assert!(store.job(&id).unwrap().accepted_turn_id.is_none());
+    store
+        .control("close", &id, SymphonyControl::Complete)
+        .unwrap();
+    assert!(store.job(&id).unwrap().accepted_turn_id.is_none());
 }
 
 #[test]

@@ -52,7 +52,7 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/publish'], { projectId, id, repository })
 			.catch(error => explainSubmission(error, repository)));
 	}
-	public async control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, planTurnId, commandId: generateUuid() }).catch(explain); }
+	public async control(id: string, control: SymphonyControl, planTurnId?: string, resultTurnId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, planTurnId, resultTurnId: this.client.capabilities?.contracts.workflowSteps?.version === 1 ? resultTurnId : undefined, commandId: generateUuid() }).catch(explain); }
 	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
 		await this.client.request(APP_SERVER_METHODS['symphony/issueSettings/update'], {
 			commandId: generateUuid(),
@@ -157,7 +157,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 }
 function conversation(value: ConversationDto): SymphonyConversation {
 	return {
-		id: value.id, backlog: value.backlog, planFirst: value.planFirst, pendingPlanTurnId: value.pendingPlanTurnId, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
+		id: value.id, backlog: value.backlog, planFirst: value.planFirst, pendingPlanTurnId: value.pendingPlanTurnId, reviewTurnId: value.reviewTurnId, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
 		stage: value.stage ?? legacyStage(value.status), issueUrl: issueUrl(value.issueUrl), issueState: value.issueState ?? undefined,
 		assignees: value.assignees, creator: value.creator, parentIssueId: value.parentIssueId, milestone: value.milestone,
 		dueAtMs: value.dueAtMs, createdAtMs: value.createdAtMs, updatedAtMs: value.updatedAtMs,

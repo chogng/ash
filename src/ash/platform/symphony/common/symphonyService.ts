@@ -128,6 +128,7 @@ export interface SymphonyConversation {
 	readonly backlog?: boolean;
 	readonly planFirst?: boolean;
 	readonly pendingPlanTurnId?: string;
+	readonly reviewTurnId?: string;
 	readonly projectId?: string;
 	readonly id: string;
 	readonly workflowId: string;
@@ -167,7 +168,7 @@ export interface ISymphonyBackend {
 	updateIssue(target: SymphonyIssueTarget, expectedRevision: string, change: SymphonyIssueUpdate): Promise<void>;
 	publish(projectId: string, id: string, repository: string): Promise<SymphonyConversation>;
 	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation>;
-	control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void>;
+	control(id: string, control: SymphonyControl, planTurnId?: string, resultTurnId?: string): Promise<void>;
 	updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void>;
 	enable(workflowId: string, enabled: boolean, settings: { projectId: string; automation?: SymphonyAutomation; }): Promise<void>;
 	pull(target: SymphonyPullTarget, projectId?: string): Promise<void>;

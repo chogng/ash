@@ -104,6 +104,7 @@ import './contrib/prototype/browser/prototype.contribution.js';
 import './contrib/projects/browser/projects.contribution.js';
 import './contrib/customize/browser/customize.contribution.js';
 import './contrib/symphony/browser/symphony.contribution.js';
+import './contrib/workflows/browser/workflows.contribution.js';
 import './contrib/automations/browser/automations.contribution.js';
 import './contrib/sessions/browser/sessions.contribution.js';
 import './contrib/titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';

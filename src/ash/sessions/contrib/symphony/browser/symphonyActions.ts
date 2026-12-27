@@ -1,5 +1,6 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize2 } from '../../../../nls.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -17,17 +18,33 @@ import { SymphonyMonitorEditor, type SymphonyProjectsView } from './symphonyView
 
 const title = localize2('symphony.title', 'Symphony');
 
-async function openSymphony(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+async function openSymphony(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions, issue?: { projectId: string; jobId: string; }): Promise<void> {
 	const symphony = accessor.get(ISymphonyService);
-	if (options?.source !== 'restore') symphony.selectProject(undefined);
+	const window = accessor.get(IAgentWindowService);
+	const editors = accessor.get(IEditorService);
+	if (!issue && options?.source !== 'restore') symphony.selectProject(undefined);
 	await symphony.refresh();
-	await accessor.get(IAgentWindowService).openEntry({
-		id: 'symphony', agentWindowMode: 'current', activityContext: 'sessions.activity.symphonySelected', content: 'editor',
+	if (issue) {
+		const state = symphony.state.get();
+		const project = state.projects.find(item => item.projectRecord.id === issue.projectId);
+		if (!project || !state.conversations.some(item => item.id === issue.jobId && item.projectId === issue.projectId)) {
+			throw new Error(localize('symphony.issueUnavailable', 'This issue is no longer available in Symphony.'));
+		}
+		symphony.selectProject(project.id);
+		symphony.select(issue.jobId);
+	}
+	await window.openEntry({
+		id: 'symphony', agentWindowMode: issue ? 'code' : 'current', activityContext: 'sessions.activity.symphonySelected', content: 'editor',
 		showEditorTabs: false,
 		sidebarContainerId: SymphonyNavigationId, restoreCommand: 'sessions.open.symphony', focus: 'editor',
 		editorInput: { resource: SymphonyMonitorResource, label: title.value, readOnly: true, showBreadcrumbs: false },
 	}, undefined, options);
+	if (issue && editors.activeEditorPane instanceof SymphonyMonitorEditor) editors.activeEditorPane.revealIssue(issue.jobId);
 }
+
+CommandsRegistry.register('sessions.open.symphonyIssue', (accessor, projectId, jobId) => {
+	if (typeof projectId === 'string' && typeof jobId === 'string') return openSymphony(accessor, undefined, { projectId, jobId });
+});
 
 registerAction2(class OpenSymphony extends Action2 {
 	constructor() {

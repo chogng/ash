@@ -408,20 +408,34 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         result(&self.symphony_conversation(&job, stage, None).await)
     }
 
-    pub(super) fn symphony_control(&self, params: &Value) -> Result<Value, RpcError> {
+    pub(super) fn symphony_control(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
         let params: SymphonyControlParams = decode(params)?;
+        let accepts_result = params.result_turn_id.is_some();
+        if accepts_result && !connection.allows_workflows() {
+            return Err(super::workflow_operations::invalid());
+        }
         let store = self.symphony_store()?;
-        match (params.control, params.plan_turn_id) {
-            (SymphonyControl::Run, Some(turn)) => {
+        match (params.control, params.plan_turn_id, params.result_turn_id) {
+            (SymphonyControl::Complete, None, Some(turn)) => {
+                store.accept_result(&params.command_id, &params.id, &turn)
+            }
+            (SymphonyControl::Run, Some(turn), None) => {
                 store.approve_plan(&params.command_id, &params.id, &turn)
             }
-            (control, None) => store.control(&params.command_id, &params.id, control),
+            (control, None, None) => store.control(&params.command_id, &params.id, control),
             _ => Err(ash_symphony::Error::Invalid(
-                "plan approval requires dispatch".into(),
+                "invalid turn for this action".into(),
             )),
         }
         .map_err(error)?;
         self.updates.publish_symphony_changed();
+        if accepts_result {
+            self.updates.publish_workflow_changed();
+        }
         Ok(Value::Null)
     }
 
@@ -575,6 +589,11 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             backlog: job.published_backlog().then_some(true),
             plan_first: (!job.issue.local && job.plan_first()).then_some(true),
             pending_plan_turn_id: job.pending_plan_turn_id().cloned(),
+            review_turn_id: if stage == SymphonyBoardStage::InReview {
+                job.review_turn_id().cloned()
+            } else {
+                None
+            },
             id: job.id.clone(),
             workflow_id: job.workflow_id.clone(),
             project_id: job.project_id.clone(),

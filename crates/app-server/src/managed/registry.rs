@@ -224,10 +224,27 @@ impl ProfileAppServerRegistry {
         root: &Path,
         cancellation: &CancellationToken,
     ) -> io::Result<Arc<AppServer>> {
+        self.open_session_host(Some(root), cancellation).await
+    }
+
+    pub(super) async fn open_session_host(
+        &self,
+        root: Option<&Path>,
+        cancellation: &CancellationToken,
+    ) -> io::Result<Arc<AppServer>> {
         cancellation
             .check()
             .map_err(|_| io::Error::other("Directory connection closed"))?;
-        self.open_directory(self.local_options(root))
+        let options = match root {
+            Some(root) => self.local_options(root),
+            None => ConnectionOptions::new(
+                self.host.profile_root(),
+                None,
+                GrantSource::UserConfig,
+                self.host.product_services().map(Path::to_path_buf),
+            ),
+        };
+        self.open_directory(options)
             .with_cancellation(cancellation.clone())
             .await
             .map_err(|_| io::Error::other("Directory connection closed"))?
@@ -479,6 +496,112 @@ impl ProfileAppServerRegistry {
             .symphony_store()
             .needs_host()
             .map_err(|error| error.to_string())
+    }
+
+    /// One event-driven consumer per profile. Nothing is polled while waiting
+    /// for a user decision. Startup reconciles missed notifications after a crash.
+    pub(crate) fn start_workflow_steps(
+        self: &Arc<Self>,
+    ) -> Result<ash_async_utils::runtime::Worker, String> {
+        let registry = self.clone();
+        ash_async_utils::runtime::Worker::spawn(
+            self.profile_runtime.executor(),
+            |stop| async move {
+                let runtime = &registry.profile_runtime;
+                let Some(catalog) = runtime.workflow_catalog() else {
+                    return;
+                };
+                runtime.workflow_ready().notify_one();
+                let mut poll = false;
+                loop {
+                    let only_checks = tokio::select! {
+                        _ = stop.cancelled() => break,
+                        _ = runtime.workflow_ready().notified() => false,
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(30)), if poll => true,
+                    };
+                    let steps = match catalog.pending_steps().await {
+                        Ok(steps) => steps,
+                        Err(error) => {
+                            log::warn!("Cannot read workflow steps: {error}");
+                            continue;
+                        }
+                    };
+                    runtime.watch_workflow_sources(&steps);
+                    poll = steps.iter().any(|step| !step.detached && !step.blocked && step.rule.has_checks() && step.repair.intervention.is_none());
+                    for step in steps {
+                        if only_checks && !step.rule.has_checks() {continue;}
+                        if stop.is_cancelled() {
+                            break;
+                        }
+                        tokio::select! {
+                            _ = stop.cancelled() => return,
+                            result = registry.advance_workflow_step(catalog, step) => {
+                                if let Err(error) = result {log::warn!("Cannot advance workflow step: {error}");}
+                            }
+                        }
+                    }
+                }
+            },
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    async fn advance_workflow_step(
+        &self,
+        catalog: &ash_projects::WorkflowCatalog,
+        step: ash_projects::WorkflowStep,
+    ) -> Result<(), String> {
+        let options = |directory| {
+            ConnectionOptions::new(
+                self.host.profile_root(),
+                directory,
+                GrantSource::UserConfig,
+                self.host.product_services().map(Path::to_path_buf),
+            )
+        };
+        let profile = self.server_for(options(None)).await?;
+        let checkout = if step.rule.actions.as_ref().is_some_and(|a| a.push)
+            && step.publication.authorized_origin.is_some()
+            && step.repair.intervention.is_none()
+            && !step.detached
+            && !step.blocked
+            && step.evidence.is_none()
+        {
+            match profile.repair_directory(&step).await {
+                Ok(Some(root)) => self.server_for(options(Some(root))).await.ok(),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let Some(step) =
+            Box::pin(profile.claim_workflow_step(catalog, step, checkout.as_deref())).await?
+        else {
+            return Ok(());
+        };
+        let host = if step.repair.pending.is_some() {
+            match profile.repair_directory(&step).await {
+                Ok(Some(root)) => self.server_for(options(Some(root))).await.ok(),
+                Ok(None) => Some(profile.clone()),
+                Err(()) => None,
+            }
+        } else {
+            match &step.rule.destination {
+                ash_protocol::WorkflowDestination::Session {
+                    root: Some(root), ..
+                } => self
+                    .server_for(options(Some(PathBuf::from(root))))
+                    .await
+                    .ok(),
+                _ => Some(profile.clone()),
+            }
+        };
+        let available = host.is_some();
+        Box::pin(
+            host.unwrap_or(profile)
+                .execute_workflow_step(catalog, step, available),
+        )
+        .await
     }
 
     pub(crate) fn start_automation(
@@ -917,6 +1040,13 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
         // Agent Merge captures the visible checkout for consent, while the Session's
         // source directory owns the runtime that restores that checkout after restart.
         let directory = match (&run.definition.session, &run.definition.condition) {
+            (ash_protocol::AutomationSession::Workflow { destination, .. }, _) => match destination
+            {
+                Some(ash_protocol::WorkflowDestination::Session { root, .. }) => {
+                    root.as_ref().map(PathBuf::from)
+                }
+                _ => None,
+            },
             (ash_protocol::AutomationSession::NewChat, _) => None,
             (ash_protocol::AutomationSession::New, _) if run.definition.directory.is_empty() => {
                 None

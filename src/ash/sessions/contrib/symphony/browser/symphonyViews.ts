@@ -290,6 +290,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 
 	public get viewFilters() { return { query: this.query.get(), view: this.issueView.get(), projectQuery: this.projectList.searchQuery }; }
 	private projectList!: SymphonyProjectList;
+	public revealIssue!: (id: string) => void;
 	private newIssue!: Button;
 	private readonly watching = this._register(new MutableDisposable());
 	private readonly pullRequestWatch = this._register(new MutableDisposable());
@@ -422,17 +423,8 @@ export class SymphonyMonitorEditor extends EditorPane {
 		const createIssue = async (column?: string): Promise<void> => {
 			const project = this.symphony.state.get().project;
 			if (project && await dialogs.newIssue(host(), project.projectRecord, column === 'todo' ? 'queue' : 'backlog') && this.visible.get()) {
-				filter.value = '';
 				const selected = this.selectedTask();
-				if (selected) {
-					const view = this.issueView.get();
-					const stage = issueColumn(selected);
-					const visibility = new Map(view.visibility);
-					visibility.delete(stage);
-					const keepScope = inScope(stage, view.scope);
-					this.issueView.set({ scope: keepScope ? view.scope : 'all', visibility });
-					board.focusCard(selected.id);
-				}
+				if (selected) this.revealIssue(selected.id);
 			}
 		};
 		const menuRequest = this._register(new MutableDisposable<DisposableStore>());
@@ -610,6 +602,17 @@ export class SymphonyMonitorEditor extends EditorPane {
 				id: 'symphony.hideColumn', label: localize('symphony.board.hide', 'Hide column'), tooltip: '', enabled: true, run: () => setColumn(id, false),
 			}], textMenuProvider(this.menus)),
 		}));
+		this.revealIssue = id => {
+			const selected = this.selectedTask();
+			if (!selected || selected.id !== id) return;
+			filter.value = '';
+			const view = this.issueView.get();
+			const stage = issueColumn(selected);
+			const visibility = new Map(view.visibility);
+			visibility.delete(stage);
+			this.issueView.set({ scope: inScope(stage, view.scope) ? view.scope : 'all', visibility });
+			board.focusCard(id);
+		};
 		const details = h(document, 'section', { className: 'ash-symphony-details', attributes: { 'aria-label': localize('symphony.issueDetails', 'Issue details') } });
 		this.domNode.append(details);
 		const heading = h(document, 'h2');
@@ -619,7 +622,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		details.append(heading, metadata, actions);
 		const control = (value: SymphonyControl): void => {
 			const id = this.symphony.state.get().selected;
-			if (id) void this.symphony.control(id, value);
+			if (id) void this.symphony.control(id, value, undefined, value === 'complete' ? this.selectedTask()?.reviewTurnId : undefined);
 		};
 		const pause = this._register(new Button(actions, {
 			...defaultButtonStyles,

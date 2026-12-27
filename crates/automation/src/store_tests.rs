@@ -587,3 +587,76 @@ async fn late_poll_skips_a_trigger_outside_its_range() {
     );
     assert_eq!(store.list().await.unwrap()[0].next_run_at, None);
 }
+
+#[tokio::test]
+async fn workflow_admission_serializes_stop_pause_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let store = AutomationStore::open(&path).await.unwrap();
+    let mut plan = request(dir.path());
+    plan.definition.directory.clear();
+    plan.definition.session = AutomationSession::Workflow {
+        workflow_id: ash_protocol::WorkflowId::new("release").unwrap(),
+        destination: None,
+    };
+    assert!(!AutomationScope::CodeOnly.allows(&plan.definition.session));
+    assert!(!AutomationScope::Profile.allows(&plan.definition.session));
+    let mut bad = plan.clone();
+    bad.definition.directory = dir.path().display().to_string();
+    assert!(validate_definition(&bad.definition).is_err());
+    bad.definition.directory.clear();
+    bad.definition.session = serde_json::from_value(serde_json::json!({
+        "type":"workflow", "workflowId":"release",
+        "destination":{"type":"append","sessionId":"another","threadId":"another"}
+    }))
+    .unwrap();
+    assert!(validate_definition(&bad.definition).is_err());
+    store.write(&plan, time(1)).await.unwrap();
+    assert!(
+        store
+            .run_now_scoped("daily", "legacy", time(2), AutomationScope::Profile)
+            .await
+            .is_err()
+    );
+    let run = store
+        .run_now_scoped("daily", "first", time(3), AutomationScope::WithWorkflows)
+        .await
+        .unwrap();
+    store.stop_run(&run.id).await.unwrap();
+    assert_eq!(
+        store.admit_workflow(&run.id, time(4)).await.unwrap().status,
+        AutomationRunStatus::Stopped
+    );
+    store.poll(time(59_999), time(60_000)).await.unwrap();
+    let due = store.active_runs().await.unwrap().pop().unwrap();
+    plan.status = AutomationStatus::Paused;
+    plan.command_id = "pause".into();
+    plan.expected_revision = 1;
+    store.write(&plan, time(60_001)).await.unwrap();
+    assert_eq!(
+        store
+            .admit_workflow(&due.id, time(60_002))
+            .await
+            .unwrap()
+            .status,
+        AutomationRunStatus::Skipped
+    );
+    let run = store
+        .run_now_scoped(
+            "daily",
+            "second",
+            time(60_003),
+            AutomationScope::WithWorkflows,
+        )
+        .await
+        .unwrap();
+    let accepted = store.admit_workflow(&run.id, time(60_004)).await.unwrap();
+    assert_eq!(accepted.status, AutomationRunStatus::Running);
+    assert_eq!(store.stop_run(&run.id).await.unwrap(), accepted);
+    drop(store);
+    let store = AutomationStore::open(&path).await.unwrap();
+    assert_eq!(
+        store.admit_workflow(&run.id, time(65_000)).await.unwrap(),
+        accepted
+    );
+}

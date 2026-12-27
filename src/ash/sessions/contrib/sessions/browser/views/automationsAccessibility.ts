@@ -54,7 +54,7 @@ export function registerAutomationsAccessibility(): IDisposable {
 					...automations.automations.get().filter(plan => matchesScheduledScope(plan.target, chat)).map(plan => {
 						const state = automationPlanStatusLabel(automationPlanStatus(plan, automations.runs.get()));
 						const text = plan.description ? `${plan.description}\n${plan.prompt}` : plan.prompt;
-						if (plan.target.session.type === 'newChat') return localize('scheduled.planSummary', '{0} · {1} · {2}', plan.name, state, text);
+						if (plan.target.session.type === 'newChat' || plan.target.session.type === 'workflow') return localize('scheduled.planSummary', '{0} · {1} · {2}', plan.name, state, text);
 						const host = automations.availableProviders.get().find(provider => provider.id === plan.target.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
 						return localize('automations.planSummary', '{0} · {1} · {2} · {3}', localize('automations.hostedTitle', '{0} · {1}', plan.name, host), state, plan.target.directory, text);
 					}),
@@ -62,7 +62,7 @@ export function registerAutomationsAccessibility(): IDisposable {
 						const widgets = chatWidgets!.getAllWidgets();
 						const scope = widgets.length ? providerScopes!.getScopes().find(scope => scope.providerId === run.providerId) : undefined;
 						const display = automationRunWithLocalProgress(run, widgets, scope);
-						return `${new Date(display.startedAt ?? display.scheduledAt).toLocaleString(getNLSLanguage())} · ${automationRunStatusLabel(display.status)}${display.message ? ` · ${display.message}` : ''}`;
+						return `${new Date(display.startedAt ?? display.scheduledAt).toLocaleString(getNLSLanguage())} · ${automationRunStatusLabel(display.status, !!display.workflowTarget)}${display.message ? ` · ${display.message}` : ''}`;
 					}),
 				].filter(Boolean).join('\n'), () => focused?.focus(), AccessibilityVerbositySettingId.Automations);
 		},
@@ -78,7 +78,8 @@ export function automationPlanStatusLabel(status: AutomationPlanStatus): string 
 	}
 }
 
-export function automationRunStatusLabel(status: IAutomationRun['status']): string {
+export function automationRunStatusLabel(status: IAutomationRun['status'], delivered = false): string {
+	if (delivered) return localize('workflow.delivered', 'Delivered');
 	return {
 		pending: localize('automations.runStatus.pending', 'Pending'),
 		running: localize('automations.runStatus.running', 'Running'),

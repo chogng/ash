@@ -60,6 +60,9 @@ pub struct Job {
     pub session_id: Option<SessionId>,
     pub thread_id: Option<ThreadId>,
     pub turn_id: Option<TurnId>,
+    /// Explicit review of this implementation. Closing or retiring an issue is not evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_turn_id: Option<TurnId>,
     pub retry_at: u64,
     pub error: Option<String>,
     /// Frozen before dispatch so an uncertain submission always replays identical input.
@@ -91,6 +94,10 @@ struct ReviewState {
     last_poll: Option<u64>,
     handled: Vec<String>,
     feedback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workflow_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workflow_note: Option<String>,
 }
 
 #[derive(Debug)]
@@ -1394,11 +1401,27 @@ impl Store {
     }
 
     pub fn control(&self, command: &str, id: &str, control: SymphonyControl) -> Result<(), Error> {
-        self.change_control(command, id, control, None)
+        self.change_control(command, id, control, None, None)
     }
 
     pub fn approve_plan(&self, command: &str, id: &str, turn: &TurnId) -> Result<(), Error> {
-        self.change_control(command, id, SymphonyControl::Run, Some(turn))
+        self.change_control(command, id, SymphonyControl::Run, Some(turn), None)
+    }
+
+    pub fn accept_result(&self, command: &str, id: &str, turn: &TurnId) -> Result<(), Error> {
+        self.change_control(command, id, SymphonyControl::Complete, Some(turn), None)
+    }
+
+    /// Reopen exactly one accepted local implementation. A duplicate receipt
+    /// must never reopen the next implementation, even after a restart.
+    pub fn repair_result(
+        &self,
+        command: &str,
+        id: &str,
+        turn: &TurnId,
+        note: &str,
+    ) -> Result<(), Error> {
+        self.change_control(command, id, SymphonyControl::Run, None, Some((turn, note)))
     }
 
     fn change_control(
@@ -1407,10 +1430,14 @@ impl Store {
         id: &str,
         control: SymphonyControl,
         approval: Option<&TurnId>,
+        repair: Option<(&TurnId, &str)>,
     ) -> Result<(), Error> {
         self.mutate(|state| {
-            let fingerprint =
-                identity(&serde_json::to_string(&("control", id, control, approval))?);
+            let fingerprint = if let Some(input) = repair {
+                identity(&serde_json::to_string(&("workflow-repair", id, input))?)
+            } else {
+                identity(&serde_json::to_string(&("control", id, control, approval))?)
+            };
             if receipt(state, command, &fingerprint)?.is_some() {
                 return Ok(());
             }
@@ -1419,7 +1446,34 @@ impl Store {
                 return Err(Error::NotFound);
             }
             let before = BoardStatus::of(&state.workflows, job);
-            if let Some(turn) = approval {
+            if let Some((turn, note)) = repair {
+                if !job.issue.local
+                    || job.tracker_missing
+                    || job.tracker_retired
+                    || job.accepted_turn_id.as_ref() != Some(turn)
+                    || job.turn_id.as_ref() != Some(turn)
+                    || board_stage(&state.workflows, job) != SymphonyBoardStage::Done
+                    || note.is_empty()
+                    || note.len() > 4000
+                {
+                    return Err(Error::Conflict);
+                }
+                job.review.workflow_command = Some(command.to_owned());
+                job.review.workflow_note = Some(note.to_owned());
+            } else if approval.is_none() {
+                job.review.workflow_command = None;
+                job.review.workflow_note = None;
+            }
+            if let Some(turn) = approval
+                && control == SymphonyControl::Complete
+            {
+                if job.review_turn_id() != Some(turn)
+                    || board_stage(&state.workflows, job) != SymphonyBoardStage::InReview
+                {
+                    return Err(Error::Conflict);
+                }
+                job.accepted_turn_id = Some(turn.clone());
+            } else if let Some(turn) = approval {
                 let workflow = &state
                     .workflows
                     .get(&job.workflow_id)
@@ -1450,6 +1504,9 @@ impl Store {
                 if control == SymphonyControl::Run {
                     job.error = None;
                 }
+            }
+            if control != SymphonyControl::Complete {
+                job.accepted_turn_id = None;
             }
             job.desired = control;
             job.accepted_before_publish = false;
@@ -1794,6 +1851,7 @@ impl Store {
                     job.review.feedback.as_deref(),
                     &invocation.issue_settings,
                 )?;
+                append_repair_note(&mut invocation.prompt, job.review.workflow_note.as_deref());
             }
             before.record_change(&state.workflows, job, crate::now());
             Ok(job.clone())
@@ -2047,6 +2105,9 @@ impl Store {
                     }
                     SymphonyTaskStatus::Completed => {
                         job.review.feedback = None;
+                        if !job.planning() {
+                            job.review.workflow_note = None;
+                        }
                         job.review.last_poll = job.waiting_for_review().then_some(0);
                         job.worker_prepared = false;
                         // A reopen can arrive while Core is acknowledging the close.
@@ -2070,10 +2131,11 @@ impl Store {
                         job.turn_number = 0;
                         job.worker_prepared = false;
                         job.failures = job.failures.saturating_add(1);
-                        if plan
-                            .workflow
-                            .max_retries
-                            .is_some_and(|limit| job.failures > limit)
+                        if job.review.workflow_note.is_some()
+                            || plan
+                                .workflow
+                                .max_retries
+                                .is_some_and(|limit| job.failures > limit)
                         {
                             job.status = SymphonyTaskStatus::Paused;
                             job.desired = SymphonyControl::Pause;
@@ -2255,6 +2317,9 @@ impl Occupancy {
 
 impl Job {
     fn apply_tracker_issue(&mut self, workflow: &Workflow, issue: Issue, auto_dispatch: bool) {
+        if self.tracker_retired && workflow.active(&issue) {
+            self.accepted_turn_id = None;
+        }
         self.tracker_missing = false;
         if !workflow.active(&issue) {
             self.tracker_retired = true;
@@ -2310,6 +2375,10 @@ impl Job {
         self.review.handled.last().map(String::as_str)
     }
 
+    pub fn workflow_repair_command(&self) -> Option<&str> {
+        self.review.workflow_command.as_deref()
+    }
+
     pub fn handled_review(&self, key: &str) -> bool {
         self.review.handled.iter().any(|seen| seen == key)
     }
@@ -2357,6 +2426,23 @@ impl Job {
 
     pub fn planning(&self) -> bool {
         matches!(self.plan, TaskPlan::Planning { .. })
+    }
+
+    pub fn review_turn_id(&self) -> Option<&TurnId> {
+        if self.issue.local
+            && self.status == SymphonyTaskStatus::Completed
+            && self.desired == SymphonyControl::Run
+            && !self.tracker_retired
+            && !self.tracker_missing
+            && !matches!(
+                self.plan,
+                TaskPlan::Planning { .. } | TaskPlan::AwaitingApproval { .. }
+            )
+        {
+            self.turn_id.as_ref()
+        } else {
+            None
+        }
     }
 
     pub fn pending_plan_turn_id(&self) -> Option<&TurnId> {
@@ -2413,7 +2499,7 @@ impl Job {
         let mut workflow = workflow.clone();
         workflow.plan_first |= self.plan_first();
         workflow.published_ids.clear();
-        let prompt = match workflow.render_stage(
+        let mut prompt = match workflow.render_stage(
             &self.issue,
             (self.retry_attempt > 0).then_some(self.retry_attempt),
             next_turn,
@@ -2434,6 +2520,9 @@ impl Job {
         self.progress_at = now;
         self.timing_out = false;
         self.turn_id = None;
+        if next_turn == 1 {
+            append_repair_note(&mut prompt, self.review.workflow_note.as_deref());
+        }
         self.invocation = Some(Invocation {
             issue_settings: settings.clone(),
             workflow,
@@ -2445,10 +2534,23 @@ impl Job {
     }
 
     fn schedule_retry(&mut self, error: String, max_backoff_ms: u64, now: u64) {
+        if self.review.workflow_note.is_some() {
+            self.status = SymphonyTaskStatus::Paused;
+            self.desired = SymphonyControl::Pause;
+            self.error = Some(error);
+            return;
+        }
         self.status = SymphonyTaskStatus::Retrying;
         self.retry_attempt = self.retry_attempt.saturating_add(1);
         self.error = Some(error);
         self.retry_at = now.saturating_add(retry_delay_ms(self.retry_attempt).min(max_backoff_ms));
+    }
+}
+
+fn append_repair_note(prompt: &mut String, note: Option<&str>) {
+    if let Some(note) = note {
+        prompt.push_str("\n\n");
+        prompt.push_str(note);
     }
 }
 
@@ -2649,6 +2751,7 @@ fn insert_job<'a>(
             tracker_retired: false,
             tracker_missing: false,
             accepted_before_publish: false,
+            accepted_turn_id: None,
             awaiting_dispatch: false,
             review: ReviewState::default(),
         })

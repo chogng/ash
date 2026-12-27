@@ -11,6 +11,7 @@ import type { IProjectService } from '../../projects/common/projectService.js';
 import type { ISecretStorageStatusService } from '../../secrets/common/secrets.js';
 import type { IMessageHistoryService } from '../../messageHistory/common/messageHistory.js';
 import type { IExtensionBackendApi } from '../../extensions/common/extensionBackendApi.js';
+import type { IWorkflowBackend } from '../../workflows/common/workflowService.js';
 import type { ISymphonyBackend } from '../../symphony/common/symphonyService.js';
 import type { IInstructionService } from '../../instructions/common/instructionService.js';
 import type { IFileSearchService } from '../../search/common/fileSearch.js';
@@ -80,6 +81,7 @@ export interface IAgentConnection {
 	readonly automation?: IAutomationBackendService;
 	readonly messageHistory?: IMessageHistoryService;
 	readonly symphony?: ISymphonyBackend;
+	readonly workflows?: IWorkflowBackend;
 	readonly memoryDiagnostics?: IMemoryDiagnosticsService;
 	readonly memories?: IMemoriesService;
 	readonly approvalEnvironment?: IApprovalEnvironmentService;

@@ -1,4 +1,5 @@
 import type { ModelReasoningEffort, ModelRef } from '../../models/common/agentModels.js';
+import type { WorkflowDestination, WorkflowTarget } from '../../workflows/common/workflowService.js';
 import type { Event } from '../../../base/common/event.js';
 
 export interface AutomationDateRange {
@@ -14,7 +15,7 @@ export type AutomationSchedule =
 	| { readonly type: 'monthly'; readonly timezone: string; readonly day: number; readonly hour: number; readonly minute: number; readonly range?: AutomationDateRange; }
 	| { readonly type: 'weekly'; readonly timezone: string; readonly weekdays: readonly number[]; readonly hour: number; readonly minute: number; readonly range?: AutomationDateRange; };
 
-export type AutomationSession = { readonly type: 'new'; } | { readonly type: 'newChat'; } | { readonly type: 'continue'; readonly sessionId: string; readonly threadId: string; };
+export type AutomationSession = { readonly type: 'workflow'; readonly workflowId: string; readonly destination: WorkflowDestination | null; } | { readonly type: 'new'; } | { readonly type: 'newChat'; } | { readonly type: 'continue'; readonly sessionId: string; readonly threadId: string; };
 export type AutomationStatus = 'enabled' | 'paused';
 export type AutomationRunStatus = 'pending' | 'running' | 'needsInput' | 'stopping' | 'completed' | 'failed' | 'stopped' | 'skipped';
 
@@ -85,6 +86,7 @@ export interface AutomationRun {
 	readonly threadId: string | null;
 	readonly turnId: string | null;
 	readonly message: string | null;
+	readonly workflowTarget?: WorkflowTarget;
 }
 
 export interface AutomationRunResult {
@@ -95,6 +97,7 @@ export interface AutomationRunResult {
 
 /** Host automation operations; the Rust backend owns schedules and run history. */
 export interface IAutomationBackendService {
+	readonly supportsWorkflowSchedules?: boolean;
 	readonly supportsChatSchedules?: boolean;
 	readonly supportsPullRequestFollowUp?: boolean;
 	readonly supportsAgentMerge?: boolean;

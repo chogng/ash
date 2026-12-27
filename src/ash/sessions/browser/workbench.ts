@@ -948,6 +948,7 @@ export abstract class Workbench extends Disposable {
 		}
 		IsDevelopmentContext.bindTo(contextKeys).set(!services.get(IWorkbenchEnvironmentService).isBuilt);
 		AppServerAvailableContext.bindTo(contextKeys).set(options.api.appServer.isAvailable);
+		contextKeys.createKey('sessions.workflowsAvailable', !!options.api.workflows);
 		IsSessionsWindowContext.bindTo(contextKeys).set(true);
 		ChatContextKeys.imagePreviewPresentation.bindTo(contextKeys).set('popup');
 		// The command palette uses the window context. Each chat widget still supplies its own input context.

@@ -15,6 +15,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
@@ -544,7 +545,18 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			scroll.append(h(document, 'div', { className: 'ash-projects-detail-card' }, ...sections));
 			return panel;
 		};
-		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };
+		const overviewSections = [instructions, memory];
+		if (this.contextKeys.getValue('sessions.workflowsAvailable') && this.projects.state.get().selectedId === id) {
+			const section = h(document, 'section');
+			const commands = this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService));
+			lifetime.add(new Button(section, {
+				...defaultButtonStyles, presentation: 'secondary', icon: Lxicon.gitBranch,
+				label: localize('projects.workflows', 'Workflows…'),
+				onClick: () => { void commands.executeCommand('sessions.open.workflows', id); },
+			}));
+			overviewSections.push(section);
+		}
+		const panels = { overview: createPanel('overview', ...overviewSections), sources: createPanel('sources', files) };
 		const conversations = h(document, 'div', { className: 'ash-projects-conversations' });
 		lifetime.add(this.instantiationService.createInstance(ProjectRecents, conversations, id));
 		element.append(conversations, h(document, 'div', { className: 'ash-projects-page' }, this.pageHeader, panels.overview, panels.sources));

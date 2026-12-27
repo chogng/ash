@@ -170,7 +170,12 @@ impl GitHub {
                     target: Some(target),
                     ..
                 } => {
-                    pr.base.name == target.base_branch
+                    target.base_sha.as_ref().is_none_or(|base| {
+                        *base == pr.base.sha
+                            && pr.auto_merge.is_none()
+                            && pr.mergeable == Some(true)
+                            && pr.mergeable_state.as_deref() == Some("clean")
+                    }) && pr.base.name == target.base_branch
                         && pr.base.repo.as_ref().is_some_and(|repo| {
                             repo.full_name.eq_ignore_ascii_case(&format!(
                                 "{}/{}",

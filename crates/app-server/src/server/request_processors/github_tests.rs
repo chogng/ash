@@ -252,6 +252,7 @@ impl github::GitHubProvider for CiProvider {
                     summary: "Compiler error".into(),
                     text: "Diagnostic output".into(),
                     next_page: None,
+                    app_slug: None,
                     actions_job: true,
                     annotations: vec![github::CheckAnnotation {
                         path: "src/main.rs".into(),

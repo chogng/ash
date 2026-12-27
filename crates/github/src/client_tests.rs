@@ -124,6 +124,7 @@ impl GitHubProvider for FollowUpProvider {
                 text: "src/main.rs:3: missing value".into(),
                 annotations: vec![],
                 next_page: None,
+                app_slug: None,
                 actions_job: true,
             })),
             _ => panic!("unexpected follow-up operation"),

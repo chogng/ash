@@ -208,6 +208,12 @@ article.ash-chat-user-message > pre {
 	padding-left: 8px;
 	color: var(--ash-description-foreground);
 }
+.ash-chat-workflow-notice > [role="status"] {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-width: 100%;
+}
+.ash-chat-workflow-notice,
 .ash-chat-memory-stop {
 	display: flex;
 	flex-wrap: wrap;

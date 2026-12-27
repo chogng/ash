@@ -277,6 +277,18 @@ impl LocalToolConfig {
         )
     }
 
+    /// Share the configured action policy without installing any directory executors.
+    pub(crate) fn profile_agent_source(
+        &self,
+        agents: Arc<dyn ToolService>,
+    ) -> Result<ToolSource, String> {
+        let policy = LocalShellPolicy {
+            exec_policy: self.snapshot().map_err(|error| error.to_string())?,
+            action_policy_revision: local_policy_revision(),
+        };
+        ToolSource::local(agents, Arc::new(policy)).map_err(|error| error.to_string())
+    }
+
     fn snapshot(&self) -> Result<ExecPolicySnapshot, LocalToolError> {
         ash_config::compose_exec_policy(
             ExecPolicyDefault::Deny("action is outside the local Tool policy contract".into()),

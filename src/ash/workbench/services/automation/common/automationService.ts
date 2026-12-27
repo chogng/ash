@@ -37,11 +37,13 @@ export type IAutomationRunRequestResult = {
 export interface IAutomationProviderDescriptor {
 	readonly id: string;
 	readonly label: string;
+	readonly supportsWorkflowSchedules?: boolean;
 	readonly supportsChatSchedules?: boolean;
 }
 
 /** Provider-owned frontend catalogues; persistence and execution remain on the host. */
 export interface IAutomationStore {
+	readonly supportsWorkflowSchedules?: boolean;
 	readonly supportsChatSchedules?: boolean;
 	readonly catalogueState: IObservable<AutomationCatalogueState>;
 	/** History failures do not invalidate definitions already confirmed by the host. */

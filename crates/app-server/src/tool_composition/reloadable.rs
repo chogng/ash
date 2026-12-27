@@ -765,7 +765,9 @@ impl<'a> ToolFilter<'a> {
             .catalog
             .iter()
             .filter(|tool| {
-                (ordinary && app_tools::is_artifact_tool(&tool.name))
+                (scope.is_some_and(|scope| !scope.workflow_main)
+                    && tool.name == "propose_workflow_task")
+                    || (ordinary && app_tools::is_artifact_tool(&tool.name))
                     || tool.source_chain.iter().any(|source| {
                         matches!(source,
                 ToolSourceProvenance::Mcp { server_id, .. } if disabled.contains(server_id.as_str())

@@ -1,3 +1,4 @@
+import { workflowScheduleLabel } from '../../workflows/browser/workflowSchedule.js';
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
 import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
@@ -76,9 +77,10 @@ export class AutomationDialog extends Disposable {
 		super();
 		const document = parent.ownerDocument;
 		const initial = options.existing ?? options.initialValues;
-		const chat = this.chat = initial?.target?.session.type === 'newChat' || options.sessionMode === 'chat';
+		const workflow = initial?.target?.session.type === 'workflow' ? initial.target.session : undefined;
+		const chat = this.chat = !!workflow || initial?.target?.session.type === 'newChat' || options.sessionMode === 'chat';
 		this.form = h(document, 'form', { className: 'ash-automation-form' });
-		this.form.dataset.automationKind = chat ? 'chat' : 'code';
+		this.form.dataset.automationKind = workflow ? 'workflow' : chat ? 'chat' : 'code';
 		this.name = this.input(this.form, localize('automations.title', 'Title'));
 		this.name.maxLength = 200;
 		this.description = this.input(this.form, localize('automations.description', 'Description'), false);
@@ -103,7 +105,14 @@ export class AutomationDialog extends Disposable {
 		const explicit = target?.session.type === 'continue' || (!!target?.directory && !target.projectId);
 		const canSelectHost = !chat && providers.length > 1 && !options.existing;
 		const local = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID;
-		const canUseLocal = local || canSelectHost && providers.some(item => item.id === LOCAL_AGENT_HOST_PROVIDER_ID);
+		const canUseLocal = !workflow && (local || canSelectHost && providers.some(item => item.id === LOCAL_AGENT_HOST_PROVIDER_ID));
+		if (workflow) {
+			const dest = workflow.destination;
+			const details = dest?.type === 'issue' ? [dest.projectId, dest.directory] :
+				dest?.type === 'session' ? [dest.team?.teamId, dest.projectId, dest.root] : [];
+			const label = options.workflowLabel ?? [workflow.workflowId, workflowScheduleLabel(dest), ...details].filter(Boolean).join(' · ');
+			toolbar.append(h(document, 'span', { className: 'ash-automation-workflow' }, label));
+		}
 		if (canUseLocal && !explicit) {
 			const projectId = target?.projectId;
 			if (projectId) this.projectRoots.set(projectId, target.directory);
@@ -321,7 +330,13 @@ export class AutomationDialog extends Disposable {
 			}
 		}
 		if (!this.form.reportValidity()) return;
-		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID && !this.model) {
+		const target = (this.options.existing ?? this.options.initialValues)?.target;
+		if (target?.session.type === 'workflow' && new TextEncoder().encode(this.prompt.value.trim()).length > 4000) {
+			this.message.textContent = localize('workflow.objectiveRequired', 'Enter a task of up to 4,000 bytes.');
+			this.prompt.focus();
+			return;
+		}
+		if (target?.session.type !== 'workflow' && this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID && !this.model) {
 			if (!this.message.textContent) this.message.textContent = localize('automations.chooseModel', 'Select a model.');
 			this.modelPicker?.focus();
 			return;
@@ -397,7 +412,7 @@ export class AutomationDialog extends Disposable {
 		const reasoningEffort = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? this.reasoningEffort : previous?.reasoningEffort;
 		const projectId = this.usesProjectPicker ? this.project?.value : undefined;
 		const conversation = this.usesProjectPicker ? undefined : this.conversation?.value;
-		const session: AutomationTarget['session'] = this.chat ? { type: 'newChat' }
+		const session: AutomationTarget['session'] = previous?.session.type === 'workflow' ? previous.session : this.chat ? { type: 'newChat' }
 			: conversation && conversation !== 'new' ? JSON.parse(conversation) : { type: 'new' };
 		const value = {
 			name: this.name.value.trim(),

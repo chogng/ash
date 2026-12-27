@@ -30,6 +30,7 @@ async fn annotations_keep_locations_and_pagination_without_following_external_ur
         .await
         .unwrap();
     assert!(details.actions_job);
+    assert_eq!(details.app_slug.as_deref(), Some("github-actions"));
     assert_eq!(details.annotations[0].start_line, 3);
     assert_eq!(details.next_page, None);
     let requests = http.requests.lock().unwrap();

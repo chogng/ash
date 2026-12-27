@@ -41,6 +41,7 @@ pub struct AutomationWrite {
 /// Visibility of plan definitions and the immutable definitions captured by runs.
 #[derive(Clone, Copy)]
 pub enum AutomationScope {
+    WithWorkflows,
     Profile,
     CodeOnly,
 }
@@ -48,8 +49,12 @@ pub enum AutomationScope {
 impl AutomationScope {
     pub fn allows(self, session: &AutomationSession) -> bool {
         match self {
-            Self::Profile => true,
-            Self::CodeOnly => *session != AutomationSession::NewChat,
+            Self::WithWorkflows => true,
+            Self::Profile => !matches!(session, AutomationSession::Workflow { .. }),
+            Self::CodeOnly => matches!(
+                session,
+                AutomationSession::New | AutomationSession::Continue { .. }
+            ),
         }
     }
 
@@ -119,8 +124,13 @@ impl AutomationStore {
             return Err(AutomationError::Conflict);
         }
         if previous.as_ref().is_some_and(|plan| {
-            (plan.definition.session == AutomationSession::NewChat)
-                != (request.definition.session == AutomationSession::NewChat)
+            matches!(plan.definition.session, AutomationSession::Workflow { .. })
+                != matches!(
+                    request.definition.session,
+                    AutomationSession::Workflow { .. }
+                )
+                || (plan.definition.session == AutomationSession::NewChat)
+                    != (request.definition.session == AutomationSession::NewChat)
         }) {
             return Err(AutomationError::Invalid(
                 "cannot change the session kind of an existing plan".into(),
@@ -430,10 +440,54 @@ impl AutomationStore {
         Ok(())
     }
 
+    /// Commit the handoff before calling another service. A crash after this point
+    /// replays the same run ID, even if the user has since edited the schedule.
+    pub async fn admit_workflow(
+        &self,
+        id: &str,
+        now: UnixMillis,
+    ) -> Result<AutomationRun, AutomationError> {
+        let mut db = self.connection.lock().await;
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let mut run = load_run(&mut tx, id).await?;
+        if !matches!(run.definition.session, AutomationSession::Workflow { .. }) {
+            return Err(AutomationError::Invalid("not a workflow delivery".into()));
+        }
+        if run.status.is_finished() || run.started_at.is_some() {
+            return Ok(run);
+        }
+        if run.status == AutomationRunStatus::Stopping {
+            run.status = AutomationRunStatus::Stopped;
+            run.finished_at = Some(now);
+        } else if !plan(&mut tx, &run.automation_id)
+            .await?
+            .is_some_and(|plan| {
+                plan.revision == run.revision
+                    && (plan.status == AutomationStatus::Enabled || run.id.starts_with("manual:"))
+            })
+        {
+            run.status = AutomationRunStatus::Skipped;
+            run.finished_at = Some(now);
+            run.message = Some("The schedule changed before delivery".into());
+        } else {
+            run.status = AutomationRunStatus::Running;
+            run.started_at = Some(now);
+        }
+        save_run(&mut tx, &run).await?;
+        tx.commit().await?;
+        Ok(run)
+    }
+
     pub async fn stop_run(&self, id: &str) -> Result<AutomationRun, AutomationError> {
         let mut connection = self.connection.lock().await;
         let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
         let mut run = load_run(&mut transaction, id).await?;
+        if matches!(run.definition.session, AutomationSession::Workflow { .. })
+            && run.started_at.is_some()
+        {
+            // The receiving task owns cancellation after admission.
+            return Ok(run);
+        }
         if !run.status.is_finished() {
             run.status = AutomationRunStatus::Stopping;
             save_run(&mut transaction, &run).await?;
@@ -659,6 +713,7 @@ fn new_run(
         thread_id: None,
         turn_id: None,
         message: None,
+        workflow_target: None,
         event: None,
     }
 }

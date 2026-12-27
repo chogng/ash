@@ -1,5 +1,10 @@
 {
   "ash": {
+    "workflow.mainSchedule": "工作流 · 主对话",
+    "workflow.issueSchedule": "工作流 · Symphony",
+    "workflow.teamSchedule": "工作流 · 团队",
+    "workflow.open": "打开工作流",
+    "symphony.issueUnavailable": "交响曲中已找不到此 Issue。",
     "scheduled.defaultModel": "默认模型",
     "scheduled.scope": "任务类型",
     "scheduled.chat": "聊天",

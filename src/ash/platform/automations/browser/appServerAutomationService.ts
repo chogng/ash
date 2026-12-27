@@ -27,6 +27,14 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 		return this.client.capabilities?.contracts?.agentMerge?.version === 1;
 	}
 
+	public get supportsWorkflowSchedules(): boolean {
+		return this.client.capabilities?.contracts?.workflowSchedules?.version === 1;
+	}
+
+	private get workflowScope() {
+		return this.supportsWorkflowSchedules ? { includeWorkflows: true } : {};
+	}
+
 	public get supportsChatSchedules(): boolean {
 		return this.client.capabilities?.contracts?.chatSchedules?.version === 1;
 	}
@@ -41,13 +49,16 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 	}
 
 	public async list(): Promise<readonly Automation[]> {
-		const params = this.supportsChatSchedules ? { includeChat: true } : {};
+		const params = this.supportsChatSchedules ? { includeChat: true, ...this.workflowScope } : {};
 		return (await this.client.request(APP_SERVER_METHODS['automation/list'], params).catch(explain)).automations;
 	}
 
 	public async save(id: string, revision: number, definition: AutomationDefinition, status: AutomationStatus): Promise<Automation> {
 		if (definition.reasoningEffort !== undefined && this.client.capabilities?.contracts?.automationReasoningEffort?.version !== 1) {
 			throw new Error(localize('automations.effortUnavailable', 'Update the connected host to set reasoning effort for scheduled tasks.'));
+		}
+		if (definition.session.type === 'workflow' && !this.supportsWorkflowSchedules) {
+			throw new Error(localize('automations.workflowUnavailable', 'This host does not support workflow schedules.'));
 		}
 		if (definition.session.type === 'newChat' && !this.supportsChatSchedules) {
 			return Promise.reject(new Error(localize('automations.chatHostUnavailable', 'Chat schedules require a connected host that supports them.')));
@@ -60,23 +71,23 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 	}
 
 	public async delete(id: string, revision: number): Promise<void> {
-		await this.client.request(APP_SERVER_METHODS['automation/delete'], { id, expectedRevision: revision }).catch(explain);
+		await this.client.request(APP_SERVER_METHODS['automation/delete'], { ...this.workflowScope, id, expectedRevision: revision }).catch(explain);
 	}
 
 	public run(id: string): Promise<AutomationRun> {
-		return this.client.request(APP_SERVER_METHODS['automation/run'], { id, commandId: generateUuid() }).catch(explain);
+		return this.client.request(APP_SERVER_METHODS['automation/run'], { ...this.workflowScope, id, commandId: generateUuid() }).catch(explain);
 	}
 
 	public async runs(id: string): Promise<readonly AutomationRun[]> {
-		return (await this.client.request(APP_SERVER_METHODS['automation/runs'], { id, limit: 50 }).catch(explain)).runs;
+		return (await this.client.request(APP_SERVER_METHODS['automation/runs'], { ...this.workflowScope, id, limit: 50 }).catch(explain)).runs;
 	}
 
 	public getRun(runId: string): Promise<AutomationRun> {
-		return this.client.request(APP_SERVER_METHODS['automation/run/read'], { runId }).catch(explain);
+		return this.client.request(APP_SERVER_METHODS['automation/run/read'], { ...this.workflowScope, runId }).catch(explain);
 	}
 
 	public stop(runId: string): Promise<AutomationRun> {
-		return this.client.request(APP_SERVER_METHODS['automation/stop'], { runId }).catch(explain);
+		return this.client.request(APP_SERVER_METHODS['automation/stop'], { ...this.workflowScope, runId }).catch(explain);
 	}
 
 	public async preview(schedule: AutomationSchedule): Promise<readonly number[]> {
@@ -85,6 +96,10 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 	}
 
 	public async readResult(run: AutomationRun): Promise<AutomationRunResult> {
+		if (run.definition.session.type === 'workflow') {
+			const output = run.workflowTarget ? localize('automations.deliveryReceived', 'Delivered to the workflow. Open it to check progress and review the result.') : run.message ?? '';
+			return { output, files: [] };
+		}
 		if (!run.sessionId || !run.threadId || !run.turnId) return { output: '', files: [] };
 		const source = { sessionId: run.sessionId, threadId: run.threadId };
 		const result = await this.client.request(APP_SERVER_METHODS['session/thread/read'], source);

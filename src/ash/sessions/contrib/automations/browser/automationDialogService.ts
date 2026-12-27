@@ -30,7 +30,8 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 	private async open(options: IShowAutomationDialogOptions): Promise<IAutomationDialogResult | undefined> {
 		const chat = (options.existing?.target ?? options.initialValues?.target)?.session.type === 'newChat' || options.sessionMode === 'chat';
 		const available = this.automations.availableProviders.get();
-		const providers = chat ? available.filter(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsChatSchedules) : available;
+		const workflow = (options.existing?.target ?? options.initialValues?.target)?.session.type === 'workflow';
+		const providers = workflow ? available.filter(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsWorkflowSchedules) : chat ? available.filter(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsChatSchedules) : available;
 		const requested = options.existing?.target.providerId ?? options.initialValues?.target?.providerId;
 		if (!providers.length || requested && !providers.some(provider => provider.id === requested)) throw new Error(localize('automations.hostUnavailable', 'Connect to the owning execution host and try again.'));
 		const selection = this.sessions.codeHost.selection.get();
@@ -43,7 +44,7 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 				if (updated.kind === 'conflict') throw new Error(localize('automations.editConflict', 'This task changed. Refresh it before saving.'));
 			}
 		});
-		const conversations = chat ? [] : this.navigation.getConversations();
+		const conversations = chat || workflow ? [] : this.navigation.getConversations();
 		const dialog = this.instantiation.createInstance(AutomationDialog, this.layout.activeContainer, { ...options, commit }, providers, conversations, directory);
 		this.active.value = dialog;
 		try { return await dialog.show(); }

@@ -23,6 +23,10 @@ pub enum ProjectStoreOutcome {
 /// Commits membership transfers and their command receipt atomically.
 #[async_trait::async_trait]
 pub trait ProjectStore: Send + Sync {
+    fn workflows(&self) -> Option<&crate::WorkflowCatalog> {
+        None
+    }
+
     async fn list(&self) -> Result<Vec<Project>, ProjectStoreError>;
 
     async fn find_by_session(

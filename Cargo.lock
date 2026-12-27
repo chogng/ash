@@ -784,6 +784,8 @@ dependencies = [
  "async-lock",
  "async-trait",
  "base64 0.22.1",
+ "cap-fs-ext",
+ "cap-std",
  "cc",
  "dirs",
  "dunce",
@@ -2205,6 +2207,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "zip",
 ]
 
 [[package]]
