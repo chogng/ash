@@ -2,6 +2,7 @@ import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.j
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -11,18 +12,22 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
+import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { Worksheet } from '../common/worksheet.js';
+import type { SheetImportSource } from './sheetImport.js';
 import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';
 
 interface SheetTabHost {
 	activate(index: number): void;
 	change(run: () => void): void;
 	focusGrid(): void;
-	importCsv(): Promise<void>;
+	importSheet(source: SheetImportSource): Promise<void>;
+	addDynamic(): Promise<void>;
 }
 
 export class SheetTabs extends Disposable {
+	static readonly addKey = resolveKeybinding(Keybinding.single(logicalKey('F11', { shiftKey: true })));
 	private readonly tabs: TabList<number>;
 	private readonly renameSession = this._register(new MutableDisposable<DisposableStore>());
 	private state = '';
@@ -39,17 +44,17 @@ export class SheetTabs extends Disposable {
 		const label = localize({ bundle: 'ash.artifacts', key: 'addSheet' }, 'Add sheet');
 		const add: IAction = {
 			id: 'sheet.add', label, tooltip: label, enabled: true,
-			run: () => {
-				host.change(() => source.addSheet());
-				host.focusGrid();
-			},
+			run: () => this.addBlank(),
 		};
 		const options = localize({ bundle: 'ash.artifacts', key: 'addSheetOptions' }, 'Add sheet options');
 		const dropdown: IAction = { id: 'sheet.addOptions', label: options, tooltip: options, enabled: true, run() { } };
 		const toolbar = this._register(new WorkbenchToolBar(footer, menus, {
 			ariaLabel: label,
 			actionViewItemProvider: (action, viewOptions) => new DropdownWithPrimaryActionViewItem(
-				action, dropdown, () => [add, new Separator(), ...this.addActions()], menus,
+				action, dropdown, () => [
+					{ ...add, keybinding: SheetTabs.addKey, label: localize({ bundle: 'ash.artifacts', key: 'addBlankSheet' }, 'Add blank sheet'), icon: Lxicon.file },
+					new Separator(), ...this.addActions(),
+				], artifactDropdownProvider(menus, { menuClassName: 'ash-sheet-menu' }),
 				{ ...viewOptions, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true },
 			),
 		}));
@@ -74,9 +79,14 @@ export class SheetTabs extends Disposable {
 		}));
 	}
 
+	addBlank(): void {
+		this.host.change(() => this.source.addSheet());
+		this.host.focusGrid();
+	}
+
 	update(): void {
 		const { activeSheet, sheets, id } = this.source;
-		const state = JSON.stringify([activeSheet, ...sheets.map(sheet => [sheet.name, sheet.hidden, sheet.protected, sheet.tabColor])]);
+		const state = JSON.stringify([activeSheet, ...sheets.map(sheet => [sheet.name, sheet.hidden, sheet.protected, sheet.tabColor, !!sheet.dynamic])]);
 		if (state === this.state) return;
 		this.state = state;
 		const label = localize({ bundle: 'ash.artifacts', key: 'sheetTabMenu' }, 'Sheet actions for {0}', sheets[activeSheet].name);
@@ -89,7 +99,7 @@ export class SheetTabs extends Disposable {
 		};
 		this.tabs.setTabs(sheets.flatMap((sheet, index) => sheet.hidden ? [] : [{
 			id: String(index), label: sheet.name, value: index, tabId: 'sheet-' + id + '-' + index,
-			icon: sheet.protected ? Lxicon.lock : undefined,
+			icon: sheet.protected ? Lxicon.lock : sheet.dynamic ? Lxicon.chart : undefined,
 			ariaDescription: sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'sheetProtected' }, 'Protected sheet') : undefined,
 			primaryAction: index === activeSheet ? menu : undefined,
 		}]), String(activeSheet));
@@ -109,7 +119,10 @@ export class SheetTabs extends Disposable {
 			},
 		}] : []);
 		return Separator.join([
-			{ id: 'sheet.import', label: localize({ bundle: 'ash.artifacts', key: 'importCsvAction' }, 'Import CSV…'), tooltip: '', enabled: true, run: () => this.host.importCsv() },
+			{ id: 'sheet.importExcel', label: localize({ bundle: 'ash.artifacts', key: 'importExcelAction' }, 'Import from Excel…'), icon: Lxicon.excel, tooltip: '', enabled: true, run: () => this.host.importSheet('excel') },
+			{ id: 'sheet.importCsv', label: localize({ bundle: 'ash.artifacts', key: 'importSheetCsvAction' }, 'Import CSV…'), icon: Lxicon.fileUpload, tooltip: '', enabled: true, run: () => this.host.importSheet('csv') },
+		], [
+			{ id: 'sheet.dynamic', label: localize({ bundle: 'ash.artifacts', key: 'addDynamicSheet' }, 'Add dynamic sheet…'), icon: Lxicon.settings, tooltip: '', enabled: true, run: () => this.host.addDynamic() },
 		], hidden.length ? [new SubmenuAction('sheet.show', localize({ bundle: 'ash.artifacts', key: 'unhideSheet' }, 'Unhide Sheet'), hidden)] : []);
 	}
 

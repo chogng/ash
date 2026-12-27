@@ -5,7 +5,9 @@ import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
 import type { NumberSettings } from './numberFormats.js';
 import { SheetMerges, type MergeMode, type SheetRange } from './sheetRanges.js';
-import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, rowHeight, type CellAddress, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rowHeight, type CellAddress, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { isNumeric } from './sheetFormula.js';
+import { isResult, updateDynamic } from './dynamicSheet.js';
 import { setTableCells } from './sheetCells.js';
 
 const defaults = Intl.DateTimeFormat().resolvedOptions();
@@ -62,7 +64,7 @@ export class WorkbookModel {
 	}
 
 	private get isPlainSheet(): boolean {
-		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected
+		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected && !this.sheet.dynamic
 			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
 			&& !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
@@ -81,6 +83,7 @@ export class WorkbookModel {
 	public replaceSheet(sheet: Worksheet): void {
 		if (this.sheet.protected) return;
 		this.sheet.rows = sheet.rows;
+		if (sheet.dynamic) this.sheet.dynamic = sheet.dynamic;
 		this.sheet.formats = sheet.formats;
 		if (sheet.numberFormats) this.sheet.numberFormats = sheet.numberFormats;
 		else delete this.sheet.numberFormats;
@@ -101,7 +104,7 @@ export class WorkbookModel {
 		else delete this.sheet.heights;
 		if (sheet.merges?.length) this.sheet.merges = sheet.merges;
 		else delete this.sheet.merges;
-		this.changed();
+		this.cellsChanged();
 	}
 
 	public merge(range: SheetRange, mode: MergeMode): void {
@@ -164,7 +167,7 @@ export class WorkbookModel {
 		else delete this.sheet.colors;
 		if (borders && Object.keys(borders).length) this.sheet.borderStyles = borders;
 		else delete this.sheet.borderStyles;
-		this.changed();
+		this.cellsChanged();
 	}
 
 	public selectSheet(index: number): void {
@@ -176,8 +179,23 @@ export class WorkbookModel {
 	public addSheet(rows: string[][] = [['']]): void {
 		let number = this.sheets.length + 1;
 		while (this.sheets.some(sheet => sheet.name.toLowerCase() === 'sheet' + number)) number++;
-		this.book.sheets.push(createWorksheet(rows, 'Sheet' + number));
-		this.selectSheet(this.sheets.length - 1);
+		this.appendWorksheet(createWorksheet(rows, 'Sheet' + number));
+	}
+
+	public appendWorksheet(sheet: Worksheet): void {
+		this.appendWorksheets([sheet]);
+	}
+
+	public appendWorksheets(sheets: readonly Worksheet[]): void {
+		if (!sheets.length) return;
+		const first = this.sheets.length;
+		const names = new Set(this.sheets.map(sheet => sheet.name.toLowerCase()));
+		for (const sheet of sheets) {
+			sheet.name = this.uniqueName(sheet.name, names);
+			names.add(sheet.name.toLowerCase());
+			this.book.sheets.push(sheet);
+		}
+		this.selectSheet(first);
 	}
 
 	public canRenameSheet(name: string, sheet: Worksheet): boolean {
@@ -192,17 +210,20 @@ export class WorkbookModel {
 		return true;
 	}
 
+	private uniqueName(base: string, names = new Set(this.sheets.map(other => other.name.toLowerCase()))): string {
+		let name = base.slice(0, 100);
+		for (let number = 2; names.has(name.toLowerCase()); number++) {
+			const suffix = ' (' + number + ')';
+			name = base.slice(0, 100 - suffix.length) + suffix;
+		}
+		return name;
+	}
+
 	public duplicateSheet(sheet: Worksheet): void {
 		const index = this.sheets.indexOf(sheet);
 		if (index < 0) return;
-		const names = new Set(this.sheets.map(other => other.name.toLowerCase()));
-		let number = 2, name: string;
-		do {
-			const suffix = ' (' + number++ + ')';
-			name = sheet.name.slice(0, 100 - suffix.length) + suffix;
-		} while (names.has(name.toLowerCase()));
 		const copy = structuredClone(sheet);
-		copy.name = name;
+		copy.name = this.uniqueName(sheet.name);
 		delete copy.hidden;
 		this.book.sheets.splice(index + 1, 0, copy);
 		this.book.activeSheet = index + 1;
@@ -264,14 +285,14 @@ export class WorkbookModel {
 		}
 		if (this.cells[row][column] === value) { return; }
 		this.cells[row][column] = value;
-		this.changed();
+		this.cellsChanged();
 	}
 
 	/** Applies a rectangular clipboard block as one model change and save request. */
 	public setCells(row: number, column: number, values: readonly (readonly string[])[]): void {
 		if (this.sheet.protected) return;
 		setTableCells(this.cells, row, column, values);
-		this.changed();
+		this.cellsChanged();
 	}
 
 	public canInsertLine(axis: keyof CellAddress, index: number, active?: CellAddress): boolean {
@@ -281,18 +302,47 @@ export class WorkbookModel {
 	public insertLine(axis: keyof CellAddress, index: number): void {
 		if (!this.canInsertLine(axis, index)) return;
 		insertLine(this.sheet, axis, index, true);
-		this.changed();
+		this.cellsChanged();
 	}
 
 	public deleteRow(row: number): void {
 		if (this.sheet.protected || this.cells.length === 1) return;
 		deleteLines(this.sheet, 'row', row, 1, true);
-		this.changed();
+		this.cellsChanged();
 	}
 
 	public deleteColumn(column: number): void {
 		if (this.sheet.protected || this.columnCount === 1) return;
 		deleteLines(this.sheet, 'column', column, 1, true);
+		this.cellsChanged();
+	}
+
+	public setDynamicResult(at: CellAddress): void {
+		if (this.sheet.protected || !this.sheet.dynamic || !isResult(this.sheet, at)) return;
+		this.sheet.dynamic.result = cellName(at);
+		this.cellsChanged();
+	}
+
+	public setDynamicInput(key: string, value: string): void {
+		if (this.sheet.protected || !this.sheet.dynamic?.inputs[key] || !isNumeric(value)) return;
+		const { row, column } = parseAddress(key)!;
+		if (this.cells[row][column] === value) return;
+		this.cells[row][column] = value;
+		// A transient calculation error (e.g. a zero divisor) must not remove the other sliders.
+		this.changed();
+	}
+
+	public resetDynamic(): void {
+		if (this.sheet.protected || !this.sheet.dynamic) return;
+		for (const [key, baseline] of Object.entries(this.sheet.dynamic.inputs)) {
+			const { row, column } = parseAddress(key)!;
+			this.cells[row][column] = baseline;
+		}
+		this.changed();
+	}
+
+	private cellsChanged(): void {
+		if (this.sheet.dynamic) updateDynamic(this.sheet);
 		this.changed();
 	}
 

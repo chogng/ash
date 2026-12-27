@@ -5,7 +5,7 @@ import { validChart, type SheetChart } from './sheetCharts.js';
 import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
 import { deleteMergedLines, deleteRangeLines, validMerges, type SheetRange } from './sheetRanges.js';
 import { getColumnName, isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
-import { type CellAddress } from './sheetCells.js';
+import { isNumeric, type CellAddress } from './sheetCells.js';
 export { getColumnName, isSheetRows, maxSheetCells, type CellAddress };
 
 export const columnWidth = { min: 48, default: 104, max: 800 };
@@ -111,7 +111,14 @@ export function parseSheetRange(input: string): SheetRange | undefined {
 	return (bottom + 1) * (right + 1) <= maxSheetCells ? { top, bottom, left, right } : undefined;
 }
 
+export interface DynamicSheet {
+	result?: string;
+	/** Original values keyed by the cells driving the result. */
+	inputs: Record<string, string>;
+}
+
 export interface Worksheet {
+	dynamic?: DynamicSheet;
 	name: string;
 	tabColor?: string;
 	protected?: boolean;
@@ -147,6 +154,17 @@ function validSizes(sizes: unknown, { min, max }: { min: number; max: number; })
 			&& typeof value === 'number' && value >= min && value <= max);
 }
 
+function validDynamic(value: unknown, rows: string[][]): boolean {
+	if (!isRecord(value) || !isRecord(value.inputs) || Array.isArray(value.inputs)) return false;
+	const cell = (key: unknown) => {
+		const address = typeof key === 'string' && parseAddress(key);
+		return address && cellName(address) === key ? rows[address.row]?.[address.column] : undefined;
+	};
+	if (value.result === undefined) return Object.keys(value.inputs).length === 0;
+	return !!cell(value.result)?.startsWith('=')
+		&& Object.entries(value.inputs).every(([key, baseline]) => isNumeric(cell(key) ?? '') && typeof baseline === 'string' && isNumeric(baseline));
+}
+
 export function isWorkbook(value: unknown): value is Workbook {
 	if (!isRecord(value) || !Array.isArray(value.sheets) || typeof value.activeSheet !== 'number'
 		|| !Number.isInteger(value.activeSheet) || !value.sheets[value.activeSheet] || value.sheets[value.activeSheet].hidden) return false;
@@ -158,6 +176,7 @@ export function isWorkbook(value: unknown): value is Workbook {
 		names.add(sheet.name.toLowerCase());
 		const formats = sheet.formats;
 		return (sheet.merges === undefined || (sheet.rows.length * sheet.rows[0].length <= maxSheetCells && validMerges(sheet.merges, sheet.rows.length, sheet.rows[0].length)))
+			&& (sheet.dynamic === undefined || validDynamic(sheet.dynamic, sheet.rows))
 			&& (sheet.gridlines === undefined || typeof sheet.gridlines === 'boolean')
 			&& (sheet.tabColor === undefined || isColor(sheet.tabColor))
 			&& (sheet.protected === undefined || typeof sheet.protected === 'boolean')
@@ -284,6 +303,11 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 		}
 		return result;
 	};
+	if (sheet.dynamic) {
+		const dynamic = sheet.dynamic;
+		if (dynamic.result) dynamic.result = shift(parseAddress(dynamic.result)!);
+		dynamic.inputs = shiftCells(dynamic.inputs);
+	}
 	sheet.formats = shiftCells(sheet.formats);
 	if (sheet.colors) sheet.colors = shiftCells(sheet.colors);
 	if (sheet.numberFormats) sheet.numberFormats = shiftCells(sheet.numberFormats);

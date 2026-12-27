@@ -124,6 +124,14 @@ export class SheetGrid extends Disposable {
 	private calculation: SheetCalculation;
 	private numbers: SheetNumbers;
 
+	displayCell({ row, column }: CellAddress, calculation = this.calculation): string {
+		const sheet = this.source.sheet;
+		const key = cellName({ row, column });
+		const spec = sheet.numberFormats?.[key];
+		const base = calculation.display(row, column, !spec && !!(sheet.formats[key] & CellFormat.Percent));
+		return spec ? this.numbers.display(base, spec) ?? base : base;
+	}
+
 	activeValue(): string {
 		return this.calculation.display(this.active.row, this.active.column);
 	}
@@ -470,6 +478,7 @@ export class SheetGrid extends Disposable {
 				cell.setAttribute('aria-selected', String(selected));
 				cell.classList.toggle('in-range', selected && !active);
 				cell.classList.toggle('active', active);
+				cell.classList.toggle('dynamic-input', !!this.source.sheet.dynamic?.inputs[key]);
 				if (!readOnly && active && !editing && !this.selectedLine && top === bottom && left === right) {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();

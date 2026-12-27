@@ -23,6 +23,8 @@ export function workbookVersions(sheets: IArtifactDraftService, book: WorkbookMo
 			const settings = [value.locale, value.timeZone].filter((entry): entry is string => !!entry);
 			return settings.concat(value.sheets.flatMap(sheet => [
 				'[' + sheet.name + ']', ...lines(sheet.rows),
+				...(sheet.dynamic ? [[localize({ bundle: 'ash.artifacts', key: 'dynamicSheet' }, 'Dynamic sheet'), sheet.dynamic.result,
+				...Object.entries(sheet.dynamic.inputs).map(([key, value]) => key + '=' + value)].filter(Boolean).join(' · ')] : []),
 				...(sheet.tabColor ? [localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color') + ' · ' + sheet.tabColor] : []),
 				...(sheet.protected ? [localize({ bundle: 'ash.artifacts', key: 'sheetProtected' }, 'Protected sheet')] : []),
 				...(sheet.hidden ? [localize({ bundle: 'ash.artifacts', key: 'sheetHidden' }, 'Hidden sheet')] : []),

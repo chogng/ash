@@ -1,3 +1,4 @@
+import { excelFixture, xlsFixture, xlsmFixture } from '../../../src/ash/sessions/contrib/sheets/test/browser/excelFixture.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
 import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { expect, test as base, type Page, type Locator } from '@playwright/test';
@@ -2976,7 +2977,13 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 	await expect(add).toBeFocused();
 	await add.press('ArrowUp');
 	await expect(options).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.getByRole('menuitem', { name: 'Add sheet', exact: true })).toBeFocused();
+	await expect(page.getByRole('menuitem', { name: 'Add blank sheet' })).toBeFocused();
+	for (const [name, icon] of [['Add blank sheet', 'file'], ['Import from Excel', 'excel'], ['Import CSV', 'file-upload'], ['Add dynamic sheet', 'settings']]) {
+		const glyph = page.getByRole('menuitem', { name }).locator(`[data-ash-icon-id="${icon}"]`);
+		await expect(glyph).toHaveAttribute('aria-hidden', 'true');
+		await expect(glyph).toBeVisible();
+	}
+	await page.locator('.ash-sheet-menu:visible').screenshot({ path: testInfo.outputPath('add-sheet-menu.png') });
 	await page.keyboard.press('Escape');
 	await expect(options).toBeFocused();
 	await expect(footer.getByRole('tab')).toHaveCount(1);
@@ -2999,6 +3006,8 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 	await page.setViewportSize({ width: 880, height: 720 });
 	await expect(second).toBeInViewport({ ratio: 1 });
 	await expect(footer.getByRole('button', { name: 'Sheet actions for Sheet2' })).toBeInViewport({ ratio: 1 });
+	await second.press('Shift+F11');
+	await expect(footer.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('Sheets rename in place on double-click and keep the clicked sheet as the menu target', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
@@ -3122,6 +3131,202 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await expect(tab('Budget')).toBeVisible();
 });
 
+test('Excel import selects one worksheet and undoes the entire import', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const file = excelFixture('<row><c t="s"><v>0</v></c></row><row><c><v>12</v></c><c><f>A2*5</f></c></row>');
+	await page.evaluate(bytes => window.ashSessionsIntegration.chooseSheetExcel(bytes), Array.from(file));
+	await sheet.getByRole('button', { name: 'Add sheet options' }).click();
+	await page.getByRole('menuitem', { name: 'Import from Excel' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('checkbox', { name: 'Select all' })).toBeChecked();
+	await dialog.getByRole('checkbox', { name: 'Select all' }).uncheck();
+	await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+	await dialog.getByRole('checkbox', { name: 'Budget' }).check();
+	await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+	await expect(sheet.getByRole('tab')).toHaveCount(2);
+	await expect(sheet.getByRole('tab', { name: 'Budget' })).toHaveAttribute('aria-selected', 'true');
+	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('Units');
+	await expect(sheet.getByRole('textbox', { name: 'Cell B2', exact: true })).toHaveValue('60');
+	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(sheet.getByRole('tab')).toHaveCount(1);
+	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('Item');
+});
+
+test('XLSM import selects all sheets by default, skips macros, reports cached formulas and undoes once', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '资源库', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const firstCell = sheet.getByRole('textbox', { name: '单元格 A1', exact: true });
+	const original = await firstCell.inputValue();
+	await page.evaluate(bytes => window.ashSessionsIntegration.chooseSheetExcel(bytes, 'xlsm'), Array.from(xlsmFixture()));
+	await sheet.getByRole('button', { name: '添加工作表选项' }).click();
+	await page.getByRole('menuitem', { name: '从 Excel 导入…' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('checkbox', { name: 'Sheet1' })).toBeChecked();
+	await expect(dialog.getByRole('checkbox', { name: 'Summary' })).toBeChecked();
+	await expect(dialog.getByRole('status')).toHaveText('已选 2 张，共 2 张');
+	await dialog.screenshot({ path: testInfo.outputPath('sheets-pick-zh.png') });
+	await dialog.getByRole('button', { name: '导入', exact: true }).click();
+	await expect(sheet.getByRole('tab', { name: 'Sheet1 (2)' })).toHaveAttribute('aria-selected', 'true');
+	await expect(sheet.getByRole('textbox', { name: '单元格 B2', exact: true })).toHaveValue('60');
+	const feedback = page.locator('.ash-feedback-host');
+	await expect(feedback).toContainText('已导入 2 张工作表');
+	await feedback.getByRole('button', { name: '展开通知' }).click();
+	await expect(feedback).toContainText('1 个公式已转为保存值（Summary!A1）');
+	await expect(feedback).toContainText('宏不会导入或运行');
+	await page.screenshot({ path: testInfo.outputPath('sheets-result-zh.png') });
+	await sheet.getByRole('tab', { name: 'Summary' }).click();
+	await expect(sheet.getByRole('textbox', { name: '单元格 A1', exact: true })).toHaveValue('60');
+	await sheet.getByRole('button', { name: '撤销', exact: true }).click();
+	await expect(sheet.getByRole('tab')).toHaveCount(1);
+	await expect(firstCell).toHaveValue(original);
+	await sheet.getByRole('button', { name: '重做', exact: true }).click();
+	await expect(sheet.getByRole('tab')).toHaveCount(3);
+});
+
+test('Excel import reports format losses and leaves the workbook intact when a later sheet fails', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const open = async (data: string) => {
+		await page.evaluate(bytes => window.ashSessionsIntegration.chooseSheetExcel(bytes), Array.from(excelFixture(data)));
+		await sheet.getByRole('button', { name: 'Add sheet options' }).click();
+		await page.getByRole('menuitem', { name: 'Import from Excel' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Import', exact: true }).click();
+	};
+	await open('<row><c><f>First!A1</f></c></row>');
+	await expect(page.locator('.ash-feedback-host')).toContainText('Budget!A1');
+	await expect(sheet.getByRole('tab')).toHaveCount(1);
+	await open('<row><c s="4"><v>10</v></c></row>');
+	await expect(sheet.getByRole('tab')).toHaveCount(3);
+	await expect(page.locator('.ash-feedback-host')).toContainText('number formats, fonts, fills, borders, and alignment');
+});
+
+test('XLS import selects binary worksheets, cancels without edits and supports batch undo', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '资源库', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const open = async () => {
+		await page.evaluate(bytes => window.ashSessionsIntegration.chooseSheetExcel(bytes, 'xls'), Array.from(xlsFixture()));
+		await sheet.getByRole('button', { name: '添加工作表选项' }).click();
+		await page.getByRole('menuitem', { name: '从 Excel 导入…' }).click();
+		await expect(page.getByRole('checkbox', { name: '销售明细' })).toBeChecked();
+	};
+	await open();
+	await page.keyboard.press('Escape');
+	await expect(sheet.getByRole('tab')).toHaveCount(1);
+	await open();
+	await page.getByRole('dialog').getByRole('button', { name: '导入', exact: true }).click();
+	await expect(sheet.getByRole('tab', { name: '目录' })).toHaveAttribute('aria-selected', 'true');
+	await expect(sheet.getByRole('tab')).toHaveCount(3);
+	await expect(page.locator('.ash-feedback-host')).toContainText('已导入 2 张工作表');
+	await sheet.getByRole('tab', { name: '销售明细' }).click();
+	await expect(sheet.getByRole('tab', { name: '销售明细' })).toHaveAttribute('aria-selected', 'true');
+	await expect(sheet.getByRole('textbox', { name: '单元格 A2', exact: true })).toHaveValue('杭州');
+	await expect(sheet.getByRole('textbox', { name: '单元格 C2', exact: true })).toHaveValue('12.50%');
+	await sheet.getByRole('button', { name: '撤销', exact: true }).click();
+	await expect(sheet.getByRole('tab')).toHaveCount(1);
+	await expect(sheet.getByRole('tab', { name: 'Sheet1' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('A dynamic sheet recalculates locally, keeps the source intact and restores its inputs', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
+	const card = page.locator('.ash-artifacts-card.sheet');
+	await home.click();
+	await card.click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	await button('Add sheet options').click();
+	await page.getByRole('menuitem', { name: 'Add dynamic sheet' }).click();
+	const dialog = page.getByRole('dialog');
+	const formula = dialog.getByRole('textbox', { name: 'Result formula' });
+	await formula.fill('=C2+A5');
+	await dialog.getByRole('button', { name: 'Create sheet', exact: true }).click();
+	await expect(dialog.getByRole('alert')).toContainText('#CYCLE!');
+	await formula.fill('=C2-D2');
+	await dialog.getByRole('button', { name: 'Create sheet', exact: true }).click();
+	await expect(sheet.getByRole('tab', { name: 'Dynamic sheet' })).toHaveAttribute('aria-selected', 'true');
+	const budget = sheet.getByRole('slider', { name: 'Budget · C2' });
+	await expect(budget).toHaveValue('2400');
+	await expect(cell('A5')).toHaveValue('600');
+	await budget.press('ArrowRight');
+	await expect(cell('C2')).toHaveValue('2401');
+	await expect(cell('A5')).toHaveValue('601');
+	await budget.press('ControlOrMeta+z');
+	await expect(cell('A5')).toHaveValue('600');
+	await button('Redo').click();
+	await expect(cell('A5')).toHaveValue('601');
+	await sheet.screenshot({ path: testInfo.outputPath('dynamic-sheet.png') });
+	await home.click();
+	await card.click();
+	await expect(budget).toHaveValue('2401');
+	await button('Reset inputs').click();
+	await expect(cell('A5')).toHaveValue('600');
+	await sheet.getByRole('tab', { name: 'Sheet1' }).click();
+	await expect(cell('C2')).toHaveValue('2400');
+	await expect(cell('A5')).toHaveValue('');
+	await expect(budget).toHaveCount(0);
+});
+
+test('New dynamic sheet scopes the Ask Ash draft to a copy and cancellation leaves the source alone', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const first = sheet.getByRole('textbox', { name: 'Cell C2', exact: true });
+	await first.click();
+	await first.press('Shift+ArrowRight');
+	const open = async () => {
+		await sheet.getByRole('button', { name: 'Add sheet options' }).click();
+		await page.getByRole('menuitem', { name: 'Add dynamic sheet' }).click();
+	};
+	await open();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(sheet.getByRole('tab')).toHaveCount(1);
+	await open();
+	await page.getByRole('dialog').getByRole('button', { name: 'Create and ask Ash' }).click();
+	const draft = page.locator('.ash-chat-input-editor:visible');
+	await expect(draft).toContainText('Sheet1!C2:D2');
+	await expect(draft).toContainText('Dynamic sheet');
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	await expect(sheet.getByRole('tab', { name: 'Dynamic sheet' })).toHaveAttribute('aria-selected', 'true');
+	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('2400');
+	await expect(sheet.getByRole('textbox', { name: 'Cell B1', exact: true })).toHaveValue('1800');
+});
+
+test('A dynamic sheet uses an imported Excel formula and pages through its inputs in Chinese', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '资源库', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const add = sheet.getByRole('button', { name: '添加工作表选项' });
+	const cell = (name: string) => sheet.getByRole('textbox', { name: '单元格 ' + name, exact: true });
+	const headers = ['单价', '单位成本', '销量', '毛利', '销售额'].map(title => '<c t="inlineStr"><is><t>' + title + '</t></is></c>');
+	const file = excelFixture('<row>' + headers.join('') + '</row><row><c><v>100</v></c><c><v>40</v></c><c><v>30</v></c><c><f>(A2-B2)*C2</f></c><c><f>A2*C2</f></c></row>');
+	await page.evaluate(bytes => window.ashSessionsIntegration.chooseSheetExcel(bytes), Array.from(file));
+	await add.click();
+	await page.getByRole('menuitem', { name: '从 Excel 导入…' }).click();
+	await page.getByRole('checkbox', { name: 'First' }).uncheck();
+	await page.getByRole('dialog').getByRole('button', { name: '导入', exact: true }).click();
+	await expect(cell('D2')).toHaveValue('1800');
+	await add.click();
+	await page.getByRole('menuitem', { name: '新建情景测算表…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: '创建工作表', exact: true }).click();
+	await sheet.getByRole('button', { name: '下一组参数' }).click();
+	await sheet.getByRole('slider', { name: '销量 · C2' }).press('ArrowRight');
+	await expect(cell('D2')).toHaveValue('1860');
+	await sheet.getByRole('button', { name: '上一组参数' }).click();
+	await sheet.screenshot({ path: testInfo.outputPath('dynamic-sheet-zh.png') });
+	await cell('E2').click();
+	await sheet.getByRole('button', { name: '使用选中的公式' }).click();
+	await expect(sheet.getByRole('button', { name: /结果 · E2.*3100/ })).toBeVisible();
+	await expect(sheet.getByRole('slider', { name: '单位成本 · B2' })).toHaveCount(0);
+	await sheet.getByRole('tab', { name: 'Budget' }).click();
+	await expect(cell('D2')).toHaveValue('1800');
+});
+
 test('Sheets imports CSV beside a protected blank sheet in Chinese', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '资源库', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
@@ -3140,6 +3345,7 @@ test('Sheets imports CSV beside a protected blank sheet in Chinese', { tag: ['@a
 	await csv.click();
 	await expect(sheet.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
 	await expect(cell).toHaveValue('城市');
+	await expect(page.locator('.ash-feedback-host')).toContainText('CSV 已导入「Sheet3」，共 2 行、2 列');
 	await sheet.getByRole('tab', { name: 'Sheet2' }).click();
 	await expect(cell).toHaveValue('');
 	await expect(cell).not.toBeEditable();

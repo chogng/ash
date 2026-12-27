@@ -495,7 +495,9 @@
     "zhipu": "E1F1",
     "snowflake": "E1F2",
     "snowflake-off": "E1F3",
-    "move-to": "E1F4"
+    "move-to": "E1F4",
+    "excel": "E1F5",
+    "file-upload": "E1F6"
   },
   "sources": {
     "16": {
@@ -834,6 +836,7 @@
       "error-filled": "4e49ce3d3a1fc485fe2ef7ebfb6c54f2bedb6f59d7ef0070c3327c33ab47a5d7",
       "error-small": "e8eaca8bb06aec56150bf69013c26ad5c2d5ed748462b9d7924bea9a74f9fbea",
       "error": "f4fcff24d4ba94c9d86ad26a533c7423eb9972b4d58b5e61b921cf3b4c756ad0",
+      "excel": "5dec1df7be90f0a9b669b4531ab314d6d36c25bd85d2b384850e83d35223c195",
       "expand-files": "343005a21ceba10177818c797cfde8a38c983c169338381a7c52acdd7a268265",
       "export-tray": "54fa8a97d0562437b2470b161a2c60852ab9d445157fc6f55f9be980ff3d9e0e",
       "extensions": "9fc84bd5ca652995f63ec4831025245349931104ffd8a54c593142dd2bc2f5a5",
@@ -841,6 +844,7 @@
       "eye": "39a1a16da24dddf258a9291a4a83589baa62d22bacdad50309e85adcfeb93524",
       "file-code": "7acc4115f6698a023550a84d6d1d2955afceee58a0a2702a71864900e8b9f2fa",
       "file-text": "32fdeeeba06c8717ec69c57bad90b8f6e238500ee332beaa463f48bd164aa4f9",
+      "file-upload": "92c55ac03ef78964d9dd901dc1f303adc6761708c60bff3526854903499c8c8b",
       "file": "ee7cf6352ff7200e019f1ecdbc5280bbe4e65d3f25c310ec3d74e996fb7f76ed",
       "files": "a47d75a0ce204b20bb78ad9741b8351048b0ba101e825e542430b1598096fb9c",
       "fill-color": "3aab28d49a4831d7bfdf32abc5423ddbb175bb8e2bdcf628b7ee003d746be351",
@@ -1091,6 +1095,7 @@
       "csv-green": "File type color",
       "deepseek": "Source solid colors or opacity",
       "docx-blue": "File type color",
+      "excel": "Source solid colors or opacity",
       "gemini": "Source solid colors or opacity",
       "inspect": "Fixed white fill with black outlines",
       "kimi": "Source solid colors or opacity",

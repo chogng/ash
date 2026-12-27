@@ -1,9 +1,6 @@
 import { cellName, maxSheetCells, parseAddress, type CellAddress, type Worksheet } from './worksheet.js';
-
-const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
-export function isNumeric(text: string): boolean {
-	return numeric.test(text.trim()) && Number.isFinite(Number(text));
-}
+import { isNumeric } from './sheetCells.js';
+export { isNumeric };
 
 /** A calculation cache lives for one version of one worksheet. Only requested cells are evaluated. */
 export class SheetCalculation {
@@ -11,7 +8,8 @@ export class SheetCalculation {
 	private readonly pending = new Set<string>();
 	private budget = 0;
 
-	constructor(private readonly rows: readonly (readonly string[])[], private readonly formats?: Worksheet['numberFormats']) { }
+	constructor(private readonly rows: readonly (readonly string[])[], private readonly formats?: Worksheet['numberFormats'],
+		private readonly readInput?: (address: CellAddress, value: string) => string) { }
 
 	public display(row: number, column: number, percent = false): string {
 		const raw = this.rows[row]?.[column] ?? '';
@@ -27,7 +25,10 @@ export class SheetCalculation {
 		const { row, column } = address;
 		const raw = this.rows[row]?.[column] ?? '';
 		if (this.formats?.[cellName(address)]?.kind === 'text') return raw;
-		if (!raw.startsWith('=')) return isNumeric(raw) ? Number(raw) : raw;
+		if (!raw.startsWith('=')) {
+			if (!isNumeric(raw)) return raw;
+			return Number(this.readInput?.(address, raw) ?? raw);
+		}
 		const key = row + ',' + column;
 		if (this.pending.has(key)) throw new Error('#CYCLE!');
 		const cached = this.values.get(key);
@@ -52,13 +53,23 @@ export class SheetCalculation {
 	}
 }
 
+/** Check syntax with the same grammar as the grid, without evaluating source cells. */
+export function supportsFormula(expression: string): boolean {
+	try {
+		new Formula(expression, undefined, 0, 0).evaluate();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** Small arithmetic grammar. Cell contents never become executable JavaScript. */
 class Formula {
 	private readonly tokens: string[];
 	private index = 0;
 	constructor(
 		expression: string,
-		private readonly read: (address: CellAddress) => number | string,
+		private readonly read: ((address: CellAddress) => number | string) | undefined,
 		private readonly height: number,
 		private readonly width: number,
 	) {
@@ -93,7 +104,7 @@ class Formula {
 			if (this.take('*')) result *= this.atom();
 			else if (this.take('/')) {
 				const divisor = this.atom();
-				if (divisor === 0) throw new Error('#DIV/0!');
+				if (this.read && divisor === 0) throw new Error('#DIV/0!');
 				result /= divisor;
 			} else return result;
 		}
@@ -113,14 +124,14 @@ class Formula {
 		if (this.take('(')) return this.aggregate(token);
 		const ref = parseAddress(token);
 		if (!ref) throw new Error('#NAME?');
-		const value = this.read(ref);
+		const value = this.read?.(ref) ?? 0;
 		if (value === '') return 0;
 		if (typeof value === 'string') throw new Error('#VALUE!');
 		return value;
 	}
 	private aggregate(name: string): number {
 		let total = 0, count = 0, min = Infinity, max = -Infinity;
-		const collect = (value: string | number) => {
+		const collect = (value: string | number | undefined) => {
 			if (typeof value !== 'number') return;
 			total += value;
 			count++;
@@ -138,12 +149,12 @@ class Formula {
 				const right = Math.min(this.width - 1, Math.max(start.column, end.column));
 				for (let row = Math.min(start.row, end.row); row <= bottom; row++) {
 					for (let column = Math.min(start.column, end.column); column <= right; column++) {
-						collect(this.read({ row, column }));
+						collect(this.read?.({ row, column }));
 					}
 				}
 			} else if (start && (this.tokens[this.index + 1] === ',' || this.tokens[this.index + 1] === ')')) {
 				this.index++;
-				collect(this.read(start));
+				collect(this.read?.(start));
 			} else collect(this.expression());
 		} while (this.take(','));
 		this.expect(')');
@@ -153,7 +164,7 @@ class Formula {
 			case 'MIN': return count ? min : 0;
 			case 'MAX': return count ? max : 0;
 			case 'AVERAGE':
-				if (count === 0) throw new Error('#DIV/0!');
+				if (this.read && count === 0) throw new Error('#DIV/0!');
 				return total / count;
 			default: throw new Error('#NAME?');
 		}

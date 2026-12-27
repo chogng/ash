@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { CellFormat, isWorkbook, maxSheetCells, rowHeight } from '../../common/worksheet.js';
+import { CellFormat, createWorksheet, isWorkbook, maxSheetCells, rowHeight } from '../../common/worksheet.js';
 
 test('Rectangular edits expand a worksheet and preserve a minimum row and column', () => {
 	let saves = 0;
@@ -125,4 +125,17 @@ test('Protection and tab colors survive single-sheet saves and reset to plain ro
 	assert.deepEqual(restored.content, book.rows);
 	restored.setCell(0, 0, 'new');
 	assert.equal(restored.rows[0][0], 'new');
+});
+
+test('Import appends worksheets in one edit, disambiguates their names and focuses the first new sheet', () => {
+	let saves = 0;
+	const model = new WorkbookModel('book', 'sheet', [['original']], undefined, () => saves++);
+	model.appendWorksheets([]);
+	assert.equal(saves, 0);
+	model.appendWorksheets([createWorksheet([['a']], 'sheet1'), createWorksheet([['b']], 'Sheet1 (2)'), createWorksheet([['c']], 'Sales')]);
+	assert.equal(saves, 1);
+	assert.deepEqual(model.sheets.map(sheet => sheet.name), ['Sheet1', 'sheet1 (2)', 'Sheet1 (2) (2)', 'Sales']);
+	assert.deepEqual(model.sheets[0].rows, [['original']]);
+	assert.equal(model.activeSheet, 1);
+	assert.ok(isWorkbook(model.content));
 });

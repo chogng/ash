@@ -191,6 +191,9 @@ importers:
       '@ash/typescript-compiler':
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
+      '@e965/xlsx':
+        specifier: 0.20.3
+        version: 0.20.3
       '@electron/rebuild':
         specifier: 4.2.0
         version: 4.2.0(supports-color@8.1.1)
@@ -462,6 +465,11 @@ packages:
   '@csstools/css-tokenizer@4.0.0':
     resolution: {integrity: sha512-QxULHAm7cNu72w97JUNCBFODFaXpbDg+dP8b/oWFAZ2MTRppA3U00Y2L1HqaS4J6yBqxwa/Y3nMBaxVKbB/NsA==}
     engines: {node: '>=20.19.0'}
+
+  '@e965/xlsx@0.20.3':
+    resolution: {integrity: sha512-703RN/3OdsRD5mtse2HBX7Um7xwaP9tlswEG6svOtjqokXoX7rJdQj7DyabD2I+xk22RgaIIU+R6BHgkpZGB/w==}
+    engines: {node: '>=0.8'}
+    hasBin: true
 
   '@electron-internal/extract-zip@1.0.4':
     resolution: {integrity: sha512-Zr1Vs7E9tpCNhZHDAbFVXc2gEVCG9RqPDjrno5+bdgB6LRAuvgyMHJut4NCVyYwtAieapMzc3fiQ3CSTi75ARg==}
@@ -2855,6 +2863,8 @@ snapshots:
       css-tree: 3.2.1
 
   '@csstools/css-tokenizer@4.0.0': {}
+
+  '@e965/xlsx@0.20.3': {}
 
   '@electron-internal/extract-zip@1.0.4': {}
 

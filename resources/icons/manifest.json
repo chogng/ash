@@ -2030,6 +2030,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "excel",
+      "files": {
+        "20": "20/excel.svg"
+      },
+      "rendering": "multicolor"
+    },
+    {
       "id": "expand-files",
       "files": {
         "20": "20/expand-files.svg"
@@ -2054,6 +2061,13 @@
       "id": "eye-filled",
       "files": {
         "20": "20/eye-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "file-upload",
+      "files": {
+        "20": "20/file-upload.svg"
       },
       "rendering": "symbolic"
     },

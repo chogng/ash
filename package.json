@@ -219,6 +219,7 @@
   "devDependencies": {
     "esbuild": "0.27.3",
     "@ash/typescript-compiler": "npm:typescript@7.0.2",
+    "@e965/xlsx": "0.20.3",
     "@electron/rebuild": "4.2.0",
     "@playwright/test": "1.61.1",
     "@types/fontkit": "2.0.9",

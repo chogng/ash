@@ -173,7 +173,7 @@ let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedData: () => Promise<string>;
-let chooseSheetCsv: (content: string) => Promise<void>;
+let chooseSheetFile: (content: string | number[], extension: 'csv' | 'xls' | 'xlsx' | 'xlsm') => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
@@ -195,20 +195,25 @@ registerWorkbenchServiceContribution({
 			const data = [...service.forKind('data').drafts.get().values()].find(draft => draft.kind === 'data')!;
 			return (await context.container.get(IFileService).readFile(service.resource(data))).content;
 		};
-		let csvFolder: URI | undefined;
-		chooseSheetCsv = async content => {
-			if (!csvFolder) {
+		let sheetFolder: URI | undefined;
+		chooseSheetFile = async (content, extension) => {
+			if (!sheetFolder) {
 				const provider = context.register(new HTMLFileSystemProvider(indexedDB, window));
 				const root = await navigator.storage.getDirectory();
-				csvFolder = await provider.registerDirectoryHandle(await root.getDirectoryHandle('inputs', { create: true }));
+				sheetFolder = await provider.registerDirectoryHandle(await root.getDirectoryHandle('inputs', { create: true }));
 			}
-			const resource = csvFolder.joinPathSegment('sample.csv');
-			await context.container.get(IFileService).writeFile({ resource, content });
+			const resource = sheetFolder.joinPathSegment('sample.' + extension);
+			const files = context.container.get(IFileService);
+			if (typeof content === 'string') await files.writeFile({ resource, content });
+			else await files.writeFileBytes(resource, new Uint8Array(content), { create: true, overwrite: true });
 			const dialog = context.container.get(IFileDialogService);
 			const original = dialog.showOpenDialog;
 			dialog.showOpenDialog = async options => {
 				dialog.showOpenDialog = original;
-				if (!options.filters?.[0]?.extensions.includes('csv')) throw new Error('Expected CSV picker');
+				const allowed = options.filters?.[0]?.extensions;
+				if (!allowed?.includes(extension) || allowed.includes('csv') !== (extension === 'csv') || allowed.length !== (extension === 'csv' ? 1 : 3)) {
+					throw new Error('Unexpected file picker for ' + extension);
+				}
 				return [resource];
 			};
 		};
@@ -1224,6 +1229,7 @@ declare global {
 			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedData(): Promise<string>;
 			chooseSheetCsv(content: string): Promise<void>;
+			chooseSheetExcel(bytes: number[], extension?: 'xls' | 'xlsx' | 'xlsm'): Promise<void>;
 			bindChatSheet(bound: boolean): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
 			recordModelUsage(): void;
@@ -1275,7 +1281,8 @@ window.ashSessionsIntegration = {
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: text => searchArtifactAssets(text),
 	readSavedData: () => readSavedData(),
-	chooseSheetCsv: content => chooseSheetCsv(content),
+	chooseSheetCsv: content => chooseSheetFile(content, 'csv'),
+	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseSheetFile(bytes, extension),
 	bindChatSheet: bound => bindChatSheet(bound),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,

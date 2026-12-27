@@ -7,6 +7,7 @@ texts.
 | Component                                                                   | Version                                           | License used by Ash                               | License text                                                                                             |
 | --------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [DOMPurify](https://github.com/cure53/DOMPurify)                            | 3.4.17                                            | Apache-2.0, selected from `MPL-2.0 OR Apache-2.0` | [`licenses/DOMPurify.txt`](licenses/DOMPurify.txt)                                                       |
+| [SheetJS CE](https://sheetjs.com/)                                          | 0.20.3                                            | Apache-2.0                                        | [`licenses/SheetJS.txt`](licenses/SheetJS.txt)                                                           |
 | [numfmt](https://github.com/borgar/numfmt)                                  | 4.1.5                                             | MIT                                               | [`licenses/numfmt.txt`](licenses/numfmt.txt)                                                             |
 | [YAML](https://github.com/eemeli/yaml)                                      | 2.9.1                                             | ISC                                               | [`licenses/YAML.txt`](licenses/YAML.txt)                                                                 |
 | [Marked](https://github.com/markedjs/marked)                                | 18.0.14                                           | MIT and bundled Markdown notice                   | [`licenses/Marked.txt`](licenses/Marked.txt)                                                             |
@@ -24,6 +25,9 @@ texts.
 [Lobe Icons](https://github.com/lobehub/lobe-icons) supplies the DeepSeek, Gemini,
 Grok, Kimi, Meta, Z.ai, and Zhipu artwork under [MIT](licenses/LobeIcons.txt).
 Ash normalizes the SVGs for the icon font.
+
+The Excel import icon uses the [Ash Marketplace Sheets artwork](https://github.com/chogng/extensions/blob/8e2b29fe0bf1ce4c86c1c6a25ae78ea9c449e8ab/src/plugins/sheets/0.8.0/assets/icon.svg)
+under [MIT](licenses/MarketplaceSheets.txt). Microsoft Excel is a trademark of Microsoft Corporation.
 
 The component-owned paths above are the canonical repository sources. Release packaging must copy their contents into the application license staging directory alongside this notice instead of maintaining duplicate source-controlled copies.
 
