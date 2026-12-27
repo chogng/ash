@@ -385,7 +385,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await page.keyboard.press('Escape');
 	await expect(design).toBeFocused();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	await expect(artifactHeader.getByRole('heading', { name: 'Untitled design', exact: true })).toBeVisible();
+	await expect(artifactHeader.getByRole('heading')).toBeHidden();
 	const strip = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-region > .ash-editor-tab-strip-hosted');
 	await expect(strip.getByRole('tab', { selected: true })).toHaveText('Untitled design');
 	await expect(strip.getByRole('button', { name: 'Add Tab', exact: true })).toBeVisible();
@@ -415,7 +415,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	const tabs = strip.getByRole('tab');
 	await expect(tabs).toHaveCount(2);
 	await tabs.first().click();
-	await expect(artifactHeader.getByRole('heading', { name: 'Untitled design', exact: true })).toBeVisible();
+	await expect(strip.getByRole('tab', { selected: true })).toHaveText('Untitled design');
 	canvas = page.locator('.ash-artifacts-workspace:visible').getByRole('region', { name: 'Design canvas' });
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);
 	await expect.poll(() => world.evaluate(element => (element as HTMLElement).style.transform)).toBe(transform);
@@ -572,7 +572,8 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(home).toBeVisible();
 	await expect(header).toHaveCount(0);
 	await commands.runCommand('sessions.artifacts.open.design');
-	await expect(header.getByRole('heading', { name: '未命名设计', exact: true })).toBeVisible();
+	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
+	await expect(activeTab).toHaveText('未命名设计');
 	await expect(creator.locator('[data-artifact-mode="design"] .ash-artifacts-workspace-navigation')).toHaveCount(0);
 	const canvas = page.getByRole('region', { name: '设计画布', exact: true });
 	await canvas.press('r');
@@ -584,7 +585,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await artifacts.press('Enter');
 	await expect(home).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.slides');
-	await expect(header.getByRole('heading', { name: '未命名幻灯片', exact: true })).toBeVisible();
+	await expect(activeTab).toHaveText('未命名幻灯片');
 	await showProperties.press('Alt+F1');
 	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击 Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
@@ -1417,7 +1418,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
-	await expect(page.locator('.ash-artifact-editor-header:visible h1')).toHaveText('Untitled design');
+	await expect(page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true })).toHaveText('Untitled design');
 	await expect(page.locator('[data-artifact-mode="design"] .ash-artifacts-workspace-navigation')).toHaveCount(0);
 	// The canvas fills the editor body below the tabs and title bar.
 	await expect.poll(async () => {

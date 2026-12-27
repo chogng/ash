@@ -109,7 +109,8 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		const editorBounds = (await editor.boundingBox())!;
 		const chatBounds = (await sessions.boundingBox())!;
 		expect(chatBounds.x + chatBounds.width).toBeCloseTo(editorBounds.x, 0);
-		await expect(header.getByRole('heading')).toHaveText(locale === 'en' ? 'Untitled.docx' : '未命名.docx');
+		const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
+		await expect(activeTab).toHaveText(locale === 'en' ? 'Untitled.docx' : '未命名.docx');
 		await expect.poll(async () => (await row.boundingBox())!.x).toBeCloseTo(editorBounds.x, 0);
 		await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 		await expect(docs).toHaveAttribute('data-docs-format', 'docx');
@@ -147,11 +148,11 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, copy);
-			const draftTitle = await header.getByRole('heading').textContent();
+			const draftTitle = await activeTab.textContent();
 			await openArtifactExportMenu(page);
 			await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
 			await expect.poll(() => readFile(copy, 'utf8').catch(() => '')).toContain('Retained Docs draft');
-			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
+			await expect(activeTab).toHaveText(draftTitle!);
 			const output = join(workspace, 'retained-docs.docx');
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
@@ -159,7 +160,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			await openArtifactExportMenu(page);
 			await page.getByRole('menuitem', { name: 'Word document (.docx)', exact: true }).click();
 			await expect.poll(() => readFile(output).then(data => data.subarray(0, 2).toString()).catch(() => '')).toBe('PK');
-			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
+			await expect(activeTab).toHaveText(draftTitle!);
 		}
 		await page.screenshot({ path: testInfo.outputPath('docs-reopened-' + locale + '.png') });
 	});

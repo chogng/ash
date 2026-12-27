@@ -57,9 +57,10 @@ const firstRowHeaders = new RawContextKey<boolean>('sessions.data.firstRowHeader
 export const viewMenu = new MenuId('data.view');
 export const sourcesMenu = new MenuId('data.sources');
 export const sourceOptions = new MenuId('data.sourceOptions');
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: 0, when: data });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: 1, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsis, group: 'navigation', order: 3, when: data });
+// Keep the view and source controls together before the shared artifact actions.
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsis, group: 'navigation', order: -2, when: data });
 
 const selectedType = new RawContextKey<string>('sessions.data.selectedType', '');
 const hasCard = ContextKeyExpr.has(selectedType.key);
@@ -245,7 +246,7 @@ export class DataEditorWidget extends Disposable {
 		register(refresh, widget => widget.refresh());
 		for (const busy of [false, true]) {
 			MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-				command: { ...refresh, tooltip: busy ? labels.loading : labels.refresh }, group: 'navigation', order: 2,
+				command: { ...refresh, tooltip: busy ? labels.loading : labels.refresh }, group: 'navigation', order: -3,
 				when: ContextKeyExpr.and(data, linked.isEqualTo(true), refreshing.isEqualTo(busy)),
 			});
 		}

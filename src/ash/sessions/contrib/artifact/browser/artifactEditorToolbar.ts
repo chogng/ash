@@ -30,7 +30,7 @@ const title = localize2('sessions.artifacts.titleActions', 'Artifact menu');
 MenusRegistry.appendMenuItems([
 	{
 		id: Menus.ArtifactEditorToolbar, item: {
-			submenu: titleMenu, title, group: 'navigation', order: -100,
+			submenu: titleMenu, title, group: 'navigation', order: -1,
 			when: ContextKeyExpr.and(showTitle.isEqualTo(true), ContextKeyExpr.notEquals(ArtifactKindContext.key, 'slides')),
 		}
 	},

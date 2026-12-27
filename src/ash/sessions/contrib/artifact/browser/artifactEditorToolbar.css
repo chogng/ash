@@ -35,6 +35,20 @@
 	margin-inline-end: auto;
 }
 
+/* The group tab keeps the name even when the actions move to a popout. */
+.ash-editor-title-control:not(.ash-editor-title-toolbar-only) {
+	.ash-artifact-title:has(> [data-artifact-kind]):not(:has(input)) {
+		display: none;
+	}
+
+	.ash-artifact-title-actions[data-toolbar-kind]:not(
+			[data-toolbar-kind="slides"]
+		)
+		[data-action-id="submenu.sessions.artifacts.titleActions"] {
+		margin-inline: auto 0;
+	}
+}
+
 .ash-artifact-title-text {
 	min-width: 0;
 	overflow: hidden;

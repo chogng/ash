@@ -40,7 +40,7 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 | Sheets                     | [SheetsEditor](../sheets/browser/sheetsEditor.ts)     | [SheetEditorWidget](../sheets/browser/sheetEditorWidget.ts) 渲染工作表、公式栏、选区和标签。                                                                      |
 | Data                       | [DataEditor](../data/browser/dataEditor.ts)           | [DataEditorWidget](../data/browser/dataEditorWidget.ts) 编辑数据可视化看板。[源数据预览](../data/browser/dataSourcePreview.ts) 只读，按页显示未筛选的原始值。     |
 
-窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactEditorToolbar`](browser/artifactEditorToolbar.ts) 交给编辑组，在标签下方显示当前作品的操作。导出操作位于「作品菜单」中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
+窗口顶栏的标签显示作品图标和名称，旁边是加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactEditorToolbar`](browser/artifactEditorToolbar.ts) 交给编辑组，在标签下方显示当前作品的操作。工具栏不重复显示作品名。支持重命名的作品可从「作品菜单」打开名称输入框。导出操作也在该菜单中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
 每种作品在自己的 `browser/xxxPropertiesView.ts` 中实现 `XxxPropertiesViewPane`，由同目录的 `*.contribution.ts` 注册。静态 `properties` 只声明类型、标题和本地化键。具体视图负责选择和排列属性组件，处理专属交互，并提供对应的键盘帮助。打开或恢复标签时，作品入口用 `detailsContainerId` 指定容器。编辑器工具栏的属性按钮控制当前容器。同类型标签共用视图，视图只绑定当前编辑器。
 
@@ -84,7 +84,7 @@ Sites 尚不支持网站布局重排、页面路由和发布。Design 的 Agent 
 
 ### Design 画布布局
 
-Design 的标题和作品操作位于标签下方，编辑工具位于画布工具栏。「导出」子菜单和画布右键菜单都提供「保存副本」和「导出 SVG」。添加画板和导入图片可使用快捷键或右键菜单；自动保存失败时，右键菜单提供重试保存。点击左侧“资源库”中的 Artifacts 标签页返回作品列表。
+Design 的编辑工具位于画布底部的浮动工具栏。「导出」子菜单和画布右键菜单都提供「保存副本」和「导出 SVG」。添加画板和导入图片可使用快捷键或右键菜单；自动保存失败时，右键菜单提供重试保存。点击左侧“资源库”中的 Artifacts 标签页返回作品列表。
 
 ### 编辑器工具栏和菜单
 
@@ -95,7 +95,7 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 常驻命令通过 `registerAction2` 注册到这两个菜单，子菜单通过 `MenusRegistry` 注册。编辑器用作用域上下文键控制显示、可用和勾选状态。工具栏通过 `actionContext` 和 `shouldForwardArgs` 把来源编辑器传给命令。依赖当前文稿的下拉选项和组合按钮用 `actionViewItemProvider` 渲染。浮动工具栏的 `navigation` 和 `navigation_*` 组显示在主区域，其他组显示在「更多操作」菜单中。选区、工作表标签、图表和预览等局部控件由各自的编辑器管理。
 
-画布工作区、Docs、Sheets 和 Data 共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。Sites 的页码、Data 的视图切换与数据源操作都放在顶部编辑器工具栏。
+画布工作区、Docs、Sheets 和 Data 共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。顶部编辑器工具栏还提供 Sites 的页码、Sheets 的公式栏和评论入口，以及 Data 的视图切换和数据源操作。
 
 Slides 在编辑器工具栏提供视图、添加幻灯片、选页和放映操作。画布右键菜单中的前移和后移可以调整演示顺序。标签移到窗口顶栏后，编辑器工具栏浮在画布顶部，放映时隐藏。适应窗口时，页面在上下工具栏之间水平居中。手动缩放后，页面可以延伸到顶部工具栏和左侧导航下方。独立窗口将作品操作保留在标题栏中。
 

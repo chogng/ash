@@ -1139,7 +1139,7 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
-	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const rightClick = { button: 'right' } as const;
 	await cell('A1').click();
@@ -1367,7 +1367,7 @@ test('Sheet grid virtualizes both axes and preserves the offscreen editor', { ta
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');
 	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
-	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
 	await address.fill('AZ500');
 	await address.press('Enter');
 	const editor = cell('AZ500');
@@ -1425,7 +1425,7 @@ test('Sheet grid resizes one column at a time and keeps the last column resizabl
 	await expect(header('A')).toHaveCSS('width', '104px');
 	await expect.poll(extent).toBe(initial);
 
-	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
 	await address.fill('AZ1');
 	await address.press('Enter');
 	await expect(sash('A')).toHaveCount(0);
@@ -1488,7 +1488,7 @@ test('Sheet grid pins virtual row headers and restores automatic heights after a
 	expect((await sash(1).boundingBox())!.x).toBe(handle.x);
 	await sash(1).dblclick();
 	await expect(header(1)).toHaveCSS('height', '28px');
-	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
 	await address.fill('A1000');
 	await address.press('Enter');
 	await expect(sash(1)).toHaveCount(0);
@@ -1519,7 +1519,7 @@ test('Sheet grid keeps a merged cell when only its bottom right corner is visibl
 	await cell('A6').press('Enter');
 	await cell('A6').click();
 	for (const direction of ['Right', 'Right', 'Down', 'Down', 'Down']) await page.keyboard.press('Shift+Arrow' + direction);
-	await expect(sheet.getByRole('textbox', { name: 'Go to cell' })).toHaveValue('A6:C9');
+	await expect(page.getByRole('textbox', { name: 'Go to cell' })).toHaveValue('A6:C9');
 	await sheet.getByRole('button', { name: 'Align', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Merge', exact: true }).press('ArrowRight');
 	await page.getByRole('menuitem', { name: 'All', exact: true }).click();
@@ -1548,8 +1548,8 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');
 	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
-	const formula = sheet.getByRole('textbox', { name: 'Formula bar' });
-	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
+	const formula = page.getByRole('textbox', { name: 'Formula bar' });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
 	const options = sheet.getByRole('button', { name: 'More Actions', exact: true });
 	await expect(grid).toHaveAttribute('aria-rowcount', '1001');
 	expect(await grid.getByRole('row').count()).toBeLessThan(50);
@@ -1784,7 +1784,7 @@ for (const chinese of [false, true]) {
 		const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
 		const format = button(chinese ? '数字格式' : 'Number format');
 		const search = page.getByRole('searchbox', { name: chinese ? '搜索或描述格式' : 'Find a format or describe one' });
-		const formula = sheet.getByRole('textbox', { name: chinese ? '公式栏' : 'Formula bar' });
+		const formula = page.getByRole('textbox', { name: chinese ? '公式栏' : 'Formula bar' });
 		const number = chinese ? '数字' : 'Number';
 		const apply = page.getByRole('dialog').getByRole('button', { name: chinese ? '应用' : 'Apply' });
 		await cell('C2').fill('=12345/10');
@@ -2781,7 +2781,7 @@ test('Sheet clearing a formatted range preserves formulas, merges, widths and un
 	await expect(cell('A2')).toHaveValue('50%');
 	await cell('A2').press('ControlOrMeta+Backslash');
 	await expect(cell('A2')).toHaveValue('0.5');
-	await expect(sheet.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=1/2');
+	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=1/2');
 	await expect(merged).toHaveAttribute('aria-colspan', '2');
 	expect((await merged.boundingBox())!.width).toBe(width);
 	await expect(merged).not.toHaveClass(/\b(wrap|bold|strikethrough)\b/u);
@@ -3068,7 +3068,7 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const cell = sheet.getByRole('textbox', { name: 'Cell A1', exact: true });
-	const formula = sheet.getByRole('textbox', { name: 'Formula bar' });
+	const formula = page.getByRole('textbox', { name: 'Formula bar' });
 	await tab('Sheet1').press('Shift+F10');
 	await expect(item('Hide Sheet')).toBeDisabled();
 	await expect(item('Delete Sheet…')).toBeDisabled();
@@ -3734,7 +3734,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	const editor = page.locator('[data-part="editor"]');
 	const titlebar = page.locator('[data-part="titlebar"]');
 	const sidePanel = titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true });
-	const row = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
+	const row = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible), .ash-editor-pane-host:has(> .ash-artifact-editor-header:visible)');
 	const header = row.locator('.ash-artifact-editor-header:visible');
 	const properties = page.locator('[data-part="auxiliarybar"]');
 	const dock = editor.locator('[data-part="tool-editor"] > [data-part="auxiliarybar"]');
@@ -3804,16 +3804,13 @@ test('Artifact details share the conversation and dock their views in the editor
 			return color;
 		}).not.toBe('');
 		await card.click();
+		await expect(header.locator('.ash-artifact-title')).toBeHidden();
 		if (kind === 'slides') {
-			await expect(header.locator('.ash-artifact-title')).toBeHidden();
 			await expect(header.getByRole('button', { name: 'View', exact: true })).toBeVisible();
 			await expect(header.getByRole('button', { name: 'Add slide', exact: true })).toBeVisible();
-		} else {
-			const titleIcon = header.locator(`[data-artifact-kind="${kind}"] .ash-artifact-kind-icon`);
-			await expect(titleIcon).toBeVisible();
-			await expect(titleIcon).toHaveAttribute('data-ash-icon-id', kind);
-			await expect(titleIcon).toHaveCSS('color', color);
-			await expect(header.getByRole('heading')).toBeVisible();
+		} else if (kind === 'sheet') {
+			await expect(header.getByRole('textbox', { name: 'Go to cell' })).toBeVisible();
+			await expect(header.getByRole('textbox', { name: 'Formula bar' })).toBeVisible();
 		}
 		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}"]`);
 		await expect(tabIcon).toBeVisible();

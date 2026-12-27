@@ -153,7 +153,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private toolbarState = '';
 
 	constructor(
-		document: Document, title: string, readonly source: WorkbookModel,
+		document: Document, title: string, readonly source: WorkbookModel, header: HTMLElement,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IClipboardService private readonly clipboard: IClipboardService,
@@ -250,12 +250,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			change: (run, adjusting) => this.change(run, adjusting),
 			finish: () => this.typing = false,
 		}));
-		this.domNode.append(bar, this.grid.element, tools, this.dynamic.element, footer);
-		this._register(addDisposableListener(this.domNode, 'keydown', event => {
-			if (event.isComposing || event.defaultPrevented || !matchesResolvedChord(SheetTabs.addKey.chords[0], event)) return;
-			stopEvent(event);
-			if (!event.repeat) tabs.addBlank();
-		}));
+		this.domNode.append(this.grid.element, tools, this.dynamic.element, footer);
 		dynamicFocus.bindTo(this._register(scope.createScoped(this.dynamic.element))).set(true);
 		this.comments = this._register(new ResourceComments(this.domNode, {
 			title: () => this.domNode.getAttribute('aria-label') ?? '',
@@ -286,7 +281,17 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			togglePins: visible => this.grid.element.classList.toggle('hide-comment-pins', !visible),
 			focus: () => this.focus(),
 		}, instantiation));
-		bar.append(this.comments.element);
+		this._register(scope.createScoped(bar));
+		header.prepend(bar);
+		header.append(this.comments.element);
+		this._register(toDisposable(() => bar.remove()));
+		for (const element of [this.domNode, bar, this.comments.element]) {
+			this._register(addDisposableListener(element, 'keydown', event => {
+				if (event.isComposing || event.defaultPrevented || !matchesResolvedChord(SheetTabs.addKey.chords[0], event)) return;
+				stopEvent(event);
+				if (!event.repeat) tabs.addBlank();
+			}));
+		}
 		this.listen();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.updateToolbar(); }));
 		this._register(autorun(reader => {

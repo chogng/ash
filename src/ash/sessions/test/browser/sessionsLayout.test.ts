@@ -1332,7 +1332,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		const sheet = page.locator('.ash-sheets-editor:visible');
-		const all = sheet.getByRole('button', { name: 'Show all comments' });
+		const all = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show all comments' });
 		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
 		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		await all.click();
@@ -1358,9 +1358,11 @@ suite('sessions browser component', () => {
 		await page.locator('body[data-ready="true"]').waitFor();
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
-		const title = page.locator('.ash-artifact-title-text:visible');
-		await expect(title).toHaveText('Sheets example');
-		await title.dblclick();
+		const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
+		await expect(activeTab).toHaveAccessibleName('Sheets example');
+		const menu = page.getByRole('button', { name: 'Artifact menu', exact: true });
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 		const artifact = page.getByRole('textbox', { name: 'Rename artifact' });
 		await expect(artifact).toBeFocused();
 		await artifact.fill(' ');
@@ -1368,8 +1370,8 @@ suite('sessions browser component', () => {
 		await expect(artifact).toHaveAttribute('aria-invalid', 'true');
 		await artifact.fill(' Expenses ');
 		await artifact.press('Enter');
-		await expect(title).toHaveText('Expenses');
-		await expect(page.getByRole('button', { name: 'Artifact menu', exact: true })).toBeFocused();
+		await expect(activeTab).toHaveAccessibleName('Expenses');
+		await expect(menu).toBeFocused();
 
 		const tabs = page.getByRole('tablist', { name: 'Worksheets' });
 		const original = tabs.getByRole('tab', { name: 'Sheet1', exact: true });
@@ -1383,7 +1385,7 @@ suite('sessions browser component', () => {
 		await sheet.fill(' Sales ');
 		await sheet.press('Enter');
 		await expect(tabs.getByRole('tab', { name: 'Sales', exact: true })).toBeFocused();
-		await expect(title).toHaveText('Expenses');
+		await expect(activeTab).toHaveAccessibleName('Expenses');
 	});
 
 	test('Artifacts card menu copies a canvas, shares its link and confirms deletion of only the copy', async function () {
@@ -1460,7 +1462,7 @@ suite('sessions browser component', () => {
 		const pinned = sidebar.getByRole('button', { name: 'Edited brief', exact: true });
 		await pinned.click();
 		await expect(page.locator('.ash-docs-workspace')).toBeVisible();
-		await expect(page.locator('.ash-artifact-title-text:visible')).toHaveText('Edited brief');
+		await expect(page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true })).toHaveText('Edited brief');
 		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
 		await home.getByRole('button', { name: 'More actions for Edited brief', exact: true }).press('Enter');
 		await menu.getByText('Delete…', { exact: true }).click();

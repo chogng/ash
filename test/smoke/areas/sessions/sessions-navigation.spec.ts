@@ -491,7 +491,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		await artifacts.click();
 		await quick.runCommand(command);
 		const body = editor.locator(`${bodySelector}:visible`);
-		await expect(header.getByRole('heading')).toBeVisible();
+		await expect(header.getByRole('heading')).toBeHidden();
 		await expect(body).toBeVisible();
 		const surface = editor.locator('.ash-artifact-surface:visible');
 		for (const pseudo of ['before', 'after'] as const) {
@@ -507,10 +507,12 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		await expect(sessions).toBeVisible();
 		await expect(details).toBeHidden();
 		const titlebarBounds = (await titlebar.boundingBox())!;
-		const headerBounds = (await editor.locator('.ash-editor-group-header:visible').boundingBox())!;
-		expect(headerBounds.y).toBeCloseTo(titlebarBounds.y + titlebarBounds.height, 0);
-		expect(headerBounds.x).toBeCloseTo((await editor.boundingBox())!.x, 0);
-		expect(headerBounds.y + headerBounds.height).toBeLessThanOrEqual((await body.boundingBox())!.y);
+		const floating = command === 'sessions.artifacts.open.slides';
+		const host = editor.locator(floating ? '.ash-editor-pane-host:has(> .ash-artifact-editor-header:visible)' : '.ash-editor-group-header:visible');
+		const bounds = (await host.boundingBox())!;
+		expect(bounds.y).toBeCloseTo(titlebarBounds.y + titlebarBounds.height, 0);
+		expect(bounds.x).toBeCloseTo((await editor.boundingBox())!.x, 0);
+		expect(bounds.y + (floating ? 0 : bounds.height)).toBeLessThanOrEqual((await body.boundingBox())!.y);
 		await expect(titlebar.getByRole('button', { name: /^(Close artifact|Document tools|Show Canvas Properties)$/u })).toHaveCount(0);
 		const toggle = header.getByRole('button', { name: toolsLabel, exact: true });
 		if (command === 'workbench.action.document.new') {
@@ -613,8 +615,9 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 		await expect(page.locator('.ash-data-text:visible').filter({ hasText: text })).toBeVisible();
 	};
 	const draftBody = (kind: string) => page.locator(`[data-artifact-mode="${kind}"]:visible`);
-	const title = () => page.locator('.ash-artifact-editor-header:visible h1');
-	const artifactMenu = () => page.getByRole('button', { name: 'Artifact menu', exact: true });
+	const activeTab = () => page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
+	const toolbar = () => page.locator('.ash-artifact-editor-header:visible');
+	const artifactMenu = () => toolbar().getByRole('button', { name: 'Artifact menu', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
@@ -622,10 +625,10 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 		const body = draftBody(kind);
 		await expect(artifactMenu()).toBeVisible();
 		if (kind === 'data') {
-			await body.getByRole('button', { name: 'Source data', exact: true }).click();
+			await toolbar().getByRole('button', { name: 'Source data', exact: true }).click();
 			await expect(body.getByRole('cell', { name: value })).toBeVisible();
 			await expect(body.locator('.ash-data-source-preview textarea')).toHaveCount(0);
-			await body.getByRole('button', { name: 'Dashboard', exact: true }).click();
+			await toolbar().getByRole('button', { name: 'Dashboard', exact: true }).click();
 			await addNote(`${value} details`);
 			continue;
 		}
@@ -648,7 +651,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 			const name = page.getByRole('textbox', { name: 'Rename artifact', exact: true });
 			await name.fill('Budget sheet');
 			await name.press('Enter');
-			await expect(title()).toHaveText('Budget sheet');
+			await expect(activeTab()).toHaveAccessibleName('Budget sheet');
 			await artifactMenu().click();
 			await page.getByRole('menuitem', { name: 'Pin to sidebar', exact: true }).click();
 			await expect(pin()).toBeVisible();
@@ -671,7 +674,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 		await page.getByRole('menuitemradio', { name: 'You', exact: true }).click();
 		if (kind === 'sheet' && target.appServerMode === 'required' && 'windows' in application) {
 			await pin().click();
-			await expect(title()).toHaveText('Budget sheet');
+			await expect(activeTab()).toHaveAccessibleName('Budget sheet');
 			await expect(pin()).toBeFocused();
 		} else {
 			await openDraft(kind);
@@ -691,7 +694,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 	await openArtifacts();
 	await openDraft('data');
 	await expect(draftBody('data').locator('.ash-data-text')).toHaveText(['Pilot cohort details', 'Edited Pilot cohort']);
-	await draftBody('data').getByRole('button', { name: 'Source data', exact: true }).click();
+	await toolbar().getByRole('button', { name: 'Source data', exact: true }).click();
 	await expect(draftBody('data').getByRole('cell', { name: 'Pilot cohort' })).toBeVisible();
 });
 
