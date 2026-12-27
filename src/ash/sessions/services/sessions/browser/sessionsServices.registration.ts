@@ -24,8 +24,8 @@ export function registerSessionsServices(services: InstantiationService, view: S
 	services.registerInstance(ISessionHostService, hosts);
 	store.add(hosts.registerHost(view.gridHost));
 	services.registerSingleton(ISessionPortsService, () => services.createInstance(MainWindowSessionPortsService));
-	services.registerInstance(ISessionGroupsService, store.add(services.createInstance(SessionGroupsService)));
 	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
+	services.registerInstance(ISessionGroupsService, store.add(services.createInstance(SessionGroupsService)));
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerSingleton(ISessionDraftsService, () => {
 		const configured = observableConfigValue(SESSIONS_DRAFTS_ENABLED_SETTING, false, services.get(IConfigurationService));

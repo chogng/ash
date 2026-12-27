@@ -106,6 +106,7 @@ export interface SessionListElement {
 	parentSection?: string;
 	parentProjectId?: string;
 	groupDropTarget?: boolean;
+	groupDepth?: number;
 	threadDepth?: number;
 	data: {
 		readonly title: string;

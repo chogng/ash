@@ -29,7 +29,8 @@ import { ISessionsService } from '../sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { projectFolders, IProjectService } from '../../../../../platform/projects/common/projectService.js';
-import { getSessionGroupDestinations, ISessionGroupsService, type SessionGroupDestination } from '../sessionGroupsService.js';
+import { getSessionGroupSectionId, ISessionGroupsService, type SessionGroupDestination } from '../sessionGroupsService.js';
+import { SessionsListStateStorage } from './sessionsListStateStorage.js';
 import { pickSessionGroup, showNewSessionGroupDialog } from './sessionGroupDialog.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
@@ -324,15 +325,24 @@ export function registerSessionsViewActions(): void {
 		override async run(accessor: ServicesAccessor, argument?: unknown, destination?: unknown): Promise<void> {
 			const target = sessionActionTarget(accessor, argument);
 			const groups = accessor.get(ISessionGroupsService);
-			const { available, current } = getSessionGroupDestinations(groups, target.sessionId);
+			const mode = accessor.getOptional(IContextKeyService)?.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat';
+			const tree = groups.getTree(mode);
+			const { available, current } = tree.getDestinations(target.sessionId);
 			const container = accessor.get(ILayoutService).activeContainer;
 			const host = accessor.getOptional(IHostService);
+			const list = accessor.get(ISessionsListModelService);
+			const sidebar = new SessionsListStateStorage(mode, accessor.get(IStorageService));
 			const move = async (to: SessionGroupDestination) => {
 				const session = await target.resolve();
 				await groups.move(session.sessionId, to);
+				if (to === null) return;
+				if (list.isSessionPinned(session)) list.unpinSession(session);
+				const parentId = typeof to === 'string' ? to : to.parentId;
+				if (parentId) sidebar.saveBulkCollapseState(tree.getPath(parentId).map(group => getSessionGroupSectionId(group.sectionId)), false);
 			};
+			// Direct invocations without a submenu still need a destination picker.
 			if (destination === undefined && available.length) {
-				const selected = await pickSessionGroup(container, host, available.map(({ sectionId, name }) => ({ sectionId, label: name })), current);
+				const selected = await pickSessionGroup(container, host, available.map(({ sectionId }) => ({ sectionId, label: tree.getLabel(sectionId) })), current);
 				if (!selected) return;
 				destination = selected.sectionId;
 			}
@@ -342,7 +352,7 @@ export function registerSessionsViewActions(): void {
 				return;
 			}
 			if (destination !== undefined && !(isRecord(destination) && destination.choice === 'new')) return;
-			await showNewSessionGroupDialog(container, host, name => move({ newGroup: name }));
+			await showNewSessionGroupDialog(container, host, name => move({ newGroup: name, parentId: current ?? undefined }));
 		}
 	});
 

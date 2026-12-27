@@ -5,6 +5,7 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { SessionsWindowScopeController } from '../views/sessionsWindowScopeController.js';
 import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
 import { ISessionsListModelService, SessionsListModelService } from '../sessionsListModelService.js';
+import { ISessionSectionOrderService, SessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionGroupsService, SessionGroupsService } from '../sessionGroupsService.js';
 import { IAgentSessionsService } from '../../../chat/browser/agentSessions/agentSessionsService.js';
 import { ChatHistoryModel } from './chatHistoryModel.js';
@@ -17,6 +18,7 @@ class EditorSessionsListModelService extends SessionsListModelService {
 	}
 }
 
+registerSingleton(ISessionSectionOrderService, SessionSectionOrderService, InstantiationType.Delayed);
 registerSingleton(ISessionGroupsService, SessionGroupsService, InstantiationType.Delayed);
 registerSingleton(ISessionsListModelService, EditorSessionsListModelService, InstantiationType.Delayed);
 registerSingleton(IAgentSessionsService, ChatHistoryModel, InstantiationType.Delayed);

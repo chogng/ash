@@ -7,6 +7,7 @@ import { BrowserStorageService } from '../../../../../workbench/services/storage
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
+import { ISessionSectionOrderService, SessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionGroupsService, SessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -129,6 +130,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	const errors: string[] = [];
 	const notices: import('../../../../../platform/notification/common/notification.js').INotification[] = [];
 	services.registerInstance(INotificationService, { notify(notice: typeof notices[number]) { notices.push(notice); return { close() { } }; }, error(message: string) { errors.push(message); } } as unknown as INotificationService);
+	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	const commands = resources.add(new CommandService(services));
 	services.registerInstance(ICommandService, commands);
@@ -636,6 +638,22 @@ test('moving to the first group opens a name form directly and only accepts a va
 	await move;
 	assert.equal(dialog.isConnected, false);
 	assert.deepEqual(groups.getGroups().map(({ name, sessionIds }) => ({ name, sessionIds })), [{ name: 'Review', sessionIds: ['second'] }]);
+});
+
+test('moving a conversation into a subgroup unpins it and a later pin keeps the membership', async () => {
+	using current = await fixture('archive');
+	const groups = current.services.get(ISessionGroupsService);
+	const list = current.services.get(ISessionsListModelService);
+	const target = current.sessions.getSession('first')!;
+	const root = await groups.createGroup('Root');
+	const child = await groups.createGroup('Child', undefined, undefined, root.sectionId);
+	current.services.registerInstance(IDialogService, { input: async () => assert.fail('Unexpected name prompt') } as unknown as IDialogService);
+	list.pinSession(target);
+	await current.commands.executeCommand('agentSession.moveToGroup', 'first', child.sectionId);
+	assert.equal(list.isSessionPinned(target), false);
+	assert.equal(groups.getTree('chat').getDestinations('first').current, child.sectionId);
+	list.pinSession(target);
+	assert.equal(groups.getTree('chat').getDestinations('first').current, child.sectionId);
 });
 
 test('a rejected group move keeps the name editable and retry creates only one group', async () => {

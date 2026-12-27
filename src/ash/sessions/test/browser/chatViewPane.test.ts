@@ -35,6 +35,7 @@ import { registerTestWorkbenchHostServices } from '../../../workbench/test/commo
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import { IImageEditorService } from '../../../workbench/services/imageEditor/common/imageEditorService.js';
 import { ImageEditorService } from '../../../workbench/services/imageEditor/browser/imageEditorService.js';
+import { ISessionSectionOrderService, SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionGroupsService, SessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { TestViewDescriptorService } from '../../../workbench/test/browser/workbenchTestServices.js';
 import { ChatEditor } from '../../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditor.js';
@@ -320,6 +321,7 @@ function createSessionChatViewPane(...args: SessionChatViewPaneTestArguments): I
 	if (args[19]) services.registerInstance(IOpenerService, args[19]);
 	if (args[20]) services.registerInstance(IEditorService, args[20]);
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	registerTestChatHistory(services);
 	const mount = registerTestChatViewHost(inputResources, services, args[8]);
@@ -828,6 +830,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	services.registerInstance(IChatService, chat);
 	services.registerInstance(ISessionsManagementService, sessions);
 	registerTestChatHistory(services);
+	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	services.registerInstance(ILanguageModelsService, modelsFor(chat));
 	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
@@ -2608,6 +2611,7 @@ test('Chat history selects an active Thread through Quick Pick', async () => {
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
 	registerTestChatHistory(services);
+	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(IViewsService, {
@@ -2692,6 +2696,7 @@ for (const [locale, wording] of [['en', 'archive'], ['en', 'done'], ['zh-CN', 'a
 			services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 			services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
 			registerTestChatHistory(services);
+			services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 			services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 			services.registerInstance(IConfigurationService, configuration);
 			services.registerInstance(IStorageService, storage);
@@ -8267,6 +8272,7 @@ test('IDE item organization retains the background composer and never submits it
 	await nextTask();
 	const actionsDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionActionsService)![1];
 	f.commandServices.registerSingleton(ISessionsListModelService, () => f.commandServices.createInstance(SessionsListModelService));
+	f.commandServices.registerSingleton(ISessionSectionOrderService, () => f.commandServices.createInstance(SessionSectionOrderService));
 	f.commandServices.registerSingleton(ISessionGroupsService, () => f.commandServices.createInstance(SessionGroupsService));
 	f.commandServices.registerSingleton(IAgentSessionActionsService, () => f.commandServices.createInstance(actionsDescriptor));
 	const navDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];

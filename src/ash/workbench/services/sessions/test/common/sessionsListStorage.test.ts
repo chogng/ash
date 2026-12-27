@@ -21,3 +21,7 @@ test('Reordering the session list preserves the slot of a temporarily unavailabl
 		dom.window.close();
 	}
 });
+
+test('manually ordered sections keep their positions while new sections follow their default neighbors', () => {
+	assert.deepEqual(resolveSectionOrder(['last', 'gone', 'first'], ['new', 'first', 'middle', 'last']), ['new', 'last', 'first', 'middle']);
+});

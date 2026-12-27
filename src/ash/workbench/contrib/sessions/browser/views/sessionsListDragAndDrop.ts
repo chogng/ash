@@ -1,7 +1,8 @@
 import { getSessionGroupIdOfSection } from '../sessionGroupsService.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { DragAndDropDataKind } from '../../../../../base/browser/ui/dnd/dnd.js';
-import type { TreeDragAndDrop, TreeDragData } from '../../../../../base/browser/ui/tree/tree.js';
+import type { ListDragOverPosition, ListDragTargetSector } from '../../../../../base/browser/ui/list/list.js';
+import type { TreeDragAndDrop, TreeDragData, TreeDragOverReaction } from '../../../../../base/browser/ui/tree/tree.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { fillChatReferenceDragData } from '../dnd.js';
@@ -12,7 +13,8 @@ export interface SessionsListDragOptions {
 	organization(element: SessionListElement): ISessionListOrganization | undefined;
 	reference?(element: SessionListElement): URI | undefined;
 	canReorder?(element: SessionListElement): boolean;
-	reorder?(source: SessionListElement, target: SessionListElement): (() => void) | undefined;
+	showsChildren?(element: SessionListElement): boolean;
+	reorder?(source: SessionListElement, target: SessionListElement, position: ListDragOverPosition): (() => void | Promise<void>) | undefined;
 	didMove?(source: SessionListElement, target: SessionListElement, from: string | undefined): void;
 	onError(error: unknown): void;
 }
@@ -51,12 +53,25 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		}
 	}
 
-	onDragOver(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined): boolean {
-		return !!this.operation(data, target);
+	private dropPosition(target: SessionListElement | undefined, sector: ListDragTargetSector | undefined): ListDragOverPosition {
+		if (!target?.sectionOrderId) return 'over';
+		if (sector === 'top') return 'before';
+		// Below an expanded header is the start of its contents.
+		if (sector === 'bottom' && !this.options.showsChildren?.(target)) return 'after';
+		return 'over';
 	}
 
-	drop(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined): void {
-		const run = this.operation(data, target);
+	onDragOver(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined, _index?: number, sector?: ListDragTargetSector): boolean | TreeDragOverReaction {
+		const position = this.dropPosition(target, sector);
+		if (!this.operation(data, target, position)) return false;
+		if (target?.sectionOrderId && data.kind === DragAndDropDataKind.Internal && data.elements[0]?.sectionOrderId) {
+			return { accept: true, effect: 'move', position, autoExpand: position === 'over' };
+		}
+		return true;
+	}
+
+	drop(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined, _index?: number, sector?: ListDragTargetSector): void {
+		const run = this.operation(data, target, this.dropPosition(target, sector));
 		if (!run || !target || data.kind !== DragAndDropDataKind.Internal) return;
 		const source = this.options.resolve(data.elements[0]!.id);
 		if (!source) return;
@@ -68,11 +83,11 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		}
 	}
 
-	private operation(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined): (() => void | Promise<void>) | undefined {
+	private operation(data: TreeDragData<SessionListElement>, target: SessionListElement | undefined, position: ListDragOverPosition): (() => void | Promise<void>) | undefined {
 		if (data.kind !== DragAndDropDataKind.Internal || !target) return;
 		const source = data.elements[0] && this.options.resolve(data.elements[0].id);
 		if (!source || source.id === target.id) return;
-		const reorder = this.options.reorder?.(source, target);
+		const reorder = this.options.reorder?.(source, target, position);
 		if (reorder) return reorder;
 		const item = this.options.organization(source);
 		if (!item) return;

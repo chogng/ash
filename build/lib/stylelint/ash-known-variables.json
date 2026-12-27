@@ -784,6 +784,7 @@
 		"--sessions-accent",
 		"--sessions-accent-strong",
 		"--sessions-fork-depth",
+		"--sessions-group-depth",
 		"--sessions-muted-surface",
 		"--sessions-rename-start",
 		"--sessions-row-action-inset",

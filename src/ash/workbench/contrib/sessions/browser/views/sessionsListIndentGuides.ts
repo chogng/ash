@@ -1,7 +1,14 @@
 import type { SessionListElement } from './sessionsListCommon.js';
 
-/** Project the model's thread depth onto a reusable row. */
+/** Project the model's group and thread depth onto a reusable row. */
 export function updateSessionIndent(element: HTMLElement, row: SessionListElement): void {
+	if (row.groupDepth) {
+		element.dataset.groupDepth = String(row.groupDepth);
+		element.style.setProperty('--sessions-group-depth', String(row.groupDepth));
+	} else if (element.dataset.groupDepth) {
+		delete element.dataset.groupDepth;
+		element.style.removeProperty('--sessions-group-depth');
+	}
 	const depth = row.threadDepth;
 	if (depth) {
 		if (element.dataset.threadDepth !== String(depth)) {

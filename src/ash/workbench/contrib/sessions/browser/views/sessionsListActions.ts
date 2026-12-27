@@ -2,7 +2,7 @@ import { type ISession, chatExecutionWorkspace, type IActiveSessionThread } from
 import { Separator, type IAction, SubmenuAction } from '../../../../../base/common/actions.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import type { ISessionsListModelService, SessionSortDirection, SessionSortMode, SessionsListMode } from '../sessionsListModelService.js';
-import { getSessionGroupDestinations, type ISessionGroupsService } from '../sessionGroupsService.js';
+import type { SessionGroupTree, ISessionGroupsService } from '../sessionGroupsService.js';
 import { getSessionById, type ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -37,14 +37,14 @@ export function sessionSortActions(model: ISessionsListModelService, mode: Sessi
 	];
 }
 
-export function sessionOrderActions(ids: readonly string[], id: string, move: (target: string) => void): IAction[] {
+export function sessionOrderActions(ids: readonly string[], id: string, move: (target: string) => void | Promise<void>): IAction[] {
 	const index = ids.indexOf(id);
 	const action = (delta: number, label: string): IAction => ({
 		id: delta < 0 ? 'sessions.list.moveUp' : 'sessions.list.moveDown',
 		label,
 		tooltip: label,
 		enabled: ids[index + delta] !== undefined,
-		run: () => { const target = ids[index + delta]; if (target !== undefined) move(target); },
+		run: () => { const target = ids[index + delta]; if (target !== undefined) return move(target); },
 	});
 	return ids.length < 2 ? [] : [
 		action(-1, localize('sessions.list.moveUp', 'Move Up')),
@@ -183,8 +183,8 @@ export const conversationMenuPresentation = {
 	getCheckedActionsRepresentation: (action: IAction): 'radio' | 'checkbox' => action.id.startsWith(groupDestinationPrefix) ? 'radio' : 'checkbox',
 } as const;
 
-function createMoveToGroupMenu(action: IAction, target: ConversationMenuTarget, groups: ISessionGroupsService, commands: ICommandService): SubmenuAction {
-	const { available, current } = getSessionGroupDestinations(groups, 'sessionId' in target ? target.sessionId : undefined);
+function createMoveToGroupMenu(action: IAction, target: ConversationMenuTarget, tree: SessionGroupTree, commands: ICommandService): SubmenuAction {
+	const { available, current } = tree.getDestinations('sessionId' in target ? target.sessionId : undefined);
 	const destination = (sectionId: string | null, label: string): IAction => ({
 		id: groupDestinationPrefix + (sectionId === null ? 'ungrouped' : `group.${sectionId}`),
 		label, tooltip: label, enabled: true, checked: sectionId === current,
@@ -195,7 +195,7 @@ function createMoveToGroupMenu(action: IAction, target: ConversationMenuTarget, 
 		run: () => commands.executeCommand(action.id, target, { choice: 'new' }),
 	};
 	const items = available.length ? Separator.join(
-		available.map(group => destination(group.sectionId, group.name)),
+		available.map(group => destination(group.sectionId, tree.getLabel(group.sectionId))),
 		[destination(null, localize('sessions.list.ungrouped', 'Ungrouped')), create],
 	) : [create];
 	return new SubmenuAction(action.id, action.label, items, action.icon);
@@ -245,7 +245,7 @@ export function conversationMenuActions(
 	return joinContextMenuGroups([
 		...menus.getMenuActions(menu, { arg: thread ?? target }, context).map(([group, actions]): MenuActionGroup => [
 			group, actions.flatMap(action => {
-				if (action.id === 'agentSession.moveToGroup') return [createMoveToGroupMenu(action, target, groups, commands)];
+				if (action.id === 'agentSession.moveToGroup') return [createMoveToGroupMenu(action, target, groups.getTree(mode), commands)];
 				if (action.id === 'agentSession.addToProject') return projectMenu?.actions ?? (local || draft ? [action] : []);
 				if (action.id === 'sessions.openInNewWindow' && mode === 'chat') {
 					if (!conversation || session?.isArchived.get() !== false || session.getChat(conversation.threadId)?.isArchived.get() !== false) return [];

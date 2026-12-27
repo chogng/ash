@@ -1,3 +1,6 @@
+import { IHostService } from '../../../../services/host/browser/host.js';
+import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
+import { showNewSessionGroupDialog } from './sessionGroupDialog.js';
 import { IAutomationService } from '../../../../services/automation/common/automationService.js';
 import { scheduledMessages, SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
 import { SessionsListNotification } from './sessionsListNotification.js';
@@ -16,8 +19,7 @@ import { ISessionSectionOrderService } from '../../../../services/sessions/brows
 import { projectForFolder, readCodeFolderAssignments, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../chat/sessionWorkspaceProjects.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { getSessionGroupIdOfSection, getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
-import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
+import { getSessionGroupIdOfSection, getSessionGroupSectionId, ISessionGroupsService, validateSessionGroupName, type ISessionGroup } from '../sessionGroupsService.js';
 import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
@@ -238,7 +240,7 @@ export class SessionsList extends DomWidget {
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, this.rows, {
 			trackSelection: mode === 'code' || !!contributed,
 			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
-		}, { model: listModel, sections: this.sectionOrder, mode }, {
+		}, { model: listModel, sections: this.sectionOrder, groups, mode }, {
 			resolve: id => this.tree.model.getElement(id),
 			organization: element => this.getOrganization(element),
 			reference: element => {
@@ -767,11 +769,36 @@ export class SessionsList extends DomWidget {
 		const order = this.tree.orderActions(element, 'section');
 		const actions: IAction[] = [];
 		if (group.kind !== 'comparison') {
+			const tree = this.groups.getTree(this.mode);
+			const parents = tree.getDestinations().available.filter(parent => tree.canMove(group.sectionId, parent.sectionId));
+			const move = (parentId: string | undefined, label: string): IAction => ({
+				id: 'sessions.list.moveToGroup.parent.' + (parentId ?? 'root'), label, tooltip: label,
+				enabled: parentId !== group.parentId, checked: parentId === group.parentId,
+				run: () => this.tree.moveGroup(group.sectionId, parentId),
+			});
 			actions.push({
-				id: `${CHANGE_SESSION_GROUP_APPEARANCE}.color`,
-				label: localize('sessions.list.changeGroupColor', 'Change group color'), tooltip: '', enabled: true,
-				run: () => this.commands.executeCommand(CHANGE_SESSION_GROUP_APPEARANCE, group.sectionId, 'color')
-					.catch(error => this.notifications.error(toErrorMessage(error))),
+				id: 'sessions.list.newSubgroup', label: localize('sessions.list.newSubgroup', 'New subgroup…'), tooltip: '', enabled: true,
+				run: async () => {
+					const container = this.instantiation.get(ILayoutService).activeContainer;
+					let created: ISessionGroup | undefined;
+					await showNewSessionGroupDialog(container, this.instantiation.getOptional(IHostService), async name => {
+						created = await this.groups.createGroup(name, undefined, undefined, group.sectionId);
+					});
+					if (created && !this.isDisposed) {
+						this.tree.setSectionCollapsed(getSessionGroupSectionId(group.sectionId), false);
+						this.tree.focusRow('section:' + getSessionGroupSectionId(created.sectionId));
+					}
+				},
+			});
+			if (parents.length) {
+				actions.push(new SubmenuAction('sessions.list.moveGroup', localize('sessions.list.moveToGroup', 'Move to group'), Separator.join(
+					parents.map(parent => move(parent.sectionId, tree.getLabel(parent.sectionId))),
+					[move(undefined, localize('sessions.list.topLevel', 'Top level'))],
+				)));
+			}
+			actions.push({
+				id: 'sessions.list.renameGroup', label: localize('sessions.list.rename', 'Rename'), tooltip: '', enabled: true,
+				run: () => this.renameRow(element.id, group.name, (name, signal) => this.groups.renameGroup(group.sectionId, name, signal), validateSessionGroupName),
 			});
 			actions.push({
 				id: 'sessions.list.deleteGroup', destructive: true, label: localize('sessions.list.deleteGroup', 'Delete Group'), tooltip: '', enabled: true,
@@ -875,7 +902,9 @@ export class SessionsList extends DomWidget {
 		id: string, name: string, rename: (title: string, signal: AbortSignal) => Promise<void>,
 		validate?: (title: string) => string | undefined,
 	): void {
-		if (this.isDisposed || !this.tree.model.has(id)) return;
+		if (this.isDisposed) return;
+		const element = this.tree.model.getElement(id);
+		if (!element) return;
 		if (!this.rows.get(id)) this.tree.reveal(id);
 		const view = this.rows.get(id);
 		if (!view || view instanceof SessionPlaceholderTemplate || !view.domNode.isConnected) return;
@@ -887,7 +916,7 @@ export class SessionsList extends DomWidget {
 			this.rows.get(id)?.domNode.classList.remove('renaming');
 			this.editing = undefined;
 		}));
-		const editor = store.add(renderInlineRename(this.instantiation, view.domNode, view instanceof SessionListSection, renameData({
+		const editor = store.add(renderInlineRename(this.instantiation, view.domNode, element.template, renameData({
 			name, rename: title => rename(title, controller.signal), validate: validate ?? validateSessionName,
 			finish: restoreFocus => {
 				if (this.inlineRename.value !== store) return;
@@ -903,7 +932,7 @@ export class SessionsList extends DomWidget {
 			}
 			const current = this.rows.get(id);
 			if (current?.domNode.isConnected && !editor.inputBox.element.isConnected) {
-				resumeInlineRename(current.domNode, current instanceof SessionListSection, editor);
+				resumeInlineRename(current.domNode, element.template, editor);
 			}
 		}));
 	}
@@ -1233,7 +1262,6 @@ export class SessionsList extends DomWidget {
 				: reorderChildren(sorted, ids => this.listModel.getSessionOrder(this.mode, key, ids), 'rowOrderId'));
 			return element;
 		};
-		const headings: SessionListElement[] = [];
 
 		const snapshot = this.catalog?.snapshot.get();
 		const external = snapshot && this.listModel.windowScope.filterCatalog(snapshot, id => this.sessionService.getSession(id));
@@ -1266,9 +1294,8 @@ export class SessionsList extends DomWidget {
 		for (const project of catalogProjects) {
 			for (const row of project.rows) if (!catalogEntries.has(row.id)) catalogEntries.set(row.id, row);
 		}
-		const groups = showGroups ? this.groups.getGroups().filter(group =>
-			(group.kind !== 'comparison' || this.listModel.showComparisonGroups)
-			&& (!external || catalogGroups.has(group.sectionId))) : [];
+		const showGroup = (group: ISessionGroup) => group.kind !== 'comparison' || this.listModel.showComparisonGroups;
+		const groups = showGroups ? this.groups.getGroups().filter(showGroup) : [];
 		const placements = buildSessionsListModel({
 			entries: [
 				...standalone,
@@ -1277,7 +1304,7 @@ export class SessionsList extends DomWidget {
 			],
 			pinnedProjects: external ? pinnedCatalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
 				: pinnedProjects.map(project => [project.id, project.sessionIds.map(sessionKey)] as const),
-			groups: groups.map(group => [group.sectionId, catalogGroups.get(group.sectionId) ?? group.sessionIds.map(sessionKey)] as const),
+			groups: groups.map(group => [group.sectionId, external ? catalogGroups.get(group.sectionId) ?? [] : group.sessionIds.map(sessionKey)] as const),
 			attention: alerts,
 		});
 		const { pinned, attentionRows, sectionRows, contributedRecent, place } = createSessionListRows<SessionListElement>(placements);
@@ -1497,18 +1524,30 @@ export class SessionsList extends DomWidget {
 			});
 			pinned.push(node);
 		}
-		for (const group of groups) {
-			const sectionId = getSessionGroupSectionId(group.sectionId);
-			if (!external && group.sessionIds.length && !group.sessionIds.some(id => catalogIds.has(id))) continue;
-			const members = sectionRows.get(sectionId) ?? [];
-			headings.push(sectionFor(sectionId, group.name, members, 'section', {
-				open: group.kind === 'comparison' ? () => {
-					void this.commands.executeCommand(OPEN_SESSION_COMPARISON_COMMAND_ID, group.sectionId).catch(error => this.notifications.error(String(error)));
-				} : undefined,
-				group,
-			}));
-		}
-		const body = reorderChildren(headings, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId');
+		const groupTree = groups.length ? this.groups.getTree(this.mode) : undefined;
+		const groupSections = (parentId?: string): SessionListElement[] => {
+			const result: SessionListElement[] = [];
+			for (const group of groupTree?.getSubgroups(parentId) ?? []) {
+				if (!showGroup(group)) continue;
+				const subgroups = groupSections(group.sectionId);
+				const visible = external ? catalogGroups.has(group.sectionId)
+					: !group.sessionIds.length || group.sessionIds.some(id => catalogIds.has(id));
+				// A parent can have all of its own conversations in another mode.
+				if (!visible && !subgroups.length) continue;
+				const key = getSessionGroupSectionId(group.sectionId);
+				const heading = sectionFor(key, group.name, sectionRows.get(key) ?? [], 'section', {
+					open: group.kind === 'comparison' ? () => {
+						void this.commands.executeCommand(OPEN_SESSION_COMPARISON_COMMAND_ID, group.sectionId).catch(error => this.notifications.error(String(error)));
+					} : undefined,
+					group,
+				});
+				if (subgroups.length) childrenByRow.set(heading, [...subgroups, ...childrenByRow.get(heading)!]);
+				result.push(heading);
+			}
+			return result;
+		};
+		const body = groupSections();
+		const hasGroups = body.length > 0;
 		if (grouping === 'projects' || grouping === 'none') {
 			const title = showGroups && (body.length || pinned.some(row => row.projectId))
 				? localize('sessions.list.ungrouped', 'Ungrouped') : localize('sessions.list.recents', 'Recents');
@@ -1550,7 +1589,7 @@ export class SessionsList extends DomWidget {
 				active: false, selection: { kind: 'untitled', session }, open: () => this.openRow(options => pending.open(options ?? {})),
 			}));
 		}
-		const showEmpty = !draftRows.length && !contributedRecent.length && !pinned.length && !attentionRows.length && !headings.length;
+		const showEmpty = !draftRows.length && !contributedRecent.length && !pinned.length && !attentionRows.length && !hasGroups;
 		const loading = sessionsState === 'loading' || external?.loading;
 		const busy = String(loading || this.projectsLoading);
 		if (this.tree.element.getAttribute('aria-busy') !== busy) this.tree.element.setAttribute('aria-busy', busy);
@@ -1593,6 +1632,7 @@ export class SessionsList extends DomWidget {
 				const saved = this.stateStorage.getSavedCollapseState(key, key === 'drafts' || !!element.data.header?.catalogProjectId);
 				collapsed = saved ? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
 			}
+			element.groupDepth = (parent?.groupDepth ?? 0) + (parent?.data.header?.group && key ? 1 : 0);
 			element.threadDepth = parent?.data.item ? Math.min(4, (parent.threadDepth ?? 0) + 1) : undefined;
 			element.parentProjectId = parent?.projectId ?? parent?.parentProjectId;
 			if (key === undefined) element.groupDropTarget = parent?.groupDropTarget;

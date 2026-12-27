@@ -23,7 +23,7 @@ Workbench [SessionsView](../workbench/contrib/sessions/browser/views/sessionsVie
 | Pins, manual row order, and automation filter     | Workbench [`ISessionsListModelService`](../workbench/contrib/sessions/browser/sessionsListModelService.ts)                                                               |
 | Attention classification and ignored occurrences  | `BlockedSessions` classifies the catalog. `BlockedSessionsIndicatorModel` filters by window and stores ignored occurrences for the list and title bar.                   |
 | Sidebar collapse state                            | [`SessionsListStateStorage`](../workbench/contrib/sessions/browser/views/sessionsListStateStorage.ts) and `WorkbenchObjectTree`                                          |
-| Custom groups and membership                      | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)                                                                       |
+| Custom group tree, child order and membership     | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)                                                                       |
 | Top-level custom group order                      | `ISessionSectionOrderService`                                                                                                                                            |
 | Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                       |
 | Desktop contributed projects and paging           | Conversation catalog sources and their projection                                                                                                                        |
@@ -130,7 +130,7 @@ A caller can acquire a disposable reveal of a session row or its archive action 
 
 Chat and Code each remember the grouping and sorting choices in the Group and sort menu on the first regular heading. Pinned, Needs Attention and Drafts stay above the ordinary headings.
 
-- **Projects & groups** shows custom groups as reorderable headings below Pinned. Remaining conversations appear under Ungrouped. The heading reads Recents when there are no pinned projects or custom groups.
+- **Projects & groups** shows custom groups as a collapsible tree below Pinned. Subgroups precede the parent’s own conversations. Move to group lists full paths in sidebar order. New group creates a subgroup when the conversation already belongs to a custom group. Remaining conversations appear under Ungrouped. The heading reads Recents when there are no pinned projects or custom groups.
 - **Status**, **Repository** and **Environment** regroup all ordinary conversations. Each value gets a top-level heading. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
 - **None** collects all ordinary conversations in Recents.
 
@@ -166,7 +166,7 @@ Stale entries that match no current session are inert and may be compacted by th
 
 ## Sorting and filtering
 
-Chat and Code remember the sort field and direction separately in the profile. Manual row order is scoped to the sidebar mode, section, and sort selection. It applies to durable session rows and leaves nested chats in provider order. Unordered rows follow their default list order. Custom section order is scoped to the sidebar mode and preserves fixed sections.
+Chat and Code remember the sort field and direction separately in the profile. Manual row order is scoped to the sidebar mode, section, and sort selection. It applies to durable session rows and leaves nested chats in provider order. Unordered rows follow their default list order. Top-level group order is scoped to the sidebar mode. Each parent retains the order of its direct subgroups across modes. Groups default to newest first. Deleting a group removes its subtree and keeps the conversations. Undo restores available memberships.
 
 Filters compose across session type, status, archive/read state, and provider. The archived filter governs both archived sessions and archived nested chats; there is no per-session archive-visibility override. The agent host filter scopes to every provider the selected host entry covers, which is more than one when that entry groups several hosts and none while such a group is empty. Global Search matches words across titles and descriptions, ignoring case and combining diacritics. It also matches linked pull request numbers against the Code session catalog.
 
@@ -174,12 +174,12 @@ Filters compose across session type, status, archive/read state, and provider. T
 
 Chat and Code supply row capabilities to the same list tree. The tree interprets the destination, and the row's source owns the mutation. Dropping a pinned conversation on Ungrouped or Recents unpins it and retains its memberships. Dropping a project conversation on Ungrouped removes its project membership. Dropping a conversation from a custom group onto a project clears the custom grouping after the project move succeeds.
 
-- sessions may reorder within valid sections;
-- sessions may move into user-created groups;
-- non-archived sessions may move into the pinned section;
-- projects and custom groups may reorder together in Projects & groups;
-- dropping sessions on the Sessions grid opens them through `ISessionsService`.
-- dropping a conversation on another composer on the same host attaches a transcript snapshot through that composer's context acquisition.
+- Sessions can move within reorderable sections.
+- Moving a session into a user-created group unpins it and expands the destination path.
+- Active sessions can move into the pinned section.
+- Dropping a group on another group’s header or conversation nests it there. The upper edge of a header places it before that sibling. Dropping on the lower edge adds the group as a child if the target is expanded and showing children. Otherwise, it places the group after the target.
+- Dropping sessions on the Sessions grid opens them through `ISessionsService`.
+- Dropping a conversation on another composer on the same host attaches a transcript snapshot through that composer's context acquisition.
 
 Archived and fixed sections are not reorder targets. Multi-selection preserves relative order.
 

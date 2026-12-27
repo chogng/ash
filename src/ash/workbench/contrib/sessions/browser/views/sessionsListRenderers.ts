@@ -41,7 +41,7 @@ import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPrese
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { getSessionListStatus } from './sessionsListHelpers.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
-import type { SessionListElement } from './sessionsListCommon.js';
+import type { SessionListElement, SessionTemplateId } from './sessionsListCommon.js';
 
 export class SessionNotificationRenderer extends Disposable {
 	constructor(container: HTMLElement, mode: SessionsListMode, notices: IObservable<readonly ISessionsListNotice[]>,
@@ -199,9 +199,9 @@ export class SessionListRowRenderer extends Disposable {
 	}
 }
 
-function prepareInlineRename(row: HTMLElement, project: boolean): string {
+function prepareInlineRename(row: HTMLElement, template: SessionTemplateId): string {
 	// Measure before hiding the label so leading icons keep their space.
-	const label = row.querySelector(project ? '.ash-sessions-list-section-label' : '.ash-sessions-list-label')!;
+	const label = row.querySelector(template === 'project' || template === 'section' ? '.ash-sessions-list-section-label' : '.ash-sessions-list-label')!;
 	const labelBounds = label.getBoundingClientRect();
 	const rowBounds = row.getBoundingClientRect();
 	const titleInset = getWindow(row).getComputedStyle(row).direction === 'rtl'
@@ -210,16 +210,17 @@ function prepareInlineRename(row: HTMLElement, project: boolean): string {
 	return `${titleInset}px`;
 }
 
-export function resumeInlineRename(row: HTMLElement, project: boolean, editor: InlineEditInputBox): void {
-	editor.inputBox.element.style.setProperty('--sessions-rename-start', prepareInlineRename(row, project));
+export function resumeInlineRename(row: HTMLElement, template: SessionTemplateId, editor: InlineEditInputBox): void {
+	editor.inputBox.element.style.setProperty('--sessions-rename-start', prepareInlineRename(row, template));
 	editor.resume(row);
 }
 
-export function renderInlineRename(instantiation: IInstantiationService, row: HTMLElement, project: boolean, data: IEditableData): InlineEditInputBox {
-	const inset = prepareInlineRename(row, project);
+export function renderInlineRename(instantiation: IInstantiationService, row: HTMLElement, template: SessionTemplateId, data: IEditableData): InlineEditInputBox {
+	const inset = prepareInlineRename(row, template);
 	const editor = instantiation.createInstance(InlineEditInputBox, row, data, {
 		...inlineRenameOptions,
-		ariaLabel: project ? localize('projects.appearanceProject', 'Project name') : sessionNameLabel,
+		ariaLabel: template === 'section' ? localize('sessions.list.groupName', 'Group name')
+			: template === 'project' ? localize('projects.appearanceProject', 'Project name') : sessionNameLabel,
 	});
 	editor.inputBox.element.style.setProperty('--sessions-rename-start', inset);
 	return editor;
@@ -327,7 +328,7 @@ export class SessionListSection extends Disposable {
 			else if (this.button.hasAttribute('aria-expanded')) this.toggle?.();
 		}));
 		this._register(addDisposableListener(this.domNode, 'contextmenu', event => {
-			if (!this.contextMenu) return;
+			if (!this.contextMenu || this.domNode.classList.contains('renaming')) return;
 			event.preventDefault();
 			event.stopPropagation();
 			this.contextMenu({ x: event.clientX, y: event.clientY, targetWindow: getWindow(this.button) });
@@ -337,7 +338,7 @@ export class SessionListSection extends Disposable {
 				event.stopPropagation();
 				return;
 			}
-			if (this.contextMenu && (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) {
+			if (this.contextMenu && !this.domNode.classList.contains('renaming') && (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) {
 				event.preventDefault();
 				event.stopPropagation();
 				if (event.target === this.moreButton) this.moreDropdown?.show(true);

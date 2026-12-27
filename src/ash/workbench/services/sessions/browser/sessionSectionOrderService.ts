@@ -6,7 +6,7 @@ import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../comm
 export interface ISessionSectionOrderService {
 	readonly onDidChange: Event<void>;
 	getOrder(scope: string, visibleIds: readonly string[]): readonly string[];
-	reorder(scope: string, visibleIds: readonly string[], id: string, targetId: string): void;
+	reorder(scope: string, visibleIds: readonly string[], id: string, targetId: string, position?: 'before' | 'after'): void;
 }
 
 export const ISessionSectionOrderService = createServiceIdentifier<ISessionSectionOrderService>('sessionSectionOrderService');
@@ -28,7 +28,7 @@ export class SessionSectionOrderService implements ISessionSectionOrderService {
 		return resolveSectionOrder(readStoredOrder(this.storage, sectionOrderPrefix + scope), visibleIds);
 	}
 
-	reorder(scope: string, visibleIds: readonly string[], id: string, targetId: string): void {
-		storeReorderedIds(this.storage, sectionOrderPrefix + scope, visibleIds, id, targetId);
+	reorder(scope: string, visibleIds: readonly string[], id: string, targetId: string, position?: 'before' | 'after'): void {
+		storeReorderedIds(this.storage, sectionOrderPrefix + scope, visibleIds, id, targetId, position);
 	}
 }

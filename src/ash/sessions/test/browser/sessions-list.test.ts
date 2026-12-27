@@ -27,7 +27,7 @@ import { StorageScope, StorageTarget } from '../../../platform/storage/common/st
 import { contextMenuTargetClass, showContextMenuTarget, type IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
 import { NotificationService } from '../../../workbench/services/notification/common/notificationService.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
-import type { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { SessionGroupTree, type ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
@@ -93,6 +93,7 @@ const listLog = new NullLoggerService();
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
 const emptyGroups = {
 	getGroups: () => [], onDidChange: Event.None,
+	getTree(this: ISessionGroupsService) { return new SessionGroupTree(this.getGroups()); },
 } as unknown as ISessionGroupsService;
 const emptyProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
 const listCommands = { executeCommand: async () => undefined } as unknown as ICommandService;
@@ -1873,6 +1874,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	];
 	const groups = {
 		getGroups() { return groupEntries; },
+		getTree(mode: string) { return new SessionGroupTree(groupEntries, new SessionSectionOrderService(storage), mode); },
 		onDidChange: groupsChanged.event,
 		async move(id: string, sectionId: string) {
 			groupEntries = groupEntries.map(group => ({
@@ -1885,8 +1887,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../../workbench/contrib/sessions/browser/github/githubService.js').IGitHubService;
 	let menu: IContextMenuDelegate | undefined;
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
-	const appearanceCommands: unknown[][] = [];
-	const commands = { executeCommand: async (...args: unknown[]) => { appearanceCommands.push(args); } } as ICommandService;
+	const commands = listCommands;
 	const makeList = (mode: 'chat' | 'code', projects = emptyProjects) => new TestSessionsList(dom.window.document.body, 'Sessions', mode, {
 		...management, get sessions() { return sessions.map(session => copySession(session, { windowMode: mode })); },
 	}, view,
@@ -1926,11 +1927,16 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		assert.equal(groupTitle.querySelector('.ash-sessions-list-appearance-icon'), null);
 		groupTitle.focus();
 		groupTitle.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-		assert.equal(menu?.getActions().some(action => action.id === 'sessions.list.changeGroupAppearance.icon'), false);
-		const appearance = menu?.getActions().find(action => action.id === 'sessions.list.changeGroupAppearance.color');
-		assert.equal(appearance?.label, '更改分组颜色');
-		await appearance?.run();
-		assert.deepEqual(appearanceCommands, [['sessions.list.changeGroupAppearance', 'quality', 'color']]);
+		assert.deepEqual(menu?.getActions().filter(action => action.label).map(action => action.label),
+			['上移', '下移', '新建子分组…', '移动到分组', '重命名', '删除分组']);
+		await menu?.getActions().find(action => action.id === 'sessions.list.renameGroup')!.run();
+		const editor = list.domNode.querySelector<HTMLInputElement>('[data-section="group:quality"] input[aria-label="分组名称"]')!;
+		assert.equal(dom.window.document.activeElement, editor);
+		assert.equal(editor.value, 'Quality');
+		editor.value = 'Cancelled';
+		editor.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		assert.equal(dom.window.document.activeElement, groupTitle);
+		assert.deepEqual(sectionNames(list), ['Quality', 'Release']);
 		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-section="group:release"] > h3 button')!);
 		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] button')!);
 		assert.deepEqual(sectionNames(list), ['Release', 'Quality']);

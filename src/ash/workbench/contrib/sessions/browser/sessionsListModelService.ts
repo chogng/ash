@@ -9,7 +9,7 @@ import { createServiceIdentifier, IInstantiationService } from '../../../../plat
 import { IConversationTaskResults } from './chat/conversationTaskResults.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { IViewNotificationOptions } from '../../../browser/parts/views/viewNotification.js';
-import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../../../services/sessions/common/sessionsListStorage.js';
+import { readStoredOrder, resolveSessionOrder, storeReorderedIds } from '../../../services/sessions/common/sessionsListStorage.js';
 import type { ISession } from '../../../services/sessions/common/session.js';
 import type { ISessionStatusIcon } from './sessionStatusIcon.js';
 
@@ -303,7 +303,7 @@ export class SessionsListModelService implements ISessionsListModelService {
 	}
 
 	getSessionOrder(mode: SessionsListMode, section: string, visibleIds: readonly string[]): readonly string[] {
-		return resolveSectionOrder(readStoredOrder(this.storage, this.manualOrderKey(mode, section)), visibleIds);
+		return resolveSessionOrder(readStoredOrder(this.storage, this.manualOrderKey(mode, section)), visibleIds);
 	}
 
 	moveSession(mode: SessionsListMode, section: string, visibleIds: readonly string[], id: string, targetId: string): void {

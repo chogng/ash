@@ -5,8 +5,10 @@ import type { ISessionsManagementService } from '../../common/sessionsManagement
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
+import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
-import { SessionGroupsService } from '../../browser/sessionGroupsService.js';
+import { SessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
+import { getSessionGroupSectionId, type SessionGroupTree, SessionGroupsService } from '../../browser/sessionGroupsService.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
@@ -110,7 +112,7 @@ test('restored group membership removes already archived Sessions before later e
 		const management = { ...testSessionLookup, sessions: (['archived', 'active'] as const).map(status => createSession({ sessionId: status, title: status, status, chats: [], nextApprovalMode: 'manual' })), onDidChange: Event.None } as unknown as ISessionsManagementService;
 		using restored = new SessionGroupsService(storage, management);
 		await restored.renameGroup(group.sectionId, 'After restart');
-		assert.deepEqual(restored.getGroups(), [{ sectionId: group.sectionId, name: 'After restart', sessionIds: ['active'] }]);
+		assert.deepEqual(restored.getGroups(), [{ sectionId: group.sectionId, createdAt: group.createdAt, name: 'After restart', sessionIds: ['active'] }]);
 	} finally { dom.window.close(); }
 });
 
@@ -124,5 +126,73 @@ test('moving an existing member to the same group retains the saved order', asyn
 		await groups.move('second', group.sectionId);
 		await groups.move('first', group.sectionId);
 		assert.deepEqual(groups.getGroups()[0].sessionIds, ['first', 'second']);
+	} finally { dom.window.close(); }
+});
+
+test('session group tree orders siblings, moves subtrees, prevents cycles and restores nested membership', async () => {
+	const dom = new JSDOM('', { url: 'https://ash.test' });
+	try {
+		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'group-tree', flushInterval: 0 });
+		const management = { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService;
+		using groups = new SessionGroupsService(storage, management);
+		const order = new SessionSectionOrderService(storage);
+		const root = await groups.createGroup('Root');
+		const other = await groups.createGroup('Other');
+		const first = await groups.createGroup('First', undefined, undefined, root.sectionId);
+		const second = await groups.createGroup('Second', undefined, undefined, root.sectionId);
+		await groups.move('one', { newGroup: 'Leaf', parentId: first.sectionId });
+		const tree = (mode = 'chat') => groups.getTree(mode);
+		const leaf = tree().getDestinations('one').current!;
+		const names = (snapshot: SessionGroupTree) => snapshot.getDestinations().available.map(group => group.name);
+		assert.deepEqual(names(tree()), ['Other', 'Root', 'Second', 'First', 'Leaf']);
+		assert.equal(tree().getLabel(leaf), 'Root › First › Leaf');
+		const ids = [other, root].map(group => getSessionGroupSectionId(group.sectionId));
+		order.reorder('chat', ids, ids[1]!, ids[0]!);
+		await groups.moveGroup(first.sectionId, root.sectionId, { siblingId: second.sectionId, position: 'before' });
+		assert.deepEqual(names(tree()), ['Root', 'First', 'Leaf', 'Second', 'Other']);
+		assert.deepEqual(names(tree('code')), ['Other', 'Root', 'First', 'Leaf', 'Second']);
+		await groups.moveGroup(root.sectionId, leaf);
+		await groups.moveGroup(leaf, leaf);
+		await groups.moveGroup(first.sectionId, 'missing');
+		assert.equal(tree().getLabel(leaf), 'Root › First › Leaf');
+		const comparison = await groups.createGroup('Compare', undefined, 'comparison');
+		await groups.moveGroup(leaf, comparison.sectionId);
+		await assert.rejects(groups.move('one', { newGroup: 'Invalid', parentId: comparison.sectionId }));
+		assert.equal(tree().getLabel(leaf), 'Root › First › Leaf');
+		using restored = new SessionGroupsService(storage, management);
+		assert.deepEqual(names(restored.getTree('chat')), names(tree()));
+		await restored.move('two', second.sectionId);
+		const undo = await restored.deleteGroup(root.sectionId);
+		assert.deepEqual(names(tree()), ['Other']);
+		await groups.move('two', other.sectionId);
+		await undo();
+		assert.equal(tree().getDestinations('two').current, other.sectionId);
+		assert.equal(tree().getDestinations('one').current, leaf);
+		assert.deepEqual(names(tree()), ['Root', 'First', 'Leaf', 'Second', 'Other']);
+		await groups.moveGroup(first.sectionId, other.sectionId);
+		assert.equal(tree().getLabel(leaf), 'Other › First › Leaf');
+		await groups.moveGroup(first.sectionId, undefined);
+		assert.equal(tree().getLabel(leaf), 'First › Leaf');
+	} finally { dom.window.close(); }
+});
+
+test('legacy group IDs and membership survive missing and cyclic parent links', async () => {
+	const dom = new JSDOM('', { url: 'https://ash.test' });
+	try {
+		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'legacy-groups', flushInterval: 0 });
+		storage.store('sessions.groups', JSON.stringify([
+			{ sectionId: 'legacy', name: 'Legacy', sessionIds: ['one'] },
+			{ sectionId: 'orphan', name: 'Orphan', parentId: 'missing', sessionIds: ['two'] },
+			{ sectionId: 'cycle', name: 'Cycle', parentId: 'cycle', sessionIds: ['three'] },
+		]), StorageScope.PROFILE, StorageTarget.USER);
+		const management = { ...testSessionLookup, sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService;
+		using groups = new SessionGroupsService(storage, management);
+		assert.deepEqual(groups.getTree('chat').getSubgroups().map(group => group.sectionId), ['legacy', 'orphan', 'cycle']);
+		await groups.moveGroup('orphan', 'legacy');
+		using restored = new SessionGroupsService(storage, management);
+		const tree = restored.getTree('chat');
+		assert.equal(tree.getLabel('orphan'), 'Legacy › Orphan');
+		assert.equal(tree.getDestinations('two').current, 'orphan');
+		assert.equal(tree.getDestinations('three').current, 'cycle');
 	} finally { dom.window.close(); }
 });
