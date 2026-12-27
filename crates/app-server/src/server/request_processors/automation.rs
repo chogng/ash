@@ -138,10 +138,9 @@ impl AutomationRequestProcessor {
 
     pub(super) async fn automation_run_read(
         &self,
-        params: &Value,
+        params: AutomationRunReadParams,
         scope: AutomationScope,
     ) -> Result<Value, RpcError> {
-        let params: AutomationRunReadParams = decode(params)?;
         result(&read_scoped_run(self.automation_store()?, &params.run_id, scope).await?)
     }
 

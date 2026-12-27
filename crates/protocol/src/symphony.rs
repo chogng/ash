@@ -168,6 +168,10 @@ pub struct SymphonyConversation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pending_plan_turn_id: Option<crate::TurnId>,
+    /// The implementation shown for review. Only its explicit acceptance can release a follow-up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub review_turn_id: Option<crate::TurnId>,
     pub id: String,
     pub workflow_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

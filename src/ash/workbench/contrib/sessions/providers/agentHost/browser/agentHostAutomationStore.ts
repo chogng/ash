@@ -24,6 +24,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 	private refreshing: Promise<void> | undefined;
 	private readonly backend: IAutomationBackendService;
 
+	get supportsWorkflowSchedules(): boolean { return this.backend.supportsWorkflowSchedules === true; }
 	get supportsChatSchedules(): boolean { return this.backend.supportsChatSchedules === true; }
 
 	constructor(
@@ -118,7 +119,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 
 	canDeleteAutomation(id: string): boolean { return this.canUpdateAutomation(id) && !this.getAutomation(id)?.kind && !getActiveAutomationRun(id, this.runs.get()); }
 
-	canStopRun(run: IAutomationRun): boolean { return this.connection.get() === 'connected' && run.providerId === this.providerId && run.status !== 'stopping' && !isTerminalAutomationRun(run); }
+	canStopRun(run: IAutomationRun): boolean { return !(run.definition.target.session.type === 'workflow' && run.startedAt !== null) && this.connection.get() === 'connected' && run.providerId === this.providerId && run.status !== 'stopping' && !isTerminalAutomationRun(run); }
 
 	async createAutomation(options: ICreateAutomationOptions): Promise<IAutomationDescriptor> {
 		this.assertReady();

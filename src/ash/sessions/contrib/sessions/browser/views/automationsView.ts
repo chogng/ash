@@ -1,3 +1,6 @@
+import { workflowScheduleLabel } from '../../../workflows/browser/workflowSchedule.js';
+import { WorkflowActions } from '../../../workflows/browser/workflowActions.js';
+import { IWorkflowCatalog } from '../../../workflows/browser/workflowCatalog.js';
 import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { AutomationHistorySection } from '../../../automations/browser/automationRunHistory.js';
 import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
@@ -46,7 +49,7 @@ import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/commo
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { constObservable, autorun, autorunWithStore, derived, observableFromEvent, observableSignalFromEvent, observableValue, transaction, type IObservable } from '../../../../../base/common/observable.js';
+import { constObservable, autorun, autorunWithStore, derived, observableFromEvent, observableSignalFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../../base/common/observable.js';
 import { getNLSLanguage, localize, localize2 } from '../../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -88,10 +91,16 @@ function supportsChatSchedules(hosts: readonly IAutomationProviderDescriptor[]):
 }
 
 function taskModeLabel(target: AutomationTarget): string {
+	if (target.session.type === 'workflow') {
+		const destination = target.session.destination;
+		return !destination ? localize('workflow.mainSchedule', 'Workflow · Main conversation') : destination.type === 'issue' ?
+			localize('workflow.issueSchedule', 'Workflow · Symphony') : localize('workflow.teamSchedule', 'Workflow · Team');
+	}
 	return target.session.type === 'newChat' ? localize('scheduled.chat', 'Chat') : localize('scheduled.code', 'Code');
 }
 
 function openRunLabel(run: IAutomationRun): string {
+	if (run.definition.target.session.type === 'workflow') return localize('workflow.open', 'Open workflow');
 	return run.definition.target.session.type === 'newChat' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
 }
 
@@ -525,10 +534,10 @@ export class AutomationsCardsWidget extends Disposable {
 			const chat = target.session.type === 'newChat';
 			const destination = target.projectId ? projects.find(project => project.id === target.projectId)?.name
 				?? localize('automations.unavailableProject', 'Unavailable project') : chat ? undefined : win32.basename(target.directory);
-			const mode = chat ? localize('scheduled.runInChat', 'Run in Chat') : localize('scheduled.runInCode', 'Run in Code');
+			const mode = target.session.type === 'workflow' ? taskModeLabel(target) : chat ? localize('scheduled.runInChat', 'Run in Chat') : localize('scheduled.runInCode', 'Run in Code');
 			const location = [mode, destination, multipleHosts && host].filter(Boolean).join(' · ');
 			const entry = target.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? findModelForChatInput(models, target.model) : undefined;
-			const model = entry?.displayName || target.model?.model || localize('scheduled.defaultModel', 'Default model');
+			const model = target.session.type === 'workflow' ? taskModeLabel(target) : entry?.displayName || target.model?.model || localize('scheduled.defaultModel', 'Default model');
 			card.model.textContent = model;
 			card.element.hidden = (filter !== 'all' && status !== filter)
 				|| ![plan.name, plan.description, plan.prompt, model, location, target.directory, host].some(value => value?.toLocaleLowerCase().includes(query));
@@ -544,7 +553,7 @@ export class AutomationsCardsWidget extends Disposable {
 		const { sessionId, threadId, providerId } = run;
 		if (!sessionId || !threadId) return;
 		void this.perform(run.id, async () => {
-			if (run.definition.target.session.type === 'newChat') {
+			if (['newChat', 'workflow'].includes(run.definition.target.session.type)) {
 				const opened = await this.opener.open(buildOpenSessionLinkUri(sessionId, threadId, 'local'));
 				if (!opened) throw new Error(localize('scheduled.conversationUnavailable', 'This scheduled chat is unavailable.'));
 			} else {
@@ -554,7 +563,7 @@ export class AutomationsCardsWidget extends Disposable {
 	}
 
 	private runSession(run: IAutomationRun) {
-		if (!run.sessionId || run.definition.target.session.type === 'newChat') return undefined;
+		if (!run.sessionId || ['newChat', 'workflow'].includes(run.definition.target.session.type)) return undefined;
 		return this.sessions.sessions.find(session => session.isArchived.get() === false && session.source === 'automation'
 			&& (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === run.providerId
 			&& (session.backendSessionId ?? session.sessionId) === run.sessionId);
@@ -640,10 +649,20 @@ export class AutomationsCardsWidget extends Disposable {
 		const scheduleHeading = h(document, 'dt', {}, localize('automations.schedule', 'Schedule'));
 		const schedule = fact(scheduleHeading);
 		const mode = selected.kind === 'run' ? fact(localize('scheduled.scope', 'Task type')) : undefined;
-		const updateTarget = (target: AutomationTarget | undefined) => {
+		const workflow = fact(localize('workflow.title', 'Workflows'));
+		const updateTarget = (target: AutomationTarget | undefined, reader: IReader) => {
+			const link = target?.session.type === 'workflow' ? target.session : undefined;
+			const destination = link?.destination;
+			workflow.parentElement!.hidden = !link;
+			if (link) {
+				const records = this.instantiationService.getOptional(IWorkflowCatalog)?.records.read(reader);
+				const name = records?.find(record => record.workflowId === link.workflowId)?.definition.name ?? link.workflowId;
+				workflow.textContent = [name, workflowScheduleLabel(link.destination), destination?.type === 'session' && destination.team?.teamId].filter(Boolean).join(' · ');
+			}
 			if (mode) mode.textContent = target ? taskModeLabel(target) : '';
-			directory.parentElement!.hidden = !target?.directory;
-			directory.textContent = target?.directory ?? '';
+			const folder = destination?.type === 'issue' ? destination.directory : destination?.type === 'session' ? destination.root : target?.directory;
+			directory.parentElement!.hidden = !folder;
+			directory.textContent = folder ?? '';
 		};
 		if (selected.kind === 'plan') {
 			const description = h(document, 'p', { className: 'ash-automation-description' });
@@ -671,7 +690,7 @@ export class AutomationsCardsWidget extends Disposable {
 				description.hidden = !plan?.description;
 				const status = plan && automationPlanStatus(plan, runs);
 				prompt.textContent = plan?.prompt ?? '';
-				updateTarget(plan?.target);
+				updateTarget(plan?.target, reader);
 				schedule.textContent = plan ? this.scheduleLabel(plan.schedule) : '';
 				scheduleHeading.textContent = plan && plan.schedule.type !== 'manual' && plan.schedule.type !== 'once'
 					? localize('automations.repeats', 'Repeats') : localize('automations.schedule', 'Schedule');
@@ -682,7 +701,7 @@ export class AutomationsCardsWidget extends Disposable {
 				const historyState = (this.automations.historyState ?? this.automations.catalogueState).read(reader);
 				catalogChanged.read(reader);
 				const sessions = new Map<string, ISession>();
-				if (runs.some(run => run.sessionId && run.definition.target.session.type !== 'newChat')) {
+				if (runs.some(run => run.sessionId && !['newChat', 'workflow'].includes(run.definition.target.session.type))) {
 					for (const session of this.sessions.sessions) {
 						const id = sessionIdentity(session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID, session.backendSessionId ?? session.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID);
 						sessions.set(id, session);
@@ -691,7 +710,7 @@ export class AutomationsCardsWidget extends Disposable {
 				const titles = new Map<string, string>();
 				const approvals = new Map<string, { session: ISession; threadId: string; }>();
 				for (const run of runs) {
-					if (!run.sessionId || run.definition.target.session.type === 'newChat') continue;
+					if (!run.sessionId || ['newChat', 'workflow'].includes(run.definition.target.session.type)) continue;
 					const session = sessions.get(sessionIdentity(run.providerId, run.sessionId, LOCAL_AGENT_HOST_PROVIDER_ID));
 					if (!session || session.isArchived.read(reader)) continue;
 					titles.set(run.id, session.title.read(reader));
@@ -732,7 +751,7 @@ export class AutomationsCardsWidget extends Disposable {
 					output.textContent = result.output;
 					resultState.textContent = result.output ? '' : localize('automations.noResult', 'No final response has been recorded for this run.');
 					resultState.hidden = !!result.output;
-					if (run.definition.target.session.type === 'newChat') return;
+					if (['newChat', 'workflow'].includes(run.definition.target.session.type)) return;
 					if (result.files === undefined) files.append(h(document, 'li', {}, localize('automations.filesUnavailable', 'File changes could not be loaded. Refresh the result to try again.')));
 					else if (!result.files.length) files.append(h(document, 'li', {}, localize('automations.noFiles', 'No recorded file changes.')));
 					else for (const file of result.files) files.append(h(document, 'li', {}, localize('automations.fileSummary', '{0} · +{1} −{2}', file.path, file.additions, file.deletions)));
@@ -753,6 +772,15 @@ export class AutomationsCardsWidget extends Disposable {
 				onClick: () => {
 					const run = this.automations.runs.get().find(run => run.id === selected.id);
 					if (run) this.openRunConversation(run);
+				},
+			}));
+			const source = lifetime.add(new Button(actions, {
+				...defaultButtonStyles,
+				presentation: 'secondary',
+				label: localize('workflow.source', 'Open task'),
+				onClick: () => {
+					const target = this.automations.runs.get().find(item => item.id === selected.id)?.workflowTarget;
+					if (target) void this.perform(selected.id, () => this.instantiationService.createInstance(WorkflowActions).openTask(target));
 				},
 			}));
 			const visibilityChanged = observableSignalFromEvent(lifetime, this.listModel.onDidChange);
@@ -790,9 +818,9 @@ export class AutomationsCardsWidget extends Disposable {
 				this.automations.automations.read(reader);
 				this.pendingChanged.read(reader);
 				heading.textContent = run?.definition.name ?? localize('automations.runUnavailable', 'Run unavailable');
-				state.textContent = displayRun ? automationRunStatusLabel(displayRun.status) : '';
+				state.textContent = displayRun ? automationRunStatusLabel(displayRun.status, !!displayRun.workflowTarget) : '';
 				prompt.textContent = run?.definition.prompt ?? '';
-				updateTarget(run?.definition.target);
+				updateTarget(run?.definition.target, reader);
 				schedule.textContent = run ? this.scheduleLabel(run.definition.schedule) : '';
 				const time = (value: number | null | undefined) => value == null ? '—' : new Date(value).toLocaleString(getNLSLanguage());
 				scheduled.textContent = time(run?.scheduledAt);
@@ -800,10 +828,11 @@ export class AutomationsCardsWidget extends Disposable {
 				finished.textContent = time(run?.finishedAt);
 				notice.textContent = displayRun?.message ?? (displayRun?.status === 'needsInput' ? localize('automations.inputNeeded', 'This run is waiting for your input. Open the run to review the request and respond.') : '');
 				notice.hidden = !notice.textContent;
-				filesHeading.hidden = files.hidden = !run || run.definition.target.session.type === 'newChat';
+				filesHeading.hidden = files.hidden = !run || ['newChat', 'workflow'].includes(run.definition.target.session.type);
 				const openLabel = run ? openRunLabel(run) : '';
 				if (open.label !== openLabel) open.label = openLabel;
 				open.hidden = !run?.sessionId || !run.threadId;
+				source.hidden = !run?.workflowTarget || run.definition.target.session.type !== 'workflow' || !run.definition.target.session.destination;
 				visibilityChanged.read(reader);
 				catalogChanged.read(reader);
 				const session = run && this.runSession(run);
@@ -948,9 +977,11 @@ export class AutomationsCustomViewContribution extends Disposable {
 		const available = contexts.createKey<boolean>('sessions.scheduledAvailable', false);
 		const selected = contexts.createKey<boolean>('sessions.activity.scheduledSelected', false);
 		const canCreate = contexts.createKey<boolean>('sessions.scheduledCanCreate', false);
+		const workflowSchedules = contexts.createKey<boolean>('sessions.workflowSchedulesAvailable', false);
 		this._register(toDisposable(() => {
 			available.reset();
 			canCreate.reset();
+			workflowSchedules.reset();
 			selected.reset();
 		}));
 		const windowMode = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(AgentWindowModeContext.key));
@@ -960,6 +991,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 			canCreate.set(mode === 'chat'
 				? supportsChatSchedules(hosts)
 				: mode === 'code' && hosts.length > 0);
+			workflowSchedules.set(!isWeb && hosts.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsWorkflowSchedules));
 			selected.set(views.activeCustomView.read(reader)?.id === SCHEDULED_CUSTOM_VIEW_ID);
 		}));
 		const previous = new Map<string, IAutomationRun['status']>();
@@ -988,7 +1020,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 					: run.status === 'needsInput' ? Severity.Warning
 						: run.status === 'completed' && configuration.getValue<boolean>('sessions.automations.notifyOnSuccess') === true ? Severity.Info : undefined;
 				if (severity === undefined) continue;
-				const status = run.message ?? automationRunStatusLabel(run.status);
+				const status = run.message ?? automationRunStatusLabel(run.status, !!run.workflowTarget);
 				const message = localize('scheduled.runFailed', 'Scheduled task {0}: {1}', run.definition.name, status);
 				const notice = notifications.notify({
 					severity, message, actions: {
@@ -998,7 +1030,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 							id: 'sessions.automations.viewResult', label: localize('automations.viewResult', 'View result'),
 							run: async () => {
 								if (!available.get()) return;
-								const mode = run.definition.target.session.type === 'newChat' ? 'chat' : 'code';
+								const mode = ['newChat', 'workflow'].includes(run.definition.target.session.type) ? 'chat' : 'code';
 								if (windowMode.get() !== mode) {
 									await instantiation.get(ICommandService).executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, mode);
 									if (windowMode.get() !== mode || !available.get()) return;

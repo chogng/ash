@@ -80,7 +80,8 @@ export interface IChatListItem {
 	readonly canRunAnotherVersion?: boolean;
 	readonly canCompareResults?: boolean;
 	readonly id: string;
-	readonly type: ThreadItem['type'] | 'turnError' | 'turnInterrupted' | 'advisor' | 'hook' | 'skillLoad' | 'workspaceChange' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp' | 'resourceStop';
+	readonly type: ThreadItem['type'] | 'turnError' | 'turnInterrupted' | 'advisor' | 'hook' | 'skillLoad' | 'workspaceChange' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp' | 'resourceStop' | 'workflowNotice';
+	readonly noticeAction?: { readonly label: string; readonly run: () => Promise<void>; };
 	readonly memoryAction?: { readonly label: string; readonly enabled: boolean; readonly run: () => Promise<void>; };
 	readonly inlineFollowUp?: { readonly sessionId: string; readonly threadId: string; readonly parentThreadId: string; readonly sourceTurnId: string; readonly readOnly: boolean; };
 	readonly content?: readonly ChatContentPart[];

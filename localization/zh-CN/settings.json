@@ -452,6 +452,7 @@
     "toolCatalog.tool.reorder_section": "调整侧边栏分组内的任务顺序。",
     "toolCatalog.tool.set_thread_archived": "归档或恢复任务。",
     "toolCatalog.tool.list_projects": "列出可访问的项目。",
+    "toolCatalog.tool.propose_workflow_task": "在工作流主对话中提出任务建议，等待用户确认。",
     "toolCatalog.tool.automation_delete": "删除自动化任务。",
     "toolCatalog.tool.automation_list": "列出已配置的自动化任务。",
     "toolCatalog.tool.automation_run": "立即运行一次自动化任务。",

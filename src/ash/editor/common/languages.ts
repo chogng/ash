@@ -863,7 +863,7 @@ export type LifetimeSummary = {
 	notShownReason: string | undefined;
 	editorType: string;
 	viewKind: string | undefined;
-	preceeded: boolean;
+	preceeded: boolean; // Existing telemetry field. codespell:ignore preceeded
 	languageId: string;
 	requestReason: string;
 	performanceMarkers?: string;

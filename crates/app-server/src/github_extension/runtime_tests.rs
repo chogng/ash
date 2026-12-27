@@ -193,3 +193,85 @@ async fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
             .is_err()
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn workflow_verification_grants_only_the_returned_artifact_url_and_never_forwards_auth() {
+    const API: &str = "https://api.github.com/repos/team/repo/actions/artifacts/51/zip";
+    const SIGNED: &str = "https://files.blob.core.windows.net/retest?sig=private";
+    struct Archive;
+    impl HttpClient for Archive {
+        fn send_async<'a>(
+            &'a self,
+            req: &'a HttpRequest,
+            _: &'a ash_http_client::CancellationToken,
+            _: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
+        ) -> ash_http_client::HttpFuture<'a> {
+            Box::pin(async move {
+                let auth = req
+                    .headers()
+                    .iter()
+                    .any(|h| h.name().eq_ignore_ascii_case("authorization"));
+                if req.url() == API {
+                    assert!(auth);
+                    return Ok(ash_http_client::HttpResponse::new(
+                        302,
+                        vec![HttpHeader::new("Location", SIGNED)],
+                        vec![],
+                    ));
+                }
+                assert_eq!(req.url(), SIGNED);
+                assert!(!auth);
+                assert_eq!(req.headers().len(), 1);
+                Ok(ash_http_client::HttpResponse::new(200, vec![], vec![42]))
+            })
+        }
+    }
+    let profile = tempfile::tempdir().unwrap();
+    let policy = Arc::new(
+        ash_core_plugins::EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap(),
+    );
+    let credentials = Arc::new(Credentials);
+    let grant = credentials.authorization().await.unwrap();
+    let provider = Provider {
+        runtime: GitHubExtensionRuntime::open(std::env::current_exe().unwrap(), policy).unwrap(),
+        credentials: Some(credentials),
+        http: Arc::new(Archive),
+    };
+    let access = Access::Retest(
+        &grant,
+        "/repos/team/repo/actions/".into(),
+        std::sync::Mutex::new(None),
+    );
+    let source = CancellationSource::new();
+    let get = async |url: &str| {
+        provider
+            .service(
+                ExtensionClientOperation::CoreService {
+                    request: CoreServiceRequest::HttpExecute {
+                        method: CoreHttpMethod::Get,
+                        url: url.into(),
+                        headers: vec![("Authorization".into(), "ignored".into())],
+                        body: vec![],
+                    },
+                },
+                &access,
+                source.token(),
+            )
+            .await
+    };
+    assert!(get(SIGNED).await.is_err());
+    assert!(
+        get("https://api.github.com/repos/other/repo/actions/artifacts/51/zip")
+            .await
+            .is_err()
+    );
+    assert!(get(API).await.is_ok());
+    assert!(get(SIGNED).await.is_ok());
+    assert!(get(SIGNED).await.is_err());
+    assert!(get(API).await.is_ok());
+    assert!(
+        get("https://files.blob.core.windows.net/other")
+            .await
+            .is_err()
+    );
+}

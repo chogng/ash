@@ -25,12 +25,14 @@ test('Frontend CI finishes main acceptance and cancels stale runs on other refs'
 	assert.match(concurrency, /^  cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
 });
 
-test('Frontend acceptance waits for shared contracts and unit tests', () => {
-	for (const job of ['desktop-runtime', 'check']) {
-		const definition = workflow.split(`\n  ${job}:\n`)[1].split(/\n  [a-z-]+:\n/u)[0];
-		assert.match(definition, /^    needs: contracts$/m);
-	}
+test('Frontend contracts stay mandatory while desktop retests can report independently', () => {
+	const runtime = workflow.split('\n  desktop-runtime:\n')[1].split(/\n  [a-z-]+:\n/u)[0];
+	assert.match(runtime, /^    needs: contracts$/m);
+	const matrix = workflow.split('\n  check:\n')[1].split(/\n  [a-z-]+:\n/u)[0];
+	assert.doesNotMatch(matrix, /^    needs:/m);
+	assert.match(matrix, /name: ash-workflow-retest/u);
 	const contracts = workflow.split('\n  contracts:\n')[1].split(/\n  [a-z-]+:\n/u)[0];
+	assert.doesNotMatch(contracts, /^    continue-on-error:/m);
 	assert.ok(contracts.indexOf('python -B build/desktop/host_logs.py') > 0);
 	assert.ok(contracts.indexOf('python -B build/desktop/host_logs.py') < contracts.indexOf('pnpm run valid-layers-check'), 'Native host bindings must exist before main-process typechecking');
 	assert.match(contracts, /\.\/node_modules\/\.bin\/bun check -p tsconfig.renderer.json --all/u);

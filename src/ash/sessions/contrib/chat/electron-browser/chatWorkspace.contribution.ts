@@ -39,6 +39,12 @@ import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource } from '../.
 import { SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import type { WorkflowTarget } from '../../../../platform/workflows/common/workflowService.js';
+import { ISymphonyService } from '../../symphony/browser/symphonyService.js';
+import { WorkflowActions } from '../../workflows/browser/workflowActions.js';
+import { withWorkflowInbox } from '../../workflows/browser/workflowInbox.js';
+import { IWorkflowCatalog, mainWorkflow, WorkflowOverviewId } from '../../workflows/browser/workflowCatalog.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ashDocumentConversationStorageKey, DocumentConversation } from '../browser/documentConversation.js';
 import { INativeChatModelPreferencesService } from '../browser/nativeChatModelPreferencesService.js';
@@ -66,10 +72,12 @@ const ashChatViewSource = {
 /** Binds the compact Chat view to the native selection. */
 class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel {
 	private transferringInput = false;
+
 	get keepInputOnDraftRecovery(): boolean { return this.transferringInput; }
 
 	constructor(
 		private readonly pluginViewSkills: PluginViewSelectors,
+		private readonly workflows: IWorkflowCatalog,
 		@ISessionsService private readonly view: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionPrimaryProviderServices primary: ISessionProviderServices,
@@ -78,12 +86,17 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		@IStorageService storage: IStorageService,
 		@IContextKeyService contexts: IContextKeyService,
 		@INativeChatModelPreferencesService modelPreferences: INativeChatModelPreferencesService,
-		@IInstantiationService services: IInstantiationService,
+		@IInstantiationService private readonly workflowServices: IInstantiationService,
 	) {
 		const initial = view.compactPane.selection.get();
 		if (!initial) throw new Error('The compact Chat view needs a restored Sessions selection');
-		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, services);
+		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, workflowServices);
+
+		// Only title changes affect a notice. Board polling may replace all issue objects.
+		const titles = derived(reader => JSON.stringify(workflows.activity.read(reader)?.reports.map(report => this.reportTitle(report.target, reader))));
 		this._register(autorun(reader => {
+			workflows.activity.read(reader);
+			titles.read(reader);
 			pluginViewSkills.read(reader);
 			this.notifyPresentationChanged();
 		}));
@@ -100,6 +113,26 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 			this.notifyPresentationChanged();
 			this.transferringInput = false;
 		}));
+	}
+
+	private reportTitle(target: WorkflowTarget, reader?: IReader): string {
+		if (target.type === 'session') {
+			return this.management.getSession(target.sessionId)?.title.read(reader) || localize('workflow.missing', 'Task unavailable');
+		}
+		const issues = this.workflowServices.get(ISymphonyService).state.read(reader).conversations;
+		return issues.find(issue => issue.id === target.jobId && issue.projectId === target.projectId)?.title || localize('workflow.issue', 'Local Symphony issue');
+	}
+
+	override get items(): readonly IChatListItem[] {
+		const items = super.items;
+		const activity = this.workflows?.activity.get();
+		if (!activity || !this.sessionId || !this.threadId) return items;
+		const main = mainWorkflow(this.workflows.records.get(), { sessionId: this.sessionId, threadId: this.threadId });
+		if (!main || main.workflowId !== activity.workflowId) return items;
+		return withWorkflowInbox(items, main, activity,
+			target => this.reportTitle(target),
+			target => this.workflowServices.createInstance(WorkflowActions).openTask(target).catch(error => this.workflowServices.get(INotificationService).error(error)),
+			stepId => this.commands.executeCommand<void>('sessions.reviewWorkflowTasks', stepId));
 	}
 
 	override get inputState() {
@@ -214,8 +247,16 @@ export class ChatWorkspaceContribution extends Disposable {
 		@ISessionsManagementService sessions: ISessionsManagementService,
 		@IOpenerService opener: IOpenerService,
 		@IChatViewFactory chatViews: IChatViewFactory,
+		@IWorkflowCatalog workflows: IWorkflowCatalog,
 	) {
 		super();
+		const inbox = this._register(new DisposableStore());
+		this._register(autorun(reader => {
+			const selected = view.chatSelection.read(reader);
+			const main = selected?.kind === 'thread' && mainWorkflow(workflows.records.read(reader), selected);
+			inbox.clear();
+			if (main) inbox.add(workflows.watch(main));
+		}));
 		const chatSource = ASH_CHAT_SOURCE;
 		const promotedDraftId = (sessionId: string, threadId: string, reader: IReader) => sessions.getReplacedDraft(sessionId, threadId, reader);
 		const documents = this._register(new DocumentConversation(ashDocumentConversationStorageKey, derived(reader => {
@@ -245,7 +286,7 @@ export class ChatWorkspaceContribution extends Disposable {
 			}
 			return true;
 		}, storage));
-		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [pluginViewSkills]) }));
+		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [pluginViewSkills, workflows]) }));
 		const entry: IAgentWindowEntry = {
 			id: chatSource, activityContext: ASH_CHAT_SELECTED_CONTEXT,
 			content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
@@ -255,6 +296,7 @@ export class ChatWorkspaceContribution extends Disposable {
 					id: JSON.stringify([selection.sessionId, selection.threadId]),
 					thread: { sessionId: selection.sessionId, threadId: selection.threadId },
 					draftId: promotedDraftId(selection.sessionId, selection.threadId, reader),
+					detailsContainerId: mainWorkflow(workflows.records.read(reader), selection) ? WorkflowOverviewId : undefined,
 				} : { id: selection?.id ?? 'draft' };
 			}),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),

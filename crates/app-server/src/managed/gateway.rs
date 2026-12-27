@@ -348,7 +348,7 @@ pub(super) async fn serve<R: BufRead + Send + 'static, W: Write + Send + 'static
         server: profile_server,
         connection: profile_connection,
     };
-    let mut local = BTreeMap::<PathBuf, LocalTarget>::new();
+    let mut local = BTreeMap::<Option<PathBuf>, LocalTarget>::new();
     let mut remote = BTreeMap::<RemoteKey, RemoteTarget>::new();
     let remote_sessions: RemoteSessionIndex = Arc::new(Mutex::new(BTreeMap::new()));
     let catalogs: Catalogs = Arc::new(Mutex::new(BTreeMap::new()));
@@ -720,11 +720,18 @@ pub(super) async fn serve<R: BufRead + Send + 'static, W: Write + Send + 'static
                     }
                     raw = request.to_string().into();
                 }
+                // A directory-bound client can also confirm a folderless assignment.
+                // Never run that Turn with the current checkout's Git observer or grants.
+                let profile_dispatch = method == Some("workflow/dispatch") && profile.server.has_directory_host();
                 let target = match execution_target {
-                    Some(SessionExecutionTarget::Local { root }) => {
+                    None if !profile_dispatch => &mut profile,
+                    local_target @ (Some(SessionExecutionTarget::Local { .. }) | None) => {
                         // The durable root is only a routing tag here. The registry resolves
                         // filesystem aliases and opens the shared runtime on the route task.
-                        let root = PathBuf::from(root);
+                        let root = local_target.and_then(|target| match target {
+                            SessionExecutionTarget::Local { root } => Some(root),
+                            _ => None,
+                        });
                         if local.get(&root).is_some_and(|target| !target.touch()) {
                             let mut target = local.remove(&root).expect("existing local target");
                             target.close();
@@ -879,7 +886,6 @@ pub(super) async fn serve<R: BufRead + Send + 'static, W: Write + Send + 'static
                         }
                         continue;
                     }
-                    None => &mut profile,
                 };
                 let output = outbound.clone();
                 requests.dispatch(
@@ -1555,6 +1561,17 @@ async fn selected_execution_target(
         )
         .map_err(|error| error.to_string());
     }
+    if method == Some("workflow/dispatch")
+        && request
+            .pointer("/params/destination/type")
+            .and_then(Value::as_str)
+            == Some("session")
+    {
+        return Ok(request
+            .pointer("/params/destination/root")
+            .and_then(Value::as_str)
+            .map(|root| SessionExecutionTarget::Local { root: root.into() }));
+    }
     if method == Some("session/create") {
         let selected: Option<SessionExecutionTarget> = serde_json::from_value(
             params
@@ -1606,6 +1623,7 @@ async fn selected_execution_target(
     // issued while reviewing on that Session's execution runtime. Ignore unrelated
     // top-level identity fields that are not part of these methods' contracts.
     let session_selector = match method {
+        Some("workflow/dispatch") => request.pointer("/params/destination/sessionId"),
         Some("automation/write") => params
             .and_then(|p| p.get("definition"))
             .filter(|d| {

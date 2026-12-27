@@ -1,7 +1,8 @@
 import type { ModelReasoningEffort, ModelRef } from '../../../../platform/models/common/agentModels.js';
 import type { URI } from '../../../../base/common/uri.js';
 
-import type { AutomationSchedule as IAutomationSchedule } from '../../../../platform/automations/common/automation.js';
+import type { WorkflowTarget } from '../../../../platform/workflows/common/workflowService.js';
+import type { AutomationSchedule as IAutomationSchedule, AutomationSession } from '../../../../platform/automations/common/automation.js';
 
 export type { IAutomationSchedule };
 
@@ -15,7 +16,7 @@ export interface AutomationTarget {
 	readonly projectId?: string;
 	readonly providerId: string;
 	readonly directory: string;
-	readonly session: { readonly type: 'new'; } | { readonly type: 'newChat'; } | { readonly type: 'continue'; readonly sessionId: string; readonly threadId: string; };
+	readonly session: AutomationSession;
 }
 
 export interface IAutomationDescriptor {
@@ -50,6 +51,7 @@ export interface IAutomationRun {
 	readonly turnId: string | null;
 	readonly sessionResource?: URI;
 	readonly message: string | null;
+	readonly workflowTarget?: WorkflowTarget;
 }
 
 export function isTerminalAutomationRun(run: Pick<IAutomationRun, 'status'>): boolean {

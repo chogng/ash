@@ -60,7 +60,8 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         | AppTool::AutomationStop
         // File and review targets can also be opened through an attached IDE.
         | AppTool::OpenInAsh => true,
-        AppTool::GetComparisonModels
+        AppTool::ProposeWorkflowTask
+        | AppTool::GetComparisonModels
         | AppTool::CreateModelComparison
         | AppTool::ListModelComparisons
         | AppTool::ReadModelComparison
@@ -232,6 +233,9 @@ fn tool_parameters(tool: AppTool) -> Value {
         }),
         AppTool::ReadThread | AppTool::NavigateToAshPage => {
             json!({"session_id":string,"thread_id":string})
+        }
+        AppTool::ProposeWorkflowTask => {
+            json!({"route":inline_schema::<ash_protocol::WorkflowRoute>(),"objective":{"type":"string","minLength":1,"maxLength":4000}})
         }
         AppTool::CreateThread => json!({"title":string}),
         AppTool::ForkThread => json!({"session_id":string,"thread_id":string,"title":string}),

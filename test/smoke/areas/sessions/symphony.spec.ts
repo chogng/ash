@@ -14,6 +14,10 @@ import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index
 import { connectProfile } from './sessionProfileFixture.js';
 
 interface ModelFixture { readonly url: string; readonly requests: string[]; readonly held: ServerResponse[]; }
+function finishModelResponse(response: ServerResponse, number: number): void {
+	response.end(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: `symphony-response-${number}`, status: 'completed', output: [{ type: 'message', id: `answer-${number}`, role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Symphony task finished' }] }], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } })}\n\n`);
+}
+
 const test = base.extend<{ symphonyModel: ModelFixture; }>({
 	symphonyModel: async ({ }, use) => {
 		const requests: string[] = [];
@@ -26,7 +30,7 @@ const test = base.extend<{ symphonyModel: ModelFixture; }>({
 			requests.push(text);
 			response.writeHead(200, { 'Content-Type': 'text/event-stream' });
 			if (text.includes('symphony-cleanup') || (text.includes('symphony-slow') && ++slowCalls === 1)) { held.push(response); response.flushHeaders(); return; }
-			response.end(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: `symphony-response-${requests.length}`, status: 'completed', output: [{ type: 'message', id: `answer-${requests.length}`, role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Symphony task finished' }] }], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } })}\n\n`);
+			finishModelResponse(response, requests.length);
 		});
 		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 		const address = server.address();
@@ -1058,6 +1062,56 @@ test('Symphony settings apply issue rules before project creation and control ma
 	await expect(initial).toHaveText('Every 15 minutes');
 });
 
+test('Workflow returns a Symphony plan and its implementation to the main conversation', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'export';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'desktop', name: 'Desktop', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Ship export', goal: 'Add an export option', projectIds: ['desktop'], targets: [] },
+		});
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		const open = async () => {
+			await quick.runCommand('sessions.open.workflows');
+			await quick.select('Ship export');
+		};
+		await open();
+		await page.locator('.ash-workflow-overview').getByRole('button', { name: 'Dispatch task' }).click();
+		await quick.select('Local Symphony issue');
+		const objective = page.getByPlaceholder('Describe the deliverable and how to verify it');
+		await objective.fill('Implement export');
+		await objective.press('Enter');
+		await quick.select('Desktop');
+		await quick.select('Development · Queue');
+		expect(symphonyModel.requests).toHaveLength(0);
+		await page.getByRole('dialog').getByRole('button', { name: 'Dispatch', exact: true }).click();
+		const receipt = page.locator('.ash-native-chat-widget:visible .ash-chat-workflow-notice');
+		await expect(receipt).toContainText('Approval required', { timeout: 30_000 });
+		await expect(receipt).toContainText('Symphony task finished');
+		const report = async () => (await client.request(APP_SERVER_METHODS['workflow/activity'], { workflowId })).reports[0];
+		const plan = await report();
+		expect(plan.target.type).toBe('issue');
+		expect(symphonyModel.requests).toHaveLength(1);
+		await receipt.getByRole('button', { name: 'Open task' }).click();
+		const details = page.locator('.ash-symphony-details');
+		await details.getByRole('button', { name: 'Approve plan and start' }).click();
+		await expect(details).toContainText('Run finished', { timeout: 30_000 });
+		await open();
+		await expect(receipt).toHaveCount(1);
+		await expect(receipt).toContainText('Result received', { timeout: 30_000 });
+		const result = await report();
+		expect(result.target).toEqual(plan.target);
+		expect(result.turnId).not.toBe(plan.turnId);
+		expect(result.excerpt).toContain('Symphony task finished');
+	} finally { await connection.close(); }
+});
+
 test('Symphony keeps feature development behind plan approval', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace, symphonyModel }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await openSidebarItem(page, 'Symphony');
@@ -1745,4 +1799,722 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		await expect(settings.getByRole('combobox', { name: 'Command file access' })).toHaveText('Read only');
 		await expect(settings.getByRole('combobox', { name: 'Command network access' })).toHaveText('Allowed');
 	} finally { await host.close(); }
+});
+
+test('Workflow schedules wake the coordinator or send work directly to a team or Symphony', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'weekly';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'desktop', name: 'Desktop', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Release checks', goal: 'Prepare the release', projectIds: ['desktop'], targets: [] },
+		});
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		const overview = page.locator('.ash-workflow-overview');
+		const open = async () => {
+			await quick.runCommand('sessions.open.workflows');
+			await quick.select('Release checks');
+		};
+		await open();
+		const schedule = async (choices: string[], title: string, prompt: string) => {
+			await overview.getByRole('button', { name: 'Add schedule' }).click();
+			for (const choice of choices) await quick.select(choice);
+			const form = page.locator('.ash-automation-form');
+			await expect(form).toHaveAttribute('data-automation-kind', 'workflow');
+			await expect(form).toContainText('Release checks');
+			await form.getByLabel('Title', { exact: true }).fill(title);
+			await form.getByLabel('Instructions').fill(prompt);
+			await form.getByRole('combobox', { name: 'Schedule' }).click();
+			await page.locator('.ash-select-box-list').getByText('Manual', { exact: true }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+			await expect(overview.getByRole('button', { name: title, exact: true })).toBeVisible();
+			const plans = await client.request(APP_SERVER_METHODS['automation/list'], { includeChat: true, includeWorkflows: true });
+			return plans.automations.find(item => item.definition.title === title)!;
+		};
+		await schedule(['Wake main conversation'], 'Daily briefing', 'Summarize outstanding reviews');
+		await overview.getByRole('button', { name: 'Daily briefing', exact: true }).click();
+		const details = page.getByRole('region', { name: 'Scheduled task details' });
+		await details.getByRole('button', { name: 'Run now' }).click();
+		await expect(details.locator('.ash-automation-detail-history')).toContainText('Delivered', { timeout: 20_000 });
+		await details.locator('.ash-automation-run-title').first().click();
+		await details.getByRole('button', { name: 'Open workflow' }).click();
+		await expect(overview).toContainText('Daily briefing');
+		const mainTurns = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId })).thread.turns;
+		await expect.poll(async () => (await mainTurns())[0]?.status).toBe('completed');
+		expect(symphonyModel.requests).toHaveLength(1);
+		expect(symphonyModel.requests[0]).toContain('Summarize outstanding reviews');
+		expect((await client.request(APP_SERVER_METHODS['automation/list'], { includeChat: true })).automations).toHaveLength(0);
+		const run = async (id: string, commandId: string) => {
+			const params = { id, commandId, includeWorkflows: true };
+			const started = await client.request(APP_SERVER_METHODS['automation/run'], params);
+			expect((await client.request(APP_SERVER_METHODS['automation/run'], params)).id).toBe(started.id);
+			const read = () => client.request(APP_SERVER_METHODS['automation/run/read'], { runId: started.id, includeWorkflows: true });
+			await expect.poll(async () => (await read()).finishedAt, { timeout: 20_000 }).not.toBeNull();
+			return read();
+		};
+		const { team } = await client.request(APP_SERVER_METHODS['team/command'], {
+			commandId: 'team', teamId: 'qa', expectedRevision: 0,
+			command: {
+				type: 'create', name: 'Quality', description: '', coordinatorId: 'lead', members: [
+					{ agentId: 'lead', role: { type: 'default' }, name: 'Lead', responsibility: 'Verify the build' },
+				]
+			},
+		});
+		const base = { directory: '', schedule: { type: 'manual' }, title: 'Verify installer', prompt: 'Verify installer' } as const;
+		const teamPlan = await schedule(['Team task', 'Chat without a folder', 'Quality'], 'Verify installer', 'Verify installer');
+		expect(teamPlan.definition.session).toMatchObject({
+			type: 'workflow', workflowId, destination: { type: 'session', team: { teamId: team.teamId, revision: team.revision } },
+		});
+		const staffed = await run(teamPlan.id, 'staff');
+		expect(staffed.workflowTarget, JSON.stringify(staffed)).toMatchObject({ type: 'session' });
+		const reports = async () => (await client.request(APP_SERVER_METHODS['workflow/activity'], { workflowId })).reports;
+		await expect.poll(reports, { timeout: 20_000 }).toContainEqual(expect.objectContaining({ target: staffed.workflowTarget, excerpt: 'Symphony task finished' }));
+		const board = await schedule(['Local Symphony issue', 'Desktop', 'Development · Queue'], 'Plan release', 'Plan release');
+		expect(board.definition.session).toMatchObject({
+			type: 'workflow', workflowId, destination: { type: 'issue', projectId: 'desktop', directory: testWorkspace.directory, template: 'development', mode: 'queue' },
+		});
+		const issue = await run(board.id, 'send');
+		expect(issue.workflowTarget, JSON.stringify(issue)).toMatchObject({ type: 'issue' });
+		await expect.poll(reports, { timeout: 20_000 }).toContainEqual(expect.objectContaining({ target: issue.workflowTarget, status: 'waitingForApproval' }));
+		await expect(page.locator('.ash-native-chat-widget:visible')).toContainText('Approval required · Plan release');
+		expect(await mainTurns()).toHaveLength(1);
+		await page.screenshot({ path: testInfo.outputPath('workflow-schedules.png') });
+		await overview.locator('.ash-workflow-schedule').getByRole('button', { name: 'Plan release', exact: true }).click();
+		await details.locator('.ash-automation-run-title').filter({ hasText: 'Delivered' }).first().click();
+		await details.getByRole('button', { name: 'Open task', exact: true }).click();
+		await expect(page.locator('.ash-symphony-details').getByRole('button', { name: 'Approve plan and start' })).toBeVisible();
+		await open();
+		await overview.getByRole('button', { name: 'Pause dispatch' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Pause dispatch' }).click();
+		await expect(overview).toContainText('Resume dispatch');
+		expect((await run(board.id, 'paused')).status).toBe('skipped');
+		expect((await client.request(APP_SERVER_METHODS['workflow/list'], {})).workflows[0].definition.targets).toHaveLength(2);
+		await overview.getByRole('button', { name: 'Resume dispatch' }).click();
+		await expect(overview).toContainText('Pause dispatch');
+		const session = { type: 'workflow', workflowId, destination: null } as const;
+		const condition = { type: 'gitHubChecks', host: 'github.com', owner: 'ash-fixture', repository: 'release', number: 1, accountId: 'fixture', credentialRevision: '1' } as const;
+		await expect(client.request(APP_SERVER_METHODS['automation/write'], {
+			id: 'invalid', commandId: 'invalid', expectedRevision: 0, status: 'enabled', definition: { ...base, session, condition },
+		})).rejects.toThrow('InvalidParams');
+		const window = await application.browserWindow(page);
+		const closed = page.waitForEvent('close');
+		await window.evaluate(window => window.close());
+		await closed;
+		await client.request(APP_SERVER_METHODS['automation/write'], {
+			id: 'timer', commandId: 'timer', expectedRevision: 0, status: 'enabled',
+			definition: { ...base, session, prompt: 'Summarize after closing', schedule: { type: 'once', at: Date.now() + 2200 } },
+		});
+		await expect.poll(async () => (await mainTurns()).filter(turn => turn.status === 'completed').length, { timeout: 20_000 }).toBe(2);
+		expect(symphonyModel.requests.at(-1)).toContain('Summarize after closing');
+		expect(symphonyModel.requests.at(-1)).toContain('Symphony task finished');
+		const history = await client.request(APP_SERVER_METHODS['automation/runs'], { id: 'timer', includeWorkflows: true, limit: 2 });
+		expect(history.runs).toHaveLength(1);
+		expect(history.runs[0]).toMatchObject({ status: 'completed', sessionId: main.sessionId, threadId: main.threadId });
+		// Keep the coordinator busy. A second wake must be queued exactly once, even without a window.
+		for (const [id, prompt] of [['hold', 'symphony-slow'], ['follow', 'Report after the ongoing check']] as const) {
+			await client.request(APP_SERVER_METHODS['automation/write'], {
+				id, commandId: id, expectedRevision: 0, status: 'enabled', definition: { ...base, session, prompt },
+			});
+			const receipt = await run(id, 'run-' + id);
+			expect(receipt.status, JSON.stringify(receipt)).toBe('completed');
+			await expect.poll(() => symphonyModel.held.length).toBe(1);
+		}
+		expect(await mainTurns()).toHaveLength(3);
+		finishModelResponse(symphonyModel.held[0], symphonyModel.requests.length);
+		await expect.poll(async () => (await mainTurns()).filter(turn => turn.status === 'completed').length, { timeout: 20_000 }).toBe(4);
+		expect(symphonyModel.requests.filter(text => text.includes('Report after the ongoing check'))).toHaveLength(1);
+	} finally { await connection.close(); }
+});
+
+test('Workflow advances an accepted implementation once and asks before the next handoff', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'handoffs';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'desktop', name: 'Desktop', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Launch performance', goal: 'Verify cold startup', projectIds: ['desktop'], targets: [] },
+		});
+		await client.request(APP_SERVER_METHODS['team/command'], {
+			commandId: 'team', teamId: 'docs', expectedRevision: 0,
+			command: {
+				type: 'create', name: 'Documentation', description: '', coordinatorId: 'lead', members: [
+					{ agentId: 'lead', role: { type: 'default' }, name: 'Lead', responsibility: 'Document measurements' },
+				]
+			},
+		});
+		const source = await client.request(APP_SERVER_METHODS['workflow/dispatch'], {
+			commandId: 'source', workflowId, expectedRevision: 1, objective: 'Improve cold start',
+			destination: { type: 'issue', projectId: 'desktop', directory: testWorkspace.directory, template: 'development', mode: 'queue' },
+		});
+		if (source.type !== 'issue') throw new Error('Expected an issue');
+		const activity = () => client.request(APP_SERVER_METHODS['workflow/activity'], { workflowId });
+		const current = async () => (await activity()).steps ?? [];
+		const turns = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId })).thread.turns;
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		const overview = page.locator('.ash-workflow-overview');
+		const open = async () => {
+			await quick.runCommand('sessions.open.workflows');
+			await quick.select('Launch performance');
+		};
+		const fill = async (placeholder: string, text: string) => {
+			const input = page.getByPlaceholder(placeholder);
+			await input.fill(text);
+			await input.press('Enter');
+		};
+		const agree = async (name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+		await open();
+		await expect(page.locator('.ash-chat-workflow-notice:visible')).toContainText('Approval required', { timeout: 30_000 });
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Improve cold start');
+		await quick.select('Accepted result and p95 retest');
+		await fill('Maximum p95 in milliseconds', '1500');
+		await quick.select('Team task');
+		await fill('Describe the deliverable and how to verify it', 'Update performance notes');
+		await quick.select('Chat without a folder');
+		await quick.select('Documentation');
+		await quick.select('Dispatch automatically');
+		await agree('Add follow-up');
+		const first = overview.locator('.ash-workflow-step').filter({ has: page.locator('strong').filter({ hasText: /^Update performance notes$/ }) });
+		await expect(first).toContainText('Awaiting acceptance in Symphony');
+		const initial = (await current())[0];
+		const repeat = (stepId: string) => client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId, expectedRevision: 0, action: { type: 'create', rule: initial.rule },
+		});
+		await repeat(initial.stepId);
+		await expect(repeat('duplicate')).rejects.toThrow();
+		expect(await current()).toHaveLength(1);
+		await overview.getByRole('button', { name: 'Pause dispatch' }).click();
+		await agree('Pause dispatch');
+		await expect(overview).toContainText('Resume dispatch');
+		await first.getByRole('button', { name: 'Open source' }).click();
+		const details = page.locator('.ash-symphony-details');
+		await details.getByRole('button', { name: 'Approve plan and start' }).click();
+		await expect(details).toContainText('Run finished', { timeout: 30_000 });
+		expect((await current())[0].status).toBe('waiting');
+		const old = (await current())[0];
+		await expect(client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: old.stepId, expectedRevision: old.revision,
+			action: { type: 'accept', version: 'wrong-turn', p95Ms: 1500, report: 'unverified' },
+		})).rejects.toThrow();
+		await details.getByRole('button', { name: 'Complete', exact: true }).click();
+		await expect.poll(async () => (await current())[0]?.status).toBe('needsEvidence');
+		await open();
+		await expect(first).toContainText('Retest report required');
+		await expect(first.getByRole('button', { name: 'Record retest' })).toBeDisabled();
+		expect((await current())[0].target).toBeNull();
+		await overview.getByRole('button', { name: 'Resume dispatch' }).click();
+		await expect.poll(async () => (await current())[0].evidence?.turnId).toBeTruthy();
+		const retest = async (value: string) => {
+			await first.getByRole('button', { name: 'Record retest' }).click();
+			await fill('Measured p95 in milliseconds', value);
+			await fill('Report link, path or run ID', 'cold-start/' + value);
+			await agree('Record retest');
+		};
+		await retest('1501');
+		await expect(first).toContainText('Retest above the limit');
+		expect((await current())[0].target).toBeNull();
+		const before = (await current())[0];
+		await retest('1420');
+		await expect(first).toContainText('Dispatched', { timeout: 20_000 });
+		const sent = (await current())[0];
+		expect(sent.target).toMatchObject({ type: 'session' });
+		expect(sent.evidence).toMatchObject({ p95Ms: 1420, report: 'cold-start/1420' });
+		await expect(client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: before.stepId, expectedRevision: before.revision,
+			action: { type: 'accept', version: before.resultVersion!, p95Ms: 1420, report: 'cold-start/1420' },
+		})).rejects.toThrow();
+		expect(await turns()).toHaveLength(0);
+		await expect.poll(async () => (await activity()).reports.some(report => report.target.type === 'session' && report.status === 'completed')).toBe(true);
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Update performance notes');
+		await quick.select('Accepted result');
+		await quick.select('Local Symphony issue');
+		await fill('Describe the deliverable and how to verify it', 'Verify release packaging');
+		await quick.select('Desktop');
+		await quick.select('Maintenance · Backlog');
+		await quick.select('Ask before dispatch');
+		await agree('Add follow-up');
+		const second = overview.locator('.ash-workflow-step').filter({ hasText: 'Verify release packaging' });
+		await second.getByRole('button', { name: 'Accept result' }).click();
+		await agree('Accept result');
+		await expect.poll(async () => (await turns())[0]?.status, { timeout: 20_000 }).toBe('completed');
+		await expect(second).toContainText('Confirm dispatch');
+		expect((await current())[1].target).toBeNull();
+		expect(symphonyModel.requests.at(-1)).toContain('Verify release packaging');
+		await expect(page.getByText('Workflow requested confirmation after acceptance', { exact: true })).toBeVisible();
+		await expect(page.getByText('Briefly flag the pending follow-up')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Review follow-up' }).click();
+		await expect(second.getByRole('button', { name: 'Confirm dispatch' })).toBeFocused();
+		await page.screenshot({ path: testInfo.outputPath('workflow-acceptance.png') });
+		const prompt = (await current())[1];
+		await second.getByRole('button', { name: 'Confirm dispatch' }).click();
+		await agree('Confirm dispatch');
+		await expect(second).toContainText('Dispatched', { timeout: 20_000 });
+		expect((await current())[1].target).toMatchObject({ type: 'issue' });
+		await expect(client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: prompt.stepId, expectedRevision: prompt.revision, action: { type: 'confirm', version: prompt.resultVersion! },
+		})).rejects.toThrow();
+		await client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: 'pending-retest', expectedRevision: 0,
+			action: { type: 'create', rule: { ...initial.rule, objective: 'Verify the release notes' } },
+		});
+		await expect.poll(async () => (await current())[2]?.evidence?.turnId).toBe(sent.evidence!.turnId);
+		const stale = (await current())[2];
+		// A pre-authorized issue can use the accepted implementation directly.
+		const direct = {
+			workflowId, stepId: 'local-backlog', expectedRevision: 0,
+			action: {
+				type: 'create', rule: {
+					...prompt.rule, source, automatic: true, objective: 'Check packaging on the next release',
+				}
+			},
+		} as const;
+		await client.request(APP_SERVER_METHODS['workflow/step'], direct);
+		await expect.poll(async () => (await current())[3]?.target?.type).toBe('issue');
+		await client.request(APP_SERVER_METHODS['workflow/step'], direct);
+		expect(await current()).toHaveLength(4);
+		await client.request(APP_SERVER_METHODS['symphony/control'], { id: source.jobId, commandId: 'reopen', control: 'run' });
+		await expect(first).toContainText('Source changed');
+		expect((await current())[2].status).toBe('stale');
+		await expect(client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: stale.stepId, expectedRevision: stale.revision,
+			action: { type: 'accept', version: stale.resultVersion!, p95Ms: 1410, report: 'old-result' },
+		})).rejects.toThrow();
+		expect((await current())[0].target).toEqual(sent.target);
+		expect((await client.request(APP_SERVER_METHODS['workflow/list'], {})).workflows[0].definition.targets).toHaveLength(4);
+		expect(await turns()).toHaveLength(1);
+	} finally { await connection.close(); }
+});
+
+test('Workflow verifies joint results against a versioned retest before dispatch', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'joint-acceptance';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'desktop', name: 'Desktop', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Release readiness', goal: 'Verify startup and memory', projectIds: ['desktop'], targets: [] },
+		});
+		const latest = async () => (await client.request(APP_SERVER_METHODS['workflow/list'], {})).workflows.find(item => item.workflowId === workflowId)!;
+		const activity = () => client.request(APP_SERVER_METHODS['workflow/activity'], { workflowId });
+		const first = async () => (await activity()).steps![0];
+		const turns = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId })).thread.turns;
+		for (const [commandId, objective] of [['startup', 'Check startup'], ['memory', 'Check memory']]) {
+			await client.request(APP_SERVER_METHODS['workflow/dispatch'], {
+				commandId, workflowId, expectedRevision: (await latest()).revision, objective,
+				destination: { type: 'session', projectId: null, root: null, team: null },
+			});
+		}
+		await expect.poll(async () => (await activity()).reports.filter(r => r.status === 'completed').length).toBe(2);
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		const overview = page.locator('.ash-workflow-overview');
+		const fill = async (placeholder: string, text: string) => {
+			const input = page.getByPlaceholder(placeholder);
+			await input.fill(text);
+			await input.press('Enter');
+		};
+		const agree = async (name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+		await quick.runCommand('sessions.open.workflows');
+		await quick.select('Release readiness');
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Combine results…');
+		await quick.select('Check startup');
+		await quick.select('Check memory');
+		await quick.input.press('Enter');
+		await quick.select('Acceptance and JSON retest');
+		await fill('Maximum p95 in milliseconds', '1500');
+		await quick.select('Desktop');
+		await fill('Relative path to a JSON file', 'retest.json');
+		await quick.select('Local Symphony issue');
+		await fill('Describe the deliverable and how to verify it', 'Validate the release candidate');
+		await quick.select('Desktop');
+		await quick.select('Maintenance · Backlog');
+		await quick.select('Ask before dispatch');
+		await agree('Add follow-up');
+		const row = overview.locator('.ash-workflow-step').filter({ hasText: 'Validate the release candidate' });
+		await expect(row).toContainText('Results ready (2/2)');
+		await expect(row.getByRole('button', { name: 'Copy report template' })).toBeVisible();
+		await expect.poll(async () => (await first()).verification?.report).toBe('pending');
+		const initial = await first();
+		const report = { version: 1, turnIds: initial.sourceTurns, heads: [], p95Ms: 1500 };
+		const check = async (value: unknown) => {
+			await writeFile(join(testWorkspace.directory, 'retest.json'), JSON.stringify(value));
+			await row.getByRole('button', { name: 'Check again' }).click();
+		};
+		const submit = (action: typeof initial.rule, stepId: string) => client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId, expectedRevision: 0, action: { type: 'create', rule: action },
+		});
+		await expect(submit({ ...initial.rule, source: initial.rule.additionalSources![0], additionalSources: [initial.rule.source] }, 'duplicate')).rejects.toThrow();
+		await expect(submit({ ...initial.rule, objective: 'Invalid path', reportFile: { ...initial.rule.reportFile!, path: '../retest.json' } }, 'invalid')).rejects.toThrow();
+		await check({ ...report, turnIds: report.turnIds.slice(0, 1) });
+		await expect(row).toContainText('Check the JSON format');
+		await check({ ...report, p95Ms: 1501 });
+		await expect(row).toContainText('Retest above the limit');
+		expect(await turns()).toHaveLength(0);
+		expect((await first()).target).toBeNull();
+		await expect(client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: initial.stepId, expectedRevision: (await first()).revision,
+			action: { type: 'accept', version: initial.resultVersion!, p95Ms: 999, report: 'manual override' },
+		})).rejects.toThrow();
+		await check(report);
+		await row.getByRole('button', { name: 'Accept results together' }).click();
+		await agree('Accept results together');
+		await expect.poll(async () => (await turns())[0]?.status, { timeout: 20_000 }).toBe('completed');
+		await expect(row).toContainText('Awaiting dispatch confirmation');
+		expect(symphonyModel.requests.at(-1)).toMatch(/upstreamCount\\+":2/);
+		await page.getByRole('button', { name: 'Review follow-up' }).click();
+		await expect(row.getByRole('button', { name: 'Confirm dispatch' })).toBeFocused();
+		await page.screenshot({ path: testInfo.outputPath('workflow-joint.png') });
+		await row.getByRole('button', { name: 'Confirm dispatch' }).click();
+		await agree('Confirm dispatch');
+		await expect(row).toContainText('Dispatched');
+		expect((await first()).evidence).toMatchObject({ report: 'retest.json', p95Ms: 1500 });
+		expect((await latest()).definition.targets).toHaveLength(3);
+		const ci = await submit({ ...initial.rule, objective: 'Unlinked check', ciSources: [initial.rule.source], automatic: true }, 'ci');
+		expect(ci).toEqual({});
+		await expect.poll(async () => (await activity()).steps?.[1].verification?.ci).toMatch(/invalid|unavailable/);
+		expect((await activity()).steps?.[1].target).toBeNull();
+		await submit({ ...initial.rule, objective: 'Verify a replacement report', automatic: true }, 'changed-file');
+		const replacement = async () => (await activity()).steps![2];
+		await expect.poll(async () => (await replacement()).status).toBe('review');
+		const reviewed = await replacement();
+		// Simulate a rewrite while the accept dialog is open. Even another passing
+		// measurement cannot be substituted for what the user reviewed.
+		await writeFile(join(testWorkspace.directory, 'retest.json'), JSON.stringify({ ...report, p95Ms: 1400 }));
+		await client.request(APP_SERVER_METHODS['workflow/step'], {
+			workflowId, stepId: reviewed.stepId, expectedRevision: reviewed.revision,
+			action: { type: 'accept', version: reviewed.resultVersion!, p95Ms: null, report: null },
+		});
+		await expect.poll(async () => (await replacement()).status).toBe('stale');
+		expect((await replacement()).target).toBeNull();
+		expect((await latest()).definition.targets).toHaveLength(3);
+		expect(await turns()).toHaveLength(1);
+	} finally { await connection.close(); }
+});
+
+function workflowIssueRunner(client: Awaited<ReturnType<typeof connectProfile>>['client'], workflowId: string, directory: string) {
+	const latest = async () => (await client.request(APP_SERVER_METHODS['workflow/list'], {})).workflows.find(item => item.workflowId === workflowId)!;
+	const item = async () => (await client.request(APP_SERVER_METHODS['workflow/activity'], { workflowId })).steps![0];
+	const destination = { type: 'issue', projectId: 'app', directory, template: 'maintenance', mode: 'queue' } as const;
+	const upstream = async (id: string) => {
+		const source = await client.request(APP_SERVER_METHODS['workflow/dispatch'], {
+			commandId: id, workflowId, expectedRevision: (await latest()).revision, objective: 'Verify ' + id, destination,
+		});
+		if (source.type !== 'issue') throw new Error('Expected a local issue');
+		const task = async () => (await client.request(APP_SERVER_METHODS['symphony/read'], {})).conversations.find(i => i.id === source.jobId);
+		await expect.poll(async () => {
+			const item = await task();
+			if (item?.stage === 'attention') throw new Error([id, item.status, item.error].join(' · '));
+			return item?.stage;
+		}, { timeout: 20_000 }).toBe('inReview');
+		const planTurnId = (await task())?.pendingPlanTurnId;
+		if (planTurnId) await client.request(APP_SERVER_METHODS['symphony/control'], {
+			id: source.jobId, commandId: 'plan-' + id, control: 'run', planTurnId,
+		});
+		await expect.poll(task, { timeout: 15_000 }).toMatchObject({ reviewTurnId: expect.any(String) });
+		const resultTurnId = (await task())!.reviewTurnId!;
+		return {
+			source, task, resultTurnId, accept: () => client.request(APP_SERVER_METHODS['symphony/control'], {
+				id: source.jobId, commandId: 'accept-' + id, control: 'complete', resultTurnId,
+			})
+		};
+	};
+	return { latest, item, destination, upstream };
+}
+
+test('Workflow waits for both Symphony acceptances and a matching report without waking the coordinator', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'automatic-join';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'app', name: 'App', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Startup', goal: 'Retest startup', projectIds: ['app'], targets: [] },
+		});
+		// The Agent Window provisions the localized default team for a new profile.
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		await quick.runCommand('sessions.open.workflows');
+		await quick.select('Startup');
+		await expect.poll(async () => (await client.request(APP_SERVER_METHODS['team/list'], {})).teams.map(team => team.teamId)).toContain('team:builtin:software-development');
+		const { latest, item, destination, upstream } = workflowIssueRunner(client, workflowId, testWorkspace.directory);
+		const fix = await upstream('startup');
+		const benchmark = await upstream('benchmark');
+		const request = {
+			workflowId, stepId: 'accept-both', expectedRevision: 0,
+			action: {
+				type: 'create' as const, rule: {
+					source: fix.source, additionalSources: [benchmark.source], automatic: true, maxP95Ms: 1500,
+					reportFile: { projectId: 'app', root: testWorkspace.directory, path: 'bench.json' },
+					objective: 'Prepare release notes', destination: { ...destination, mode: 'backlog' as const },
+				}
+			},
+		};
+		await client.request(APP_SERVER_METHODS['workflow/step'], request);
+		await writeFile(join(testWorkspace.directory, 'bench.json'), JSON.stringify({
+			version: 1, turnIds: [fix.resultTurnId, benchmark.resultTurnId], p95Ms: 1420,
+		}));
+		const inputCount = symphonyModel.requests.length;
+		await fix.accept();
+		expect(await item()).toMatchObject({ status: 'waiting', sourceTurns: [fix.resultTurnId, null], target: null });
+		await benchmark.accept();
+		await expect.poll(async () => (await item()).status, { timeout: 20_000 }).toBe('dispatched');
+		const sent = await item();
+		expect(sent).toMatchObject({ evidence: { p95Ms: 1420 }, verification: { report: 'passed' }, target: { type: 'issue' } });
+		await client.request(APP_SERVER_METHODS['workflow/step'], request);
+		await benchmark.accept();
+		expect((await item()).target).toEqual(sent.target);
+		expect((await latest()).definition.targets).toHaveLength(3);
+		expect((await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId })).thread.turns).toHaveLength(0);
+		expect(symphonyModel.requests).toHaveLength(inputCount);
+	} finally { await connection.close(); }
+});
+
+test('Workflow repairs the original session once, waits for a fresh retest and wakes the main conversation once at the limit', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'repair-session';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'desktop', name: 'Desktop', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Startup latency', goal: 'Improve startup', projectIds: ['desktop'], targets: [] },
+		});
+		const activity = () => client.request(APP_SERVER_METHODS['workflow/activity'], { workflowId });
+		const step = async () => (await activity()).steps![0];
+		const turns = async (item: { sessionId: string; threadId: string; }) => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: item.sessionId, threadId: item.threadId })).thread.turns;
+		const task = await client.request(APP_SERVER_METHODS['workflow/dispatch'], {
+			commandId: 'optimize', workflowId, expectedRevision: main.revision, objective: 'Optimize startup',
+			destination: { type: 'session', projectId: null, root: null, team: null },
+		});
+		if (task.type !== 'session') throw new Error('Expected session');
+		await expect.poll(async () => (await activity()).reports[0]?.status).toBe('completed');
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		const overview = page.locator('.ash-workflow-overview');
+		const fill = async (placeholder: string, value: string) => {
+			const input = page.getByPlaceholder(placeholder);
+			await input.fill(value);
+			await input.press('Enter');
+		};
+		await quick.runCommand('sessions.open.workflows');
+		await quick.select('Startup latency');
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Optimize startup');
+		await quick.select('Acceptance and JSON retest');
+		await fill('Maximum p95 in milliseconds', '1500');
+		await quick.select('Desktop');
+		await fill('Relative path to a JSON file', 'startup.json');
+		await quick.select('Local Symphony issue');
+		await fill('Describe the deliverable and how to verify it', 'Check release notes');
+		await quick.select('Desktop');
+		await quick.select('Maintenance · Backlog');
+		await quick.select('Repair and retest…');
+		await quick.select('1 repair');
+		await quick.select('Dispatch automatically');
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toContainText('Repair limit is 1');
+		await dialog.getByRole('button', { name: 'Add follow-up', exact: true }).click();
+		const row = overview.locator('.ash-workflow-step').filter({ hasText: 'Check release notes' });
+		await expect(row).toContainText('Automatic repairs (0/1)');
+		await expect.poll(async () => (await step()).verification?.report).toBe('pending');
+		const first = await step();
+		const report = async (turnIds: (string | null)[], p95Ms: number) => {
+			await writeFile(join(testWorkspace.directory, 'startup.json'), JSON.stringify({ version: 1, turnIds, p95Ms }));
+			await row.getByRole('button', { name: 'Check again' }).click();
+		};
+		await report(first.sourceTurns, 1900);
+		await expect.poll(async () => (await turns(task))[1]?.status, { timeout: 20_000 }).toBe('completed');
+		await expect.poll(async () => (await step()).verification?.report).toBe('invalid');
+		const repaired = await step();
+		expect(repaired).toMatchObject({ status: 'retesting', repairAttempts: 1, target: null });
+		expect(repaired.sourceTurns).not.toEqual(first.sourceTurns);
+		expect(symphonyModel.requests.at(-1)).toContain('Workflow verification failed');
+		expect(await turns(main)).toHaveLength(0);
+		await report(repaired.sourceTurns, 1600);
+		await expect(row).toContainText('Repair limit reached');
+		await expect.poll(async () => (await turns(main))[0]?.status, { timeout: 20_000 }).toBe('completed');
+		await expect.poll(async () => (await step()).intervention).toBe('attemptsExhausted');
+		expect(symphonyModel.requests.at(-1)).toContain('attemptsExhausted');
+		await page.getByRole('button', { name: 'Review follow-up' }).click();
+		await expect(row.getByRole('button', { name: 'Check again' })).toBeFocused();
+		await page.screenshot({ path: testInfo.outputPath('workflow-repair.png') });
+		const stopped = await step();
+		await row.getByRole('button', { name: 'Check again' }).click();
+		await expect.poll(async () => {
+			const current = await step();
+			return current.revision > stopped.revision && current.intervention;
+		}).toBe('attemptsExhausted');
+		expect(await turns(task)).toHaveLength(2);
+		expect(await turns(main)).toHaveLength(1);
+		expect((await step()).target).toBeNull();
+		await report(repaired.sourceTurns, 1400);
+		await row.getByRole('button', { name: 'Accept result', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Accept result', exact: true }).click();
+		await expect(row).toContainText('Dispatched');
+		expect(await step()).toMatchObject({ repairAttempts: 1, evidence: { p95Ms: 1400 }, target: { type: 'issue' } });
+
+		// Without an authorized, linked PR, a named check cannot spend repair budget.
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Optimize startup');
+		await quick.select('Acceptance, GitHub CI and a retest check');
+		await fill('Maximum p95 in milliseconds', '1500');
+		await fill('Exact check name', 'Startup timings');
+		await fill('GitHub App slug', 'bench');
+		await quick.select('Local Symphony issue');
+		await fill('Describe the deliverable and how to verify it', 'Verify the remote report');
+		await quick.select('Desktop');
+		await quick.select('Maintenance · Backlog');
+		await quick.select('Repair and retest…');
+		await quick.select('2 repairs');
+		await quick.select('Ask before dispatch');
+		await expect(dialog).toContainText('Startup timings');
+		await dialog.getByRole('button', { name: 'Add follow-up', exact: true }).click();
+		const remote = async () => (await activity()).steps![1];
+		await expect.poll(async () => (await remote())?.verification?.ci).toMatch(/invalid|unavailable/);
+		expect(await remote()).toMatchObject({
+			status: 'checking', repairAttempts: 0, target: null,
+			rule: { reportCheck: { name: 'Startup timings', appSlug: 'bench' }, repair: { source: task, maxAttempts: 2 } }
+		});
+		await expect(overview).toContainText('bench / Startup timings');
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Optimize startup');
+		await quick.select('Acceptance, GitHub CI and an Actions artifact');
+		await fill('Maximum p95 in milliseconds', '1500');
+		await fill('retest.yml', 'perf.yml');
+		await fill('ash-retest', 'startup-report');
+		await quick.select('Local Symphony issue');
+		await fill('Describe the deliverable and how to verify it', 'Record release notes');
+		await quick.select('Desktop');
+		await quick.select('Maintenance · Backlog');
+		await quick.select('Repair and retest…');
+		await quick.select('1 repair');
+		await quick.select('Dispatch automatically');
+		await quick.select('Push one repair commit to the PR branch');
+		await quick.select('Squash merge automatically with approval on this commit');
+		await expect(dialog).toContainText('perf.yml · startup-report · retest.json');
+		await dialog.getByRole('button', { name: 'Add follow-up', exact: true }).click();
+		const actions = async () => (await activity()).steps![2];
+		await expect.poll(async () => (await actions())?.verification?.ci).toMatch(/invalid|unavailable/);
+		expect(await actions()).toMatchObject({
+			status: 'checking', repairAttempts: 0, target: null, actions: null, publishedHead: null, mergedHead: null,
+			rule: { actions: { workflow: 'perf.yml', artifact: 'startup-report', push: true, merge: 'automatic' } },
+		});
+		await expect(overview).toContainText('perf.yml · startup-report');
+		await overview.getByRole('button', { name: 'Add follow-up' }).click();
+		await quick.select('Optimize startup');
+		await quick.select('Ash CI, workflow/list retest and PR review');
+		await fill('Maximum p95 in milliseconds', '250');
+		await quick.select('Local Symphony issue');
+		await fill('Describe the deliverable and how to verify it', 'Check workflow latency');
+		await quick.select('Desktop');
+		await quick.select('Maintenance · Backlog');
+		await quick.select('Repair and retest…');
+		await quick.select('1 repair');
+		await quick.select('Dispatch automatically');
+		await quick.select('Push one repair commit to the PR branch');
+		await quick.select('Ask the original reviewers to review again');
+		await quick.select('Squash merge automatically with approval on this commit');
+		await expect(dialog).toContainText('GitHub may notify up to 10 people');
+		await expect(dialog).toContainText('blocking-ci.yml · ash-workflow-retest · retest.json');
+		await expect(dialog).toContainText('20 workflow/list measurements');
+		await expect(dialog).toContainText('same repair limit');
+		await dialog.getByRole('button', { name: 'Add follow-up', exact: true }).click();
+		await expect(overview).toContainText('Check reviews, conflicts and base updates');
+		expect((await activity()).steps![3]).toMatchObject({
+			status: 'checking', repairAttempts: 0, target: null,
+			rule: { maxP95Ms: 250, actions: { workflow: 'blocking-ci.yml', artifact: 'ash-workflow-retest', prGate: true, requestReview: true, push: true, merge: 'automatic' } },
+		});
+		expect(await turns(task)).toHaveLength(2);
+		expect(await turns(main)).toHaveLength(1);
+	} finally { await connection.close(); }
+});
+
+test('Workflow repairs an accepted Symphony issue and requires explicit acceptance of the replacement', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = connection;
+		const workflowId = 'repair-issue';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'project', projectId: 'app', name: 'App', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
+		});
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create', expectedRevision: 0, workflowId,
+			definition: { name: 'Startup', goal: 'Retest startup', projectIds: ['app'], targets: [] },
+		});
+		// The Agent Window provisions the localized default team for a new profile.
+		const page = await workbench.openAgentsWindow(target.kind);
+		const quick = new QuickAccess(page);
+		await quick.runCommand('sessions.open.workflows');
+		await quick.select('Startup');
+		await expect.poll(async () => (await client.request(APP_SERVER_METHODS['team/list'], {})).teams.map(team => team.teamId)).toContain('team:builtin:software-development');
+		const { latest, item, destination, upstream } = workflowIssueRunner(client, workflowId, testWorkspace.directory);
+		const fix = await upstream('startup');
+		await fix.accept();
+		const file = join(testWorkspace.directory, 'verify.json');
+		await writeFile(file, JSON.stringify({ version: 1, turnIds: [fix.resultTurnId], p95Ms: 2010 }));
+		const request = {
+			workflowId, stepId: 'fix-again', expectedRevision: 0,
+			action: {
+				type: 'create' as const, rule: {
+					source: fix.source, automatic: true, maxP95Ms: 1500, repair: { source: fix.source, maxAttempts: 2 },
+					reportFile: { projectId: 'app', root: testWorkspace.directory, path: 'verify.json' },
+					objective: 'Verify delivery', destination: { ...destination, mode: 'backlog' as const },
+				}
+			}
+		};
+		await client.request(APP_SERVER_METHODS['workflow/step'], request);
+		await expect.poll(async () => (await item()).repairAttempts, { timeout: 20_000 }).toBe(1);
+		await expect.poll(fix.task, { timeout: 25_000 }).toMatchObject({ reviewTurnId: expect.any(String) });
+		const resultTurnId = (await fix.task())!.reviewTurnId!;
+		expect(resultTurnId).not.toBe(fix.resultTurnId);
+		expect(symphonyModel.requests.at(-1)).toContain('Workflow verification failed');
+		const repairId = symphonyModel.requests.at(-1)?.match(/workflow-step:repair-1:[a-f0-9]{64}/)?.[0];
+		expect(repairId).toBeDefined();
+		// Use the receipt exposed to the producer, before the replacement is accepted.
+		const samples: number[] = [];
+		for (let i = 0; i < 20; i++) {
+			const start = performance.now();
+			await latest();
+			samples.push(performance.now() - start);
+		}
+		const p95Ms = Math.ceil(samples.sort((a, b) => a - b)[18]);
+		await writeFile(file, JSON.stringify({ version: 2, repairId, heads: [], p95Ms }));
+		await client.request(APP_SERVER_METHODS['workflow/step'], request);
+		expect(await item()).toMatchObject({ status: 'repairing', repairAttempts: 1, target: null });
+		await client.request(APP_SERVER_METHODS['symphony/control'], {
+			id: fix.source.jobId, commandId: 'accept-fix', control: 'complete', resultTurnId,
+		});
+		await expect.poll(async () => (await item()).status, { timeout: 20_000 }).toBe('dispatched');
+		expect(await item()).toMatchObject({ repairAttempts: 1, evidence: { p95Ms }, target: { type: 'issue' } });
+		expect((await latest()).definition.targets).toHaveLength(2);
+		expect((await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId })).thread.turns).toHaveLength(0);
+		const output = process.env.ASH_WORKFLOW_SAMPLES;
+		if (output) await writeFile(output, JSON.stringify(samples));
+	} finally { await connection.close(); }
 });

@@ -2948,6 +2948,8 @@ use crate::protocol::voice::VoiceStatus;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::voice::VoiceTaskLabels;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::workflows::*;
+#[cfg(any(test, feature = "export"))]
 use analytics::UsageEvent;
 #[cfg(any(test, feature = "export"))]
 use analytics::UsageSnapshot;
@@ -3474,6 +3476,14 @@ use ash_protocol::VoiceTranscriptSpeaker;
 use ash_protocol::WorkspaceCheckpoint;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::{AgentMergeBehavior, AgentMergePolicy, AutomationCondition};
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::{
+    WorkflowActionsEvidence, WorkflowActionsPolicy, WorkflowCheckState, WorkflowDefinition,
+    WorkflowDestination, WorkflowDispatch, WorkflowEvidence, WorkflowId, WorkflowIntervention,
+    WorkflowMergePolicy, WorkflowPrEvidence, WorkflowPrState, WorkflowProposal, WorkflowRecord,
+    WorkflowRepairPolicy, WorkflowReportCheck, WorkflowReportFile, WorkflowRoute, WorkflowStepRule,
+    WorkflowTarget, WorkflowTeam, WorkflowVerification,
+};
 #[cfg(any(test, feature = "export"))]
 use ash_utils_path_uri::PathUri;
 #[cfg(any(test, feature = "export"))]
@@ -4723,6 +4733,36 @@ client_methods! {
     ProjectDelete => "project/delete" {
         params: ProjectLifecycleParams,
         response: ProjectMutationResult,
+        serialization: GlobalExclusive,
+    },
+    WorkflowStep => "workflow/step" {
+        params: WorkflowStepParams,
+        response: EmptyParams,
+        serialization: GlobalExclusive,
+    },
+    WorkflowActivity => "workflow/activity" {
+        params: WorkflowActivityParams,
+        response: WorkflowActivityResult,
+        serialization: GlobalSharedRead,
+    },
+    WorkflowDismiss => "workflow/dismiss" {
+        params: WorkflowDismissParams,
+        response: EmptyParams,
+        serialization: GlobalExclusive,
+    },
+    WorkflowDispatch => "workflow/dispatch" {
+        params: WorkflowDispatch,
+        response: WorkflowTarget,
+        serialization: GlobalExclusive,
+    },
+    WorkflowList => "workflow/list" {
+        params: EmptyParams,
+        response: WorkflowListResult,
+        serialization: GlobalSharedRead,
+    },
+    WorkflowWrite => "workflow/write" {
+        params: WorkflowWriteParams,
+        response: WorkflowRecord,
         serialization: GlobalExclusive,
     },
     TeamList => "team/list" {
@@ -6930,6 +6970,7 @@ server_notifications! {
     // Clients reread their tool snapshots; this carries no catalog or tool state.
     AgentToolsChanged => "agent/tools/changed" { params: AgentToolsChangedParams, },
     QueueChanged => "queue/changed" { params: QueueChanged, },
+    WorkflowChanged => "workflow/changed" { params: EmptyParams, },
     SymphonyChanged => "symphony/changed" { params: EmptyParams, },
     StorageChanged => "storage/changed" { params: EmptyParams, },
     AutomationChanged => "automation/changed" {
@@ -8420,6 +8461,38 @@ typescript_bindings! {
     TeamStatusDto,
     TeamDto,
     TeamCommandDto,
+    WorkflowId,
+    WorkflowTarget,
+    WorkflowDefinition,
+    WorkflowRecord,
+    WorkflowWriteParams,
+    WorkflowListResult,
+    WorkflowProposal,
+    WorkflowTeam,
+    WorkflowRoute,
+    WorkflowDispatch,
+    WorkflowDestination,
+    WorkflowReport,
+    WorkflowStepRule,
+    WorkflowReportFile,
+    WorkflowReportCheck,
+    WorkflowActionsPolicy,
+    WorkflowActionsEvidence,
+    WorkflowPrState,
+    WorkflowPrEvidence,
+    WorkflowMergePolicy,
+    WorkflowRepairPolicy,
+    WorkflowIntervention,
+    WorkflowCheckState,
+    WorkflowVerification,
+    WorkflowEvidence,
+    WorkflowStepParams,
+    WorkflowStepAction,
+    WorkflowStepStatus,
+    WorkflowStepView,
+    WorkflowActivityResult,
+    WorkflowDismissParams,
+    WorkflowActivityParams,
     TeamListParams,
     TeamListResult,
     TeamReadParams,

@@ -53,6 +53,7 @@ impl GitHubProvider for Provider {
             text: "日志".repeat(CHECK_TEXT_BYTES),
             annotations: vec![],
             next_page: Some(2),
+            app_slug: None,
             actions_job: true,
         }))
     }

@@ -54,6 +54,12 @@ impl GitHub {
         action: PullRequestAction,
     ) -> Result<GitHubResponse> {
         if !self.provider.supports_reviewed_actions().await? {
+            if matches!(&action,PullRequestAction::Merge{target:Some(target),..} if target.base_sha.is_some())
+            {
+                return Err(Error::Unavailable(
+                    "This provider cannot recheck the reviewed base".into(),
+                ));
+            }
             return self.legacy_action(repository, number, commit, action).await;
         }
         match self

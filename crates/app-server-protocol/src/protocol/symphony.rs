@@ -105,6 +105,9 @@ pub struct SymphonyControlParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub plan_turn_id: Option<ash_protocol::TurnId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result_turn_id: Option<ash_protocol::TurnId>,
     pub command_id: String,
     pub id: String,
     pub control: SymphonyControl,

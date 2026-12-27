@@ -764,3 +764,25 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     });
     assert!(!content.contains("create_artifact"));
 }
+
+#[test]
+fn workflow_proposals_cannot_select_an_execution_target_or_auto_confirm() {
+    let proposal = |args| AppToolService::operation(&call("propose_workflow_task", args));
+    assert!(matches!(
+        proposal(json!({"route":"team", "objective":"Review and test"})),
+        Ok(AppToolOperation::ProposeWorkflowTask {
+            route: ash_protocol::WorkflowRoute::Team,
+            ..
+        })
+    ));
+    for args in [
+        json!({"route":"issue", "objective":"Publish", "repository":"a/b"}),
+        json!({"route":"session", "objective":"Run", "root":"/"}),
+        json!({"route":"append", "objective":"Continue", "session_id":"unauthorized"}),
+        json!({"route":"team", "objective":"Start", "confirmed":true}),
+        json!({"route":"session", "objective":"  "}),
+        json!({"route":"automation","objective":"Schedule"}),
+    ] {
+        assert!(proposal(args).is_err());
+    }
+}

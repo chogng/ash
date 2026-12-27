@@ -85,6 +85,7 @@ pub(crate) struct UpdateBroker {
     hook_events: Arc<RwLock<Option<HookEventQueue>>>,
     state: Arc<Mutex<BrokerState>>,
     deadline_changed: Arc<tokio::sync::Notify>,
+    pub(crate) workflow_ready: Arc<tokio::sync::Notify>,
     pub(super) transcripts: Arc<LiveThreadTranscripts>,
     next_connection_id: Arc<AtomicU64>,
     next_scope_id: Arc<AtomicU64>,
@@ -98,6 +99,7 @@ pub(crate) struct UpdateBroker {
 
 #[derive(Default)]
 struct BrokerState {
+    workflow_sources: BTreeSet<ThreadId>,
     subscribers: BTreeMap<u64, Subscriber>,
     session_scopes: BTreeMap<SessionId, u64>,
     interaction_assignments: BTreeMap<RequestId, u64>,
@@ -158,6 +160,7 @@ struct Subscriber {
     scope_id: u64,
     agent_interactions: Option<AgentInteractionCapability>,
     product_host: bool,
+    workflows: bool,
     artifact_catalog: Option<bool>,
     scoped_queue_notifications: bool,
     transcript_text_appends: bool,
@@ -253,6 +256,7 @@ impl Default for UpdateBroker {
             hook_events: Arc::default(),
             state: Arc::new(Mutex::new(BrokerState::default())),
             deadline_changed: Arc::default(),
+            workflow_ready: Arc::default(),
             transcripts: Arc::default(),
             next_connection_id: Arc::new(AtomicU64::new(1)),
             next_scope_id: Arc::new(AtomicU64::new(2)),
@@ -423,6 +427,7 @@ impl UpdateBroker {
                     scope_id: self.scope_id,
                     agent_interactions: None,
                     product_host,
+                    workflows: false,
                     artifact_catalog: None,
                     scoped_queue_notifications: false,
                     transcript_text_appends: false,
@@ -1299,6 +1304,9 @@ impl UpdateBroker {
                         InteractionDeliveryStatus::TurnEnded,
                     );
                     if newly_ended {
+                        if state.workflow_sources.contains(&update.thread_id) {
+                            self.workflow_ready.notify_one();
+                        }
                         recap_turn_change =
                             Some((update.durable_sequence, RecapTurnChange::Finished));
                     }
@@ -1866,6 +1874,52 @@ impl UpdateBroker {
                 queue.push(notification(
                     ServerNotificationMethod::MemoryChanged,
                     &changed,
+                ));
+            }
+            true
+        });
+    }
+
+    pub(super) fn subscribe_workflows(&self, connection_id: u64) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(subscriber) = state.subscribers.get_mut(&connection_id)
+        {
+            subscriber.workflows = true;
+        }
+    }
+
+    pub(crate) fn watch_workflow_sources(&self, steps: &[ash_projects::WorkflowStep]) {
+        let sources = steps
+            .iter()
+            .filter(|s| !s.detached && !s.blocked && s.repair.intervention.is_none())
+            .flat_map(|step| step.rule.sources())
+            .filter_map(|target| match target {
+                ash_protocol::WorkflowTarget::Session { thread_id, .. } => Some(thread_id.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Ok(mut state) = self.state.lock() {
+            state.workflow_sources = sources;
+        }
+    }
+
+    pub(super) fn publish_workflow_changed(&self) {
+        self.workflow_ready.notify_one();
+        self.publish_workflow_observed();
+    }
+
+    pub(super) fn publish_workflow_observed(&self) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        state.subscribers.retain(|_, subscriber| {
+            let Some(queue) = subscriber.queue.upgrade() else {
+                return false;
+            };
+            if subscriber.workflows {
+                queue.push(notification(
+                    ServerNotificationMethod::WorkflowChanged,
+                    &serde_json::json!({}),
                 ));
             }
             true

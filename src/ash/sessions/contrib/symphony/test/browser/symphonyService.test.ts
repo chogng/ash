@@ -371,7 +371,9 @@ suite('Built-in Symphony presentation', () => {
 		const target = { directory: source.directory, template: 'development' } as const;
 		await service.submit(target, 'Export', '', 'queue', first.id);
 		await service.control(issue.id, 'run', issue.pendingPlanTurnId);
-		assert.deepEqual(commands, [[target, 'Export', '', 'queue', first.id], [issue.id, 'run', 'plan-1']]);
+		await service.control(issue.id, 'complete', undefined, 'implementation-2');
+		assert.deepEqual(commands, [[target, 'Export', '', 'queue', first.id],
+		[issue.id, 'run', 'plan-1', undefined], [issue.id, 'complete', undefined, 'implementation-2']]);
 	});
 
 	test('groups workflows under saved projects and ignores legacy directory and workflow preferences', async () => {

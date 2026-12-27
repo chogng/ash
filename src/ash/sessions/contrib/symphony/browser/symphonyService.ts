@@ -86,7 +86,7 @@ export interface ISymphonyService {
 	updateIssue(target: SymphonyIssueTarget, expectedRevision: string, change: SymphonyIssueUpdate): Promise<boolean>;
 	publish(projectId: string, repository: string, ids: readonly string[], onResult: (result: PublicationResult) => void): Promise<boolean>;
 	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean>;
-	control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void>;
+	control(id: string, control: SymphonyControl, planTurnId?: string, resultTurnId?: string): Promise<void>;
 	updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void>;
 	enable(workflowId: string, enabled: boolean, settings: { projectId: string; automation?: SymphonyAutomation; }): Promise<boolean>;
 	pull(project: SymphonyProjectRecord, target: SymphonyPullTarget): Promise<boolean>;
@@ -476,7 +476,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		});
 		return submitted && !failed && !this.isDisposed;
 	}
-	public async control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void> { await this.mutate(() => this.backend!.control(id, control, planTurnId)); }
+	public async control(id: string, control: SymphonyControl, planTurnId?: string, resultTurnId?: string): Promise<void> { await this.mutate(() => this.backend!.control(id, control, planTurnId, resultTurnId)); }
 	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
 		if (!this.backend || this.isDisposed) return;
 		// The server commits one field at a time. A blur followed by a toggle must save both.

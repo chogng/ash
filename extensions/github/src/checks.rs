@@ -110,6 +110,7 @@ impl GitHub {
         }
         let actions_job = action_job_id(repository, &run).is_some();
         Ok(CheckDetails {
+            app_slug: run.app.slug,
             title: run.output.title.unwrap_or_default(),
             summary: run.output.summary.unwrap_or_default(),
             text: run.output.text.unwrap_or_default(),

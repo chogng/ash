@@ -186,7 +186,8 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             self.context
                 .bind_session_runtime(&run.session_id)
                 .map_err(core_error)?;
-            self.ensure_team_turn(connection, &run).await?;
+            self.ensure_team_turn(connection, &run, TurnModelSelection::Current)
+                .await?;
             return result(&TeamRunStartResult {
                 run: run_dto(&run),
                 replayed: true,
@@ -264,7 +265,8 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
             .bind_session_runtime(&run.session_id)
             .map_err(core_error)?;
         self.updates.publish_session_changed(&run.session_id);
-        self.ensure_team_turn(connection, &run).await?;
+        self.ensure_team_turn(connection, &run, TurnModelSelection::Current)
+            .await?;
         result(&TeamRunStartResult {
             run: run_dto(&run),
             replayed,
@@ -300,10 +302,11 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
         })
     }
 
-    async fn ensure_team_turn(
+    pub(super) async fn ensure_team_turn(
         &self,
         connection: &ConnectionState,
         run: &TeamRun,
+        selection: TurnModelSelection,
     ) -> Result<(), RpcError> {
         let thread = self
             .context
@@ -323,7 +326,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
                 ThreadMutation {
                     window: connection.window(),
                     ide_window_id: None,
-                    connection_id: Some(connection.connection_id),
+                    connection_id: connection.initiating_client(),
                     command_id: turn_command,
                     session_id: run.session_id.clone(),
                     expected_sequence: thread.sequence,
@@ -335,7 +338,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
                 vec![ash_protocol::UserInput::Text { text: prompt }],
                 ash_protocol::TurnKind::Coding,
                 TurnInstructionSelection::TaskCommand,
-                TurnModelSelection::Current,
+                selection,
                 None,
             )
             .await?;

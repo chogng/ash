@@ -132,6 +132,9 @@ pub enum MergeMethod {
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct PullRequestTarget {
+    /// A pinned workflow acceptance must also survive the final provider preflight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
     pub head_repository: String,
     pub head_branch: String,
     pub base_branch: String,
@@ -644,6 +647,9 @@ pub enum PullRequestChecksStatus {
 #[serde(rename_all = "camelCase")]
 pub struct PullRequestChecks {
     pub status: PullRequestChecksStatus,
+    /// Target branch tip read with branch protection. A PR snapshot can lag behind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
     /// Latest applicable check's completion time, or its start time if completion is unavailable.
     pub latest_check_at_unix_ms: Option<i64>,
     /// Required contexts for which GitHub has no matching check result.
@@ -867,6 +873,8 @@ pub enum SharePathKind {
 /// Text output and one page of annotations for an immutable PR check.
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct CheckDetails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_slug: Option<String>,
     pub title: String,
     pub summary: String,
     pub text: String,
@@ -912,4 +920,33 @@ pub struct RepositoryTreeEntry {
 pub struct RepositoryBlob {
     pub sha: String,
     pub content_base64: String,
+}
+
+/// Reduced Actions evidence. Signed URLs, archive members and logs stay in the extension.
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct ActionsRetest {
+    pub run_id: u64,
+    pub attempt: u32,
+    pub artifact_id: Option<u64>,
+    pub result: RetestResult,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub enum RetestResult {
+    Pending,
+    Failed,
+    Invalid,
+    Measured {
+        p95_ms: u32,
+        digest: String,
+    },
+    Integrated {
+        /// The Electron artifact can be available before the aggregate run completes.
+        #[serde(default)]
+        run_passed: Option<bool>,
+        p95_ms: u32,
+        digest: String,
+        base_sha: String,
+        merge_sha: String,
+    },
 }

@@ -33,6 +33,7 @@ import type { AppServerProtocolClient } from '../../platform/agentHost/browser/a
 import type { IExtensionHostApi } from '../../platform/extensions/common/extensionHostApi.js';
 import type { IAddress } from '../../platform/remote/common/remoteAgentConnection.js';
 import { IRemoteSocketFactoryService, RemoteSocketFactoryService } from '../../platform/remote/common/remoteSocketFactoryService.js';
+import { AppServerWorkflowService } from '../../platform/workflows/browser/appServerWorkflowService.js';
 import { AppServerSymphonyService } from '../../platform/symphony/browser/appServerSymphonyService.js';
 import { REQUEST_MICROPHONE_ACCESS_CHANNEL } from '../../platform/native/common/native.js';
 import { AppServerBackupService } from '../../platform/backup/browser/appServerBackupService.js';
@@ -335,6 +336,7 @@ export async function createElectronRendererApi(contributions: readonly Electron
 				backend = { ...backend, agentVoice: resources.add(new AppServerAgentVoiceService(client, () => invoke<boolean>(REQUEST_MICROPHONE_ACCESS_CHANNEL))) };
 			}
 			backend = { ...backend, dictation: createAppServerVoiceCodeTranscriptionBackend(localClient) };
+			if (client.capabilities?.contracts.workflows?.version === 1) { backend = { ...backend, workflows: resources.add(new AppServerWorkflowService(client)) }; }
 			if (client.capabilities?.contracts.symphony?.version === 4) { backend = { ...backend, symphony: resources.add(new AppServerSymphonyService(client)) }; }
 			if (client.capabilities?.contracts.automation?.version === 1) { backend = { ...backend, automation: resources.add(new AppServerAutomationService(client)) }; }
 			const terminals = resources.add(new ReconnectableTerminalProcessService(client, {

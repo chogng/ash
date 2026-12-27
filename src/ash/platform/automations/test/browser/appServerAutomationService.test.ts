@@ -136,3 +136,33 @@ test('Hosts must support schedule ranges before saving or previewing a bounded i
 	await service.save('review', 0, definition, 'enabled');
 	assert.equal(requests.length, 1);
 });
+
+test('Workflow schedules require a negotiated host and read delivery receipts without a turn', async () => {
+	const definitions: AutomationRun['definition'] = {
+		title: 'Digest', prompt: 'Review reports', schedule: { type: 'manual' }, directory: '',
+		session: { type: 'workflow', workflowId: 'release', destination: null },
+	};
+	const calls: unknown[] = [];
+	const contracts: Record<string, { version: number; }> = { chatSchedules: { version: 1 } };
+	using service = new AppServerAutomationService({
+		capabilities: { contracts },
+		onStateChange: Event.None, onNotification: Event.None,
+		async request(_definition: unknown, params: unknown) {
+			calls.push(params);
+			return { automations: [], runs: [] };
+		},
+	} as unknown as AppServerProtocolClient);
+	await service.list();
+	await assert.rejects(service.save('plan', 0, definitions, 'enabled'), /workflow schedules/);
+	contracts.workflowSchedules = { version: 1 };
+	await service.list();
+	await service.runs('plan');
+	const result = await service.readResult({
+		id: 'run', automationId: 'plan', revision: 1, definition: definitions, scheduledAt: 1, startedAt: 2, finishedAt: 3,
+		sessionId: 'main', threadId: 'main', turnId: null, status: 'completed', message: null,
+		workflowTarget: { type: 'session', sessionId: 'main', threadId: 'main' },
+	});
+	assert.match(result.output, /Delivered/);
+	assert.deepEqual(result.files, []);
+	assert.deepEqual(calls, [{ includeChat: true }, { includeChat: true, includeWorkflows: true }, { id: 'plan', limit: 50, includeWorkflows: true }]);
+});

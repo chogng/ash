@@ -224,6 +224,7 @@ impl github::GitHubProvider for CiProvider {
                 Ok(github::GitHubResponse::PullRequestChecks(
                     github::PullRequestChecks {
                         status: github::PullRequestChecksStatus::Failure,
+                        base_sha: None,
                         latest_check_at_unix_ms: Some(1_791_280_800_000),
                         unreported_required_checks: vec!["gate".into()],
                     },
@@ -252,6 +253,7 @@ impl github::GitHubProvider for CiProvider {
                     summary: "Compiler error".into(),
                     text: "Diagnostic output".into(),
                     next_page: None,
+                    app_slug: None,
                     actions_job: true,
                     annotations: vec![github::CheckAnnotation {
                         path: "src/main.rs".into(),

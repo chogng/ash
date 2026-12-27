@@ -62,6 +62,7 @@ fn replayable(method: Option<ClientMethod>) -> bool {
         method,
         Some(
             ClientMethod::SessionCreate
+                | ClientMethod::WorkflowDispatch
                 | ClientMethod::SessionRead
                 | ClientMethod::SessionRequest
                 | ClientMethod::SessionActivityTitle
@@ -123,7 +124,7 @@ impl LocalTarget {
     pub(super) fn start(
         registry: Arc<ProfileAppServerRegistry>,
         profile: Target,
-        root: PathBuf,
+        root: Option<PathBuf>,
         initialize: IncomingRequest,
         ide_attachment: Arc<crate::client_host::IdeAttachment>,
         route_id: usize,
@@ -140,7 +141,7 @@ impl LocalTarget {
         let opening = profile.server.executor().clone().spawn(async move {
             let opened = async {
                 let server = registry
-                    .open_local_session(&root, &opening_cancellation)
+                    .open_session_host(root.as_deref(), &opening_cancellation)
                     .await?;
                 let mut connection = server.product_host_connection();
                 connection.ide_attachment = ide_attachment;

@@ -122,6 +122,12 @@ identifier!(
 );
 
 identifier!(
+    /// Stable identity of a long-lived workflow across projects.
+    WorkflowId,
+    "workflow ID"
+);
+
+identifier!(
     /// Stable identity of a long-lived Agent Team.
     TeamId,
     "Team ID"

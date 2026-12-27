@@ -34,6 +34,10 @@ impl ProjectCoordinator {
         Self { store }
     }
 
+    pub fn workflows(&self) -> Option<&crate::WorkflowCatalog> {
+        self.store.workflows()
+    }
+
     pub fn list(&self) -> Result<Vec<Project>, ProjectError> {
         ash_async_utils::block_on(self.list_async())
     }

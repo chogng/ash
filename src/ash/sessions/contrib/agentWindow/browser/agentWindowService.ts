@@ -596,9 +596,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this._register(autorun(reader => {
 			if (this.customViews.activeCustomView.read(reader)?.editorInput) return;
 			const entry = this.activeEntry.read(reader);
-			const context = entry?.browserContext?.read(reader)?.id;
+			const selection = entry?.browserContext?.read(reader);
+			const context = selection?.id;
 			const key = entry && context ? JSON.stringify([entry.id, context]) : entry?.id;
-			if (entry?.chatSource && key !== entry.conversation?.id) {
+			if (entry?.chatSource && (key !== entry.conversation?.id
+				|| (entry.content === 'conversation' && selection && selection.detailsContainerId !== entry.detailsContainerId))) {
 				// A standalone sidebar file owns the foreground until its chat is revealed.
 				if (this.activeSidebarFileEditor && !this.layout.isPartAvailable('sessions')) return;
 				void this.applyEntry(entry, undefined, { source: 'restore' }, () => this.activeEntry.get() === entry)
@@ -769,6 +771,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					?? defaultNavigation
 					?? SESSIONS_NAVIGATION_CONTAINER_ID;
 				const context = entry.browserContext?.get();
+				if (entry.content === 'conversation' && context) {
+					entry = { ...entry, detailsContainerId: context.detailsContainerId };
+				}
 				const conversationKey = context ? JSON.stringify([entry.id, context.id]) : entry.id;
 				const draftKey = context?.draftId ? JSON.stringify([entry.id, context.draftId]) : undefined;
 				if (entry.chatSource && draftKey && draftKey !== conversationKey) {
@@ -824,6 +829,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const focus = options?.focus ?? entry.focus ?? (entry.content === 'conversation' ? 'conversation' : 'editor');
 				const focusSidebar = !options?.preserveFocus && focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
 				// Keep the workspace sidebar attached while only the central page changes.
+				if (chatConversation && detailsContainerId) {
+					await this.views.openViewContainer(detailsContainerId, false);
+					if (this.isDisposed) return;
+				}
 				const sidebar = await this.openEntrySidebar(focusSidebar);
 				if (this.isDisposed) { return; }
 				this.setVisible('sidebar', sidebarVisible);
@@ -1001,7 +1010,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		// A file opened on its own does not become the conversation's side panel on return.
 		const documents = (this.isDocumentContent || chatConversation || this.hasConversationEditors) && this.layout.isPartRequested('editor')
 			&& (!this.activeSidebarFileEditor || this.layout.isPartAvailable('sessions'));
-		if (chatConversation && key !== entry.id && !documents && !this.hasConversationEditors) this.visibility.delete(key);
+		if (chatConversation && !entry.detailsContainerId && key !== entry.id && !documents && !this.hasConversationEditors) this.visibility.delete(key);
 		else this.visibility.set(key, {
 			// File navigation belongs to the retained editor group, independently of properties.
 			details: files?.filesDetailsOpen ?? (entry.detailsContainerId !== undefined && this.layout.isPartRequested('auxiliarybar')),

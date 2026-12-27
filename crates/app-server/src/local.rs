@@ -1299,6 +1299,18 @@ impl LocalProfileRuntime {
         self.updates.publish_symphony_changed();
     }
 
+    pub(crate) fn workflow_catalog(&self) -> Option<&ash_projects::WorkflowCatalog> {
+        self.stores.projects.workflows()
+    }
+
+    pub(crate) fn watch_workflow_sources(&self, steps: &[ash_projects::WorkflowStep]) {
+        self.updates.watch_workflow_sources(steps);
+    }
+
+    pub(crate) fn workflow_ready(&self) -> &tokio::sync::Notify {
+        &self.updates.workflow_ready
+    }
+
     pub fn automation_store(&self) -> Arc<ash_automation::AutomationStore> {
         Arc::clone(&self.automation)
     }
@@ -2490,6 +2502,9 @@ async fn open_directory_server(
         .map_err(OpenAppServerError)?;
     drop(agent);
     let local_state = StartupTrace::span("directory-server-local-state");
+    if let Some(profile) = &profile_runtime {
+        server = server.with_symphony_store(profile.symphony_store());
+    }
     server = server
         .with_debug_workspace_store(stores.debug_workspaces.clone())
         .with_projects(stores.projects.clone())
@@ -2509,7 +2524,6 @@ async fn open_directory_server(
         server = server.with_message_history_store(profile.message_history.clone());
         server.session_runtimes = Some(profile.session_runtimes.clone());
         server = server.with_automation_store(profile.automation_store());
-        server = server.with_symphony_store(profile.symphony_store());
     } else {
         server = server.with_message_history_store(Arc::new(
             ash_state::SqliteMessageHistory::open(
@@ -2708,6 +2722,12 @@ async fn open_directory_server(
         // Keep directory activation out of the already large startup future.
         Box::pin(server.initialize_local_dir_root(dir_root, options.initial_dir_grant_policy))
             .await
+            .map_err(|error| OpenAppServerError(error.to_string()))?;
+    } else if let Some(runtime) = server.environment_runtime_control() {
+        runtime
+            .install_profile_agents(&crate::local_tools::LocalToolConfig::from_resolved(
+                &runtime_config,
+            ))
             .map_err(|error| OpenAppServerError(error.to_string()))?;
     }
     drop(workspace_grant);

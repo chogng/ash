@@ -4501,6 +4501,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 		{} as IAgentWindowService, services.get(IStorageService), view, sessions,
 		{ registerOpener: () => Disposable.None } as unknown as IOpenerService,
 		{ registerSource: (_id: string, value: IChatViewSource) => { source = value; return Disposable.None; } } as unknown as IChatViewFactory,
+		{ records: constObservable([]), activity: constObservable(undefined), watch: () => { throw new Error('Unexpected watch'); }, refresh: async () => [], write: async () => { throw new Error('Unexpected write'); } },
 	);
 	assert.ok(source);
 	using widget = services.createInstance(source.model);

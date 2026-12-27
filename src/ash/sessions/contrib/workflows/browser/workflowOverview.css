@@ -1,0 +1,118 @@
+.ash-workflow-scroll {
+	height: 100%;
+}
+
+.ash-workflow-overview {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--ash-spacing-size100);
+	padding: var(--ash-spacing-size160);
+	color: var(--ash-foreground);
+	overflow-wrap: anywhere;
+}
+
+.ash-workflow-overview :is(p, h2, h3) {
+	margin: 0;
+}
+
+.ash-workflow-overview h2 {
+	font-size: var(--ash-fontSize-heading3);
+}
+
+.ash-workflow-overview h3 {
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-workflow-overview :is(h2, h3) {
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-workflow-overview :is(p, section h3) {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-workflow-overview > p {
+	line-height: 1.5;
+	white-space: pre-wrap;
+}
+
+.ash-workflow-overview :is(.ash-workflow-heading, .ash-workflow-task) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-workflow-overview .ash-workflow-heading:not(:first-child) {
+	margin-top: var(--ash-spacing-size120);
+}
+
+.ash-workflow-overview :is(section h3, .ash-workflow-task) {
+	padding-block: var(--ash-spacing-size60);
+}
+
+.ash-workflow-task > div {
+	min-width: 0;
+}
+
+.ash-workflow-overview > button,
+.ash-workflow-schedule > button,
+.ash-workflow-step > button,
+.ash-workflow-task .ash-workflow-open {
+	max-width: 100%;
+	justify-content: flex-start;
+	padding-inline: var(--ash-spacing-size40);
+}
+
+.ash-workflow-schedule p,
+.ash-workflow-task p {
+	padding-inline: var(--ash-spacing-size40);
+}
+
+.ash-workflow-task > button {
+	color: var(--ash-description-foreground);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ash-workflow-task:not(:hover, :focus-within) > button {
+		opacity: 0;
+	}
+}
+
+.ash-workflow-proposal {
+	padding-block: var(--ash-spacing-size100);
+	border-block-end: 1px solid var(--ash-widget-border);
+}
+
+.ash-workflow-proposal > p {
+	white-space: pre-wrap;
+	margin-top: var(--ash-spacing-size40);
+}
+
+.ash-workflow-task > div {
+	flex: 1;
+}
+
+.ash-workflow-overview .ash-workflow-proposal .ash-workflow-heading {
+	justify-content: flex-start;
+}
+
+.ash-workflow-step {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--ash-spacing-size40);
+	padding-block: var(--ash-spacing-size80);
+	border-block-end: 1px solid var(--ash-widget-border);
+}
+
+.ash-workflow-step > span {
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-workflow-overview .ash-workflow-step .ash-workflow-heading {
+	justify-content: flex-start;
+	flex-wrap: wrap;
+	margin-top: var(--ash-spacing-size40);
+}

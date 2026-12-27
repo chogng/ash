@@ -1010,3 +1010,443 @@ async fn project_context_follows_membership_without_reading_referenced_files() {
     .await;
     assert!(context(&code).await.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_links_existing_work_without_dispatching_or_moving_it() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let task = fixture.start_root("previous-work").await;
+    let root = fixture.directory.path();
+    let scheduler = Arc::new(ash_symphony::Store::open(&root.join("state.sqlite3")).unwrap());
+    let server = fixture
+        .server
+        .with_symphony_store(scheduler.clone())
+        .with_context_extensions()
+        .unwrap();
+    let mut other = server.product_host_connection();
+    initialize(&server, &mut other).await;
+    let mut client = server.connection();
+    initialize(&server, &mut client).await;
+    let denied = call(&server, &mut client, 2, "workflow/list", json!({})).await;
+    assert_eq!(denied["error"]["message"], "PermissionRequired", "{denied}");
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host).await;
+    let mut id = 1;
+    let mut rpc = async |method: &str, params| {
+        id += 1;
+        call(&server, &mut host, id, method, params).await
+    };
+    let project = rpc(
+        "project/create",
+        json!({
+            "commandId":"notes", "projectId":"notes","name":"Notes","description":"","scope":"chat"
+        }),
+    )
+    .await;
+    let linked = rpc("project/session/link",json!({
+        "commandId":"link-notes","projectId":"notes","expectedRevision":project["result"]["project"]["revision"],"sessionId":task.session_id
+    })).await;
+    assert!(linked["result"].is_object(), "{linked}");
+    let created = rpc(
+        "symphony/project/create",
+        json!({
+            "commandId":"delivery","projectId":"delivery","name":"Delivery"
+        }),
+    )
+    .await;
+    assert!(created["result"].is_object(), "{created}");
+    let issue = rpc("symphony/submit",json!({
+        "commandId":"job","projectId":"delivery","directory":root,"title":"Check export","prompt":"Private issue description"
+    })).await;
+    assert!(issue["result"]["id"].is_string(), "{issue}");
+    let params = json!({
+        "commandId":"create","workflowId":"release","expectedRevision":0,
+        "definition":{"name":"Release","goal":"Ship together","projectIds":["notes","delivery"],"targets":[
+            {"type":"session","sessionId":task.session_id,"threadId":task.thread_id},
+            {"type":"issue","projectId":"delivery","jobId":issue["result"]["id"]}
+        ]}
+    });
+    let created = rpc("workflow/write", params.clone()).await;
+    assert_eq!(created["result"]["revision"], 1, "{created}");
+    let main: ash_protocol::WorkflowRecord =
+        serde_json::from_value(created["result"].clone()).unwrap();
+    let context = async |thread_id: &ash_protocol::ThreadId| {
+        server
+            .agent_extension_registry()
+            .collect_context(
+                &ash_extension_api::ContextSourceRequest {
+                    session_id: &main.session_id,
+                    thread_id,
+                    turn_id: &ash_protocol::TurnId::new("workflow-turn").unwrap(),
+                    query: "Progress",
+                },
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.source == "workflows")
+            .map(|entry| entry.body)
+            .collect::<Vec<_>>()
+    };
+    let evidence = context(&main.thread_id).await;
+    assert_eq!(evidence.len(), 1);
+    assert!(evidence[0].contains("Ship together"));
+    assert!(evidence[0].contains("previous-work"));
+    assert!(evidence[0].contains("Check export"));
+    assert!(!evidence[0].contains("Private issue description"));
+    assert!(context(&task.thread_id).await.is_empty());
+    assert_ne!(main.session_id, task.session_id);
+    let session = server
+        .threads
+        .read_session_catalog(&main.session_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.access, ash_protocol::SessionAccess::Profile);
+    assert!(session.execution_target.is_none());
+    assert_eq!(session.threads[0].thread_id, main.thread_id);
+    assert!(scheduler.jobs().unwrap()[0].session_id.is_none());
+    let projects = server.projects.as_ref().unwrap();
+    assert!(
+        projects
+            .active_for_session(&main.session_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        projects
+            .active_for_session(&task.session_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .project_id
+            .as_str(),
+        "notes"
+    );
+    let mut edit = params.clone();
+    edit["commandId"] = json!("edit");
+    assert_eq!(
+        rpc("workflow/write", edit.clone()).await["error"]["message"],
+        "CommandConflict"
+    );
+    edit["expectedRevision"] = json!(1);
+    edit["definition"]["targets"][1]["projectId"] = json!("notes");
+    assert_eq!(
+        rpc("workflow/write", edit.clone()).await["error"]["message"],
+        "InvalidParams"
+    );
+    edit["definition"]["targets"] = json!([]);
+    let updated = rpc("workflow/write", edit).await;
+    assert_eq!(updated["result"]["revision"], 2, "{updated}");
+    assert_eq!(
+        updated["result"]["sessionId"],
+        created["result"]["sessionId"]
+    );
+    assert_eq!(
+        rpc("workflow/write", params).await["result"],
+        created["result"]
+    );
+    assert_eq!(
+        rpc("workflow/list", json!({})).await["result"]["workflows"],
+        json!([updated["result"]])
+    );
+    let changes = |connection: &mut ConnectionState| {
+        server
+            .drain_notifications(connection)
+            .iter()
+            .filter(|line| line.contains("workflow/changed"))
+            .count()
+    };
+    assert_eq!(changes(&mut other), 2);
+    assert_eq!(changes(&mut client), 0);
+    assert_eq!(scheduler.jobs().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_proposals_require_confirmation_and_reports_follow_the_confirmed_turn() {
+    use app_tools::AppToolHost;
+    use serde_json::json;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let path = root.join("state.sqlite3");
+    // Team creation registers agent identities in the shared profile database.
+    let threads = Arc::new(ThreadController::with_store(Arc::new(
+        ash_state::SqliteThreadStore::open(&path).await.unwrap(),
+    )));
+    let server = AppServer::new(
+        threads,
+        Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
+        ash_app_server_diff::compute,
+    )
+    .await
+    .unwrap()
+    .with_local_projects(&path)
+    .await
+    .unwrap()
+    .with_local_teams(&path)
+    .await
+    .unwrap()
+    .with_symphony_store(Arc::new(ash_symphony::Store::open(&path).unwrap()))
+    .with_context_extensions()
+    .unwrap();
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host).await;
+    let mut id = 1;
+    let mut rpc = async |method: &str, params| {
+        id += 1;
+        call(&server, &mut host, id, method, params).await
+    };
+    let project = rpc("symphony/project/create", json!({
+        "commandId":"create-app", "projectId":"app", "name":"Desktop", "sourceFolders":[url::Url::from_directory_path(root).unwrap().to_string()]
+    })).await;
+    assert!(project["result"].is_object(), "{project}");
+    let created = rpc(
+        "workflow/write",
+        json!({
+            "workflowId":"release", "commandId":"main", "expectedRevision":0,
+            "definition":{"name":"Launch","goal":"Prepare","projectIds":["app"],"targets":[]}
+        }),
+    )
+    .await;
+    let main: ash_protocol::WorkflowRecord =
+        serde_json::from_value(created["result"].clone()).unwrap();
+    let mut context = app_tools::AppToolContext {
+        session_id: main.session_id.clone(),
+        thread_id: main.thread_id.clone(),
+        turn_id: ash_protocol::TurnId::new("source").unwrap(),
+        call_id: ash_protocol::ToolCallId::new("proposal").unwrap(),
+    };
+    let propose = async |context: &app_tools::AppToolContext| {
+        server
+            .execute_async(
+                app_tools::AppToolOperation::ProposeWorkflowTask {
+                    route: ash_protocol::WorkflowRoute::Session,
+                    objective: "Review packaging".into(),
+                },
+                context,
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .await
+    };
+    let suggestion = propose(&context).await.unwrap();
+    assert_eq!(propose(&context).await.unwrap(), suggestion);
+    context.call_id = ash_protocol::ToolCallId::new("second").unwrap();
+    let second = propose(&context).await.unwrap();
+    let activity = json!({"workflowId":"release"});
+    let before = rpc("workflow/activity", activity.clone()).await;
+    assert_eq!(before["result"]["proposals"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        rpc("workflow/list", json!({})).await["result"]["workflows"][0]["definition"]["targets"],
+        json!([])
+    );
+    rpc(
+        "workflow/dismiss",
+        json!({"workflowId":"release","commandId":second["commandId"]}),
+    )
+    .await;
+    let request = json!({
+        "workflowId":"release","commandId":suggestion["commandId"],"expectedRevision":1,"objective":"Review packaging",
+        "destination":{"type":"session","projectId":"app","root":null,"team":null}
+    });
+    let mut rejected = request.clone();
+    rejected["commandId"] = second["commandId"].clone();
+    assert!(rpc("workflow/dispatch", rejected).await["error"].is_object());
+    let dispatch = rpc("workflow/dispatch", request.clone()).await;
+    assert_eq!(dispatch["result"]["type"], "session", "{dispatch}");
+    assert_eq!(
+        rpc("workflow/dispatch", request.clone()).await["result"],
+        dispatch["result"]
+    );
+    let mut changed = request;
+    changed["objective"] = json!("Changed");
+    assert!(rpc("workflow/dispatch", changed).await["error"].is_object());
+    context.session_id = serde_json::from_value(dispatch["result"]["sessionId"].clone()).unwrap();
+    context.thread_id = serde_json::from_value(dispatch["result"]["threadId"].clone()).unwrap();
+    assert!(propose(&context).await.is_err());
+    for _ in 0..100 {
+        let report = rpc("workflow/activity", activity.clone()).await;
+        if !report["result"]["reports"].as_array().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let progress = rpc("workflow/activity", activity.clone()).await;
+    assert_eq!(progress["result"]["proposals"], json!([]));
+    assert_eq!(progress["result"]["pending"], json!([]));
+    let report = &progress["result"]["reports"][0];
+    assert_eq!(report["status"], "completed", "{progress}");
+    assert_eq!(report["target"], dispatch["result"]);
+    assert!(
+        report["excerpt"]
+            .as_str()
+            .unwrap()
+            .contains("Review packaging"),
+        "{report}"
+    );
+    assert!(
+        server
+            .threads
+            .read_thread(&main.thread_id)
+            .await
+            .unwrap()
+            .turns
+            .is_empty()
+    );
+    let append = json!({"workflowId":"release","commandId":"continue","expectedRevision":2,"objective":"/team literal",
+        "destination":{"type":"append","sessionId":context.session_id, "threadId":context.thread_id}});
+    assert_eq!(
+        rpc("workflow/dispatch", append.clone()).await["result"],
+        dispatch["result"]
+    );
+    assert_eq!(
+        rpc("workflow/dispatch", append).await["result"],
+        dispatch["result"]
+    );
+    assert_eq!(
+        server
+            .threads
+            .read_thread(&context.thread_id)
+            .await
+            .unwrap()
+            .turns
+            .len(),
+        2
+    );
+    let team = rpc("team/command",json!({
+        "commandId":"team","teamId":"eng","expectedRevision":0,"command":{"type":"create","name":"Engineering","description":"","coordinatorId":"lead",
+        "members":[{"agentId":"lead","name":"Lead","responsibility":"Coordinate","role":{"type":"default"}},{"agentId":"qa","name":"QA","responsibility":"Test","role":{"type":"default"}}]}
+    })).await;
+    assert_eq!(team["result"]["team"]["revision"], 1, "{team}");
+    let assignment = json!({"workflowId":"release","commandId":"staff","expectedRevision":2,"objective":"Verify the build",
+        "destination":{"type":"session","projectId":null,"root":null,"team":{"teamId":"eng","revision":1}}});
+    let staffed = rpc("workflow/dispatch", assignment.clone()).await;
+    assert_eq!(staffed["result"]["type"], "session", "{staffed}");
+    let updated = rpc("team/command",json!({"commandId":"change","teamId":"eng","expectedRevision":1,"command":{"type":"removeMember","agentId":"qa"}})).await;
+    assert_eq!(updated["result"]["team"]["revision"], 2);
+    assert_eq!(
+        rpc("workflow/dispatch", assignment.clone()).await["result"],
+        staffed["result"]
+    );
+    let run_id =
+        super::workflow_dispatch::step(&serde_json::from_value(assignment).unwrap(), "run");
+    assert_eq!(
+        rpc("team/run/read", json!({"runId":run_id})).await["result"]["run"]["members"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let issue = json!({"workflowId":"release","commandId":"board","expectedRevision":3,"objective":"Review logs",
+        "destination":{"type":"issue","projectId":"app","directory":root,"template":"development","mode":"backlog"}});
+    let job = rpc("workflow/dispatch", issue.clone()).await;
+    assert_eq!(job["result"]["type"], "issue", "{job}");
+    assert_eq!(
+        rpc("workflow/dispatch", issue).await["result"],
+        job["result"]
+    );
+    assert_eq!(server.symphony.as_ref().unwrap().jobs().unwrap().len(), 1);
+    assert_eq!(
+        rpc("workflow/list", json!({})).await["result"]["workflows"][0]["definition"]["targets"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_schedule_wakes_once_and_requires_product_opt_in() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let store = Arc::new(
+        ash_automation::AutomationStore::open(&fixture.directory.path().join("state.sqlite3"))
+            .await
+            .unwrap(),
+    );
+    let server = fixture.server.with_automation_store(store.clone());
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host).await;
+    let mut id = 1;
+    let mut rpc = async |method: &str, params| {
+        id += 1;
+        call(&server, &mut host, id, method, params).await
+    };
+    let main = rpc(
+        "workflow/write",
+        json!({"workflowId":"release", "commandId":"make","expectedRevision":0,
+        "definition":{"name":"Release","goal":"Ship","projectIds":[],"targets":[]}}),
+    )
+    .await["result"]
+        .clone();
+    let write = json!({"commandId":"write","id":"summary","expectedRevision":0,"status":"enabled",
+        "definition":{"title":"Morning check","prompt":"Report progress","directory":"","schedule":{"type":"manual"},
+        "session":{"type":"workflow","workflowId":"release","destination":null}}});
+    let created = rpc("automation/write", write.clone()).await;
+    assert_eq!(created["result"]["revision"], 1, "{created}");
+    assert_eq!(
+        rpc("automation/list", json!({"includeChat":true})).await["result"]["automations"],
+        json!([])
+    );
+    assert_eq!(
+        rpc(
+            "automation/list",
+            json!({"includeChat":true,"includeWorkflows":true})
+        )
+        .await["result"]["automations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        rpc("automation/run", json!({"id":"summary","commandId":"old"})).await["error"].is_object()
+    );
+    let next = |key: &str| json!({"id":"summary","commandId":key,"includeWorkflows":true});
+    let response = rpc("automation/run", next("one")).await;
+    let run: ash_protocol::AutomationRun =
+        serde_json::from_value(response["result"].clone()).unwrap();
+    let now = ash_automation::now().unwrap();
+    let receipt = server.advance_automation_run(&run, now).await.unwrap();
+    assert_eq!(
+        receipt.status,
+        ash_protocol::AutomationRunStatus::Completed,
+        "{receipt:?}"
+    );
+    assert_eq!(
+        server.advance_automation_run(&run, now).await.unwrap(),
+        receipt
+    );
+    let thread = server
+        .threads
+        .read_thread(receipt.thread_id.as_ref().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(thread.turns.len(), 1);
+    assert_eq!(main["threadId"], thread.thread_id.as_str());
+    let mut definition = main["definition"].clone();
+    definition["paused"] = json!(true);
+    let paused = rpc("workflow/write",json!({"workflowId":"release","commandId":"pause","expectedRevision":1,"definition":definition})).await;
+    assert_eq!(paused["result"]["revision"], 2);
+    // A pause racing with recovery cannot erase a previously accepted delivery.
+    assert_eq!(
+        server.advance_automation_run(&run, now).await.unwrap(),
+        receipt
+    );
+    store.observe(&receipt).await.unwrap();
+    let run =
+        serde_json::from_value(rpc("automation/run", next("two")).await["result"].clone()).unwrap();
+    let skipped = server.advance_automation_run(&run, now).await.unwrap();
+    assert_eq!(skipped.status, ash_protocol::AutomationRunStatus::Skipped);
+    assert_eq!(
+        server
+            .threads
+            .read_thread(&thread.thread_id)
+            .await
+            .unwrap()
+            .turns
+            .len(),
+        1
+    );
+}

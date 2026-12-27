@@ -251,6 +251,11 @@ fn public_get(repository: &github::Repository, suffix: &str) -> github::Result<A
 
 enum Access<'a> {
     Account(&'a GitHubAuthorization),
+    Retest(
+        &'a GitHubAuthorization,
+        String,
+        std::sync::Mutex<Option<String>>,
+    ),
     Reviewed(&'a GitHubAuthorization, &'a AtomicBool),
     Environment(&'a GitHubAuthorization, String),
     PublicGet(String),
@@ -332,6 +337,16 @@ impl Provider {
             self.validate_grant(grant).await?;
             if let Some(submitted) = submitted {
                 Access::Reviewed(grant, submitted)
+            } else if let GitHubRequest::ActionsRetest { repository, .. } = &request {
+                if grant.host != "github.com" || !repository.host.eq_ignore_ascii_case(&grant.host)
+                {
+                    return Err(unavailable());
+                }
+                Access::Retest(
+                    grant,
+                    format!("/repos/{}/{}/actions/", repository.owner, repository.name),
+                    std::sync::Mutex::new(None),
+                )
             } else if let GitHubRequest::Sandbox {
                 environment,
                 action: github::SandboxAction::Environment,
@@ -491,9 +506,10 @@ impl Provider {
             return Err(denied());
         }
         let grant = match access {
-            Access::Account(grant) | Access::Reviewed(grant, _) | Access::Environment(grant, _) => {
-                Some(*grant)
-            }
+            Access::Account(grant)
+            | Access::Retest(grant, _, _)
+            | Access::Reviewed(grant, _)
+            | Access::Environment(grant, _) => Some(*grant),
             Access::PublicGet(_) => None,
             Access::Offline => return Err(denied()),
         };
@@ -532,7 +548,40 @@ impl Provider {
             } => {
                 let parsed = url::Url::parse(&url).map_err(|_| denied())?;
                 let host = grant.map_or("github.com", |grant| grant.host.as_str());
-                let api_host = if let Access::Environment(_, expected) = access {
+                // Only a redirect issued by the artifact API in this invocation
+                // grants a one-use, unauthenticated download. Never send the
+                // account token or extension-supplied headers to object storage.
+                let mut artifact_link = None;
+                let mut download = false;
+                if let Access::Retest(_, prefix, link) = access {
+                    if method != CoreHttpMethod::Get || !body.is_empty() {
+                        return Err(denied());
+                    }
+                    if parsed.host_str() == Some("api.github.com") {
+                        let suffix = parsed.path().strip_prefix(prefix).ok_or_else(denied)?;
+                        if suffix
+                            .strip_prefix("artifacts/")
+                            .and_then(|s| s.strip_suffix("/zip"))
+                            .is_some_and(|id| id.parse::<u64>().is_ok())
+                        {
+                            artifact_link = Some(link);
+                        }
+                    } else {
+                        if link.lock().map_err(|_| denied())?.take().as_deref() != Some(&url) {
+                            return Err(denied());
+                        }
+                        download = true;
+                    }
+                }
+                let api_host = if download {
+                    parsed
+                        .host_str()
+                        .filter(|h| {
+                            h.ends_with(".blob.core.windows.net")
+                                || h.ends_with(".actions.githubusercontent.com")
+                        })
+                        .ok_or_else(denied)?
+                } else if let Access::Environment(_, expected) = access {
                     if host != "github.com"
                         || method != CoreHttpMethod::Get
                         || !body.is_empty()
@@ -565,7 +614,9 @@ impl Provider {
                     .into_iter()
                     .map(|(name, value)| HttpHeader::new(name, value))
                     .collect::<Vec<_>>();
-                if let Some(grant) = grant {
+                if download {
+                    headers = vec![HttpHeader::new("User-Agent", "Ash")];
+                } else if let Some(grant) = grant {
                     let credentials = self.credentials.clone().ok_or_else(denied)?;
                     let grant = grant.clone();
                     let token = credentials.token(&grant).await.map_err(|_| denied())?;
@@ -648,7 +699,24 @@ impl Provider {
                     },
                     message: "GitHub extension HTTP service unavailable".into(),
                 })?;
-                if response.body().len() > 8 * 1024 * 1024 {
+                if let Some(link) = artifact_link
+                    && response.status() == 302
+                {
+                    let url = response
+                        .headers()
+                        .iter()
+                        .find(|h| h.name().eq_ignore_ascii_case("location"))
+                        .and_then(|h| url::Url::parse(h.value()).ok())
+                        .ok_or_else(denied)?;
+                    *link.lock().map_err(|_| denied())? = Some(url.to_string());
+                }
+                if response.body().len()
+                    > if download {
+                        1024 * 1024
+                    } else {
+                        8 * 1024 * 1024
+                    }
+                {
                     return Err(denied());
                 }
                 Ok(ExtensionClientResult::CoreService {

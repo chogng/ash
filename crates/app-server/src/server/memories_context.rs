@@ -165,6 +165,16 @@ impl AppServer {
         let mut builder =
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
         if let Some(projects) = &self.projects {
+            if projects.workflows().is_some() {
+                builder.context_contributor(
+                    "workflows",
+                    Arc::new(super::workflow_context::WorkflowContext {
+                        projects: projects.clone(),
+                        threads: Arc::downgrade(&self.threads),
+                        symphony: self.symphony.clone(),
+                    }),
+                );
+            }
             builder.context_contributor(
                 "projects",
                 Arc::new(super::project_context::ProjectContext(projects.clone())),

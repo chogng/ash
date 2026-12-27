@@ -30,6 +30,7 @@ mod tool_name;
 mod tool_output_artifact;
 mod turn;
 mod turn_execution;
+mod workflow;
 
 pub use advisor::AdvisorConfig;
 pub use advisor::AdvisorSelection;
@@ -113,6 +114,7 @@ pub use ids::TeamId;
 pub use ids::TeamRunId;
 pub use ids::ThreadId;
 pub use ids::TurnId;
+pub use ids::WorkflowId;
 pub use interaction::ActionApprovalCapability;
 pub use interaction::ActionApprovalCapabilityKind;
 pub use interaction::ActionApprovalCommand;
@@ -388,6 +390,27 @@ pub use turn::TurnSkillLoad;
 pub use turn::TurnStatus;
 pub use turn::WorkbenchWindow;
 pub use turn_execution::TurnExecutionBinding;
+pub use workflow::WorkflowActionsEvidence;
+pub use workflow::WorkflowActionsPolicy;
+pub use workflow::WorkflowCheckState;
+pub use workflow::WorkflowDefinition;
+pub use workflow::WorkflowDestination;
+pub use workflow::WorkflowDispatch;
+pub use workflow::WorkflowEvidence;
+pub use workflow::WorkflowIntervention;
+pub use workflow::WorkflowMergePolicy;
+pub use workflow::WorkflowPrEvidence;
+pub use workflow::WorkflowPrState;
+pub use workflow::WorkflowProposal;
+pub use workflow::WorkflowRecord;
+pub use workflow::WorkflowRepairPolicy;
+pub use workflow::WorkflowReportCheck;
+pub use workflow::WorkflowReportFile;
+pub use workflow::WorkflowRoute;
+pub use workflow::WorkflowStepRule;
+pub use workflow::WorkflowTarget;
+pub use workflow::WorkflowTeam;
+pub use workflow::WorkflowVerification;
 
 #[cfg(test)]
 #[path = "contract_tests.rs"]

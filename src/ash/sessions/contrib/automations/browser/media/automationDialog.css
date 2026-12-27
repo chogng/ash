@@ -61,6 +61,11 @@
 	}
 }
 
+.ash-automation-pickers > .ash-automation-workflow {
+	overflow-wrap: anywhere;
+	color: var(--ash-description-foreground);
+}
+
 .ash-automation-pickers .ash-select-box {
 	flex-shrink: 0;
 	max-width: 50%;
@@ -112,7 +117,7 @@
 
 .ash-automation-date-time[data-schedule-picker="datetime-local"].ash-input-box
 	> input {
-	width: calc(19ch + var(--ash-spacing-size160));
+	width: calc(18.5ch + var(--ash-spacing-size160));
 }
 
 .ash-automation-form .ash-input-box-with-actions {

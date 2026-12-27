@@ -14,7 +14,7 @@ import { singleTextRemoveCommonPrefix } from './singleTextEditHelpers.js';
 
 /**
  * @param previewSuffixLength Sets where to split `inlineCompletion.text`.
- * 	If the text is `hello` and the suffix length is 2, the non-preview part is `hel` and the preview-part is `lo`.
+ * 	With the text "testing" and suffix length 3, "test" is shown normally and "ing" is the preview.
 */
 export function computeGhostText(
 	edit: TextReplacement,
