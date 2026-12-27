@@ -52,13 +52,25 @@ export async function prepareElectronAddons(applicationRoot: string, options: { 
 			console.log(`[desktop-addons] Building ${addon.name} for Electron ${version} (${process.platform}-${process.arch})`);
 			// A successful .forge-meta check cannot repair a corrupt/missing binding.
 			// Force applies only after our runtime probe fails, or on explicit request.
+			// The locked node-abi registry may predate the installed Electron.
+			// Query the same host that will validate the rebuilt binding.
+			const forceABI = await new Promise<number>((done, fail) => {
+				childProcess.execFile(electron, ['-p', 'process.versions.modules'], {
+					cwd: applicationRoot, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, timeout: 15_000,
+				}, (error, output) => {
+					if (error) return fail(error);
+					const abi = Number(output.trim());
+					if (!Number.isSafeInteger(abi) || abi <= 0) return fail(new Error('Invalid Electron module ABI'));
+					done(abi);
+				});
+			});
 			const { rebuild } = await import('@electron/rebuild');
 			// electron-rebuild's node-gyp worker discovers Python through the environment.
 			// Share the repository interpreter used by the other preparation steps.
 			const previousPython = process.env.PYTHON;
 			process.env.PYTHON = pythonCommand([]).command;
 			try {
-				await rebuild({ buildPath: applicationRoot, electronVersion: version, platform: process.platform, arch: process.arch, onlyModules: [addon.name], force: true, disablePreGypCopy: true });
+				await rebuild({ buildPath: applicationRoot, electronVersion: version, platform: process.platform, arch: process.arch, onlyModules: [addon.name], forceABI, force: true, disablePreGypCopy: true });
 			} finally {
 				if (previousPython === undefined) delete process.env.PYTHON;
 				else process.env.PYTHON = previousPython;

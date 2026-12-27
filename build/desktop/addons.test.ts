@@ -54,6 +54,11 @@ export async function rebuild(options) {
 		probes.push(args);
 		assert.equal(options.env?.ELECTRON_RUN_AS_NODE, '1');
 		assert.equal(options.windowsHide, true);
+		if (args[0] === '-p') {
+			assert.equal(args[1], 'process.versions.modules');
+			queueMicrotask(() => callback(null, '150\n', ''));
+			return new childProcess.ChildProcess();
+		}
 		let error: Error | null = null;
 		try { assert.equal(readFileSync(args[2]!, 'utf8'), 'loadable'); } catch { error = new Error('Binding cannot load'); }
 		queueMicrotask(() => callback(error, '', ''));
@@ -86,6 +91,7 @@ export async function rebuild(options) {
 	assert.equal((await rebuilds()).length, 1);
 	assert.deepEqual((await rebuilds())[0].onlyModules, ['native-keymap']);
 	assert.equal((await rebuilds())[0].disablePreGypCopy, true);
+	assert.equal((await rebuilds())[0].forceABI, 150);
 	assert.equal((await rebuilds())[0].python, fixturePythonCommand([]).command);
 	assert.equal(process.env.PYTHON, previousPython, 'preparation restores the caller environment');
 
