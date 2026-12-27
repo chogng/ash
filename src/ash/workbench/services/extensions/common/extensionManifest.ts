@@ -3,7 +3,7 @@ import { parseKeybinding } from '../../../../base/common/keybindingParser.js';
 import { isMacintosh, isLinux } from '../../../../base/common/platform.js';
 import type { IKeybindingRule } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ExtensionsRegistry } from './extensionsRegistry.js';
-import { parseModArtwork, type ModArtwork } from './modArtwork.js';
+import { isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from './modArtwork.js';
 import { localize } from '../../../../nls.js';
 import { validateJsonValue } from '../../../../base/common/jsonValue.js';
 import { ConfigurationScope, type IConfigurationDefaults, type IConfigurationNode, type IConfigurationPropertySchema } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -45,6 +45,7 @@ export interface ExtensionSnippetContribution {
 interface SceneIdentity {
 	readonly id: string;
 	readonly label: string;
+	readonly coverage: SceneCoverage;
 }
 
 export type ExtensionScene = SceneIdentity & ({ readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; } | {
@@ -733,13 +734,20 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 		}
 		const sceneIds = new Set<string>();
 		const scenes = entries.map((input: unknown): ExtensionScene => {
-			if (record(input, 'contributes.mods').art !== undefined) {
-				const scene = fields(input, ['id', 'label', 'art']);
+			const scene = fields(input, record(input, 'contributes.mods').art !== undefined
+				? ['id', 'label', 'coverage', 'art']
+				: ['id', 'label', 'coverage', 'still', 'motion', 'sprites']);
+			const { coverage } = scene;
+			if (!isSceneCoverage(coverage)) invalid();
+			const identity: SceneIdentity = {
+				id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100),
+				coverage,
+			};
+			if (scene.art !== undefined) {
 				const art = parseModArtwork(scene.art);
 				if (!art) return invalid();
-				return Object.freeze({ id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100), art });
+				return Object.freeze({ ...identity, art });
 			}
-			const scene = fields(input, ['id', 'label', 'still', 'motion', 'sprites']);
 			let motion: ExtensionScene['motion'];
 			if (scene.motion !== undefined) {
 				const drift = fields(scene.motion, ['kind', 'layer', 'periodMs']);
@@ -756,7 +764,7 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 				});
 			});
 			return Object.freeze({
-				id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100),
+				...identity,
 				still: image(scene.still), motion, sprites: Object.freeze(sprites),
 			});
 		});

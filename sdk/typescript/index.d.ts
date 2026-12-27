@@ -21,7 +21,12 @@ export interface ModPathLayer {
 }
 
 /** A scene in contributes.mods. Paths are relative to the extension package. */
-export type ModScene = { readonly id: string; readonly label: string; } & (
+export type ModScene = {
+	readonly id: string;
+	readonly label: string;
+	/** Scene's default backdrop area. Users can override it in /theme. */
+	readonly coverage: 'content' | 'window';
+} & (
 	| { readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; }
 	| {
 		readonly art?: never;

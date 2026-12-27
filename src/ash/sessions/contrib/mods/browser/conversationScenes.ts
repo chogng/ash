@@ -34,26 +34,15 @@ import { SceneGallery, type GalleryScene, type ThemeChange } from './sceneGaller
 import { showModBand } from './composerBand.js';
 import { ModSlots } from './modSlots.js';
 import { SceneBackdrop } from './sceneBackdrop.js';
-import { normalizeThemeName, recipeId, resolveScene, resolveThemeCommand, storedRecipe, ThemeLibrary, themeParameters } from './themeCatalog.js';
+import { encodeScene, normalizeThemeName, recipeId, resolveScene, resolveThemeCommand, selectScene, storedRecipe, storedScene, ThemeLibrary, themeParameters, type SceneSelection } from './themeCatalog.js';
 import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
 const prefix = 'sessions.scene.';
 const defaults = SessionsConfiguration.conversationScene;
-const windowPrefix = 'window/';
 const homeContexts = [ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext];
 
-// The original standalone package shipped before the example gallery.
-function storedScene(value: string | undefined): string | undefined {
-	const old = 'builtIn/ash.ocean-scenes/ocean/lagoon';
-	const current = 'builtIn/ash.theme-examples/backdrops/lagoon';
-	const id = value?.startsWith(windowPrefix) ? value.slice(windowPrefix.length) : value;
-	if (id === old) return current;
-	const recipe = storedRecipe(id);
-	return recipe ? recipeId(recipe) : id;
-}
-
 function draftId(scene: ExtensionScene): string {
-	return recipeId({ version: 1, name: scene.label.trim(), scope: 'global', ...scene.art! });
+	return recipeId({ version: 1, name: scene.label.trim(), scope: 'global', coverage: scene.coverage, ...scene.art! });
 }
 
 interface InstalledScene {
@@ -96,7 +85,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private picker?: { hide(): void; };
 	private readonly commands = this._register(new DisposableStore());
 	private catalogRevision = 0;
-	private preview?: { slot?: HTMLElement; value: string; };
+	private preview?: SceneSelection;
 	private pickerTarget?: Target;
 	private surfaceTarget?: Target;
 	private readonly surfaces = this._register(new ModSlots());
@@ -138,14 +127,6 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	) {
 		super();
 		this.library = new ThemeLibrary(storage);
-		// Recover older artwork once without reactivating individual conversation preferences.
-		if (!this.library.read().length) {
-			const previous = [this.read('global')];
-			for (const key of storage.keys(StorageScope.PROFILE, StorageTarget.USER)) {
-				if (key.startsWith(prefix)) previous.push(storedScene(storage.get(key, StorageScope.PROFILE)));
-			}
-			this.library.add(previous.filter((id): id is string => !!id));
-		}
 		const dismiss = () => {
 			this.surfaces.clear();
 			this.picker?.hide();
@@ -174,7 +155,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 				}),
 			),
 			command: 'theme', detail: localize('sessions.scene.browse', 'Browse Animated Themes'),
-			argumentHint: localize('sessions.scene.arguments', '[theme] [--project "name"] [--mode chat|code]'), ui: { runOnAccept: true },
+			argumentHint: localize('sessions.scene.arguments', '[theme] [--project "name"] [--mode chat|code] [--coverage content|window|default]'), ui: { runOnAccept: true },
 		}, (args, _resource, _options, params) => browse(args.trim() ? params : undefined)));
 		this._register(toDisposable(() => {
 			this.picker?.hide();
@@ -285,16 +266,17 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		return this.contexts.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat';
 	}
 
-	private read(scope: ThemeScope, project?: string): string | undefined {
+	private read(scope: ThemeScope, project?: string): SceneSelection | undefined {
 		if (scope.startsWith('project') && !project) return undefined;
 		const raw = scope === 'global' ? this.configuration.getValue<string>(defaults)
 			: this.storage.get(prefix + (scope.startsWith('project') ? scope + '.' + project : scope), StorageScope.PROFILE);
 		return storedScene(raw);
 	}
 
-	private async apply(scope: ThemeScope, project: string | undefined, value: string | undefined): Promise<void> {
+	private async apply(scope: ThemeScope, project: string | undefined, selection: SceneSelection | undefined): Promise<void> {
+		const value = selection && encodeScene(selection);
 		if (scope === 'global') {
-			await this.configuration.updateValue(defaults, value ? windowPrefix + value : '');
+			await this.configuration.updateValue(defaults, value ?? '');
 			return;
 		}
 		if (scope.startsWith('project') && !project) return;
@@ -303,8 +285,8 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		else this.storage.store(key, value, StorageScope.PROFILE, StorageTarget.USER);
 	}
 
-	private effective(project?: string): string {
-		return resolveScene(this.read(`project-${this.mode}`, project) ?? this.read('project', project), this.read(this.mode), this.read('global') ?? '');
+	private effective(project?: string): SceneSelection {
+		return resolveScene(this.read(`project-${this.mode}`, project) ?? this.read('project', project), this.read(this.mode), this.read('global') ?? { id: '' });
 	}
 
 	// Wait for SessionsService to reconcile the grid before looking up each pane's current DOM.
@@ -349,14 +331,17 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			else if (storedRecipe(id)) desired.set(slot, id);
 		};
 		if (scheme === ColorScheme.Light || scheme === ColorScheme.Dark) {
-			const windowScene = this.preview?.value ?? this.effective(active?.project);
-			collect(root, windowScene);
+			// Only the focused pane can extend its scene underneath the window chrome.
+			const coversWindow = ({ id, coverage }: SceneSelection) =>
+				(coverage ?? this.scenes.get(id)?.scene.coverage ?? storedRecipe(id)?.coverage) === 'window';
+			const focused = this.preview ?? this.effective(active?.project);
+			if (coversWindow(focused)) collect(root, focused.id);
 			for (const pane of this.views.panes.get()) {
 				const target = this.target(pane);
 				if (!target) continue;
-				const id = this.preview?.slot === target.slot ? this.preview.value : this.effective(target.project);
-				if (id === windowScene && desired.has(root)) inherited.add(target.slot);
-				else if (target.slot !== active?.slot) collect(target.slot, id);
+				const selection = target.slot === active?.slot ? focused : this.effective(target.project);
+				if (desired.has(root) && selection.id === focused.id && coversWindow(selection)) inherited.add(target.slot);
+				else collect(target.slot, selection.id);
 			}
 		}
 		for (const slot of this.inherited) {
@@ -460,7 +445,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private galleryItems(browse: Browse, custom: ReadonlyMap<string, string>): GalleryScene[] {
 		const generation = this.extensions.currentCatalog.generation;
 		const make = (scene: ExtensionScene, id: string, extensionId?: string): GalleryScene => ({
-			id, key: scene.id, label: scene.label,
+			id, key: scene.id, label: scene.label, coverage: scene.coverage,
 			personal: !extensionId && !browse.placement && this.library.has(id),
 			thumbnail: (host, lifetime) => {
 				const backdrop = lifetime.add(new SceneBackdrop(host));
@@ -483,7 +468,10 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		});
 		const items = Array.from(browse.installed ?? this.scenes.values(), entry => make(entry.scene, entry.id, entry.extensionId));
 		if (browse.installed) return items;
-		return [...Array.from(custom, ([id, label]) => make({ id: label, label, art: storedRecipe(id)! }, id)), ...items];
+		return [...Array.from(custom, ([id, label]) => {
+			const recipe = storedRecipe(id)!;
+			return make({ id: label, label, art: recipe, coverage: recipe.coverage }, id);
+		}), ...items];
 	}
 
 	capture(): ReturnType<IModSurfaceService['capture']> {
@@ -561,9 +549,9 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			primaryButton: localize('sessions.scene.delete', 'Delete'), destructive: true,
 		});
 		if (!result.confirmed || !unchanged()) return;
-		if (this.read('global') === item.id) await this.apply('global', undefined, '');
+		if (this.read('global')?.id === item.id) await this.apply('global', undefined, undefined);
 		for (const key of this.storage.keys(StorageScope.PROFILE, StorageTarget.USER)) {
-			if (key.startsWith(prefix) && storedScene(this.storage.get(key, StorageScope.PROFILE)) === item.id) {
+			if (key.startsWith(prefix) && storedScene(this.storage.get(key, StorageScope.PROFILE))?.id === item.id) {
 				this.storage.remove(key, StorageScope.PROFILE);
 			}
 		}
@@ -603,12 +591,13 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			if (art) custom.set(id, art.name);
 		};
 		include(preferredId);
-		for (const { id } of scopes) include(current(id));
+		for (const { id } of scopes) include(current(id)?.id);
 		const scenes = this.galleryItems(browse, custom);
 		const priority: ThemeScope[] = [`project-${this.mode}`, 'project', this.mode, 'global'];
 		const activeScope = priority.find(level => current(level) !== undefined) ?? 'global';
-		const save = async (scope: ThemeScope, id: string | undefined, projectId?: string) => {
-			await this.apply(scope, projectId, id);
+		const save = async (scope: ThemeScope, selection: SceneSelection | undefined, projectId?: string) => {
+			await this.apply(scope, projectId, selection);
+			const id = selection?.id;
 			if (id && storedRecipe(id)) this.library.add([id], true);
 			const visible = (!scope.startsWith('project') || projectId === project)
 				&& priority.includes(scope) && priority.indexOf(scope) <= priority.indexOf(activeScope);
@@ -622,7 +611,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			const command = resolveThemeCommand(browse.direct, scenes, this.projectList);
 			if ('error' in command) {
 				if (command.error === 'arguments') {
-					this.notifications.warn(localize('sessions.scene.syntax', 'Use /theme "name" with optional --project "name" and --mode chat or code.'));
+					this.notifications.warn(localize('sessions.scene.syntax', 'Use /theme "name" with optional --project "name", --mode chat|code and --coverage content|window|default.'));
 					return;
 				}
 				this.notifications.warn(command.error === 'ambiguous'
@@ -632,7 +621,8 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 						: localize('sessions.scene.missingTheme', 'Theme not found. Use /theme to see available themes.'));
 				return;
 			}
-			return save(command.scope, command.value, command.project);
+			const previous = this.read(command.scope, command.project);
+			return save(command.scope, selectScene(command.value, previous, command.coverage), command.project);
 		}
 		const requested = browse.recipe?.scope;
 		if (requested?.startsWith('project') && !project) {
@@ -654,18 +644,19 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			initialScope: requested ?? activeScope,
 			current, contextMenus: this.contextMenus,
 			manage: (item, action) => this.manageTheme(item, action, () => this.picker === controller),
-			preview: (id, scope) => {
+			preview: (selection, scope) => {
 				const mode = scope === 'project-chat' ? 'chat' : scope === 'project-code' ? 'code' : this.mode;
 				const inherited = scope === 'project' ? current(mode) : scope.startsWith('project-') ? current('project') ?? current(mode) : undefined;
-				this.preview = { slot: target?.slot, value: id ?? inherited ?? current('global') ?? '' };
+				this.preview = selection ?? inherited ?? current('global') ?? { id: '' };
 				this.schedule();
 			},
-			apply: (id, scope, original) => {
+			apply: (selection, scope, original) => {
 				if (!this.sameTarget(target)) return close();
-				if (current(scope) !== original) {
+				const latest = current(scope);
+				if (latest?.id !== original?.id || latest?.coverage !== original?.coverage) {
 					this.notifications.warn(localize('sessions.scene.changed', 'The background changed in another window. Reopen the picker to choose again.'));
 				} else {
-					void save(scope, id, project).catch(error => this.notifications.error(error));
+					void save(scope, selection, project).catch(error => this.notifications.error(error));
 				}
 				close();
 			},

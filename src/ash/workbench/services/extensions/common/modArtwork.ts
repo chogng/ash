@@ -1,3 +1,9 @@
+export type SceneCoverage = 'content' | 'window';
+
+export function isSceneCoverage(value: unknown): value is SceneCoverage {
+	return value === 'content' || value === 'window';
+}
+
 /** Declarative artwork shared by scene contributions and assistant previews. */
 export interface ModArtwork {
 	readonly palette: readonly string[];

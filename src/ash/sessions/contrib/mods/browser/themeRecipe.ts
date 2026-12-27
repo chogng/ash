@@ -1,5 +1,5 @@
 import { svg } from '../../../../base/browser/dom.js';
-import { parseModArtwork, type ModArtwork } from '../../../../workbench/services/extensions/common/modArtwork.js';
+import { isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
 
 export type ThemeScope = 'global' | 'chat' | 'code' | 'project' | 'project-chat' | 'project-code';
 
@@ -7,6 +7,7 @@ export interface ThemeRecipe extends ModArtwork {
 	readonly version: 1;
 	readonly name: string;
 	readonly scope: ThemeScope;
+	readonly coverage: SceneCoverage;
 }
 
 export function validThemeName(name: string): boolean {
@@ -18,13 +19,11 @@ export function parseThemeRecipe(text: string): ThemeRecipe | undefined {
 	let value: unknown;
 	try { value = JSON.parse(text); } catch { return undefined; }
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-	const { version, name, scope: requested, ...fields } = value as Record<string, unknown>;
-	// Keep themes from previously saved cards available without restoring per-thread overrides.
-	const scope = requested === 'window' || requested === 'all' || requested === 'conversation' ? 'global' : requested;
-	if (version !== 1 || typeof name !== 'string' || !validThemeName(name)
+	const { version, name, scope, coverage, ...fields } = value as Record<string, unknown>;
+	if (version !== 1 || typeof name !== 'string' || !validThemeName(name) || !isSceneCoverage(coverage)
 		|| (scope !== 'global' && scope !== 'project' && scope !== 'chat' && scope !== 'code' && scope !== 'project-chat' && scope !== 'project-code')) return undefined;
 	const art = parseModArtwork(fields);
-	return art && { version, name: name.trim(), scope, ...art };
+	return art && { version, name: name.trim(), scope, coverage, ...art };
 }
 
 // Rasterize a few bounded layers once. Only their transforms and opacity change over time.

@@ -27,6 +27,7 @@
           {
             "id": "lagoon",
             "label": "%lagoon%",
+            "coverage": "content",
             "still": "media/shoals.png",
             "motion": {
               "kind": "drift",
@@ -57,6 +58,7 @@
           {
             "id": "windward",
             "label": "%windward%",
+            "coverage": "content",
             "art": {
               "palette": [
                 "#739FEB",
@@ -124,6 +126,7 @@
           {
             "id": "polar-night",
             "label": "%polar-night%",
+            "coverage": "content",
             "art": {
               "palette": [
                 "#091836",
@@ -151,6 +154,7 @@
           {
             "id": "blossom",
             "label": "%blossom%",
+            "coverage": "content",
             "art": {
               "palette": [
                 "#7772B2",
@@ -166,6 +170,7 @@
           {
             "id": "lanterns",
             "label": "%lanterns%",
+            "coverage": "content",
             "art": {
               "palette": [
                 "#321D43",
@@ -181,6 +186,7 @@
           {
             "id": "rain",
             "label": "%rain%",
+            "coverage": "content",
             "art": {
               "palette": [
                 "#6C9F98",
@@ -218,6 +224,7 @@
           {
             "id": "moonrise",
             "label": "%moonrise%",
+            "coverage": "content",
             "art": {
               "palette": [
                 "#070F2E",

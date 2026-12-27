@@ -1,14 +1,13 @@
 import { StringSHA1 } from '../../../../base/common/hash.js';
 import { localize } from '../../../../nls.js';
 import type { SlashCommandParameter, SlashCommandValues } from '../../../../workbench/contrib/chat/common/slashCommandParameters.js';
+import { isSceneCoverage, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
 import type { ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import type { GalleryScene } from './sceneGallery.js';
 import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
 const recipePrefix = 'recipe/';
-const libraryKey = 'sessions.themeLibrary';
-const itemPrefix = libraryKey + '.';
+const itemPrefix = 'sessions.themeLibrary.';
 
 export function storedRecipe(value: string | undefined): ThemeRecipe | undefined {
 	return value?.startsWith(recipePrefix) ? parseThemeRecipe(value.slice(recipePrefix.length)) : undefined;
@@ -34,15 +33,7 @@ interface PersonalTheme {
 }
 
 export class ThemeLibrary {
-	constructor(private readonly storage: IStorageService) {
-		const old = storage.get(libraryKey, StorageScope.PROFILE);
-		if (!old) return;
-		let entries: unknown;
-		try { entries = JSON.parse(old); } catch { return; }
-		if (!Array.isArray(entries)) return;
-		this.add(entries.filter(id => typeof id === 'string'));
-		storage.remove(libraryKey, StorageScope.PROFILE);
-	}
+	constructor(private readonly storage: IStorageService) { }
 
 	static isEntry(key: string): boolean {
 		return key.startsWith(itemPrefix);
@@ -103,12 +94,49 @@ export class ThemeLibrary {
 	}
 }
 
-export function resolveScene(project: string | undefined, mode: string | undefined, global: string): string {
+/** An empty id disables the background. An absent selection inherits the entire parent preference. */
+export interface SceneSelection {
+	readonly id: string;
+	readonly coverage?: SceneCoverage;
+}
+
+export type CoverageChoice = SceneCoverage | 'default';
+
+/** Keep a saved override when reselecting the same theme. New themes start with their own default. */
+export function selectScene(id: string | undefined, previous: SceneSelection | undefined, choice?: CoverageChoice): SceneSelection | undefined {
+	if (id === undefined) return undefined;
+	if (!id) return { id: '' };
+	const coverage = choice ?? (previous?.id === id ? previous.coverage : undefined);
+	return { id, coverage: coverage === 'default' ? undefined : coverage };
+}
+
+// Keep the override with the selected id so a scope change is one write and never changes library identity.
+export function encodeScene({ id, coverage }: SceneSelection): string {
+	return id ? (coverage ?? 'default') + ':' + id : '';
+}
+
+export function storedScene(value: string | undefined): SceneSelection | undefined {
+	if (value === undefined) return undefined;
+	if (!value) return { id: '' };
+	const separator = value.indexOf(':');
+	if (separator < 0 || separator === value.length - 1) return undefined;
+	const coverage = value.slice(0, separator);
+	if (coverage !== 'default' && !isSceneCoverage(coverage)) return undefined;
+	return selectScene(value.slice(separator + 1), undefined, coverage);
+}
+
+export function resolveScene(project: SceneSelection | undefined, mode: SceneSelection | undefined, global: SceneSelection): SceneSelection {
 	return project ?? mode ?? global;
 }
 
 type ThemeCommand = { readonly error: 'theme' | 'project' | 'ambiguous' | 'arguments'; }
-	| { readonly scope: ThemeScope; readonly project?: string; readonly value: string | undefined; };
+	| { readonly scope: ThemeScope; readonly project?: string; readonly value: string | undefined; readonly coverage?: CoverageChoice; };
+
+export interface ThemeChoice {
+	readonly id: string;
+	readonly key: string;
+	readonly label: string;
+}
 
 export function normalizeThemeName(text: string): string {
 	return text.trim().replace(/\s+/gu, ' ').toLowerCase();
@@ -129,16 +157,20 @@ export function themeParameters(themes: () => readonly string[], projects: () =>
 		},
 		{ name: 'project', kind: 'option', description: localize('sessions.scene.projectArgument', 'Project name'), choices: projects, suggestWhen: allowOption },
 		{ name: 'mode', kind: 'option', description: localize('sessions.scene.modeArgument', 'Chat or Code'), choices: ['chat', 'code'], suggestWhen: allowOption },
+		{
+			name: 'coverage', kind: 'option', description: localize('sessions.scene.coverage', 'Background coverage'),
+			choices: ['content', 'window', 'default'],
+			suggestWhen: values => !!values.theme && !['off', 'inherit'].includes(values.theme.toLowerCase()),
+		},
 	];
 }
 
 /** Match the longest full theme name first, so both names can contain spaces. */
-export function resolveThemeCommand(parsed: SlashCommandValues | undefined, scenes: readonly Pick<GalleryScene, 'id' | 'key' | 'label'>[], projects: readonly Pick<ProjectSummary, 'id' | 'name' | 'archived'>[]): ThemeCommand {
+export function resolveThemeCommand(parsed: SlashCommandValues | undefined, scenes: readonly ThemeChoice[], projects: readonly Pick<ProjectSummary, 'id' | 'name' | 'archived'>[]): ThemeCommand {
 	if (!parsed?.theme) return { error: 'arguments' };
 	const mode = parsed.mode?.toLowerCase();
 	if (mode !== undefined && mode !== 'chat' && mode !== 'code') return { error: 'arguments' };
 	const project = parsed.project && normalizeThemeName(parsed.project);
-	// Continue accepting unquoted multi-word names from the original short form.
 	const input = normalizeThemeName([parsed.theme, parsed.scope].filter(Boolean).join(' '));
 	const candidates = new Map<string, Set<string | undefined>>();
 	const add = (name: string, value: string | undefined) => {
@@ -159,14 +191,17 @@ export function resolveThemeCommand(parsed: SlashCommandValues | undefined, scen
 	const values = candidates.get(name)!;
 	if (values.size !== 1) return { error: 'ambiguous' };
 	const [value] = values;
+	const coverage = parsed.coverage?.toLowerCase();
+	if (coverage !== undefined && (!value || coverage !== 'default' && !isSceneCoverage(coverage))) return { error: 'arguments' };
+	const override = coverage ? { coverage } as const : {};
 	const suffix = input.slice(name.length).trim();
 	if (!project) {
-		if (mode) return { scope: mode, value };
-		if (!suffix || suffix === 'global') return { scope: 'global', value: value ?? '' };
-		if (suffix === 'chat' || suffix === 'code') return { scope: suffix, value };
+		if (mode) return { scope: mode, value, ...override };
+		if (!suffix || suffix === 'global') return { scope: 'global', value: value ?? '', ...override };
+		if (suffix === 'chat' || suffix === 'code') return { scope: suffix, value, ...override };
 	}
 	const projectName = project ?? suffix.replace(/^@/u, '');
 	const matches = projects.filter(project => !project.archived && normalizeThemeName(project.name) === projectName);
 	if (matches.length !== 1) return { error: matches.length ? 'ambiguous' : 'project' };
-	return { scope: mode ? `project-${mode}` : 'project', project: matches[0].id, value };
+	return { scope: mode ? `project-${mode}` : 'project', project: matches[0].id, value, ...override };
 }

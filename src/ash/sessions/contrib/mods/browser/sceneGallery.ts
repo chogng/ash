@@ -1,4 +1,5 @@
 import type { ThemeScope } from './themeRecipe.js';
+import { selectScene, type CoverageChoice, type SceneSelection, type ThemeChoice } from './themeCatalog.js';
 import { ComposerBand } from './composerBand.js';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -6,14 +7,13 @@ import { CancellationTokenSource } from '../../../../base/common/cancellation.js
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { isSceneCoverage, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
 
 export type ThemeChange = { name: string; } | { deleted: true; } | undefined;
 
-export interface GalleryScene {
+export interface GalleryScene extends ThemeChoice {
 	readonly personal?: boolean;
-	readonly id: string;
-	readonly key: string;
-	readonly label: string;
+	readonly coverage?: SceneCoverage;
 	readonly thumbnail: (host: HTMLElement, lifetime: DisposableStore) => void;
 }
 
@@ -28,9 +28,9 @@ interface GalleryOptions {
 	readonly initialScope: ThemeScope;
 	readonly contextMenus: IContextMenuService;
 	readonly manage: (item: GalleryScene, action: 'rename' | 'delete') => Promise<ThemeChange>;
-	readonly current: (scope: ThemeScope) => string | undefined;
-	readonly preview: (id: string | undefined, scope: ThemeScope) => void;
-	readonly apply: (id: string | undefined, scope: ThemeScope, original: string | undefined) => void;
+	readonly current: (scope: ThemeScope) => SceneSelection | undefined;
+	readonly preview: (selection: SceneSelection | undefined, scope: ThemeScope) => void;
+	readonly apply: (selection: SceneSelection | undefined, scope: ThemeScope, original: SceneSelection | undefined) => void;
 	readonly close: () => void;
 }
 
@@ -49,6 +49,22 @@ export class SceneGallery extends ComposerBand {
 			options: options.scopes.map(item => ({ value: item.id, label: item.label })),
 			selectedValue: options.initialScope, compactIndicator: true,
 		}));
+		const labels = {
+			content: localize('sessions.scene.content', 'Content only'),
+			window: localize('sessions.scene.window', 'Full window'),
+		};
+		const coverageOptions = (item?: GalleryScene) => [
+			{
+				value: 'default', label: localize('sessions.scene.defaultCoverage', 'Theme default'),
+				description: item?.coverage && labels[item.coverage],
+			},
+			{ value: 'content', label: labels.content },
+			{ value: 'window', label: labels.window },
+		];
+		const coverage = this._register(new SelectBox(toolbar, {
+			ariaLabel: localize('sessions.scene.coverage', 'Background coverage'),
+			options: coverageOptions(), compactIndicator: true,
+		}));
 		toolbar.append(hint);
 
 		let scope = options.initialScope;
@@ -61,7 +77,8 @@ export class SceneGallery extends ComposerBand {
 			...reset, id: 'inherit', key: 'inherit', label: localize('sessions.scene.inherit', 'Inherit background'),
 		};
 		const items = [inherit, reset, ...options.scenes];
-		const value = (item: GalleryScene) => item === inherit ? undefined : item.id;
+		let override: CoverageChoice | undefined;
+		const value = (item: GalleryScene) => selectScene(item === inherit ? undefined : item.id, original, override);
 		const buttons: HTMLButtonElement[] = [];
 		const query = options.query?.toLowerCase();
 		const match = options.preferredId ? items.find(item => item.id === options.preferredId)
@@ -75,13 +92,23 @@ export class SceneGallery extends ComposerBand {
 					tile.tabIndex = tile === button ? 0 : -1;
 					tile.classList.toggle('is-preview', tile === button);
 				}
-				options.preview(value(item), scope);
+				const selection = value(item);
+				coverage.setOptions(coverageOptions(selection?.id ? item : undefined));
+				coverage.enabled = !!selection?.id;
+				coverage.value = selection?.coverage ?? 'default';
+				options.preview(selection, scope);
 			}
 			if (focus || grid.contains(doc.activeElement) && doc.activeElement !== button) {
 				button.focus({ preventScroll: true });
 				if (focus) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 			}
 		};
+		this._register(coverage.onDidSelect(event => {
+			if (!active || event.value !== 'default' && !isSceneCoverage(event.value)) return;
+			override = event.value;
+			options.preview(value(active), scope);
+			activate(active, true);
+		}));
 		// A keyboard selection can move while the composer is still shrinking.
 		const resize = new ResizeObserver(() => {
 			if (!this.isDisposed && active && grid.contains(doc.activeElement)) {
@@ -145,7 +172,7 @@ export class SceneGallery extends ComposerBand {
 						items.splice(index, 1);
 						buttons.splice(index, 1);
 						button.remove();
-						if (original === item.id) original = options.current(scope);
+						if (original?.id === item.id) original = options.current(scope);
 						activate(refresh() ?? reset, true);
 					} else {
 						if (change) {
@@ -184,7 +211,7 @@ export class SceneGallery extends ComposerBand {
 		const refresh = () => {
 			if (scope === 'global') buttons[0].remove();
 			else grid.prepend(buttons[0]);
-			const current = original === undefined ? (scope === 'global' ? reset : inherit) : items.find(item => item.id === original);
+			const current = original === undefined ? (scope === 'global' ? reset : inherit) : items.find(item => item.id === original?.id);
 			items.forEach((item, i) => buttons[i].setAttribute('aria-pressed', String(item === current)));
 			return current;
 		};

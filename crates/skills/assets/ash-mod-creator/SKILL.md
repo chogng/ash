@@ -1,10 +1,10 @@
 ---
 name: ash-mod-creator
-description: Build and test Ash Mods with slash commands, keyword search, dependent argument suggestions, UI slots, event callbacks and scenes. 为 Ash 智能体窗口制作第三方 Mod、斜杠命令、关键词搜索、动态参数补全、界面插槽、事件回调和主题插件。
+description: Build, edit and test Ash Mods, including built-in theme packs, scene coverage, slash commands, keyword search, dependent argument suggestions, UI slots and event callbacks. 为 Ash 智能体窗口制作第三方 Mod、斜杠命令、关键词搜索、动态参数补全、界面插槽、事件回调和主题插件，修改内置主题的默认覆盖范围。
 metadata:
   author: Ash
   composer-visibility: hidden
-  version: "1.7.0"
+  version: "1.9.0"
   activation-context: "ash|智能体窗口|agent window|contributes mods|ash sdk"
   activation-intent: "mod|模组|主题插件|场景包|主题包|界面插槽|主题选择器|参数补全|scene pack|theme plugin|斜杠命令|输入框面板|交互面板|ui place|ui slot|slash command"
 ---
@@ -12,6 +12,11 @@ metadata:
 # Author an Ash Mod
 
 For an interactive command, slot or button callback, build a local plugin unless the user wants an Ash built-in. For a reusable scene pack, see the draft and package sections. For one personal background use `ash-theme-creator`. For unrelated editor commands or tools use `ash-extension-development`.
+
+## Change a theme pack’s defaults
+
+- For a personal preference, use the native `/theme` picker. For a change to a pack, edit its source manifest. In the Ash checkout, the built-in scenes live in `extensions/theme-examples/package.json` under `contributes.mods[].scenes[]`. Match the requested scene IDs, using `package.nls*.json` to resolve translated labels. Change only their `coverage` fields. Keep IDs, artwork and user preferences intact.
+- Run `pnpm test:unit src/ash/sessions/test/browser/conversationScenes.test.ts` from the Ash root to refresh the built-in catalog and verify the manifest and picker. When a requested default changes, update the corresponding default assertions. In the picker check **Theme default**, switch to the other area and cancel. A saved user override takes precedence until the user chooses **Theme default** again.
 
 ## Implement an interactive Mod
 
@@ -137,6 +142,7 @@ In an Ash Agent Window reply, give a short description in the user's language an
     {
       "id": "swell",
       "label": "Rolling Tide",
+      "coverage": "window",
       "art": {
         "palette": ["#759ED7", "#FFDAB1", "#FFE5BC", "#FFFFFF"],
         "effect": "gradient", "particles": "none", "speed": "slow",
@@ -149,6 +155,7 @@ In an Ash Agent Window reply, give a short description in the user's language an
     {
       "id": "dusk",
       "label": "Blue Hour",
+      "coverage": "content",
       "art": { "palette": ["#101C43", "#54528D", "#FFA983", "#FFE6CA"], "effect": "dusk", "particles": "stars", "speed": "gentle" }
     }
   ]
@@ -158,6 +165,8 @@ In an Ash Agent Window reply, give a short description in the user's language an
 ## Design within the contract
 
 - Keep Mod and scene IDs stable and unique within their parent. Use 1–64 lowercase ASCII letters, digits or hyphens, starting with a letter or digit. Use 1–32 scenes per Mod. Give each draft scene a distinct 1–40 character label. Localize titles and labels for the user.
+- Every scene requires `coverage` alongside `label`, for both inline artwork and PNGs. Use `"content"` for the main conversation pane, leaving the title bar and sidebars unchanged. Use `"window"` for the full Agent Window. Only these two values are valid. The host owns placement. Keep selectors, slots and coverage out of `art`.
+- In `/theme`, **Apply to** selects the mode or project, and **Background coverage** overrides the scene default for that selection. Choose **Theme default** to follow the scene again. For example, `/theme "Blue Hour" --mode code --coverage window` changes Code only. The command also accepts `--coverage content` and `--coverage default`. Omit this option with `off` or `inherit`.
 - The optional `gallery` names a slash command without the slash, with no trailing hyphen. Pick a distinctive unclaimed name. Its title is 1–80 characters. The installed command opens this Mod's scenes. A name or ID argument opens a matching preview. The host owns confirmation, reduced motion, storage and teardown.
 - Supply four #RRGGBB colors for sky, horizon, glow and particles. Pick one effect from `gradient`, `ocean`, `dusk`, `mist`, `aurora`. Pick one of `none`, `snow`, `rain`, `petals`, `stars`, `fireflies` and one speed from `slow`, `gentle`, `lively`. Optional pixel `motif` accepts 3–12 equal rows of 3–12 characters using dots and palette indices 0–3.
 - Compose up to six optional `layers` back to front on a 1200 × 720 canvas. Place detail near the sides. Each layer has a hex `fill`, optional `opacity` from 0 to 1, and a `path` of up to 1024 characters. Start with M. Separate all commands and coordinates by spaces. Use explicit absolute M x y, L x y, Q cx cy x y, C cx cy cx cy x y and Z. Coordinate magnitude is at most 2400, with up to two decimals. Optional motion translates x and y from −30 to 30 percent of the canvas over an integer 10000–300000 ms, then reverses. Extend moving paths past the edges.

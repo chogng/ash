@@ -135,18 +135,28 @@
 	content: " ✓";
 }
 
-@container (width < 500px) {
+@container (width < 640px) {
 	.ash-scene-gallery-hint {
 		display: none;
 	}
 }
 
-@container (width < 340px) {
+@container (width < 440px) {
 	.ash-scene-gallery-title {
 		display: none;
 	}
 
 	.ash-scene-gallery-toolbar {
 		justify-content: space-between;
+	}
+}
+
+@container (width < 330px) {
+	.ash-scene-gallery-toolbar:has(.ash-select-box) code {
+		display: none;
+	}
+
+	.ash-scene-gallery-toolbar .ash-select-box {
+		min-width: 0;
 	}
 }
