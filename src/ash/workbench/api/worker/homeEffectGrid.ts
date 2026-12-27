@@ -2,6 +2,21 @@ import type { HomeEffectBounds, HomeEffectGrid, HomeEffectTile } from '@ash/sdk'
 
 const tileLimit = 2048;
 
+/** Repeat the same samples in world space so panning only changes the edges. */
+function sampleAxis(start: number, end: number, period: number, count: number): number[] {
+	const offset = start % period;
+	const indices: number[] = [];
+	// Work relative to the current period even near the end of a very large world.
+	for (let i = Math.floor(offset * count / period); indices.length < count; i++) {
+		const delta = Math.floor((i + .5) * period / count) - offset;
+		if (delta >= end - start) break;
+		if (delta >= 0) indices.push(start + delta);
+	}
+	// A very thin viewport can intersect just one cell between samples.
+	if (!indices.length) indices.push(start);
+	return indices;
+}
+
 /** Index the visible rectangle directly. No allocation or iteration over the world. */
 export class HomeEffectTileCache<T> {
 	private readonly states = new Map<number, T>();
@@ -29,13 +44,23 @@ export class HomeEffectTileCache<T> {
 
 	visible({ x, y, width, height }: HomeEffectBounds): readonly HomeEffectTile<T>[] {
 		const { columns, rows, size, overscan = 1 } = this.grid;
-		const left = Math.max(0, Math.floor(x / size) - overscan);
-		const top = Math.max(0, Math.floor(y / size) - overscan);
-		const right = Math.min(columns, Math.ceil((x + width) / size) + overscan);
-		const bottom = Math.min(rows, Math.ceil((y + height) / size) + overscan);
-		const count = (right - left) * (bottom - top);
-		if (count > tileLimit) throw new RangeError('Home effect viewport exceeds 2048 tiles. Increase grid.size.');
-		const range = [left, top, right, bottom].join(',');
+		const firstColumn = Math.floor(x / size), firstRow = Math.floor(y / size);
+		const lastColumn = Math.ceil((x + width) / size), lastRow = Math.ceil((y + height) / size);
+		// Reduce overscan before dropping any visible cells.
+		let left: number, top: number, right: number, bottom: number;
+		for (let margin = overscan; ; margin--) {
+			left = Math.max(0, firstColumn - margin);
+			top = Math.max(0, firstRow - margin);
+			right = Math.min(columns, lastColumn + margin);
+			bottom = Math.min(rows, lastRow + margin);
+			if (!margin || (right - left) * (bottom - top) <= tileLimit) break;
+		}
+
+		// Include a possible partial tile so the sampling period stays fixed while scrolling.
+		const sample = (right - left) * (bottom - top) > tileLimit;
+		const spanX = sample ? Math.min(columns, Math.ceil(width / size) + 1) : 0;
+		const spanY = sample ? Math.min(rows, Math.ceil(height / size) + 1) : 0;
+		const range = [left, top, right, bottom, spanX, spanY].join(',');
 		if (range === this.range) {
 			// Sub-tile scrolling changes local coordinates, not ownership or recency.
 			if (x !== this.x || y !== this.y) {
@@ -48,9 +73,21 @@ export class HomeEffectTileCache<T> {
 			}
 			return this.tiles;
 		}
+		let sampledColumns: number[] | undefined, sampledRows: number[] | undefined;
+		if (sample) {
+			// Split the budget in proportion to the viewport, including single-row worlds.
+			const across = Math.max(1, Math.min(tileLimit, Math.floor(Math.sqrt(tileLimit * spanX / spanY))));
+			const down = Math.min(spanY, Math.floor(tileLimit / across));
+			sampledColumns = sampleAxis(left, right, spanX, across);
+			sampledRows = sampleAxis(top, bottom, spanY, down);
+		}
+		const widthInTiles = sampledColumns?.length ?? right - left;
+		const heightInTiles = sampledRows?.length ?? bottom - top;
 		this.tiles.length = 0;
-		for (let row = top; row < bottom; row++) {
-			for (let column = left; column < right; column++) {
+		for (let j = 0; j < heightInTiles; j++) {
+			const row = sampledRows ? sampledRows[j] : top + j;
+			for (let i = 0; i < widthInTiles; i++) {
+				const column = sampledColumns ? sampledColumns[i] : left + i;
 				const key = row * columns + column;
 				const state = this.states.has(key) ? this.states.get(key)! : this.grid.create(column, row);
 				// Touch current tiles last so a jump cannot evict a visible tile.
@@ -62,9 +99,10 @@ export class HomeEffectTileCache<T> {
 		this.range = range;
 		this.x = x;
 		this.y = y;
-		// Retain at most one additional viewport of recent state.
-		while (this.states.size > count * 2) {
-			const key = this.states.keys().next().value!;
+		// Walk the oldest entries once. Restarting for each eviction rescans deleted keys.
+		const keys = this.states.keys();
+		while (this.states.size > this.tiles.length * 2) {
+			const key = keys.next().value!;
 			const state = this.states.get(key)!;
 			this.states.delete(key);
 			this.grid.dispose?.(state);

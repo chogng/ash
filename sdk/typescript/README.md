@@ -826,7 +826,11 @@ export function createHomeEffect(surface: HomeEffectSurface) {
 }
 ```
 
-`origin` moves the viewport through the world. `viewport` gives the clamped world rectangle. Tile origins, input, handles, layer points and optional culling bounds use local CSS pixels. Supply integer grid dimensions and tile size. Choose a size that keeps the visible rectangle plus overscan within 2,048 tiles. Overscan defaults to one tile per edge and accepts 0–2. Ash keeps up to one additional viewport of recently used tile state. It calls `grid.dispose(state)` on eviction and unmount. Keep persistent edits separately by tile coordinates. An effect without a grid receives an empty tile list.
+`origin` moves the viewport through the world. `viewport` gives the clamped world rectangle. Tile origins, input, handles, layer points and optional culling bounds use local CSS pixels. Supply integer grid dimensions and tile size. Overscan defaults to one tile per edge and accepts 0–2.
+
+Ash returns at most 2,048 tiles per frame. It reduces overscan first. If the visible tiles alone exceed the limit, Ash samples rows and columns across the viewport. Samples follow a repeating pattern anchored to world coordinates. Each returned tile keeps its original position and state key. Full detail and overscan return as space permits. Effects that need every cell should choose a tile size that keeps the largest supported viewport within the limit.
+
+Ash keeps up to one additional viewport of recently used tile state. It calls `grid.dispose(state)` on eviction and unmount. Keep persistent edits separately by tile coordinates. An effect without a grid receives an empty tile list.
 
 | Layer kind | Points                                                                                  |
 | ---------- | --------------------------------------------------------------------------------------- |

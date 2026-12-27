@@ -223,7 +223,7 @@ export interface HomeEffectGrid<T> {
 	readonly rows: number;
 	/** Square tile size in CSS pixels. */
 	readonly size: number;
-	/** Additional rows and columns on each side, from 0 to 2. Defaults to 1. */
+	/** Requested extra rows and columns per edge, from 0 to 2. Defaults to 1. */
 	readonly overscan?: number;
 	create(column: number, row: number): T;
 	/** Called on eviction and unmount. Keep durable changes separately by row and column. */
@@ -240,7 +240,7 @@ export interface HomeEffectTile<T> {
 export interface HomeEffectSceneFrame<T> extends HomeEffectFrame {
 	/** World coordinates. Pointer events, tile origins, handles and layers are canvas-local. */
 	readonly viewport: HomeEffectBounds;
-	/** Visible and overscan tiles only. Valid until the next update. */
+	/** Ash reduces overscan, then samples visible tiles in world space to fit the tile budget. Valid until the next update. */
 	readonly tiles: readonly HomeEffectTile<T>[];
 }
 export interface HomeEffectScene<T = never> {
