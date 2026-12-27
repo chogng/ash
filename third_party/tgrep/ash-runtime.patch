@@ -77,10 +77,10 @@ index 8a81e09..a786651 100644
 
 diff --git a/tgrep-cli/src/ash.rs b/tgrep-cli/src/ash.rs
 new file mode 100644
-index 0000000..2abbbed
+index 0000000..0e97bfe
 --- /dev/null
 +++ b/tgrep-cli/src/ash.rs
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,147 @@
 +//! Ash packaging additions; indexing and worktree lifecycle remain upstream-owned.
 +use anyhow::{Context, Result, ensure};
 +use serde_json::json;
@@ -170,7 +170,14 @@ index 0000000..2abbbed
 +static PARENT_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +static PARENT_ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +
-+pub fn watch_parent() {
++pub fn watch_parent() -> Result<()> {
++    use std::io::IsTerminal;
++    // On Windows, probing a pipe after the watcher starts a blocking read
++    // can stall the startup acknowledgement until the parent closes stdin.
++    ensure!(
++        !std::io::stdin().is_terminal() && !std::io::stdout().is_terminal(),
++        "supervision requires private pipes"
++    );
 +    PARENT_WATCHED.store(true, std::sync::atomic::Ordering::Release);
 +    std::thread::spawn(|| {
 +        use std::io::Read;
@@ -190,18 +197,15 @@ index 0000000..2abbbed
 +            }
 +        }
 +    });
++    Ok(())
 +}
 +
 +/// The supervised child's stdout is a private, single-use pipe to its owner.
 +/// Never send a credential to a terminal or include it in diagnostics.
 +pub fn announce(endpoint: &impl serde::Serialize) -> Result<()> {
-+    use std::io::{IsTerminal, Write};
++    use std::io::Write;
 +    if parent_watched() {
 +        let mut pipe = std::io::stdout().lock();
-+        ensure!(
-+            !std::io::stdin().is_terminal() && !pipe.is_terminal(),
-+            "supervision requires private pipes"
-+        );
 +        serde_json::to_writer(&mut pipe, endpoint)?;
 +        pipe.write_all(b"\n")?;
 +        pipe.flush()?;
@@ -1203,7 +1207,7 @@ index 0000000..1d5c8ec
 +    action(&cancellation)
 +}
 diff --git a/tgrep-cli/src/main.rs b/tgrep-cli/src/main.rs
-index 54e0fb7..0d60742 100644
+index 54e0fb7..c931207 100644
 --- a/tgrep-cli/src/main.rs
 +++ b/tgrep-cli/src/main.rs
 @@ -1,5 +1,11 @@
@@ -1266,12 +1270,13 @@ index 54e0fb7..0d60742 100644
              shared_max_views,
              shared_max_leases,
              no_watch,
-@@ -1572,6 +1589,9 @@ fn run_cli() {
+@@ -1572,6 +1589,10 @@ fn run_cli() {
              auto_save_mutations,
              watcher_queue_cap,
          }) => {
-+            if ash_parent {
-+                ash::watch_parent();
++            if ash_parent && let Err(error) = ash::watch_parent() {
++                eprintln!("tgrep: {error}");
++                process::exit(2);
 +            }
              let memory_cap = max_memory_mb
                  .map(|mb| mb.saturating_mul(1024 * 1024))
