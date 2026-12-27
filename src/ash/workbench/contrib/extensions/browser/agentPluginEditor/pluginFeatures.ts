@@ -1,15 +1,36 @@
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { ExtensionUiTarget, IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
 import { ExtensionsInputSource } from '../../common/extensionsInput.js';
-import { describePluginPermission } from '../agentPluginActions.js';
-import { extensionFeaturesRegistry } from '../extensionFeatures.js';
+import { extensionFeaturesRegistry, type ExtensionPackage } from '../extensionFeatures.js';
 import { describeExtensionCapabilities } from '../extensionPackageActions.js';
 import { builtInSkillOwner, localSkillOwner, PluginSkills, registrySkillOwner } from './pluginSkills.js';
 import { installedToolModel, type PluginToolModel } from './agentPluginItems.js';
 import { PluginToolPermissions } from './pluginToolPermissions.js';
 import { PluginConnections } from './pluginConnections.js';
+
+/** Only tool permissions have a dedicated editor. Package grants stay in the review dialog. */
+async function resolvePermissionModel(pkg: ExtensionPackage, packageType: string, target: ExtensionUiTarget, service: IInstantiationService): Promise<PluginToolModel | undefined> {
+	if (target !== ExtensionUiTarget.Agents || pkg.source === ExtensionsInputSource.Local) return undefined;
+	if (pkg.source === ExtensionsInputSource.BuiltIn) {
+		return pkg.plugin && pkg.backend?.provider.get().tools?.length ? pkg.backend : undefined;
+	}
+
+	const { installation } = pkg;
+	if (!pkg.enabled || installation?.state !== 'installed' || !installation.capabilities.some(item => item.kind === 'mcp')) return undefined;
+	const type = installation.summary?.packageType ?? pkg.details?.packageType ?? packageType;
+	if (type === 'skill' || type === 'editorExtension' || type === 'editor') return undefined;
+
+	const extensions = service.invokeFunction(accessor => accessor.get(IExtensionManagementService));
+	const catalog = await extensions.listBuiltInProviders().catch(() => undefined);
+	if (!catalog) {
+		// The feature registry reports failures in the details status without creating an empty tab.
+		throw new Error(localize({ bundle: 'ash.extensions', key: 'pluginPermissionsUnavailable' }, 'Could not load tool permissions. Reopen the plugin to try again.'));
+	}
+	return installedToolModel(installation.installationId, catalog);
+}
 
 export function registerPluginFeatures(): void {
 	extensionFeaturesRegistry.register({
@@ -45,44 +66,10 @@ export function registerPluginFeatures(): void {
 	extensionFeaturesRegistry.register({
 		id: 'permissions',
 		async resolve(pkg, input, context, service) {
+			const model = await resolvePermissionModel(pkg, input.summary.packageType, context.target, service);
+			if (!model) return undefined;
 			const label = localize({ bundle: 'ash.extensions', key: 'pluginPermissionsHeading' }, 'Permissions');
-			if (pkg.source === ExtensionsInputSource.Local) {
-				const text = [
-					localize({ bundle: 'ash.extensions', key: 'localExtensionDigest' }, 'Package digest: {0}', pkg.plugin.digest),
-					...pkg.plugin.permissions.map(describePluginPermission),
-				].join('\n\n');
-				return { tab: { label, content: { kind: 'text', heading: label, text } } };
-			}
-			if (context.target !== ExtensionUiTarget.Agents) { return undefined; }
 			const plugin = pkg.source === ExtensionsInputSource.BuiltIn ? pkg.plugin : undefined;
-			let backend: PluginToolModel | undefined;
-			if (pkg.source === ExtensionsInputSource.Registry) {
-				const { installation } = pkg;
-				const packageType = installation?.summary?.packageType ?? pkg.details?.packageType ?? input.summary.packageType;
-				if (installation?.state !== 'installed' || packageType === 'skill' || packageType === 'editorExtension' || packageType === 'editor') { return undefined; }
-				const hasMcp = installation.capabilities.some(item => item.kind === 'mcp');
-				if (hasMcp && pkg.enabled) {
-					const extensions = service.invokeFunction(accessor => accessor.get(IExtensionManagementService));
-					const catalog = await extensions.listBuiltInProviders().catch(() => undefined);
-					if (!catalog) {
-						const text = localize({ bundle: 'ash.extensions', key: 'pluginPermissionsUnavailable' }, 'Could not load tool permissions. Reopen the plugin to try again.');
-						return { tab: { label, content: { kind: 'text', heading: label, text } } };
-					}
-					backend = installedToolModel(installation.installationId, catalog);
-				}
-				if (!backend) {
-					const permissions = [...new Set(installation.capabilities.flatMap(item => item.permissions))];
-					const text = permissions.length ? permissions.join('\n')
-						: !pkg.enabled ? localize({ bundle: 'ash.extensions', key: 'pluginPermissionsDisabled' }, 'Enable this plugin to manage tool permissions.')
-							: hasMcp ? localize({ bundle: 'ash.extensions', key: 'pluginPermissionsPending' }, 'Tool permissions will appear when the tools are available.')
-								: localize({ bundle: 'ash.extensions', key: 'pluginPermissionsEmpty' }, 'This plugin has no configurable permissions.');
-					return { tab: { label, content: { kind: 'text', heading: label, text } } };
-				}
-			} else {
-				if (!plugin || !pkg.backend?.provider.get().tools?.length) { return undefined; }
-				backend = pkg.backend;
-			}
-			const model = backend;
 			return {
 				tab: {
 					label, wide: true, content: {

@@ -1104,8 +1104,8 @@ suite('extensions browser component', () => {
 		await plugins.getByRole('button', { name: 'Plugins', exact: true }).click();
 		await plugins.getByRole('option').filter({ hasText: 'Skill-only plugin' }).click();
 		const editor = page.locator('.ash-extension-editor');
-		await editor.getByRole('tab', { name: 'Permissions', exact: true }).click();
-		await expect(editor.getByRole('tabpanel', { name: 'Permissions', exact: true })).toContainText('sha256:');
+		await expect(editor).toContainText('acme.skills');
+		await expect(editor.getByRole('tab', { name: 'Permissions', exact: true })).toHaveCount(0);
 		await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('workbench.action.chat.configure.skills'));
 		await page.locator('[data-view-id="ash.extensions.skills"]').getByRole('option').click();
 		await editor.getByRole('tab', { name: 'Instructions', exact: true }).click();

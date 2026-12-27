@@ -824,6 +824,8 @@ suite('Customize page', () => {
 		};
 		await openPlugin(page, 'Data explorer');
 		const connect = root.locator('.extension-connector').getByRole('button', { name: 'Connect', exact: true });
+		await expect(connect).toBeVisible();
+		await expect(root.getByRole('tab', { name: 'Permissions', exact: true })).toHaveCount(0);
 		await connect.press('Enter');
 		await cancelChoice();
 		await expect(connect).toBeEnabled();
@@ -2024,9 +2026,9 @@ suite('Customize page', () => {
 		await expect(details.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
 		await expect(details).toContainText('0.2.0');
 		const permissions = details.getByRole('tab', { name: 'Permissions' });
-		await permissions.click();
-		await expect(details).toContainText('This plugin has no configurable permissions.');
+		await expect(permissions).toHaveCount(0);
 		await details.getByRole('button', { name: 'Update', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
 		await expect(details).toContainText('0.9.0');
 		await permissions.click();
 		const row = details.locator('.plugin-tool-row').filter({ hasText: 'Read document' });
@@ -2054,7 +2056,7 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		await expect(root).toContainText('0.2.0');
 		await root.getByRole('button', { name: 'Update', exact: true }).click();
-		await expect(page.getByRole('dialog', { name: 'Update', exact: true })).toHaveCount(0);
+		await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
 		await expect(root).toContainText('0.9.0');
 		await expect(root.locator('.extension-detail-info')).not.toContainText('ash.docs');
 		await expect(root.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
