@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, test, teardown } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
 import { Editor } from '../../../../../../../test/automation/editor.js';
 
 suite('Projects toolbar', () => {
@@ -199,6 +200,7 @@ suite('Projects toolbar', () => {
 		await more.press('Shift+F10');
 		await menu.getByText('Rename', { exact: true }).click();
 		await expect(recents.getByRole('textbox')).toHaveValue('Recent chat');
+		await expectInlineInput(recents.getByRole('textbox'));
 		await page.keyboard.press('Escape');
 		await expect(chat).toBeFocused();
 		await chat.click();
@@ -342,7 +344,7 @@ suite('Projects toolbar', () => {
 		await expect(pinButton).toHaveCSS('opacity', '0');
 	});
 
-	test('keeps a short project title in place and styles focus by how Rename is activated', async () => {
+	test('keeps a short project title in place for pointer and keyboard rename', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation&chatProject');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -357,10 +359,9 @@ suite('Projects toolbar', () => {
 		await toggle.press('Enter');
 		await rename.click();
 		await expect(input).toBeFocused();
-		await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
-		const fill = await input.evaluate(element => getComputedStyle(element).backgroundColor);
+		await expectInlineInput(input);
 		await input.press('1');
-		await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+		await expectInlineInput(input);
 		await input.press('Enter');
 		await expect(title).toHaveText('1');
 		const bounds = await title.boundingBox();
@@ -369,14 +370,14 @@ suite('Projects toolbar', () => {
 		await expect(input).toBeFocused();
 		expect(await input.boundingBox()).toEqual(bounds);
 		await expect(input).toHaveCSS('text-align', 'center');
-		await expect(input).toHaveCSS('background-color', fill);
+		await expectInlineInput(input);
 		await input.press('Escape');
 
 		await toggle.click();
 		await rename.press('Enter');
 		await expect(input).toBeFocused();
 		expect(await input.boundingBox()).toEqual(bounds);
-		await expect(input).toHaveCSS('outline', 'rgb(0, 120, 212) solid 1px');
+		await expectInlineInput(input);
 	});
 
 	test('keeps project navigation and sources reachable with a long name and a tall draft', async () => {
@@ -501,9 +502,7 @@ suite('Projects toolbar', () => {
 			await current.dblclick();
 			await expect(input).toBeFocused();
 			expect(await input.boundingBox()).toEqual(titleBounds);
-			await expect(input).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
-			await expect(input).toHaveCSS('border-top', '1px solid rgb(206, 206, 206)');
-			await expect(input).toHaveCSS('background-color', 'color(srgb 0.101961 0.101961 0.101961 / 0.04)');
+			await expectInlineInput(input);
 			await expect(input).toHaveValue('Chat project');
 			expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 12]);
 			await input.fill('   ');
@@ -527,7 +526,7 @@ suite('Projects toolbar', () => {
 				: ['Rename', 'Edit', 'Archive', 'Delete']);
 			await page.keyboard.press('r');
 			await expect(input).toBeFocused();
-			await expect(input).toHaveCSS('outline', 'rgb(0, 120, 212) solid 1px');
+			await expectInlineInput(input);
 			await input.fill('  R&D  ');
 			await page.screenshot({ path: info.outputPath(`project-title-edit-${locale}.png`) });
 			await input.press('Enter');

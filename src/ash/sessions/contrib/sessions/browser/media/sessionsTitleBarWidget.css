@@ -11,12 +11,8 @@
 
 .ash-sessions-titlebar-title {
 	min-width: 0;
-}
-
-.ash-sessions-titlebar-title .ash-inline-edit-content > input {
-	padding-inline: calc(
-		var(--ash-spacing-size40) - var(--ash-strokeThickness)
-	);
+	font-size: var(--ash-fontSize-label1);
+	font-weight: var(--ash-fontWeight-regular);
 }
 
 .ash-sessions-titlebar-conversation-title:not([hidden]) {
@@ -24,8 +20,6 @@
 }
 
 .ash-sessions-titlebar-conversation-title {
-	font-size: var(--ash-fontSize-label1);
-	font-weight: var(--ash-fontWeight-regular);
 	user-select: none;
 	-webkit-app-region: no-drag;
 }

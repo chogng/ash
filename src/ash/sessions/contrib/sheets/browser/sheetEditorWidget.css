@@ -60,7 +60,6 @@
 	font-size: var(--ash-fontSize-body1);
 }
 
-.ash-sheet-bar input,
 .ash-sheet-cell textarea {
 	box-sizing: border-box;
 	min-width: 0;
@@ -267,10 +266,10 @@
 	pointer-events: none;
 	user-select: none;
 	box-sizing: border-box;
-	padding-inline: var(--ash-spacing-size80);
+	padding-inline: var(--ash-input-box-text-inset, var(--ash-spacing-size80));
 	font: inherit;
 	text-align: inherit;
-	line-height: 30px;
+	line-height: var(--ash-toolbar-actionSize);
 	white-space: pre;
 	overflow: hidden;
 }
@@ -886,6 +885,8 @@
 }
 
 .ash-sheet-footer .ash-tab {
+	--ash-input-box-text-inset: var(--ash-spacing-size80);
+	font-weight: var(--ash-fontWeight-semiBold);
 	box-sizing: border-box;
 	max-width: min(180px, 100cqi);
 	padding-inline: var(--ash-spacing-size20);
@@ -907,7 +908,7 @@
 
 .ash-sheet-footer .ash-tab-label {
 	--ash-icon-label-text-overflow: ellipsis;
-	padding-inline: var(--ash-spacing-size80);
+	padding-inline: var(--ash-input-box-text-inset);
 	overflow: hidden;
 	white-space: nowrap;
 }
@@ -951,16 +952,10 @@
 	visibility: hidden;
 }
 
-.ash-sheet-footer .ash-tab.renaming .ash-inline-edit-field {
+.ash-sheet-footer .ash-tab.renaming .ash-inline-edit-input {
 	position: absolute;
 	inset-inline-start: var(--ash-spacing-size20);
 	width: calc(100% - 2 * var(--ash-spacing-size20));
-	min-width: 0;
-	height: var(--ash-toolbar-actionSize);
-	padding-inline: calc(
-		var(--ash-spacing-size80) - var(--ash-strokeThickness)
-	);
-	font-weight: var(--ash-fontWeight-semiBold);
 }
 
 @container (width < 430px) {
@@ -1179,11 +1174,6 @@
 	margin-bottom: var(--ash-spacing-size40);
 	border-bottom: var(--ash-strokeThickness) solid
 		var(--ash-menu-divider-color);
-}
-
-.ash-sheet-chart-prompt .ash-input-box-field input {
-	padding-inline: 0;
-	font-size: var(--ash-fontSize-body1);
 }
 
 /* Keep the three primary series distinct on white. High contrast uses the theme palette. */

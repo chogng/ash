@@ -139,7 +139,7 @@
 	color: var(--ash-foreground);
 	background: transparent;
 	cursor: default;
-	font-size: var(--ash-fontSize-body1);
+	font: inherit;
 	text-align: start;
 }
 
@@ -384,6 +384,7 @@
 }
 
 .ash-sessions-list .ash-sessions-list-row {
+	font-size: var(--ash-fontSize-body1);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	align-items: center;
@@ -571,10 +572,6 @@
 	.ash-sidebar-group-chevron {
 		display: none;
 	}
-
-	.ash-inline-edit-field {
-		font-size: var(--ash-fontSize-label1);
-	}
 }
 
 .ash-sessions-list .ash-sessions-list-row.renaming > .ash-sessions-list-item,
@@ -600,7 +597,7 @@
 	background: var(--ash-sidebar-hover-background);
 }
 
-.ash-sessions-list .renaming .ash-inline-edit-field {
+.ash-sessions-list .renaming .ash-inline-edit-input {
 	position: absolute;
 	inset-block-start: 50%;
 	inset-inline-start: var(--sessions-rename-start);
@@ -609,26 +606,9 @@
 			var(--ash-sessions-sidebar-item-inset)
 	);
 	transform: translateY(-50%);
-	field-sizing: fixed;
-	padding: 0;
-	border: 0;
-	outline: none;
-	background: transparent;
-	color: var(--ash-foreground);
-	font-size: var(--ash-fontSize-body1);
-}
-
-:is(.hc-black, .hc-light) .ash-sessions-list .renaming {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
 }
 
 @media (forced-colors: active) {
-	:is(.ash-sessions-list-row, .ash-sessions-list-section).renaming {
-		outline: var(--ash-strokeThickness) solid Highlight;
-		outline-offset: -1px;
-	}
-
 	.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
 		.ash-sessions-list-row.selected
 		> .ash-sessions-list-item:not(:focus-visible) {

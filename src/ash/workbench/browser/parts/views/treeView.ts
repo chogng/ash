@@ -15,6 +15,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { WorkbenchAsyncDataTree } from '../../../../platform/list/browser/listService.js';
 import type { IAsyncDataTreeViewState } from '../../../../base/browser/ui/tree/asyncDataTree.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { TreeItemCollapsibleState, ViewsRegistry, type ITreeItem, type ITreeViewDataProvider, type ITreeViewOptions, type ITreeViewDragAndDropController } from '../../../common/views.js';
 import { CancellationTokenSource, cancelOnDispose } from '../../../../base/common/cancellation.js';
 import { VSDataTransfer, createStringDataTransferItem, matchesMimeType } from '../../../../base/common/dataTransfer.js';
@@ -285,7 +286,8 @@ export class TreeView extends Disposable {
 				const row = [...container.querySelectorAll<HTMLElement>('[data-tree-handle]')].find(row => row.dataset.treeHandle === node.handle);
 				if (!row || !this.dataProvider?.getEditableData) { return; }
 				const data = this.dataProvider.getEditableData(node);
-				const editor = this.instantiation.createInstance(InlineEditInputBox, row, {
+				const content = this.contextKeys.getValue(IsSessionsWindowContext.key) && row.querySelector<HTMLElement>('.ash-custom-tree-content');
+				const editor = this.instantiation.createInstance(InlineEditInputBox, content || row, {
 					...data,
 					onFinish: async (value: string, success: boolean, restoreFocus: boolean) => {
 						try { await data.onFinish(value, success, restoreFocus); }
@@ -297,6 +299,7 @@ export class TreeView extends Disposable {
 					},
 				}, {
 					ariaLabel: localize('treeView.rename', 'Rename {0}', node.label?.label ?? node.handle),
+					presentation: content ? 'inline' : 'compact',
 					value: node.label?.label ?? '',
 				});
 				this.editing.value = editor;

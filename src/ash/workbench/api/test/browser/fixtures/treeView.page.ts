@@ -10,6 +10,7 @@ import { createDisconnectedExtensionHostApi } from '../../../../../platform/exte
 import { normalizeExtensionHostSnapshot } from '../../../../../platform/extensions/browser/extensionHostProtocol.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -58,6 +59,7 @@ if (params.get('locale') === 'zh-CN') {
 const resources = new DisposableStore();
 const services = resources.add(new InstantiationService());
 const contexts = resources.add(new ContextKeyService());
+if (params.has('sessions')) IsSessionsWindowContext.bindTo(contexts).set(true);
 const configuration = resources.add(new InMemoryConfigurationService());
 services.registerInstance(IContextKeyService, contexts);
 services.registerInstance(IConfigurationService, configuration);

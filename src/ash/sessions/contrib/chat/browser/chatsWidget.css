@@ -17,8 +17,7 @@
 
 .ash-library-chats
 	.ash-project-recent:has(time[hidden])
-	.ash-project-recent-heading,
-.ash-library-chats .ash-inline-edit-input {
+	.ash-project-recent-heading {
 	grid-row: 1 / span 2;
 }
 

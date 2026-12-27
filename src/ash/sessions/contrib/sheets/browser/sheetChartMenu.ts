@@ -81,7 +81,7 @@ class ChartPromptItem extends ActionViewItem {
 	override render(container: HTMLElement): void {
 		container.classList.add('ash-sheet-chart-prompt');
 		const box = this.input = this._register(new InputBox(container, {
-			presentation: 'filter', inputBoxStyles: defaultInputBoxStyles, placeholder: this.action.label, ariaLabel: this.action.label,
+			presentation: 'inline', inputBoxStyles: defaultInputBoxStyles, placeholder: this.action.label, ariaLabel: this.action.label,
 		}));
 		this._register(addDisposableListener(box.inputElement, 'keydown', event => {
 			if (!event.isComposing && ['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) return;

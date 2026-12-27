@@ -14,6 +14,8 @@ export interface IInlineEditInputBoxOptions {
 	readonly value?: string;
 	readonly selection?: InputSelection;
 	readonly presentation?: 'compact' | 'inline';
+	/** Allow host shortcuts outside text navigation. Tree rows consume all keys while editing. */
+	readonly allowKeybindings?: boolean;
 	readonly validation?: 'live' | 'submit';
 	readonly acceptOnBlur?: boolean;
 	/** Keep a failed draft even if focus moved during the save. */
@@ -23,6 +25,7 @@ export interface IInlineEditInputBoxOptions {
 /** Rename only on explicit submission. Tree editors keep live validation and accept on blur. */
 export const inlineRenameOptions = {
 	presentation: 'inline',
+	allowKeybindings: true,
 	validation: 'submit',
 	acceptOnBlur: false,
 } as const;
@@ -72,19 +75,14 @@ export class InlineEditInputBox extends Disposable {
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		const inline = options.presentation === 'inline';
 		this.inputBox = this._register(new InputBox(container, {
 			inputBoxStyles: defaultInputBoxStyles,
-			presentation: inline ? 'default' : 'compact',
+			presentation: options.presentation ?? 'compact',
 			ariaLabel: options.ariaLabel,
 			placeholder: editableData.placeholder ?? undefined,
 		}));
 		this.inputBox.element.classList.add('ash-inline-edit-input');
 		const input = this.inputBox.inputElement;
-		if (inline) {
-			this.inputBox.element.classList.add('ash-inline-edit-content');
-			input.classList.add('ash-inline-edit-field');
-		}
 		this.inputBox.value = options.value ?? editableData.startingValue ?? '';
 		this._register(this.inputBox.onDidChange(() => {
 			if (options.validation === 'submit') {
@@ -97,7 +95,7 @@ export class InlineEditInputBox extends Disposable {
 		this._register(this.inputBox.onKeyDown(event => {
 			const finish = !event.isComposing && (event.key === 'Enter' || event.key === 'Escape');
 			// Keep text navigation inside the input when embedded in a toolbar.
-			if (!inline || finish || ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+			if (!options.allowKeybindings || finish || ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
 				event.stopPropagation();
 			}
 			if (finish) {
@@ -120,7 +118,7 @@ export class InlineEditInputBox extends Disposable {
 		this.inputBox.focus();
 		this.inputBox.select(options.selection);
 		// Selecting a clipped label scrolls to the end by default.
-		if (inline && !options.selection) input.scrollLeft = 0;
+		if (options.presentation === 'inline' && !options.selection) input.scrollLeft = 0;
 		if (options.validation !== 'submit') this.validate();
 	}
 

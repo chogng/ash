@@ -49,6 +49,7 @@ export class SheetNamedRanges extends Disposable {
 		private readonly book: WorkbookModel, private readonly host: RangeHost) {
 		super();
 		const address = this.address = this._register(new InputBox(bar, {
+			presentation: 'inline', inputBoxStyles: defaultInputBoxStyles,
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'address' }, 'Go to cell'),
 			selectOnFocus: true,
 			actions: [{

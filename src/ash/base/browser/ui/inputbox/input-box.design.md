@@ -29,7 +29,11 @@ An [input box](inputbox.ts) edits text. Its visual boundary tells users whether 
 
 ## Usage
 
-Give persistent fields a visible boundary. Let an embedded filter share its host's surface. Use the search presets to distinguish a persistent search field from a filter or an expanded toolbar search.
+Use `inline` for a single line of text that edits in place. It inherits the host's typography and keeps the surface transparent. The caret and selection indicate editing. High contrast and forced colors add a focus outline. Keep the label and input aligned by sharing the host's text inset.
+
+For a temporary rename, [InlineEditInputBox](../../../../workbench/browser/parts/views/inlineEditInputBox.ts) manages selection, submission, validation and cancellation. Use a persistent `InputBox` when the field must survive blur or toolbar updates.
+
+Give standalone fields a visible boundary. Use the search presets to distinguish a persistent search field from an embedded filter or an expanded toolbar search.
 
 The host owns the draft, validation policy and any actions it supplies. For a growing field, let the host react to measured height changes so the caret and adjacent controls stay visible.
 

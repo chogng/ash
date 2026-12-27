@@ -1,6 +1,6 @@
 import './titlebarBreadcrumbs.css';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
-import { addDisposableListener, closestAcrossShadowRoots, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -108,9 +108,7 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 				current.hidden = false;
 				toolbar.element.hidden = !provider.path.get()?.getActions;
 			}));
-			// Capture the activation once so typing doesn't change the focus treatment.
-			const pointer = closestAcrossShadowRoots(trail, '[data-pointer-input]');
-			const editor = session.add(this.instantiation.createInstance(InlineEditInputBox, trail, renameData({
+			session.add(this.instantiation.createInstance(InlineEditInputBox, trail, renameData({
 				name: path.current, validate: rename.validate,
 				rename: value => rename.run(value, controller.signal),
 				finish: restoreFocus => {
@@ -119,7 +117,6 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 					if (restoreFocus) menu.focus();
 				},
 			}), { ...inlineRenameOptions, ariaLabel: rename.label }));
-			if (pointer) editor.inputBox.inputElement.classList.add('pointer-focus');
 		};
 		store.add(addDisposableListener(current, 'dblclick', beginRename));
 

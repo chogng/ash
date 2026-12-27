@@ -28,7 +28,7 @@ export interface IInputBoxStyles {
 	readonly inputBorder: string | undefined;
 }
 
-export type InputBoxPresentation = 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter';
+export type InputBoxPresentation = 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter' | 'inline';
 
 export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly inputBoxStyles?: IInputBoxStyles;
@@ -46,8 +46,8 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly actionViewItemProvider?: Flexible extends true ? never : ActionViewItemProvider;
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
-	/** Form fields have additional room for text. Filters share their containing surface and keep a boundary only in high contrast. */
-	readonly presentation?: InputBoxPresentation;
+	/** Inline edits inherit the surrounding text. Filters share the surface that contains the results. */
+	readonly presentation?: Flexible extends true ? Exclude<InputBoxPresentation, 'inline'> : InputBoxPresentation;
 	readonly readOnly?: boolean;
 	readonly enabled?: boolean;
 	/** Select the entire value when focus enters; subsequent clicks retain native caret placement. Defaults to false. */
@@ -116,7 +116,8 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			}
 		}
 		const presentation = options.presentation ?? 'default';
-		this.element.classList.toggle('ash-input-box-field', presentation !== 'default');
+		this.element.classList.toggle('ash-input-box-field', presentation !== 'default' && presentation !== 'inline');
+		this.element.classList.toggle('ash-input-box-inline', presentation === 'inline');
 		this.element.classList.toggle('ash-input-box-form', presentation === 'form');
 		this.element.classList.toggle('ash-input-box-search', presentation === 'search');
 		this.element.classList.toggle('ash-input-box-compact', presentation === 'compact' || presentation === 'filter');

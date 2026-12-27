@@ -75,7 +75,7 @@ const forms = defineThemedFixtureGroup({ path: 'forms/' }, {
 		source: ui + 'inputbox/inputbox.ts',
 		description: 'Collect a single line of text. Read-only fields remain selectable.',
 		keyboard: 'Tab focuses the field. A disabled field is skipped in the tab order.',
-		controls: { presentation: ['field', 'form', 'compact', 'default'], state: ['Editable', 'Read only', 'Disabled'], content: ['Default', 'Long text', 'Empty'] },
+		controls: { presentation: ['field', 'form', 'compact', 'inline', 'default'], state: ['Editable', 'Read only', 'Disabled'], content: ['Default', 'Long text', 'Empty'] },
 		create: ({ presentation, state, content }) => {
 			const value = content === 'Long text' ? 'Workspace for reviewing changes across multiple repositories and branches' : content === 'Empty' ? '' : 'Workspace';
 			const readOnly = state === 'Read only';

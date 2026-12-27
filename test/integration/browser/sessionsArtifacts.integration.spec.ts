@@ -1,3 +1,4 @@
+import { expectInlineInput } from '../../automation/inlineEdit.js';
 import { excelFixture, xlsFixture, xlsmFixture } from '../../../src/ash/sessions/contrib/sheets/test/browser/excelFixture.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
 import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
@@ -1861,6 +1862,25 @@ test('Sheet filter views handle empty results and switching sheets in Chinese', 
 	await expect(page.getByRole('menuitemradio')).toHaveCount(0);
 });
 
+test('Sheet address and formula fields stay borderless before, during and after editing', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	for (const theme of ['ash-light', 'ash-dark'] as const) {
+		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+		for (const name of ['Go to cell', 'Formula bar']) {
+			const input = page.getByRole('textbox', { name, exact: true });
+			await expectInlineInput(input);
+			await input.hover();
+			await expectInlineInput(input);
+			await input.click();
+			await expect(input).toBeFocused();
+			await expectInlineInput(input);
+			await input.blur();
+			await expectInlineInput(input);
+		}
+	}
+});
+
 test('Sheet named ranges navigate across tabs and keep formulas intact on rename, delete and undo', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	const card = page.locator('.ash-artifacts-card.sheet');
@@ -1985,6 +2005,7 @@ test('Sheet named ranges support Chinese labels, selection changes and narrow wi
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 	const address = page.getByRole('textbox', { name: '转到单元格' });
 	await address.focus();
+	await expect(address).toBeFocused();
 	await expect(address).toHaveCSS('outline-style', 'solid');
 	await expect(address).toBeInViewport({ ratio: 1 });
 	await expect(menu).toBeInViewport({ ratio: 1 });
@@ -2508,6 +2529,7 @@ for (const chinese of [false, true]) {
 		await expect(page.getByRole('tooltip')).toHaveText(chinese ? '图表' : 'Chart');
 		await chart.click();
 		await expect(prompt).toBeFocused();
+		await expectInlineInput(prompt);
 		await more.hover();
 		await expect(item(chinese ? '迷你图' : 'Sparklines')).toBeInViewport({ ratio: 1 });
 		await expect(page.locator('.ash-sheet-menu .ash-menu-leading-slot svg')).toHaveCount(15);

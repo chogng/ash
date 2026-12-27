@@ -21,9 +21,10 @@ Prioritize mistakes that could lose work or block progress, then steps that make
 
 **Choose a control by what the user needs to know afterward.** A command menu names the actions available. Show the outcome near the affected object. A picker lets people compare options and keeps the current value visible after it closes.
 
-Before reusing a control, compare how it handles input, changes state, and moves focus in an existing screen. If those behaviors fit, prefer an existing visual variant. When adjacent actions have distinct effects, compose controls that keep their familiar keyboard behavior.
-
-Use the [component explorer](../../../test/componentFixtures/README.md#static-website-and-index) to find a production control and its example. Compare the Agent Window and shared hosts at narrow widths and across themes. Check the result in the actual window where the user performs the task.
+1. **Look up existing controls first.** Before designing or changing Agent Window UI, search the [component explorer](../../../test/componentFixtures/README.md#static-website-and-index) and the codebase. Inspect the shared control's options, variants, and a production use in Chat or Code that serves the same purpose.
+2. **Check the interaction.** Trace pointer and keyboard input, selection, focus, and dismissal. When adjacent actions have distinct effects, compose controls that keep their familiar keyboard behavior. For single-line edits in place, use the [inline presentation](../../../src/ash/base/browser/ui/inputbox/input-box.design.md#usage). Choose the persistent field or temporary rename editor by what should happen to the draft on Enter, Escape, and blur.
+3. **Reuse the matching variant.** Use the control's public options, action slots, and theme defaults. Keep local CSS focused on layout. Do not recreate shared controls or override their hover, focus, or editing styles in page CSS. If no variant fits, identify the missing behavior and extend the component that owns it.
+4. **Verify in the actual window.** Compare the result with the existing usage at rest, on hover, during keyboard focus, and while editing. Check narrow widths and light, dark, and high-contrast themes. When changing a shared control, check its other hosts too.
 
 **Decide where a change belongs** by considering whether people would expect the same behavior on a different page or in another window.
 

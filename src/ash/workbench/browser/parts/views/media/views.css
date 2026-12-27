@@ -94,3 +94,8 @@
 .ash-custom-tree-row:has(> .ash-inline-edit-input) > .ash-custom-tree-content {
 	display: none;
 }
+
+.ash-custom-tree-content:has(> .ash-inline-edit-input)
+	> :not(.ash-icon-label-icon, .ash-inline-edit-input) {
+	display: none;
+}

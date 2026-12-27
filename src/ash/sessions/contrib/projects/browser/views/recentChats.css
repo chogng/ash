@@ -15,10 +15,13 @@
 	gap: var(--ash-spacing-size40);
 }
 
+.ash-project-recent-heading > .ash-session-status-icon {
+	margin-inline-end: var(--ash-spacing-size40);
+}
+
 .ash-project-recent-heading > button {
 	display: flex;
 	align-items: center;
-	gap: var(--ash-spacing-size80);
 	min-width: 0;
 	height: 100%;
 	padding: 0;
@@ -113,7 +116,11 @@
 	}
 }
 
-.ash-project-recent:has(> .ash-inline-edit-input)
-	> :not(.ash-inline-edit-input) {
-	display: none;
+.ash-project-recent-heading:has(> .ash-inline-edit-input) {
+	flex: 1;
+
+	> button,
+	> .ash-toolbar {
+		display: none;
+	}
 }

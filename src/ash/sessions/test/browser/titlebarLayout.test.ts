@@ -1,5 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { expectInlineInput } from '../../../../../test/automation/inlineEdit.js';
 import { Editor } from '../../../../../test/automation/editor.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
@@ -105,7 +106,7 @@ suite('Sessions native titlebar layout', () => {
 
 	test('clicking the titlebar cancels a sidebar rename after the context menu closes', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost');
+		await page.goto('/sessions.html?multiHost&sessionMode=chat');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const session = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
@@ -113,6 +114,7 @@ suite('Sessions native titlebar layout', () => {
 		await expectTitlebarDismissal(async () => {
 			await session.click({ button: 'right' });
 			await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+			await expectInlineInput(input);
 			await input.fill('Cancelled');
 		}, input);
 		await expect(session).toBeVisible();
@@ -1564,6 +1566,7 @@ suite('Sessions native titlebar layout', () => {
 			return element.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
 		});
 		expect(inputTextLeft).toBeCloseTo(titleTextLeft, 0);
+		await expectInlineInput(input);
 		await expect(input).toBeFocused();
 		await expect(page.locator('.ash-quick-input-host:visible')).toHaveCount(0);
 		expect((await input.boundingBox())!.x - (await titlebarContent.boundingBox())!.x).toBe(leftInset);

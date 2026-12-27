@@ -1,10 +1,11 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { expectInlineInput } from '../../../../../../test/automation/inlineEdit.js';
 import { useBrowserTests } from '../../../../../../test/unit/browser/context.js';
 
 suite('treeView browser component', () => {
 	const browserTests = useBrowserTests();
-	for (const variant of ['', '?dark', '?hc&locale=zh-CN']) {
+	for (const variant of ['', '?dark', '?hc&locale=zh-CN', '?sessions']) {
 		test(`extension tree reads, checks, renames, refreshes and remounts ${variant || 'light'}`, async function () {
 			const { page } = browserTests;
 
@@ -26,11 +27,22 @@ suite('treeView browser component', () => {
 				await expect(checkbox).toBeChecked();
 				expect(await page.evaluate(() => window.treeIntegration.commands())).toEqual([]);
 				await child.click();
+				const label = child.locator('.ash-custom-tree-label');
+				const before = (await label.boundingBox())!;
 				await page.keyboard.press('F2');
 				const rename = page.getByRole('textbox', { name: variant.includes('zh-CN') ? '重命名 Child' : 'Rename Child' });
 				await expect(rename).toBeFocused();
+				if (variant.includes('sessions')) {
+					await expectInlineInput(rename);
+					expect((await rename.boundingBox())!.x).toBeCloseTo(before.x, 0);
+				} else {
+					await expect(rename.locator('..')).toHaveClass(/ash-input-box-compact/);
+				}
 				expect(await rename.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 5]);
 				await rename.fill('Renamed');
+				await rename.press('F2');
+				await expect(rename).toBeFocused();
+				await expect(rename).toHaveValue('Renamed');
 				await rename.press('Enter');
 				await expect(page.locator('.ash-custom-tree-label').filter({ hasText: /^Renamed$/ })).toBeVisible();
 				await page.keyboard.press('F2');

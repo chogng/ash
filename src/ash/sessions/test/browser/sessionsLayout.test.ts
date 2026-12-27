@@ -1,6 +1,7 @@
 import { sessionsSettingsNavigation } from '../../../../../test/automation/sessionsSettings.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { EditorGroup } from '../../../../../test/automation/editors.js';
+import { expectInlineInput } from '../../../../../test/automation/inlineEdit.js';
 import { Editor } from '../../../../../test/automation/editor.js';
 import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
 import { Color } from '../../../base/common/color.js';
@@ -861,7 +862,7 @@ suite('sessions browser component', () => {
 		const recent = home.getByRole('button', { name: 'Recent chat', exact: true });
 		await expect(recent).toHaveAccessibleDescription('Ready for review');
 		await expect(home.getByRole('button', { name: 'Older chat', exact: true })).toHaveAccessibleDescription('Needs input');
-		await expect(home.locator('.ash-project-recent-heading > button :is(.ash-session-status-icon, [data-ash-icon-id])')).toHaveCount(0);
+		await expect(home.locator('.ash-project-recent-heading > .ash-session-status-icon, .ash-project-recent-heading > button [data-ash-icon-id]')).toHaveCount(0);
 		await expect(home.getByRole('toolbar', { name: 'Artifact actions' })).toBeHidden();
 		const actions = home.getByRole('toolbar', { name: 'Recent chat', exact: true });
 		const more = actions.getByRole('button', { name: 'More chat actions' });
@@ -1013,6 +1014,7 @@ suite('sessions browser component', () => {
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		await expect(input).toBeFocused();
 		await expect(input).toHaveValue('Review');
+		await expectInlineInput(input);
 		await expect(root.locator('.ash-sidebar-group-chevron')).toBeHidden();
 		expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 6]);
 		await page.screenshot({ path: info.outputPath('group-inline-rename.png') });
@@ -1279,6 +1281,11 @@ suite('sessions browser component', () => {
 		await home.getByRole('tab', { name: 'Chats' }).click();
 		const recent = home.locator('.ash-project-recent').filter({ hasText: 'Create a spreadsheet' });
 		const thumbnail = recent.locator('.ash-chat-artifact-thumbnail');
+		// The catalog can replace the preview between locating it and measuring it.
+		const previewBounds = () => recent.evaluate(row => {
+			const { x, y, width, height } = row.querySelector('.ash-chat-artifact-thumbnail')!.getBoundingClientRect();
+			return { x, y, width, height };
+		});
 		await expect(thumbnail).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
 		await expect(thumbnail).toContainText('Mina');
@@ -1289,7 +1296,7 @@ suite('sessions browser component', () => {
 		await expect(recent.locator('time')).toBeVisible();
 		await home.screenshot({ path: info.outputPath('library-chat-sheet.png') });
 		const rowBox = (await recent.boundingBox())!;
-		const previewBox = (await thumbnail.boundingBox())!;
+		const previewBox = await previewBounds();
 		expect(rowBox.x + rowBox.width - previewBox.x - previewBox.width).toBeLessThanOrEqual(12);
 		await page.mouse.click(previewBox.x + 10, previewBox.y + 10);
 		await expect(page.locator('body')).toHaveAttribute('data-opened-conversation', 'recent');
@@ -1300,8 +1307,20 @@ suite('sessions browser component', () => {
 		const more = recent.getByRole('button', { name: 'More chat actions' });
 		await expect(more).toBeFocused();
 		const narrowMore = (await more.boundingBox())!;
-		expect(narrowMore.x + narrowMore.width).toBeLessThan((await thumbnail.boundingBox())!.x);
+		expect(narrowMore.x + narrowMore.width).toBeLessThan((await previewBounds()).x);
 		await home.screenshot({ path: info.outputPath('library-chat-narrow.png') });
+		const title = (await recent.locator('.ash-project-recent-title').boundingBox())!;
+		const preview = await previewBounds();
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+		const rename = recent.getByRole('textbox', { name: 'Session name' });
+		await expect(rename).toBeFocused();
+		await expectInlineInput(rename);
+		const editing = (await rename.boundingBox())!;
+		expect(editing.x).toBeCloseTo(title.x, 0);
+		expect(editing.y + editing.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+		expect(await previewBounds()).toEqual(preview);
+		await rename.press('Escape');
 		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(false));
 		await expect(thumbnail).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('note', 'Quarterly report'));
@@ -1516,6 +1535,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 		const artifact = page.getByRole('textbox', { name: 'Rename artifact' });
 		await expect(artifact).toBeFocused();
+		await expectInlineInput(artifact);
 		await artifact.fill(' ');
 		await artifact.press('Enter');
 		await expect(artifact).toHaveAttribute('aria-invalid', 'true');
@@ -1529,6 +1549,7 @@ suite('sessions browser component', () => {
 		await original.dblclick();
 		const sheet = page.getByRole('textbox', { name: 'Rename sheet' });
 		await expect(sheet).toHaveValue('Sheet1');
+		await expectInlineInput(sheet);
 		await sheet.fill('Discard');
 		await sheet.press('Escape');
 		await expect(original).toBeFocused();
@@ -5383,6 +5404,7 @@ suite('sessions browser component', () => {
 		await expect(rename).toHaveAttribute('aria-keyshortcuts', 'R');
 		await page.keyboard.press('r');
 		await expect(input).toBeFocused();
+		await expectInlineInput(input);
 		await expect(chatTitle).toBeHidden();
 		await input.fill('Discarded title');
 		await input.press('Escape');

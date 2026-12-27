@@ -125,13 +125,13 @@ export class RecentChats extends Disposable {
 		const title = h(document, 'span', { className: 'ash-project-recent-title' });
 		const time = h(document, 'time');
 		const open = h(document, 'button', { properties: { type: 'button' } }, title);
+		const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, open);
 		let status: SessionStatusIcon | undefined;
 		if (this.options.showStatusIcon) {
 			const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
-			open.prepend(icon);
+			heading.prepend(icon);
 			status = store.add(this.instantiation.createInstance(SessionStatusIcon, icon));
 		}
-		const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, open);
 		item.append(heading, time);
 		if (this.options.preview) store.add(this.options.preview(item, initial));
 		let row = initial;
@@ -230,9 +230,10 @@ export class RecentChats extends Disposable {
 				if (action.id !== 'agentSession.rename' || !rename) return action;
 				return {
 					...action, run: () => {
-						if (!item.isConnected) return;
+						const heading = open.parentElement;
+						if (!heading?.isConnected) return;
 						const edit = this.editing.value = new DisposableStore();
-						edit.add(this.instantiation.createInstance(InlineEditInputBox, item, renameData({
+						edit.add(this.instantiation.createInstance(InlineEditInputBox, heading, renameData({
 							name: row.title, rename, validate: row.validateRename ?? validateSessionName,
 							finish: focus => {
 								if (this.editing.value === edit) this.editing.clear();

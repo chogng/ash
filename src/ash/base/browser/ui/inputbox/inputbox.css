@@ -5,6 +5,33 @@
 	font: inherit;
 }
 
+.ash-input-box-inline > input {
+	display: block;
+	min-width: 0;
+	height: var(--ash-toolbar-actionSize, 28px);
+	padding: 0 var(--ash-input-box-text-inset, 0px);
+	border: 0;
+	outline: none;
+	background: transparent;
+	color: inherit;
+	user-select: text;
+	-webkit-app-region: no-drag;
+}
+
+:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-input-box-inline
+	> input:focus {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+@media (forced-colors: active) {
+	.ash-input-box-inline > input:focus {
+		outline: var(--ash-strokeThickness) solid Highlight;
+		outline-offset: -1px;
+	}
+}
+
 .ash-input-box-field {
 	--ash-input-box-text-inset: var(--ash-spacing-size80, 8px);
 	min-height: 30px;
@@ -70,6 +97,7 @@
 	pointer-events: none;
 }
 
+.ash-input-box-inline > input::placeholder,
 .ash-input-box-field input::placeholder,
 .ash-input-box-field textarea::placeholder {
 	color: var(--ash-input-placeholderForeground);
@@ -109,7 +137,8 @@
 	overflow-wrap: anywhere;
 }
 
-.ash-input-box-field > :where(.ash-input-box-message) {
+:is(.ash-input-box-inline, .ash-input-box-field)
+	> :where(.ash-input-box-message) {
 	padding-inline: var(--ash-input-box-text-inset);
 	padding-block-end: var(--ash-spacing-size40, 4px);
 	color: var(--ash-error-foreground);

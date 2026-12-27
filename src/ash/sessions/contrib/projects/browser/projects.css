@@ -248,7 +248,7 @@
 .ash-projects:focus-visible,
 .ash-projects
 	:focus-visible:not(
-		:where(:is(.ash-input-box-field, .ash-text-field) :is(input, textarea))
+		:where(:is(.ash-input-box, .ash-text-field) :is(input, textarea))
 	) {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
