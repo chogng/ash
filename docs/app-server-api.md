@@ -123,7 +123,7 @@ App Server 收到确认后才切换原 Turn 的连接绑定和交互分配。它
 `agent/request/withdrawn`，并向目标端重新投递仍待处理的交互。交接沿用原 Turn 和执行目标，两端保留各自的输出订阅。
 `conversationOpened` 允许终端退出，`conversationOpenedKeepSource` 表示桌面已打开且源端仍有工作。
 
-Chat 和 Code 共用本地项目。模型按会话归属获取活跃项目的指令和文本资料，合计最多 16 KiB。文件和目录引用不触发文件读取。
+Chat 和 Code 按项目创建时的模式分别列出本地项目。模型按会话归属获取活跃项目的指令和文本资料，合计最多 16 KiB。文件和目录引用不触发文件读取。
 
 Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](teams.md)。
 
@@ -356,7 +356,7 @@ Server → Client `app/request`，不增加 Main 中的业务分发。
 | `execPolicy/rule/upsert` / `execPolicy/rule/remove`                                     | config + local policy runtime             | revision-safe 持久化 User typed rule，并为未来 Tool safe point 重组 policy snapshot                                                                                                                                             |
 | `toolSearch/configure`                                                                  | config + semantic model runtime           | 选择词法模式，或探活 exact embedding 模型后启用混合 Tool Search                                                                                                                                                                 |
 | `session/dirs/list` / `add` / `remove` / `permissions/set`                              | Session directory access                  | 管理当前 Session 的目录与完整能力集合；权限替换使用目录访问 revision，不改变 `cwd`                                                                                                                                              |
-| `project/list` / `read`                                                                 | Project                                   | 读取项目和 Session 弱关联，旧版客户端可按创建来源筛选                                                                                                                                                                           |
+| `project/list` / `read`                                                                 | Project                                   | 读取项目和 Session 弱关联，按 scope 筛选当前模式的项目                                                                                                                                                                           |
 | `project/create` / `project/details/update` / `project/archive` / `project/restore`     | Project                                   | 使用 Project revision 和命令回执修改元数据与生命周期                                                                                                                                                                            |
 | `project/appearance/update`                                                             | Project                                   | 按 Project ID 和 revision 修改图标或颜色，`null` 清除对应字段                                                                                                                                                                   |
 | `project/root/add` / `project/root/update` / `project/root/remove`                      | Project + Session directory access        | `add` 只接受 Session 已有的精确 `DirId`，Environment 和路径由 host 重建；操作不创建 Grant                                                                                                                                       |

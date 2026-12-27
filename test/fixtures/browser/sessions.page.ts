@@ -452,16 +452,6 @@ if (new URL(location.href).searchParams.has('apiKeys')) {
 }
 const projectChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => projectChanges.dispose(), { once: true });
-if (new URL(location.href).searchParams.has('projectCreation')) {
-	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js');
-	const projectPdfPreview = new URL(location.href).searchParams.has('projectPdfPreview');
-	const missingProjectPdf = new URL(location.href).searchParams.has('missingProjectPdf');
-	const projectRecents = new URL(location.href).searchParams.get('projectRecents');
-	const projectSidebarTree = new URL(location.href).searchParams.has('projectSidebarTree');
-	const remote = new SyncDescriptor(class implements ChatListSource {
-		private readonly loaded = observableValue(this, false);
-		private readonly member = observableValue(this, true);
-		readonly snapshot = derived<ChatListSnapshot>(reader => {
 const pinnedProjects = new URL(location.href).searchParams.getAll('pinnedProject');
 if (pinnedProjects.length) {
 	registerWorkbenchServiceContribution({
@@ -474,6 +464,16 @@ if (pinnedProjects.length) {
 		},
 	});
 }
+if (new URL(location.href).searchParams.has('projectCreation')) {
+	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js');
+	const projectPdfPreview = new URL(location.href).searchParams.has('projectPdfPreview');
+	const missingProjectPdf = new URL(location.href).searchParams.has('missingProjectPdf');
+	const projectRecents = new URL(location.href).searchParams.get('projectRecents');
+	const projectSidebarTree = new URL(location.href).searchParams.has('projectSidebarTree');
+	const remote = new SyncDescriptor(class implements ChatListSource {
+		private readonly loaded = observableValue(this, false);
+		private readonly member = observableValue(this, true);
+		readonly snapshot = derived<ChatListSnapshot>(reader => {
 			const loaded = this.loaded.read(reader);
 			return {
 				entries: projectRecents ? [{

@@ -40,7 +40,7 @@ Layout variants arrange these shared hosts differently. Desktop docking and phon
 
 Artifacts aggregates independently contributed creation tools. The gallery and document editors register as editor panes. Layers and properties register as views in their respective view containers. Artifacts owns workspace selection and retained workspace documents. A contribution entry registers capabilities rather than running a window-wide product-mode state machine.
 
-Projects presents the shared Project catalog through `IProjectService`. The backend owns durable project metadata and file or folder references; `ProjectsViewService` retains only window-local sorting and selected-project state. The Chat sidebar and Projects editor share one window attachment to the conversation catalog providers. Material types remain inside a project and do not register separate product entries or view containers.
+Projects requests the catalog for the active mode through `IProjectService`. The backend owns durable project metadata and file or folder references; `ProjectsViewService` retains only window-local sorting and selected-project state. The Chat sidebar and Projects editor share one window attachment to the conversation catalog providers. Material types remain inside a project and do not register separate product entries or view containers.
 
 ### Artifacts conversation and editor composition
 

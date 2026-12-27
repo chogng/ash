@@ -11,7 +11,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from build.download.artifacts import sha256
-from build.lib.product_resources import PRODUCT_RESOURCES
+from build.lib.product_resources import GITHUB_TOOL_CATALOG, PRODUCT_RESOURCES
 from build.lib.file_lock import exclusive_lock as _exclusive_lock
 from build.lib.file_lock import shared_lock
 
@@ -88,7 +88,7 @@ def _cleanup_generations(directory: Path, current: str) -> None:
             immutable.unlink()
 
 
-GITHUB_CATALOG = "ash-resources/extensions/github/agent/tools.yaml"
+GITHUB_CATALOG = "ash-resources/" + GITHUB_TOOL_CATALOG
 
 
 def publish_generation(

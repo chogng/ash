@@ -174,6 +174,7 @@ async function preparePackages(): Promise<boolean> {
 				if (manifest.ashBuiltinEditor && resourceDirectory === packageRoot && entry.name === 'browser') continue;
 				if (rustPackage && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
 				if (rustPackage && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
+				// The native package builder ships this catalog separately from browser resources.
 				if (id === 'ash.github' && resourceDirectory === resolve(packageRoot, 'agent') && entry.name === 'tools.yaml') continue;
 				const path = resolve(resourceDirectory, entry.name);
 				if (marketplaceEntries.has(relative(packageRoot, path).replaceAll('\\', '/'))) { continue; }

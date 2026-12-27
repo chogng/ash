@@ -525,9 +525,10 @@ test.describe('Built-in Agent plugins', () => {
 			await expect(row).toHaveCSS('padding', '12px 52px 12px 12px');
 			await expect(row).toHaveCSS('gap', '12px');
 			await expect(plugins.getByRole('heading', { name: '你的插件', exact: true })).toBeVisible();
-			const icon = row.locator('[data-ash-icon-id="github"]');
-			await expect(icon).toHaveCSS('width', '32px');
-			await expect(icon).toHaveCSS('height', '32px');
+			// A cached marketplace image can replace the built-in glyph after restart.
+			const icon = row.locator('[data-ash-icon-id="github"], img.ash-customize-resource-icon');
+			await expect(icon).toHaveCSS('width', '28px');
+			await expect(icon).toHaveCSS('height', '28px');
 			await expect(row).not.toContainText(/已启用|已禁用/);
 			await expect(plugins.locator('[data-resource-id="builtIn/ash.github-authentication"]')).toHaveCount(0);
 			return row;
@@ -537,7 +538,7 @@ test.describe('Built-in Agent plugins', () => {
 		await row.click();
 		let toggle = page.getByRole('switch', { name: '启用扩展' });
 		await expect(toggle).toBeChecked();
-		await expect(page.locator('.extension-detail-icon [data-ash-icon-id="github"]')).toBeVisible();
+		await expect(page.locator('.extension-detail-icon :is([data-ash-icon-id="github"], img)')).toBeVisible();
 		const detail = page.locator('.ash-customize-resource-details');
 		await expect(detail.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(1);
 		const more = detail.getByRole('button', { name: '更多操作', exact: true });
@@ -666,6 +667,7 @@ test.describe('Built-in Agent plugins', () => {
 		const reads = permissions.getByRole('region', { name: '只读工具' });
 		await expect(writes.getByRole('toolbar')).toHaveCount(4);
 		await expect(reads.getByRole('toolbar')).toHaveCount(12);
+		await page.screenshot({ path: test.info().outputPath('github-permissions-zh.png') });
 		const create = writes.getByRole('toolbar', { name: '创建议题' });
 		await expect(create.getByRole('button', { name: '每次询问' })).toHaveAttribute('aria-pressed', 'true');
 		const readToggle = reads.getByRole('button', { name: '只读工具', exact: true });

@@ -13,7 +13,7 @@ import { Workbench } from '../../../automation/workbench.js';
 
 const chinese = test.extend({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 
-chinese('IDE extension details show available authoring tools and the bundled skill', { tag: '@electron-app-server' }, async ({ application, workbench }) => {
+chinese('IDE extension details show authoring tools without the bundled skill', { tag: '@electron-app-server' }, async ({ application, workbench }) => {
 	if (!('windows' in application)) return;
 	const page = workbench.page;
 	await workbench.quickaccess.runCommand('ash.extensions.manageLocal');
@@ -29,10 +29,8 @@ chinese('IDE extension details show available authoring tools and the bundled sk
 		await expect(details.locator('.extension-capabilities')).toContainText(name);
 	}
 	await expect(details.locator('.extension-capabilities')).toContainText('保留当前聊天');
-	await details.getByRole('tab', { name: '技能', exact: true }).click();
-	await details.getByRole('button', { name: 'ash-extension-development', exact: true }).press('Enter');
-	await details.getByRole('tab', { name: '说明', exact: true }).click();
-	await expect(details).toContainText('Create and inspect');
+	await expect(details.getByRole('tab', { name: '技能', exact: true })).toHaveCount(0);
+	await expect(details.getByRole('button', { name: 'ash-extension-development', exact: true })).toHaveCount(0);
 });
 
 test('a running extension updates its own template picker when the language changes', { tag: '@electron-app-server' }, async ({ workbench }) => {
@@ -450,10 +448,7 @@ async function exerciseDevelopmentTools(
 		const input = chat.locator('.ash-chat-input-part .stanza-editor-input');
 		await input.focus();
 		if (window === 'ide') {
-			await input.pressSequentially('$ash-extension-development');
-			await expect(chat.locator('.stanza-editor-completion-label').filter({ hasText: '$ash-extension-development' })).toBeVisible();
-			await input.press('Tab');
-			await page.keyboard.insertText('Create a Rust Agent tool, check it and launch the extension open in this IDE.');
+			await page.keyboard.insertText('$ash-extension-development Create a Rust Agent tool, check it and launch the extension open in this IDE.');
 		} else {
 			await page.keyboard.insertText('Count the words in one two three four five using count_words.');
 		}

@@ -19,7 +19,12 @@ from build.builtin import (
 )
 from build.lib.tree import copy_regular_tree
 from build.lib.package_binaries import INTERNAL_PROGRAMS
-from build.lib.product_resources import PRODUCT_RESOURCES, read_product_resource
+from build.lib.product_resources import (
+    GITHUB_TOOL_CATALOG,
+    PRODUCT_RESOURCES,
+    read_github_tool_catalog,
+    read_product_resource,
+)
 
 from .bubblewrap import BubblewrapResolution
 from .node import NodeResolution
@@ -327,6 +332,11 @@ def assemble_package(staging: Path, inputs: dict) -> None:
 
     copy_pdfium(source_root, target, resources)
     _copy_builtin_extensions(source_root, resources / "extensions")
+    # Native tool catalogs are excluded from the browser snapshot. A cold start
+    # needs the packaged definitions before any development update is published.
+    github_catalog = resources / GITHUB_TOOL_CATALOG
+    github_catalog.parent.mkdir(exist_ok=True)
+    github_catalog.write_bytes(read_github_tool_catalog(source_root))
     if "javascriptDebugExtension" in inputs["executables"]:
         from build.lib.js_debug import copy_runtime
 
@@ -704,6 +714,7 @@ def validate_package_directory(package: Path, spec: TargetSpec) -> None:
             raise RuntimeError("Missing Node.js license: {}".format(node_license))
     validate_builtin_skills(package / "ash-resources" / "skills")
     _validate_builtin_extensions(package / "ash-resources" / "extensions")
+    read_github_tool_catalog(package / "ash-resources")
     validate_product_services(package / "ash-resources" / "product-services")
     for name in PRODUCT_RESOURCES:
         read_product_resource(package / "ash-resources", name)

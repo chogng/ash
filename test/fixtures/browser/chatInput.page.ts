@@ -1047,6 +1047,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 		inputServices.registerInstance(IProjectService, createDisconnectedRendererApi().projects);
 		inputServices.registerInstance(IProjectsViewService, {
 			state: constObservable<ProjectsState>({
+				scope: 'chat',
 				projects: [{ id: 'notes', name: 'Notes', revision: 1, archived: false, sessionCount: 0 }],
 				selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, message: undefined,
 			}),
