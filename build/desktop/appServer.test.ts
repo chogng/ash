@@ -61,6 +61,54 @@ test('a source batch logs one build ID and passes its relative trigger paths to 
 	]);
 });
 
+test('the watcher skips only known test edits for the selected runtime', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const completed = Promise.withResolvers<string[]>();
+	const save = mockSourceChanges(t);
+	mockProtocolDirectories(t);
+	const read = fs.readFileSync;
+	const known = 'ext/skills/src/selector_tests.rs';
+	const runtime = 'generations/' + 'a'.repeat(64);
+	let indexedRuntime = runtime;
+	t.mock.method(fs, 'readFileSync', (file: string, encoding: BufferEncoding) => {
+		if (file.endsWith('test-only.json')) return JSON.stringify({ runtime: indexedRuntime, files: ['crates/' + known, 'crates/demo/src/tests.rs'] });
+		if (file.endsWith('current.json')) return JSON.stringify({ version: 3, runtime });
+		return read(file, encoding);
+	});
+	t.mock.method(childProcess, 'spawn', () => {
+		const child = new ChildProcess();
+		setImmediate(() => child.emit('close', 0, null));
+		return child;
+	});
+	syncBuiltinESMExports();
+	const starts: object[] = [];
+	const stop = await watchAppServer({
+		skipInitial: true,
+		log: (event, detail) => {
+			if (event === 'Build started') starts.push(detail);
+			if (event === 'Build completed') completed.resolve((detail as { files: string[]; }).files);
+		},
+	});
+	t.after(stop);
+	save(known);
+	t.mock.timers.tick(250);
+	assert.deepEqual(starts, []);
+	save(known);
+	save('demo/src/new_tests.rs');
+	save('demo/src/included_tests.rs');
+	save('demo/src/lib.rs');
+	indexedRuntime = 'generations/' + 'b'.repeat(64);
+	save('demo/src/tests.rs');
+	t.mock.timers.tick(250);
+	assert.deepEqual(await completed.promise, [
+		'crates/demo/src/included_tests.rs',
+		'crates/demo/src/lib.rs',
+		'crates/demo/src/new_tests.rs',
+		'crates/demo/src/tests.rs',
+	]);
+	assert.equal(starts.length, 1);
+});
+
 test('only implementation inputs of native extensions can bypass resource packaging', () => {
 	for (const name of nativeExtensions) {
 		assert.ok(isNativeExtensionSource('extensions/' + name + '/src/nested/command.rs'));

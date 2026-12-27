@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ from build.download.artifacts import sha256
 from build.lib.aws_lc import ARTIFACT_ROOT as AWS_LC_ARTIFACT_ROOT
 from build.lib.aws_lc import configured_manifest as aws_lc_manifest
 from build.lib.cargo import read_source_layout
+from build.lib.development_build import test_only_sources
 from build.lib.product_resources import PRODUCT_RESOURCES
 from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.lib.bubblewrap import BubblewrapResolution, load_vendored_source
@@ -156,7 +158,28 @@ def current_package(store: Path) -> Path:
     return store.joinpath(*manifest["directory"].split("/"))
 
 
-def package_input_digest(paths: list[Path], settings: dict) -> str:
+@dataclass
+class PackageInputs:
+    entries: list[tuple[str, ...] | str]
+    settings: dict
+
+    def digest(self, membership_only: set[str] | None = None) -> str:
+        entries = self.entries
+        if membership_only:
+            # Keep the path and file mode, including transitions to symlinks.
+            entries = [
+                entry[:2]
+                if isinstance(entry, tuple) and entry[0] in membership_only
+                else entry
+                for entry in entries
+            ]
+        payload = json.dumps(
+            {"settings": self.settings, "entries": entries}, sort_keys=True, default=str
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _package_inputs(paths: list[Path], settings: dict) -> PackageInputs:
     """Fingerprint file metadata so the launch-time scan does not read source bodies."""
     entries = []
 
@@ -178,10 +201,11 @@ def package_input_digest(paths: list[Path], settings: dict) -> str:
 
     for path in sorted(set(paths)):
         collect(path)
-    payload = json.dumps(
-        {"settings": settings, "entries": entries}, sort_keys=True, default=str
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return PackageInputs(entries, settings)
+
+
+def package_input_digest(paths: list[Path], settings: dict) -> str:
+    return _package_inputs(paths, settings).digest()
 
 
 def reusable_package(
@@ -285,17 +309,17 @@ def development_build_environment() -> dict:
     return environment
 
 
-def development_source_digest(
+def development_source_inputs(
     root: Path, args: argparse.Namespace, target: str, protocol: dict
-) -> str:
-    """Fast-path key checked before Cargo and runtime archive resolution."""
+) -> PackageInputs:
+    """Snapshot the fast-path inputs before Cargo and runtime archive resolution."""
     paths = development_source_paths(root)
     if args.remote_runtime_bundle:
         paths.append(args.remote_runtime_bundle)
     if manifest := aws_lc_manifest(os.environ):
         paths.append(manifest)
     # A frontend-only commit changes HEAD without changing the backend package inputs.
-    return package_input_digest(
+    return _package_inputs(
         paths,
         {
             "javascriptRuntime": args.javascript_runtime,
@@ -391,22 +415,32 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
     protocol = load_protocol_metadata(root)
     store = development_root(root, target, args.javascript_runtime)
     cache_path = store / "prepare-inputs.json"
-    # This check avoids both Cargo and artifact resolution on an unchanged start.
-    source_digest = development_source_digest(root, args, target, protocol)
-    existing = reusable_package(
-        cache_path, source_digest, store, digest_key="sourceDigest"
-    )
-    if existing:
-        print(
-            f"Reused Ash development package ({args.javascript_runtime}) at {existing}"
-        )
-        return existing
     requested_binaries = {
         "ash-package-store": None,
         **development_binary_inputs(
             spec, desktop=args.javascript_runtime == "host-provided-node"
         ),
     }
+    snapshot = development_source_inputs(root, args, target, protocol)
+
+    def source_key() -> str:
+        # Only Rust sources can be excluded. Extensions and assets may also
+        # ship as files independently of Cargo's compilation inputs.
+        tests = {
+            str(root / path)
+            for path in test_only_sources(root, store, requested_binaries)
+            if path.startswith("crates/") and ("/src/" in path or "/tests/" in path)
+        }
+        return snapshot.digest(tests)
+
+    existing = reusable_package(
+        cache_path, source_key(), store, digest_key="sourceDigest"
+    )
+    if existing:
+        print(
+            f"Reused Ash development package ({args.javascript_runtime}) at {existing}"
+        )
+        return existing
     store.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(store / "build-plan.lock", create=True):
         binaries = build_binaries(
@@ -419,6 +453,9 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             protocol_prepared=True,
             plan_directory=store,
         )
+        # Apply the new plan to the original snapshot. A production save
+        # during compilation still invalidates the next preparation.
+        source_digest = source_key()
     from build.lib.media_package import assemble_capability_package
 
     livekit_binary = resolve_livekit(target, root=root)

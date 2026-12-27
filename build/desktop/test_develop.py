@@ -913,13 +913,33 @@ class DevelopTests(unittest.TestCase):
                 patch.object(
                     develop, "prepare_development_package", side_effect=prepare_package
                 ) as prepare,
+                patch.object(
+                    develop,
+                    "test_only_sources",
+                    return_value=["crates/demo/src/tests.rs"],
+                ) as sources,
                 patch.object(develop, "publish_generation", side_effect=publish),
                 patch.object(develop, "build_binaries") as build,
             ):
-                changed, _ = develop.build_development_server(root=root, prepare=True)
+                changed, generation = develop.build_development_server(
+                    root=root, prepare=True
+                )
             self.assertTrue(changed)
             prepare.assert_called_once()
             build.assert_not_called()
+            self.assertEqual(
+                develop.development_root(
+                    root, develop.default_target(), "host-provided-node"
+                ),
+                sources.call_args.args[1],
+            )
+            self.assertEqual(
+                {
+                    "runtime": f"generations/{generation}",
+                    "files": ["crates/demo/src/tests.rs"],
+                },
+                json.loads((lock.parent / "test-only.json").read_text()),
+            )
 
     def test_failed_build_preserves_selected_generation(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -928,6 +948,8 @@ class DevelopTests(unittest.TestCase):
             pointer = root / ".build/desktop/dev/app-server/current.json"
             pointer.parent.mkdir(parents=True)
             pointer.write_text("selected")
+            index = pointer.parent / "test-only.json"
+            index.write_text("old inputs")
             with (
                 patch.object(develop, "current_package", return_value=package),
                 patch.object(
@@ -937,6 +959,7 @@ class DevelopTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "build failed"):
                     develop.build_development_server(root=root)
             self.assertEqual("selected", pointer.read_text())
+            self.assertFalse(index.exists())
 
     def test_incomplete_resources_do_not_publish_or_leave_staging(self):
         with tempfile.TemporaryDirectory() as temporary:

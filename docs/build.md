@@ -640,6 +640,10 @@ just test-search-package --package-dir /absolute/path/to/package \
 
 `build/desktop/develop.py --prepare` 与 Rust 监听器共用构建锁和 Cargo 缓存。监听期间只增量编译后端，复用选定资源包。资源或工具锁变化后需重新准备。每个开发版本通过同一文件系统内的硬链接复用未变化的程序对象和 `ash-path/`，单独复制 `ash-resources/`，满足扩展和 Skill 文件只能有一个硬链接的要求。删除准备包后仍可运行。`ash-development.json` 的版本参与身份计算，资源发布契约变化会生成新版本，开发版本不能用于发布安装。
 
+Windows 的 `dev-small` 宿主构建在准备和监听时都先编译核心组，再编译媒体组。App Server 重建后可与媒体组并行预加载。Windows x64 的八个内部程序按依赖 feature 分成两组。PDF Worker、Computer Use 和单个扩展的独立发布仍可单独编译。
+
+常规 Desktop 监听器只跳过当前运行版本已确认的纯测试文件内容变更。构建计划保留测试文件名，并核对各组的 Cargo dep-info、构建脚本和协议导出输入。新增、删除、重命名、被生产代码引用的测试文件仍进入构建检查。计划不完整、运行版本不匹配或独立编译了原生扩展时，监听器恢复常规检查，直到下次完整构建确认输入。启动准备对 `crates/` 下已确认的纯测试源码只核对路径和文件模式，仍完整检查随包分发的扩展和资源。构建结束后按新发现的依赖重新计算构建前快照的指纹，避免把编译期间的生产源码变更记作已发布。
+
 `develop.py` 原子写入 `.build/desktop/dev/app-server/current.json`，其中 `version: 3`、`runtime: generations/<sha256>`。Desktop 通过 `ASH_DEV_RUNTIME_ROOT` 限定资源根目录，自定义启动器可用 `ASH_DEV_APP_SERVER_GENERATION` 指定指针文件绝对路径。每个配置目录共用一个重载器，断开本地连接后重启一次 daemon，再重连活动窗口。
 
 发布、回收和选择共用 `publish.lock`。Desktop 从回收目录外的准备包启动 `lease-development`，在释放发布锁前读取指针并取得租约。标准输入管道随 Electron 生命周期关闭，重载器在连接切换完成前同时保留当前和待切换租约。每次选择成功后，即使版本没变，也会尝试回收旧版本。只有取得独占 `.lease` 锁才能删除未选中版本，随后清理没有硬链接引用的程序对象。
@@ -1107,6 +1111,23 @@ WSL2 Ubuntu 24.04 x64 上，版本 `1.2.2-ash.29b7e2e.1` 剥离符号后从 21,8
 
 <details>
 <summary>查看Rust 与产品构建记录</summary>
+
+#### 2026-12-27 Windows Desktop 后端分组与测试文件监听
+
+Windows x64 MSVC、Rust 1.99.1、`dev-small`、Cargo 默认并发、`c37070826c`。按准备和监听的真实程序清单交替调用 `build_binaries`，准备额外包含 `ash-package-store`，监听传入重编回调。保留已预热的 `.build/cargo`，每次使用空的构建计划目录。每版交替三轮，表中为墙钟中位数，包含输入准备、Cargo 和构建计划记录，不含协议生成、程序预加载、组包、发布和重启。另有一次切换时 Git HEAD 变化，已排除。
+
+| 构建阶段             | 原分组 | 仅统一媒体分组 | 统一媒体分组、合并工具并过滤测试文件 |
+| -------------------- | -----: | -------------: | -----------------------------------: |
+| 准备（秒）           |  19.52 |          15.07 |                                11.42 |
+| 监听（秒）           |  23.11 |          14.97 |                                11.34 |
+| 监听调用 Cargo build |     12 |             12 |                                    6 |
+| 监听重编目标数       |     23 |              0 |                                    0 |
+
+`cargo tree --locked --offline --target x86_64-pc-windows-msvc --edges normal,build --prefix none --format "{p}|{f}"` 按各组包名和 feature 比对。原分组有 11 个共享包版本的 feature 不同，拆出媒体组后为 0。仅增加 `ash-package-store` 未改变共享依赖的 feature。单独测 10 个工具，按单包与合组时的 feature 一致性分为 4 组，三轮中位数从 7.50 秒降到 3.86 秒，两版均未重编。监听侧 33 个可执行文件合计均为 434,128,896 字节。
+
+保留准备和监听各自的 `build-plan.json` 再交替执行，两边各连续两次复用全部 6 组，耗时 3.03–3.12 秒。用真实 `watchAppServer` 各三次只修改 `crates/ext/skills/src/selector_tests.rs` 的时间戳，在请求构建时中断，触发次数从 3 降到 0。新版本再写入并还原一行测试注释，也没有请求构建。
+
+单独验证启动准备。未过滤外层源码指纹时，还原测试文件后首次 `pnpm prepare:backend` 调用了 6 次 Cargo，20.08 秒后复用原包。过滤后先预热，再各次更新同一测试文件的时间戳并运行该命令，分别耗时 1.76、1.71、1.72 秒，均在调用 Cargo 前复用原包。前后触发方式和样本数不同，仅用于确认复用路径。以上样本没有测量冷编译、生产处理器编辑、峰值 RSS 或其他平台。
 
 #### 2026-12-26 Language 文本大小限制隔离
 

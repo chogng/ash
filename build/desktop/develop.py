@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from build.lib.package_binaries import build_binaries
+from build.lib.development_build import test_only_sources
 from build.lib.development_store import publish_generation
 from build.lib.development_store import publish_binary_generation
 from build.lib.development_store import publish_language_generation
@@ -98,6 +99,7 @@ def build_development_server(
         directory = pointer.parent
     directory.mkdir(parents=True, exist_ok=True)
     shared_directory.mkdir(parents=True, exist_ok=True)
+    test_index = directory / "test-only.json"
     if extension_only in PRODUCT_RESOURCES:
         with exclusive_lock(shared_directory / "build.lock", create=True):
             runtime = _serving_runtime(directory)
@@ -119,6 +121,8 @@ def build_development_server(
         )
         store = "pdf-worker" if pdf_worker_only else binary
         with exclusive_lock(shared_directory / "build.lock", create=True):
+            # A standalone build can add production reads outside its own crate.
+            test_index.unlink(missing_ok=True)
             return _build_helper(root, spec, directory, binary, store)
     with ExitStack() as frozen, ThreadPoolExecutor(max_workers=1) as startup:
         if not prepare:
@@ -142,12 +146,13 @@ def build_development_server(
                 preloads.append(startup.submit(_load_app_server, executable))
 
         with exclusive_lock(shared_directory / "build.lock", create=True):
+            test_index.unlink(missing_ok=True)
+            store = development_root(root, spec.target, "host-provided-node")
+            inputs = development_binary_inputs(spec, desktop=True)
             package = (
                 prepare_development_package(parse_arguments([]), root=root)
                 if prepare
-                else current_package(
-                    development_root(root, spec.target, "host-provided-node")
-                )
+                else current_package(store)
             )
             binaries = (
                 {}
@@ -155,7 +160,7 @@ def build_development_server(
                 else build_binaries(
                     root,
                     spec,
-                    development_binary_inputs(spec, desktop=True),
+                    inputs,
                     cargo="cargo",
                     cargo_profile=PROFILE,
                     host_build=True,
@@ -204,6 +209,12 @@ def build_development_server(
             )
             if live is not None and namespace is not None:
                 select_native_host(live, namespace)
+            files = test_only_sources(root, store if prepare else directory, inputs)
+            if files:
+                test_index.write_text(
+                    json.dumps({"runtime": f"generations/{result[1]}", "files": files}),
+                    encoding="utf-8",
+                )
         print(
             f"[app-server] {'Published' if result[0] else 'Unchanged'} {result[1]}",
             flush=True,

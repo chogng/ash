@@ -10,6 +10,7 @@ import tomllib
 import uuid
 
 from build.lib.cargo import build_script_inputs, dep_info_inputs
+from build.protocol.artifacts import SOURCE_MANIFEST
 
 
 def _stamp(path: Path) -> list[int] | None:
@@ -28,8 +29,17 @@ def _artifact_digest(path: Path, stamp: list[int] | None) -> str | None:
     return digest if _stamp(path) == stamp else None
 
 
-def _sources(roots: list[str], tracked: list[str], checked: dict | None = None) -> dict:
-    files = {Path(name) for name in tracked}
+def _sources(
+    roots: list[str],
+    tracked: list[str],
+    checked: dict | None = None,
+    *,
+    script_roots: list[str],
+    cutoff: int | None = None,
+) -> dict:
+    inputs = {Path(name) for name in tracked}
+    files = inputs.copy()
+    directories = {Path(name) for name in script_roots}
     for name in roots:
         for directory, children, names in os.walk(name):
             if any(
@@ -52,6 +62,22 @@ def _sources(roots: list[str], tracked: list[str], checked: dict | None = None) 
         if before is None:
             result[str(path)] = None
             continue
+        # [] records membership only. Additions and removals still invalidate
+        # the plan, and a new production reference always wins over the name.
+        if (
+            path not in inputs
+            and path.suffix == ".rs"
+            and (
+                path.name == "tests.rs"
+                or path.name.endswith(("_test.rs", "_tests.rs"))
+                or "tests" in path.parts
+            )
+            and directories.isdisjoint(path.parents)
+            and not path.is_symlink()
+            and (cutoff is None or max(before[1:3]) <= cutoff)
+        ):
+            result[str(path)] = []
+            continue
         cached = checked.get(str(path)) if checked is not None else None
         if cached and cached[:4] == before:
             result[str(path)] = cached
@@ -64,6 +90,37 @@ def _sources(roots: list[str], tracked: list[str], checked: dict | None = None) 
         if checked is not None:
             checked[str(path)] = result[str(path)]
     return result
+
+
+def test_only_sources(
+    root: Path, directory: Path, binaries: dict[str, None]
+) -> list[str]:
+    """Expose exclusions only from a complete plan for the published Desktop host."""
+    try:
+        plan = json.loads((directory / "build-plan.json").read_bytes())
+        if plan["version"] != 1 or plan["discoveries"]:
+            return []
+        # A file may be unused by one group but read by another, including
+        # the separate protocol exporter with its own feature selection.
+        protocol = json.loads((root / ".build" / SOURCE_MANIFEST).read_bytes())
+        required = {root / name for name in protocol["files"]}
+        unused = set()
+        covered = set()
+        for entry in plan["groups"].values():
+            if entry.get("scriptRoots") is None:
+                return []
+            covered.update(entry["outputs"])
+            for name, stamp in entry["sources"].items():
+                (unused if stamp == [] else required).add(Path(name))
+        if not covered.issuperset(binaries):
+            return []
+        return sorted(
+            path.relative_to(root).as_posix()
+            for path in unused - required
+            if path.is_relative_to(root)
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
 
 
 def _configuration(
@@ -183,7 +240,7 @@ class DevelopmentBuildPlan:
                         or not all(
                             isinstance(entry.get(name), list)
                             and all(isinstance(path, str) for path in entry[name])
-                            for name in ["roots", "tracked"]
+                            for name in ["roots", "tracked", "scriptRoots"]
                         )
                     ):
                         raise ValueError("invalid cached group inputs")
@@ -219,7 +276,12 @@ class DevelopmentBuildPlan:
                 isinstance(name, str) for name in entry["roots"] + entry["tracked"]
             ):
                 return None
-            sources = _sources(entry["roots"], entry["tracked"], self.checked)
+            sources = _sources(
+                entry["roots"],
+                entry["tracked"],
+                self.checked,
+                script_roots=entry["scriptRoots"],
+            )
             self.before[json.dumps(group)] = sources
             if sources != entry["sources"]:
                 return None
@@ -245,12 +307,14 @@ class DevelopmentBuildPlan:
         key = json.dumps(group)
         previous = self.groups.get(key, {})
         roots = set(previous.get("roots", []))
+        script_roots = set(previous.get("scriptRoots", []))
         discovery = self.discoveries.pop(key, {})
         tracked = set(previous.get("tracked", []))
         tracked.update(discovery.get("tracked", []))
         known_dep_info = discovery.get("depInfo", {})
         dep_info = {}
         artifacts = set()
+        binary_deps = {path.with_suffix(".d") for path in outputs.values()}
         script_aliases = set()
         script_outputs = []
         resolved = {}
@@ -298,10 +362,10 @@ class DevelopmentBuildPlan:
                     dep = artifact.with_name(
                         artifact.name.removeprefix("lib")
                     ).with_suffix(".d")
-                    # Fresh dependency dep-info was captured by the previous
-                    # successful build; only compilations can add source reads.
+                    # Always capture the final transitive rules before excluding
+                    # tests. Fresh intermediate units can reuse prior discovery.
                     if (
-                        not previous or not message.get("fresh")
+                        not previous or not message.get("fresh") or dep in binary_deps
                     ) and dep not in dependency_files:
                         dependency_files.add(dep)
                         stamp = _stamp(dep)
@@ -333,24 +397,32 @@ class DevelopmentBuildPlan:
                     continue
                 # build.rs may track inputs outside its package and the Cargo graph.
                 # Relative paths need its package root, supplied by the artifact.
-                if output.is_file():
-                    base = package_roots.get(message["package_id"])
-                    if base is None:
-                        self.groups.pop(key, None)
-                        return
-                    tracked.add(str(output))
-                    script_outputs.append(output)
-                    paths, _ = build_script_inputs(output)
-                    for name in paths:
-                        path = resolve(str(base / name))
-                        if path.is_dir():
-                            roots.add(str(path))
-                        else:
-                            tracked.add(str(path))
+                base = package_roots.get(message["package_id"])
+                if base is None or not output.is_file():
+                    self.groups.pop(key, None)
+                    return
+                tracked.add(str(output))
+                script_outputs.append(output)
+                paths, variables = build_script_inputs(output)
+                if not paths and not variables:
+                    # Without a rerun directive Cargo watches the entire package.
+                    script_roots.add(str(base))
+                for name in paths:
+                    path = resolve(str(base / name))
+                    if path.is_dir():
+                        roots.add(str(path))
+                        script_roots.add(str(path))
+                    else:
+                        tracked.add(str(path))
         if not roots or not artifacts:
             return
         before = self.before.get(key)
         cutoff = self.started - 1_000_000_000
+        # Each executable's transitive dep-info must be available before
+        # absence from the compiler inputs can be used as evidence.
+        if not binary_deps or any(str(dep) not in dep_info for dep in binary_deps):
+            self.groups.pop(key, None)
+            return
         # First builds often have fresh build-script output. Those inputs already
         # rule out a reusable group, so save discovery without hashing the graph.
         sources = None
@@ -359,7 +431,13 @@ class DevelopmentBuildPlan:
                 stamp is not None and max(stamp[1:3]) > cutoff
                 for stamp in map(_stamp, script_outputs)
             ):
-                sources = _sources(sorted(roots), sorted(tracked), self.checked)
+                sources = _sources(
+                    sorted(roots),
+                    sorted(tracked),
+                    self.checked,
+                    script_roots=sorted(script_roots),
+                    cutoff=cutoff if before is None else None,
+                )
         except OSError:
             self.groups.pop(key, None)
             return
@@ -402,6 +480,7 @@ class DevelopmentBuildPlan:
         self.groups[key] = {
             "outputs": {name: str(path) for name, path in outputs.items()},
             "roots": sorted(roots),
+            "scriptRoots": sorted(script_roots),
             "tracked": sorted(tracked),
             "sources": sources,
             "artifacts": stamps,

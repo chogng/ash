@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from build.lib.aws_lc import ARTIFACT_ROOT, MANIFEST
-from build.lib.development_build import DevelopmentBuildPlan
+from build.lib.development_build import DevelopmentBuildPlan, test_only_sources
 from build.lib import package_binaries
 from build.lib.targets import TARGETS
 
@@ -104,13 +104,15 @@ class DevelopmentBuildTests(unittest.TestCase):
                 messages.append(json.dumps(artifact))
             return subprocess.CompletedProcess(command, 0, "\n".join(messages))
 
-        def build():
+        def build(preload=None):
             return package_binaries.build_binaries(
                 self.root,
                 TARGETS["x86_64-pc-windows-msvc"],
                 dict.fromkeys(names),
                 cargo="cargo",
                 cargo_profile="dev-small",
+                host_build=True,
+                on_rebuilt_binary=preload,
                 plan_directory=self.directory,
             )
 
@@ -129,7 +131,7 @@ class DevelopmentBuildTests(unittest.TestCase):
         ):
             expected = build()
             self.assertEqual(2, len(calls))
-            self.assertEqual(expected, build())
+            self.assertEqual(expected, build(lambda *_: self.fail("fresh binary")))
             self.assertEqual(2, len(calls))
             query.assert_called_once()
             (self.root / "crates/first/src/lib.rs").write_text(
@@ -189,6 +191,80 @@ class DevelopmentBuildTests(unittest.TestCase):
         plan = self.plan()
         self.assertIsNone(plan.reuse(["first"]))
         self.assertEqual(self.outputs["second"], plan.reuse(["second"]))
+
+    def test_only_existing_tests_outside_production_inputs_skip_content_checks(self):
+        source = self.root / "crates/first/src/selector_tests.rs"
+        source.write_text("test v1")
+        self.seed()
+        source.write_text("test v2")
+        plan = self.plan()
+        self.assertEqual(self.outputs["first"], plan.reuse(["first"]))
+        plan.save()
+        source.unlink()
+        plan = self.plan()
+        self.assertIsNone(plan.reuse(["first"]))
+        self.seed()
+        source.write_text("new file")
+        self.assertIsNone(self.plan().reuse(["first"]))
+
+    def test_production_dep_info_wins_over_test_file_names(self):
+        source = self.root / "crates/first/src/selector_tests.rs"
+        source.write_text("included")
+        output = self.outputs["first"]["first"]
+        output.with_suffix(".d").write_text(
+            f"{output}: crates/first/src/lib.rs crates/first/src/selector_tests.rs\n"
+        )
+        self.seed()
+        source.write_text("changed")
+        self.assertIsNone(self.plan().reuse(["first"]))
+
+    def test_missing_dep_info_keeps_test_named_sources(self):
+        source = self.root / "crates/first/src/tests.rs"
+        source.write_text("included")
+        self.outputs["first"]["first"].with_suffix(".d").unlink()
+        self.seed()
+        source.write_text("changed")
+        self.assertIsNone(self.plan().reuse(["first"]))
+
+    def test_watcher_exclusions_require_all_groups_and_the_protocol_exporter(self):
+        files = [
+            "crates/first/src/" + name
+            for name in ("unit_tests.rs", "shared_tests.rs", "export_tests.rs")
+        ]
+        for file in files:
+            (self.root / file).write_text("source")
+        output = self.outputs["second"]["second"]
+        output.with_suffix(".d").write_text(f"{output}: {files[1]}\n")
+        self.seed()
+        binaries = dict.fromkeys(self.outputs)
+        self.assertEqual([], test_only_sources(self.root, self.directory, binaries))
+        protocol = self.root / ".build/protocol-sources.json"
+        protocol.parent.mkdir()
+        protocol.write_text(json.dumps({"files": {files[2]: "hash"}}))
+        self.assertEqual(
+            [files[0]], test_only_sources(self.root, self.directory, binaries)
+        )
+        self.assertEqual(
+            [],
+            test_only_sources(self.root, self.directory, {**binaries, "third": None}),
+        )
+
+    def test_new_production_reference_retires_test_exclusion(self):
+        file = "crates/first/src/tests.rs"
+        source = self.root / file
+        source.write_text("test")
+        self.seed()
+        plan = self.plan()
+        (source.parent / "lib.rs").write_text("mod tests;")
+        self.assertIsNone(plan.reuse(["first"]))
+        output = self.outputs["first"]["first"]
+        output.with_suffix(".d").write_text(
+            f"{output}: crates/first/src/lib.rs {file}\n"
+        )
+        plan.record(["first"], self.outputs["first"], self.messages["first"])
+        plan.save()
+        source.write_text("production")
+        self.assertIsNone(self.plan().reuse(["first"]))
 
     def test_new_and_deleted_source_members_invalidate_the_group(self):
         for deleted in [False, True]:
@@ -353,9 +429,14 @@ class DevelopmentBuildTests(unittest.TestCase):
         extra = self.root / "extra"
         extra.mkdir()
         (extra / "input.rs").write_text("1")
+        assets = self.root / "crates/first/src/assets"
+        assets.mkdir()
+        (assets / "input_tests.rs").write_text("1")
         output = self.root / "target/build/first/output"
         output.parent.mkdir(parents=True)
-        output.write_text("cargo:rerun-if-changed=../../extra\n")
+        output.write_text(
+            "cargo:rerun-if-changed=../../extra\ncargo:rerun-if-changed=src/assets\n"
+        )
         self.messages["first"].append(
             {
                 "reason": "build-script-executed",
@@ -365,6 +446,9 @@ class DevelopmentBuildTests(unittest.TestCase):
         )
         self.seed()
         (extra / "input.rs").write_text("2")
+        self.assertIsNone(self.plan().reuse(["first"]))
+        self.seed()
+        (assets / "input_tests.rs").write_text("2")
         self.assertIsNone(self.plan().reuse(["first"]))
 
     def test_corrupt_cache_is_a_miss(self):

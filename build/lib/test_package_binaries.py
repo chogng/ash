@@ -62,7 +62,7 @@ class BinaryIsolationTests(unittest.TestCase):
                         )
                     callback.assert_not_called()
 
-    def test_core_and_media_build_together_for_development_preparation(self):
+    def test_preload_does_not_change_development_feature_groups(self):
         names = [
             "ash-app-server",
             "ash-code-mode-host",
@@ -73,7 +73,7 @@ class BinaryIsolationTests(unittest.TestCase):
         core, media = names[:2], names[2:]
         for target, profile, host_build, preload, groups in (
             ("aarch64-apple-darwin", "dev-small", True, True, [names]),
-            ("x86_64-pc-windows-msvc", "dev-small", True, False, [names]),
+            ("x86_64-pc-windows-msvc", "dev-small", True, False, [core, media]),
             ("x86_64-pc-windows-msvc", "dev-small", True, True, [core, media]),
             (
                 "aarch64-apple-darwin",
@@ -95,6 +95,31 @@ class BinaryIsolationTests(unittest.TestCase):
             ):
                 self.assert_build_groups(
                     target, profile, host_build, preload, names, groups
+                )
+
+    def test_only_feature_compatible_windows_development_helpers_build_together(self):
+        policies = [
+            "ash-app-tools-verdict",
+            "ash-connectors-catalog",
+            "ash-dictation-policy",
+            "ash-voice-policy",
+        ]
+        usage = [
+            "ash-chatgpt-usage",
+            "ash-glm-usage",
+            "ash-kimi-usage",
+            "ash-supergrok-usage",
+        ]
+        names = ["ash-pdf-worker", *policies, *usage, "ash-computer-use"]
+        for profile, host, requested, expected in (
+            ("dev-small", True, names, [[names[0]], policies, usage, [names[-1]]]),
+            ("dev-small", True, usage[1:2], [usage[1:2]]),
+            ("release", True, names, [[name] for name in names]),
+            ("dev-small", False, names, [[name] for name in names]),
+        ):
+            with self.subTest(profile=profile, host=host, requested=requested):
+                self.assert_build_groups(
+                    "x86_64-pc-windows-msvc", profile, host, True, requested, expected
                 )
 
     def assert_build_groups(self, target, profile, host_build, preload, names, groups):
@@ -176,8 +201,6 @@ class BinaryIsolationTests(unittest.TestCase):
             )
             protocol.assert_called_once_with(root=root, cargo="cargo")
             binary_packages = {
-                "ash-app-server": "ash-app-server",
-                "ash-code-mode-host": "ash-code-mode-host",
                 "ash-livekit-client": "ash-livekit-host",
                 "ash-realtime-voice": "ash-recognizer-host",
                 "ash-voice-host": "ash-audio-host",
@@ -193,7 +216,7 @@ class BinaryIsolationTests(unittest.TestCase):
                     {
                         f"{binary_packages[name]}/host"
                         for name in group
-                        if name in names[2:]
+                        if name in binary_packages
                     },
                 )
                 self.assertEqual(
@@ -210,7 +233,7 @@ class BinaryIsolationTests(unittest.TestCase):
                         for i, flag in enumerate(command)
                         if flag == "--package"
                     ],
-                    [binary_packages[name] for name in group],
+                    [binary_packages.get(name, name) for name in group],
                 )
 
     @patch.dict("build.lib.package_binaries.os.environ", {}, clear=True)

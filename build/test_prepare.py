@@ -189,11 +189,15 @@ class PrepareTests(unittest.TestCase):
             resource.write_text("first")
             args = prepare.parse_arguments([])
             with patch.object(prepare, "package_sources", return_value=[]):
-                original = prepare.development_source_digest(root, args, "target", {})
+                original = prepare.development_source_inputs(
+                    root, args, "target", {}
+                ).digest()
                 frontend.write_text("second content")
                 self.assertEqual(
                     original,
-                    prepare.development_source_digest(root, args, "target", {}),
+                    prepare.development_source_inputs(
+                        root, args, "target", {}
+                    ).digest(),
                 )
                 for unrelated in (
                     editor_backend,
@@ -205,25 +209,59 @@ class PrepareTests(unittest.TestCase):
                     unrelated.write_text("second content")
                     self.assertEqual(
                         original,
-                        prepare.development_source_digest(root, args, "target", {}),
+                        prepare.development_source_inputs(
+                            root, args, "target", {}
+                        ).digest(),
                     )
                 backend.write_text("second content")
-                after_backend = prepare.development_source_digest(
+                after_backend = prepare.development_source_inputs(
                     root, args, "target", {}
-                )
+                ).digest()
                 resource.write_text("second content")
-                after_resource = prepare.development_source_digest(
+                after_resource = prepare.development_source_inputs(
                     root, args, "target", {}
-                )
+                ).digest()
                 (root / "Cargo.lock").write_text("updated lock")
-                after_lock = prepare.development_source_digest(root, args, "target", {})
-                after_protocol = prepare.development_source_digest(
+                after_lock = prepare.development_source_inputs(
+                    root, args, "target", {}
+                ).digest()
+                after_protocol = prepare.development_source_inputs(
                     root, args, "target", {"schemaHash": "updated"}
-                )
+                ).digest()
             self.assertNotEqual(original, after_backend)
             self.assertNotEqual(after_backend, after_resource)
             self.assertNotEqual(after_resource, after_lock)
             self.assertNotEqual(after_lock, after_protocol)
+
+    def test_source_snapshot_can_apply_cargo_discovery_without_accepting_later_edits(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            crate = root / "crates/demo"
+            crate.mkdir(parents=True)
+            test = crate / "unit_tests.rs"
+            lib = crate / "lib.rs"
+            test.write_text("first")
+            lib.write_text("production")
+            args = prepare.parse_arguments([])
+            self.enterContext(
+                patch.object(prepare, "development_source_paths", return_value=[crate])
+            )
+
+            def snapshot():
+                return prepare.development_source_inputs(root, args, "target", {})
+
+            before = snapshot()
+            known = {str(test)}
+            test.write_text("second version")
+            self.assertNotEqual(before.digest(), snapshot().digest())
+            self.assertEqual(before.digest(known), snapshot().digest(known))
+            lib.write_text("production edit while building")
+            self.assertNotEqual(before.digest(known), snapshot().digest(known))
+            before = snapshot()
+            test.unlink()
+            self.assertNotEqual(before.digest(known), snapshot().digest(known))
 
     def test_development_source_digest_ignores_unrelated_git_commit_and_path(
         self,
@@ -261,7 +299,9 @@ class PrepareTests(unittest.TestCase):
                         return_value=SimpleNamespace(returncode=0, stdout="a" * 40),
                     ),
                 ):
-                    first = prepare.development_source_digest(root, args, "target", {})
+                    first = prepare.development_source_inputs(
+                        root, args, "target", {}
+                    ).digest()
                 with (
                     patch.dict(prepare.os.environ, {"PATH": "second"}),
                     patch.object(
@@ -270,7 +310,9 @@ class PrepareTests(unittest.TestCase):
                         return_value=SimpleNamespace(returncode=0, stdout="b" * 40),
                     ),
                 ):
-                    second = prepare.development_source_digest(root, args, "target", {})
+                    second = prepare.development_source_inputs(
+                        root, args, "target", {}
+                    ).digest()
             self.assertEqual(first, second)
 
     def test_reuse_requires_the_current_published_manifest(self) -> None:
@@ -325,23 +367,31 @@ class PrepareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             package = root / "published"
+            file = "crates/demo/src/selector_tests.rs"
+            source = root / file
+            source.parent.mkdir(parents=True)
+            source.write_text("test")
+            args = prepare.parse_arguments([])
+            target = "x86_64-pc-windows-msvc"
             with (
-                patch.object(
-                    prepare, "default_target", return_value="x86_64-pc-windows-msvc"
-                ),
+                patch.object(prepare, "default_target", return_value=target),
                 patch.object(prepare, "load_protocol_metadata", return_value={}),
                 patch.object(
-                    prepare, "development_source_digest", return_value="source"
+                    prepare, "development_source_paths", return_value=[source.parent]
                 ),
+                patch.object(prepare, "test_only_sources", return_value=[file]),
                 patch.object(
                     prepare, "reusable_package", return_value=package
                 ) as reuse,
                 patch.object(prepare, "build_binaries") as build,
             ):
-                result = prepare.prepare_development_package(
-                    prepare.parse_arguments([]), root=root
-                )
+                expected = prepare.development_source_inputs(
+                    root, args, target, {}
+                ).digest({str(source)})
+                source.write_text("changed test only")
+                result = prepare.prepare_development_package(args, root=root)
             self.assertEqual(package, result)
+            self.assertEqual(expected, reuse.call_args.args[1])
             self.assertEqual("sourceDigest", reuse.call_args.kwargs["digest_key"])
             build.assert_not_called()
 
@@ -464,7 +514,9 @@ class PrepareTests(unittest.TestCase):
                 ),
                 patch.object(prepare, "default_target", return_value=spec.target),
                 patch.object(
-                    prepare, "development_source_digest", return_value="source"
+                    prepare,
+                    "development_source_inputs",
+                    return_value=prepare.PackageInputs([], {}),
                 ),
                 patch.object(
                     prepare,

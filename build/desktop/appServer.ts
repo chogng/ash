@@ -1,4 +1,4 @@
-import { type FSWatcher, statSync, watch } from 'node:fs';
+import { type FSWatcher, readFileSync, statSync, watch } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -46,6 +46,21 @@ export function relativeWatchedDirectory(watchRoot: string, directory: string): 
 
 export function shouldRebuildWorkspaceManifest(file: string | null): boolean {
 	return file === 'Cargo.toml' || file === 'Cargo.lock';
+}
+
+/** Only the last successful Desktop build can identify unused test sources. */
+function isTestOnlySource(source: string): boolean {
+	const file = relative(repositoryRoot, source).replaceAll('\\', '/');
+	if (!file.endsWith('.rs') || !file.includes('test')) return false;
+	const directory = resolve(repositoryRoot, '.build/desktop/dev/app-server');
+	try {
+		const index = JSON.parse(readFileSync(join(directory, 'test-only.json'), 'utf8'));
+		const current = JSON.parse(readFileSync(join(directory, 'current.json'), 'utf8'));
+		return current.version === 3 && typeof current.runtime === 'string' && current.runtime === index.runtime
+			&& Array.isArray(index.files) && index.files.includes(file);
+	} catch {
+		return false;
+	}
 }
 
 export async function watchAppServer(options: {
@@ -150,6 +165,9 @@ export async function watchAppServer(options: {
 				const previous = observedFiles.get(source);
 				observedFiles.set(source, stamp);
 				if (stamp === previous || (previous === undefined && stat.mtimeMs < watchStarted && stat.ctimeMs < watchStarted)) return;
+				// An in-flight or failed build may be changing which tests are included.
+				if (watchProducts && !subsecond && !liveBuilder && !building && !fullBuildRequired && !protocolRequested
+					&& isTestOnlySource(source)) return;
 			} catch {
 				observedFiles.delete(source);
 			}

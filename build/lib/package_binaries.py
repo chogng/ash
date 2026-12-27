@@ -28,6 +28,18 @@ INTERNAL_PROGRAMS = {
     for item in read_source_layout()["internalExtensionBinaries"].values()
 }
 
+# On Windows x64 each set has the same dependency features as its standalone
+# builds. Mixing the two sets changes serde_core and serde_json features.
+_WINDOWS_HELPER_GROUPS = (
+    {
+        "ash-app-tools-verdict",
+        "ash-connectors-catalog",
+        "ash-dictation-policy",
+        "ash-voice-policy",
+    },
+    {"ash-chatgpt-usage", "ash-glm-usage", "ash-kimi-usage", "ash-supergrok-usage"},
+)
+
 
 def internal_program_option(name: str) -> str:
     return f"--{name.removeprefix('ash-')}-bin"
@@ -161,11 +173,9 @@ def build_binaries(
         "ash-voice-host",
     }
     host_development = host_build and cargo_profile == "dev-small"
-    # Windows' incremental publisher preloads App Server while media builds.
-    # Preparation can schedule the independent process packages together.
-    joint_media = host_development and not (
-        spec.is_windows and on_rebuilt_binary is not None
-    )
+    # Keep Cargo feature unification identical across preparation and saves.
+    # On Windows the publisher preloads App Server while the media group builds.
+    joint_media = host_development and not spec.is_windows
     # Publish these executables independently without changing their Cargo feature graph.
     local_hosts = {
         "ash-computer-use",
@@ -181,7 +191,17 @@ def build_binaries(
         if media:
             groups.append(media)
         local_hosts -= media_hosts
-    groups.extend([name] for name in missing if name in local_hosts)
+    for name in missing:
+        if name not in local_hosts:
+            continue
+        group = [name]
+        if host_development and spec.target == "x86_64-pc-windows-msvc":
+            for compatible in _WINDOWS_HELPER_GROUPS:
+                if name in compatible:
+                    group = [binary for binary in missing if binary in compatible]
+                    break
+        groups.append(group)
+        local_hosts.difference_update(group)
     # Host and module cover only the units compiled under the caller guard.
     # A separately built consumer of ash-diff must keep full runtime publication.
     certify = True
