@@ -3675,6 +3675,7 @@ test('Chat service projects unique enabled Skills and submits the exact pinned r
 	const selectors = toSkillSelectors((await fake.api.skills.list('cached', 'session-1')).skills);
 
 	assert.deepEqual(selectors, [{
+		hidden: false,
 		name: 'commit',
 		description: 'Draft a commit message',
 		source: 'user:skill-source:test',
