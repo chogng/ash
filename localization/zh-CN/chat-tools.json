@@ -92,6 +92,7 @@
     "chat.tool.markdownPreview": "预览格式化结果",
     "chat.interaction.cancelQuestion": "取消问题",
     "chat.interaction.invalidAnswer": "请输入符合所要求类型和限制的答案。",
+    "chat.interaction.requiredAnswer": "请输入答案。",
     "chat.interaction.chooseAnswer": "请选择答案",
     "chat.interaction.customAnswer": "“{0}”的自定义答案",
     "chat.interaction.customOption": "输入自定义答案",

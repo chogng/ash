@@ -1531,7 +1531,7 @@ test('dragging a group title moves every retained pane without reopening editors
 		assert.equal(source.activePane, activePane);
 		assert.equal(editor.activeGroup, source);
 		assert.equal(panes.length, 3);
-		assert.equal(editor.serializeLayout().type, 'branch');
+		assert.equal(editor.serializeLayout().root.type, 'branch');
 	} finally { dom.window.close(); }
 });
 
@@ -1582,10 +1582,10 @@ test('dropping a tab above its group preserves the zero-valued Up direction and 
 		assert.deepEqual(editor.activeGroup.inputs, [first]);
 		assert.deepEqual(source.inputs, [second]);
 		const layout = editor.saveWorkingSet('upward-drop').layout;
-		const split = layout?.type === 'branch' && layout.children.length === 1 ? layout.children[0] : layout;
+		const split = layout?.root;
 		assert.equal(split?.type, 'branch');
-		assert.equal(split?.type === 'branch' && split.orientation, Orientation.VERTICAL);
-		assert.equal(split?.type === 'branch' && split.children[0]?.type === 'leaf' && split.children[0].data.groupId, editor.activeGroup.id);
+		assert.equal(layout?.orientation, Orientation.VERTICAL);
+		assert.equal(split?.type === 'branch' && split.data[0]?.type === 'leaf' && split.data[0].data.groupId, editor.activeGroup.id);
 		assert.equal(source.domNode.dataset.editorDropDirection, undefined);
 	} finally { dom.window.close(); }
 });
@@ -3942,8 +3942,8 @@ for (const closeEmptyGroups of [true, false]) {
 			assert.equal(populated[1]!.isSticky(populated[1]!.activeInput!), true);
 			if (closeEmptyGroups) {
 				const layout = editor.saveWorkingSet('normalized').layout!;
-				assert.equal(layout.type, 'branch');
-				assert.equal(layout.type === 'branch' && layout.orientation, Orientation.VERTICAL);
+				assert.equal(layout.root.type, 'branch');
+				assert.equal(layout.orientation, Orientation.VERTICAL);
 			}
 			await storage.flush(WillSaveStateReason.SHUTDOWN);
 			await parts.restoreSavedState(true);
@@ -5005,14 +5005,9 @@ test('EditorPart restores nested horizontal and vertical Grid layouts', async ()
 	assert.equal(editor.domNode.querySelectorAll('.ash-split-view-separator-border').length, 2);
 	const saved = editor.saveWorkingSet('nested-grid');
 
-	assert.equal(saved.layout?.type, 'branch');
+	assert.equal(saved.layout?.root.type, 'branch');
 	assert.equal(saved.layout?.orientation, Orientation.HORIZONTAL);
-	assert.equal(saved.layout?.type === 'branch' && saved.layout.children[1]?.type, 'branch');
-	const rightBranch =
-		saved.layout?.type === 'branch' && saved.layout.children[1]?.type === 'branch'
-			? saved.layout.children[1]
-			: undefined;
-	assert.equal(rightBranch?.orientation, Orientation.VERTICAL);
+	assert.equal(saved.layout.root.data[1]?.type, 'branch');
 	const groupIds = saved.groups.map(group => group.id);
 
 	await editor.applyWorkingSet('empty', { preserveFocus: true });
@@ -5023,17 +5018,13 @@ test('EditorPart restores nested horizontal and vertical Grid layouts', async ()
 	);
 	assert.equal(editor.domNode.querySelectorAll('.ash-split-view-separator-border').length, 2);
 	const restored = editor.saveWorkingSet('nested-grid-restored');
-	assert.equal(restored.layout?.type, 'branch');
-	assert.equal(restored.layout?.orientation, Orientation.HORIZONTAL);
-	assert.equal(
-		restored.layout?.type === 'branch' &&
-		restored.layout.children[1]?.type === 'branch' &&
-		restored.layout.children[1].orientation,
-		Orientation.VERTICAL,
-	);
+	assert.deepEqual(restored.layout, saved.layout);
 
+	const oldNode = (node: import('../../../../../services/editor/common/editorWorkingSet.js').EditorLayoutNode, orientation: number): unknown =>
+		node.type === 'leaf' ? { ...node, visible: node.visible !== false, priority: 0 } :
+			{ type: 'branch', priority: 0, orientation, size: node.size, children: node.data.map(child => oldNode(child, 1 - orientation)) };
 	const legacy = JSON.parse(
-		JSON.stringify(saved, (key, value) =>
+		JSON.stringify({ ...saved, layout: oldNode(saved.layout.root, saved.layout.orientation) }, (key, value) =>
 			(key === 'id' || key === 'groupId') && typeof value === 'number' ? `legacy-${value}`
 				: key === 'orientation' ? value === Orientation.VERTICAL ? 'vertical' : 'horizontal'
 					: key === 'priority' ? ['normal', 'low', 'high'][value] : value,
@@ -5067,15 +5058,7 @@ test('EditorPart validates Grid layouts before closing current editors', async (
 	const saved = editor.saveWorkingSet('safe');
 	const invalid = {
 		...saved,
-		layout:
-			saved.layout?.type === 'leaf'
-				? { ...saved.layout, data: { groupId: 'unknown-group' } }
-				: saved.layout?.type === 'branch'
-					? {
-						...saved.layout,
-						children: [{ ...saved.layout.children[0]!, data: { groupId: 'unknown-group' } }],
-					}
-					: undefined,
+		layout: { ...saved.layout, root: { ...saved.layout!.root, data: [{ type: 'leaf', size: 1, data: { groupId: -1 } }] } },
 	} as typeof saved;
 
 	await assert.rejects(editor.applyWorkingSet(invalid), /Editor Grid/);
@@ -7663,6 +7646,22 @@ test('layout listeners observe registered groups throughout grid structure chang
 	assert.deepEqual(layouts.at(-1), editor.groups.map(group => group.id));
 });
 
+test('EditorPart distributes equal groups and splits only the selected group after manual resizing', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	editor.layout({ width: 1200, height: 500 });
+	const first = editor.activeGroup;
+	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
+	const third = editor.addGroup(second.id, GroupDirection.RIGHT);
+	const widths = () => editor.groups.map(group => editor.getSize(group).width);
+	assert.deepEqual(widths(), [400, 400, 400]);
+	editor.setSize(first.id, { width: 300, height: 500 });
+	editor.addGroup(third.id, GroupDirection.RIGHT);
+	assert.deepEqual(widths(), [300, 400, 250, 250]);
+});
+
 test('maximizing a group preserves hidden groups, saved layout and activation recovery', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
@@ -7675,6 +7674,7 @@ test('maximizing a group preserves hidden groups, saved layout and activation re
 	const hidden = editor.addGroup(second.id, GroupDirection.DOWN);
 	editor.setGroupVisible(hidden.id, false);
 	const layout = editor.saveWorkingSet('before').layout;
+	const pane = second.domNode.parentElement;
 	editor.toggleMaximizeGroup(second);
 	assert.equal(editor.hasMaximizedGroup(), true);
 	assert.deepEqual(
@@ -7682,8 +7682,12 @@ test('maximizing a group preserves hidden groups, saved layout and activation re
 		[false, true, false],
 	);
 	assert.equal(context.getContext(second.domNode).getValue('editorPartMaximizedEditorGroup'), true);
-	assert.deepEqual(editor.saveWorkingSet('maximized').layout, layout);
+	const maximized = editor.saveWorkingSet('maximized').layout!;
+	const column = maximized.root.data[1]!;
+	assert.ok(column.type === 'branch' && column.data[0]?.type === 'leaf' && column.data[0].maximized);
 	editor.toggleMaximizeGroup(second);
+	assert.deepEqual(editor.saveWorkingSet('restored').layout, layout);
+	assert.equal(second.domNode.parentElement, pane);
 	assert.equal(editor.hasMaximizedGroup(), false);
 	assert.deepEqual(
 		editor.groups.map(group => editor.isGroupVisible(group.id)),

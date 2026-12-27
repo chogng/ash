@@ -1,6 +1,6 @@
 import './media/partGrid.css';
-import { Dimension, h, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
-import { Orientation, SplitView, type IView } from '../../../../base/browser/ui/splitview/splitview.js';
+import { Dimension, h, isHTMLElement } from '../../../../base/browser/dom.js';
+import { Orientation, SerializableGrid, type GridNodeDescriptor, type ISerializableView } from '../../../../base/browser/ui/grid/grid.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -31,13 +31,7 @@ export interface IPartGridPartFactory {
 	removeIfEmpty(part: IEditorPart): void;
 }
 
-export interface IPartGridView {
-	readonly element: HTMLElement;
-	readonly minimumWidth: number;
-	readonly minimumHeight: number;
-	readonly onDidChange?: Event<number | undefined>;
-	layout(dimension: IDimension): void;
-}
+type PartDescriptor = GridNodeDescriptor<ISerializableView> & { orientation?: Orientation };
 
 interface EdgeCell extends PartGridLocation {
 	size: number;
@@ -46,7 +40,6 @@ interface EdgeCell extends PartGridLocation {
 /** The host arranges its fixed cells. Moving an outer part keeps the inner splits and their sizes alive. */
 export class PartGrid extends Disposable {
 	private static readonly owners = new WeakMap<IEditorPart, PartGrid>();
-	private readonly center = this._register(new DisposableStore());
 	private readonly outer = this._register(new DisposableStore());
 	private readonly members = this._register(new DisposableMap<IEditorPart, DisposableStore>());
 	private readonly dropTarget = this._register(new MutableDisposable<PartGridDropTarget>());
@@ -54,8 +47,8 @@ export class PartGrid extends Disposable {
 	private readonly transferring = new Set<IEditorGroupView>();
 	private readonly motion = this._register(new PartGridMotion());
 	private factory?: IPartGridPartFactory;
-	private content!: IPartGridView;
-	private root!: IPartGridView;
+	private content!: ISerializableView;
+	private root!: SerializableGrid<ISerializableView>;
 	private dimension = new Dimension(0, 0);
 	readonly element: HTMLElement;
 
@@ -96,21 +89,26 @@ export class PartGrid extends Disposable {
 		}));
 	}
 
-	partCell(part: IEditorPart): IPartGridView {
+	partCell(part: IEditorPart): ISerializableView {
 		this.registerPart(part);
-		return { element: part.domNode, minimumWidth: 120, minimumHeight: 119, layout: size => part.layout(size) };
+		return {
+			element: part.domNode,
+			onDidChange: Event.None,
+			minimumWidth: 120, minimumHeight: 119,
+			maximumWidth: Infinity, maximumHeight: Infinity,
+			layout: (width, height) => part.layout(new Dimension(width, height)),
+			setBoundarySashes: sashes => part.setBoundarySashes?.(sashes),
+			toJSON: () => part.groups.map(group => group.id),
+		};
 	}
 
-	arrange(build: () => IPartGridView): void {
-		this.rebuild(() => {
-			this.center.clear();
-			this.content = build();
-		});
+	arrange(build: () => ISerializableView): void {
+		this.rebuild(build);
 	}
 
 	layout(width: number, height: number): void {
 		this.dimension = new Dimension(width, height);
-		this.root.layout(this.dimension);
+		this.root.layout(width, height);
 	}
 
 	createState<T>(save: (part: IEditorPart) => T): IPartGridCellState<T>[] {
@@ -252,64 +250,62 @@ export class PartGrid extends Disposable {
 		await this.moveEditorsIntoNewPart({ edge, reference }, group, inputs);
 	}
 
-	private rebuild(update?: () => void): void {
+	private rebuild(build?: () => ISerializableView): void {
 		const focused = this.element.ownerDocument.activeElement;
 		const restoreFocus = isHTMLElement(focused) && this.element.contains(focused);
 		this.outer.clear();
-		this.element.replaceChildren();
-		update?.();
-		// Assemble children first, then size outer splits before their descendants.
-		const cells = new Map<IEditorPart | undefined, IPartGridView>();
-		const layouts: { split: SplitView; index: number; entry: EdgeCell; }[] = [];
+		if (build) this.content = build();
+		const cells = new Map<IEditorPart, ISerializableView>();
 		const children = new Map<IEditorPart | undefined, IEditorPart[]>();
 		for (const [part, entry] of this.edges) {
+			cells.set(part, this.partCell(part));
 			const siblings = children.get(entry.reference) ?? [];
 			siblings.push(part);
 			children.set(entry.reference, siblings);
 		}
-		for (const reference of [undefined, ...this.edges.keys()].reverse()) {
-			let root = reference ? this.partCell(reference) : this.content;
-			for (const part of children.get(reference) ?? []) {
-				const entry = this.edges.get(part)!;
-				const cell = cells.get(part)!;
-				const leading = entry.edge === 'left' || entry.edge === 'top';
-				const orientation = horizontal(entry.edge) ? Orientation.HORIZONTAL : Orientation.VERTICAL;
-				const branch = this.split(orientation, leading ? cell : root, leading ? root : cell, 'ash-part-grid-edge-split', this.outer);
-				const index = leading ? 0 : 1;
-				this.outer.add(branch.split.onDidSashChange(() => { entry.size = branch.split.getViewLayoutSize(index); }));
-				layouts.push({ split: branch.split, index, entry });
-				root = branch.cell;
-			}
-			cells.set(reference, root);
-		}
-		this.root = cells.get(undefined)!;
-		this.element.append(this.root.element);
-		this.root.layout(this.dimension);
-		for (const { split, index, entry } of layouts.reverse()) split.resizeView(index, entry.size);
-		if (restoreFocus && focused.isConnected) focused.focus({ preventScroll: true });
-	}
 
-	split(orientation: Orientation, leading: IPartGridView, trailing: IPartGridView, className: string, lifetime = this.center) {
-		const horizontal = orientation === Orientation.HORIZONTAL;
-		const element = h(this.element.ownerDocument, 'div', { className: 'ash-part-grid-split ' + className });
-		const split = lifetime.add(new SplitView(element, { orientation, styles: { separatorBorder: 'var(--ash-border)' } }));
-		for (const cell of [leading, trailing]) {
-			const view: IView = {
-				element: cell.element,
-				get minimumSize() { return horizontal ? cell.minimumWidth : cell.minimumHeight; },
-				maximumSize: Infinity,
-				onDidChange: cell.onDidChange ?? Event.None,
-				layout: (size, _offset, cross) => cell.layout(horizontal ? new Dimension(size, cross) : new Dimension(cross, size)),
+		// Each new edge wraps the previous arrangement. Combine consecutive cuts on
+		// the same axis so a single Grid branch owns all their boundaries.
+		const describe = (reference: IEditorPart | undefined, width: number, height: number, size: number,
+			count = children.get(reference)?.length ?? 0): PartDescriptor => {
+			if (!count) return { data: reference ? cells.get(reference)! : this.content, size };
+			const part = children.get(reference)![count - 1]!;
+			const entry = this.edges.get(part)!;
+			const row = horizontal(entry.edge);
+			const orientation = row ? Orientation.HORIZONTAL : Orientation.VERTICAL;
+			const remainder = Math.max(0, (row ? width : height) - entry.size);
+			const edge = describe(part, row ? entry.size : width, row ? height : entry.size, entry.size);
+			const inner = describe(reference, row ? remainder : width, row ? height : remainder, remainder, count - 1);
+			const leading = entry.edge === 'top' || entry.edge === 'left';
+			const ordered = leading ? [edge, inner] : [inner, edge];
+			return {
+				orientation, size,
+				groups: ordered.flatMap(node => 'groups' in node && node.orientation === orientation ? node.groups : [node]),
 			};
-			split.addView(view, { type: 'distribute' });
-		}
-		const cell = {
-			element,
-			get minimumWidth() { return horizontal ? split.minimumSize : Math.max(leading.minimumWidth, trailing.minimumWidth); },
-			get minimumHeight() { return horizontal ? Math.max(leading.minimumHeight, trailing.minimumHeight) : split.minimumSize; },
-			layout: ({ width, height }: IDimension) => split.layout(horizontal ? width : height, horizontal ? height : width),
 		};
-		return { split, cell };
+		const { width, height } = this.dimension;
+		const root = describe(undefined, width, height, width);
+		const grid = this.root = this.outer.add(SerializableGrid.from<ISerializableView>({
+			orientation: root.orientation ?? Orientation.HORIZONTAL, groups: 'groups' in root ? root.groups : [root],
+		}, {
+			proportionalLayout: false, styles: { separatorBorder: 'var(--ash-border)' },
+		}));
+		this.element.append(grid.element);
+		if (this.edges.size) grid.element.classList.add('ash-part-grid-edge-split');
+		const saveSizes = () => {
+			// A persisted edge includes any parts docked to that edge. Fold the
+			// children into their parent in reverse insertion order.
+			const sizes = new Map([...cells].map(([part, view]) => [part, { ...grid.getViewSize(view) }]));
+			for (const [part, entry] of [...this.edges].reverse()) {
+				const axis = horizontal(entry.edge) ? 'width' : 'height';
+				entry.size = sizes.get(part)![axis];
+				if (entry.reference) sizes.get(entry.reference)![axis] += entry.size;
+			}
+		};
+		this.outer.add(grid.onDidSashChange(saveSizes));
+		this.outer.add(grid.onDidSashReset(saveSizes));
+		if (width || height) grid.layout(width, height);
+		if (restoreFocus && focused.isConnected) focused.focus({ preventScroll: true });
 	}
 }
 

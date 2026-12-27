@@ -115,8 +115,14 @@
 	height: var(--ash-sheet-row);
 }
 
-.ash-sheet-row {
+.ash-sheet-rows {
 	position: absolute;
+	inset: var(--ash-sheet-row) 0 auto;
+	overflow-anchor: none;
+}
+
+.ash-sheet-row {
+	position: relative;
 }
 
 .ash-sheet-header {

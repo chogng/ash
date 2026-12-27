@@ -1,6 +1,6 @@
 import { h, addDisposableListener, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { SerializableGrid, type GridDescriptor, type ISerializableView, type SerializedGridDescriptor } from '../../../../base/browser/ui/grid/grid.js';
+import { SerializableGrid, orthogonal, type Orientation, type GridNodeDescriptor, type ISerializableView, type ISerializedNode } from '../../../../base/browser/ui/grid/grid.js';
 import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -23,10 +23,10 @@ import './media/terminal.css';
 import { ConfirmResult } from '../../../../platform/dialogs/common/dialogs.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 
-function layoutFromGrid(node: SerializedGridDescriptor, size = 1): TerminalEditorPaneLayout {
+function layoutFromGrid(node: ISerializedNode, orientation: Orientation, size = 1): TerminalEditorPaneLayout {
 	if (node.type === 'leaf') return { resource: node.data as URI, size };
-	const total = node.children.reduce((sum, child) => sum + child.size, 0);
-	return { orientation: node.orientation, size, children: node.children.map(child => layoutFromGrid(child, total > 0 ? child.size / total : 1 / node.children.length)) };
+	const total = node.data.reduce((sum, child) => sum + child.size, 0);
+	return { orientation, size, children: node.data.map(child => layoutFromGrid(child, orthogonal(orientation), total > 0 ? child.size / total : 1 / node.data.length)) };
 }
 
 /** Hosts the original xterm; disposing a pane releases its DOM lease, not its PTY. */
@@ -136,26 +136,28 @@ export class TerminalEditor extends EditorPane {
 			}));
 			lifetime.add(instance.onDidChangeState(() => this.updateSplitAvailability()));
 			return {
-				element: host, minimumWidth: 120, minimumHeight: 80, maximumWidth: Infinity, maximumHeight: Infinity,
+				element: host, onDidChange: Event.None, minimumWidth: 120, minimumHeight: 80, maximumWidth: Infinity, maximumHeight: Infinity,
 				layout: () => { if (this.visible && instance.xterm?.element.parentElement === host) instance.xterm.fit(); },
 				toJSON: () => resource,
 			};
 		};
 		if (isSplit) {
-			const describe = (node: TerminalEditorPaneLayout): GridDescriptor<ISerializableView> => 'children' in node
-				? { type: 'branch', orientation: node.orientation, size: node.size, children: node.children.map(describe) }
-				: { type: 'leaf', size: node.size, view: createView(node.resource) };
-			const grid = this.grid = lifetime.add(new SerializableGrid(this.element, describe(live), {
+			const describe = (node: TerminalEditorPaneLayout): GridNodeDescriptor<ISerializableView> => 'children' in node
+				? { size: node.size, groups: node.children.map(describe) }
+				: { size: node.size, data: createView(node.resource) };
+			const grid = this.grid = lifetime.add(SerializableGrid.from({ orientation: live.orientation, groups: live.children.map(describe) }, {
 				preserveSplitWeights: true,
 				styles: { separatorBorder: 'var(--ash-contrastBorder, var(--ash-editorGroup-border))' },
 			}));
+			this.element.append(grid.element);
 			grid.element.classList.add('ash-terminal-group');
 			for (const sash of grid.element.querySelectorAll('[role="separator"]')) {
 				sash.setAttribute('aria-label', localize('terminal.group.resize', 'Resize terminal panes'));
 			}
 			lifetime.add(Event.any(grid.onDidSashChange, grid.onDidSashReset)(() => {
 				// Keep the mounted grid and its focused separator during a geometry-only change.
-				const layout = this.renderedLayout = layoutFromGrid(grid.serialize());
+				const { root, orientation } = grid.serialize();
+				const layout = this.renderedLayout = layoutFromGrid(root, orientation);
 				this.input?.setPaneLayout(layout);
 			}));
 		} else {

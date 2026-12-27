@@ -81,7 +81,6 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 			}
 		}));
 		this._register(addDisposableListener(getWindow(this.element), 'resize', () => this.layout()));
-		this._register(addDisposableListener(view.element, 'keydown', event => this.handleKeydown(event)));
 		this._register(addDisposableListener(view.element, 'blur', () => session.cancel()));
 		this._register(addDisposableListener(view.element, 'compositionstart', () => session.cancel()));
 		this._register(addDisposableListener<MouseEvent>(this.list.element, 'mousemove', event => {
@@ -154,45 +153,6 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 		this.anchorGap = gap;
 		this.anchorResize.value = observeResize(anchor, () => this.layout(), { box: 'border-box' });
 		this.layout();
-	}
-
-	private handleKeydown(event: KeyboardEvent): void {
-		if (
-			event.defaultPrevented ||
-			event.isComposing ||
-			!this.readState() ||
-			event.ctrlKey ||
-			event.altKey ||
-			event.metaKey
-		) {
-			return;
-		}
-		switch (event.key) {
-			case 'ArrowDown':
-				stopEvent(event);
-				this.session.selectNext();
-				return;
-			case 'ArrowUp':
-				stopEvent(event);
-				this.session.selectPrevious();
-				return;
-			case 'Enter':
-				if (event.shiftKey) return;
-				if (this.readState()?.selectedIndex === -1) return;
-				stopEvent(event);
-				this.accept();
-				return;
-			case 'Tab':
-				if (event.shiftKey || this.editor.getOption(EditorOption.tabFocusMode)) return;
-				if (this.readState()?.selectedIndex === -1) return;
-				stopEvent(event);
-				this.accept();
-				return;
-			case 'Escape':
-				stopEvent(event);
-				this.session.cancel();
-				return;
-		}
 	}
 
 	private accept(): void {

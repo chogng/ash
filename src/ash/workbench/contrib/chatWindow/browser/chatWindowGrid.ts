@@ -1,8 +1,9 @@
-import { PartGrid, type IPartGridView } from '../../../browser/parts/partGrid/partGrid.js';
+import { PartGrid } from '../../../browser/parts/partGrid/partGrid.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import type { IDimension } from '../../../../base/browser/dom.js';
+import { type IDimension } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
-import { Orientation, type SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
+import { LayoutPriority, Orientation, SerializableGrid, type ISerializedNode, type ISerializableView } from '../../../../base/browser/ui/grid/grid.js';
+import type { IBoundarySashes, Sash } from '../../../../base/browser/ui/sash/sash.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -15,12 +16,15 @@ export class ChatWindowGrid extends Disposable {
 	readonly partGrid: PartGrid;
 	private readonly topology = this._register(new DisposableStore());
 	private readonly composerObserver = this._register(new MutableDisposable());
-	private readonly composerChanged = this._register(new Emitter<number | undefined>());
+	private readonly composerChanged = this._register(new Emitter<undefined>());
 	private readonly layoutChanged = this._register(new Emitter<void>());
 	readonly onDidChangeLayout = this.layoutChanged.event;
 
-	private body!: SplitView;
-	private terminalSplit!: SplitView;
+	private grid!: SerializableGrid<ISerializableView>;
+	private chatView!: ISerializableView;
+	private mainView!: ISerializableView;
+	private terminalView!: ISerializableView;
+	private dimension: IDimension = { width: 0, height: 0 };
 	private stacked = false;
 	private chatVisible = true;
 	private mainVisible = false;
@@ -40,17 +44,20 @@ export class ChatWindowGrid extends Disposable {
 	get terminalPosition(): ChatWindowTerminalPosition { return this._terminalPosition; }
 	get inputOnly(): boolean { return this._inputOnly; }
 	get canToggleConversation(): boolean { return this.chatVisible && this.stacked && this.mainVisible && this.composerHeight > 0; }
-	private get mainIndex(): number { return this.stacked ? 0 : 1; }
-	private get chatIndex(): number { return 1 - this.mainIndex; }
 	private get collapsedHeight(): number { return Math.max(119, this.composerHeight); }
 	get sizes(): { readonly main: number; readonly terminals: number; } {
-		return { main: this.body.getViewLayoutSize(this.mainIndex), terminals: this.terminalSplit.getViewLayoutSize(1) };
+		const main = this.grid.getViewSize(this.mainView);
+		return {
+			main: this.stacked ? main.height : main.width,
+			terminals: this.grid.getViewSize(this.terminalView).height,
+		};
 	}
 
 	setLayoutMode(mode: ChatWindowLayoutMode): void {
 		if (this.mode === mode) return;
+		const { terminals } = this.sizes;
 		this.stacked = mode === ChatWindowLayoutMode.Stacked;
-		this.rebuild();
+		this.rebuild({ main: 0, terminals });
 		this.layoutChanged.fire();
 	}
 
@@ -68,12 +75,12 @@ export class ChatWindowGrid extends Disposable {
 
 	setInputOnly(inputOnly: boolean): void {
 		if (this.inputOnly === inputOnly) return;
-		if (this.canToggleConversation && inputOnly) this.expandedHeight = this.body.getViewLayoutSize(this.chatIndex);
+		if (this.canToggleConversation && inputOnly) this.expandedHeight = this.grid.getViewSize(this.chatView).height;
 		this._inputOnly = inputOnly;
 		this.updateConversation();
 		if (this.canToggleConversation) {
 			const size = inputOnly ? this.collapsedHeight : stackedChatExpandedSize(this.collapsedHeight, this.expandedHeight);
-			this.body.resizeView(this.chatIndex, size);
+			this.grid.resizeView(this.chatView, { height: size });
 		}
 		this.layoutChanged.fire();
 	}
@@ -100,29 +107,30 @@ export class ChatWindowGrid extends Disposable {
 
 	setChatVisible(visible: boolean): void {
 		if (this.chatVisible === visible) return;
+		const { terminals } = this.sizes;
 		this.chatVisible = visible;
-		this.rebuild(this.sizes);
+		this.rebuild({ main: 0, terminals });
 		this.layoutChanged.fire();
 	}
 
 	private setMainVisible(visible: boolean): void {
 		if (this.mainVisible === visible) return;
-		const sizes = this.sizes;
+		const { terminals } = this.sizes;
 		this.mainVisible = visible;
-		this.rebuild({ ...sizes, main: 0 });
+		this.rebuild({ main: 0, terminals });
 		this.layoutChanged.fire();
 	}
 
 	setTerminalsVisible(visible: boolean): void {
 		if (this.terminalsVisible === visible) return;
 		this.terminalsVisible = visible;
-		this.terminalSplit.setViewVisible(1, visible);
+		this.grid.setViewVisible(this.terminalView, visible);
 		this.fitComposer();
 	}
 
 	restoreSizes(sizes: { readonly main: number; readonly terminals: number; }): void {
-		if (this.mainVisible && sizes.main > 0) this.body.resizeView(this.mainIndex, sizes.main);
-		if (this.terminalsVisible && sizes.terminals > 0) this.terminalSplit.resizeView(1, sizes.terminals);
+		if (this.mainVisible && sizes.main > 0) this.grid.resizeView(this.mainView, this.stacked ? { height: sizes.main } : { width: sizes.main });
+		if (this.terminalsVisible && sizes.terminals > 0) this.grid.resizeView(this.terminalView, { height: sizes.terminals });
 		this.fitComposer();
 	}
 
@@ -136,57 +144,90 @@ export class ChatWindowGrid extends Disposable {
 	}
 
 	private fitComposer(): void {
-		if (this.canToggleConversation && this.inputOnly && this.body.getViewLayoutSize(this.chatIndex) !== this.collapsedHeight) {
-			this.body.resizeView(this.chatIndex, this.collapsedHeight);
+		if (this.canToggleConversation && this.inputOnly && this.grid.getViewSize(this.chatView).height !== this.collapsedHeight) {
+			this.grid.resizeView(this.chatView, { height: this.collapsedHeight });
 		}
 	}
 
 	private rebuild(sizes?: { readonly main: number; readonly terminals: number; }): void {
-		this.topology.clear();
 		this.partGrid.arrange(() => {
-			const chat = this.partGrid.partCell(this.chat);
-			const main = this.partGrid.partCell(this.main);
-			const terminal = { ...this.partGrid.partCell(this.terminal), minimumHeight: 100 };
-			const dock = this.chatVisible && !this.stacked && this.mainVisible ? this.terminalPosition : ChatWindowTerminalPosition.FullWidth;
-			const terminalBelow = (cell: IPartGridView) => {
-				const branch = this.partGrid.split(Orientation.VERTICAL, cell, terminal, 'ash-chat-window-terminal-split');
-				this.terminalSplit = branch.split;
-				branch.split.setViewVisible(1, this.terminalsVisible);
-				branch.split.resizeView(1, sizes?.terminals || 180);
-				return branch.cell;
-			};
-			const chatCell = dock === ChatWindowTerminalPosition.UnderChat ? terminalBelow(chat) : chat;
-			const mainCell = dock === ChatWindowTerminalPosition.UnderEditor ? terminalBelow(main) : main;
-			const grid = this;
-			const stackedChat: IPartGridView = {
-				...chat,
-				get minimumHeight() { return grid.collapsedHeight; },
+			this.topology.clear();
+			const host = this;
+			let bodySash: Sash | undefined;
+			let terminalSash: Sash | undefined;
+			const chat = this.chatView = {
+				...this.partGrid.partCell(this.chat),
+				get minimumHeight() { return host.stacked ? host.collapsedHeight : 119; },
 				onDidChange: this.composerChanged.event,
+				setBoundarySashes: (sashes: IBoundarySashes) => { bodySash = sashes.top; },
 			};
-			const body = this.stacked
-				? this.partGrid.split(Orientation.VERTICAL, mainCell, stackedChat, 'ash-chat-window-body')
-				: this.partGrid.split(Orientation.HORIZONTAL, chatCell, mainCell, 'ash-chat-window-body');
-			this.body = body.split;
-			this.body.setViewVisible(this.mainIndex, this.mainVisible);
-			this.body.setViewVisible(this.chatIndex, this.chatVisible);
-			if (this.stacked) {
-				this.body.getSash(0)?.element.setAttribute('aria-label',
+			const main = this.mainView = this.partGrid.partCell(this.main);
+			const terminal = this.terminalView = {
+				...this.partGrid.partCell(this.terminal), priority: LayoutPriority.Low, minimumHeight: 100,
+				setBoundarySashes: (sashes: IBoundarySashes) => { terminalSash = sashes.top; },
+			};
+			const dock = this.chatVisible && !this.stacked && this.mainVisible ? this.terminalPosition : ChatWindowTerminalPosition.FullWidth;
+			const { width, height } = this.dimension;
+			const terminalHeight = sizes?.terminals && (this.chatVisible || this.mainVisible) && sizes.terminals < height ? sizes.terminals : 180;
+			const available = Math.max(0, height - (this.terminalsVisible ? terminalHeight : 0));
+			const extent = this.stacked ? available : width;
+			const mainSize = sizes?.main || extent / 2;
+			const terminalLeaf: ISerializedNode = {
+				type: 'leaf', data: terminal, visible: this.terminalsVisible, size: terminalHeight,
+			};
+			const column = (view: ISerializableView, visible: boolean, size: number, position: ChatWindowTerminalPosition): ISerializedNode => {
+				if (dock !== position) return { type: 'leaf', data: view, visible, size };
+				return {
+					type: 'branch', size,
+					data: [{ type: 'leaf', data: view, size: available }, terminalLeaf],
+				};
+			};
+			const mainCell = column(main, this.mainVisible, mainSize, ChatWindowTerminalPosition.UnderEditor);
+			const chatCell = column(chat, this.chatVisible, Math.max(0, extent - mainSize), ChatWindowTerminalPosition.UnderChat);
+			const body: ISerializedNode = {
+				type: 'branch', size: available, data: [chatCell, mainCell],
+			};
+			const descriptor: ISerializedNode = dock !== ChatWindowTerminalPosition.FullWidth ? body : {
+				type: 'branch', size: width,
+				data: this.stacked ? [mainCell, chatCell, terminalLeaf] : [body, terminalLeaf],
+			};
+			const grid = this.grid = this.topology.add(SerializableGrid.deserialize<ISerializableView>(
+				{ root: descriptor, orientation: dock === ChatWindowTerminalPosition.FullWidth ? Orientation.VERTICAL : Orientation.HORIZONTAL, width, height },
+				{ fromJSON: data => data as ISerializableView },
+				{ proportionalLayout: false, styles: { separatorBorder: 'var(--ash-border)' } },
+			));
+			grid.element.classList.add('ash-chat-window-grid');
+			terminalSash?.element.parentElement?.parentElement?.classList.add('ash-chat-window-terminal-split');
+			// The terminal shares the stacked split but is outside the chat/editor body.
+			chat.element.classList.add('ash-chat-window-body');
+			main.element.classList.add('ash-chat-window-body');
+			if (this.stacked && bodySash) {
+				bodySash.element.setAttribute('aria-label',
 					localize({ bundle: 'ash.workbench', key: 'chatWindow.conversationSash' }, 'Resize Chat'));
-				this.topology.add(this.body.onDidSashChange(() => {
+				this.topology.add(bodySash.onDidEnd(() => {
 					if (!this.canToggleConversation) return;
-					const size = this.body.getViewLayoutSize(this.chatIndex);
+					const size = grid.getViewSize(chat).height;
 					this.setInputOnly(decideStackedChatInputOnly(size, this.collapsedHeight, this.inputOnly));
 					this.fitComposer();
 				}));
-				this.topology.add(this.body.onDidSashReset(() => this.toggleConversation()));
+				this.topology.add(bodySash.onDidReset(() => this.toggleConversation()));
 			}
-			if (dock !== ChatWindowTerminalPosition.FullWidth) return body.cell;
-			const result = terminalBelow(body.cell);
-			this.terminalSplit.setViewVisible(0, this.chatVisible || this.mainVisible);
-			return result;
+			return {
+				element: grid.element,
+				onDidChange: grid.onDidChange,
+				get minimumWidth() { return grid.minimumWidth; },
+				get minimumHeight() { return grid.minimumHeight; },
+				maximumWidth: Infinity, maximumHeight: Infinity,
+				priority: LayoutPriority.High,
+				layout: (width, height) => {
+					this.dimension = { width, height };
+					grid.layout(width, height);
+				},
+				setBoundarySashes: sashes => { grid.boundarySashes = sashes; },
+				toJSON: () => grid.serialize(),
+			};
 		});
 		this.updateConversation();
-		if (this.mainVisible && !sizes?.main) this.body.distributeViewSizes();
-		this.restoreSizes(sizes ?? { main: 0, terminals: 180 });
+		this.fitComposer();
 	}
 }

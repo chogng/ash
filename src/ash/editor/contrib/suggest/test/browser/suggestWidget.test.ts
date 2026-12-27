@@ -168,6 +168,20 @@ test('Completion only accepts Tab when the editor uses it for editing', () => {
 	assert.equal(fixture.model.getText(), 'console');
 });
 
+test('Explicit Tab completion accepts a focused item and leaves the next Tab for focus traversal', () => {
+	using fixture = createFixture('con');
+	fixture.editor.updateOptions({ tabFocusMode: true, tabCompletion: 'on' });
+	accept(fixture.store, fixture.model, 1, [completion('console', 'console', CompletionItemKind.Variable)]);
+	const complete = keyboardEvent(fixture.dom.window, 'Tab');
+	fixture.input.element.dispatchEvent(complete);
+	assert.equal(complete.defaultPrevented, true);
+	assert.equal(fixture.model.getText(), 'console');
+
+	const navigate = keyboardEvent(fixture.dom.window, 'Tab');
+	fixture.input.element.dispatchEvent(navigate);
+	assert.equal(navigate.defaultPrevented, false);
+});
+
 test('Completion snippets route Tab, Shift+Tab, and Escape through Stanza placeholder navigation', () => {
 	const fixture = createFixture('fn');
 	using resources = fixture;

@@ -17,6 +17,10 @@
 	padding: 0;
 }
 
+.ash-list-gap {
+	user-select: none;
+}
+
 .ash-list-fit-content > .ash-scrollbar-viewport {
 	position: relative;
 	max-height: inherit;

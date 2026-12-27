@@ -1,3 +1,8 @@
+import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
+import { CHAT_QUESTION_ANSWER_SCHEME, getChatQuestionAnswerSessionResource } from '../../browser/widget/chatContentParts/chatQuestionAnswerEditor.js';
+import { registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
+import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
+import { IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { ImageResizeService } from '../../../../../platform/imageResize/browser/imageResizeService.js';
 import { IImageResizeService } from '../../../../../platform/imageResize/common/imageResizeService.js';
 import { ChatUserImageAttachmentService, IChatUserImageAttachmentService } from '../../browser/attachments/chatUserImageAttachments.js';
@@ -63,7 +68,6 @@ import assert from 'node:assert/strict';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryServiceShape } from '../../../../../platform/telemetry/common/telemetryUtils.js';
 import { test, suiteTeardown, suite } from 'mocha';
-import { JSDOM } from 'jsdom';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
@@ -108,19 +112,7 @@ import type { IChatToolInvocation } from '../../common/chatService/chatService.j
 
 import { TestConfigurationService } from '../../../../services/configuration/test/common/testServices.js';
 
-const browserEnvironment = new JSDOM('<!doctype html><body></body>');
 setIconResolver(browserEnvironment.window.document, icon => getIconDefinition(icon));
-for (const [name, value] of Object.entries({
-	window: browserEnvironment.window,
-	document: browserEnvironment.window.document,
-	Node: browserEnvironment.window.Node,
-	Element: browserEnvironment.window.Element,
-	HTMLElement: browserEnvironment.window.HTMLElement,
-	Event: browserEnvironment.window.Event,
-})) {
-	Object.defineProperty(globalThis, name, { configurable: true, value });
-}
-
 const inputResources = new DisposableStore();
 inputResources.add(installTestDictationAudio(window));
 suiteTeardown(() => inputResources.dispose());
@@ -132,6 +124,14 @@ class ObservableInputPart extends ChatInputPart {
 	readonly onDidChangeInputForTest = this.onDidChangeInput;
 	inputNotificationsForTest!: IChatInputNotificationService;
 	clientCommandsForTest!: IChatSlashCommandService;
+	codeEditorsForTest!: ICodeEditorService;
+
+	answerModel(id: string) {
+		const host = this.element.querySelector('[data-question-id="' + id + '"]');
+		const editor = this.codeEditorsForTest.listCodeEditors().find(editor => host?.contains(editor.getDomNode()));
+		assert.ok(editor);
+		return editor.getModel()!;
+	}
 }
 
 function inputPart(notifications: TestNotificationService, dictation?: TestDictationCapture, delegate: Partial<ChatInputDelegate> = {}, sharedServices?: InstantiationService, localTranscription?: ILocalTranscriptionModelService & ILocalTranscriptionService, telemetry?: ITelemetryService, layout?: 'compact', mcp?: IMcpServerManagementService): ObservableInputPart {
@@ -241,6 +241,11 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 	}
 	if (!partServices.get(IActionViewItemService).lookUp(MenuId.ChatExecute, MenuId.ChatExecuteQueue)) inputResources.add(partServices.createInstance(ChatQueuePickerRendering));
 	part = partServices.createInstance(ObservableInputPart, container, { executeServerCommand: async () => { throw new Error('Unexpected server command in Code input fixture'); }, ...delegate } as ChatInputDelegate, {} as IContextMenuService, { container: document.body } as IContextViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService, notifications, ChatInputEditors, [], { layout, agentPicker: 'visible', modelPickerPosition: 'leading' });
+	registerCodeEditorServices(partServices);
+	if (!partServices.has(IAgentHostInputCompletionService)) {
+		partServices.registerInstance(IAgentHostInputCompletionService, { onDidChangeConnection: AshEvent.None, getTriggerCharacters: () => [], complete: async () => [] });
+	}
+	part.codeEditorsForTest = partServices.get(ICodeEditorService);
 	part.inputNotificationsForTest = partServices.get(IChatInputNotificationService);
 	part.clientCommandsForTest = partServices.get(IChatSlashCommandService);
 	part.render(state);
@@ -4524,7 +4529,7 @@ suite('chatInput browser component', () => {
 		await page.evaluate(() => window.ashChatInputIntegration.showQuestions());
 		for (const background of ['rgb(30, 30, 30)', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)']) {
 			await page.locator('main').evaluate((element, value) => element.style.setProperty('--ash-editor-background', value), background);
-			await expect(page.getByRole('textbox', { name: 'Your answer' })).toHaveCSS('background-color', background);
+			await expect(page.locator('.ash-chat-question-answer-editor')).toHaveCSS('background-color', background);
 			await expect(page.getByRole('combobox', { name: 'Your choice' })).toHaveCSS('background-color', background);
 		}
 	});
@@ -5891,17 +5896,19 @@ for (const locale of ['en', 'zh-CN']) test(`MCP questions retain required fields
 			},
 		});
 		const form = part.element.querySelector<HTMLFormElement>('.ash-chat-interaction form')!;
-		const name = form.querySelector<HTMLInputElement>('[name="name"]')!;
+		const name = form.querySelector('[data-question-id="name"] .stanza-editor-input')!;
 		const visibility = form.querySelector<HTMLSelectElement>('[name="visibility"]')!;
 		const notify = form.querySelector<HTMLSelectElement>('[name="notify"]')!;
-		assert.equal(name.required, true);
-		assert.equal(form.checkValidity(), false);
+		assert.equal(name.getAttribute('aria-required'), 'true');
+		form.requestSubmit();
+		assert.equal(name.getAttribute('aria-invalid'), 'true');
+		assert.deepEqual(responses, []);
 		assert.equal(visibility.required, false);
 		assert.equal(visibility.value, '');
 		assert.equal(notify.value, '');
 		assert.equal(visibility.options[0].text, locale === 'en' ? 'No answer' : '不作答');
-		name.value = 'Planning';
-		assert.equal(form.checkValidity(), true);
+		part.answerModel('name').setValue('Planning');
+		assert.equal(name.getAttribute('aria-invalid'), 'false');
 		form.requestSubmit();
 		assert.deepEqual(responses, [{ type: 'userInput', response: { answers: { name: { value: 'Planning' } } } }]);
 		notify.value = 'false';
@@ -5931,7 +5938,7 @@ test('Question choices require selection and retain both presets and custom answ
 		});
 		const form = part.element.querySelector<HTMLFormElement>('.ash-chat-interaction form')!;
 		const select = form.querySelector('select')!;
-		const customInput = form.querySelector('input')!;
+		const customInput = form.querySelector('.ash-chat-question-answer-editor')!;
 		assert.match(form.textContent!, /Mode — How should we proceed/);
 		assert.equal(select.options[0].text, '请选择答案');
 		assert.equal(select.options[1].text, 'Plan — Investigate first');
@@ -5942,10 +5949,10 @@ test('Question choices require selection and retain both presets and custom answ
 		form.requestSubmit();
 		select.selectedIndex = 2;
 		select.dispatchEvent(new browserEnvironment.window.Event('change'));
-		assert.equal(customInput.disabled, false);
+		assert.equal(customInput.closest('[hidden]'), null);
 		form.requestSubmit();
 		assert.equal(responses.length, 1);
-		customInput.value = 'Ask first';
+		part.answerModel('mode').setValue('Ask first');
 		form.requestSubmit();
 		assert.deepEqual(responses, [
 			{ type: 'userInput', response: { answers: { mode: { value: 'Plan' } } } },
@@ -5978,14 +5985,14 @@ test('Plan review renders Markdown and resolves the original request with locali
 		const review = part.element.querySelector<HTMLFormElement>('.ash-chat-plan-review')!;
 		assert.equal(review.querySelector('h2')?.textContent, 'Reconnect');
 		assert.equal(review.querySelector('code')?.textContent, 'retry()');
-		assert.equal(review.querySelector('button[type="button"]')?.textContent, '在编辑器中打开计划');
+		assert.equal(review.querySelector(':scope > button[type="button"]')?.textContent, '在编辑器中打开计划');
 		const revise = review.querySelector<HTMLButtonElement>('.ash-chat-interaction-actions button[type="button"]')!;
 		assert.equal(revise.textContent, '继续规划');
 		assert.equal(review.querySelector('button[type="submit"]')?.textContent, '批准并继续');
-		const field = review.querySelector<HTMLTextAreaElement>('.ash-input-box-multiline.ash-input-box-auto > textarea')!;
-		field.value = 'Cover a timeout';
+		const field = part.answerModel('feedback');
+		field.setValue('Cover a timeout');
 		part.render({ ...state });
-		assert.equal(part.element.querySelector('.ash-chat-plan-review textarea'), field);
+		assert.equal(part.answerModel('feedback'), field);
 		revise.click();
 		assert.deepEqual(responses, [{
 			requestId: 'review-plan',
@@ -6052,10 +6059,8 @@ test('MCP type and bounds errors keep the request open for correction', () => {
 	});
 	const form = part.element.querySelector<HTMLFormElement>('.ash-chat-interaction form')!;
 	const fill = (name: string, value: string) => {
-		const input = form.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
-		input.value = value;
-		input.dispatchEvent(new browserEnvironment.window.Event('input'));
-		return input.validity.valid;
+		part.answerModel(name).setValue(value);
+		return form.querySelector('[data-question-id="' + name + '"] .stanza-editor-input')!.getAttribute('aria-invalid') === 'false';
 	};
 	assert.equal(fill('whole', '9007199254740992'), false);
 	assert.equal(fill('decimal', '0x1'), false);
@@ -6094,7 +6099,7 @@ test('Cancelling a question sends its identity without submitting required answe
 			}
 		},
 	});
-	const cancel = part.element.querySelector<HTMLButtonElement>('.ash-chat-interaction form button[type="button"]')!;
+	const cancel = part.element.querySelector<HTMLButtonElement>('.ash-chat-interaction form .ash-chat-interaction-actions button[type="button"]')!;
 	cancel.click();
 	assert.deepEqual(decisions, [{ decision: { type: 'cancelUserInput' }, requestId: 'pending' }]);
 });
@@ -6117,19 +6122,22 @@ test('Question draft survives a fresh offer for the same pending request', () =>
 		interaction, pendingUserInputRequestId: interaction.requestId,
 		conversation: { sessionId: 'session', threadId: 'thread' },
 	};
-	const field = () => part.element.querySelector<HTMLInputElement>('.ash-chat-interaction form input')!;
 	part.render(state);
-	field().value = 'Unsubmitted answer';
-	field().dispatchEvent(new browserEnvironment.window.Event('input'));
+	const original = part.answerModel('answer');
+	assert.equal(original.uri.scheme, CHAT_QUESTION_ANSWER_SCHEME);
+	assert.equal(original.isForSimpleWidget, true);
+	assert.equal(original.getLanguageId(), 'plaintext');
+	assert.equal(getChatQuestionAnswerSessionResource(original.uri)?.toString(), LocalChatSessionUri.forSession('session', 'thread').toString());
+	original.setValue('Unsubmitted answer');
 
 	part.render({ ...state, interaction: undefined });
-	assert.equal(field(), null);
+	assert.equal(original.isDisposed(), true);
 	part.render({ ...state, interaction: { ...interaction } });
-	assert.equal(field().value, 'Unsubmitted answer');
+	assert.equal(part.answerModel('answer').getValue(), 'Unsubmitted answer');
 
 	part.render({ ...state, interaction: undefined, pendingUserInputRequestId: undefined });
 	part.render({ ...state, interaction: { ...interaction } });
-	assert.equal(field().value, '');
+	assert.equal(part.answerModel('answer').getValue(), '');
 });
 
 test('Retired answer forms cannot resolve a replacement interaction or hidden composer', async () => {
@@ -6141,14 +6149,15 @@ test('Retired answer forms cannot resolve a replacement interaction or hidden co
 	};
 	part.render(state);
 	const old = part.element.querySelector<HTMLFormElement>('.ash-chat-interaction form')!;
-	old.querySelector('input')!.value = 'Old answer';
+	part.answerModel('answer').setValue('Old answer');
 	part.render({ ...state, interaction: { ...state.interaction!, requestId: 'next' } });
 	old.dispatchEvent(new browserEnvironment.window.Event('submit', { cancelable: true }));
 	assert.deepEqual(replies, []);
 	const current = part.element.querySelector<HTMLFormElement>('.ash-chat-interaction form')!;
 	part.acceptElicitation();
 	assert.deepEqual(replies, []);
-	current.querySelector('input')!.value = 'Current answer'; part.acceptElicitation();
+	part.answerModel('answer').setValue('Current answer');
+	part.acceptElicitation();
 	assert.deepEqual(replies, [{ type: 'userInput', response: { answers: { answer: { value: 'Current answer' } } } }]);
 	part.setVisible(false); current.requestSubmit();
 	assert.equal(replies.length, 1);

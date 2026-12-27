@@ -29,50 +29,88 @@ export interface EditorGroupWorkingSet {
 	readonly size: number;
 }
 
-export type EditorWorkingSetLayout =
-	| {
-		readonly type: 'leaf';
-		readonly data: { readonly groupId: number; };
-		readonly size: number;
-		readonly visible: boolean;
-		readonly priority: 0 | 1 | 2;
-	}
-	| {
-		readonly type: 'branch';
-		/** Portable Grid orientation: vertical = 0, horizontal = 1. */
-		readonly orientation: 0 | 1;
-		readonly size: number;
-		readonly children: readonly EditorWorkingSetLayout[];
-		readonly priority: 0 | 1 | 2;
-	};
+export type EditorLayoutNode =
+	| { type: 'leaf'; data: { groupId: number }; size: number; visible?: boolean; maximized?: boolean }
+	| { type: 'branch'; data: EditorLayoutNode[]; size: number; visible?: boolean };
 
-/** Validates the whole saved geometry before any live group or pane is moved. */
-export function parseEditorWorkingSetLayout(value: unknown, groupIds: ReadonlySet<number>): EditorWorkingSetLayout {
+export interface EditorWorkingSetLayout {
+	orientation: 0 | 1;
+	width: number;
+	height: number;
+	root: Extract<EditorLayoutNode, { type: 'branch' }>;
+}
+
+/** Read legacy trees only at the storage boundary, before creating any live groups. */
+export function parseEditorWorkingSetLayout(value: unknown, groupIds: ReadonlySet<number>, legacyIds?: Map<string, number>): EditorWorkingSetLayout {
 	const seen = new Set<number>();
-	const visit = (candidate: unknown, parentOrientation: 0 | 1 | undefined, depth: number): EditorWorkingSetLayout => {
-		if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) || depth > 64) throw new TypeError('Invalid Editor Grid layout node');
-		const node = candidate as Record<string, unknown>;
-		const priority = node.priority === 'normal' ? 0 : node.priority === 'low' ? 1 : node.priority === 'high' ? 2 : node.priority;
-		if (!Number.isFinite(node.size) || (node.size as number) < 0 || (priority !== 0 && priority !== 1 && priority !== 2)) {
-			throw new TypeError('Invalid Editor Grid layout geometry');
-		}
+	const record = (candidate: unknown) => {
+		if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new TypeError('Invalid Editor Grid layout node');
+		return candidate as Record<string, unknown>;
+	};
+	const sizeOf = (size: unknown) => {
+		if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) throw new TypeError('Invalid Editor Grid layout geometry');
+		return size;
+	};
+	const source = record(value);
+	const legacy = !('root' in source);
+	const axis = (v: unknown) => legacy && v === 'vertical' ? 0 : legacy && v === 'horizontal' ? 1 : v;
+	const orientation = legacy && source.type === 'leaf' ? 1 : axis(source.orientation);
+	if (orientation !== 0 && orientation !== 1) throw new TypeError('Invalid Editor Grid orientation');
+	let maximized = false;
+	const visit = (candidate: unknown, direction: number, depth: number): EditorLayoutNode => {
+		const node = record(candidate);
+		const size = sizeOf(node.size);
+		if (depth > 64 || (legacy && ![0, 1, 2, 'normal', 'low', 'high'].includes(node.priority as number)) ||
+			(node.visible !== undefined && typeof node.visible !== 'boolean')) throw new TypeError('Invalid Editor Grid layout geometry');
+		const visible = node.visible === false ? { visible: false } : {};
 		if (node.type === 'leaf') {
-			const data = node.data as Record<string, unknown> | undefined;
-			if (typeof node.visible !== 'boolean' || !data || typeof data.groupId !== 'number' || !groupIds.has(data.groupId) || seen.has(data.groupId)) {
+			const id = record(node.data).groupId;
+			const groupId = typeof id === 'string' ? legacyIds?.get(id) : id;
+			if ((legacy && typeof node.visible !== 'boolean') || !isEditorGroupId(groupId) || !groupIds.has(groupId) || seen.has(groupId)) {
 				throw new TypeError('Invalid Editor Grid group reference');
 			}
-			seen.add(data.groupId);
-			return { type: 'leaf', data: { groupId: data.groupId }, size: node.size as number, visible: node.visible, priority };
+			if ((node.maximized !== undefined && typeof node.maximized !== 'boolean') || (node.maximized && (maximized || node.visible === false))) throw new TypeError('Invalid maximized Editor Grid group');
+			seen.add(groupId);
+			if (node.maximized) maximized = true;
+			return { type: 'leaf', data: { groupId }, size, ...visible, ...(node.maximized && { maximized: true }) };
 		}
-		const orientation = node.orientation === 'vertical' ? 0 : node.orientation === 'horizontal' ? 1 : node.orientation;
-		if (node.type !== 'branch' || (orientation !== 0 && orientation !== 1) || orientation === parentOrientation || !Array.isArray(node.children) || !node.children.length) {
-			throw new TypeError('Invalid Editor Grid branch');
-		}
-		return { type: 'branch', orientation, size: node.size as number, priority, children: node.children.map(child => visit(child, orientation, depth + 1)) };
+		const children = legacy ? node.children : node.data;
+		if (node.type !== 'branch' || (legacy && axis(node.orientation) !== direction) || !Array.isArray(children) || !children.length) throw new TypeError('Invalid Editor Grid branch');
+		return { type: 'branch', size, ...visible, data: children.map(child => visit(child, 1 - direction, depth + 1)) };
 	};
-	const layout = visit(value, undefined, 0);
+	const tree = visit(legacy ? source : source.root, orientation, 0);
 	if (!seen.size || seen.size !== groupIds.size) throw new TypeError('Editor Grid layout does not contain every group');
-	return layout;
+	if (!legacy) {
+		if (tree.type !== 'branch') throw new TypeError('Invalid Editor Grid root');
+		return { root: tree, orientation, width: sizeOf(source.width), height: sizeOf(source.height) };
+	}
+	// The old root stored the primary extent. A nested split can supply the missing cross extent.
+	const data = tree.type === 'branch' ? tree.data : [tree];
+	const cross = Math.max(1, ...data.map(child => child.type === 'branch' ? child.data.reduce((sum, item) => sum + item.size, 0) : 0));
+	return { root: { type: 'branch', data, size: cross }, orientation, width: orientation ? tree.size : cross, height: orientation ? cross : tree.size };
+}
+
+/** Prune absent groups and remap retained identities without changing the axis of nested splits. */
+export function projectLayout(layout: EditorWorkingSetLayout, ids: ReadonlySet<number>, mapping?: ReadonlyMap<number, number>): EditorWorkingSetLayout | undefined {
+	const visit = (node: EditorLayoutNode): EditorLayoutNode[] => {
+		if (node.type === 'leaf') {
+			const id = node.data.groupId;
+			return ids.has(id) ? [{ ...node, data: { groupId: mapping?.get(id) ?? id } }] : [];
+		}
+		const data = node.data.flatMap(visit);
+		if (!data.length) return [];
+		if (data.length === 1) {
+			const child = data[0]!;
+			if (child.type === 'leaf') return [{ ...child, size: node.size }];
+			const sum = child.data.reduce((total, item) => total + item.size, 0);
+			return child.data.map(item => ({ ...item, size: sum ? item.size * node.size / sum : node.size / child.data.length }));
+		}
+		return [{ ...node, data }];
+	};
+	const data = layout.root.data.flatMap(visit);
+	if (!data.length) return undefined;
+	if (data.length === 1 && data[0]!.type === 'branch') return { ...layout, orientation: layout.orientation ? 0 : 1, root: data[0]! };
+	return { ...layout, root: { ...layout.root, data } };
 }
 
 /** Serializable editor groups, tabs, preview state, selection, and layout. */
@@ -177,18 +215,8 @@ function migrateWorkingSetGroupIds(value: EditorWorkingSet, lastGroupId: number)
 		ids.set(id, ++nextId);
 		return { ...group, id: nextId };
 	});
-	const migrateLayout = (node: EditorWorkingSetLayout, depth = 0): EditorWorkingSetLayout => {
-		if (!node || typeof node !== 'object' || depth > 64) throw new TypeError('Invalid Editor Grid layout node');
-		if (node.type === 'leaf') {
-			const id: unknown = node.data?.groupId;
-			const groupId = typeof id === 'string' ? ids.get(id) : id;
-			if (!isEditorGroupId(groupId)) throw new TypeError('Invalid Editor Grid group reference');
-			return { ...node, data: { groupId } };
-		}
-		if (node.type !== 'branch' || !Array.isArray(node.children)) throw new TypeError('Invalid Editor Grid branch');
-		return { ...node, children: node.children.map(child => migrateLayout(child, depth + 1)) };
-	};
-	return { ...value, groups, ...(value.layout ? { layout: migrateLayout(value.layout) } : {}) };
+	const layout = value.layout && parseEditorWorkingSetLayout(value.layout, new Set(groups.map(group => group.id!)), ids);
+	return { ...value, groups, layout };
 }
 
 export function isEditorGroupId(value: unknown): value is EditorGroupId {

@@ -1,11 +1,11 @@
 import { Emitter, type Event } from '../../base/common/event.js';
 import { type IDisposable, toDisposable, Disposable } from '../../base/common/lifecycle.js';
-import { type ITextModel } from './model.js';
+import { type ITextModel, shouldSynchronizeModel } from './model.js';
 import { type LanguageFilter, type LanguageSelector, score, selectLanguageIds } from './languageSelector.js';
 import { type URI } from '../../base/common/uri.js';
 import { isNonEmptyArray } from '../../base/common/arrays.js';
 import { assertLanguageId } from './languages/language.js';
-import { type CompletionContext, type CompletionProviderRegistrationOptions, type LanguageCompletionProviderCatalog, type LanguageCompletionProviderCatalogSource, type RegisteredLanguageCompletionProvider, type LanguageCompletionProviderRegistration, languageCompletionProviderMatches, assertLanguageCompletionContext, assertLanguageProviderId, normalizeCompletionProvider, type SyntaxProvider, type RegisteredSyntaxProvider, normalizeSyntaxProvider } from './languages.js';
+import { type CompletionItem, type CompletionItemProvider, type CompletionContext, type CompletionProviderRegistrationOptions, type LanguageCompletionProviderCatalog, type LanguageCompletionProviderCatalogSource, type RegisteredLanguageCompletionProvider, type LanguageCompletionProviderRegistration, languageCompletionProviderMatches, assertLanguageCompletionContext, assertLanguageProviderId, normalizeCompletionProvider, type SyntaxProvider, type RegisteredSyntaxProvider, normalizeSyntaxProvider } from './languages.js';
 
 interface Entry<T> {
 	readonly selector: LanguageSelector;
@@ -213,10 +213,6 @@ export class LanguageFeatureRegistry<T> extends Disposable {
 	}
 }
 
-function shouldSynchronizeModel(model: ITextModel): boolean {
-	return !model.isTooLargeForSyncing() && !model.isForSimpleWidget;
-}
-
 function isBuiltinSelector(selector: LanguageSelector): boolean {
 	if (typeof selector === 'string') {
 		return false;
@@ -231,6 +227,8 @@ interface OwnedLanguageCompletionProvider {
 	readonly owner: object;
 	readonly provider: RegisteredLanguageCompletionProvider;
 }
+
+let completionProviderId = 0;
 
 /** Caller-owned registry with deterministic registration-order provider lookup. */
 export class LanguageCompletionProviderRegistry extends Disposable implements LanguageCompletionProviderCatalogSource {
@@ -252,8 +250,50 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		}));
 	}
 
-	register(provider: CompletionProviderRegistrationOptions): IDisposable {
-		return this.registerMany([provider]);
+	register(...args: [selector: LanguageSelector, provider: CompletionItemProvider] | [provider: CompletionProviderRegistrationOptions]): IDisposable {
+		if (args.length === 1) return this.registerMany(args);
+		const [selector, provider] = args;
+		const languageIds = new Set<string>();
+		selectLanguageIds(selector, languageIds);
+		const originals = new Map<string, CompletionItem>();
+		let nextId = 0;
+		return this.registerMany([{
+			id: `editor.completion.${++completionProviderId}`,
+			selector,
+			languageIds: languageIds.size ? [...languageIds] : ['*'],
+			triggerCharacters: provider.triggerCharacters,
+			async provideCompletionItems(model, position, context, token) {
+				const list = await provider.provideCompletionItems(model, position, context, token);
+				if (!list) return undefined;
+				const ids: string[] = [];
+				const dispose = () => {
+					for (const id of ids) originals.delete(id);
+					list.dispose?.();
+				};
+				try {
+					return {
+						suggestions: list.suggestions.map(item => {
+							const id = String(++nextId);
+							if (!provider.resolveCompletionItem) return { ...item, id };
+							ids.push(id);
+							originals.set(id, item);
+							return { ...item, id, resolveData: id };
+						}),
+						incomplete: list.incomplete,
+						dispose,
+					};
+				} catch (error) {
+					dispose();
+					throw error;
+				}
+			},
+			resolveCompletionItem: provider.resolveCompletionItem ? async (candidate, token) => {
+				const original = originals.get(candidate.id);
+				if (!original) return undefined;
+				const item = await provider.resolveCompletionItem!(original, token);
+				return item && { detail: item.detail, documentation: item.documentation };
+			} : undefined,
+		}]);
 	}
 
 	registerMany(providers: readonly CompletionProviderRegistrationOptions[]): IDisposable {
@@ -291,12 +331,12 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		return Promise.resolve(this.providerCatalog);
 	}
 
-	getProviders(languageId: string, context: CompletionContext): readonly RegisteredLanguageCompletionProvider[] {
+	getProviders(languageId: string, context: CompletionContext, model?: ITextModel): readonly RegisteredLanguageCompletionProvider[] {
 		this.assertNotDisposed();
 		assertLanguageId(languageId);
 		assertLanguageCompletionContext(context);
-		const result = [...this.providers.values()].map(entry => entry.provider).filter(provider => languageCompletionProviderMatches(provider, languageId, context));
-		return Object.freeze([...result, ...(this.parent?.getProviders(languageId, context).filter(provider => !this.providers.has(provider.id)) ?? [])]);
+		const result = [...this.providers.values()].map(entry => entry.provider).filter(provider => languageCompletionProviderMatches(provider, languageId, context, model));
+		return Object.freeze([...result, ...(this.parent?.getProviders(languageId, context, model).filter(provider => !this.providers.has(provider.id)) ?? [])]);
 	}
 
 	getProvider(providerId: string): RegisteredLanguageCompletionProvider | undefined {
@@ -309,6 +349,7 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		const providers = Object.freeze([...this.providers.values()].map(entry => entry.provider).map(provider => Object.freeze({
 			id: provider.id,
 			languageIds: provider.languageIds,
+			...(provider.selector !== undefined ? { selector: provider.selector } : {}),
 			triggerCharacters: provider.triggerCharacters,
 		})));
 		this.catalog = Object.freeze({

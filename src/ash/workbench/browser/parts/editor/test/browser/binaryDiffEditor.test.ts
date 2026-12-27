@@ -34,6 +34,13 @@ test('Binary diff keeps both byte previews and metadata through working-set seri
 	await pane.setInput(restored, new AbortController().signal);
 	pane.layout({ width: 640, height: 480 });
 	assert.equal(dom.window.document.querySelectorAll('.ash-side-by-side-editor .ash-binary-editor-content').length, 2);
+	const sash = dom.window.document.querySelector('.ash-side-by-side-editor > .ash-split-view > .ash-sash')!;
+	const left = dom.window.document.querySelector('.ash-side-by-side-editor-secondary')!.parentElement!;
+	assert.equal(left.style.width, '320px');
+	sash.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+	assert.ok(parseFloat(left.style.width) > 320);
+	sash.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+	assert.equal(left.style.width, '320px');
 	assert.equal(pane.getMetadata(), '4 B ↔ 4 B');
 	pane.clearInput();
 	assert.equal(pane.getMetadata(), undefined);

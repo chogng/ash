@@ -1,7 +1,7 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { IWorkbenchLayoutService, isHorizontal } from '../../../services/layout/browser/layoutService.js';
 import { SplitView, Orientation } from '../../../../base/browser/ui/splitview/splitview.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { ITerminalService, type ITerminalGroup, type ITerminalInstance } from './terminal.js';
@@ -13,7 +13,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onInstancesChanged = this.changed.event;
 	private readonly layoutLifetime = this._register(new MutableDisposable<DisposableStore>());
-	private splitView: SplitView | undefined;
+	private splitView: SplitView<number> | undefined;
 	private readonly panes = new Map<ITerminalInstance, HTMLElement>();
 	private container: HTMLElement | undefined;
 	private visible = false;
@@ -87,7 +87,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 
 	setVisible(visible: boolean): void {
 		this.visible = visible;
-		if (this.splitView) this.splitView.element.hidden = !visible;
+		if (this.splitView) this.splitView.el.hidden = !visible;
 		for (const instance of this.instances) instance.xterm?.setVisible(visible);
 	}
 
@@ -142,16 +142,16 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		if (!this.container) return;
 		const activeElement = this.container.ownerDocument.activeElement;
 		const focusedInstance = this.instances.find(instance => instance.xterm?.element.contains(activeElement));
-		const focusedSash = this.instances.findIndex((_, index) => this.splitView?.getSash(index)?.element === activeElement);
+		const focusedSash = this.instances.findIndex((_, index) => this.splitView?.sashes[index]?.element === activeElement);
 		// Detach before disposing the old layout so xterm's DOM and buffer survive.
 		for (const instance of this.instances) instance.detachFromElement();
 		this.layoutLifetime.clear();
 		this.panes.clear();
 		const lifetime = new DisposableStore();
 		this.layoutLifetime.value = lifetime;
-		const split = lifetime.add(new SplitView(this.container, { proportionalLayout: false, orientation: this.orientation, styles: { separatorBorder: 'var(--ash-contrastBorder, var(--ash-editorGroup-border))' }, }));
+		const split = lifetime.add(new SplitView<number>(this.container, { proportionalLayout: false, orientation: this.orientation, styles: { separatorBorder: 'var(--ash-contrastBorder, var(--ash-editorGroup-border))' }, }));
 		this.splitView = split;
-		split.element.classList.add('ash-terminal-group');
+		split.el.classList.add('ash-terminal-group');
 		for (const instance of this.instances) {
 			const pane = this.container.ownerDocument.createElement('div');
 			pane.className = 'ash-terminal-group-pane';
@@ -160,12 +160,12 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 			instance.attachToElement(pane);
 			lifetime.add(addDisposableListener(pane, 'focusin', () => this.terminals.setActiveInstance(instance)));
 			split.addView({
-				element: pane, minimumSize: this.orientation === Orientation.HORIZONTAL ? 120 : 80, maximumSize: Number.POSITIVE_INFINITY,
+				element: pane, onDidChange: Event.None, minimumSize: this.orientation === Orientation.HORIZONTAL ? 120 : 80, maximumSize: Number.POSITIVE_INFINITY,
 				layout: () => { if (this.visible) instance.xterm?.fit(); },
 			}, { type: 'distribute' });
 		}
 		for (let index = 0; index < this.instances.length - 1; index++) {
-			split.getSash(index)?.element.setAttribute('aria-label', localize('terminal.group.resize', 'Resize terminal panes'));
+			split.sashes[index]?.element.setAttribute('aria-label', localize('terminal.group.resize', 'Resize terminal panes'));
 		}
 		// Desired proportions change through pane operations and user sash input.
 		// Intermediate Grid sizes may clamp the rendered panes; those temporary
@@ -177,7 +177,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		this.layout(this.width, this.height);
 		// Reparenting a surviving screen blurs its textarea; retain its input focus.
 		focusedInstance?.xterm?.focus();
-		if (focusedSash >= 0) split.getSash(focusedSash)?.element.focus();
+		if (focusedSash >= 0) split.sashes[focusedSash]?.element.focus();
 	}
 
 	protected override disposeCore(): void {

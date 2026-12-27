@@ -42,6 +42,7 @@ import { IScreenshotToolService } from '../../../../screenshotTool/browser/scree
 import { convertBufferToScreenshotVariable } from '../../attachments/chatScreenshotContext.js';
 import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
+import type { ITextModel } from '../../../../../../editor/common/model.js';
 import { AgentHostQuestionAnswerCompletions } from './editor/agentHostQuestionAnswerCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
@@ -117,7 +118,7 @@ import { ChatQuestionCarouselPart } from '../chatContentParts/chatQuestionCarous
 import { ChatPlanReviewPart, type PlanReviewDraft } from '../chatContentParts/chatPlanReviewPart.js';
 import { ChatFollowups } from './chatFollowups.js';
 import { renderChatMarkdownPlaintext } from '../chatMarkdownRichContent.js';
-import type { ChatQuestionAnswerDraft } from '../chatContentParts/chatQuestionAnswerEditor.js';
+import type { ChatQuestionAnswerDraft, ChatQuestionAnswerEditor } from '../chatContentParts/chatQuestionAnswerEditor.js';
 import { hasChatAgentPicker, type ChatInputDelegate, type ChatInputState, type IChatInputDraft } from './chatInput.js';
 import { ChatInputEditors, createChatInputUri, type IChatInputEditor, type IChatInputEditorProvider } from './chatInputEditorRegistry.js';
 import { ChatInputPickerResponsiveLayout, type IChatInputPickerResponsiveLayoutItem } from './chatInputPickerResponsiveLayout.js';
@@ -348,6 +349,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	protected readonly onDidChangeInput = this.inputChanges.event;
 	private readonly delegate: ChatInputDelegate;
 	private readonly interactionListeners = this._register(new DisposableStore());
+	private answerEditors: readonly ChatQuestionAnswerEditor[] = [];
 	private renderedInteraction: ChatInputState['interaction'];
 	private questionDraft: { readonly requestId: string; readonly fields: Map<string, ChatQuestionAnswerDraft>; plan?: PlanReviewDraft; } | undefined;
 	private renderedToolIdentity: string | undefined;
@@ -1514,6 +1516,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			SuggestController.get(this.input.codeEditor)?.cancel();
 			CopyPasteController.get(this.input.codeEditor)?.clearWidgets();
 		}
+		for (const answer of this.answerEditors) {
+			SuggestController.get(answer.editor)?.cancel();
+			CopyPasteController.get(answer.editor)?.clearWidgets();
+		}
 		const previous = this.inputLifecycle;
 		this.inputLifecycle = new AbortController();
 		previous.abort();
@@ -1701,11 +1707,16 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	public focusConfirmation(): boolean {
 		if (this.isDisposed || !this.visible || this.interaction.hidden) { return false; }
 		if (this.confirmationCarousel && !this.interaction.contains(this.interaction.ownerDocument.activeElement)) return this.confirmationCarousel.focusCurrentConfirmation();
-		const control = [...this.interaction.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), select:not(:disabled)')]
+		const control = [...this.interaction.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), select:not(:disabled), .ash-chat-question-answer-editor')]
 			.find(element => !element.closest('[hidden]'));
 		if (!control) { return false; }
 		if (this.interaction.contains(this.interaction.ownerDocument.activeElement)) { this.focus(); }
-		else { control.scrollIntoView({ block: 'nearest' }); control.focus({ preventScroll: true }); }
+		else {
+			control.scrollIntoView({ block: 'nearest' });
+			const answer = this.answerEditors.find(answer => answer.domNode === control);
+			if (answer) answer.focus();
+			else control.focus({ preventScroll: true });
+		}
 		return true;
 	}
 
@@ -2617,6 +2628,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.renderedInteraction = interaction;
 		this.toolConfirmation = undefined;
 		this.interactionListeners.clear();
+		this.answerEditors = [];
 		this.interaction.replaceChildren();
 		if (!interaction) {
 			this.interaction.hidden = true;
@@ -2682,13 +2694,17 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 						comments: new Map(),
 					};
 				}
+				const conversation = !this.delegate.draft ? state.conversation : undefined;
+				const sessionResource = conversation && LocalChatSessionUri.forSession(conversation.sessionId, conversation.threadId);
 				const questions = this.interactionListeners.add(plan
-					? this.instantiationService.createInstance(ChatPlanReviewPart, this.element.ownerDocument, request.request, draft.fields, draft.plan!, resolve)
-					: new ChatQuestionCarouselPart(this.element.ownerDocument, request.request, draft.fields, resolve));
+					? this.instantiationService.createInstance(ChatPlanReviewPart, this.interaction, request.request, sessionResource, draft.fields, draft.plan!, resolve)
+					: this.instantiationService.createInstance(ChatQuestionCarouselPart, this.interaction, request.request, sessionResource, draft.fields, resolve));
 				this.interaction.append(questions.domNode);
-				if (state.conversation && !this.delegate.draft && this.input.codeEditor) {
+				this.answerEditors = questions.answerEditors;
+				if (conversation && this.answerEditors.length) {
 					this.interactionListeners.add(this.instantiationService.createInstance(AgentHostQuestionAnswerCompletions,
-						questions.domNode, state.conversation, () => this.visible && !this.state.aiDisabled ? this.inputLifecycle.signal : undefined));
+						conversation.sessionId, (model: ITextModel) => this.visible && !this.state.aiDisabled && this.state.phase !== 'submitting'
+							&& questions.answerEditors.some(answer => answer.editor.getModel() === model)));
 				}
 				break;
 			}

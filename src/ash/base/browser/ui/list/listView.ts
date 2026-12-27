@@ -5,6 +5,7 @@ import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable, MutableDisposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Mimes } from '../../../common/mime.js';
 import { isFiniteNumber } from '../../../common/numbers.js';
+import { getRevealOffset, getVisibleRange, type RangeGeometry, type VirtualRange } from '../../../common/virtualizer.js';
 import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { observeResize } from '../../observer.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
@@ -13,10 +14,10 @@ import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { RangeMap } from './rangeMap.js';
 import { RowCache, type IRow } from './rowCache.js';
 import { CombinedSpliceable } from './splice.js';
-import type { GridRange, GridRows, GridViewport } from './virtualGrid.js';
 import {
 	ListDragOverPosition, ListDragTargetSector,
 	type IListRenderer, type ListAccessibilityProvider, type ListDragAndDrop,
+	type DynamicListOptions,
 	type ListDragOverReaction, type ListDragOverPosition as DragOverPosition,
 	type ListDragTargetSector as DragTargetSector,
 } from './list.js';
@@ -31,8 +32,6 @@ export interface ListViewOptions<T> {
 	readonly handleMouseWheel?: boolean;
 	/** Mount this many neighboring rows for asynchronously rendered content. Defaults to a 200px buffer. */
 	readonly overscanRows?: number;
-	/** A composite view can calculate its row and column windows in a single pass. */
-	readonly getRenderRange?: (rows: GridRows, viewport: GridViewport) => GridRange;
 	/** Allows wide row content to pan while retaining vertical row virtualization. */
 	readonly horizontalScrolling?: boolean;
 	readonly domFocusable?: boolean;
@@ -73,7 +72,19 @@ const DefaultRowHeight = 22;
 export class ListView<T> extends Disposable {
 	readonly element: HTMLDivElement;
 	readonly domNode: HTMLDivElement;
-	private readonly scrollable: ScrollableElement;
+	private readonly scrollable?: ScrollableElement;
+	private readonly dynamic?: DynamicListOptions<T>;
+	private readonly gaps = new Map<number, { end: number; element: HTMLDivElement; }>();
+	private readonly mounted = new Map<string, HTMLElement>();
+	private readonly rowIds = new WeakMap<Element, string>();
+	private range?: VirtualRange;
+	private pins: readonly number[] = [];
+	private buffered = false;
+	private observer?: ResizeObserver;
+	private nativeHeight = Infinity;
+	private measuredWidth?: number;
+	private estimates?: number[];
+	private readonly options: Omit<ListViewOptions<T>, 'renderItem'> | TemplateListViewOptions<T>;
 	private readonly _onDidScroll = this._register(new Emitter<number>());
 	private readonly _onDidRenderRows = this._register(new Emitter<void>());
 	private readonly heightOverrides = new Map<string, number>();
@@ -83,16 +94,17 @@ export class ListView<T> extends Disposable {
 	private _items: readonly T[] = [];
 	private itemIds: readonly string[] = [];
 	private readonly rangeMap = new RangeMap();
-	private readonly rowCache: RowCache<T>;
+	private readonly rowCache?: RowCache<T>;
 	private readonly rowTemplates = new WeakMap<HTMLDivElement, IRow>();
-	private readonly renderers: Map<string, IListRenderer<T, any>>;
+	private readonly renderers = new Map<string, IListRenderer<T, any>>();
 	private readonly spliceable: CombinedSpliceable<{ readonly item: T; readonly id: string; }>;
 
 	readonly onDidScroll: Event<number> = this._onDidScroll.event;
 	readonly onDidRenderRows: Event<void> = this._onDidRenderRows.event;
 
-	constructor(container: HTMLElement, private readonly options: ListViewOptions<T> | TemplateListViewOptions<T>) {
+	constructor(container: HTMLElement, options: ListViewOptions<T> | TemplateListViewOptions<T> | DynamicListOptions<T>) {
 		super();
+		this.options = options;
 		const ownerDocument = container.ownerDocument;
 		this.spliceable = new CombinedSpliceable([
 			{
@@ -113,6 +125,12 @@ export class ListView<T> extends Disposable {
 			},
 			{
 				splice: (start, deleteCount, inserted) => {
+					if (this.estimates) {
+						// Measuring a visible row should never rescan the content of offscreen items.
+						this.estimates = [...this.estimates.slice(0, start),
+							...inserted.map(entry => normalizeHeight(options.getHeight?.(entry.item)) ?? DefaultRowHeight),
+							...this.estimates.slice(start + deleteCount)];
+					}
 					if (options.getId) {
 						this.rangeMap.splice(start, deleteCount, inserted.map((entry, offset) => ({ size: this.itemHeight(entry.item, start + offset) })));
 					} else {
@@ -121,11 +139,22 @@ export class ListView<T> extends Disposable {
 				},
 			},
 		]);
+		if ('supportDynamicHeights' in options) {
+			if (container.localName !== 'div') throw new TypeError('A dynamic list requires a div content element');
+			this.element = container as HTMLDivElement;
+			if (options.ariaLabel) setAriaAttribute(this.element, 'label', options.ariaLabel);
+			this.domNode = options.viewport;
+			if (options.getId) this.estimates = [];
+			this.dynamic = options;
+			this._register(addDisposableListener(this.domNode, 'scroll', () => this._onDidScroll.fire(this.scrollTop)));
+			this._register(toDisposable(() => this.clearNativeRows()));
+			return;
+		}
 		this.element = h(ownerDocument, 'div');
 		this.element.className = 'ash-list';
 		this.element.id = `ash-list-${listSequence++}`;
 		if ('renderers' in options) {
-			this.renderers = new Map(options.renderers.map(renderer => [renderer.templateId, renderer]));
+			for (const renderer of options.renderers) this.renderers.set(renderer.templateId, renderer);
 		} else {
 			const renderer: IListRenderer<T, HTMLDivElement> = {
 				templateId: 'row',
@@ -137,7 +166,7 @@ export class ListView<T> extends Disposable {
 				},
 				disposeTemplate: row => row.replaceChildren(),
 			};
-			this.renderers = new Map([[renderer.templateId, renderer]]);
+			this.renderers.set(renderer.templateId, renderer);
 		}
 		this.rowCache = this._register(new RowCache(this.renderers, ownerDocument));
 		setRole(this.element, options.role ?? 'listbox');
@@ -166,19 +195,260 @@ export class ListView<T> extends Disposable {
 			this._onDidScroll.fire(event.current.top);
 		}));
 		this._register(observeResize([this.domNode], () => {
-			this.scrollable.layout();
+			this.scrollable?.layout();
 			this.renderRows('viewport');
 		}));
 		if (options.dnd) this._register(new ListViewDragAndDrop(this, options.dnd, options.getDragElements ?? ((item) => [item])));
 	}
 
 	updateOptions(options: Pick<ListViewOptions<T>, 'smoothScrolling'>): void {
-		if (options.smoothScrolling !== undefined) this.scrollable.updateOptions({ mouseWheelSmoothScroll: options.smoothScrolling });
+		if (options.smoothScrolling !== undefined) this.scrollable?.updateOptions({ mouseWheelSmoothScroll: options.smoothScrolling });
+	}
+
+	get contentHeight(): number { return this.rangeMap.size; }
+	get geometry(): RangeGeometry { return this.rangeMap; }
+
+	get measurements(): readonly [string, number][] { return [...this.heightOverrides]; }
+
+	/** Batch one frame of measured heights. Changing the wrapping width invalidates offscreen rows too. */
+	measureRows(width: number | undefined, measurements: readonly [string, number][]): boolean {
+		let changed = this.measuredWidth !== width;
+		if (changed) {
+			this.measuredWidth = width;
+			this.heightOverrides.clear();
+		}
+		for (const [id, height] of measurements) {
+			if (this.resolveIndex(id) === undefined || !normalizeHeight(height) || this.heightOverrides.get(id) === height) continue;
+			this.heightOverrides.set(id, height);
+			changed = true;
+		}
+		if (changed) this.remeasureRows(index => this.itemHeight(this._items[index]!, index));
+		return changed;
+	}
+
+	/** Refresh native rows in order so the delegate can read offsets of earlier rows. */
+	remeasureRows(sizeAt: (index: number) => number): void {
+		if (!this.dynamic) throw new Error('Expected a dynamic ListView');
+		this.rangeMap.remeasure(sizeAt);
+		this.resizeGaps();
+	}
+
+	private indexOfTarget(target: Element): number | undefined {
+		let row: Element | null = target;
+		while (row && row.parentElement !== this.element) row = row.parentElement;
+		const id = row ? this.rowIds.get(row) : undefined;
+		return id !== undefined && this.mounted.get(id) === row ? this.resolveIndex(id) : undefined;
+	}
+
+	private invalidateRange(): void {
+		this.range = undefined;
+		this.buffered = false;
+	}
+
+	private observeRows(enabled: boolean): void {
+		if (!enabled) {
+			this.observer?.disconnect();
+			this.observer = undefined;
+			return;
+		}
+		const Resize = this.element.ownerDocument.defaultView?.ResizeObserver;
+		if (this.observer || !Resize || !this.dynamic!.onDidResize) return;
+		this.observer = new Resize(this.dynamic!.onDidResize);
+		this.observer.observe(this.dynamic!.viewport);
+		for (const row of this.mounted.values()) this.observer.observe(row, { box: 'border-box' });
+	}
+
+	private offset(index: number): number {
+		return index === this.rangeMap.count ? this.rangeMap.size : this.rangeMap.positionAt(index);
+	}
+
+	private resizeGaps(): void {
+		this.buffered = false;
+		if (!this.range) return;
+		for (const [start, gap] of this.gaps) this.sizeGap(gap.element, start, gap.end);
+	}
+
+	private sizeGap(element: HTMLElement, start: number, end: number): void {
+		const height = (this.offset(end) - this.offset(start)) + 'px';
+		if (element.style.height !== height) element.style.height = height;
+	}
+
+	private nativeRange(height: number, options: DynamicListOptions<T>): VirtualRange {
+		const previous = this.range;
+		const count = this.rangeMap.count;
+		const top = options.getScrollTop?.() ?? this.scrollTop;
+		const overscan = options.overscan?.() ?? 0;
+		const neighbors = options.neighbors?.() ?? 0;
+		// Keep keyboard neighbors outside the pixel buffer, even beside a very tall row.
+		if (this.buffered && previous && (previous.start === 0 || this.offset(previous.start + neighbors) <= top - overscan / 3)
+			&& (previous.end === count || this.offset(previous.end - neighbors) >= top + height + overscan / 3)) return previous;
+		const range = getVisibleRange(this.rangeMap, top, height, { pixels: overscan, items: neighbors });
+		return count && range.start === count ? { start: count - 1, end: count } : range;
+	}
+
+	private pinnedRows(range: VirtualRange, options: DynamicListOptions<T>, additionalRows?: Iterable<number>): number[] {
+		if (!this.mounted.size && !additionalRows) return [];
+		const doc = this.element.ownerDocument;
+		const active = doc.activeElement;
+		const selection = options.userSelection ? doc.getSelection() : null;
+		const selecting = selection && !selection.isCollapsed;
+		const origin = options.selectionStart?.();
+		const dragStart = origin === undefined ? undefined : this.resolveIndex(origin);
+		let anchor = dragStart;
+		let extent: number | undefined;
+		const pins = new Set<number>();
+		const retain = (index: number, neighbors = 0) => {
+			for (let i = Math.max(0, index - neighbors); i <= Math.min(this.rangeMap.count - 1, index + neighbors); i++) {
+				if (i < range.start || i >= range.end) pins.add(i);
+			}
+		};
+		// An offscreen owner of visible content may have never been mounted.
+		if (additionalRows) for (const index of additionalRows) {
+			if (Number.isInteger(index)) retain(index);
+		}
+		for (const [id, row] of this.mounted) {
+			const index = this.resolveIndex(id);
+			if (index === undefined) continue;
+			if (row.contains(active)) retain(index, options.focusNeighbors);
+			else if (options.keepMounted?.(id)) retain(index);
+			if (selecting) {
+				if (anchor === undefined && row.contains(selection.anchorNode)) anchor = index;
+				if (row.contains(selection.focusNode)) extent = index;
+			}
+		}
+		if (anchor !== undefined || extent !== undefined) {
+			// A drag may reach the viewport edge before the browser moves the selection endpoint.
+			const first = anchor ?? range.start;
+			const last = extent ?? first;
+			const start = Math.min(first, last, dragStart === undefined ? first : range.start);
+			const end = Math.max(first, last, dragStart === undefined ? last : range.end - 1);
+			for (let index = start; index <= end; index++) retain(index, options.focusNeighbors);
+		}
+		return [...pins].sort((a, b) => a - b);
+	}
+
+	private layoutNativeRows(options: DynamicListOptions<T>, height: number, onScroll: boolean): void {
+		if (height === 0) {
+			this.clearNativeRows();
+			return;
+		}
+		const items = this._items;
+		const ids = this.itemIds;
+		const exact = options.getRenderRange?.();
+		const virtual = !!exact || Number.isFinite(height);
+		const range = exact ?? (virtual ? this.nativeRange(height, options) : { start: 0, end: items.length });
+		if (!Number.isInteger(range.start) || !Number.isInteger(range.end) || range.start < 0 || range.start > range.end || range.end > items.length) {
+			throw new RangeError('Invalid List render range');
+		}
+		this.observeRows(virtual);
+		const pins = virtual ? this.pinnedRows(range, options, exact?.additionalRows) : [];
+		this.buffered = virtual && !exact;
+		if (virtual && onScroll && this.range?.start === range.start && this.range.end === range.end && equals(pins, this.pins)) return;
+		const indexes: number[] = [];
+		for (const index of pins) if (index < range.start) indexes.push(index);
+		for (let index = range.start; index < range.end; index++) indexes.push(index);
+		for (const index of pins) if (index >= range.end) indexes.push(index);
+		const pinned = new Set(pins);
+		const retired = [...this.mounted.keys()].filter(id => {
+			const index = this.resolveIndex(id);
+			return index === undefined || (index < range.start || index >= range.end) && !pinned.has(index);
+		});
+		this.removeNativeRows(options, retired);
+
+		const gaps = new Set<number>();
+		let start = 0;
+		const gapTo = (end: number) => {
+			if (start === end) return;
+			const element = this.gaps.get(start)?.element ?? h(this.element.ownerDocument, 'div', {
+				className: 'ash-list-gap', attributes: { 'aria-hidden': 'true' },
+			});
+			this.sizeGap(element, start, end);
+			this.gaps.set(start, { end, element });
+			gaps.add(start);
+		};
+		for (const index of indexes) {
+			gapTo(index);
+			start = index + 1;
+		}
+		gapTo(items.length);
+		for (const [index, gap] of this.gaps) {
+			if (gaps.has(index)) continue;
+			gap.element.remove();
+			this.gaps.delete(index);
+		}
+
+		// Leave retained rows in place to preserve native focus and selection.
+		let next = this.element.firstChild;
+		const place = (element: HTMLElement) => {
+			if (element !== next) {
+				options.beforeLayout?.();
+				this.element.insertBefore(element, next);
+			}
+			next = element.nextSibling;
+		};
+		start = 0;
+		for (const index of indexes) {
+			if (start !== index) place(this.gaps.get(start)!.element);
+			start = index + 1;
+			const id = ids[index] ?? String(index);
+			const item = items[index]!;
+			const previous = this.mounted.get(id);
+			const after = previous && previous === next ? previous.nextSibling : next;
+			const row = options.renderRow(item, index, { onScroll });
+			if (!row) continue;
+			if (row !== previous) {
+				if (previous) {
+					this.observer?.unobserve(previous);
+					previous.remove();
+				}
+				next = after;
+				this.mounted.set(id, row);
+				this.rowIds.set(row, id);
+				this.observer?.observe(row, { box: 'border-box' });
+			}
+			place(row);
+			if (row !== previous) options.onDidMount?.(item);
+		}
+		if (start < items.length) place(this.gaps.get(start)!.element);
+		this.range = range;
+		this.pins = pins;
+		this._onDidRenderRows.fire();
+	}
+
+	private removeNativeRows(options: DynamicListOptions<T>, ids: string[]): void {
+		if (!ids.length) return;
+		options.beforeLayout?.();
+		options.beforeRemove?.(ids);
+		for (const id of ids) {
+			const row = this.mounted.get(id)!;
+			this.observer?.unobserve(row);
+			options.disposeItem(id);
+			row.remove();
+			this.mounted.delete(id);
+		}
+	}
+
+	private clearNativeRows(): void {
+		this.observeRows(false);
+		this.removeNativeRows(this.dynamic!, [...this.mounted.keys()]);
+		for (const gap of this.gaps.values()) gap.element.remove();
+		this.gaps.clear();
+		this.invalidateRange();
+		this.pins = [];
+	}
+
+	withScrollAnchorAtBottom(update: () => void): void {
+		update();
+		this.scrollElement.scrollTop = this.scrollElement.scrollHeight;
+		this.scrollable?.layout();
 	}
 
 	get items(): readonly T[] { return this._items; }
-	indexOfId(id: string): number {
-		return this.options.getId ? this.itemIndexes.get(id) ?? -1 : this.itemIds.indexOf(id);
+	indexOfId(id: string): number { return this.resolveIndex(id) ?? -1; }
+	private resolveIndex(id: string): number | undefined {
+		if (this.options.getId) return this.itemIndexes.get(id);
+		const index = Number(id);
+		return Number.isInteger(index) && index >= 0 && index < this._items.length && String(index) === id ? index : undefined;
 	}
 	clearRetainedRows(): void {
 		for (const retained of this.retainedRows.values()) this.releaseRow(retained.row, retained.item, retained.index);
@@ -186,13 +456,20 @@ export class ListView<T> extends Disposable {
 	}
 
 	layout(height: number): void {
+		if (this.dynamic) {
+			this.nativeHeight = height;
+			this.layoutNativeRows(this.dynamic, height, !!this.range && Number.isFinite(height));
+			return;
+		}
 		this.domNode.style.height = `${height}px`;
+		if (!this.scrollable) return;
 		this.scrollable.layout();
 		this.renderRows();
 		this.scrollable.layout();
 	}
 
 	set items(items: readonly T[]) {
+		if (this.dynamic && this._items === items) return;
 		this.splice(0, this._items.length, items);
 	}
 
@@ -204,9 +481,22 @@ export class ListView<T> extends Disposable {
 			throw new RangeError('List deleteCount must be a non-negative integer');
 		}
 		const boundedDeleteCount = Math.min(deleteCount, this._items.length - start);
+		if (this.dynamic && !boundedDeleteCount && !elements.length) {
+			this.invalidateRange();
+			return [];
+		}
 		const deleteEnd = start + boundedDeleteCount;
 		const deleted = this._items.slice(start, start + boundedDeleteCount);
 		const getId = this.options.getId;
+		if (this.dynamic && !getId) {
+			// Positional rows need neither an ID table nor an estimate object for every empty line.
+			this._items = start === 0 && deleteEnd === this._items.length
+				? elements : [...this._items.slice(0, start), ...elements, ...this._items.slice(deleteEnd)];
+			for (const id of this.heightOverrides.keys()) if (Number(id) >= start) this.heightOverrides.delete(id);
+			this.rangeMap.remeasure(index => this.itemHeight(this._items[index]!, index), this._items.length);
+			this.invalidateRange();
+			return deleted;
+		}
 		const inserted = elements.map((item, index) => ({ item, id: this.itemId(item, start + index) }));
 		if (getId && inserted.length) {
 			const seen = new Set<string>();
@@ -229,6 +519,13 @@ export class ListView<T> extends Disposable {
 		}
 		this.spliceable.splice(start, boundedDeleteCount, inserted);
 
+		if (!this.scrollable) {
+			// Keep a complete input snapshot so repeated viewport passes can skip unchanged items.
+			if (start === 0 && elements.length === this._items.length) this._items = elements;
+			this.invalidateRange();
+			for (const id of this.heightOverrides.keys()) if (!this.itemIndexes.has(id)) this.heightOverrides.delete(id);
+			return deleted;
+		}
 		if (this.isVirtualized) {
 			this.element.style.height = `${this.rangeMap.size}px`;
 		}
@@ -240,7 +537,15 @@ export class ListView<T> extends Disposable {
 		return deleted;
 	}
 
-	rerender(index: number): void {
+	rerender(index?: number): void {
+		if (this.dynamic) {
+			this.layoutNativeRows(this.dynamic, this.nativeHeight, false);
+			return;
+		}
+		if (index === undefined) {
+			this.renderRows();
+			return;
+		}
 		const item = this._items[index];
 		const row = this.row(index) as HTMLDivElement | undefined;
 		if (item === undefined || !row) return;
@@ -251,7 +556,7 @@ export class ListView<T> extends Disposable {
 		}
 		const next = row.nextSibling;
 		const id = this.itemIds[index]!;
-		this.rowCache.transact(() => {
+		this.rowCache?.transact(() => {
 			this.removeRenderedRow(id, this.renderedRows.get(id)!);
 			const replacement = this.createRow(item, index, id);
 			this.positionRow(replacement, index);
@@ -351,7 +656,7 @@ export class ListView<T> extends Disposable {
 		const options = this.options;
 		const templated = 'renderers' in options;
 		const templateId = templated ? options.getTemplateId(item) : 'row';
-		const template = this.rowCache.alloc(templateId).row;
+		const template = this.rowCache!.alloc(templateId).row;
 		const row = template.domNode as HTMLDivElement;
 		this.rowTemplates.set(row, template);
 		if (templated) row.classList.add('ash-list-row');
@@ -420,7 +725,7 @@ export class ListView<T> extends Disposable {
 			this.renderers.get(template.templateId)!.disposeElement?.(item, index, template.templateData,
 				'renderers' in this.options ? { height: this.measuredHeight(index), onScroll } : undefined);
 		} finally {
-			this.rowCache.release(template);
+			this.rowCache!.release(template);
 		}
 	}
 
@@ -435,19 +740,14 @@ export class ListView<T> extends Disposable {
 		this.releaseRow(evicted.row, evicted.item, evicted.index);
 	}
 
-	private renderRange(): { readonly start: number; readonly end: number; } {
+	private renderRange(): VirtualRange {
 		if (!this.isVirtualized) return { start: 0, end: this._items.length };
-		const viewport = this.scrollable.state;
+		const viewport = this.scrollable!.state;
 		if (viewport.height <= 0) return { start: 0, end: 0 };
-		if (this.options.getRenderRange) return this.options.getRenderRange(this.rangeMap, viewport);
-		if (this.options.overscanRows !== undefined) {
-			const start = Math.max(0, this.indexAt(viewport.top) - this.options.overscanRows);
-			const end = Math.min(this._items.length, this.indexAt(viewport.top + viewport.height) + 1 + this.options.overscanRows);
-			return { start, end };
-		}
-		const start = Math.max(0, this.indexAt(Math.max(0, viewport.top - 200)));
-		const end = Math.min(this._items.length, this.indexAt(viewport.top + viewport.height + 200) + 1);
-		return { start, end };
+		// Clamp to a real row before adding neighbors when content shrinks during a scroll.
+		const rows = { count: this._items.length, indexAt: (position: number) => this.indexAt(position) };
+		return getVisibleRange(rows, viewport.top, viewport.height,
+			this.options.overscanRows === undefined ? { pixels: 200 } : { items: this.options.overscanRows });
 	}
 
 	private updateAccessibility(row: HTMLDivElement, item: T, index: number, resetSelection = false): void {
@@ -473,39 +773,50 @@ export class ListView<T> extends Disposable {
 	row(index: number): HTMLElement | undefined {
 		const item = this._items[index];
 		if (item === undefined) return undefined;
-		return this.renderedRows.get(this.itemIds[index]!)?.row;
+		const id = this.itemIds[index] ?? String(index);
+		return this.dynamic ? this.mounted.get(id) : this.renderedRows.get(id)?.row;
 	}
 
-	get scrollTop(): number { return this.scrollable.state.top; }
-	set scrollTop(top: number) {
-		this.scrollable.scrollTo(this.scrollable.state.left, top);
+	hasUnrenderedNeighbor(id: string, direction: 'previous' | 'next'): boolean {
+		const index = this.indexOfId(id);
+		if (index < 0) return false;
+		const neighbor = index + (direction === 'previous' ? -1 : 1);
+		return neighbor >= 0 && neighbor < this._items.length && !this.row(neighbor);
 	}
-	get renderHeight(): number { return this.scrollable.state.height; }
+
+	get scrollTop(): number { return this.scrollable?.state.top ?? this.domNode.scrollTop; }
+	set scrollTop(top: number) {
+		if (this.scrollable) this.scrollable.scrollTo(this.scrollable.state.left, top);
+		else this.domNode.scrollTop = top;
+	}
+	get renderHeight(): number { return this.scrollable?.state.height ?? this.domNode.clientHeight; }
 
 	reveal(index: number, relativeTop?: number): void {
 		if (index < 0 || index >= this._items.length) return;
 		if (!this.isVirtualized) {
 			const row = this.row(index);
-			if (row) this.scrollable.reveal(row);
+			if (row) this.scrollable?.reveal(row);
 			return;
 		}
 		// A recently shown list may still have the scroll bounds of its hidden viewport.
-		this.scrollable.layout();
+		this.scrollable?.layout();
 		const top = this.getElementTop(index);
-		const bottom = top + this.getElementHeight(index);
-		const viewport = this.scrollable.state;
-		if (relativeTop !== undefined) this.scrollable.scrollTo(viewport.left, top - relativeTop * (viewport.height - this.getElementHeight(index)));
-		else if (top < viewport.top) this.scrollable.scrollTo(viewport.left, top);
-		else if (bottom > viewport.top + viewport.height) this.scrollable.scrollTo(viewport.left, bottom - viewport.height);
+		const height = this.getElementHeight(index);
+		const target = relativeTop === undefined
+			? getRevealOffset(this.scrollTop, this.renderHeight, top, top + height, 'direction')
+			: top - relativeTop * (this.renderHeight - height);
+		if (relativeTop !== undefined || target !== this.scrollTop) this.scrollTop = target;
 	}
 
-	get scrollElement(): HTMLElement { return this.scrollable.scrollableElement; }
+	get scrollElement(): HTMLElement { return this.scrollable?.scrollableElement ?? this.domNode; }
 	scrollBy(delta: number): void {
-		this.scrollable.scrollBy(0, delta);
+		if (this.scrollable) this.scrollable.scrollBy(0, delta);
+		else this.domNode.scrollTop += delta;
 	}
 
-	getRowIndex(event: MouseEvent | DragEvent): number | undefined {
+	getRowIndex(event: globalThis.Event): number | undefined {
 		if (!isNode(event.target) || event.target.nodeType !== 1) return undefined;
+		if (this.dynamic) return this.indexOfTarget(event.target as Element);
 		const row = (event.target as Element).closest<HTMLElement>('.ash-list-row');
 		if (!row || row.parentElement !== this.element) return undefined;
 		const index = Number(row.dataset.index);
@@ -514,7 +825,7 @@ export class ListView<T> extends Disposable {
 
 	/** Reflow a virtual list around a row without replacing its items, DOM or focus. */
 	updateElementHeights(anchor: { index: number; offset: number; left: number; }): ScrollableElement['state'] | undefined {
-		if (!this.isVirtualized) return;
+		if (!this.isVirtualized || !this.scrollable) return;
 		this.rangeMap.remeasure(index => this.itemHeight(this._items[index]!, index));
 		this.element.style.height = `${this.rangeMap.size}px`;
 		// Write the geometry before scrollTo forces layout. Attached rows can
@@ -536,7 +847,7 @@ export class ListView<T> extends Disposable {
 	updateElementHeight(index: number, height: number | undefined): void {
 		const item = this._items[index];
 		if (item === undefined) return;
-		const id = this.itemIds[index]!;
+		const id = this.itemIds[index] ?? String(index);
 		if (height === undefined) this.heightOverrides.delete(id);
 		else {
 			const normalized = normalizeHeight(height);
@@ -544,6 +855,10 @@ export class ListView<T> extends Disposable {
 			this.heightOverrides.set(id, normalized);
 		}
 		this.rangeMap.splice(index, 1, [{ size: this.itemHeight(item, index) }]);
+		if (!this.scrollable) {
+			this.resizeGaps();
+			return;
+		}
 		this.scrollable.layout();
 		this.renderRows();
 		this.scrollable.layout();
@@ -566,6 +881,7 @@ export class ListView<T> extends Disposable {
 	getElementHeight(index: number): number {
 		const item = this._items[index];
 		if (item === undefined) return 0;
+		if (this.dynamic) return this.measuredHeight(index);
 		const configured = this.heightOverrides.get(this.itemIds[index]!) ?? normalizeHeight(this.options.getHeight?.(item));
 		if (configured !== undefined) return configured;
 		const measured = this.row(index)?.getBoundingClientRect().height;
@@ -585,7 +901,10 @@ export class ListView<T> extends Disposable {
 		return Math.min(Math.max(0, this.rangeMap.indexAt(position)), this._items.length - 1);
 	}
 
-	private itemHeight(item: T, index: number): number { return this.heightOverrides.get(this.itemIds[index]!) ?? normalizeHeight(this.options.getHeight?.(item)) ?? DefaultRowHeight; }
+	private itemHeight(item: T, index: number): number {
+		const override = this.heightOverrides.size ? this.heightOverrides.get(this.itemIds[index] ?? String(index)) : undefined;
+		return override ?? this.estimates?.[index] ?? normalizeHeight(this.options.getHeight?.(item)) ?? DefaultRowHeight;
+	}
 	private get isVirtualized(): boolean { return this.options.getHeight !== undefined; }
 	private itemId(item: T, index: number): string { return this.options.getId?.(item) ?? String(index); }
 	private setNumericAria(row: HTMLElement, name: string, value: number | undefined): void {

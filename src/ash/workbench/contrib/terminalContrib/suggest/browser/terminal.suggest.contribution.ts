@@ -2,8 +2,12 @@ import { registerEditorToolAction } from '../../../../browser/actions/editorTool
 import { registerSingleton, InstantiationType } from '../../../../../platform/instantiation/common/extensions.js';
 import { ITerminalCompletionService, TerminalCompletionService, type ITerminalCompletion } from './terminalCompletionService.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { addDisposableListener } from '../../../../../base/browser/dom.js';
-import { TerminalSuggestWidget } from './terminalSuggestWidget.js';
+import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { status } from '../../../../../base/browser/ui/aria/aria.js';
+import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
+import type { SimpleCompletionModel } from '../../../../services/suggest/browser/simpleCompletionModel.js';
+import { SimpleSuggestWidget } from '../../../../services/suggest/browser/simpleSuggestWidget.js';
+import './media/terminalSuggestWidget.css';
 import { TerminalSuggestSettingId, type TerminalQuickSuggestions } from '../common/terminalSuggestConfiguration.js';
 import { IExtensionService } from '../../../../services/extensions/common/extensionService.js';
 
@@ -199,7 +203,7 @@ class TerminalSuggestContribution extends Disposable implements ITerminalContrib
 	private triggerCharacter: string | undefined;
 	private composing = false;
 	private screen: IXtermTerminal | undefined;
-	private widget: TerminalSuggestWidget<CompletionPick> | undefined;
+	private widget: SimpleSuggestWidget<SimpleCompletionModel<CompletionPick>> | undefined;
 	private request: AbortController | undefined;
 	constructor(
 		private readonly context: ITerminalContributionContext,
@@ -214,7 +218,8 @@ class TerminalSuggestContribution extends Disposable implements ITerminalContrib
 	) { super(); }
 	xtermReady(screen: IXtermTerminal): void {
 		this.screen = screen;
-		this.widget = this._register(new TerminalSuggestWidget<CompletionPick>(screen, () => this.retire()));
+		const attachment = screen.attachWidget(this);
+		if (attachment) this._register(attachment);
 		void this.extensions.activateByEvent('onTerminal:terminalCompletionProvider').catch(() => undefined);
 		// Only keyboard events initiate automatic suggestions. IME commits,
 		// paste and terminal replies also produce onData and can arrive after a key.
@@ -268,6 +273,18 @@ class TerminalSuggestContribution extends Disposable implements ITerminalContrib
 		this._register(toDisposable(() => this.retire()));
 		bind();
 	}
+	attach(container: HTMLElement): void {
+		const widget = this.widget = this._register(new SimpleSuggestWidget<SimpleCompletionModel<CompletionPick>>(container, {
+			input: this.screen!.raw.textarea!, ariaLabel: localize('terminal.suggest.ariaLabel', 'Terminal suggestions'), rowHeight: 22,
+		}));
+		const instructions = localize('terminal.suggest.instructions', 'Enter inserts without running. Tab completes in the shell. Escape closes suggestions.');
+		const footer = h(container.ownerDocument, 'div', { className: 'ash-terminal-suggest-instructions' }, instructions);
+		widget.element.domNode.classList.add('ash-terminal-suggest');
+		widget.element.domNode.append(footer);
+		this._register(setupLabelHover(footer));
+		this._register(widget.onDidShow(() => status(localize('terminal.suggest.available', '{0} terminal suggestions. {1}', widget.list.items.length, instructions))));
+		this._register(widget.onDidHide(() => { if (this.request) this.retire(); }));
+	}
 	private eligible(): boolean {
 		const instance = this.context.instance;
 		const model = instance.capabilities?.get(TerminalCapability.CommandDetection)?.promptInputModel;
@@ -286,7 +303,8 @@ class TerminalSuggestContribution extends Disposable implements ITerminalContrib
 		this.request?.abort(); this.request = undefined; this.widget?.hide();
 	}
 	private async query(): Promise<void> {
-		if (!this.eligible()) return;
+		const widget = this.widget;
+		if (!widget || !this.eligible()) return;
 		const instance = this.context.instance;
 		const screen = this.screen!;
 		const capability = instance.capabilities!.get(TerminalCapability.CommandDetection)!;
@@ -299,16 +317,27 @@ class TerminalSuggestContribution extends Disposable implements ITerminalContrib
 			&& instance.xterm === screen && instance.processId === processId && instance.profile.profileId === profileId
 			&& instance.capabilities?.get(TerminalCapability.CommandDetection) === capability
 			&& model.value === prefix && model.cursorIndex === cursor && (capability.cwd ?? instance.cwd ?? instance.initialCwd) === cwd;
+		const selection = widget.onDidSelect(({ item }) => {
+			if (!valid() || item.isValid?.() === false) { this.retire(); return; }
+			this.retire();
+			void instance.sendText(item.inputData, false).catch(() => undefined);
+		});
+		request.signal.addEventListener('abort', () => selection.dispose(), { once: true });
 		let items = historyPicks(new TerminalCommandHistory(this.configuration, this.storage), profileId, prefix, cursor);
 		const publish = (): void => {
-			if (!valid()) return;
-			this.widget?.show(items, item => {
-				if (!valid() || item.isValid?.() === false) {
-					this.retire();
-					return;
-				}
-				this.retire();
-				void instance.sendText(item.inputData, false).catch(() => undefined);
+			if (!items.length || !valid()) return;
+			const bounds = screen.element.querySelector('.xterm-screen')?.getBoundingClientRect();
+			const parent = widget.element.domNode.parentElement?.getBoundingClientRect();
+			if (!bounds || !parent) return;
+			const { raw } = screen;
+			const buffer = raw.buffer.active;
+			const height = bounds.height / raw.rows;
+			const selected = widget.getFocusedItem()?.index ?? 0;
+			widget.setCompletionModel({ items });
+			widget.showSuggestions(selected, false, true, {
+				left: bounds.left - parent.left + buffer.cursorX * bounds.width / raw.cols,
+				top: bounds.top - parent.top + (buffer.baseY + buffer.cursorY - buffer.viewportY) * height,
+				height,
 			});
 		};
 		publish();

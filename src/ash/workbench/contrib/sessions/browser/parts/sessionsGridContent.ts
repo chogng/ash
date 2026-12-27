@@ -16,7 +16,7 @@ import './media/sessionsGridContent.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { ISessionGridPane } from '../../../../services/sessions/browser/sessionGridPane.js';
 import type { ISessionView, ISessionsPartService } from '../../../../services/sessions/browser/sessionsPartService.js';
 import { ISessionsService } from '../sessionsService.js';
@@ -29,7 +29,6 @@ import { ISessionPaneFactory, SessionView, type ISessionPane, type ISessionsConv
 import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGridLayout.js';
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../../browser/parts/sessions/sessionGridState.js';
 import { Direction, type IView } from '../../../../../base/browser/ui/grid/grid.js';
-import type { IPositionedRectangle } from '../../../../../base/browser/geometry.js';
 import { Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
@@ -317,7 +316,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			getResource: () => getSessionChatResource(view.currentSelection),
 			didReturn: () => this.options.returnToGrid(view.currentSelection),
 			setVisible: visible => { if (!view.isDisposed) view.setVisible(visible); },
-			layout: ({ width, height }) => view.layout({ top: 0, left: 0, width, height }),
+			layout: ({ width, height }) => view.layout(width, height),
 			focus: window => {
 				view.focus();
 				this.markDetachedViewViewed(view, window.window.document);
@@ -344,6 +343,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			mount,
 			placeholder: {
 				element: placeholder,
+				onDidChange: Event.None,
 				minimumWidth: view.minimumWidth,
 				maximumWidth: view.maximumWidth,
 				minimumHeight: view.minimumHeight,
@@ -731,6 +731,7 @@ function bindAgentSession(pane: ISessionsConversationPane, selection: SessionsVi
 }
 
 class SessionsChatEmptyView extends Disposable implements IView {
+	readonly onDidChange = Event.None;
 	readonly element: HTMLDivElement;
 	readonly minimumWidth = 0;
 	readonly maximumWidth = Number.POSITIVE_INFINITY;
@@ -754,7 +755,7 @@ class SessionsChatEmptyView extends Disposable implements IView {
 		this.update('ready', undefined);
 	}
 
-	layout(_bounds: IPositionedRectangle): void { }
+	layout(): void { }
 
 	update(state: ISessionsManagementService['state'], error: string | undefined): void {
 		this.element.setAttribute('aria-busy', String(state === 'loading'));

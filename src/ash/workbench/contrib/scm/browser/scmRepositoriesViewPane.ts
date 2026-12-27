@@ -1,8 +1,8 @@
-import { defaultCountBadgeStyles, defaultListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { WorkbenchList } from '../../../../platform/list/browser/listService.js';
+import { defaultCountBadgeStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
-import { List } from '../../../../base/browser/ui/list/listWidget.js';
 import { DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
@@ -25,7 +25,7 @@ interface RepositoryRow {
 
 /** Repository selection shared by Changes, Graph and the status bar. */
 export class SCMRepositoriesViewPane extends ViewPane {
-	private readonly list: List<ISCMRepository>;
+	private readonly list: WorkbenchList<ISCMRepository>;
 	private readonly providerListeners = this._register(new DisposableMap<string, IDisposable>());
 	private readonly rowResources = this._register(new DisposableMap<HTMLElement, DisposableStore>());
 	private readonly rows = new Map<string, RepositoryRow>();
@@ -43,13 +43,12 @@ export class SCMRepositoriesViewPane extends ViewPane {
 	) {
 		super(container, { ...options, minimumBodySize: 44 });
 		this.contentElement.classList.add('ash-scm-repositories');
-		this.list = this._register(new List<ISCMRepository>(this.contentElement, {
-			styles: defaultListStyles,
+		this.list = this._register(new WorkbenchList<ISCMRepository>('SCMRepositories', this.contentElement, {
+			configurationService,
+			selectionNavigation: false,
+			openOnSingleClick: true,
 			ariaLabel: localize('scm.repositories.label', 'Source control repositories'),
-			domFocusable: true,
-			keyboardNavigation: true,
 			focusOnMouseMove: false,
-			loopNavigation: false,
 			getId: repository => repository.id,
 			accessibilityProvider: { getAriaLabel: repository => this.repositoryDescription(repository) },
 			reuseRows: true,
@@ -71,19 +70,13 @@ export class SCMRepositoriesViewPane extends ViewPane {
 		this.statusDomNode.className = 'ash-scm-repositories-status ash-aria-live';
 		this.statusDomNode.setAttribute('role', 'status');
 		this.contentElement.append(this.statusDomNode);
-		this._register(this.list.onDidAccept(event => void this.selectRepository(event.item)));
+		this._register(this.list.onDidOpen(event => void this.selectRepository(event.element)));
 		this._register(this.list.onDidChangeSelection(event => {
 			// Keyboard navigation moves focus; the shared repository changes only on acceptance.
 			if (event.browserEvent) this.updateSelection();
 		}));
 		this._register(this.list.onDidChangeActive(() => {
 			for (const repository of this.list.items) this.updateRepository(repository);
-		}));
-		this._register(addDisposableListener(this.list.element, 'keydown', event => {
-			if (event.key !== 'Enter' && event.key !== ' ') return;
-			event.preventDefault();
-			event.stopPropagation();
-			this.list.acceptActive(event);
 		}));
 		this._register(scmService.onDidAddRepository(() => this.syncRepositories()));
 		this._register(scmService.onDidRemoveRepository(() => this.syncRepositories()));

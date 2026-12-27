@@ -2,7 +2,7 @@ import { Orientation } from '../../base/browser/ui/sash/sash.js';
 import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, getWindow, h } from '../../base/browser/dom.js';
 import { Dimension, type IDimension } from '../../base/browser/dom.js';
-import { Direction, SerializableGrid, type SerializedGridDescriptor } from '../../base/browser/ui/grid/grid.js';
+import { Direction, SerializableGrid, type ISerializedGrid, type ISerializedNode } from '../../base/browser/ui/grid/grid.js';
 import { isAncestorOfActiveElement } from '../../base/browser/focus.js';
 import { Emitter } from '../../base/common/event.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
@@ -291,7 +291,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 				partId,
 				new PartView(partId, part, {
 					snap: isSnappableWorkbenchPart(partId),
-					priority: part instanceof ChatHostPart ? () => part.priority : undefined,
+					priority: partId === 'editor' ? () => EDITOR_LAYOUT_PRIORITY : part instanceof ChatHostPart ? () => part.priority : undefined,
 				}),
 			);
 		}
@@ -446,7 +446,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		this.gridChangeHandle.clear();
 		this.gridHandle.clear();
 		this.grid = SerializableGrid.deserialize(
-			this.domNode,
 			createWorkbenchGridDescriptor(
 				this.views,
 				dimension,
@@ -459,10 +458,11 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			),
 			{ fromJSON: data => this.view(parseWorkbenchPartId(data)) },
 			{
-				sashPresentation: gridGapSashPresentation(this.partGap),
+				proportionalLayout: false, sashPresentation: gridGapSashPresentation(this.partGap),
 				edgeSnapping: true,
 			},
 		);
+		this.domNode.append(this.grid.element);
 		this.gridHandle.value = this.grid;
 		this.grid.setViewVisible(
 			this.view('statusbar'),
@@ -904,13 +904,12 @@ function createWorkbenchGridDescriptor(
 	editorVisible = true,
 	bannerVisible = false,
 	auxiliaryBarMaximized = false,
-): SerializedGridDescriptor {
+): ISerializedGrid {
 	const leaf = (
 		partId: WorkbenchPartId,
 		size: number,
 		visible = true,
-		priority: LayoutPriority = LayoutPriority.Normal,
-	): SerializedGridDescriptor => {
+	): ISerializedNode => {
 		// Keep ordinary sizes in the descriptor even when the Auxiliary Bar covers these Parts.
 		if (auxiliaryBarMaximized) {
 			switch (partId) {
@@ -921,7 +920,7 @@ function createWorkbenchGridDescriptor(
 				case 'editor': visible = false; break;
 			}
 		}
-		return { type: 'leaf', data: partId, size, visible, priority };
+		return { type: 'leaf', data: partId, size, visible };
 	};
 	const titlebarHeight = requiredView(views, 'titlebar').minimumHeight;
 	const bannerHeight = requiredView(views, 'banner').minimumHeight;
@@ -943,7 +942,7 @@ function createWorkbenchGridDescriptor(
 		(state.sidebar.visible ? state.sidebar.width : 0) -
 		(state.auxiliarybar.visible ? state.auxiliarybar.width : 0),
 	);
-	const primary: SerializedGridDescriptor[] =
+	const primary: ISerializedNode[] =
 		sideBarLocation === 'left'
 			? [
 				leaf('activitybar', activitybarWidth, activityBarLocation === ActivityBarPosition.DEFAULT),
@@ -963,39 +962,30 @@ function createWorkbenchGridDescriptor(
 		'editor',
 		horizontalPanel && !chat ? editorHeight : Math.max(0, contentWidth - (state.chat.visible && editorVisible ? chatWidth : 0)),
 		editorVisible,
-		EDITOR_LAYOUT_PRIORITY,
 	);
 	const panel = leaf('panel', horizontalPanel ? panelHeight : state.panel.width, state.panel.visible);
 	const chatOnRight = sideBarLocation === 'left';
 	const editorParts = chat ? (chatOnRight ? [editor, chat] : [chat, editor]) : [editor];
-	const editorSection: SerializedGridDescriptor = chat ? {
+	const editorSection: ISerializedNode = chat ? {
 		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
 		size: editorHeight,
-		priority: EDITOR_LAYOUT_PRIORITY,
-		children: editorParts,
+		data: editorParts,
 	} : editor;
-	const center: SerializedGridDescriptor[] = horizontalPanel ? [{
+	const center: ISerializedNode[] = horizontalPanel ? [{
 		type: 'branch',
-		orientation: Orientation.VERTICAL,
 		size: centerWidth,
-		priority: EDITOR_LAYOUT_PRIORITY,
-		children: state.panel.position === Position.TOP ? [panel, editorSection] : [editorSection, panel],
+		data: state.panel.position === Position.TOP ? [panel, editorSection] : [editorSection, panel],
 	}] : state.panel.position === Position.LEFT ? [panel, ...editorParts] : [...editorParts, panel];
-	return {
+	const root: ISerializedNode = {
 		type: 'branch',
-		orientation: Orientation.VERTICAL,
-		size: dimension.height,
-		priority: LayoutPriority.Normal,
-		children: [
+		size: dimension.width,
+		data: [
 			leaf('titlebar', titlebarHeight),
 			leaf('banner', bannerHeight, bannerVisible),
 			{
 				type: 'branch',
-				orientation: Orientation.HORIZONTAL,
 				size: bodyHeight,
-				priority: EDITOR_LAYOUT_PRIORITY,
-				children:
+				data:
 					sideBarLocation === 'left'
 						? [...primary, ...center, auxiliarybar]
 						: [auxiliarybar, ...center, ...primary],
@@ -1003,6 +993,7 @@ function createWorkbenchGridDescriptor(
 			leaf('statusbar', statusbarHeight),
 		],
 	};
+	return { root, orientation: Orientation.VERTICAL, width: dimension.width, height: dimension.height };
 }
 
 function resolveInitialDimension(container: HTMLElement, dimension: IDimension | undefined): Dimension {

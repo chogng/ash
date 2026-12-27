@@ -181,3 +181,186 @@ suite('ListView render failure cleanup', () => {
 		} finally { dom.window.close(); }
 	});
 });
+
+suite('ListView dynamic heights in document flow', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	function fixture(height = 10, onDidResize?: (entries: readonly ResizeObserverEntry[]) => void) {
+		const dom = new JSDOM('<!doctype html><body><div></div></body>');
+		const host = dom.window.document.querySelector('div')!;
+		let buffer = 0;
+		let adjacent = 0;
+		let pinned: number[] = [];
+		let range: { start: number; end: number; additionalRows?: number[] } | undefined;
+		const removed: string[] = [];
+		const list: ListView<string> = new ListView<string>(host, {
+			supportDynamicHeights: true, viewport: host, userSelection: true, getId: id => id, getHeight: () => height, onDidResize,
+			overscan: () => buffer, neighbors: () => adjacent, keepMounted: id => pinned.includes(Number(id)),
+			disposeItem: id => removed.push(id), getRenderRange: () => range,
+			renderRow: (id, index) => list.row(index) ?? Object.assign(host.ownerDocument.createElement('button'), { textContent: id }),
+		});
+		let changed = false;
+		const listener = list.onDidRenderRows(() => { changed = true; });
+		const render = (top: number, height: number, overscan: number, neighbors = 0, pins: number[] = []) => {
+			changed = false;
+			range = undefined;
+			buffer = overscan;
+			adjacent = neighbors;
+			pinned = pins;
+			host.scrollTop = top;
+			list.layout(height);
+			return changed;
+		};
+		const exact = (rows: NonNullable<typeof range>) => {
+			changed = false;
+			range = rows;
+			list.layout(100);
+			return changed;
+		};
+		const contents = () => Array.from(host.children, element => element.textContent || (element as HTMLElement).style.height);
+		return { host, list, render, contents, removed, exact, [Symbol.dispose]() { listener.dispose(); list.dispose(); dom.window.close(); } };
+	}
+
+	test('reconciles changed identities inside the same viewport and observes only attached rows', () => {
+		using view = fixture(10, () => {});
+		const { list, host, render, contents } = view;
+		const observed = new Set<Element>();
+		Object.defineProperty(host.ownerDocument.defaultView!, 'ResizeObserver', { value: class {
+			observe(row: Element) { observed.add(row); }
+			unobserve(row: Element) { observed.delete(row); }
+			disconnect() { observed.clear(); }
+		} });
+		list.items = ['a', 'b', 'c'];
+		render(0, 9, 0);
+		assert.equal(list.hasUnrenderedNeighbor('a', 'previous'), false);
+		assert.equal(list.hasUnrenderedNeighbor('a', 'next'), true);
+		assert.deepEqual([...observed], [host, list.row(0)]);
+		list.splice(0, 1, ['d']);
+		assert.equal(render(0, 9, 0, 0, []), true);
+		assert.deepEqual(contents(), ['d', '20px']);
+		assert.deepEqual([...observed], [host, list.row(0)]);
+		list.layout(Infinity);
+		assert.equal(list.hasUnrenderedNeighbor('d', 'next'), false);
+		assert.equal(observed.size, 0);
+		render(0, 9, 0);
+		assert.deepEqual([...observed], [host, list.row(0)]);
+		list.layout(0);
+		assert.equal(observed.size, 0);
+	});
+
+	test('collapse and disposal release each mounted row once and retain measurements on reopen', () => {
+		using view = fixture();
+		const { list, removed } = view;
+		list.items = ['a', 'b'];
+		list.layout(Infinity);
+		list.measureRows(300, [['a', 18]]);
+		list.layout(0);
+		list.layout(0);
+		assert.deepEqual(removed, ['a', 'b']);
+		list.layout(Infinity);
+		assert.equal(list.contentHeight, 28);
+		list.dispose();
+		assert.deepEqual(removed, ['a', 'b', 'a', 'b']);
+	});
+
+	test('invalidates offscreen measurements when the wrapping width changes', () => {
+		using view = fixture();
+		const { list } = view;
+		list.items = ['first', 'second'];
+		list.measureRows(400, [['first', 300]]);
+		list.measureRows(400, [['second', 250]]);
+		assert.equal(list.contentHeight, 550);
+		assert.equal(list.measureRows(400, [['second', 250]]), false);
+		assert.equal(list.measureRows(720, [['second', 250]]), true);
+		assert.equal(list.getElementTop(1), 10);
+		assert.equal(list.contentHeight, 260);
+	});
+
+	test('switches between an exact row range and a buffered pixel viewport', () => {
+		using view = fixture();
+		const { list, host, contents, render } = view;
+		list.items = Array.from({ length: 100 }, (_, index) => String(index));
+		const range = { start: 40, end: 60 };
+		view.exact({ ...range, additionalRows: [1, 1, 45, 99] });
+		assert.equal(host.querySelectorAll('button').length, 22);
+		assert.equal(view.exact({ ...range, additionalRows: [99, 1] }), false);
+		assert.equal(render(460, 10, 20, 0, []), true);
+		assert.deepEqual(contents(), ['440px', '44', '45', '46', '47', '48', '49', '500px']);
+		assert.throws(() => view.exact({ start: 99, end: 101 }), RangeError);
+	});
+
+	test('reuses the buffered window and preserves focus across disjoint mounted runs', () => {
+		using view = fixture();
+		const { list, host, contents, render, removed } = view;
+		list.items = Array.from({ length: 100 }, (_, index) => String(index));
+		render(0, 30, 0);
+		const focused = list.row(1)!;
+		focused.focus();
+		render(900, 100, 0, 0, [1]);
+		render(400, 30, 20, 0, [97]);
+		assert.deepEqual(contents(), ['10px', '1', '360px', '38', '39', '40', '41', '42', '43', '44', '45', '510px', '97', '20px']);
+		assert.equal(host.querySelectorAll('[aria-hidden="true"]').length, 4);
+		assert.equal(render(410, 30, 20, 0, [97]), false);
+		list.measureRows(undefined, [['10', 30]]);
+		assert.equal(contents()[2], '380px');
+		assert.equal(render(400, 30, 20, 0, []), true);
+		assert.ok(removed.includes('97'));
+		assert.equal(host.ownerDocument.activeElement, focused);
+		list.layout(0);
+		assert.equal(host.children.length, 0);
+		assert.equal(render(400, 30, 20, 0, [1]), true);
+	});
+
+	test('preserves a native selection without mounting the space back to the viewport', () => {
+		using view = fixture();
+		const { host, list, render, contents } = view;
+		list.items = Array.from({ length: 100 }, (_, index) => String(index));
+		render(0, 40, 0);
+		const selection = host.ownerDocument.getSelection()!;
+		selection.setBaseAndExtent(list.row(1)!.firstChild!, 0, list.row(3)!.firstChild!, 1);
+		render(900, 20, 0);
+		assert.equal(selection.toString(), '123');
+		assert.deepEqual(contents(), ['10px', '1', '2', '3', '860px', '90', '91', '92', '70px']);
+		selection.removeAllRanges();
+		render(900, 20, 0, 0, []);
+		assert.equal(list.row(2), undefined);
+	});
+
+	test('anchors a reflow to the bottom of the original scroll host', () => {
+		using view = fixture();
+		const { list, host } = view;
+		Object.defineProperty(host, 'scrollHeight', { get: () => list.contentHeight });
+		list.items = ['one', 'two'];
+		list.withScrollAnchorAtBottom(() => list.measureRows(200, [['two', 80]]));
+		assert.equal(host.scrollTop, 90);
+	});
+
+	test('restores heights by identity and drops stale measurements', () => {
+		using original = fixture();
+		original.list.items = ['a', 'b', 'c'];
+		original.list.measureRows(undefined, [['a', 25], ['c', 50]]);
+		using view = fixture();
+		const { list, render, contents } = view;
+		render(0, 50, 0);
+		assert.deepEqual(contents(), []);
+		list.items = ['b', 'c', 'd'];
+		list.measureRows(undefined, original.list.measurements);
+		assert.equal(list.contentHeight, 70);
+		assert.equal(list.indexAt(55), 1);
+		assert.equal(list.measureRows(undefined, [['a', 30]]), false);
+		assert.deepEqual(list.measurements, [['c', 50]]);
+		render(100, 10, 0);
+		assert.deepEqual(contents(), ['60px', 'd']);
+		render(25, 10, 0, 1);
+		assert.deepEqual(contents(), ['b', 'c', 'd']);
+	});
+
+	test('keeps the keyboard neighbor of a tall expanded row outside the buffer', () => {
+		using view = fixture(400);
+		view.list.items = ['a', 'b', 'c', 'd'];
+		view.render(0, 200, 100, 1);
+		assert.deepEqual(view.contents(), ['a', 'b', '800px']);
+		view.render(350, 200, 100, 1);
+		assert.deepEqual(view.contents(), ['a', 'b', 'c', '400px']);
+	});
+});

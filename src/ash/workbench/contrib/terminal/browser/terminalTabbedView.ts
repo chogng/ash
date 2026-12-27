@@ -3,7 +3,7 @@ import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { TerminalStorageKeys } from '../common/terminalStorageKeys.js';
 import { TerminalLocation } from '../../../../platform/terminal/common/terminal.js';
-import type { Event } from '../../../../base/common/event.js';
+import { Event } from '../../../../base/common/event.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { TerminalTabList, TerminalTabsListSizes } from './terminalTabsList.js';
 import { localize } from '../../../../nls.js';
@@ -23,7 +23,7 @@ const TABS_VIEW_INDEX = 1;
 /** Owns the split geometry beside persistent screens; the terminal list owns row interactions. */
 export class TerminalTabbedView extends Disposable {
 	readonly element: HTMLElement;
-	private readonly splitView: SplitView;
+	private readonly splitView: SplitView<number>;
 	private readonly tabList: TerminalTabList;
 	private readonly keyboardHover = this._register(new MutableDisposable<DisposableStore>());
 	readonly onDidFocusInstance: Event<void>;
@@ -73,12 +73,12 @@ export class TerminalTabbedView extends Disposable {
 			this.groups.moveInstance(source, target, before ? 'before' : 'after');
 		}));
 		const host = h(parentElement.ownerDocument, 'div');
-		this.splitView = this._register(new SplitView(host, { proportionalLayout: false, orientation: Orientation.HORIZONTAL }));
-		this.element = this.splitView.element;
+		this.splitView = this._register(new SplitView<number>(host, { proportionalLayout: false, orientation: Orientation.HORIZONTAL }));
+		this.element = this.splitView.el;
 		this.element.classList.add('ash-terminal-tabs-layout');
 		this.splitView.addView(splitViewItem(this.terminalContainer, MIN_TERMINAL_WIDTH, Number.POSITIVE_INFINITY, LayoutPriority.High), { type: 'distribute' });
 		this.splitView.addView(splitViewItem(this.tabList.element, TerminalTabsListSizes.NarrowViewWidth, TerminalTabsListSizes.MaximumWidth, LayoutPriority.Low), this.savedTabsWidth());
-		const sash = this.splitView.getSash(TERMINAL_VIEW_INDEX);
+		const sash = this.splitView.sashes[TERMINAL_VIEW_INDEX];
 		sash?.element.setAttribute('aria-label', localize('terminal.tabs.resize', 'Resize terminal instance list'));
 		if (sash) {
 			this._register(sash.onDidStart(() => { this.resizingTabs = true; }));
@@ -167,9 +167,10 @@ export class TerminalTabbedView extends Disposable {
 	}
 }
 
-function splitViewItem(element: HTMLElement, minimumSize: number, maximumSize: number, priority: LayoutPriority): IView {
+function splitViewItem(element: HTMLElement, minimumSize: number, maximumSize: number, priority: LayoutPriority): IView<number> {
 	return {
 		element,
+		onDidChange: Event.None,
 		minimumSize,
 		maximumSize,
 		priority,

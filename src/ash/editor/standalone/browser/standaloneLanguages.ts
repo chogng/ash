@@ -3,7 +3,7 @@ import { DisposableStore, type IDisposable } from '../../../base/common/lifecycl
 import type { TextResourceLanguageInput } from '../../../platform/language/common/textResourceLanguage.js';
 import { RGBA8 } from '../../common/core/misc/rgba.js';
 import * as languages from '../../common/languages.js';
-import { selectLanguageIds, type LanguageSelector } from '../../common/languageSelector.js';
+import type { LanguageSelector } from '../../common/languageSelector.js';
 import { type LanguageConfiguration } from '../../common/languages/languageConfiguration.js';
 import { ILanguageService, type ILanguageExtensionPoint } from '../../common/languages/language.js';
 import { ILanguageConfigurationService } from '../../common/languages/languageConfigurationRegistry.js';
@@ -273,47 +273,8 @@ export function registerSyntaxProvider(provider: languages.SyntaxProvider): IDis
 	return StandaloneServices.get(ILanguageFeaturesService).syntaxProvider.register(provider);
 }
 
-let completionProviderId = 0;
-
 export function registerCompletionItemProvider(languageSelector: LanguageSelector, provider: languages.CompletionItemProvider): IDisposable {
-	const originals = new Map<string, languages.CompletionItem>();
-	let nextId = 0;
-	return StandaloneServices.get(ILanguageFeaturesService).completionProvider.register({
-		id: `standalone.completion.${++completionProviderId}`,
-		languageIds: languageIdsForSelector(languageSelector),
-		triggerCharacters: provider.triggerCharacters,
-		async provideCompletionItems(model, position, context, token) {
-			const list = await provider.provideCompletionItems(model, position, context, token);
-			if (!list) return undefined;
-			const ids: string[] = [];
-			const dispose = () => {
-				for (const id of ids) originals.delete(id);
-				list.dispose?.();
-			};
-			try {
-				return {
-					suggestions: list.suggestions.map(item => {
-						const id = String(++nextId);
-						if (!provider.resolveCompletionItem) return { ...item, id };
-						ids.push(id);
-						originals.set(id, item);
-						return { ...item, id, resolveData: id };
-					}),
-					incomplete: list.incomplete,
-					dispose,
-				};
-			} catch (error) {
-				dispose();
-				throw error;
-			}
-		},
-		resolveCompletionItem: provider.resolveCompletionItem ? async (candidate, token) => {
-			const original = originals.get(candidate.id);
-			if (!original) return undefined;
-			const item = await provider.resolveCompletionItem!(original, token);
-			return item && { detail: item.detail, documentation: item.documentation };
-		} : undefined,
-	});
+	return StandaloneServices.get(ILanguageFeaturesService).completionProvider.register(languageSelector, provider);
 }
 
 export function registerCodeActionProvider(languageSelector: LanguageSelector, provider: languages.CodeActionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).codeActionProvider.register(languageSelector, provider); }
@@ -379,13 +340,6 @@ export function registerDocumentHighlightProvider(selector: LanguageSelector, pr
 /** Ash's cross-document highlight provider carries its selector as part of the request owner. */
 export function registerMultiDocumentHighlightProvider(provider: languages.MultiDocumentHighlightProvider): IDisposable {
 	return StandaloneServices.get(ILanguageFeaturesService).multiDocumentHighlightProvider.register(provider.selector, provider);
-}
-
-function languageIdsForSelector(selector: LanguageSelector): readonly string[] {
-	const result = new Set<string>();
-	selectLanguageIds(selector, result);
-	if (result.size === 0) throw new TypeError('Language selector must identify at least one language');
-	return Object.freeze([...result]);
 }
 
 export function createStandaloneLanguagesApi(): IStandaloneLanguagesApi {

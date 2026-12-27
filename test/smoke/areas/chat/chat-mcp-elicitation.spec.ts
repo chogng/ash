@@ -121,18 +121,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			await page.keyboard.insertText(`Use ask_fields once, then finish. ${explicit ? 'With optional values' : 'Required fields only'}`);
 			await input.press('Enter');
 			const form = chat.locator('.ash-chat-interaction-form');
-			const project = form.locator('input[name="project"]');
+			const project = form.locator('[data-question-id="project"] .stanza-editor-input');
 			try { await expect(project).toBeVisible(); }
 			catch (error) {
 				await testInfo.attach('elicitation-state.json', { body: JSON.stringify({ thread: await read(), answers: await answers() }), contentType: 'application/json' });
 				throw error;
 			}
-			await expect(project).toHaveJSProperty('required', true);
+			await expect(project).toHaveAttribute('aria-required', 'true');
 			const note = form.getByRole('textbox', { name: 'Note — Complete the synthetic form Optional note Keep this optional', exact: true });
-			await expect(note).toHaveJSProperty('required', false);
+			await expect(note).toHaveAttribute('aria-required', 'false');
 			if (!explicit) {
 				const lineTops = await note.evaluate(input => {
-					const prompt = (input as HTMLInputElement).labels?.[0]?.firstChild;
+					const prompt = input.closest('.ash-chat-question-answer')?.querySelector('.ash-chat-question-prompt');
 					if (!prompt) throw new Error('Missing question prompt');
 					const range = input.ownerDocument.createRange();
 					range.selectNodeContents(prompt);
@@ -143,14 +143,17 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			}
 			await expect(form.locator('select[name="color"]')).toHaveValue('');
 			await expect(form.locator('select[name="enabled"]')).toHaveValue('');
-			expect(await form.evaluate(element => (element as HTMLFormElement).checkValidity())).toBe(false);
-			await project.fill('Synthetic project');
-			const count = form.locator('input[name="count"]');
-			await count.fill('1.5');
-			await form.getByRole('button', { name: 'Submit answers', exact: true }).click();
-			await expect.poll(() => count.evaluate(input => (input as HTMLInputElement).validity.customError)).toBe(true);
+			const submit = form.getByRole('button', { name: 'Submit answers', exact: true });
+			await submit.click();
+			await expect(project).toHaveAttribute('aria-invalid', 'true');
+			await project.pressSequentially('Synthetic project');
+			const count = form.locator('[data-question-id="count"] .stanza-editor-input');
+			await count.pressSequentially('1.5');
+			await submit.click();
+			await expect(count).toHaveAttribute('aria-invalid', 'true');
 			expect(await answers()).toHaveLength(explicit ? 1 : 0);
-			await count.fill('2');
+			await count.press('ControlOrMeta+a');
+			await count.press('2');
 			if (!explicit && target.kind === 'electron' && 'evaluate' in application) {
 				const before = await project.elementHandle();
 				const requestId = (await read()).turns.at(-1)?.pendingInteraction?.requestId;
@@ -167,21 +170,21 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 				});
 				expect(stopped).toBeGreaterThan(0);
 				await expect.poll(() => before!.evaluate(input => input.isConnected)).toBe(false);
-				try { await expect(project).toHaveValue('Synthetic project'); }
+				try { await expect(form.locator('[data-question-id="project"] .stanza-editor-line-text')).toHaveText('Synthetic project'); }
 				catch (error) {
 					await testInfo.attach('elicitation-reconnect.json', { body: JSON.stringify(await read()), contentType: 'application/json' });
 					throw error;
 				}
-				await expect(count).toHaveValue('2');
+				await expect(form.locator('[data-question-id="count"] .stanza-editor-line-text')).toHaveText('2');
 				expect((await read()).turns.at(-1)?.pendingInteraction?.requestId).toBe(requestId);
 				await before!.dispose();
 			}
 			if (explicit) {
-				await note.fill('A note');
+				await note.pressSequentially('A note');
 				await form.locator('select[name="color"]').selectOption('red');
 				await form.locator('select[name="enabled"]').selectOption('false');
 			}
-			await form.getByRole('button', { name: 'Submit answers', exact: true }).click();
+			await submit.click();
 			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
 			const result = { action: 'accept', content: { project: 'Synthetic project', count: 2, ...(explicit ? { note: 'A note', color: 'red', enabled: false } : {}) } };
 			await expect.poll(async () => (await answers()).at(-1)).toEqual(result);

@@ -1,13 +1,14 @@
 import { addDisposableListener, getWindow } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
-import { List } from '../../../../../base/browser/ui/list/listWidget.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { ISession } from '../../../../services/sessions/common/session.js';
 
 import { getErrorMessage } from '../../../../../base/common/errors.js';
 import { autorun } from '../../../../../base/common/observable.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
@@ -41,7 +42,6 @@ interface FlatListOptions<T> {
 	/** Reveal keyboard navigation in the page when the list expands to its full content height. */
 	readonly revealKeyboardFocusInParent?: boolean;
 	readonly details?: {
-		readonly instantiation: IInstantiationService;
 		readonly showSessionHover?: boolean;
 		target(item: T): { session: ISession; threadId: string; turnId?: string; needsInput: boolean; } | undefined;
 	};
@@ -53,22 +53,26 @@ interface FlatListOptions<T> {
 
 /** A run can have its own identity even when it shares a session. */
 export class SessionsFlatList<T = ISession> extends Disposable {
-	private readonly list: List<FlatItem<T>>;
+	private readonly list: WorkbenchList<FlatItem<T>>;
 	readonly domNode: HTMLElement;
 	readonly element: HTMLElement;
 
-	constructor(container: HTMLElement, private readonly options: FlatListOptions<T>) {
+	constructor(
+		container: HTMLElement,
+		private readonly instantiation: IInstantiationService,
+		private readonly options: FlatListOptions<T>,
+	) {
 		super();
 		const rows = new Map<HTMLDivElement, FlatRow<T>>();
 		const virtual = !!container.ownerDocument.defaultView?.ResizeObserver;
 		const remeasure = virtual ? this._register(new AnimationFrameScheduler(getWindow(container), () => this.list.updateElementHeights())) : undefined;
-		const list = this.list = this._register(new List<FlatItem<T>>(container, {
+		const list = this.list = this._register(new WorkbenchList<FlatItem<T>>('SessionsFlatList', container, {
+			configurationService: instantiation.get(IConfigurationService),
+			selectionNavigation: false,
+			openOnSingleClick: true,
 			ariaLabel: options.ariaLabel,
 			sizing: 'fit-content',
 			getHeight: virtual ? item => item.height ?? defaultRowHeight : undefined,
-			domFocusable: true,
-			keyboardNavigation: true,
-			loopNavigation: false,
 			multipleSelectionSupport: false,
 			getId: item => item.id,
 			reuseRows: true,
@@ -101,15 +105,7 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 				if (browserEvent?.type === 'keydown') this.revealInParent(index);
 			}));
 		}
-		this._register(list.onDidAccept(({ item, browserEvent }) => options.onOpen(item.value, !!browserEvent?.altKey)));
-		this._register(addDisposableListener(list.element, 'keydown', (event: KeyboardEvent) => {
-			if (event.target !== list.element || event.isComposing || event.defaultPrevented) return;
-			if (event.key === 'Enter' || event.key === ' ') {
-				event.preventDefault();
-				event.stopPropagation();
-				list.acceptActive(event);
-			}
-		}));
+		this._register(list.onDidOpen(({ element, browserEvent }) => options.onOpen(element.value, browserEvent.altKey)));
 	}
 
 	setSessions(items: readonly T[]): void {
@@ -143,8 +139,8 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 			container.append(element);
 		}
 		if (details?.showSessionHover) {
-			const summaries = details.instantiation.get(ISessionSummaryHoverService);
-			store.add(details.instantiation.get(IHoverService).setupHover({
+			const summaries = this.instantiation.get(ISessionSummaryHoverService);
+			store.add(this.instantiation.get(IHoverService).setupHover({
 				target: element, anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 				content: token => {
 					const target = details.target(item.value);
@@ -172,7 +168,7 @@ export class SessionsFlatList<T = ISession> extends Disposable {
 		row.approval.clear();
 		if (!target || !key) return;
 
-		const { instantiation } = details;
+		const { instantiation } = this;
 		const store = row.approval.value = new DisposableStore();
 		const model = store.add(instantiation.createInstance(AgentSessionApprovalModel, target.session.sessionId, target.threadId, target.turnId));
 		const control = store.add(new MutableDisposable<DisposableStore>());

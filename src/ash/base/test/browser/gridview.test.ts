@@ -1,3 +1,4 @@
+import { Event as AshEvent } from '../../common/event.js';
 import { Orientation } from '../../browser/ui/sash/sash.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -58,13 +59,14 @@ test('GridView delivers physical boundary sashes through nested axes and clears 
 		const bottomLeft = new BoundaryView(dom.window.document, 'bottomLeft');
 		const topRight = new BoundaryView(dom.window.document, 'topRight');
 		const bottomRight = new BoundaryView(dom.window.document, 'bottomRight');
-		using grid = new GridView(dom.window.document.body, {
-			type: 'branch', orientation: Orientation.HORIZONTAL, size: 800,
-			children: [[topLeft, bottomLeft], [topRight, bottomRight]].map(views => ({
-				type: 'branch', orientation: Orientation.VERTICAL, size: 400,
-				children: views.map(view => ({ type: 'leaf', view, size: 200 })),
+		using grid = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 800,
+			data: [[topLeft, bottomLeft], [topRight, bottomRight]].map(views => ({
+				type: 'branch', size: 400,
+				data: views.map(view => ({ type: 'leaf', data: view, size: 200 })),
 			})),
-		});
+		} }, { fromJSON: data => data as TestView });
+		dom.window.document.body.append(grid.element);
 		grid.layout(800, 400);
 		assert.ok(topLeft.boundaries.right);
 		assert.equal(topLeft.boundaries.right, topRight.boundaries.left);
@@ -77,6 +79,24 @@ test('GridView delivers physical boundary sashes through nested axes and clears 
 		assert.equal(topLeft.boundaries.top, undefined);
 		assert.equal(bottomRight.boundaries.right, undefined);
 		assert.equal(bottomRight.boundaries.bottom, undefined);
+		const outerLeft = new BoundaryView(dom.window.document, 'left');
+		const outside = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 800,
+			data: [outerLeft, new TestView(dom.window.document, 'right')].map(data => ({ type: 'leaf', data, size: 400 })),
+		} }, { fromJSON: data => data as TestView });
+		dom.window.document.body.append(outside.element);
+		try {
+			const outerSash = outerLeft.boundaries.right;
+			assert.ok(outerSash);
+			grid.boundarySashes = { left: outerSash };
+			assert.equal(topLeft.boundaries.left, outerSash);
+			assert.equal(bottomLeft.boundaries.left, outerSash);
+			grid.style({ separatorBorder: 'red' });
+			assert.equal(grid.element.querySelectorAll('.ash-split-view-separator-border').length, 3);
+			grid.style({});
+			assert.equal(grid.element.querySelectorAll('.ash-split-view-pane-with-separator').length, 0);
+			grid.boundarySashes = {};
+		} finally { outside.dispose(); }
 		grid.removeView([0, 0]);
 		assert.deepEqual(topLeft.boundaries, {});
 		assert.equal(bottomLeft.boundaries.top, undefined);
@@ -96,14 +116,15 @@ test('GridView sash updates lay out only leaves whose geometry changes', () => {
 		const sidebar = new TestView(dom.window.document, 'sidebar', 100);
 		const editor = new TestView(dom.window.document, 'editor', 100);
 		const chat = new TestView(dom.window.document, 'chat', 100);
-		using grid = new GridView(dom.window.document.body, {
-			type: 'branch', orientation: Orientation.HORIZONTAL, size: 800,
-			children: [
-				{ type: 'leaf', view: sidebar, size: 200 },
-				{ type: 'leaf', view: editor, size: 400 },
-				{ type: 'leaf', view: chat, size: 200 },
+		using grid = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 800,
+			data: [
+				{ type: 'leaf', data: sidebar, size: 200 },
+				{ type: 'leaf', data: editor, size: 400 },
+				{ type: 'leaf', data: chat, size: 200 },
 			],
-		});
+		} }, { fromJSON: data => data as TestView });
+		dom.window.document.body.append(grid.element);
 		grid.layout(800, 400);
 		const initialLayouts = [sidebar, editor, chat].map(view => view.layouts.length);
 		const sash = grid.element.querySelectorAll<HTMLElement>('.ash-sash')[1]!;
@@ -127,6 +148,8 @@ test('GridView sash updates lay out only leaves whose geometry changes', () => {
 });
 
 class TestView {
+	readonly onDidChange = AshEvent.None;
+	toJSON(): object { return { id: this.id }; }
 	readonly element: HTMLDivElement;
 	readonly layouts: IPositionedRectangle[] = [];
 
@@ -142,7 +165,8 @@ class TestView {
 		this.element.dataset.viewId = id;
 	}
 
-	layout(bounds: IPositionedRectangle): void {
+	layout(width: number, height: number, top: number, left: number): void {
+		const bounds = { width, height, top, left };
 		this.layouts.push(bounds);
 	}
 }
@@ -152,15 +176,15 @@ test('GridView adds and removes leaves by GridLocation', () => {
 	const left = new TestView(dom.window.document, 'left', 100);
 	const editor = new TestView(dom.window.document, 'editor', 100);
 	const panel = new TestView(dom.window.document, 'panel', 100);
-	const gridview = new GridView(dom.window.document.body, {
+	const gridview = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
 		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
 		size: 600,
-		children: [
-			{ type: 'leaf', view: left, size: 200 },
-			{ type: 'leaf', view: editor, size: 400 },
+		data: [
+			{ type: 'leaf', data: left, size: 200 },
+			{ type: 'leaf', data: editor, size: 400 },
 		],
-	});
+	} }, { fromJSON: data => data as TestView });
+	dom.window.document.body.append(gridview.element);
 	gridview.layout(600, 400);
 
 	gridview.addView(panel, { type: 'split', index: 1 }, [1, 1]);
@@ -186,18 +210,19 @@ test('GridView distributes only the insertion branch and lays out its final size
 		const first = new TestView(dom.window.document, 'first', 0, Infinity, 100);
 		const second = new TestView(dom.window.document, 'second', 0, Infinity, 100);
 		const capped = new TestView(dom.window.document, 'capped', 0, Infinity, 100, 200);
-		using grid = new GridView(dom.window.document.body, {
-			type: 'branch', orientation: Orientation.HORIZONTAL, size: 900,
-			children: [
-				{ type: 'leaf', view: sidebar, size: 300 },
+		using grid = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+			type: 'branch', size: 900,
+			data: [
+				{ type: 'leaf', data: sidebar, size: 300 },
 				{
-					type: 'branch', orientation: Orientation.VERTICAL, size: 600, children: [
-						{ type: 'leaf', view: first, size: 300 },
-						{ type: 'leaf', view: second, size: 701.5 },
+					type: 'branch', size: 600, data: [
+						{ type: 'leaf', data: first, size: 300 },
+						{ type: 'leaf', data: second, size: 701.5 },
 					]
 				},
 			],
-		}, { preserveSplitWeights: true });
+		} }, { fromJSON: data => data as TestView }, { preserveSplitWeights: true });
+		dom.window.document.body.append(grid.element);
 		grid.layout(900, 1001.5);
 		grid.addView(capped, { type: 'distribute' }, [1, 1]);
 		assert.deepEqual([first, capped, second].map(view => view.layouts.at(-1)?.height), [400.75, 200, 400.75]);
@@ -212,15 +237,15 @@ test('GridView moves siblings while preserving their sizes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const left = new TestView(dom.window.document, 'left');
 	const editor = new TestView(dom.window.document, 'editor');
-	const gridview = new GridView(dom.window.document.body, {
+	const gridview = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
 		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
 		size: 600,
-		children: [
-			{ type: 'leaf', view: left, size: 200 },
-			{ type: 'leaf', view: editor, size: 400 },
+		data: [
+			{ type: 'leaf', data: left, size: 200 },
+			{ type: 'leaf', data: editor, size: 400 },
 		],
-	});
+	} }, { fromJSON: data => data as TestView });
+	dom.window.document.body.append(gridview.element);
 	gridview.layout(600, 400);
 
 	gridview.moveView([], 0, 1);
@@ -238,22 +263,21 @@ test('GridView removes an empty nested branch', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const nested = new TestView(dom.window.document, 'nested');
 	const editor = new TestView(dom.window.document, 'editor');
-	const gridview = new GridView(dom.window.document.body, {
+	const gridview = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
 		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
 		size: 600,
-		children: [
+		data: [
 			{
 				type: 'branch',
-				orientation: Orientation.VERTICAL,
 				size: 200,
-				children: [
-					{ type: 'leaf', view: nested, size: 400 },
+				data: [
+					{ type: 'leaf', data: nested, size: 400 },
 				],
 			},
-			{ type: 'leaf', view: editor, size: 400 },
+			{ type: 'leaf', data: editor, size: 400 },
 		],
-	});
+	} }, { fromJSON: data => data as TestView });
+	dom.window.document.body.append(gridview.element);
 	gridview.layout(600, 400);
 
 	gridview.removeView([0, 0]);

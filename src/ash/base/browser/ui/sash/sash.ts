@@ -422,7 +422,7 @@ export class Sash extends Disposable {
 		if (!fromLinkedSash) this._linkedSash?.endHover(true);
 	}
 
-	private handleKeydown(event: KeyboardEvent): void {
+	private handleKeydown(event: KeyboardEvent, fromLinkedSash = false): void {
 		if (this._state === SashState.Disabled) return;
 		const delta = this.keyboardDelta(event);
 		if (delta === undefined) return;
@@ -439,6 +439,7 @@ export class Sash extends Disposable {
 			});
 		}
 		this.fire(this.endListeners);
+		if (!fromLinkedSash) this._linkedSash?.handleKeydown(event, true);
 	}
 
 	private setOrthogonalSash(edge: 'start' | 'end', sash: Sash | undefined): void {

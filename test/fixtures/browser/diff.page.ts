@@ -1222,16 +1222,16 @@ const harness = {
 		container.style.width = '900px';
 		if (single.wordWrap) { single.toggleWordWrap(); }
 		const views = [h(container.ownerDocument, 'div'), single.element, h(container.ownerDocument, 'div')].map((element, index) => ({
-			element, minimumWidth: 100, maximumWidth: Infinity, minimumHeight: 0, maximumHeight: Infinity,
-			layout: (size: { width: number; height: number; }): void => {
+			element, onDidChange: Event.None, minimumWidth: 100, maximumWidth: Infinity, minimumHeight: 0, maximumHeight: Infinity,
+			layout: (width: number, height: number): void => {
 				resizeLayoutCounts[index]!++;
-				if (index === 1) { single.layout(size); }
+				if (index === 1) { single.layout({ width, height }); }
 			},
 		}));
-		resizeGrid = resources.add(new GridView(container, {
-			type: 'branch', orientation: Orientation.HORIZONTAL, size: 900,
-			children: views.map((view, index) => ({ type: 'leaf', view, size: [180, 440, 280][index]! })),
-		}));
+		resizeGrid = resources.add(new GridView());
+		resizeGrid.orientation = Orientation.HORIZONTAL;
+		container.append(resizeGrid.element);
+		views.forEach((view, index) => resizeGrid!.addView(view, [180, 440, 280][index]!, [index]));
 		resizeGrid.element.style.width = '900px';
 		resizeGrid.element.style.height = '260px';
 		resizeGrid.layout(900, 260);

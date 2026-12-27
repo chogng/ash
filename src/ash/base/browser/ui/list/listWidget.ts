@@ -8,7 +8,7 @@ import { disposableWindowTimeout } from '../../scheduler.js';
 import { rot } from '../../../common/numbers.js';
 import { isMacintosh } from '../../../common/platform.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import type { IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop } from './list.js';
+import type { DynamicListOptions, IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop } from './list.js';
 import { ListView, type ListViewOptions } from './listView.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
@@ -96,6 +96,7 @@ export class List<T> extends Disposable {
 	readonly element: HTMLDivElement;
 	readonly domNode: HTMLDivElement;
 	private readonly view: ListView<T>;
+	private readonly options: ListWidgetOptions<T> & { readonly supportDynamicHeights?: true; };
 	private readonly loopNavigation: boolean;
 	private readonly _onDidChangeActive = this._register(new Emitter<ListActiveChangeEvent<T>>());
 	private readonly _onDidChangeSelection = this._register(new Emitter<ListSelectionChangeEvent<T>>());
@@ -119,8 +120,23 @@ export class List<T> extends Disposable {
 	readonly onDidScroll: Event<number>;
 	readonly onDidRenderRows: Event<void>;
 
-	constructor(container: HTMLElement, private readonly options: ListOptions<T> | ListRendererOptions<T>) {
+	constructor(container: HTMLElement, options: ListOptions<T> | ListRendererOptions<T> | DynamicListOptions<T>) {
 		super();
+		this.options = options;
+		if ('supportDynamicHeights' in options) {
+			this.loopNavigation = false;
+			this.view = this._register(new ListView<T>(container, options));
+			this.element = this.view.element;
+			this.domNode = this.view.domNode;
+			this.onDidScroll = this.view.onDidScroll;
+			this.onDidRenderRows = this.view.onDidRenderRows;
+			// Native controls own Tab, pointer selection and ARIA. Track logical focus by ID across splices.
+			this._register(addDisposableListener(this.element, 'focusin', event => {
+				const index = this.view.getRowIndex(event);
+				if (index !== undefined) this.setActiveIndex(index, event, { reveal: false });
+			}));
+			return;
+		}
 		this.loopNavigation = options.loopNavigation ?? true;
 		const viewOptions = {
 			ariaLabel: options.ariaLabel,
@@ -220,11 +236,19 @@ export class List<T> extends Disposable {
 	updateOptions(options: Pick<ListOptions<T>, 'smoothScrolling'>): void { this.view.updateOptions(options); }
 
 	get items(): readonly T[] { return this.view.items; }
+	get contentHeight(): number { return this.view.contentHeight; }
+	get geometry() { return this.view.geometry; }
+	remeasureRows(sizeAt: (index: number) => number): void { this.view.remeasureRows(sizeAt); }
+	get measurements(): readonly [string, number][] { return this.view.measurements; }
+	measureRows(width: number | undefined, measurements: readonly [string, number][]): boolean { return this.view.measureRows(width, measurements); }
+	withScrollAnchorAtBottom(update: () => void): void { this.view.withScrollAnchorAtBottom(update); }
+	hasUnrenderedNeighbor(id: string, direction: 'previous' | 'next'): boolean { return this.view.hasUnrenderedNeighbor(id, direction); }
 	indexOfId(id: string): number { return this.view.indexOfId(id); }
 	clearRetainedRows(): void { this.view.clearRetainedRows(); }
 	layout(height: number): void { this.view.layout(height); }
 
 	set items(items: readonly T[]) {
+		if (this.options.supportDynamicHeights && items === this.items) return;
 		this.splice(0, this.items.length, items);
 	}
 
@@ -255,7 +279,7 @@ export class List<T> extends Disposable {
 			// Keep a roving tab stop at the nearest row when the focused record disappears.
 			this._activeIndex = Math.min(this._activeIndex, this.items.length - 1);
 		} else {
-			this._activeIndex = this.items.length > 0 && (this.options.mouseSupport !== false || this.options.keyboardNavigation === true) ? 0 : -1;
+			this._activeIndex = !this.options.supportDynamicHeights && this.items.length > 0 && (this.options.mouseSupport !== false || this.options.keyboardNavigation === true) ? 0 : -1;
 		}
 		this._selectionIndexes = selectedIds.map(findRetainedIndex).filter((index) => index >= 0);
 		const nextAnchor = anchorId === undefined ? -1 : findRetainedIndex(anchorId);
@@ -317,7 +341,7 @@ export class List<T> extends Disposable {
 	}
 
 	row(index: number): HTMLElement | undefined { return this.view.row(index); }
-	rerender(index: number): void { this.view.rerender(index); }
+	rerender(index?: number): void { this.view.rerender(index); }
 	updateElementHeight(index: number, height: number | undefined): void { this.view.updateElementHeight(index, height); }
 	/** Recomputes heights from the list delegate while keeping the first visible item in view. */
 	updateElementHeights(): void {
@@ -495,6 +519,7 @@ export class List<T> extends Disposable {
 	}
 
 	private syncRows(): void {
+		if (this.options.supportDynamicHeights) return;
 		// Logical focus survives virtualized rows leaving the DOM during scrolling.
 		this.element.classList.toggle('has-focused-item', this.activeItem !== undefined);
 		const rows = this.element.querySelectorAll<HTMLElement>(':scope > .ash-list-row');

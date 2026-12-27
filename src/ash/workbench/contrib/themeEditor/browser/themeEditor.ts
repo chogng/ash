@@ -157,7 +157,7 @@ export class ThemeEditor extends EditorPane {
 		{ query: string; allColors: boolean; scrollTop: number; expanded: boolean[]; }
 	>();
 	private scrollable: ScrollableElement | undefined;
-	private split: SplitView | undefined;
+	private split: SplitView<number> | undefined;
 	private preview: ThemePreview | undefined;
 	private saveAsButton: Button | undefined;
 	private readonly rows = new Map<string, ThemeColorRow>();
@@ -419,7 +419,7 @@ export class ThemeEditor extends EditorPane {
 		);
 		this._register(this.preview.onDidChangeColors(() => this.renderRows()));
 		this._register(this.preview.onDidChangeSelection(() => this.switchInspectorScope()));
-		this.split = this._register(new SplitView(this.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL }));
+		this.split = this._register(new SplitView<number>(this.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL }));
 		const editor = this;
 		// Keep the source model and undo history, without rendering a hidden JSON viewport.
 		this.split.addView(

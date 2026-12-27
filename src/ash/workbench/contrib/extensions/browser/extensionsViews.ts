@@ -4,16 +4,14 @@ import { localAgentPluginItem } from './agentPluginEditor/agentPluginItems.js';
 import {
 	defaultButtonStyles,
 	defaultCountBadgeStyles,
-	defaultListStyles,
 	defaultSelectBoxStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { h } from '../../../../base/browser/dom.js';
 import { groupByMap } from '../../../../base/common/collections.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
-import { List } from '../../../../base/browser/ui/list/listWidget.js';
 import { IconLabel } from '../../../../base/browser/ui/iconlabel/iconlabel.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
@@ -26,6 +24,7 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { WorkbenchList, type ResourceOpenEvent } from '../../../../platform/list/browser/listService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -82,7 +81,7 @@ class ExtensionsContent extends Disposable {
 	private readonly changed = this._register(new Emitter<number>());
 	public readonly onDidChange = this.changed.event;
 	private query = '';
-	private readonly list: List<ExtensionListItem>;
+	private readonly list: WorkbenchList<ExtensionListItem>;
 	private readonly status: HTMLElement;
 	private readonly rowResources = this._register(new DisposableMap<HTMLDivElement, DisposableStore>());
 	private options: ExtensionsOpenOptions;
@@ -117,11 +116,11 @@ class ExtensionsContent extends Disposable {
 		this.status = h(mainWindow.document, 'div'); this.status.className = 'extensions-status'; this.status.setAttribute('role', 'status'); this.domNode.append(this.status);
 		const listContainer = h(mainWindow.document, 'div'); listContainer.className = 'extensions-list'; this.domNode.append(listContainer);
 		const listLabel = () => this.isPluginsPane ? localize({ bundle: 'ash.extensions', key: 'installedPlugins' }, 'Plugins') : localize({ bundle: 'ash.extensions', key: 'marketplacePane' }, 'Marketplace');
-		this.list = this._register(new List(listContainer, {
-			styles: defaultListStyles,
+		this.list = this._register(new WorkbenchList<ExtensionListItem>('Extensions', listContainer, {
+			configurationService: this.configuration,
+			selectionNavigation: false,
+			openOnSingleClick: true,
 			ariaLabel: listLabel(),
-			domFocusable: true,
-			keyboardNavigation: true,
 			focusOnMouseMove: false,
 			getId: item => `${item.source ?? ExtensionsInputSource.Registry}/${item.installation?.installationId ?? item.summary.id}/${item.summary.version}/${item.digest ?? ''}`,
 			accessibilityProvider: {
@@ -135,15 +134,14 @@ class ExtensionsContent extends Disposable {
 			renderItem: (item, _index, row) => this.renderItem(item, row),
 			onDidRemoveRow: row => this.rowResources.deleteAndDispose(row),
 		}));
-		this._register(this.list.onDidAccept(({ item }) => {
+		this._register(this.list.onDidOpen(({ element: item, editorOptions, sideBySide }) => {
 			void this.run(async () => {
 				const editors = this.editors;
 				const input = item.digest ? new AgentPluginEditorInput(item.summary, item.digest) : new ExtensionsInput(item.summary, item.installation?.installationId, item.source);
 				await options.beforeOpenEditor?.();
-				await editors.openEditor(input);
+				await editors.openEditor(input, editorOptions, sideBySide ? 'sideGroup' : 'activeGroup');
 			});
 		}));
-		this._register(addDisposableListener(this.list.element, 'keydown', event => { if (event.key === 'Enter' && event.target === this.list.element) { event.preventDefault(); this.list.acceptActive(event); } }));
 		const refreshInstalled = () => { this.loaded = false; if (this.visible && !this.working) { void this.run(() => this.load()); } };
 		this._register(extensionManagement.onDidChangeInstalled(refreshInstalled));
 		this._register(onDidChangeLanguage(() => {
@@ -435,7 +433,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 	private readonly body: HTMLElement;
 	private readonly badge: CountBadge;
 	private query = '';
-	private readonly list: List<ExtensionsListItem>;
+	private readonly list: WorkbenchList<ExtensionsListItem>;
 	protected readonly status: HTMLElement;
 	private readonly statusHover: IManagedHover;
 	private readonly rows = this._register(new DisposableMap<HTMLDivElement, DisposableStore>());
@@ -467,11 +465,11 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		this.statusHover = this._register(getHoverDelegate().setupHover({ target: this.status, content: '' }));
 		const listContainer = h(mainWindow.document, 'div'); listContainer.className = 'extensions-list'; body.append(listContainer);
 		this.trackBodyMinimum(listContainer, 64);
-		this.list = this._register(new List<ExtensionsListItem>(listContainer, {
-			styles: defaultListStyles,
+		this.list = this._register(new WorkbenchList<ExtensionsListItem>('ExtensionCapabilities', listContainer, {
+			configurationService: configuration,
+			selectionNavigation: false,
+			openOnSingleClick: true,
 			ariaLabel: options.title,
-			domFocusable: true,
-			keyboardNavigation: true,
 			focusOnMouseMove: false,
 			getId: item => item.target.kind === 'recommendation' ? item.target.id : item.target.kind === 'marketplace' ? getCustomizationMarketplaceResourceKey(item.target.resource) : JSON.stringify(item.target),
 			accessibilityProvider: { getAriaLabel: item => [item.name, item.description, item.metadata].filter(Boolean).join(', ') },
@@ -489,11 +487,11 @@ abstract class ExtensionsListViewPane extends ViewPane {
 			},
 			onDidRemoveRow: row => this.rows.deleteAndDispose(row),
 		}));
-		this._register(this.list.onDidAccept(({ item }) => {
+		this._register(this.list.onDidOpen(event => {
+			const item = event.element;
 			if (item.target.kind === 'recommendation' && !item.target.summary) { this.status.textContent = localize({ bundle: 'ash.extensions', key: 'recommendationUnavailable' }, 'This recommendation is currently unavailable from the enabled extension sources.'); return; }
-			void this.openItem(item).catch(error => { if (!this.isDisposed) { this.status.textContent = String(error); } });
+			void this.openItem(event).catch(error => { if (!this.isDisposed) { this.status.textContent = String(error); } });
 		}));
-		this._register(addDisposableListener(this.list.element, 'keydown', event => { if (event.key === 'Enter' && event.target === this.list.element) { event.preventDefault(); this.list.acceptActive(event); } }));
 
 		// Collapsed panes still expose a count, so their domain projection follows pane visibility.
 		this._register(this.onDidChangeVisibility(visible => {
@@ -598,7 +596,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		if (this.more) { this.more.element.hidden = true; }
 	}
 
-	private async openItem(item: ExtensionsListItem): Promise<void> {
+	private async openItem({ element: item, editorOptions, sideBySide }: ResourceOpenEvent<ExtensionsListItem>): Promise<void> {
 		let input: ExtensionsInput | ExtensionsCapabilityInput;
 		if (item.target.kind === 'marketplace') {
 			const resource = item.target.resource;
@@ -615,7 +613,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 			input = item.target.kind === 'recommendation' ? new ExtensionsInput(item.target.summary!) : new ExtensionsCapabilityInput(item.target);
 		}
 		if (this.isDisposed) { input.dispose(); return; }
-		await this.editors.openEditor(input);
+		await this.editors.openEditor(input, editorOptions, sideBySide ? 'sideGroup' : 'activeGroup');
 	}
 	protected abstract readItems(signal: AbortSignal): Promise<ExtensionsListSnapshot>;
 	protected invalidate(): void {

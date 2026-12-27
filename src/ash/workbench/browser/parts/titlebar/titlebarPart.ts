@@ -9,7 +9,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import './media/titlebarpart.css';
 import { addDisposableListener, getWindow, getWindowId, h, type IDimension } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
-import { Emitter, type Event } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { Disposable, DisposableStore, DisposableMap, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -196,7 +196,7 @@ export abstract class WebTitlebarPart extends Part {
 		}
 	}
 
-	public override layout(_dimension: IDimension): void {
+	public override layout(_dimension: IDimension | number, _height?: number): void {
 		if (isWeb) this.updateWebWindowControls();
 	}
 
@@ -512,7 +512,7 @@ export class AuxiliaryBrowserTitlebarPart extends BrowserTitlebarPart implements
 	public get container(): HTMLElement { return this.domNode; }
 	public get element(): HTMLElement { return this.domNode; }
 	public get height(): number { return this.minimumHeight; }
-	public readonly onDidChange = this.onDidChangeConstraints;
+	public readonly onDidChange = Event.map(this.onDidChangeConstraints, () => undefined);
 
 	constructor(
 		container: HTMLElement,

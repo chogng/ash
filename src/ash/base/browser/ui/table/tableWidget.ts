@@ -4,9 +4,9 @@ import { observeElementSize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
 import { Event } from '../../../common/event.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
+import { GridVirtualizer, type VirtualRange } from '../../../common/virtualizer.js';
 import type { IListElementRenderDetails, IListRenderer } from '../list/list.js';
 import { List, type ListWidgetOptions } from '../list/listWidget.js';
-import { VirtualGrid, type GridRange } from '../list/virtualGrid.js';
 import { Orientation, SplitView } from '../splitview/splitview.js';
 import { TableError, type ITableColumn, type ITableEvent, type ITableRenderer, type ITableVirtualDelegate } from './table.js';
 
@@ -34,10 +34,10 @@ class TableListRenderer<TRow> implements IListRenderer<TRow, RowTemplate<TRow>> 
 	readonly templateId = 'table-row';
 	private readonly templates = new Set<RowTemplate<TRow>>();
 	private readonly renderers: ITableRenderer<unknown, unknown>[];
-	private range: GridRange = { start: 0, end: 0 };
+	private range: VirtualRange = { start: 0, end: 0 };
 	private pinned?: { template: RowTemplate<TRow>; column: number; };
 
-	constructor(user: string, private readonly columns: readonly ITableColumn<TRow, unknown>[], renderers: readonly ITableRenderer<unknown, unknown>[], private readonly grid: VirtualGrid) {
+	constructor(user: string, private readonly columns: readonly ITableColumn<TRow, unknown>[], renderers: readonly ITableRenderer<unknown, unknown>[], private readonly grid: GridVirtualizer) {
 		const byId = new Map(renderers.map(renderer => [renderer.templateId, renderer]));
 		this.renderers = columns.map(column => {
 			const renderer = byId.get(column.templateId);
@@ -46,7 +46,7 @@ class TableListRenderer<TRow> implements IListRenderer<TRow, RowTemplate<TRow>> 
 		});
 	}
 
-	layout(range: GridRange, resized: boolean): void {
+	layout(range: VirtualRange, resized: boolean): void {
 		if (!resized && range.start === this.range.start && range.end === this.range.end) return;
 		this.pinned = undefined;
 		for (const template of this.templates) {
@@ -111,7 +111,7 @@ class TableListRenderer<TRow> implements IListRenderer<TRow, RowTemplate<TRow>> 
 		}
 	}
 
-	private renderCells(template: RowTemplate<TRow>, newRange?: GridRange): void {
+	private renderCells(template: RowTemplate<TRow>, newRange?: VirtualRange): void {
 		const { element, index, details } = template.binding!;
 		const { start, end } = newRange ?? this.range;
 		const added: number[] = [];
@@ -183,8 +183,8 @@ function isCellControl(target: EventTarget | null): boolean {
 /** The list owns row state. The table adds column layout and native cell focus. */
 export class Table<TRow> extends Disposable {
 	public readonly domNode: HTMLElement;
-	private readonly header: SplitView;
-	private readonly grid: VirtualGrid;
+	private readonly header: SplitView<number>;
+	private readonly grid: GridVirtualizer;
 	private viewportWidth = 0;
 	protected readonly list: List<TRow>;
 	public readonly onDidChangeFocus: Event<ITableEvent<TRow>>;
@@ -197,7 +197,7 @@ export class Table<TRow> extends Disposable {
 		super();
 		// SplitView supplies the exact pixel offsets used by the header, including
 		// constrained and fractional widths. Never sum or round them in the body.
-		this.grid = new VirtualGrid({
+		this.grid = new GridVirtualizer({
 			columnCount: columns.length,
 			columnWidth: index => this.header.getViewSize(index),
 			columnOffset: index => this.header.getViewOffset(index),
@@ -221,7 +221,7 @@ export class Table<TRow> extends Disposable {
 		headerContainer.setAttribute('aria-rowindex', '1');
 		headerContainer.style.height = `${virtualDelegate.headerRowHeight}px`;
 		this.domNode.append(headerContainer);
-		this.header = this._register(new SplitView(headerContainer, {
+		this.header = this._register(new SplitView<number>(headerContainer, {
 			proportionalLayout: false,
 			orientation: Orientation.HORIZONTAL,
 			getRenderRange: resized => {
@@ -247,7 +247,7 @@ export class Table<TRow> extends Disposable {
 				onDidChange: column.onDidChangeWidthConstraints ? listener => column.onDidChangeWidthConstraints!(() => {
 					listener(undefined);
 					if (this.width !== Math.max(this.viewportWidth, this.header.minimumSize)) this.layout(undefined, this.viewportWidth);
-				}) : undefined,
+				}) : Event.None,
 				layout() { },
 			},
 		})));
@@ -341,7 +341,7 @@ export class Table<TRow> extends Disposable {
 		this.viewportWidth = width;
 		const minimumWidth = this.header.minimumSize;
 		this.width = Math.max(width, minimumWidth);
-		this.header.element.style.width = `${this.width}px`;
+		this.header.el.style.width = `${this.width}px`;
 		this.list.domNode.style.width = `${this.width}px`;
 		if (!this.initializedWidths && width > 0) {
 			this.initializedWidths = true;

@@ -24,10 +24,12 @@ export interface PlanReviewDraft {
 /** Reviews a proposal using the same pending interaction and answer validation as other questions. */
 export class ChatPlanReviewPart extends Disposable {
 	readonly domNode: HTMLFormElement;
+	readonly answerEditors: ChatQuestionAnswerEditor[] = [];
 
 	constructor(
-		document: Document,
+		overflowWidgetsDomNode: HTMLElement,
 		request: RequestUserInput,
+		sessionResource: URI | undefined,
 		fields: Map<string, ChatQuestionAnswerDraft>,
 		draft: PlanReviewDraft,
 		resolve: (response: AgentInteractionDecision) => Promise<void>,
@@ -37,6 +39,7 @@ export class ChatPlanReviewPart extends Disposable {
 		@INotificationService notifications: INotificationService,
 	) {
 		super();
+		const document = overflowWidgetsDomNode.ownerDocument;
 		const review = request.planReview!;
 		const form = this._register(new ChatConfirmationWidget(document));
 		this.domNode = form.domNode;
@@ -54,10 +57,18 @@ export class ChatPlanReviewPart extends Disposable {
 		this.domNode.append(body);
 		const question = request.questions.find(question => question.id === review.feedbackQuestionId);
 		const feedbackLabel = localize('chat.planReview.feedback', 'Changes to the plan (optional)');
-		const feedback = question && this._register(new ChatQuestionAnswerEditor(document, {
-			...question, header: feedbackLabel, question: feedbackLabel,
-		}, fields.get(question.id), draft => fields.set(question.id, draft), true));
-		if (feedback) this.domNode.append(feedback.domNode);
+		let feedback: ChatQuestionAnswerEditor | undefined;
+		if (question) {
+			const container = h(document, 'div', { className: 'ash-chat-question-answer' });
+			container.dataset.questionId = question.id;
+			this.domNode.append(container);
+			feedback = this._register(instantiation.createInstance(ChatQuestionAnswerEditor, container, {
+				ariaLabel: feedbackLabel, initialValue: fields.get(question.id)?.text, multiline: true, sessionResource, overflowWidgetsDomNode,
+				required: question.required, validation: question.validation,
+			}));
+			this.answerEditors.push(feedback);
+			this._register(feedback.onDidChangeValue(text => fields.set(question.id, { text })));
+		}
 
 		let responding = false;
 		const error = h(document, 'div', {
@@ -102,13 +113,13 @@ export class ChatPlanReviewPart extends Disposable {
 					languageId: 'markdown',
 				}, { pinned: true }).catch(failure => notifications.error(failure));
 			}));
-			this._register(addDisposableListener(this.domNode, 'input', () => { error.hidden = true; }));
+			if (feedback) this._register(feedback.onDidChangeValue(() => { error.hidden = true; }));
 			this.domNode.append(open, error);
 		}
 		const respond = async (value: string) => {
-			if (responding || !this.domNode.reportValidity()) return;
+			if (responding || (feedback && !feedback.reportValidity())) return;
 			const comments = [...draft.comments.values()].sort((first, second) => first.range.startLineNumber - second.range.startLineNumber || first.range.startColumn - second.range.startColumn);
-			const text = [feedback?.read().trim(), ...comments.map(comment => {
+			const text = [feedback?.value.trim(), ...comments.map(comment => {
 				const { startLineNumber, endLineNumber, startColumn, endColumn } = comment.range;
 				const location = startLineNumber === endLineNumber && startColumn === endColumn
 					? `L${startLineNumber}`

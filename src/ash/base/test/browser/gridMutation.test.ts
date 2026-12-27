@@ -1,4 +1,6 @@
-import { Orientation } from '../../browser/ui/sash/sash.js';
+import { Event as AshEvent } from '../../common/event.js';
+import { GridView } from '../../browser/ui/grid/gridview.js';
+import { Orientation, type IBoundarySashes } from '../../browser/ui/sash/sash.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -27,6 +29,10 @@ const { Direction, Grid, SerializableGrid, Sizing } = await import(
 );
 
 class TestView {
+	boundaries: IBoundarySashes = {};
+	setBoundarySashes(sashes: IBoundarySashes): void { this.boundaries = sashes; }
+	readonly onDidChange = AshEvent.None;
+	toJSON(): object { return {}; }
 	readonly element: HTMLDivElement;
 	bounds: IPositionedRectangle | undefined;
 
@@ -40,7 +46,8 @@ class TestView {
 		this.element = h(ownerDocument, 'div');
 	}
 
-	layout(bounds: IPositionedRectangle): void { this.bounds = bounds; }
+	layout(width: number, height: number, top: number, left: number): void {
+		const bounds = { width, height, top, left }; this.bounds = bounds; }
 }
 
 class SerializableTestView extends TestView {
@@ -52,8 +59,8 @@ class SerializableTestView extends TestView {
 		super(ownerDocument);
 	}
 
-	toJSON(): string {
-		return this.id;
+	override toJSON(): object {
+		return { id: this.id };
 	}
 
 	setVisible(): void {
@@ -65,7 +72,8 @@ test('Grid numeric insertion and cross-branch movement preserve leading sizes an
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		const [main, files, editor, terminal] = Array.from({ length: 4 }, () => new TestView(dom.window.document));
-		using grid = new Grid(dom.window.document.body, { type: 'leaf', view: main!, size: 900 });
+		using grid = new Grid(main!);
+		dom.window.document.body.append(grid.element);
 		grid.layout(900, 600);
 		grid.addView(files!, 300, main!, Direction.Right);
 		grid.addView(editor!, 180, files!, Direction.Down);
@@ -89,33 +97,13 @@ test('Grid numeric insertion and cross-branch movement preserve leading sizes an
 	} finally { dom.window.close(); }
 });
 
-test('SerializableGrid migrates legacy string enums before constructing live views', () => {
-	const dom = new JSDOM('<!doctype html><body></body>');
-	try {
-		const oldLayout: unknown = {
-			type: 'branch', orientation: 'horizontal', size: 800, priority: 'normal', children: [
-				{ type: 'leaf', data: 'files', size: 200, visible: true, priority: 'low' },
-				{ type: 'leaf', data: 'editor', size: 600, visible: false, priority: 'high' },
-			],
-		};
-		const views: SerializableTestView[] = [];
-		const deserializer = {
-			fromJSON: (data: unknown) => {
-				const view = new SerializableTestView(dom.window.document, String(data));
-				views.push(view);
-				return view;
-			}
-		};
-		using grid = SerializableGrid.deserialize(dom.window.document.body, oldLayout, deserializer);
-		grid.layout(800, 600);
-		assert.equal(grid.orientation, Orientation.HORIZONTAL);
-		assert.equal(grid.isViewVisible(views[1]!), false);
-		const saved = grid.serialize();
-		assert.equal(saved.priority, 0);
-		assert.equal(saved.type === 'branch' && saved.children[1]!.size, 600);
-		assert.throws(() => SerializableGrid.deserialize(dom.window.document.body, { ...oldLayout as object, orientation: 'diagonal' }, deserializer), /serialized branch/);
-		assert.equal(views.length, 2, 'invalid geometry is rejected before any view is created');
-	} finally { dom.window.close(); }
+test('SerializableGrid rejects invalid geometry before reviving views', () => {
+	let calls = 0;
+	assert.throws(() => SerializableGrid.deserialize({
+		width: 600, height: 300, orientation: Orientation.HORIZONTAL,
+		root: { type: 'branch', size: 300, data: [{ type: 'leaf', size: 100, data: 1 }, { type: 'leaf', size: -1, data: 2 }] },
+	}, { fromJSON: () => { calls++; throw new Error('unexpected revival'); } }), /size/);
+	assert.equal(calls, 0);
 });
 
 test('Grid addresses topology mutations by view identity', () => {
@@ -124,15 +112,15 @@ test('Grid addresses topology mutations by view identity', () => {
 	const editor = new TestView(dom.window.document, 100);
 	const panel = new TestView(dom.window.document, 100);
 	const auxiliary = new TestView(dom.window.document, 100);
-	const grid = new Grid(dom.window.document.body, {
+	const grid = new Grid<TestView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
 		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
 		size: 800,
-		children: [
-			{ type: 'leaf', view: left, size: 200 },
-			{ type: 'leaf', view: editor, size: 600 },
+		data: [
+			{ type: 'leaf', data: left, size: 200 },
+			{ type: 'leaf', data: editor, size: 600 },
 		],
-	});
+	} }, { fromJSON: data => data as TestView }));
+	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 
 	grid.addView(panel, Sizing.Split, editor, Direction.Down);
@@ -159,26 +147,22 @@ test('SerializableGrid persists a mutated GridView topology', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const editor = new SerializableTestView(dom.window.document, 'editor');
 	const panel = new SerializableTestView(dom.window.document, 'panel');
-	const grid = new SerializableGrid(dom.window.document.body, {
-		type: 'leaf',
-		view: editor,
-		size: 600,
-	});
+	const grid = new SerializableGrid(editor);
+	dom.window.document.body.append(grid.element);
 	grid.layout(800, 600);
 	grid.addView(panel, Sizing.Split, editor, Direction.Down);
 
 	const snapshot = grid.serialize();
 	const restoredViews = new Map<string, SerializableTestView>();
-	const restored = SerializableGrid.deserialize(
-		dom.window.document.body,
-		snapshot,
+	const restored = SerializableGrid.deserialize(snapshot,
 		{
 			fromJSON(data) {
-				if (typeof data !== 'string') {
+				const { id } = data as { id: string };
+				if (typeof id !== 'string') {
 					throw new TypeError('Serialized test view ID must be a string');
 				}
-				const view = new SerializableTestView(dom.window.document, data);
-				restoredViews.set(data, view);
+				const view = new SerializableTestView(dom.window.document, id);
+				restoredViews.set(id, view);
 				return view;
 			},
 		},
@@ -206,24 +190,25 @@ test('Grid maximization restores nested geometry, hidden caches and the focused 
 	const input = dom.window.document.createElement('input');
 	input.value = 'retained document';
 	files!.element.append(input);
-	const grid = new SerializableGrid(dom.window.document.body, {
-		type: 'branch', orientation: Orientation.HORIZONTAL, size: 900, children: [
-			{ type: 'leaf', view: navigation!, size: 100 },
+	const grid = SerializableGrid.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+		type: 'branch', size: 900, data: [
+			{ type: 'leaf', data: navigation!, size: 100 },
 			{
-				type: 'branch', orientation: Orientation.VERTICAL, size: 700, children: [
-					{ type: 'leaf', view: chat!, size: 350 },
+				type: 'branch', size: 700, data: [
+					{ type: 'leaf', data: chat!, size: 350 },
 					{
-						type: 'branch', orientation: Orientation.HORIZONTAL, size: 250, children: [
-							{ type: 'leaf', view: files!, size: 450 },
-							{ type: 'leaf', view: terminal!, size: 250 },
+						type: 'branch', size: 250, data: [
+							{ type: 'leaf', data: files!, size: 450 },
+							{ type: 'leaf', data: terminal!, size: 250 },
 						],
 					},
 				],
 			},
-			{ type: 'leaf', view: info!, size: 180, visible: false },
-			{ type: 'leaf', view: outside!, size: 100 },
+			{ type: 'leaf', data: info!, size: 180, visible: false },
+			{ type: 'leaf', data: outside!, size: 100 },
 		],
-	});
+	} }, { fromJSON: data => data as SerializableTestView });
+	dom.window.document.body.append(grid.element);
 	try {
 		grid.layout(900, 600);
 		const normal = grid.serialize();
@@ -254,7 +239,15 @@ test('Grid maximization restores nested geometry, hidden caches and the focused 
 		assert.deepEqual(grid.getViewSize(files!), { width: 800, height: 600 });
 		assert.equal(files!.element.parentElement, filesParent, 'maximizing retains the live content attachment');
 		assert.equal(dom.window.document.activeElement, input);
+		const saved = grid.serialize();
+		assert.match(JSON.stringify(saved), /"maximized":true/);
+		using restored = SerializableGrid.deserialize(saved, { fromJSON: data => new SerializableTestView(dom.window.document, (data as { id: string }).id) });
+		restored.layout(900, 600);
+		assert.ok(restored.hasMaximizedView());
+		restored.exitMaximizedView();
+		assert.ok(!restored.hasMaximizedView());
 		grid.exitMaximizedView();
+		assert.equal(files!.element.parentElement, filesParent, 'restore keeps the same pane');
 		assert.deepEqual(grid.serialize(), normal);
 		assert.equal(dom.window.document.activeElement, input);
 		assert.deepEqual([input.selectionStart, input.selectionEnd, files!.element.scrollTop], [2, 7, 55]);
@@ -296,7 +289,8 @@ test('Grid maximization restores nested geometry, hidden caches and the focused 
 test('Grid only maximizes an arrangement containing multiple views', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const view = new TestView(dom.window.document);
-	const grid = new Grid(dom.window.document.body, { type: 'leaf', view, size: 100 });
+	const grid = new Grid(view);
+	dom.window.document.body.append(grid.element);
 	try {
 		assert.throws(() => grid.maximizeView(view), /at least two views/);
 		assert.equal(grid.hasMaximizedView(), false);
@@ -314,17 +308,18 @@ test('Grid rotates nested splits while retaining views, hidden sizes and focus',
 	const input = dom.window.document.createElement('textarea');
 	input.value = 'unsaved document';
 	editor.element.append(input);
-	const grid = new SerializableGrid(dom.window.document.body, {
-		type: 'branch', orientation: Orientation.HORIZONTAL, size: 1000, children: [
-			{ type: 'leaf', view: navigation, size: 250 },
+	const grid = SerializableGrid.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+		type: 'branch', size: 1000, data: [
+			{ type: 'leaf', data: navigation, size: 250 },
 			{
-				type: 'branch', orientation: Orientation.VERTICAL, size: 750, children: [
-					{ type: 'leaf', view: editor, size: 200 },
-					{ type: 'leaf', view: preview, size: 400 },
+				type: 'branch', size: 750, data: [
+					{ type: 'leaf', data: editor, size: 200 },
+					{ type: 'leaf', data: preview, size: 400 },
 				],
 			},
 		],
-	});
+	} }, { fromJSON: data => data as SerializableTestView });
+	dom.window.document.body.append(grid.element);
 	try {
 		grid.layout(1000, 600);
 		input.focus();
@@ -377,12 +372,13 @@ test('Grid accepts an orientation before its first layout and ignores unchanged 
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const editor = new TestView(dom.window.document);
 	const preview = new TestView(dom.window.document);
-	const grid = new Grid(dom.window.document.body, {
-		type: 'branch', orientation: Orientation.HORIZONTAL, size: 1, children: [
-			{ type: 'leaf', view: editor, size: 600 },
-			{ type: 'leaf', view: preview, size: 200, visible: false },
+	const grid = new Grid<TestView>(GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+		type: 'branch', size: 1, data: [
+			{ type: 'leaf', data: editor, size: 600 },
+			{ type: 'leaf', data: preview, size: 200, visible: false },
 		],
-	});
+	} }, { fromJSON: data => data as TestView }));
+	dom.window.document.body.append(grid.element);
 	try {
 		let changes = 0;
 		grid.onDidChange(() => changes++);
@@ -406,22 +402,22 @@ test('Grid accepts an orientation before its first layout and ignores unchanged 
 
 test('Grid relays completed nested sash gestures and resets independently of code-driven changes', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const { GridView } = await import('../../browser/ui/grid/gridview.js');
 	const navigation = new TestView(dom.window.document);
 	const editor = new TestView(dom.window.document);
 	const preview = new TestView(dom.window.document);
-	const gridview = new GridView(dom.window.document.body, {
-		type: 'branch', orientation: Orientation.HORIZONTAL, size: 600, children: [
-			{ type: 'leaf', view: navigation, size: 200 },
+	const gridview = GridView.deserialize({ orientation: Orientation.HORIZONTAL, width: 800, height: 600, root: {
+		type: 'branch', size: 600, data: [
+			{ type: 'leaf', data: navigation, size: 200 },
 			{
-				type: 'branch', orientation: Orientation.VERTICAL, size: 400, children: [
-					{ type: 'leaf', view: editor, size: 180 },
-					{ type: 'leaf', view: preview, size: 220 },
+				type: 'branch', size: 400, data: [
+					{ type: 'leaf', data: editor, size: 180 },
+					{ type: 'leaf', data: preview, size: 220 },
 				],
 			},
 		],
-	});
-	using grid = new Grid(gridview);
+	} }, { fromJSON: data => data as TestView });
+	dom.window.document.body.append(gridview.element);
+	using grid = new Grid<TestView>(gridview);
 	try {
 		grid.layout(600, 400);
 		let completed = 0;
@@ -458,4 +454,119 @@ test('Grid relays completed nested sash gestures and resets independently of cod
 		grid.dispose();
 		dom.window.close();
 	}
+});
+
+test('Grid scales editor splits proportionally and keeps the untouched pane attached', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const [a, b, c] = [new TestView(dom.window.document), new TestView(dom.window.document), new TestView(dom.window.document)];
+		using grid = new Grid(a);
+		dom.window.document.body.append(grid.element);
+		grid.layout(1000, 600);
+		grid.addView(b, Sizing.Split, a, Direction.Right);
+		grid.resizeView(a, { width: 300 });
+		grid.layout(1400, 600);
+		assert.deepEqual([a, b].map(view => Math.round(grid.getViewSize(view).width)), [420, 980]);
+		const wrapper = a.element.parentElement;
+		grid.addView(c, Sizing.Split, b, Direction.Down);
+		assert.equal(a.element.parentElement, wrapper);
+		grid.removeView(c);
+		assert.equal(a.element.parentElement, wrapper);
+	} finally { dom.window.close(); }
+});
+
+test('An aligned 2x2 grid shares the stricter constraints and restores proportions', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const views = [350, 100, 100, 200].map(min => new TestView(dom.window.document, min));
+		using grid = new Grid<TestView>(GridView.deserialize({ orientation: Orientation.VERTICAL, width: 800, height: 600, root: {
+			type: 'branch', size: 600, data: [0, 2].map(index => ({
+				type: 'branch', size: 300,
+				data: views.slice(index, index + 2).map(view => ({ type: 'leaf', data: view, size: 400 })),
+			})),
+		} }, { fromJSON: data => data as TestView }));
+		dom.window.document.body.append(grid.element);
+		grid.layout(800, 600);
+		assert.equal(grid.minimumWidth, 550);
+		grid.layout(600, 600);
+		assert.deepEqual(views.map(view => grid.getViewSize(view).width), [350, 250, 350, 250]);
+		grid.layout(800, 600);
+		assert.deepEqual(views.map(view => grid.getViewSize(view).width), [400, 400, 400, 400]);
+		views[0]!.boundaries.right!.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
+		assert.deepEqual(views.map(view => grid.getViewSize(view).width), [410, 390, 410, 390]);
+		grid.resizeViewInDirection(views[0]!, Direction.Right, 50);
+		assert.deepEqual(views.map(view => grid.getViewSize(view).width), [460, 340, 460, 340]);
+		grid.resizeViewInDirection(views[3]!, Direction.Left, 200);
+		assert.deepEqual(views.map(view => grid.getViewSize(view).width), [350, 450, 350, 450]);
+		grid.distributeViewSizes();
+		assert.deepEqual(views.map(view => grid.getViewSize(view).width), [400, 400, 400, 400]);
+	} finally { dom.window.close(); }
+});
+
+test('Grid distributes balanced additions, resizes either edge and preserves view identities on reorder', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const a = new TestView(dom.window.document, 100);
+		const b = new TestView(dom.window.document, 100);
+		const c = new TestView(dom.window.document, 100);
+		using grid = new Grid(a);
+		dom.window.document.body.append(grid.element);
+		grid.layout(900, 600);
+		grid.addView(b, Sizing.Split, a, Direction.Right);
+		grid.addView(c, Sizing.Auto, b, Direction.Right);
+		const widths = () => [a, b, c].map(view => grid.getViewSize(view).width);
+		assert.deepEqual(widths(), [300, 300, 300]);
+		grid.resizeViewInDirection(b, Direction.Left, 50);
+		assert.deepEqual(widths(), [250, 350, 300]);
+		assert.deepEqual(grid.getNeighborViews(a, Direction.Left, true), [c]);
+		grid.expandView(b);
+		assert.equal(grid.isViewExpanded(b), true);
+		assert.deepEqual(widths(), [100, 700, 100]);
+		grid.distributeViewSizes();
+		assert.deepEqual(widths(), [300, 300, 300]);
+		grid.swapViews(c, a);
+		const at = (index: number) => grid.getViews().children[index]!;
+		const last = at(2);
+		assert.ok('view' in last && last.view === a);
+		grid.moveViewTo(a, [0]);
+		assert.deepEqual(grid.getNeighborViews(a, Direction.Right), [c]);
+		const events: number[] = [];
+		grid.onDidChange(() => {
+			const branch = at(1);
+			events.push('children' in branch ? branch.children.length : 0);
+		});
+		grid.moveViewTo(c, [1, 1]);
+		assert.deepEqual(events, [2]);
+		assert.deepEqual(grid.getNeighborViews(b, Direction.Down), [c]);
+		const before = grid.getViewSize(c);
+		assert.throws(() => grid.moveViewTo(c, [9, 1]), RangeError);
+		const branch = at(1);
+		assert.ok('children' in branch);
+		const moved = branch.children[1]!;
+		assert.ok('view' in moved && moved.view === c);
+		assert.deepEqual(grid.getViewSize(c), before);
+	} finally {
+		dom.window.close();
+	}
+});
+
+test('Grid publishes initial visibility only after attachment and retains the layout origin during edits', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const a = new SerializableTestView(dom.window.document, 'a');
+		const b = new SerializableTestView(dom.window.document, 'b');
+		const notifications: string[] = [];
+		a.onVisibilityChange = () => notifications.push('a');
+		b.onVisibilityChange = () => notifications.push('b');
+		using grid = new Grid(a);
+		dom.window.document.body.append(grid.element);
+		assert.deepEqual(notifications, ['a']);
+		grid.layout(600, 300, 20, 40);
+		grid.addView(b, Sizing.Split, a, Direction.Right);
+		assert.deepEqual(notifications, ['a', 'b']);
+		assert.deepEqual(b.bounds, { left: 340, top: 20, width: 300, height: 300 });
+		assert.deepEqual(grid.getNeighborViews(b, Direction.Right, true), [a]);
+		grid.setViewVisible(b, false);
+		assert.equal(a.bounds!.left, 40);
+	} finally { dom.window.close(); }
 });

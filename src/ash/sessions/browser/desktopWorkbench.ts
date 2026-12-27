@@ -5,13 +5,12 @@ import { registerMenuRegions } from '../../base/browser/ui/contextview/contextvi
 import { getWindowId } from '../../base/browser/window.js';
 import { observeElementSize, observeResize } from '../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../base/browser/scheduler.js';
-import type { IPositionedRectangle } from '../../base/browser/geometry.js';
 import {
 	Direction,
 	Sizing,
 	SerializableGrid,
 	type ISerializableView,
-	type SerializedGridDescriptor,
+	type ISerializedGrid, type ISerializedNode,
 } from '../../base/browser/ui/grid/grid.js';
 import { Emitter, Event } from '../../base/common/event.js';
 import { combinedDisposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
@@ -216,7 +215,6 @@ function storedEditorWidth(value: number | undefined, fallback: number): number 
 	return value !== undefined && Number.isFinite(value) && value >= EDITOR_PART_MINIMUM_WIDTH ? value : fallback;
 }
 
-const SESSIONS_LAYOUT_PRIORITY = LayoutPriority.High;
 const sidePaneLastOpenKey = 'sessions.layout.sidePane.lastOpen';
 const sidePaneShareKey = 'sessions.layout.sidePane.share';
 const sidePaneHeightShareKey = 'sessions.layout.sidePane.heightShare';
@@ -230,37 +228,34 @@ function createSessionsWorkbenchGridDescriptor(
 	dimension: IDimension,
 	state: SessionsWorkbenchLayoutState,
 	primaryPart: 'sessions' | 'editor' = 'sessions',
-): SerializedGridDescriptor {
+): ISerializedGrid {
 	const leaf = (
 		partId: SessionsPartId,
 		size: number,
 		visible = true,
-		priority: LayoutPriority = LayoutPriority.Normal,
-	): SerializedGridDescriptor => ({ type: 'leaf', data: partId, size, visible, priority });
+	): ISerializedNode => ({ type: 'leaf', data: partId, size, visible });
 	const editorPrimary = primaryPart === 'editor';
 	const primaryWidth = Math.max(0, dimension.width - (state.auxiliarybar.visible ? state.auxiliarybar.width : 0));
 	const sidebarWidth = state.sidebar.visible ? state.sidebar.width : 0;
 	const sidePaneWidth = state.editor.visible && !editorPrimary ? state.editor.width : 0;
 	const sessionsWidth = Math.max(0, primaryWidth - sidebarWidth - sidePaneWidth);
 	// Each column owns its whole surface, including the area under the window controls.
-	return {
+	const root: ISerializedNode = {
 		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
-		size: dimension.width,
-		priority: LayoutPriority.Normal,
-		children: [
+		size: dimension.height,
+		data: [
 			leaf('sidebar', state.sidebar.width, state.sidebar.visible),
-			leaf('sessions', sessionsWidth, !editorPrimary, editorPrimary ? LayoutPriority.Normal : SESSIONS_LAYOUT_PRIORITY),
-			...(views.has('customview') ? [leaf('customview', sessionsWidth, false, SESSIONS_LAYOUT_PRIORITY)] : []),
+			leaf('sessions', sessionsWidth, !editorPrimary),
+			...(views.has('customview') ? [leaf('customview', sessionsWidth, false)] : []),
 			leaf(
 				'editor',
 				editorPrimary ? sessionsWidth : state.editor.width,
 				state.editor.visible,
-				editorPrimary ? SESSIONS_LAYOUT_PRIORITY : LayoutPriority.Normal,
 			),
 			leaf('auxiliarybar', state.auxiliarybar.width, state.auxiliarybar.visible),
 		],
 	};
+	return { root, orientation: Orientation.HORIZONTAL, width: dimension.width, height: dimension.height };
 }
 
 const menuRegions = {
@@ -349,10 +344,10 @@ class SessionsPartView extends PartView<SessionsPartId> {
 		}
 		return Math.max(EDITOR_PART_MINIMUM_WIDTH, super.minimumWidth);
 	}
-	public override get onDidChange(): Event<void> {
-		if (this.partId === 'sidebar') return Event.any(super.onDidChange, this.titlebar.onDidChangeConstraints);
+	public override get onDidChange(): Event<undefined> {
+		if (this.partId === 'sidebar') return Event.any(super.onDidChange, Event.map(this.titlebar.onDidChangeConstraints, () => undefined));
 		return this.partId === 'editor' || this.partId === 'sessions'
-			? Event.any(super.onDidChange, this.compositionChanged) : super.onDidChange;
+			? Event.any(super.onDidChange, Event.map(this.compositionChanged, () => undefined)) : super.onDidChange;
 	}
 
 	public get priority(): LayoutPriority {
@@ -363,9 +358,9 @@ class SessionsPartView extends PartView<SessionsPartId> {
 			: LayoutPriority.Normal;
 	}
 
-	public override layout(bounds: IPositionedRectangle): void {
+	public override layout(width: number, height: number): void {
 		// Page changes resize the Grid several times; sash drags still lay out Parts immediately.
-		if (!this.isLayoutDeferred()) super.layout(bounds);
+		if (!this.isLayoutDeferred()) super.layout(width, height);
 	}
 }
 
@@ -708,10 +703,11 @@ export class DesktopWorkbenchLayout
 		const restoreFocus = focused && this.mainContainer.contains(focused);
 		this.gridChangeHandle.clear();
 		this.gridHandle.clear();
-		this.grid = SerializableGrid.deserialize(this.domNode,
+		this.grid = SerializableGrid.deserialize(
 			createSessionsWorkbenchGridDescriptor(this.views, dimension, state, this.primaryPart),
 			{ fromJSON: data => this.view(data as SessionsPartId) },
-			{ edgeSnapping: true, styles: { separatorBorder: 'var(--ash-sessions-sidebar-divider)' } });
+			{ proportionalLayout: false, edgeSnapping: true, styles: { separatorBorder: 'var(--ash-sessions-sidebar-divider)' } });
+		this.domNode.append(this.grid.element);
 		this.gridHandle.value = this.grid;
 		this.grid.layout(dimension.width, dimension.height);
 		this.restorePartVisibility();

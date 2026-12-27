@@ -36,7 +36,7 @@ export type PaneViewHeaderActionsVisibility = 'always' | 'whenExpanded';
  * through {@link headerActionsElement}. They must not recreate or style the
  * header interaction internals.
  */
-export class Pane extends Disposable implements IView {
+export class Pane extends Disposable implements IView<number> {
 	readonly element: HTMLElement;
 	readonly id: string;
 	protected readonly headerElement: HTMLDivElement;
@@ -208,7 +208,7 @@ export class Pane extends Disposable implements IView {
 		return this.isHeaderVisible() ? this.configuredHeaderSize : 0;
 	}
 
-	layout(size: number, _offset: number, orthogonalSize: number): void {
+	layout(size: number, _offset: number, orthogonalSize = 0): void {
 		this.didLayout = true;
 		if (!this.collapsed) {
 			const bodyHeight = Math.max(0, size - this.headerSize);
@@ -270,10 +270,10 @@ export class Pane extends Disposable implements IView {
 export class PaneView extends Disposable {
 	readonly element: HTMLElement;
 	private readonly scrollable: ScrollableElement | undefined;
-	private readonly splitView: SplitView;
+	private readonly splitView: SplitView<number>;
 	private readonly panes: Pane[] = [];
 	private readonly animationReset = this._register(new RunOnceScheduler(() => {
-		this.splitView.element.classList.remove('animated');
+		this.splitView.el.classList.remove('animated');
 	}, UI_ANIMATION_DURATION.normal));
 	private height = 0;
 	private width = 0;
@@ -294,7 +294,7 @@ export class PaneView extends Disposable {
 			this.element = this.scrollable.element;
 		}
 		this.element.classList.add('ash-pane-view-container');
-		this.splitView = this._register(new SplitView(this.scrollable?.contentElement ?? this.element, { proportionalLayout: false, orientation: Orientation.VERTICAL, styles: { separatorBorder: 'var(--ash-border)' }, }));
+		this.splitView = this._register(new SplitView<number>(this.scrollable?.contentElement ?? this.element, { proportionalLayout: false, orientation: Orientation.VERTICAL, styles: { separatorBorder: 'var(--ash-border)' }, }));
 		this.onDidSashChange = this.splitView.onDidSashChange;
 		this.onDidSashReset = this.splitView.onDidSashReset;
 		this._register(this.onDidSashReset(index => this.splitView.resetSash(index)));
@@ -325,7 +325,7 @@ export class PaneView extends Disposable {
 				const collapsed = pane.isCollapsed();
 				const requestedSize = wasCollapsed && !collapsed ? expandedSize : preferredSize;
 				if (wasCollapsed !== collapsed && this.didLayout && !isReducedMotion(this.element)) {
-					this.splitView.element.classList.add('animated');
+					this.splitView.el.classList.add('animated');
 					this.animationReset.schedule();
 				}
 				wasCollapsed = collapsed;
@@ -334,7 +334,7 @@ export class PaneView extends Disposable {
 				if (contentHeightChanged) this.scrollable?.layout();
 				this.updateSashLabels();
 			}),
-			layout: (height, offset, width) => {
+			layout: (height, offset, width = 0) => {
 				if (!pane.isCollapsed()) expandedSize = height;
 				pane.layout(height, offset, width);
 			},
@@ -367,7 +367,7 @@ export class PaneView extends Disposable {
 
 	resizePane(pane: Pane, size: number): void {
 		this.animationReset.cancel();
-		this.splitView.element.classList.remove('animated');
+		this.splitView.el.classList.remove('animated');
 		const index = this.panes.indexOf(pane);
 		if (index >= 0) this.splitView.resizeView(index, size);
 	}
@@ -389,7 +389,7 @@ export class PaneView extends Disposable {
 		if (this.scrollable) this.element.style.height = `${height}px`;
 		this.didLayout = true;
 		this.animationReset.cancel();
-		this.splitView.element.classList.remove('animated');
+		this.splitView.el.classList.remove('animated');
 		this.updateContentHeight();
 		// SplitView fits the viewport; its constraints already retain overflowing minimum sizes.
 		this.splitView.layout(height, width);
@@ -399,15 +399,15 @@ export class PaneView extends Disposable {
 
 	private updateContentHeight(): boolean {
 		const height = `${Math.max(this.height, this.splitView.minimumSize)}px`;
-		if (this.splitView.element.style.height === height) return false;
-		this.splitView.element.style.height = height;
+		if (this.splitView.el.style.height === height) return false;
+		this.splitView.el.style.height = height;
 		// Pane toggles only change the scroll extent with this height; measure after SplitView writes its geometry.
 		return true;
 	}
 
 	private updateSashLabels(): void {
 		for (let index = 0; index < this.panes.length - 1; index += 1) {
-			const sash = this.splitView.getSash(index);
+			const sash = this.splitView.sashes[index];
 			if (!sash) continue;
 			sash.element.setAttribute('aria-label', localize('paneView.resize', 'Resize panes'));
 			sash.element.setAttribute('aria-description', localize('paneView.resizeHelp', 'Use the arrow keys to resize panes. Double-click to reset their sizes.'));

@@ -6,8 +6,8 @@
 }
 
 .ash-part-grid .ash-workbench-editor,
-.ash-part-grid > .ash-part-grid-split,
-.ash-part-grid-split > .ash-split-view {
+.ash-part-grid > .ash-grid,
+.ash-part-grid .ash-chat-window-grid {
 	width: 100%;
 	height: 100%;
 }

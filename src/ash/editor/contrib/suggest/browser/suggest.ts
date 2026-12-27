@@ -122,7 +122,7 @@ export class LanguageCompletionService extends Disposable implements languages.L
 	supportsTriggerCharacter(languageId: string, triggerCharacter: string): boolean {
 		const context = languages.createLanguageCompletionTriggerCharacterContext(triggerCharacter);
 		return this.catalog.providers.some(provider => provider.triggerCharacters.includes(triggerCharacter)
-			&& languages.languageCompletionProviderMatches(provider, languageId, context));
+			&& languages.languageCompletionProviderMatches(provider, languageId, context, this.model));
 	}
 
 	async requestTriggerCharacter(languageId: string, position: Position, triggerCharacter: string, options: LanguageRequestOptions = {}): Promise<LanguageRequestOutcome | undefined> {
@@ -139,7 +139,7 @@ export class LanguageCompletionService extends Disposable implements languages.L
 			throw error;
 		}
 		if (this.model.version !== modelVersion) return undefined;
-		if (!catalog.providers.some(provider => languages.languageCompletionProviderMatches(provider, languageId, context))) {
+		if (!catalog.providers.some(provider => languages.languageCompletionProviderMatches(provider, languageId, context, this.model))) {
 			return undefined;
 		}
 		return this.request(languageId, position, context, options);
@@ -245,6 +245,7 @@ export class LanguageCompletionProviderWorker implements languages.LanguageCompl
 		const providers = this.registry.getProviders(
 			request.payload.languageId,
 			request.payload.context,
+			this.model,
 		);
 		const lists = new DisposableStore();
 		this.resolutionCache = undefined;

@@ -507,6 +507,32 @@ test('virtual replies notify Find on append and defer stale or structural update
 	assert.deepEqual(changes, [appended.text]);
 });
 
+test('Chat keeps logical focus on a reply through history insertion, a new snapshot and removal', () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	const container = document.createElement('main');
+	document.body.append(container);
+	resources.add(toDisposable(() => container.remove()));
+	using widget = services.createInstance(ChatListWidget, container, { virtualizeHistoryFrom: constObservable(1) });
+	const request: IChatListItem = { id: 'request', type: 'userMessage', text: 'Question', transient: false };
+	const reply: IChatListItem = { id: 'reply', type: 'agentMessage', text: 'Answer', transient: true };
+	widget.render([request, reply]);
+	assert.equal(widget.getFocus(), undefined);
+	const log = widget.element.querySelector('[role="log"]')!;
+	assert.equal(log.querySelector('[role="tree"], [role="treeitem"]'), null);
+	widget.focus(reply);
+	assert.equal(widget.getFocus(), reply);
+	const earlier = { ...request, id: 'earlier' };
+	const completed = { ...reply, text: 'Updated answer', transient: false };
+	widget.render([earlier, request, completed]);
+	assert.equal(widget.getFocus(), completed);
+	assert.equal(widget.getSibling(completed, 'previous'), request);
+	assert.equal(widget.getViewState().lastFocusedItemId, reply.id);
+	widget.render([earlier, request]);
+	assert.equal(widget.getFocus(), undefined);
+	assert.equal(widget.getRowElement(reply.id), undefined);
+});
+
 test('accessible transcript reads current retained messages in display order after updates and removals', () => {
 	using resources = new DisposableStore();
 	const services = resources.add(createChatListTestServices(resources));

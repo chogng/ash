@@ -1,11 +1,10 @@
 import './searchPicker.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
-import { List } from '../../../../base/browser/ui/list/listWidget.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { Keybinding, logicalKey, resolveKeybinding, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
@@ -15,6 +14,8 @@ import {
 	defaultListStyles,
 	defaultKeybindingLabelStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { WorkbenchList } from '../../../../platform/list/browser/listService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
@@ -38,8 +39,7 @@ export class SessionsSearchPicker extends Disposable {
 	private readonly dialog: SessionsSearchDialog;
 	private readonly input: HTMLInputElement;
 	private readonly model: SessionsSearchModel;
-	private readonly results: List<SearchResult>;
-	private readonly rowHovers = this._register(new DisposableMap<HTMLDivElement, DisposableStore>());
+	private readonly results: WorkbenchList<SearchResult>;
 	private accepted: SearchTarget | undefined;
 	private readonly restoring = observableValue(this, false);
 	private readonly openError = observableValue<string | undefined>(this, undefined);
@@ -50,6 +50,7 @@ export class SessionsSearchPicker extends Disposable {
 		sourceResults: IObservable<readonly SearchResult[]>,
 		private readonly restore: (sessionId: SessionId, isCurrent: () => boolean) => Promise<Extract<SearchTarget, { kind: 'session'; }> | undefined>,
 		@IInstantiationService instantiation: IInstantiationService,
+		@IConfigurationService configurationService: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
 		@IHoverService hoverService: IHoverService,
@@ -90,23 +91,13 @@ export class SessionsSearchPicker extends Disposable {
 		const body = h(document, 'section', { className: 'ash-sessions-search-body' });
 		const resultsHost = h(document, 'div', { className: 'ash-sessions-search-results' });
 		this.results = this._register(
-			new List<SearchResult>(resultsHost, {
-				styles: {
-					...defaultListStyles,
-					listActiveSelectionBackground: 'var(--ash-toolbar-hoverBackground)',
-					listActiveSelectionForeground: 'var(--ash-foreground)',
-				},
-				ariaLabel: localize('sessions.search.results', 'Search results'),
-				domFocusable: false,
-				getId: result => result.id,
-				getHeight: result => (result.category === 'actions' || result.startsArchivedSection ? 68 : 36),
-				accessibilityProvider: {
-					getAriaLabel: result => [result.title, result.description, timeLabel(result), result.target.kind === 'archivedSession' ? archived : undefined].filter(Boolean).join(', '),
-				},
-				onDidRemoveRow: row => this.rowHovers.deleteAndDispose(row),
-				renderItem: (result, _index, listRow) => {
-					this.rowHovers.deleteAndDispose(listRow);
-					const hovers = this.rowHovers.set(listRow, new DisposableStore());
+			new WorkbenchList<SearchResult>('SessionsSearch', resultsHost, {
+				getHeight: result => result.category === 'actions' || result.startsArchivedSection ? 68 : 36,
+				getTemplateId: () => 'result',
+			}, [{
+				templateId: 'result',
+				renderTemplate: listRow => ({ listRow, hovers: new DisposableStore() }),
+				renderElement: (result, _index, { listRow, hovers }: { listRow: HTMLElement; hovers: DisposableStore }) => {
 					const heading = result.startsArchivedSection ? archived : result.category === 'actions' ? localize('sessions.search.actions', 'Actions') : undefined;
 					listRow.classList.toggle('ash-sessions-search-section', !!heading);
 					const row = h(document, 'div', { className: 'ash-sessions-search-result' });
@@ -147,7 +138,26 @@ export class SessionsSearchPicker extends Disposable {
 						line.append(h(document, 'span', { className: 'ash-sessions-search-result-open', attributes: { 'aria-hidden': 'true' } }, '↵'));
 					}
 					row.append(line);
-					return row;
+					listRow.replaceChildren(row);
+				},
+				disposeElement: (_result, _index, { hovers }) => hovers.clear(),
+				disposeTemplate: ({ hovers }) => hovers.dispose(),
+			}], {
+				configurationService,
+				selectionNavigation: false,
+				openOnSingleClick: true,
+				keyboardNavigation: false,
+				loopNavigation: true,
+				styles: {
+					...defaultListStyles,
+					listActiveSelectionBackground: 'var(--ash-toolbar-hoverBackground)',
+					listActiveSelectionForeground: 'var(--ash-foreground)',
+				},
+				ariaLabel: localize('sessions.search.results', 'Search results'),
+				domFocusable: false,
+				getId: result => result.id,
+				accessibilityProvider: {
+					getAriaLabel: result => [result.title, result.description, timeLabel(result), result.target.kind === 'archivedSession' ? archived : undefined].filter(Boolean).join(', '),
 				},
 			}),
 		);
@@ -214,7 +224,7 @@ export class SessionsSearchPicker extends Disposable {
 		this._register(this.results.onDidChangeActive(updateActive));
 		this._register(this.results.onDidRenderRows(updateActive));
 		this._register(
-			this.results.onDidAccept(({ item }) => void this.accept(item.target)),
+			this.results.onDidOpen(({ element }) => void this.accept(element.target)),
 		);
 		this._register(addDisposableListener(this.input, 'input', () => this.model.setQuery(this.input.value)));
 		this._register(

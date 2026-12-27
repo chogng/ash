@@ -1,25 +1,23 @@
-import { findFirstIdxMonotonousOrArrLen } from '../../../common/arraysFind.js';
-import type { IRangeMap } from './rangeMap.js';
+import { findFirstIdxMonotonousOrArrLen } from './arraysFind.js';
+import type { IRectangle } from './layout.js';
 
-/** Geometry is shared with the owner of row measurements (e.g. ListView). */
-export type GridRows = Pick<IRangeMap, 'count' | 'indexAt' | 'positionAt' | 'size'>;
-
-export interface GridViewport {
-	readonly left: number;
-	readonly top: number;
-	readonly width: number;
-	readonly height: number;
+/** Read-only row positions supplied by the owner of the items. */
+export interface RangeGeometry {
+	readonly size: number;
+	readonly count: number;
+	indexAt(position: number): number;
+	positionAt(index: number): number;
 }
 
 /** Zero-based, half-open bounds. */
-export interface GridRange {
+export interface VirtualRange {
 	readonly start: number;
 	readonly end: number;
 }
 
 export interface GridWindow {
-	readonly rows: GridRange;
-	readonly columns: GridRange;
+	readonly rows: VirtualRange;
+	readonly columns: VirtualRange;
 }
 
 interface GridOverscan {
@@ -28,12 +26,27 @@ interface GridOverscan {
 	readonly trailingWidth?: number;
 }
 
-function visibleRange(axis: Pick<GridRows, 'count' | 'indexAt'>, offset: number, length: number, buffer: number): GridRange {
+interface Overscan {
+	readonly pixels?: number;
+	readonly items?: number;
+}
+
+/** Expand the viewport in pixels before looking up indexes, then include neighboring items.
+ * Keep the item at the trailing boundary mounted for keyboard navigation. */
+export function getVisibleRange(axis: Pick<RangeGeometry, 'count' | 'indexAt'>, offset: number, length: number, overscan: Overscan = {}): VirtualRange {
 	if (!axis.count || length <= 0) return { start: 0, end: 0 };
+	const { pixels = 0, items = 0 } = overscan;
 	return {
-		start: Math.max(0, axis.indexAt(Math.max(0, offset)) - buffer),
-		end: Math.min(axis.count, axis.indexAt(Math.max(0, offset + length)) + 1 + buffer),
+		start: Math.max(0, axis.indexAt(Math.max(0, offset - pixels)) - items),
+		end: Math.min(axis.count, axis.indexAt(Math.max(0, offset + length + pixels)) + 1 + items),
 	};
+}
+
+/** For oversized targets, grids show the start while lists reveal the edge in the scroll direction. */
+export function getRevealOffset(offset: number, length: number, start: number, end: number, oversized: 'start' | 'direction' = 'start'): number {
+	if (start < offset) return start;
+	if (end <= offset + length) return offset;
+	return oversized === 'start' ? Math.min(start, end - length) : end - length;
 }
 
 /** Read-only, ordered measurements. The owner can change them between layouts. */
@@ -106,7 +119,7 @@ export class GridColumnLayout implements IGridColumnLayout {
 }
 
 /** Calculates render windows and scroll targets without owning either axis. */
-export class VirtualGrid {
+export class GridVirtualizer {
 	constructor(readonly columns: IGridColumnLayout) { }
 
 	get width(): number {
@@ -128,14 +141,14 @@ export class VirtualGrid {
 		return first;
 	}
 
-	visibleColumns(left: number, width: number, overscan = 0): GridRange {
-		return visibleRange({ count: this.columns.columnCount, indexAt: x => this.columnAt(x) }, left, width, overscan);
+	visibleColumns(left: number, width: number, overscan = 0): VirtualRange {
+		return getVisibleRange({ count: this.columns.columnCount, indexAt: x => this.columnAt(x) }, left, width, { items: overscan });
 	}
 
-	visible(rows: GridRows, viewport: GridViewport, overscan: GridOverscan = {}): GridWindow {
+	visible(rows: RangeGeometry, viewport: IRectangle, overscan: GridOverscan = {}): GridWindow {
 		if (viewport.width <= 0 || viewport.height <= 0) return { rows: { start: 0, end: 0 }, columns: { start: 0, end: 0 } };
 		return {
-			rows: visibleRange(rows, viewport.top, viewport.height, overscan.rows ?? 0),
+			rows: getVisibleRange(rows, viewport.top, viewport.height, { items: overscan.rows ?? 0 }),
 			columns: this.visibleColumns(viewport.left, viewport.width + (overscan.trailingWidth ?? 0), overscan.columns),
 		};
 	}
@@ -161,15 +174,15 @@ export class VirtualGrid {
 
 	revealColumn(left: number, width: number, column: number, rightColumn = column): number {
 		const right = this.columns.columnOffset(rightColumn) + this.columns.columnWidth(rightColumn);
-		return Math.min(this.columns.columnOffset(column), Math.max(left, right - width));
+		return getRevealOffset(left, width, this.columns.columnOffset(column), right);
 	}
 
 	/** Scroll the smallest distance that reveals the target. Exclude fixed headers from the viewport. */
-	reveal(rows: GridRows, viewport: GridViewport, row: number, column: number, bottomRow = row, rightColumn = column): { top: number; left: number; } {
+	reveal(rows: RangeGeometry, viewport: IRectangle, row: number, column: number, bottomRow = row, rightColumn = column): { top: number; left: number; } {
 		const top = rows.positionAt(row);
 		const bottom = bottomRow + 1 >= rows.count ? rows.size : rows.positionAt(bottomRow + 1);
 		return {
-			top: Math.min(top, Math.max(viewport.top, bottom - viewport.height)),
+			top: getRevealOffset(viewport.top, viewport.height, top, bottom),
 			left: this.revealColumn(viewport.left, viewport.width, column, rightColumn),
 		};
 	}

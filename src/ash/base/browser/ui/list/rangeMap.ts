@@ -1,20 +1,17 @@
 import { binarySearch2 } from '../../../common/arrays.js';
+import type { RangeGeometry } from '../../../common/virtualizer.js';
 
 export interface IItem {
 	size: number;
 }
 
-export interface IRangeMap {
-	readonly size: number;
-	readonly count: number;
+export interface IRangeMap extends RangeGeometry {
 	paddingTop: number;
 	splice(index: number, deleteCount: number, items?: IItem[]): void;
-	indexAt(position: number): number;
 	indexAfter(position: number): number;
-	positionAt(index: number): number;
 }
 
-/** Row geometry independent of rendering, identity and scroll state. */
+/** Item geometry independent of rendering, identity and scroll state. */
 export class RangeMap implements IRangeMap {
 	private offsets: number[] = [0];
 
@@ -28,9 +25,10 @@ export class RangeMap implements IRangeMap {
 		return this.paddingTop + this.offsets[this.count]!;
 	}
 
-	/** Refresh geometry in place when item identities and order are unchanged. */
-	remeasure(sizeAt: (index: number) => number): void {
-		for (let index = 0; index < this.count; index++) {
+	/** Compute offsets in order so each size can depend on the preceding rows. */
+	remeasure(sizeAt: (index: number) => number, count = this.count): void {
+		this.offsets.length = count + 1;
+		for (let index = 0; index < count; index++) {
 			this.offsets[index + 1] = this.offsets[index]! + sizeAt(index);
 		}
 	}

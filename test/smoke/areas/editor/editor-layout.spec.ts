@@ -71,7 +71,8 @@ test('closing tabs removes empty editor groups and restores one full-width group
 	await expect(workbench.editors.groups).toHaveCount(1);
 	({ workbench } = await reloadWorkbench());
 	await expect(workbench.editors.groups).toHaveCount(1);
-	await expect(workbench.editors.groupAt(0).welcome).toBeVisible();
+	const restored = workbench.editors.groupAt(0);
+	await expect(restored.welcome.or(restored.content.locator('.ash-agent-sessions-welcome'))).toBeVisible();
 	await expect(workbench.editors.groupAt(0).tabs.filter({ hasText: /Untitled-/u })).toHaveCount(0);
 	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
 	await expect(workbench.editors.groupAt(0).tabs).toHaveCount(0);
@@ -317,7 +318,8 @@ for (const groupCount of [1, 2]) {
 			await page.locator('[data-action-id="workbench.action.toggleSideBar"] button').click();
 		}
 		await page.keyboard.press('ControlOrMeta+N');
-		const editor = workbench.editors.groupAt(0).content.locator('.stanza-editor');
+		const visibleEditor = (index: number) => workbench.editors.groupAt(index).content.locator('.stanza-editor:visible');
+		const editor = visibleEditor(0);
 		await editor.locator('.stanza-editor-input').focus();
 		await page.keyboard.insertText(Array.from({ length: 100 }, (_, index) => `line ${index}: resize`).join('\n'));
 		await page.keyboard.press('ControlOrMeta+Home');
@@ -325,7 +327,7 @@ for (const groupCount of [1, 2]) {
 		if (groupCount === 2) {
 			await workbench.quickaccess.runCommand('workbench.action.splitEditorHorizontal');
 			await expect(workbench.editors.groups).toHaveCount(2);
-			await expect(workbench.editors.groupAt(1).content.locator('.stanza-editor-line-text').first()).toContainText('line 0:');
+			await expect(visibleEditor(1).locator('.stanza-editor-line-text').first()).toContainText('line 0:');
 		}
 		const canvas = editor.locator('.minimap canvas');
 		await expect(canvas).toBeVisible();
@@ -407,7 +409,7 @@ for (const groupCount of [1, 2]) {
 		});
 		expect(geometry).toEqual({ width: geometry.contentWidth, contentWidth: geometry.contentWidth, scrollTop: 0 });
 		for (let index = 0; index < groupCount; index += 1) {
-			const resizedEditor = workbench.editors.groupAt(index).content.locator('.stanza-editor');
+			const resizedEditor = visibleEditor(index);
 			await expect(resizedEditor.locator('.stanza-editor-line-text').first()).toContainText('line 0:');
 			await expect.poll(async () => resizedEditor.evaluate(element => Math.round(element.getBoundingClientRect().width - element.closest('.ash-editor-group-content')!.getBoundingClientRect().width))).toBe(0);
 		}
@@ -727,6 +729,8 @@ test('editor layout remains valid across workbench window sizes', async ({ drive
 });
 
 test('split editor groups keep visible boundaries', async ({ workbench }) => {
+	// The startup welcome editor is a singleton and cannot be split.
+	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
 	const editors = workbench.editors;
 	const page = workbench.page;
 

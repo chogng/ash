@@ -10,7 +10,7 @@ import { ActionRunner } from '../../../src/ash/base/common/actions.js';
 import { Event } from '../../../src/ash/base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { isStandalone } from '../../../src/ash/base/browser/browser.js';
-import { Grid } from '../../../src/ash/base/browser/ui/grid/grid.js';
+import { SerializableGrid } from '../../../src/ash/base/browser/ui/grid/grid.js';
 import { IMenuService, MenuId, MenusRegistry } from '../../../src/ash/platform/actions/common/actions.js';
 import { MenuService } from '../../../src/ash/platform/actions/common/menuService.js';
 import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
@@ -111,12 +111,13 @@ class Content extends Part {
 	}
 }
 const content = resources.add(new Content());
-const grid = resources.add(new Grid<PartView>(root, {
-	type: 'branch', orientation: Orientation.VERTICAL, size: innerHeight, children: [
-		{ type: 'leaf', view: new PartView('titlebar', titlebar), size: 35 },
-		{ type: 'leaf', view: new PartView('editor', content), size: innerHeight - 35 },
+const grid = resources.add(SerializableGrid.from<PartView>({
+	orientation: Orientation.VERTICAL, groups: [
+		{ data: new PartView('titlebar', titlebar), size: 35 },
+		{ data: new PartView('editor', content), size: innerHeight - 35 },
 	],
 }));
+root.append(grid.element);
 grid.element.style.cssText = 'width:100%;height:100%;flex:1 1 auto';
 const layout = (): void => grid.layout(innerWidth, innerHeight);
 window.addEventListener('resize', layout);

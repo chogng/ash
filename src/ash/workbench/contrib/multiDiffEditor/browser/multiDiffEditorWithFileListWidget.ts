@@ -1,3 +1,4 @@
+import { Event } from '../../../../base/common/event.js';
 import '../../../browser/media/changesStatsWidget.css';
 import { FloatingDetails } from '../../../browser/floatingDetails.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
@@ -36,7 +37,7 @@ export interface IMultiDiffFileListPresentation {
 export class MultiDiffEditorWithFileListWidget extends Disposable {
 	private static readonly MIN_DIFF_WIDTH = 300;
 	private static readonly MIN_LIST_WIDTH = 180;
-	private readonly split = this._register(new MutableDisposable<SplitView>());
+	private readonly split = this._register(new MutableDisposable<SplitView<number>>());
 	private readonly floating = this._register(new MutableDisposable<FloatingDetails>());
 	private position: MultiDiffFileListPosition = 'right';
 	private get vertical(): boolean { return this.position === 'top' || this.position === 'bottom'; }
@@ -68,7 +69,7 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 
 	private createSplit(): void {
 		const vertical = this.vertical;
-		const split = this.split.value = new SplitView(this.container, {
+		const split = this.split.value = new SplitView<number>(this.container, {
 			orientation: vertical ? Orientation.VERTICAL : Orientation.HORIZONTAL,
 			proportionalLayout: false,
 			styles: { separatorBorder: 'var(--ash-multiDiffEditor-border)' },
@@ -76,21 +77,23 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 		const widget = this;
 		split.addView({
 			element: this.diffContainer, maximumSize: Infinity,
+			onDidChange: Event.None,
 			get minimumSize() {
 				if (!widget.visible || widget.position === 'floating') return 0;
 				if (vertical) return Math.max(0, Math.min(120, widget.dimension.height - 64));
 				// Keep an explicitly positioned list beside the diff even in narrow groups.
 				return Math.max(0, Math.min(MultiDiffEditorWithFileListWidget.MIN_DIFF_WIDTH, widget.dimension.width - MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH));
 			},
-			layout: (size, _offset, cross) => this.editor.layout(vertical ? { width: cross, height: size } : { width: size, height: cross }),
+			layout: (size, _offset, cross = 0) => this.editor.layout(vertical ? { width: cross, height: size } : { width: size, height: cross }),
 		}, 0);
 		if (this.position === 'floating') return;
 		split.addView({
 			element: this.listContainer,
+			onDidChange: Event.None,
 			get minimumSize() { return vertical ? Math.min(widget.dimension.height, 64) : Math.min(widget.dimension.width, MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH); },
 			maximumSize: Infinity,
 			priority: this.presentation ? LayoutPriority.Low : LayoutPriority.Normal,
-			layout: (size, _offset, cross) => this.fileList.value?.list.tree.layout(vertical ? size : cross, vertical ? cross : size),
+			layout: (size, _offset, cross = 0) => this.fileList.value?.list.tree.layout(vertical ? size : cross, vertical ? cross : size),
 		}, vertical ? 144 : 240, this.listIndex);
 		split.setViewVisible(this.listIndex, this.visible);
 	}

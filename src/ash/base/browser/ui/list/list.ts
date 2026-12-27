@@ -1,4 +1,5 @@
 import type { DragAndDropData } from '../dnd/dnd.js';
+import type { VirtualRange } from '../../../common/virtualizer.js';
 
 export interface IKeyboardNavigationLabelProvider<T> {
 	getKeyboardNavigationLabel(element: T): { toString(): string | undefined; } | { toString(): string | undefined; }[] | undefined;
@@ -20,6 +21,40 @@ export interface IListRenderer<T, TTemplateData> {
 	renderElement(element: T, index: number, templateData: TTemplateData, details?: IListElementRenderDetails): void;
 	disposeElement?(element: T, index: number, templateData: TTemplateData, details?: IListElementRenderDetails): void;
 	disposeTemplate(templateData: TTemplateData): void;
+}
+
+export interface DynamicListOptions<T> {
+	readonly supportDynamicHeights: true;
+	readonly ariaLabel?: string;
+	/** Native controls own drag and drop in a hosted viewport. */
+	readonly dnd?: never;
+	/** Omit for rows addressed by position, such as blank lines in a large grid. */
+	readonly getId?: (item: T) => string;
+	readonly getHeight: (item: T) => number;
+	/** Native scroll host. The caller decides when to reconcile during its layout pass. */
+	readonly viewport: HTMLDivElement;
+	/** Keep native text selections and their intervening rows attached. */
+	readonly userSelection?: boolean;
+	/** Extra tab stops on either side of an offscreen focused or selected row. */
+	readonly focusNeighbors?: number;
+	/** Observe the viewport and the border boxes of mounted rows while windowing. */
+	readonly onDidResize?: (entries: readonly ResizeObserverEntry[]) => void;
+	/** Hosted rows share scrolling with their parent. Sheet also supplies the owners of merged cells. */
+	readonly getRenderRange?: () => (VirtualRange & { additionalRows?: Iterable<number> }) | undefined;
+	readonly getScrollTop?: () => number;
+	readonly overscan?: () => number;
+	readonly neighbors?: () => number;
+	/** Keep active content such as editors and media attached across scrolls. */
+	readonly keepMounted?: (id: string) => boolean;
+	/** Pointer origin before the browser has updated the native selection. */
+	readonly selectionStart?: () => string | undefined;
+
+	/** Snapshot state for the entire batch before removing any nodes. */
+	readonly beforeRemove?: (ids: readonly string[]) => void;
+	readonly disposeItem: (id: string) => void;
+	readonly renderRow: (item: T, index: number, details: IListElementRenderDetails) => HTMLElement | undefined;
+	readonly onDidMount?: (item: T) => void;
+	readonly beforeLayout?: () => void;
 }
 
 export interface ListAccessibilityProvider<T> {

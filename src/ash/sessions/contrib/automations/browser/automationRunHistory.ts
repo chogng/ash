@@ -150,11 +150,10 @@ export class AutomationHistorySection extends Disposable {
 	private createGroup(label: string): HistoryGroup {
 		const document = this.history.ownerDocument;
 		const element = h(document, 'div', {}, h(document, 'h4', {}, label));
-		const list = new SessionsFlatList<IAutomationRun>(element, {
+		const list = new SessionsFlatList<IAutomationRun>(element, this.instantiation, {
 			ariaLabel: label,
 			revealKeyboardFocusInParent: true,
 			details: {
-				instantiation: this.instantiation,
 				target: run => {
 					const target = this.approvals.get(run.id);
 					return target && run.turnId ? { ...target, turnId: run.turnId, needsInput: true } : undefined;

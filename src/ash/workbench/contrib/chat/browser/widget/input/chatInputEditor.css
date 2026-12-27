@@ -12,7 +12,7 @@
 	background-color: transparent;
 }
 
-/* Answer fields render outside the input card in a plain context view. */
+/* Answer suggestions share the interaction card’s overflow layer. */
 .ash-chat-input-editor .stanza-editor-completion,
 .ash-chat-answer-completions {
 	--stanza-suggest-border-radius: var(--ash-cornerRadius-xLarge);
@@ -26,7 +26,8 @@
 	--stanza-suggest-row-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-chat-input-editor .stanza-editor-completion-kind {
+.ash-chat-input-editor .stanza-editor-completion-kind,
+.ash-chat-answer-completions .stanza-editor-completion-kind {
 	display: none;
 }
 

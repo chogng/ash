@@ -1,5 +1,7 @@
 import './splitview.css';
-import { Emitter, type Event } from '../../../common/event.js';
+import type { Color } from '../../../common/color.js';
+import { ScrollbarVisibility, ScrollState, type ScrollEvent } from '../../../common/scrollable.js';
+import { Emitter, Event } from '../../../common/event.js';
 import { type IDisposable, Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../common/lifecycle.js';
 import { clamp, isFiniteNumber } from '../../../common/numbers.js';
 import { Orientation, Sash, SashState, type SashPresentation } from '../sash/sash.js';
@@ -16,7 +18,7 @@ export enum LayoutPriority {
 
 /** Optional border painted at each boundary between adjacent panes. */
 export interface ISplitViewStyles {
-	readonly separatorBorder?: string;
+	readonly separatorBorder?: Color | string;
 }
 
 interface RenderRange {
@@ -42,11 +44,18 @@ export interface IIndependentSplitViewLayout {
 	setViewSize(index: number, size: number): void;
 	/** Restore a content-dependent size. Return true when an override was removed, even if the size is unchanged. */
 	resetViewSize?(index: number): boolean;
-	createView(index: number): Pick<IView, 'element' | 'layout'>;
+	createView(index: number): Pick<IView<unknown>, 'element' | 'layout'>;
 	getSashLabel?(index: number): string;
 }
 
-export interface ISplitViewOptions {
+export interface ISplitViewDescriptor<TLayoutContext = undefined, TView extends IView<TLayoutContext> = IView<TLayoutContext>> {
+	readonly size: number;
+	readonly views: readonly { readonly view: TView; readonly size: number; readonly visible?: boolean }[];
+}
+
+export interface ISplitViewOptions<TLayoutContext = undefined, TView extends IView<TLayoutContext> = IView<TLayoutContext>> {
+	readonly descriptor?: ISplitViewDescriptor<TLayoutContext, TView>;
+	readonly getSashOrthogonalSize?: () => number;
 	/** Use an external layout with an independent trailing handle for every view, including the last. */
 	readonly independentLayout?: IIndependentSplitViewLayout;
 	/** Opt into windowed rendering. Called after offsets are ready, or on refreshRenderRange for scrolling.
@@ -55,15 +64,14 @@ export interface ISplitViewOptions {
 	readonly orientation?: Orientation;
 	/** Scales existing visible panes with the primary axis before applying constraints. Defaults to true. */
 	readonly proportionalLayout?: boolean;
+	readonly inverseAltBehavior?: boolean;
+	/** Opt into native overflow on the split axis. Grid hosts normally clip their content. */
+	readonly scrollbarVisibility?: ScrollbarVisibility;
 	/** Projects stored split weights onto the viewport without saving constrained sizes. */
 	readonly preserveSplitWeights?: boolean;
 	/** Optional Sash presentation shared by separators created for this view. */
 	readonly sashPresentation?: SashPresentation;
 	readonly styles?: ISplitViewStyles;
-	/** Whether a snap view at the leading outer edge can be restored by its sash. */
-	readonly startSnappingEnabled?: boolean;
-	/** Whether a snap view at the trailing outer edge can be restored by its sash. */
-	readonly endSnappingEnabled?: boolean;
 }
 
 /**
@@ -72,7 +80,10 @@ export interface ISplitViewOptions {
  * Constraints and layout use the SplitView's primary axis. Implementations
  * receive their position on that axis and the available orthogonal size.
  */
-export interface IView {
+export interface IView<TLayoutContext = undefined> {
+	readonly pathIndependentLayout?: boolean;
+	/** Fixed panes keep their pixel allocation when the container changes size. */
+	readonly proportionalLayout?: boolean;
 	/** Read once per mount. A virtual view can lazily create its content in a getter. */
 	readonly element: HTMLElement;
 	readonly minimumSize: number;
@@ -84,27 +95,34 @@ export interface IView {
 	readonly paneOverflow?: 'hidden' | 'visible';
 	/** Whether dragging through the minimum size may collapse this view. */
 	readonly snap?: boolean;
-	readonly onDidChange?: Event<number | undefined>;
-	layout(size: number, offset: number, orthogonalSize: number): void;
+	readonly onDidChange: Event<number | undefined>;
+	layout(size: number, offset: number, context: TLayoutContext | undefined): void;
 	setVisible?(visible: boolean): void;
 }
 
 /** Controls the initial placement of a newly added SplitView view. */
-export type Sizing =
-	| number
-	| { readonly type: 'distribute'; }
-	| { readonly type: 'split'; readonly index: number; }
-	| { readonly type: 'invisible'; readonly cachedVisibleSize: number; };
+export type DistributeSizing = { type: 'distribute' };
+export type SplitSizing = { type: 'split'; index: number };
+export type AutoSizing = { type: 'auto'; index: number };
+export type InvisibleSizing = { type: 'invisible'; cachedVisibleSize: number };
+export type Sizing = DistributeSizing | SplitSizing | AutoSizing | InvisibleSizing;
+
+export const Sizing = {
+	Distribute: { type: 'distribute' } as DistributeSizing,
+	Split: (index: number): SplitSizing => ({ type: 'split', index }),
+	Auto: (index: number): AutoSizing => ({ type: 'auto', index }),
+	Invisible: (cachedVisibleSize: number): InvisibleSizing => ({ type: 'invisible', cachedVisibleSize }),
+};
 
 interface Pane {
-	readonly view: Pick<IView, 'element' | 'layout' | 'paneOverflow'>;
+	readonly view: Pick<IView<unknown>, 'element' | 'layout' | 'paneOverflow'>;
 	container?: HTMLDivElement;
 	index: number;
 	visible: boolean;
 }
 
-interface ViewItem extends Pane {
-	readonly view: IView;
+interface ViewItem<T extends IView<unknown> = IView<unknown>> extends Pane {
+	readonly view: T;
 	size: number;
 	offset: number;
 	weight: number;
@@ -149,11 +167,11 @@ interface SplitViewResizeOptions {
 }
 
 /** A constrained, explicit-pixel layout with accessible resize sashes. */
-export class SplitView extends Disposable {
-	readonly element: HTMLDivElement;
-	private readonly items: ViewItem[] = [];
-	private readonly views = new Set<IView>();
-	private readonly sashItems = this._register(new DisposableMap<number, SashItem>());
+export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutContext> = IView<TLayoutContext>> extends Disposable {
+	readonly el: HTMLDivElement;
+	private readonly items: ViewItem<TView>[] = [];
+	private readonly views = new Set<TView>();
+	private readonly sashesByIndex = this._register(new DisposableMap<number, SashItem>());
 	private readonly mounted = new Map<number, Pane>();
 	private renderRange?: RenderRange;
 	private sashStates: (SashState | undefined)[] = [];
@@ -163,11 +181,19 @@ export class SplitView extends Disposable {
 	private readonly _onDidSashChangePreferredSize = this._register(new Emitter<number>());
 	private readonly _onDidSashReset = this._register(new Emitter<number>());
 	private size = 0;
-	private orthogonalSize = 0;
+	private context?: TLayoutContext;
+	private get orthogonalSize(): number {
+		return this.options.getSashOrthogonalSize?.() ?? (typeof this.context === 'number' ? this.context :
+			this.orientation === Orientation.HORIZONTAL ? this.el.clientHeight : this.el.clientWidth);
+	}
 	private didLayout = false;
 	private distributeOnLayout = true;
-	private _startSnappingEnabled: boolean;
-	private _endSnappingEnabled: boolean;
+	/** Retain unconstrained proportions until the user resizes or the set of panes changes. */
+	private proportionalSizes?: Map<ViewItem<TView>, number>;
+	private readonly scroll = this._register(new Emitter<ScrollEvent>());
+	readonly onDidScroll = this.scroll.event;
+	private _startSnappingEnabled = true;
+	private _endSnappingEnabled = true;
 	private _orthogonalStartSash: Sash | undefined;
 	private _orthogonalEndSash: Sash | undefined;
 	private _sashPresentation: SashPresentation;
@@ -184,7 +210,7 @@ export class SplitView extends Disposable {
 
 	constructor(
 		container: HTMLElement,
-		private readonly options: ISplitViewOptions = {},
+		private readonly options: ISplitViewOptions<TLayoutContext, TView> = {},
 	) {
 		super();
 		const orientation = options.orientation ?? Orientation.VERTICAL;
@@ -193,16 +219,25 @@ export class SplitView extends Disposable {
 		this._sashPresentation = options.sashPresentation;
 		const ownerDocument = container.ownerDocument;
 		const element = h(ownerDocument, 'div');
-		this.element = element;
+		this.el = element;
 		this._register(toDisposable(() => element.remove()));
 		element.className = `ash-split-view ash-split-view-${orientation === Orientation.HORIZONTAL ? 'horizontal' : 'vertical'}`;
-		if (options.styles?.separatorBorder) {
-			element.classList.add('ash-split-view-separator-border');
-			element.style.setProperty('--ash-split-view-separator-border', options.styles.separatorBorder);
-		}
+		this.style(options.styles ?? {});
 		container.append(element);
-		this._startSnappingEnabled = options.startSnappingEnabled ?? true;
-		this._endSnappingEnabled = options.endSnappingEnabled ?? true;
+		if (options.scrollbarVisibility) {
+			const overflow = options.scrollbarVisibility === ScrollbarVisibility.Visible ? 'scroll' : options.scrollbarVisibility === ScrollbarVisibility.Auto ? 'auto' : 'hidden';
+			if (orientation === Orientation.HORIZONTAL) element.style.overflowX = overflow;
+			else element.style.overflowY = overflow;
+		}
+		let scrollState: ScrollState | undefined;
+		this._register(addDisposableListener(element, 'scroll', () => {
+			const current = new ScrollState(false,
+				element.clientWidth, element.scrollWidth, element.scrollLeft,
+				element.clientHeight, element.scrollHeight, element.scrollTop);
+			const previous = scrollState ?? current.withScrollPosition({ scrollLeft: 0, scrollTop: 0 });
+			scrollState = current;
+			this.scroll.fire(current.createScrollEvent(previous, false));
+		}));
 		if (options.getRenderRange || options.independentLayout) {
 			this._register(addDisposableListener(element, 'focusout', event => {
 				if (this.renderRange) this.releaseOutsideRange(this.renderRange, isNode(event.relatedTarget) ? event.relatedTarget : null);
@@ -214,6 +249,23 @@ export class SplitView extends Disposable {
 			for (const item of this.items) item.changeListener?.dispose();
 			this.items.length = 0;
 		}));
+		if (options.descriptor) {
+			this.size = options.descriptor.size;
+			this.addViews(options.descriptor.views.map(({ view, size, visible }) => ({
+				view, sizing: visible === false ? Sizing.Invisible(size) : size,
+			})));
+		}
+	}
+
+	style(styles: ISplitViewStyles): void {
+		const border = styles.separatorBorder?.toString();
+		this.el.classList.toggle('ash-split-view-separator-border', !!border);
+		this.el.style.setProperty('--ash-split-view-separator-border', border ?? '');
+		const panes = this.options.getRenderRange ? this.mounted.values() : this.items;
+		for (const item of panes) {
+			item.container?.classList.toggle('ash-split-view-pane-with-separator',
+				!!border && this.getViewOffset(item.index) > 0 && this.getViewSize(item.index) > 0);
+		}
 	}
 
 	get sashPresentation(): SashPresentation {
@@ -222,10 +274,10 @@ export class SplitView extends Disposable {
 
 	set sashPresentation(presentation: SashPresentation) {
 		this._sashPresentation = presentation;
-		for (const [, item] of this.sashItems) item.sash.presentation = presentation;
+		for (const [, item] of this.sashesByIndex) item.sash.presentation = presentation;
 	}
 
-	get viewCount(): number {
+	get length(): number {
 		return this.options.independentLayout?.viewCount ?? this.items.length;
 	}
 
@@ -257,7 +309,7 @@ export class SplitView extends Disposable {
 
 	set orthogonalStartSash(sash: Sash | undefined) {
 		this._orthogonalStartSash = sash;
-		for (const [, item] of this.sashItems) item.sash.orthogonalStartSash = sash;
+		for (const [, item] of this.sashesByIndex) item.sash.orthogonalStartSash = sash;
 	}
 
 	get orthogonalEndSash(): Sash | undefined {
@@ -266,12 +318,19 @@ export class SplitView extends Disposable {
 
 	set orthogonalEndSash(sash: Sash | undefined) {
 		this._orthogonalEndSash = sash;
-		for (const [, item] of this.sashItems) item.sash.orthogonalEndSash = sash;
+		for (const [, item] of this.sashesByIndex) item.sash.orthogonalEndSash = sash;
 	}
 
-	/** In windowed mode only mounted boundaries have a Sash. */
-	getSash(boundaryIndex: number): Sash | undefined {
-		return this.sashItems.get(boundaryIndex)?.sash;
+	get sashItems(): { sash: Sash; disposable: IDisposable }[] {
+		const items: { sash: Sash; disposable: IDisposable }[] = [];
+		for (const [index, item] of this.sashesByIndex) items[index] = { sash: item.sash, disposable: item };
+		return items;
+	}
+
+	get sashes(): readonly Sash[] {
+		const result: Sash[] = [];
+		for (const [index, item] of this.sashesByIndex) result[index] = item.sash;
+		return result;
 	}
 
 	get minimumSize(): number {
@@ -293,17 +352,19 @@ export class SplitView extends Disposable {
 	}
 
 	addView(
-		view: IView,
-		sizing: Sizing = { type: 'distribute' },
+		view: TView,
+		sizing: number | Sizing,
 		index = this.items.length,
+		skipLayout = false,
 	): void {
-		this.insertView(view, sizing, index);
+		this.insertView(view, sizing, index, skipLayout);
 		this.rebuildSashes();
+		if (skipLayout) return;
 		if (this.didLayout) this.render();
 	}
 
 	/** Append a group of panes with a single sash rebuild and layout pass. */
-	addViews(views: readonly { view: IView; sizing: Sizing; }[]): void {
+	addViews(views: readonly { view: TView; sizing: number | Sizing; }[]): void {
 		if (!views.length) return;
 		try {
 			for (const { view, sizing } of views) this.insertView(view, sizing, this.items.length);
@@ -313,7 +374,7 @@ export class SplitView extends Disposable {
 		}
 	}
 
-	private insertView(view: IView, sizing: Sizing, index: number): void {
+	private insertView(view: TView, sizing: number | Sizing, index: number, deferred = false): void {
 		if (this.options.independentLayout) throw new Error('The external SplitView layout owns its views');
 		if (this.views.has(view)) {
 			throw new Error('SplitView cannot contain the same view twice');
@@ -322,8 +383,12 @@ export class SplitView extends Disposable {
 			throw new RangeError(`SplitView view index is out of range: ${index}`);
 		}
 		validateViewConstraints(view);
+		this.proportionalSizes = undefined;
+		if (typeof sizing !== 'number' && sizing.type === 'auto') {
+			sizing = this.areViewsDistributed() ? { type: 'distribute' } : { type: 'split', index: sizing.index };
+		}
 		const resolved = this.resolveSizing(sizing);
-		const item: ViewItem = {
+		const item: ViewItem<TView> = {
 			view,
 			index,
 			offset: 0,
@@ -340,25 +405,27 @@ export class SplitView extends Disposable {
 		};
 		this.items.splice(index, 0, item);
 		this.views.add(view);
-		if (!this.options.getRenderRange) this.mountPane(item, this.element.children[index] ?? null);
+		if (!this.options.getRenderRange) this.mountPane(item, this.el.children[index] ?? null);
 		view.setVisible?.(item.visible);
-		if (view.onDidChange) {
-			item.changeListener = view.onDidChange((preferredSize) => {
-				validateViewConstraints(view);
-				if (!this.didLayout && preferredSize === undefined) {
-					this.updateGeometry();
-					this.positionSashes();
-					return;
-				}
-				if (preferredSize === undefined) {
-					this.restorePreferredSizes();
-					this.fitToSize();
-				} else {
-					this.resizeView(this.indexOf(view), preferredSize);
-					return;
-				}
-				this.render();
-			});
+		item.changeListener = view.onDidChange((preferredSize) => {
+			validateViewConstraints(view);
+			if (!this.didLayout && preferredSize === undefined) {
+				this.updateGeometry();
+				this.positionSashes();
+				return;
+			}
+			if (preferredSize === undefined) {
+				this.restorePreferredSizes();
+				this.fitToSize();
+			} else {
+				this.resizeView(this.indexOf(view), preferredSize);
+				return;
+			}
+			this.render();
+		});
+		if (deferred) {
+			this.distributeOnLayout = false;
+			return;
 		}
 		const distribute = typeof sizing !== 'number' && sizing.type === 'distribute';
 		if (!this.didLayout) {
@@ -369,31 +436,87 @@ export class SplitView extends Disposable {
 		} else {
 			this.restorePreferredSizes();
 			this.fitToSize(typeof sizing === 'number' ? item : undefined, typeof sizing === 'number');
+			this.saveSplitWeights();
 		}
 	}
 
-	removeView(index: number): IView {
+	/** Grid commits the enclosing tree layout after all affected branches have been updated. */
+	spliceViews(index: number, deleteCount: number, entries: readonly { view: TView; sizing: number | Sizing; }[]): void {
+		if (this.options.independentLayout) throw new Error('The external SplitView layout owns its views');
+		for (let i = 0; i < deleteCount; i++) this.detachView(index);
+		for (const [offset, entry] of entries.entries()) this.insertView(entry.view, entry.sizing, index + offset, true);
+		this.rebuildSashes();
+	}
+
+	private detachView(index: number): TView {
 		const item = this.item(index);
+		this.proportionalSizes = undefined;
 		this.items.splice(index, 1);
 		this.views.delete(item.view);
 		this.mounted.delete(index);
 		item.changeListener?.dispose();
 		item.container?.remove();
-		if (this.didLayout) {
+		return item.view;
+	}
+
+	removeView(index: number, sizing?: Sizing): TView {
+		if (sizing?.type === 'auto') sizing = this.areViewsDistributed() ? { type: 'distribute' } : { type: 'split', index: sizing.index };
+		const recipient = sizing?.type === 'split' ? this.item(sizing.index) : undefined;
+		const removed = this.item(index);
+		const view = this.detachView(index);
+		if (recipient?.visible) {
+			recipient.size += removed.size;
+			recipient.weight += removed.weight;
+		}
+		if (sizing?.type === 'distribute') {
+			if (this.didLayout) this.distributeSizes();
+			else this.distributeOnLayout = true;
+		} else if (this.didLayout) {
 			this.restorePreferredSizes();
 			this.fitToSize();
 		}
 		this.rebuildSashes();
 		if (this.didLayout) this.render();
 		this._onDidChangeViewSizes.fire();
-		return item.view;
+		return view;
+	}
+
+	removeAllViews(): TView[] {
+		const views = this.items.map(item => item.view);
+		this.spliceViews(0, views.length, []);
+		this.distributeOnLayout = true;
+		if (this.didLayout) this.render();
+		this._onDidChangeViewSizes.fire();
+		return views;
+	}
+
+	swapViews(from: number, to: number): void {
+		if (from === to) return;
+		const first = this.item(from), second = this.item(to);
+		const focused = this.el.ownerDocument.activeElement;
+		[this.items[from], this.items[to]] = [second, first];
+		// Sizes belong to the slots. Visibility and a hidden pane's cache travel with the pane.
+		if (first.visible && second.visible) {
+			[first.size, second.size] = [second.size, first.size];
+			[first.weight, second.weight] = [second.weight, first.weight];
+			this.proportionalSizes = undefined;
+			if (this.didLayout) this.fitToSize();
+		}
+		for (const index of [from, to].sort((a, b) => b - a)) {
+			const pane = this.items[index]!.container;
+			if (pane) this.el.insertBefore(pane, this.items.slice(index + 1).find(item => item.container)?.container ?? null);
+		}
+		this.rebuildSashes();
+		if (this.didLayout) this.render();
+		if (focused && this.el.contains(focused)) (focused as HTMLElement).focus({ preventScroll: true });
+		this._onDidChangeViewSizes.fire();
 	}
 
 	moveView(from: number, to: number): void {
 		const item = this.item(from);
 		this.item(to);
 		if (from === to) return;
-		const focused = this.element.ownerDocument.activeElement;
+		const focused = this.el.ownerDocument.activeElement;
 		this.items.splice(from, 1);
 		this.items.splice(to, 0, item);
 		if (item.container) {
@@ -401,7 +524,7 @@ export class SplitView extends Disposable {
 			if (!next && this.options.getRenderRange) {
 				for (let i = to + 2; i < this.items.length && !next; i++) next = this.items[i]!.container;
 			}
-			this.element.insertBefore(item.container, next ?? null);
+			this.el.insertBefore(item.container, next ?? null);
 			if (focused && item.container.contains(focused)) (focused as HTMLElement).focus();
 		}
 		this.rebuildSashes();
@@ -409,14 +532,13 @@ export class SplitView extends Disposable {
 		this._onDidChangeViewSizes.fire();
 	}
 
-	layout(size: number, orthogonalSize: number): void {
+	layout(size: number, layoutContext?: TLayoutContext): void {
 		assertNonNegativeFinite(size, 'size');
-		assertNonNegativeFinite(orthogonalSize, 'orthogonal size');
+		this.context = layoutContext;
 		if (this.options.independentLayout) {
 			this.size = size;
-			this.orthogonalSize = orthogonalSize;
 			this.didLayout = true;
-			this.renderWindow(this.options.getRenderRange?.(true) ?? { start: 0, end: this.viewCount }, true);
+			this.renderWindow(this.options.getRenderRange?.(true) ?? { start: 0, end: this.length }, true);
 			return;
 		}
 		if (this.options.preserveSplitWeights) {
@@ -425,12 +547,18 @@ export class SplitView extends Disposable {
 			if (total > 0) {
 				for (const item of visible) item.size = size * (item.weight / total);
 			}
-		} else if ((this.options.proportionalLayout ?? true) && this.size > 0 && size !== this.size) {
-			const scale = size / this.size;
-			for (const item of this.visibleItems()) item.size *= scale;
+		} else if ((this.options.proportionalLayout ?? true) && this.size > 0 && (size !== this.size || !this.didLayout)) {
+			const visible = this.visibleItems();
+			this.proportionalSizes ??= new Map(visible.map(item => [item, this.didLayout ? item.size : item.weight]));
+			const fixed = visible.reduce((sum, item) => item.view.proportionalLayout === false ? sum + item.size : sum, 0);
+			const flexible = visible.filter(item => item.view.proportionalLayout !== false);
+			const total = flexible.reduce((sum, item) => sum + this.proportionalSizes!.get(item)!, 0);
+			if (total > 0) {
+				const scale = Math.max(0, size - fixed) / total;
+				for (const item of flexible) item.size = this.proportionalSizes.get(item)! * scale;
+			}
 		}
 		this.size = size;
-		this.orthogonalSize = orthogonalSize;
 		this.didLayout = true;
 		if (this.distributeOnLayout) {
 			this.distributeOnLayout = false;
@@ -443,6 +571,7 @@ export class SplitView extends Disposable {
 	}
 
 	getViewSize(index: number): number {
+		if (index < 0 || index >= this.length) return -1;
 		return this.options.independentLayout?.getViewSize(index) ?? this.item(index).size;
 	}
 
@@ -459,6 +588,7 @@ export class SplitView extends Disposable {
 	}
 
 	private saveSplitWeights(): void {
+		this.proportionalSizes = undefined;
 		if (!this.options.preserveSplitWeights) return;
 		const visible = this.visibleItems();
 		const total = visible.reduce((sum, item) => sum + item.weight, 0);
@@ -472,13 +602,14 @@ export class SplitView extends Disposable {
 	}
 
 	isViewVisible(index: number): boolean {
-		if (this.options.independentLayout) return index >= 0 && index < this.viewCount;
+		if (this.options.independentLayout) return index >= 0 && index < this.length;
 		return this.item(index).visible;
 	}
 
 	setViewVisible(index: number, visible: boolean): void {
 		const item = this.item(index);
 		if (item.visible === visible) return;
+		this.proportionalSizes = undefined;
 		const size = visible ? item.preferredSize ?? item.cachedVisibleSize ?? item.view.minimumSize : 0;
 		item.cachedVisibleSize = visible ? undefined : item.size;
 		item.size = visible ? clamp(size, item.view.minimumSize, item.view.maximumSize) : 0;
@@ -540,7 +671,7 @@ export class SplitView extends Disposable {
 	}
 
 	private distributeSizes(): boolean {
-		const flexible: ViewItem[] = [];
+		const flexible: ViewItem<TView>[] = [];
 		let remaining = this.size;
 		for (const item of this.items) {
 			if (!item.visible) continue;
@@ -595,7 +726,7 @@ export class SplitView extends Disposable {
 	}
 
 	private resolveSizing(
-		sizing: Sizing,
+		sizing: number | Sizing,
 	): { readonly size: number; readonly visible: boolean; } {
 		if (typeof sizing === 'number') {
 			assertNonNegativeFinite(sizing, 'initial view size');
@@ -610,7 +741,10 @@ export class SplitView extends Disposable {
 		}
 		if (sizing.type === 'split') {
 			const target = this.item(sizing.index);
-			return { size: target.size / 2, visible: true };
+			const size = target.size / 2;
+			target.size -= size;
+			target.weight /= 2;
+			return { size, visible: true };
 		}
 		if (sizing.type !== 'distribute') {
 			throw new TypeError('SplitView sizing has an unknown type');
@@ -631,7 +765,7 @@ export class SplitView extends Disposable {
 		}
 	}
 
-	private fitToSize(protectedItem?: ViewItem, preferTrailing = false): void {
+	private fitToSize(protectedItem?: ViewItem<TView>, preferTrailing = false): void {
 		const visible = this.visibleItems();
 		let total = 0;
 		for (const item of visible) {
@@ -655,16 +789,16 @@ export class SplitView extends Disposable {
 	}
 
 	private render(): void {
-		const animated = this.element.classList.contains('animated') && !isReducedMotion(this.element) && typeof this.element.animate === 'function';
+		const animated = this.el.classList.contains('animated') && !isReducedMotion(this.el) && typeof this.el.animate === 'function';
 		const axis = this.orientation === Orientation.HORIZONTAL ? 'left' : 'top';
 		const extent = this.orientation === Orientation.HORIZONTAL ? 'width' : 'height';
-		const nodes = animated ? [...this.items.filter(item => item.visible && item.container).map(item => item.container!), ...Array.from(this.sashItems, ([, item]) => item.sash.element)] : [];
+		const nodes = animated ? [...this.items.filter(item => item.visible && item.container).map(item => item.container!), ...Array.from(this.sashesByIndex, ([, item]) => item.sash.element)] : [];
 		const interrupted = animated && this.geometryAnimations.some(animation =>
 			animation.playState === 'running' || animation.playState === 'paused',
 		);
 		// Settled boundaries already have exact inline allocations. Only an interruption
 		// needs the painted position before cancelling its animation; avoid flushing layout otherwise.
-		const origin = interrupted ? this.element.getBoundingClientRect()[axis] : 0;
+		const origin = interrupted ? this.el.getBoundingClientRect()[axis] : 0;
 		const previousGeometry = nodes.map(node => {
 			if (interrupted) {
 				const bounds = node.getBoundingClientRect();
@@ -688,7 +822,7 @@ export class SplitView extends Disposable {
 		}
 		if (!animated) { return; }
 		for (const [index, node] of nodes.entries()) {
-			if (node.parentElement !== this.element) continue;
+			if (node.parentElement !== this.el) continue;
 			const previous = previousGeometry[index]!;
 			const isSash = node.classList.contains('ash-sash');
 			// A newly mounted boundary has no previous allocation to animate from.
@@ -739,12 +873,12 @@ export class SplitView extends Disposable {
 	}
 
 	private mountPane(item: Pane, next: Element | null): void {
-		const container = h(this.element.ownerDocument, 'div');
+		const container = h(this.el.ownerDocument, 'div');
 		container.className = 'ash-split-view-pane';
 		container.classList.toggle('ash-split-view-pane-overflow-visible', item.view.paneOverflow === 'visible');
 		container.hidden = !item.visible;
 		container.append(item.view.element);
-		this.element.insertBefore(container, next);
+		this.el.insertBefore(container, next);
 		item.container = container;
 		if (this.renderRange) this.mounted.set(item.index, item);
 	}
@@ -754,7 +888,7 @@ export class SplitView extends Disposable {
 		if (!container || !item.visible) return;
 		const offset = this.getViewOffset(index);
 		const size = this.getViewSize(index);
-		if (this.options.styles?.separatorBorder) {
+		if (this.el.classList.contains('ash-split-view-separator-border')) {
 			container.classList.toggle('ash-split-view-pane-with-separator', offset > 0 && size > 0);
 		}
 		const horizontal = this.orientation === Orientation.HORIZONTAL;
@@ -762,7 +896,7 @@ export class SplitView extends Disposable {
 		container.style.top = horizontal ? '0px' : `${offset}px`;
 		container.style.width = `${horizontal ? size : this.orthogonalSize}px`;
 		container.style.height = `${horizontal ? this.orthogonalSize : size}px`;
-		item.view.layout(size, offset, this.orthogonalSize);
+		item.view.layout(size, offset, this.context);
 	}
 
 	/** Update mounted views after scrolling without remeasuring the split. */
@@ -771,14 +905,14 @@ export class SplitView extends Disposable {
 	}
 
 	private renderWindow(range: RenderRange, resized: boolean): void {
-		const start = clamp(range.start, 0, this.viewCount);
-		const end = clamp(range.end, start, this.viewCount);
+		const start = clamp(range.start, 0, this.length);
+		const end = clamp(range.end, start, this.length);
 		if (!resized && this.renderRange?.start === start && this.renderRange.end === end) return;
 		this.renderRange = { start, end };
-		this.releaseOutsideRange(this.renderRange, this.element.ownerDocument.activeElement);
+		this.releaseOutsideRange(this.renderRange, this.el.ownerDocument.activeElement);
 
 		// Insert only new panes, in index order, leaving focused DOM in place.
-		let next: Element | null = this.element.children[this.mounted.size] ?? null;
+		let next: Element | null = this.el.children[this.mounted.size] ?? null;
 		for (const item of this.mounted.values()) {
 			if (item.index >= end) next = item.container!;
 			if (resized) this.layoutPane(item);
@@ -798,19 +932,19 @@ export class SplitView extends Disposable {
 
 	private releaseOutsideRange({ start, end }: RenderRange, focused: Node | null): void {
 		for (const [index, item] of this.mounted) {
-			if ((index >= start && index < end) || (index < this.viewCount && item.container!.contains(focused))) continue;
+			if ((index >= start && index < end) || (index < this.length && item.container!.contains(focused))) continue;
 			this.mounted.delete(index);
 			item.container!.remove();
 			item.container = undefined;
 		}
-		for (const [index, item] of this.sashItems) {
-			if ((index >= start && index < end) || (index < this.viewCount && (item.active || item.sash.element.contains(focused)))) continue;
-			this.sashItems.deleteAndDispose(index);
+		for (const [index, item] of this.sashesByIndex) {
+			if ((index >= start && index < end) || (index < this.length && (item.active || item.sash.element.contains(focused)))) continue;
+			this.sashesByIndex.deleteAndDispose(index);
 		}
 	}
 
 	private rebuildSashes(): void {
-		this.sashItems.clearAndDisposeAll();
+		this.sashesByIndex.clearAndDisposeAll();
 		// Eager splits expose their sashes before the first layout and inside view.layout().
 		if (!this.options.getRenderRange) {
 			this.updateGeometry();
@@ -824,7 +958,7 @@ export class SplitView extends Disposable {
 			? layout.getViewOffset(boundaryIndex) + layout.getViewSize(boundaryIndex)
 			: this.items[boundaryIndex + 1]!.offset;
 		const sash = new Sash(
-			this.element,
+			this.el,
 			this.orientation === Orientation.HORIZONTAL
 				? { getVerticalSashLeft: position, getVerticalSashTop: () => 0, getVerticalSashHeight: () => this.orthogonalSize }
 				: { getHorizontalSashTop: position, getHorizontalSashLeft: () => 0, getHorizontalSashWidth: () => this.orthogonalSize },
@@ -832,10 +966,10 @@ export class SplitView extends Disposable {
 		);
 		sash.orthogonalStartSash = this._orthogonalStartSash;
 		sash.orthogonalEndSash = this._orthogonalEndSash;
-		const item = this.sashItems.set(boundaryIndex, new SashItem(sash));
+		const item = this.sashesByIndex.set(boundaryIndex, new SashItem(sash));
 		item.add(sash.onDidStart(() => {
 			item.active = true;
-			this.element.classList.remove('animated');
+			this.el.classList.remove('animated');
 			this.cancelGeometryAnimations();
 		}));
 		if (layout) {
@@ -845,7 +979,7 @@ export class SplitView extends Disposable {
 		}
 		item.add(sash.onDidEnd(() => {
 			item.active = false;
-			if (this.renderRange) this.releaseOutsideRange(this.renderRange, this.element.ownerDocument.activeElement);
+			if (this.renderRange) this.releaseOutsideRange(this.renderRange, this.el.ownerDocument.activeElement);
 		}));
 		return sash;
 	}
@@ -915,11 +1049,11 @@ export class SplitView extends Disposable {
 			boundaryIndex,
 			delta: event.delta,
 			input: event.input,
-			altKey: event.altKey,
+			altKey: this.options.inverseAltBehavior ? !event.altKey : event.altKey,
 			startSnappingEnabled: this.startSnappingEnabled,
 			endSnappingEnabled: this.endSnappingEnabled,
 		});
-		const visibilityChanges: Array<{ readonly item: ViewItem; readonly visible: boolean; }> = [];
+		const visibilityChanges: Array<{ readonly item: ViewItem<TView>; readonly visible: boolean; }> = [];
 		let sizeChanged = false;
 		for (const [index, resized] of resizedItems.entries()) {
 			const item = this.item(index);
@@ -941,6 +1075,71 @@ export class SplitView extends Disposable {
 		this.fitToSize();
 		this.render();
 		this._onDidChangeViewSizes.fire();
+	}
+
+	resizeSash(index: number, delta: number): void {
+		if (!Number.isFinite(delta) || !Number.isInteger(index) || index < 0 || index >= this.length || !delta) return;
+		if (this.options.independentLayout) {
+			this.resizeView(index, this.getViewSize(index) + Math.max(-this.getViewSize(index), delta));
+			return;
+		}
+		if (index === this.length - 1) return;
+		const initialItems = this.getResizeItems();
+		this.resizeAtBoundary(index, { initialItems, snapshot: initialItems, baseline: 0, altKey: false, resized: false },
+			{ input: 'keyboard', delta, altKey: false });
+		this.saveSashPreferredSizes(initialItems);
+		this.saveSplitWeights();
+	}
+
+	isViewExpanded(index: number): boolean {
+		const target = this.item(index);
+		return target.visible && this.items.every(item => item === target || !item.visible || item.size <= item.view.minimumSize);
+	}
+
+	areViewsDistributed(): boolean {
+		let min = Infinity, max = -Infinity;
+		for (const item of this.items) {
+			if (!item.visible || !isResizable(item)) continue;
+			min = Math.min(min, item.size);
+			max = Math.max(max, item.size);
+			if (max - min > 1) return false;
+		}
+		return true;
+	}
+
+	/** Grid maximization temporarily changes sizes and visibility while retaining the same panes. */
+	captureLayout(): () => void {
+		const size = this.size;
+		const proportions = this.proportionalSizes;
+		const distribute = this.distributeOnLayout;
+		const panes = this.items.map(({ size, weight, preferredSize, visible, cachedVisibleSize }) =>
+			({ size, weight, preferredSize, visible, cachedVisibleSize }));
+		return () => {
+			this.size = size;
+			this.proportionalSizes = proportions;
+			this.distributeOnLayout = distribute;
+			this.items.forEach((item, index) => {
+				const previous = item.visible;
+				Object.assign(item, panes[index]);
+				if (item.container) item.container.hidden = !item.visible;
+				if (previous !== item.visible) item.view.setVisible?.(item.visible);
+			});
+		};
+	}
+
+	get contentSize(): number {
+		const last = this.length - 1;
+		return last < 0 ? 0 : this.getViewOffset(last) + this.getViewSize(last);
+	}
+
+	revealView(index: number): void {
+		const horizontal = this.orientation === Orientation.HORIZONTAL;
+		const start = this.getViewOffset(index);
+		const end = start + this.getViewSize(index);
+		const offset = horizontal ? this.el.scrollLeft : this.el.scrollTop;
+		const next = start < offset ? start : end > offset + this.size ? Math.min(start, end - this.size) : offset;
+		if (horizontal) this.el.scrollLeft = next;
+		else this.el.scrollTop = next;
 	}
 
 	private handleSashReset(boundaryIndex: number): void {
@@ -975,13 +1174,13 @@ export class SplitView extends Disposable {
 
 	private positionSashes(resized = true): void {
 		if ((this.options.getRenderRange || this.options.independentLayout) && !this.renderRange) return;
-		const { start, end } = this.renderRange ?? { start: 0, end: this.viewCount };
-		const boundaryCount = this.options.independentLayout ? this.viewCount : this.viewCount - 1;
+		const { start, end } = this.renderRange ?? { start: 0, end: this.length };
+		const boundaryCount = this.options.independentLayout ? this.length : this.length - 1;
 		// A handle belongs to the pane on its leading side. Focus and pointer
 		// capture can keep a handle outside the current window.
 		let following: HTMLElement | undefined;
-		let followingIndex = this.viewCount;
-		for (const [index, { sash }] of this.sashItems) {
+		let followingIndex = this.length;
+		for (const [index, { sash }] of this.sashesByIndex) {
 			if (index >= end && index < followingIndex) {
 				following = sash.element;
 				followingIndex = index;
@@ -989,16 +1188,16 @@ export class SplitView extends Disposable {
 		}
 		for (let index = Math.min(end, boundaryCount) - 1; index >= start; index--) {
 			if (!this.options.independentLayout && this.sashStates[index] === undefined) continue;
-			let sash = this.getSash(index);
+			let sash = this.sashesByIndex.get(index)?.sash;
 			if (!sash) {
 				sash = this.addSash(index);
-				if (following) this.element.insertBefore(sash.element, following);
+				if (following) this.el.insertBefore(sash.element, following);
 				if (!resized) this.layoutSash(index, sash);
 			}
 			following = sash.element;
 		}
 		if (resized) {
-			for (const [index, { sash }] of this.sashItems) this.layoutSash(index, sash);
+			for (const [index, { sash }] of this.sashesByIndex) this.layoutSash(index, sash);
 		}
 	}
 
@@ -1038,11 +1237,11 @@ export class SplitView extends Disposable {
 		}
 	}
 
-	private visibleItems(): ViewItem[] {
+	private visibleItems(): ViewItem<TView>[] {
 		return this.items.filter((item) => item.visible);
 	}
 
-	private findResizableItem(startIndex: number, direction: -1 | 1): ViewItem | undefined {
+	private findResizableItem(startIndex: number, direction: -1 | 1): ViewItem<TView> | undefined {
 		for (let index = startIndex; index >= 0 && index < this.items.length; index += direction) {
 			const item = this.items[index];
 			if (item?.visible && isResizable(item)) return item;
@@ -1050,13 +1249,13 @@ export class SplitView extends Disposable {
 		return undefined;
 	}
 
-	private indexOf(view: IView): number {
+	private indexOf(view: TView): number {
 		const index = this.items.findIndex((item) => item.view === view);
 		if (index < 0) throw new Error('SplitView view is not registered');
 		return index;
 	}
 
-	private item(index: number): ViewItem {
+	private item(index: number): ViewItem<TView> {
 		const item = this.items[index];
 		if (!item) throw new RangeError(`SplitView view index is out of range: ${index}`);
 		return item;
@@ -1113,7 +1312,7 @@ function distributeInOrder(items: readonly ViewItem[], delta: number): number {
 	return delta;
 }
 
-function validateViewConstraints(view: IView): void {
+function validateViewConstraints(view: IView<unknown>): void {
 	assertNonNegativeFinite(view.minimumSize, 'view minimum size');
 	if (
 		typeof view.maximumSize !== 'number' ||
@@ -1241,7 +1440,7 @@ class SashCapacity {
 	add(item: ViewItem): void {
 		const { view, visible, size } = item;
 		const flexible = isResizable(item);
-		this.resizable ||= flexible || !!view.snap || !!view.onDidChange;
+		this.resizable ||= flexible || !!view.snap || view.onDidChange !== Event.None;
 		if (visible) {
 			this.collapse ||= size > view.minimumSize;
 			this.expand ||= size < view.maximumSize;

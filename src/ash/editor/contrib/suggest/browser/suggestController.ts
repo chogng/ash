@@ -132,59 +132,30 @@ export class SuggestController extends Disposable {
 	}
 
 	private handleKeydown(event: KeyboardEvent): void {
-		if (this.isDisposed || event.defaultPrevented || event.isComposing) return;
+		if (this.isDisposed || event.defaultPrevented || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
 		const state = this.readState();
-		if (
-			!event.shiftKey &&
-			!event.ctrlKey &&
-			!event.altKey &&
-			!event.metaKey &&
-			state &&
-			(event.key === 'ArrowDown' || event.key === 'ArrowUp')
-		) {
-			stopEvent(event);
-			if (event.key === 'ArrowDown') this.session.selectNext();
-			else this.session.selectPrevious();
+		if (event.key === 'Escape') {
+			if (state) stopEvent(event);
+			if (state || this.completionRequest) this.cancel();
 			return;
 		}
-		if (
-			!event.shiftKey &&
-			!event.ctrlKey &&
-			!event.altKey &&
-			!event.metaKey &&
-			event.key === 'Enter' &&
-			state && state.selectedIndex >= 0
-		) {
-			stopEvent(event);
-			this.acceptSelected();
-			return;
-		}
-		if (
-			!event.shiftKey &&
-			!event.ctrlKey &&
-			!event.altKey &&
-			!event.metaKey &&
-			event.key === 'Escape'
-		) {
-			if (state || this.completionRequest) {
-				if (state) {
-					stopEvent(event);
-				}
-				this.cancel();
-			}
-			return;
-		}
-		if (
-			event.key === 'Tab' &&
-			!event.shiftKey &&
-			!event.ctrlKey &&
-			!event.altKey &&
-			!event.metaKey &&
-			state && state.selectedIndex >= 0 &&
-			!this.editor.getOption(EditorOption.tabFocusMode)
-		) {
-			stopEvent(event);
-			this.acceptSelected();
+		if (!state) return;
+		switch (event.key) {
+			case 'ArrowDown':
+				stopEvent(event);
+				this.session.selectNext();
+				break;
+			case 'ArrowUp':
+				stopEvent(event);
+				this.session.selectPrevious();
+				break;
+			case 'Tab':
+			case 'Enter':
+				if (state.selectedIndex < 0) return;
+				if (event.key === 'Tab' && this.editor.getOption(EditorOption.tabFocusMode) && this.editor.getOption(EditorOption.tabCompletion) !== 'on') return;
+				stopEvent(event);
+				this.acceptSelected();
+				break;
 		}
 	}
 

@@ -1,8 +1,7 @@
 import './media/part.css';
 import { Dimension, h, type IDimension } from '../../base/browser/dom.js';
-import { Emitter, type Event } from '../../base/common/event.js';
+import { Emitter, Event } from '../../base/common/event.js';
 import { toDisposable } from '../../base/common/lifecycle.js';
-import type { IPositionedRectangle } from '../../base/browser/geometry.js';
 import type { ISerializableView, LayoutPriority } from '../../base/browser/ui/grid/grid.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from './parts/partGrid/partGridGap.js';
 import type { WorkbenchPartId } from '../services/layout/browser/layoutService.js';
@@ -139,12 +138,12 @@ export class PartView<TPartId extends string = WorkbenchPartId> implements ISeri
 		return width === undefined ? undefined : width + this.frameInsets.left + this.frameInsets.right;
 	}
 
-	get onDidChange(): Event<void> {
-		return this.part.onDidChangeConstraints;
+	get onDidChange(): Event<undefined> {
+		return Event.map(this.part.onDidChangeConstraints, () => undefined);
 	}
 
-	layout(bounds: IPositionedRectangle): void {
-		this.part.layout(this.getContentSize(bounds));
+	layout(width: number, height: number): void {
+		this.part.layout(this.getContentSize({ width, height }));
 	}
 
 	/** Nested hosts use the same inset calculation as the Part they are mounted inside. */
@@ -180,7 +179,7 @@ export class PartView<TPartId extends string = WorkbenchPartId> implements ISeri
 		target.style.paddingLeft = `${insets.left}px`;
 	}
 
-	toJSON(): TPartId {
-		return this.partId;
+	toJSON(): { id: TPartId } {
+		return { id: this.partId };
 	}
 }

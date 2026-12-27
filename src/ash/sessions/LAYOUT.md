@@ -218,9 +218,9 @@ Opening and closing operate through `ISessionsService`. `SessionsGridContent` re
 
 Ash persists Session bindings, all untitled identities and the active selection in
 `sessions.viewState` version 2. `sessionGridState.ts` reads and writes geometry
-under `sessions.gridState` and migrates older horizontal-width records and
-version 2 editor-group bindings. `SessionGridLayout` publishes the settled split
-tree with Session identities for version 3 saves.
+under `sessions.gridState`. Version 4 stores the serialized Grid with Session
+identities in the leaves. The reader migrates version 1 horizontal widths,
+version 2 editor-group bindings and version 3 split trees.
 Restoration reuses live views and keeps the complete saved tree while providers
 resolve pending Sessions; explicit navigation can supersede that restoration.
 Maximization remains an intended extension described by this specification;

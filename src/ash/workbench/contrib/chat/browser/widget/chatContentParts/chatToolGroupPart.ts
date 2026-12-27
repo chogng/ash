@@ -6,10 +6,11 @@ import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../.
 import { equals } from '../../../../../../base/common/objects.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+import { WorkbenchList } from '../../../../../../platform/list/browser/listService.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import type { IChatListItem, IChatToolGroup } from '../../../common/model/chatViewModel.js';
-import { ChatVirtualRows } from '../chatVirtualRows.js';
 import type { ChatToolDisclosureState } from './toolInvocationParts/chatToolProgressPart.js';
 import { ChatToolInvocationPart } from './toolInvocationParts/chatToolInvocationPart.js';
 
@@ -30,7 +31,7 @@ export class ChatToolGroupPart extends Disposable {
 	private readonly disclosure: HTMLDetailsElement;
 	private readonly summary: HTMLElement;
 	private readonly label: HTMLElement;
-	private readonly body: HTMLElement;
+	private readonly body: HTMLDivElement;
 	private readonly card: HTMLButtonElement;
 	private readonly parts = this._register(new DisposableMap<string, ChatToolInvocationPart>());
 	private readonly height = this._register(new Emitter<void>());
@@ -41,14 +42,16 @@ export class ChatToolGroupPart extends Disposable {
 	private canRestoreCommands = false;
 	private scrollTop = 0;
 	private panelHeight = 0;
-	private virtualRows?: ChatVirtualRows<GroupCall>;
-	private observer?: ResizeObserver;
+	private list?: WorkbenchList<GroupCall>;
+	private virtualized = false;
+
 	private readonly accessibilityChanges = this._register(new MutableDisposable());
 	private readonly saved = new Map<string, ChatToolDisclosureState>();
 
 	constructor(document: Document, private item: IChatListItem, private readonly openLink: ((href: string) => void) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService commands: ICommandService,
+		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@INotificationService notifications: INotificationService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
@@ -63,29 +66,65 @@ export class ChatToolGroupPart extends Disposable {
 			const card = this.item.toolGroup?.card;
 			if (card) void commands.executeCommand(card.command, ...card.args).catch(error => notifications.error(error));
 		}));
-		this._register(addDisposableListener(this.body, 'scroll', () => {
-			if (!this.disclosure.open || this.scrollTop === this.body.scrollTop) return;
-			this.scrollTop = this.body.scrollTop;
-			if (this.virtualRows && !this.accessibility.isScreenReaderOptimized()) this.renderCalls(true);
-		}));
 		// A held Tab key can outrun the browser's next scroll event. Mount the
 		// neighbor before the browser resolves its native sequential focus target.
 		this._register(addDisposableListener<KeyboardEvent>(this.body, 'keydown', event => {
-			if (!this.virtualRows || event.key !== 'Tab') return;
-			const row = document.activeElement?.closest('[data-tool-call-id]');
-			const next = event.shiftKey ? row?.previousElementSibling : row?.nextElementSibling;
-			if (next?.getAttribute('aria-hidden') === 'true') {
-				this.scrollTop = this.body.scrollTop;
-				this.renderCalls(true);
+			if (!this.virtualized || event.key !== 'Tab') return;
+			const id = this.list?.activeItem?.call.toolCallId;
+			if (id && this.list?.hasUnrenderedNeighbor(id, event.shiftKey ? 'previous' : 'next')) {
+				this.scrollTop = this.list.scrollTop;
+				this.renderCalls();
 			}
 		}));
-		this._register(toDisposable(() => this.observer?.disconnect()));
 		bindChatDisclosure(this._store, this.disclosure, () => {
 			this.renderCalls();
 			this.height.fire();
 		});
 		this._register(toDisposable(() => this.domNode.remove()));
 		this.render(item);
+	}
+
+	private getList(): WorkbenchList<GroupCall> {
+		if (this.list) return this.list;
+		const list = this.list = this._register(new WorkbenchList<GroupCall>('ChatToolGroup', this.body, {
+			configurationService: this.configurationService,
+			supportDynamicHeights: true, viewport: this.body, userSelection: true, focusNeighbors: 1,
+			getId: item => item.call.toolCallId, getHeight: () => 38,
+			onDidResize: entries => this.measureRows(entries),
+			getScrollTop: () => this.scrollTop,
+			overscan: () => this.parts.size && this.scrollTop ? (this.panelHeight || this.body.ownerDocument.defaultView!.innerHeight / 2) / 2 : 0,
+			neighbors: () => this.parts.size ? 1 : 0,
+			beforeRemove: ids => this.rememberCalls(ids),
+			disposeItem: id => this.parts.deleteAndDispose(id),
+			renderRow: (call, _index, { onScroll }) => {
+				const id = call.call.toolCallId;
+				let part = this.parts.get(id);
+				if (!part && !this.disclosure.open) return undefined;
+				const created = !part;
+				if (!part) {
+					part = this.parts.set(id, this.instantiation.createInstance(ChatToolInvocationPart, this.body.ownerDocument, call, call.attachmentSource, undefined));
+					part.onDidChangeHeight(() => this.height.fire());
+				} else if (!onScroll && !part.hasSameContent({ ...this.item, toolInvocation: call })) {
+					part.render(call, call.attachmentSource);
+				}
+				if (created || !onScroll) {
+					part.setFileLink(this.item.fileReferenceDirectory, this.openLink);
+					part.setVisible(this.visible && this.disclosure.open);
+				}
+				return part.domNode;
+			},
+			onDidMount: call => {
+				const id = call.call.toolCallId;
+				const saved = this.saved.get(id);
+				if (saved) this.parts.get(id)?.restoreDisclosure(saved);
+			},
+		}));
+		this._register(list.onDidScroll(top => {
+			if (!this.disclosure.open || this.scrollTop === top) return;
+			this.scrollTop = top;
+			if (this.virtualized && !this.accessibility.isScreenReaderOptimized()) this.renderCalls();
+		}));
+		return list;
 	}
 
 	attachReasoning(node: HTMLElement): void {
@@ -110,7 +149,7 @@ export class ChatToolGroupPart extends Disposable {
 		for (const [id, part] of this.parts) calls.set(id, part.disclosureState);
 		return {
 			open: !this.single && this.disclosure.open, calls: [...calls],
-			scrollTop: this.scrollTop, heights: this.virtualRows?.measurements,
+			scrollTop: this.scrollTop, heights: this.virtualized ? this.list?.measurements : undefined,
 		};
 	}
 
@@ -118,7 +157,11 @@ export class ChatToolGroupPart extends Disposable {
 		this.saved.clear();
 		for (const [id, disclosure] of state.calls) this.saved.set(id, disclosure);
 		this.scrollTop = state.scrollTop ?? 0;
-		if (state.heights?.length) this.virtualRows?.setItems(this.item.toolGroup!.calls, state.heights);
+		if (this.virtualized && state.heights?.length) {
+			const list = this.getList();
+			list.items = this.item.toolGroup!.calls;
+			list.measureRows(undefined, state.heights);
+		}
 		for (const [id, part] of this.parts) {
 			const saved = this.saved.get(id);
 			if (saved) part.restoreDisclosure(saved);
@@ -142,22 +185,13 @@ export class ChatToolGroupPart extends Disposable {
 		this.canRestoreCommands = this.windowRows && !item.transient && calls.every(tool =>
 			tool.call.binding?.activity?.type === 'command' && tool.result && !tool.result.outputPreview);
 		this.body.classList.toggle('ash-chat-disclosure-scroll', this.windowRows);
-		if (this.windowRows && calls.length >= virtualizeCommandsFrom && this.body.ownerDocument.defaultView?.ResizeObserver) {
-			// One summary line with padding and separator until measured.
-			this.virtualRows ??= new ChatVirtualRows<GroupCall>(item => item.call.toolCallId, () => 38);
-		} else {
-			this.virtualRows?.clearWindow();
-			this.virtualRows = undefined;
-			this.accessibilityChanges.clear();
-			this.observer?.disconnect();
-		}
+		this.virtualized = this.windowRows && calls.length >= virtualizeCommandsFrom && !!this.body.ownerDocument.defaultView?.ResizeObserver;
+		if (!this.virtualized) this.accessibilityChanges.clear();
 		// A never-opened group can grow without indexing every intermediate snapshot.
-		const rows = this.virtualRows;
-		if (rows?.count || this.parts.size || this.saved.size) {
-			rows?.setItems(calls);
-			const ids = rows ?? new Set(calls.map(tool => tool.call.toolCallId));
-			for (const id of this.saved.keys()) if (!ids.has(id)) this.saved.delete(id);
-			for (const id of this.parts.keys()) if (!ids.has(id)) this.removePart(id);
+		if (this.list || this.saved.size) {
+			const list = this.getList();
+			list.splice(0, list.items.length, calls);
+			for (const id of this.saved.keys()) if (list.indexOfId(id) < 0) this.saved.delete(id);
 		}
 		let open: boolean | undefined;
 		if (single !== this.single) {
@@ -180,60 +214,26 @@ export class ChatToolGroupPart extends Disposable {
 		if (open === undefined || !setChatDisclosureExpanded(this.disclosure, open)) this.renderCalls();
 	}
 
-	private removePart(id: string): void {
-		const part = this.parts.get(id);
-		if (part) this.observer?.unobserve(part.domNode);
-		this.parts.deleteAndDispose(id);
-	}
-
-	private releaseRows(keep?: ReadonlySet<string>): void {
-		// Snapshot all scroll positions before any disposal mutates layout. Never
-		// restore an untouched collapsed summary over a newly reported failure.
-		const retired: string[] = [];
-		for (const [id, part] of this.parts) {
-			if (keep?.has(id)) continue;
-			const state = part.disclosureState;
-			if (state.userInteracted || state.open) this.saved.set(id, state);
+	private rememberCalls(ids: Iterable<string>): void {
+		// Read all scroll positions before disposal changes the native scroll range.
+		for (const id of ids) {
+			if (this.list && this.list.indexOfId(id) < 0) continue;
+			const state = this.parts.get(id)?.disclosureState;
+			if (state?.userInteracted || state?.open) this.saved.set(id, state);
 			else this.saved.delete(id);
-			retired.push(id);
-		}
-		if (keep) {
-			for (const id of retired) this.removePart(id);
-		} else {
-			this.accessibilityChanges.clear();
-			this.observer?.disconnect();
-			this.parts.clearAndDisposeAll();
-			this.body.replaceChildren();
-			this.virtualRows?.clearWindow();
-			this.disclosure.toggleAttribute('data-rows-released', true);
 		}
 	}
 
-	private pinnedCalls(rows: ChatVirtualRows<GroupCall>): Set<number> {
-		const pinned = new Set<number>();
-		// Reading the selection can force layout just after opening the panel.
-		// With no mounted calls there is no focus or selection to preserve.
-		if (!this.parts.size) return pinned;
-		const doc = this.body.ownerDocument;
-		const selection = doc.getSelection();
-		const active = doc.activeElement;
-		if (!this.body.contains(active) && (!selection || selection.isCollapsed)) return pinned;
-		for (const [id, part] of this.parts) {
-			if (!part.domNode.contains(active) && (!selection || selection.isCollapsed || !selection.containsNode(part.domNode, true))) continue;
-			const index = rows.indexOf(id);
-			if (index === undefined) continue;
-			// Native Tab needs adjacent targets even when focus is outside the window.
-			if (index > 0) pinned.add(index - 1);
-			pinned.add(index);
-			if (index + 1 < rows.count) pinned.add(index + 1);
-		}
-		return pinned;
+	private releaseRows(): void {
+		this.accessibilityChanges.clear();
+		this.list?.layout(0);
+		this.disclosure.toggleAttribute('data-rows-released', true);
 	}
 
 	private measureRows(entries: readonly ResizeObserverEntry[]): void {
-		const rows = this.virtualRows;
-		if (!rows || !this.disclosure.open) return;
-		const measured: { id: string; height: number; }[] = [];
+		const rows = this.list;
+		if (!this.virtualized || !rows || !this.disclosure.open) return;
+		const measured: [string, number][] = [];
 		let resized = false;
 		for (const entry of entries) {
 			if (entry.target === this.body) {
@@ -246,13 +246,13 @@ export class ChatToolGroupPart extends Disposable {
 			}
 			const id = (entry.target as HTMLElement).dataset.toolCallId;
 			const height = entry.borderBoxSize[0]?.blockSize;
-			if (id && height) measured.push({ id, height });
+			if (id && height) measured.push([id, height]);
 		}
 		// Retain offscreen estimates across resizes to preserve the restored scroll position.
-		if (rows.measure(undefined, measured) || resized) this.renderCalls(true);
+		if (rows.measureRows(undefined, measured) || resized) this.renderCalls();
 	}
 
-	private renderCalls(viewportOnly = false): void {
+	private renderCalls(): void {
 		if (!this.disclosure.open && this.windowRows) {
 			if (this.parts.size || this.body.firstChild) {
 				this.scrollTop = this.body.scrollTop;
@@ -261,64 +261,18 @@ export class ChatToolGroupPart extends Disposable {
 			return;
 		}
 		const calls = this.item.toolGroup!.calls;
-		if (this.virtualRows && !this.accessibilityChanges.value) {
+		if (this.virtualized && !this.accessibilityChanges.value) {
 			this.accessibilityChanges.value = this.accessibility.onDidChangeScreenReaderOptimized(() => this.renderCalls());
 		}
-		const rows = this.virtualRows && !this.accessibility.isScreenReaderOptimized() ? this.virtualRows : undefined;
+		if (!this.disclosure.open && !this.parts.size) return;
+		const list = this.getList();
+		list.items = calls;
+		const virtualize = this.virtualized && !this.accessibility.isScreenReaderOptimized();
 		const restore = !this.parts.size && this.disclosure.open;
-		let entries: readonly (GroupCall | HTMLDivElement)[] = calls;
-		if (rows) {
-			if (!rows.count) rows.setItems(calls);
-			const win = this.body.ownerDocument.defaultView!;
-			const height = this.panelHeight || win.innerHeight / 2;
-			// At the top, one neighbor is enough for keyboard navigation. Start
-			// buffering half a panel only when the user scrolls beyond the top.
-			const overscan = restore || this.scrollTop === 0 ? 0 : height / 2;
-			const window = rows.windowAt(this.scrollTop, height, overscan, restore ? 0 : 1);
-			const slice = rows.render(this.body.ownerDocument, window, this.pinnedCalls(rows), viewportOnly);
-			if (!slice) return;
-			entries = slice;
-			this.observer ??= new win.ResizeObserver(entries => this.measureRows(entries));
-			this.observer.observe(this.body);
-			this.releaseRows(new Set(entries.flatMap(entry => 'call' in entry ? [entry.call.toolCallId] : [])));
-		} else {
-			this.observer?.disconnect();
-			this.virtualRows?.clearWindow();
-		}
-
 		this.disclosure.removeAttribute('data-rows-released');
-		let next = this.body.firstChild;
-		const append = (element: HTMLElement) => {
-			if (next !== element) this.body.insertBefore(element, next);
-			next = element.nextSibling;
-		};
-		for (const call of entries) {
-			if (!('call' in call)) {
-				append(call);
-				continue;
-			}
-			const id = call.call.toolCallId;
-			let part = this.parts.get(id);
-			if (!part && !this.disclosure.open) continue;
-			const created = !part;
-			if (!part) {
-				part = this.parts.set(id, this.instantiation.createInstance(ChatToolInvocationPart, this.body.ownerDocument, call, call.attachmentSource, undefined));
-				part.onDidChangeHeight(() => this.height.fire());
-			} else if (!viewportOnly && !part.hasSameContent({ ...this.item, toolInvocation: call })) {
-				part.render(call, call.attachmentSource);
-			}
-			append(part.domNode);
-			if (created) {
-				const saved = this.saved.get(id);
-				if (saved) part.restoreDisclosure(saved);
-			}
-			if (created || !viewportOnly) {
-				part.setFileLink(this.item.fileReferenceDirectory, this.openLink);
-				part.setVisible(this.visible && this.disclosure.open);
-				if (rows) this.observer?.observe(part.domNode, { box: 'border-box' });
-			}
-		}
-		if (restore && this.scrollTop) this.body.scrollTop = this.scrollTop;
+		const height = this.panelHeight || this.body.ownerDocument.defaultView!.innerHeight / 2;
+		list.layout(virtualize ? height : Infinity);
+		if (restore && this.scrollTop) list.scrollTop = this.scrollTop;
 	}
 
 	hasSameContent(other: IChatListItem): boolean { return equals(this.item.toolGroup, other.toolGroup); }

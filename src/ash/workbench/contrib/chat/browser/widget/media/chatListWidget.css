@@ -50,10 +50,6 @@
 	overflow-anchor: none;
 }
 
-.ash-chat-transcript-gap {
-	user-select: none;
-}
-
 /* Messages and controls show focus instead of the transcript's scroll layers. */
 .ash-chat-transcript-viewport.ash-scrollbar:focus-visible,
 .ash-chat-transcript-viewport > .ash-scrollbar-viewport:focus-visible,

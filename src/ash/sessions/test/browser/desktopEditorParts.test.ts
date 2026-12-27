@@ -1,9 +1,10 @@
 import '../../../editor/test/browser/testEditorDom.js';
+import { toolTree, type ToolNode } from '../../browser/parts/editorPart.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
-import { Direction, Orientation, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
+import { Direction, Orientation } from '../../../base/browser/ui/grid/grid.js';
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { URI } from '../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
@@ -502,7 +503,7 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(hosts.files.fileGroups.length, 1);
 		assert.equal(hosts.tools.get('browser')!.activeInput?.resource.toString(), 'ash-browser:/fixture');
 		assert.equal(hosts.tools.get('browser')!.isGroupVisible(hosts.tools.get('browser')!.activeGroup.id), false);
-		assert.deepEqual(hosts.area.saveLayout(), saved.toolParts!.layout);
+		assert.deepEqual(hosts.area.serializeTools(), saved.toolParts!.layout);
 	});
 
 	test('retains Artifacts tabs outside Code working sets and never mixes them with product pages', async () => {
@@ -540,7 +541,7 @@ suite('Desktop tool EditorParts', () => {
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
 		const saved = hosts.editor.saveWorkingSet('before-side-chat');
 		const { chat, search, artifacts, ...parts } = saved.toolParts!.parts;
-		const layout = saved.toolParts!.layout;
+		const layout = toolTree(saved.toolParts!.layout);
 		assert.ok(layout.type === 'branch');
 		const children = layout.children.filter(node => node.type !== 'leaf' || node.data !== 'chat' && node.data !== 'search' && node.data !== 'artifacts');
 		assert.equal(children.length, layout.children.length - 3);
@@ -610,7 +611,7 @@ suite('Desktop tool EditorParts', () => {
 		await hosts.files.openEditor(search, { pinned: true }, { groupId: fileGroup.id });
 		const saved = hosts.editor.saveWorkingSet('before-search-tool');
 		const { search: emptySearch, ...parts } = saved.toolParts!.parts;
-		const layout = saved.toolParts!.layout;
+		const layout = toolTree(saved.toolParts!.layout);
 		assert.ok(layout.type === 'branch');
 		const children = layout.children.filter(node => node.type !== 'leaf' || node.data !== 'search');
 		const legacy = {
@@ -656,7 +657,7 @@ suite('Desktop tool EditorParts', () => {
 		const changes = saved.groups.find(group => group.editors.length)!;
 		const filesId = Math.max(...saved.groups.map(group => group.id!)) + 1;
 		const parts = saved.toolParts!.parts;
-		const leaves = (node: SerializedGridDescriptor): SerializedGridDescriptor[] => node.type === 'leaf' ? [node] : node.children.flatMap(leaves);
+		const leaves = (node: ToolNode): ToolNode[] => node.type === 'leaf' ? [node] : node.children.flatMap(leaves);
 		const old = {
 			...saved, activeGroupIndex: 1,
 			groups: [{ id: filesId, size: 1, editors: [], activeEditorIndex: -1 }, changes, ...saved.groups.filter(group => group !== changes)],
@@ -664,7 +665,7 @@ suite('Desktop tool EditorParts', () => {
 				...saved.toolParts!, version: 1,
 				layout: {
 					type: 'branch', orientation: Orientation.HORIZONTAL, size: 1200, priority: 0, children: [
-						...leaves(saved.toolParts!.layout).map(leaf => leaf.type === 'leaf' && leaf.data === 'files' ? { ...leaf, visible: filesVisible } : leaf),
+						...leaves(toolTree(saved.toolParts!.layout)).map(leaf => leaf.type === 'leaf' && leaf.data === 'files' ? { ...leaf, visible: filesVisible } : leaf),
 						{ type: 'leaf', data: 'changes', size: 300, priority: 0, visible: true },
 					]
 				},
@@ -689,7 +690,7 @@ suite('Desktop tool EditorParts', () => {
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
 		await hosts.editor.openEditor(preview, { pinned: true });
 		await hosts.editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1')), { pinned: true });
-		const visible = (node: SerializedGridDescriptor): unknown => {
+		const visible = (node: ToolNode): unknown => {
 			if (node.type === 'leaf') return node.visible ? node.data : undefined;
 			const children = node.children.map(visible).filter(child => child !== undefined);
 			return children.length > 1 ? [node.orientation, ...children] : children[0];

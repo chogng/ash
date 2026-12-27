@@ -1,3 +1,4 @@
+import { Event } from '../../../../../base/common/event.js';
 import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { chatDebugFocused, chatDebugTitle, ExportChatDebugLogCommandId, ImportChatDebugLogCommandId, OpenChatDebugCommandId, OpenChatDebugForSessionCommandId } from '../../common/chatDebug.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -7,7 +8,6 @@ import {
 	defaultButtonStyles,
 	defaultCountBadgeStyles,
 	defaultInputBoxStyles,
-	defaultListStyles,
 	defaultProgressBarStyles,
 } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { CHAT_DEBUG_HAS_ACTIVE_SESSION, IChatDebugService } from '../../common/chatDebugService.js';
@@ -26,6 +26,7 @@ import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/input
 import { localize } from '../../../../../nls.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId, AccessibleViewType } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -41,7 +42,6 @@ import { ObjectTree } from '../../../../../base/browser/ui/tree/objectTree.js';
 import { SplitView } from '../../../../../base/browser/ui/splitview/splitview.js';
 import { TabList } from '../../../../../base/browser/ui/tablist/tabList.js';
 import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
-import { List } from '../../../../../base/browser/ui/list/listWidget.js';
 import { CountBadge } from '../../../../../base/browser/ui/countBadge/countBadge.js';
 import { ProgressBar } from '../../../../../base/browser/ui/progressbar/progressbar.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -108,14 +108,14 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 	private tree!: ObjectTree<ChatDebugEntry>;
 	private logs!: ChatDebugLogsView;
 	private tabs!: TabList<DetailTab>;
-	private relationList!: List<TraceRelation>;
+	private relationList!: WorkbenchList<TraceRelation>;
 	private detailScroll!: ScrollableElement;
 	private count!: CountBadge;
 	private progress!: ProgressBar;
 	private viewModel = new ChatDebugViewModel();
 	private tab: DetailTab = 'overview';
 	private readonly panelId = `ash-trace-detail-${++detailSequence}`;
-	private readonly split = this._register(new MutableDisposable<SplitView>());
+	private readonly split = this._register(new MutableDisposable<SplitView<number>>());
 	private readonly inspectorResources = this._register(new DisposableStore());
 	private readonly bodyEditor = this._register(new MutableDisposable<CodeEditorWidget>());
 	private readonly bodyModel = this._register(new MutableDisposable<ITextModel>());
@@ -362,21 +362,35 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.detailScroll.setContent(this.detailsDomNode);
 		this.bodyEditorHost = h(document, 'div', { className: 'ash-chat-debug-code' });
 		this.relationsDomNode = h(document, 'div', { className: 'ash-chat-debug-relations' });
-		this.relationList = this._register(new List<TraceRelation>(this.relationsDomNode, {
-			styles: defaultListStyles,
-			ariaLabel: localize('chatDebug.relations', 'View relationships'),
-			keyboardNavigation: true,
+		this.relationList = this._register(new WorkbenchList<TraceRelation>('ChatDebugRelations', this.relationsDomNode, {
 			getHeight: () => 32,
-			getId: item => item.id,
-			renderItem: item => {
+			getTemplateId: () => 'relation',
+		}, [{
+			templateId: 'relation',
+			renderTemplate: container => {
 				const label = h(document, 'span', { className: 'ash-chat-debug-relation' });
-				label.textContent = item.label;
-				if (item.target) { label.dataset.key = item.target.key; }
-				else { label.setAttribute('aria-disabled', 'true'); }
+				container.append(label);
 				return label;
 			},
+			renderElement: (item, _index, label: HTMLElement) => {
+				label.textContent = item.label;
+				if (item.target) {
+					label.dataset.key = item.target.key;
+					label.removeAttribute('aria-disabled');
+				} else {
+					delete label.dataset.key;
+					label.setAttribute('aria-disabled', 'true');
+				}
+			},
+			disposeTemplate: () => {},
+		}], {
+			configurationService: this.configuration,
+			selectionNavigation: false,
+			openOnSingleClick: true,
+			ariaLabel: localize('chatDebug.relations', 'View relationships'),
+			getId: item => item.id,
 		}));
-		this._register(this.relationList.onDidAccept(({ item }) => {
+		this._register(this.relationList.onDidOpen(({ element: item }) => {
 			if (!item.target) { return; }
 			this.resetFilters();
 			this.select(item.target.id, true); this.tree.domFocus();
@@ -427,10 +441,10 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		if (this.split.value?.orientation === (narrow ? Orientation.VERTICAL : Orientation.HORIZONTAL)) { return; }
 		// Pane roots and widget owners survive orientation changes; only the Sash layout is replaced.
 		this.navigationDomNode.remove(); this.inspectorDomNode.remove();
-		this.split.value = new SplitView(this.bodyDomNode, { proportionalLayout: false, orientation: narrow ? Orientation.VERTICAL : Orientation.HORIZONTAL, styles: { separatorBorder: 'var(--ash-widget-border)' } });
+		this.split.value = new SplitView<number>(this.bodyDomNode, { proportionalLayout: false, orientation: narrow ? Orientation.VERTICAL : Orientation.HORIZONTAL, styles: { separatorBorder: 'var(--ash-widget-border)' } });
 		// Keep the virtual viewport usable beneath the fixed filter and action rows.
-		this.split.value.addView({ element: this.navigationDomNode, minimumSize: narrow ? 260 : 200, maximumSize: Number.POSITIVE_INFINITY, layout: (size, _offset, other) => this.layoutNavigation(narrow ? other : size, narrow ? size : other) }, (narrow ? this.dimension.height : this.dimension.width) * 0.35);
-		this.split.value.addView({ element: this.inspectorDomNode, minimumSize: narrow ? 160 : 240, maximumSize: Number.POSITIVE_INFINITY, layout: (size, _offset, other) => this.layoutInspector(narrow ? other : size, narrow ? size : other) }, (narrow ? this.dimension.height : this.dimension.width) * 0.65);
+		this.split.value.addView({ element: this.navigationDomNode, onDidChange: Event.None, minimumSize: narrow ? 260 : 200, maximumSize: Number.POSITIVE_INFINITY, layout: (size, _offset, other = 0) => this.layoutNavigation(narrow ? other : size, narrow ? size : other) }, (narrow ? this.dimension.height : this.dimension.width) * 0.35);
+		this.split.value.addView({ element: this.inspectorDomNode, onDidChange: Event.None, minimumSize: narrow ? 160 : 240, maximumSize: Number.POSITIVE_INFINITY, layout: (size, _offset, other = 0) => this.layoutInspector(narrow ? other : size, narrow ? size : other) }, (narrow ? this.dimension.height : this.dimension.width) * 0.65);
 	}
 
 	private layoutNavigation(width: number, height: number): void {

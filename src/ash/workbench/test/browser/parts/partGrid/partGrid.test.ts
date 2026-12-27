@@ -197,3 +197,45 @@ test('Nested parts keep their parent share after a merge and transfer failures r
 		dom.window.close();
 	}
 });
+
+test('Chat window saves resized outer and terminal boundaries and keeps the editor share when changing docks', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using globals = installEditorTestDom(dom, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
+	const { document } = dom.window;
+	try {
+		const chat = createPart(document), main = createPart(document), terminal = createPart(document), edge = createPart(document);
+		using keys = new ContextKeyService();
+		using host = new ChatWindowGrid(document.body, chat.part, main.part, terminal.part, keys);
+		host.layout({ width: 1200, height: 900 });
+		host.showMain();
+		host.setTerminalsVisible(true);
+		host.restoreSizes({ main: 500, terminals: 230 });
+		assert.deepEqual(host.sizes, { main: 500, terminals: 230 });
+		host.setTerminalPosition(ChatWindowTerminalPosition.UnderEditor);
+		assert.equal(terminal.size.width, 500);
+		assert.equal(terminal.size.height, 230);
+		assert.equal(chat.size.height, 900);
+		host.setTerminalPosition(ChatWindowTerminalPosition.FullWidth);
+		host.partGrid.addPart(edge.part, { edge: 'right' }, 300);
+		const press = (name: string, key: string) => {
+			const sash = document.querySelector('.ash-' + name + ' > .ash-split-view > .ash-sash')!;
+			sash.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true }));
+		};
+		press('part-grid-edge-split', 'ArrowLeft');
+		press('chat-window-terminal-split', 'ArrowUp');
+		assert.ok(edge.size.width > 300);
+		assert.ok(terminal.size.height > 230);
+		assert.equal(host.partGrid.createState(() => 'edge')[0]!.size, edge.size.width);
+		const height = terminal.size.height;
+		host.setTerminalsVisible(false);
+		host.setTerminalsVisible(true);
+		assert.equal(terminal.size.height, height);
+		host.setLayoutMode(ChatWindowLayoutMode.Stacked);
+		assert.equal(terminal.size.height, height);
+		assert.equal(main.size.width, chat.size.width);
+		assert.equal(main.size.height + chat.size.height + terminal.size.height, 900);
+	} finally {
+		getWindowById(1)?.disposables.dispose();
+		dom.window.close();
+	}
+});

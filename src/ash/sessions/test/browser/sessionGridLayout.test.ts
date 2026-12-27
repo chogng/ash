@@ -1,3 +1,4 @@
+import { Event as AshEvent } from '../../../base/common/event.js';
 import { LayoutPriority } from '../../../base/browser/ui/splitview/splitview.js';
 import { Orientation } from '../../../base/browser/ui/sash/sash.js';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import { Direction, type IView } from '../../../base/browser/ui/grid/grid.js';
 import { getWindowById } from '../../../base/browser/window.js';
 import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlobals.js';
 import { SessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridLayout.js';
-import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridState.js';
+import { bindSessionGridLayoutStorage, loadSessionGridLayout, type SessionGridNode, type SessionGridSnapshot } from '../../../workbench/browser/parts/sessions/sessionGridState.js';
 import { StorageScope, StorageTarget, WillSaveStateReason } from '../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
@@ -16,6 +17,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/comm
 ensureNoDisposablesAreLeakedInTestSuite();
 
 class TestView implements IView {
+	readonly onDidChange = AshEvent.None;
 	public readonly element: HTMLDivElement;
 	public readonly minimumWidth = 100;
 	public readonly maximumWidth = Number.POSITIVE_INFINITY;
@@ -29,7 +31,8 @@ class TestView implements IView {
 		this.element.append(document.createElement('input'));
 	}
 
-	public layout(bounds: IPositionedRectangle): void {
+	public layout(width: number, height: number, top: number, left: number): void {
+		const bounds = { width, height, top, left };
 		this.bounds = bounds;
 	}
 }
@@ -233,8 +236,8 @@ test('Sessions restores and immediately saves widths from both legacy layouts wi
 		layout.layout(1_200, 800);
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
 		const stored = JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!);
-		assert.deepEqual({ widths: [first.bounds!.width, second.bounds!.width], draft: input.value, focus: browser.window.document.activeElement?.tagName, stored: { version: stored.version, ids: storedIds(stored.layout), orientation: stored.layout.orientation, sizes: stored.layout.children.map((child: { size: number; }) => child.size) }, code: storage.get('sessions.gridState.code', StorageScope.WORKSPACE), chat: storage.get('sessions.gridState.chat', StorageScope.WORKSPACE) }, {
-			widths: [400, 800], draft: 'Unsent text', focus: 'BUTTON', stored: { version: 3, ids: ['first', 'second'], orientation: Orientation.HORIZONTAL, sizes: [400, 800] }, code: undefined, chat: undefined,
+		assert.deepEqual({ widths: [first.bounds!.width, second.bounds!.width], draft: input.value, focus: browser.window.document.activeElement?.tagName, stored: { version: stored.version, ids: storedIds(stored.layout), orientation: stored.layout.orientation, sizes: stored.layout.root.data.map((child: { size: number; }) => child.size) }, code: storage.get('sessions.gridState.code', StorageScope.WORKSPACE), chat: storage.get('sessions.gridState.chat', StorageScope.WORKSPACE) }, {
+			widths: [400, 800], draft: 'Unsent text', focus: 'BUTTON', stored: { version: 4, ids: ['first', 'second'], orientation: Orientation.HORIZONTAL, sizes: [400, 800] }, code: undefined, chat: undefined,
 		});
 		layout.layout(150, 800);
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
@@ -262,9 +265,29 @@ test('Sessions ignores saved widths when every pane has been replaced before its
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
 		assert.equal(view.bounds!.width, 1_200);
 		const stored = JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!);
-		assert.deepEqual({ version: stored.version, ids: storedIds(stored.layout) }, { version: 3, ids: ['new'] });
+		assert.deepEqual({ version: stored.version, ids: storedIds(stored.layout) }, { version: 4, ids: ['new'] });
 	} finally {
 		getWindowById(1)?.disposables.dispose();
+		browser.window.close();
+	}
+});
+
+test('Sessions upgrades a single version 3 leaf to a Grid that can be read again after saving', () => {
+	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	try {
+		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
+		const leaf = { type: 'leaf', data: { id: 'only' }, size: 640 };
+		storage.store('sessions.gridState', JSON.stringify({
+			version: 3, layout: { ...leaf, priority: LayoutPriority.Normal, visible: true },
+		}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		const { layout } = loadSessionGridLayout(storage);
+		assert.deepEqual(layout, {
+			orientation: Orientation.HORIZONTAL, width: 640, height: 1,
+			root: { type: 'branch', size: 1, data: [leaf] },
+		});
+		storage.store('sessions.gridState', JSON.stringify({ version: 4, layout }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		assert.deepEqual(loadSessionGridLayout(storage).layout, layout);
+	} finally {
 		browser.window.close();
 	}
 });
@@ -288,6 +311,8 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		const saved = savedNestedLayout();
 		storage.store('sessions.gridState', JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		const migrated = loadSessionGridLayout(storage).layout!;
+		assert.deepEqual([migrated.width, migrated.height, migrated.root.size], [1200, 600, 600]);
 		const empty = new TestView(browser.window.document);
 		const first = new TestView(browser.window.document);
 		const second = new TestView(browser.window.document);
@@ -327,7 +352,7 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 
 		const updated = JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!);
 		assert.deepEqual(storedIds(updated.layout), ['first', 'replacement', 'third']);
-		assert.equal(updated.layout.children[1].orientation, Orientation.VERTICAL);
+		assert.equal(updated.layout.root.data[1].type, 'branch');
 		storage.remove('sessions.gridState', StorageScope.WORKSPACE);
 		await storage.flush();
 		assert.deepEqual(JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!), updated);
@@ -383,8 +408,9 @@ test('invalid stored geometry falls back to a usable conversation without mounti
 	}
 });
 
-function storedIds(node: { type: string; data?: { id: string; }; children?: readonly Parameters<typeof storedIds>[0][]; }): string[] {
-	return node.type === 'leaf' ? [node.data!.id] : node.children!.flatMap(storedIds);
+function storedIds(snapshot: SessionGridSnapshot): string[] {
+	const collect = (node: SessionGridNode): string[] => node.type === 'leaf' ? [node.data.id] : node.data.flatMap(collect);
+	return collect(snapshot.root);
 }
 
 test('Session grid panes meet edge to edge before and after maximizing', () => {

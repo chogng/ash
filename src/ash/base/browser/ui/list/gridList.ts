@@ -2,8 +2,8 @@ import { addDisposableListener, getWindow, stopEvent } from '../../dom.js';
 import { observeElementSize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
 import { Disposable, DisposableMap, type IDisposable } from '../../../common/lifecycle.js';
+import { GridColumnLayout } from '../../../common/virtualizer.js';
 import { ListView } from './listView.js';
-import { GridColumnLayout, VirtualGrid, type GridRange } from './virtualGrid.js';
 import './list.css';
 import './gridList.css';
 
@@ -42,8 +42,6 @@ export class GridList<T> extends Disposable {
 	private ids: string[] = [];
 	private active: string | undefined;
 	private readonly columnLayout = new GridColumnLayout();
-	private readonly grid = new VirtualGrid(this.columnLayout);
-	private visibleColumns: GridRange = { start: 0, end: 0 };
 	private width = 0;
 	private height = 0;
 	private pendingFocus: string | undefined;
@@ -55,11 +53,7 @@ export class GridList<T> extends Disposable {
 		this.columnLayout.fitColumns(0, options.minimumColumnWidth, 0);
 		this.view = this._register(new ListView<number>(container, {
 			getHeight: start => this.rowHeight(start),
-			getRenderRange: (rows, viewport) => {
-				const range = this.grid.visible(rows, viewport, { rows: 2 });
-				this.visibleColumns = range.columns;
-				return range.rows;
-			},
+			overscanRows: 2,
 			scrollbarTabStop: false,
 			accessibilityProvider: { getRole: () => 'presentation' },
 			renderItem: (start, _index, row) => this.renderRow(start, row),
@@ -172,8 +166,9 @@ export class GridList<T> extends Disposable {
 		row.style.columnGap = `${this.columnGap}px`;
 		row.style.paddingBlock = `${this.rowGap / 2}px`;
 		const fragment = row.ownerDocument.createDocumentFragment();
-		const end = Math.min(start + this.visibleColumns.end, this.items.length);
-		for (let index = start + this.visibleColumns.start; index < end; index++) {
+		// Columns always fit the viewport. Only whole rows scroll out of view.
+		const end = Math.min(start + this.columnCount, this.items.length);
+		for (let index = start; index < end; index++) {
 			const id = this.ids[index]!;
 			const cell = this.cells.get(id) ?? this.cells.set(id, this.options.createItem(id));
 			cell.update(this.items[index]!, index);

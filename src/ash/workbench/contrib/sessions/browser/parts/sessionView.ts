@@ -1,6 +1,6 @@
 import './media/sessionView.css';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
-import type { Event } from '../../../../../base/common/event.js';
+import { Event } from '../../../../../base/common/event.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -60,6 +60,7 @@ let nextChatPaneId = 0;
 
 /** One Session's retained chat surface, shared by the Chat and Code compositions. */
 export class SessionView<TSelection, TChat extends ISessionPane> extends Disposable implements IView {
+	readonly onDidChange = Event.None;
 	readonly element: HTMLElement;
 	readonly minimumWidth = 300;
 	readonly maximumWidth = Number.POSITIVE_INFINITY;
@@ -153,7 +154,7 @@ export class SessionView<TSelection, TChat extends ISessionPane> extends Disposa
 	}
 
 	focus(): void { this.activeChat.focus(); }
-	layout(_bounds: Parameters<IView['layout']>[0]): void { }
+	layout(_width: number, _height: number): void { }
 
 	setVisible(visible: boolean): void {
 		this.visible = visible;

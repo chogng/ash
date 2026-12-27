@@ -9,7 +9,7 @@ import { isArtifactEditorInput } from '../../common/artifactEditors.js';
 import { Emitter } from '../../../base/common/event.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import type { SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
+import type { ISerializedGrid } from '../../../base/browser/ui/grid/grid.js';
 import type { IDimension } from '../../../base/browser/dom.js';
 import { isRecord } from '../../../base/common/types.js';
 import { EditorParts as WorkbenchEditorParts } from '../../../workbench/browser/parts/editor/editorParts.js';
@@ -19,7 +19,7 @@ import type { IResourceEditorInput, IEditorPane } from '../../../workbench/commo
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { findDefaultGroup, findGroup, type IEditorGroupScope } from '../../../workbench/services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
-import { parseEditorWorkingSet, parseEditorWorkingSetLayout, type ApplyEditorWorkingSetOptions, type EditorWorkingSet, type EditorWorkingSetLayout, type EditorWorkingSetTarget, type EditorGroupWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
+import { parseEditorWorkingSet, parseEditorWorkingSetLayout, projectLayout, type EditorLayoutNode, type ApplyEditorWorkingSetOptions, type EditorWorkingSet, type EditorWorkingSetLayout, type EditorWorkingSetTarget, type EditorGroupWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { WorkbenchEditorToolsAvailable } from '../../../workbench/common/contextkeys.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { isSearchEditorInput } from '../../../workbench/contrib/searchEditor/browser/constants.js';
@@ -33,13 +33,13 @@ import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWi
 import { DesktopMainEditorPart } from './desktopEditorPart.js';
 import { desktopEditorTools, SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
-import { desktopEditorGroupOptions, EditorArea, type ToolSlot } from './editorPart.js';
+import { desktopEditorGroupOptions, EditorArea, toolTree, type ToolNode, type ToolSlot } from './editorPart.js';
 
 /** Documents are serialized once. Sessions adds only their Part membership and geometry. */
 export interface DesktopEditorWorkingSet extends EditorWorkingSet {
 	readonly toolParts?: {
 		readonly version: 1 | 2;
-		readonly layout: SerializedGridDescriptor;
+		readonly layout: ISerializedGrid;
 		readonly positioned?: readonly DesktopEditorTool[];
 		readonly manuallyArranged?: boolean;
 		readonly closedSlots?: Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>>;
@@ -50,69 +50,57 @@ export interface DesktopEditorWorkingSet extends EditorWorkingSet {
 	};
 }
 
-function projectLayout(layout: EditorWorkingSetLayout, ids: ReadonlySet<number>, groupIds?: ReadonlyMap<number, number>): EditorWorkingSetLayout | undefined {
-	if (layout.type === 'leaf') {
-		if (!ids.has(layout.data.groupId)) return undefined;
-		const groupId = groupIds?.get(layout.data.groupId);
-		return groupId === undefined ? layout : { ...layout, data: { groupId } };
-	}
-	const children = layout.children.map(child => projectLayout(child, ids, groupIds))
-		.filter((child): child is EditorWorkingSetLayout => !!child)
-		.flatMap(child => child.type === 'branch' && child.orientation === layout.orientation ? child.children : [child]);
-	if (!children.length) { return undefined; }
-	return children.length === 1 ? { ...children[0]!, size: layout.size } : { ...layout, children };
-}
-
 /** Fold the former group grid into tool positions; each Part keeps its own projected group layout. */
-function legacyToolLayout(saved: EditorWorkingSet): SerializedGridDescriptor | undefined {
+function legacyToolLayout(saved: EditorWorkingSet): ToolNode | undefined {
 	if (!saved.layout) return undefined;
 	const seen = new Set<DesktopEditorTool>();
 	const groups = new Map(saved.groups.map(group => [group.id, group]));
-	const project = (node: EditorWorkingSetLayout, parentOrientation?: number): SerializedGridDescriptor | undefined => {
+	const project = (node: EditorLayoutNode, orientation: number): ToolNode | undefined => {
 		if (node.type === 'leaf') {
 			const group = groups.get(node.data.groupId);
 			if (!group) return undefined;
 			const tools = group.editors.length ? [...new Set(group.editors.map(serializedTool))] : ['files' as const];
 			const children = tools.filter(tool => !seen.has(tool)).map(tool => {
 				seen.add(tool);
-				return { ...node, data: tool, size: node.size / tools.length };
+				return { ...node, visible: node.visible !== false, data: tool, size: node.size / tools.length };
 			});
 			if (!children.length) return undefined;
 			return children.length === 1 ? children[0] : {
-				type: 'branch', orientation: parentOrientation === 1 ? 0 : 1,
-				size: node.size, priority: node.priority, children,
+				type: 'branch', orientation,
+				size: node.size, children,
 			};
 		}
-		const children = node.children.map(child => project(child, node.orientation))
-			.filter((child): child is SerializedGridDescriptor => !!child)
-			.flatMap(child => child.type === 'branch' && child.orientation === node.orientation ? child.children : [child]);
+		const children = node.data.map(child => project(child, 1 - orientation))
+			.filter((child): child is ToolNode => !!child)
+			.flatMap(child => child.type === 'branch' && child.orientation === orientation ? child.children : [child]);
 		if (!children.length) return undefined;
-		return children.length === 1 ? { ...children[0]!, size: node.size } : { ...node, children };
+		return children.length === 1 ? { ...children[0]!, size: node.size } : { type: 'branch', orientation, size: node.size, children };
 	};
-	const projected = project(saved.layout);
-	const missing: SerializedGridDescriptor[] = desktopEditorTools.filter(tool => !seen.has(tool))
-		.map(tool => ({ type: 'leaf', data: tool, size: 300, priority: 0, visible: false }));
+	const projected = project(saved.layout.root, saved.layout.orientation);
+	const missing: ToolNode[] = desktopEditorTools.filter(tool => !seen.has(tool))
+		.map(tool => ({ type: 'leaf', data: tool, size: 300, visible: false }));
 	if (projected && !missing.length) return projected;
 	return {
-		type: 'branch', orientation: 1, size: saved.layout.size, priority: 0,
+		type: 'branch', orientation: 1, size: saved.layout.height,
 		children: [...(projected?.type === 'branch' && projected.orientation === 1 ? projected.children : projected ? [projected] : []), ...missing],
 	};
 }
 
 function restorePartLayout(part: EditorPart, layout: EditorWorkingSetLayout, groupIds: ReadonlyMap<number, number>): void {
 	const ids = new Set<number>();
-	const collect = (node: EditorWorkingSetLayout): void => {
+	const collect = (node: EditorLayoutNode): void => {
 		if (node.type === 'leaf') { ids.add(node.data.groupId); }
-		else { node.children.forEach(collect); }
+		else { node.data.forEach(collect); }
 	};
-	collect(layout);
+	collect(layout.root);
 	const mapping = new Map([...groupIds].filter(([saved, id]) => ids.has(saved) && part.groups.some(group => group.id === id)));
 	const projected = projectLayout(layout, new Set(mapping.keys()));
 	if (projected) { part.restoreLayout(projected, mapping); }
 }
 
 function hasVisibleGroup(layout: EditorWorkingSetLayout): boolean {
-	return layout.type === 'leaf' ? layout.visible : layout.children.some(hasVisibleGroup);
+	const visible = (node: EditorLayoutNode): boolean => node.visible !== false && (node.type === 'leaf' || node.data.some(visible));
+	return visible(layout.root);
 }
 
 /** Owns the Sessions tool Parts and their scoped contexts. */
@@ -616,7 +604,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		const snapshot: DesktopEditorWorkingSet = {
 			id, groups, activeGroupIndex: Math.max(0, groups.findIndex(group => group.id === this.activeGroup.id)),
 			toolParts: {
-				version: 2, layout: this.area.saveLayout(), positioned: this.area.positionedTools,
+				version: 2, layout: this.area.serializeTools(), positioned: this.area.positionedTools,
 				manuallyArranged: this.area.hasManualArrangement, closedSlots: this.area.closedSlots,
 				parts,
 			},
@@ -633,7 +621,9 @@ export class EditorParts extends WorkbenchEditorParts {
 			throw new TypeError('Invalid tool editor working set');
 		}
 		const missing: readonly DesktopEditorTool[] = (['chat', 'search', 'artifacts'] as const).filter(tool => metadata.parts[tool] === undefined);
-		const layout = missing.length ? this.area.addMissingToolsToLayout(metadata.layout, missing) : metadata.layout;
+		const tree = 'root' in metadata.layout ? toolTree(metadata.layout) : metadata.layout as ToolNode;
+		const layout = missing.length ? this.area.addMissingToolsToLayout(tree, missing) : tree;
+		const parts = { ...metadata.parts };
 		this.area.validateLayout(layout);
 		if (metadata.positioned !== undefined && (!Array.isArray(metadata.positioned) ||
 			metadata.positioned.some(tool => !desktopEditorTools.includes(tool)) ||
@@ -658,19 +648,15 @@ export class EditorParts extends WorkbenchEditorParts {
 			}
 			if (state.layout !== undefined) {
 				try {
-					parseEditorWorkingSetLayout(state.layout, new Set(state.groups));
+					parts[tool] = { ...state, layout: parseEditorWorkingSetLayout(state.layout, new Set(state.groups)) };
 				} catch (error) {
 					throw new TypeError(`Invalid editor grid for tool '${tool}': ${String(error)}`, { cause: error });
 				}
 			}
 		}
 		if (unassigned.size) { throw new TypeError('Unassigned tool editor group'); }
-		return missing.length ? {
-			...metadata, layout, parts: {
-				...metadata.parts,
-				...Object.fromEntries(missing.map(tool => [tool, { groups: [] }])),
-			}
-		} : metadata;
+		for (const tool of missing) parts[tool] = { groups: [] };
+		return { ...metadata, layout: missing.length || !('root' in metadata.layout) ? this.area.serializeTools(layout) : metadata.layout, parts };
 	}
 
 	/** Fold the former Changes Part into the Files group before restoring live editors. */
@@ -690,7 +676,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		if (parts.files.layout !== undefined) parseEditorWorkingSetLayout(parts.files.layout, filesIds);
 		if (changes.layout !== undefined) parseEditorWorkingSetLayout(changes.layout, new Set(changes.groups));
 		const missing = (['chat', 'search', 'artifacts'] as const).filter(tool => parts[tool] === undefined);
-		const geometry = this.area.migrateChangesLayout(metadata.layout, missing);
+		const geometry = this.area.migrateChangesLayout('root' in metadata.layout ? toolTree(metadata.layout) : metadata.layout as ToolNode, missing);
 		const active = saved.groups[saved.activeGroupIndex];
 		const selected = sourceGroups.includes(active!) ? active : sourceGroups.find(group => filesIds.has(group.id!)) ?? sourceGroups[0];
 		let groups = saved.groups;
@@ -717,11 +703,11 @@ export class EditorParts extends WorkbenchEditorParts {
 		return {
 			...saved, groups, activeGroupIndex, layout: undefined,
 			toolParts: {
-				...metadata, layout: geometry.layout, positioned, closedSlots,
+				...metadata, layout: this.area.serializeTools(geometry.layout), positioned, closedSlots,
 				parts: {
 					...parts, files: {
 						groups: selected ? [selected.id!] : [],
-						layout: selected && { type: 'leaf', data: { groupId: selected.id! }, visible, size: selected.size, priority: 0 },
+						layout: selected && { orientation: 1, width: selected.size, height: 1, root: { type: 'branch', size: 1, data: [{ type: 'leaf', data: { groupId: selected.id! }, visible, size: selected.size }] } },
 					}
 				},
 			},
@@ -733,7 +719,8 @@ export class EditorParts extends WorkbenchEditorParts {
 		saved = this.migrateChangesWorkingSet(saved);
 		const toolParts = this.readParts(saved);
 		// Version 2 retains the placement explicitly chosen in a launcher tab.
-		if (!toolParts || toolParts.version === 2) return saved;
+		if (!toolParts) return saved;
+		if (toolParts.version === 2) return { ...saved, toolParts };
 		const files = toolParts.parts.files;
 		const search = toolParts.parts.search;
 		const existingSearchIndex = saved.groups.findIndex(group => group.id !== undefined && search.groups.includes(group.id));
@@ -854,7 +841,7 @@ export class EditorParts extends WorkbenchEditorParts {
 				if (activeIndex >= 0 && (metadata || tool === activeTool || activeId === undefined)) activeId = part.activeGroup.id;
 			}
 			restoringTool = undefined;
-			const layout = metadata?.layout ?? (saved === 'empty' ? undefined : legacyToolLayout(saved));
+			const layout = metadata ? toolTree(metadata.layout) : (saved === 'empty' ? undefined : legacyToolLayout(saved));
 			if (layout) {
 				this.area.restoreLayout(layout, metadata ? metadata.positioned : desktopEditorTools, metadata ? metadata.manuallyArranged : true, metadata?.closedSlots);
 			}
@@ -885,7 +872,7 @@ export class EditorParts extends WorkbenchEditorParts {
 				const layout = metadata.parts[tool].layout;
 				if (layout) { restorePartLayout(part, layout, groupIds); }
 			}
-			this.area.restoreLayout(metadata.layout, metadata.positioned, metadata.manuallyArranged, metadata.closedSlots);
+			this.area.restoreLayout(toolTree(metadata.layout), metadata.positioned, metadata.manuallyArranged, metadata.closedSlots);
 		} finally {
 			this.applying = false;
 			this.syncArea();

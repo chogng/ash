@@ -252,11 +252,11 @@ suite('AgentHostInputCompletions', () => {
 
 suite('Agent host completion browser input', () => {
 	const browser = useBrowserTests();
-	test('answer suggestions insert plain text, keep native validation and never attach or submit a message', async () => {
+	test('answer suggestions insert plain text, keep required validation and never attach or submit a message', async () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
 		await page.evaluate(() => window.ashChatInputIntegration.showQuestions());
-		const answer = page.locator('.ash-chat-question-answer input[name="text"]');
+		const answer = page.locator('.ash-chat-question-answer .stanza-editor-input');
 		await answer.pressSequentially('Review #');
 		const options = page.locator('.ash-chat-answer-completions');
 		await expect(options).toBeVisible();
@@ -264,11 +264,11 @@ suite('Agent host completion browser input', () => {
 		await expect(options).toHaveCSS('border-radius', '12px');
 		await expect(options).toHaveCSS('padding-block', '4px');
 		await answer.press('Enter');
-		await expect(answer).toHaveValue('Review #');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.answerValue())).toBe('Review #');
 		await answer.pressSequentially('src');
 		await expect(options.getByRole('option').filter({ hasText: '#src/nested.txt' })).toBeVisible();
 		const active = options.locator('.focused');
-		await expect(active).toHaveText('#src/nested.txt');
+		await expect(active.locator('.stanza-editor-completion-label')).toHaveText('#src/nested.txt');
 		const item = active.locator('.stanza-editor-completion-item');
 		await expect(item).toHaveCSS('height', '32px');
 		await expect(item).toHaveCSS('border-radius', '6px');
@@ -277,24 +277,103 @@ suite('Agent host completion browser input', () => {
 		expect(panel.width).toBeCloseTo(card.width, 0);
 		expect(Math.round(Math.max(panel.y - card.y - card.height, card.y - panel.y - panel.height))).toBe(8);
 		await answer.press('ArrowDown');
-		await expect(active).toHaveText('#src/');
+		await expect(active.locator('.stanza-editor-completion-label')).toHaveText('#src/');
 		await expect(answer).toHaveAttribute('aria-activedescendant', (await active.getAttribute('id'))!);
 		await answer.press('ArrowUp');
-		await expect(active).toHaveText('#src/nested.txt');
+		await expect(active.locator('.stanza-editor-completion-label')).toHaveText('#src/nested.txt');
 		await answer.press('Enter');
-		await expect(answer).toHaveValue('Review #src/nested.txt ');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.answerValue())).toBe('Review #src/nested.txt ');
 		await expect(answer).toBeFocused();
 		await expect(answer).not.toHaveAttribute('aria-activedescendant');
-		await expect(options).toHaveCount(0);
+		await expect(options).toBeHidden();
 		await expect(page.locator('.ash-chat-code-reference')).toHaveCount(0);
 		assert.equal(await page.evaluate(() => window.ashChatInputIntegration.dropState().text), '');
 		await answer.pressSequentially('#src');
 		await expect(options).toBeVisible();
 		await answer.press('Escape');
-		await expect(options).toHaveCount(0);
-		await expect(answer).toHaveValue('Review #src/nested.txt #src');
-		await answer.fill('');
-		assert.equal(await answer.evaluate(element => (element as HTMLInputElement).checkValidity()), false);
+		await expect(options).toBeHidden();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.answerValue())).toBe('Review #src/nested.txt #src');
+		await answer.press('ControlOrMeta+a');
+		await answer.press('Backspace');
+		await expect(answer).toHaveAttribute('aria-invalid', 'true');
+	});
+
+	test('an answer editor undoes an accepted completion, inserts a line break and tabs to the next field', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.showQuestions());
+		const answer = page.getByRole('textbox', { name: 'Your answer' });
+		const value = () => page.evaluate(() => window.ashChatInputIntegration.answerValue());
+		await answer.pressSequentially('#src');
+		await expect(page.locator('.ash-chat-answer-completions .focused')).toBeVisible();
+		await answer.press('Enter');
+		await expect.poll(value).toBe('#src/nested.txt ');
+		await answer.press('ControlOrMeta+z');
+		await expect.poll(value).toBe('#src');
+		await answer.press('Shift+Enter');
+		await expect.poll(value).toBe('#src\n');
+		await answer.press('Tab');
+		await expect(page.getByRole('combobox', { name: 'Your choice' })).toBeFocused();
+	});
+
+	test('a custom answer shares the form provider and Enter submits both independent editor values', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.showQuestions(true));
+		const text = page.getByRole('textbox', { name: 'Your answer' });
+		const choice = page.getByRole('combobox', { name: 'Your choice' });
+		await text.pressSequentially('Review');
+		await choice.selectOption({ index: 2 });
+		const custom = page.getByRole('textbox', { name: /Custom answer for/ });
+		await custom.press('ArrowUp');
+		await expect(choice).toBeFocused();
+		await custom.pressSequentially('#src');
+		await expect(page.locator('.ash-chat-answer-completions .focused')).toHaveCount(1);
+		await custom.press('Enter');
+		await expect(page.locator('output').first()).toBeEmpty();
+		await expect(page.locator('[data-question-id="choice"] .stanza-editor-line-text')).toHaveText('#src/nested.txt');
+		await custom.press('Enter');
+		await expect(page.locator('output').first()).toHaveText(JSON.stringify({
+			answers: { text: { value: 'Review' }, choice: { value: '#src/nested.txt ' } },
+		}));
+	});
+
+	test('Escape cancels a pending answer query before its suggestions appear', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&deferFileSearch&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.showQuestions());
+		const answer = page.locator('.ash-chat-question-answer .stanza-editor-input');
+		await answer.pressSequentially('#');
+		await expect(page.getByLabel('File search reads', { exact: true })).toHaveText('1');
+		await answer.press('Escape');
+		await page.evaluate(() => window.ashChatInputIntegration.releaseFileSearch(1));
+		await expect(page.getByLabel('Completed file search reads', { exact: true })).toHaveText('1');
+		await expect(answer).toBeFocused();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.answerValue())).toBe('#');
+		await expect(page.locator('.ash-chat-answer-completions')).toBeHidden();
+		await expect(answer).not.toHaveAttribute('aria-controls');
+	});
+
+	test('answer suggestions accept Tab and pointer input without moving focus or submitting the form', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
+		await page.evaluate(() => window.ashChatInputIntegration.showQuestions());
+		const answer = page.locator('.ash-chat-question-answer .stanza-editor-input');
+		const popup = page.locator('.ash-chat-answer-completions');
+		await answer.pressSequentially('#src');
+		await expect(popup.locator('.focused .stanza-editor-completion-label')).toHaveText('#src/nested.txt');
+		await answer.press('Tab');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.answerValue())).toBe('#src/nested.txt ');
+		await expect(answer).toBeFocused();
+		await expect(popup).toBeHidden();
+		await answer.pressSequentially('#src');
+		await popup.getByText('#src/', { exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.answerValue())).toBe('#src/nested.txt #src ');
+		await expect(answer).toBeFocused();
+		await expect(popup).toBeHidden();
+		await expect(answer).not.toHaveAttribute('aria-controls');
+		await expect(answer).not.toHaveAttribute('aria-activedescendant');
+		await expect(page.locator('.ash-chat-code-reference')).toHaveCount(0);
 	});
 
 	test('typing the attachment alias keeps fuzzy matches across the colon and reuses the captured file', async () => {

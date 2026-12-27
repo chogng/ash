@@ -35,7 +35,7 @@ import { InMemoryFileSystemProvider } from '../../../../../platform/files/common
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { AuxiliaryBarPart } from '../../../../browser/parts/auxiliarybar/auxiliaryBarPart.js';
-import { Grid } from '../../../../../base/browser/ui/grid/grid.js';
+import { SerializableGrid } from '../../../../../base/browser/ui/grid/grid.js';
 import { Part, PartView } from '../../../../browser/part.js';
 import { PaneComposite } from '../../../../browser/panecomposite.js';
 import type { PartTitleProjection } from '../../../../browser/parts/views/viewPane.js';
@@ -407,7 +407,8 @@ if (new URLSearchParams(location.search).has('partWidth')) {
 	const editorView = new PartView('editor', editor);
 	const auxiliaryView = new PartView('auxiliarybar', part);
 	auxiliaryView.setFrameInsets({ left: 8, right: 8, top: 0, bottom: 0 });
-	const grid = resources.add(new Grid<PartView>(host, { type: 'branch', orientation: Orientation.HORIZONTAL, size: 1000, children: [{ type: 'leaf', view: editorView, size: 620 }, { type: 'leaf', view: auxiliaryView, size: 380 }] }));
+	const grid = resources.add(SerializableGrid.from<PartView>({ orientation: Orientation.HORIZONTAL, groups: [{ data: editorView, size: 620 }, { data: auxiliaryView, size: 380 }] }));
+	host.append(grid.element);
 	grid.element.style.cssText = 'width:100%;height:100%';
 	grid.layout(1000, 400);
 	const pane = composite.getView('width-chat.view') as WidthView;
@@ -675,7 +676,7 @@ if (new URLSearchParams(location.search).has('edgeScrollbar')) {
 	editorView.setFrameInsets({ left: 0, right: 4, top: 0, bottom: 0 });
 	editorView.element.style.flex = '0 0 260px';
 	editorHost.append(editorView.element);
-	editorView.layout({ top: 0, left: 0, width: 800, height: 260 });
+	editorView.layout(800, 260);
 	await editor.openEditor({
 		resource: URI.file('/composite/edge.ts'),
 		initialText: Array.from({ length: 500 }, (_, index) => `// Line ${index + 1}`).join('\n'),
@@ -858,7 +859,7 @@ document.body.append(sessionHost);
 resources.add(toDisposable(() => sessionHost.remove()));
 const sessionViews = new Map<string, IView>();
 const emptySessionView: IView = {
-	element: h(document, 'div'), minimumWidth: 0, maximumWidth: Infinity, minimumHeight: 0, maximumHeight: Infinity,
+	element: h(document, 'div'), onDidChange: Event.None, minimumWidth: 0, maximumWidth: Infinity, minimumHeight: 0, maximumHeight: Infinity,
 	layout() { },
 };
 const sessionGrid = resources.add(new SessionGridLayout(sessionHost, emptySessionView, loadSessionGridLayout(storage)));
@@ -879,7 +880,7 @@ async function showSessions(ids: readonly string[], active: string): Promise<voi
 			resources.add(addDisposableListener(element, 'focusin', () => { activeSessionId = id; }));
 			input.setAttribute('aria-label', `${id} prompt`);
 			element.append(input);
-			view = { element, minimumWidth: 100, maximumWidth: Infinity, minimumHeight: 100, maximumHeight: Infinity, layout() { } };
+			view = { element, onDidChange: Event.None, minimumWidth: 100, maximumWidth: Infinity, minimumHeight: 100, maximumHeight: Infinity, layout() { } };
 			sessionViews.set(id, view);
 		}
 		return { id, view };

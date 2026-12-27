@@ -1,6 +1,6 @@
 import './tree.css';
 import type { TreeContextMenuEvent } from './tree.js';
-import type { ListAccessibilityProvider } from '../list/list.js';
+import type { DynamicListOptions, ListAccessibilityProvider } from '../list/list.js';
 import type { IInputBoxStyles } from '../inputbox/inputbox.js';
 import type { IButtonStyles } from '../button/button.js';
 import type { IListStyles } from '../list/listWidget.js';
@@ -28,6 +28,9 @@ export interface IFindWidgetStyles {
 	readonly inputBoxStyles: IInputBoxStyles;
 	readonly buttonStyles: IButtonStyles;
 }
+
+/** The tree model supplies identity. Native rows retain their own presentation and keyboard controls. */
+export type DynamicTreeOptions<T> = Omit<DynamicListOptions<T>, 'getId'>;
 
 export interface AbstractTreeOptions<T, TNode extends AbstractTreeNode<T>> {
 	readonly styles?: IListStyles;
@@ -73,7 +76,8 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	readonly element: HTMLDivElement;
 	readonly domNode: HTMLDivElement;
 	private readonly list: List<TNode>;
-	private readonly options: AbstractTreeOptions<T, TNode>;
+	private readonly options: Partial<AbstractTreeOptions<T, TNode>>;
+	private readonly nativeRows: boolean;
 	private twistieAdditionalCssClass: AbstractTreeOptions<T, TNode>['twistieAdditionalCssClass'];
 	private readonly _onPointer = this._register(new Emitter<TreePointerEvent<TNode>>());
 	private readonly _onDidDoubleClick = this._register(new Emitter<TreePointerEvent<TNode>>());
@@ -109,8 +113,21 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	readonly onDidScroll: Event<number>;
 	get onDidRenderRows(): Event<void> { return this.list.onDidRenderRows; }
 
-	constructor(container: HTMLElement, options: AbstractTreeOptions<T, TNode>) {
+	constructor(container: HTMLElement, options: AbstractTreeOptions<T, TNode> | DynamicTreeOptions<TNode>) {
 		super();
+		this.nativeRows = 'supportDynamicHeights' in options;
+		if ('supportDynamicHeights' in options) {
+			this.options = {};
+			this.list = this._register(new List<TNode>(container, {
+				...options, getId: node => node.id,
+			}));
+			this.element = this.list.element;
+			this.domNode = this.list.domNode;
+			this.onContextMenu = this.list.onContextMenu;
+			this.onDidScroll = this.list.onDidScroll;
+			this.bindListEvents();
+			return;
+		}
 		this.options = options;
 		this.twistieAdditionalCssClass = options.twistieAdditionalCssClass;
 		validateIndent(options.indent);
@@ -176,6 +193,11 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 				this.stickyContainer?.remove();
 			}));
 		}
+		this.bindListEvents();
+		this._register(addDisposableListener(this.element, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event)));
+	}
+
+	private bindListEvents(): void {
 		this._register(this.list.onPointer((event) => this.onListPointer(event.item, event.browserEvent)));
 		this._register(this.list.onDidDoubleClick((event) => this.onListDoubleClick(event.item, event.browserEvent)));
 		this._register(this.list.onDidChangeFocus(({ item, browserEvent }) => {
@@ -186,7 +208,6 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 			this.updateActiveIndentGuides();
 			this._onDidChangeSelection.fire({ elements: items, browserEvent });
 		}));
-		this._register(addDisposableListener(this.element, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event)));
 	}
 
 	public layout(height: number, width?: number): void {
@@ -197,6 +218,12 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	}
 
 	get items(): readonly TNode[] { return this.list.items; }
+	get contentHeight(): number { return this.list.contentHeight; }
+	indexOfId(id: string): number { return this.list.indexOfId(id); }
+	elementAt(position: number): T | undefined { return this.list.items[this.list.indexAt(position)]?.element; }
+	measureRows(width: number | undefined, measurements: readonly [string, number][]): boolean { return this.list.measureRows(width, measurements); }
+	withScrollAnchorAtBottom(update: () => void): void { this.list.withScrollAnchorAtBottom(update); }
+	hasUnrenderedNeighbor(id: string, direction: 'previous' | 'next'): boolean { return this.list.hasUnrenderedNeighbor(id, direction); }
 	public updateOptions(options: Pick<AbstractTreeOptions<T, TNode>, 'indent' | 'defaultIndent' | 'indentGuides' | 'twistieAdditionalCssClass' | 'smoothScrolling'>): void {
 		validateIndent(options.indent);
 		validateDefaultIndent(options.defaultIndent);
@@ -237,6 +264,10 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	}
 
 	rerender(id?: string): void {
+		if (this.nativeRows) {
+			this.list.rerender();
+			return;
+		}
 		if (this.findController?.query) {
 			this.items = this.sourceItems;
 			return;
@@ -365,6 +396,11 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	}
 
 	private spliceListRange(splice: TreeVisibleSplice<TNode>): void {
+		if (this.nativeRows) {
+			// Reused model nodes can carry new payloads and height estimates.
+			this.list.splice(splice.start, splice.deleteCount, splice.elements);
+			return;
+		}
 		const previous = this.list.items;
 		let start = splice.start;
 		let nextStart = 0;
@@ -383,6 +419,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	}
 
 	private updateActiveIndentGuides(): void {
+		if (this.nativeRows) return;
 		this.activeIndentParentIds.clear();
 		for (const node of [...this.selection, ...(this.focus ? [this.focus] : [])]) {
 			const parent = node.collapsible && this.isExpanded(node) && node.children.length > 0 ? node : node.parent;
@@ -443,7 +480,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		else if (twistieState.collapsible) appendIcon(twistieState.expanded ? Lxicon.chevronDown : Lxicon.chevronRight, twistie);
 		const contents = h(document, 'div');
 		contents.className = 'ash-tree-contents';
-		contents.append(this.options.renderElement(node, index));
+		contents.append(this.options.renderElement!(node, index));
 		this.renderedElements.set(row, node.element);
 		inner.append(indent, twistie, contents);
 		return inner;
@@ -454,7 +491,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		if (elementChanged) {
 			this.options.onDidRemoveRow?.(row);
 			const contents = row.querySelector<HTMLDivElement>(':scope > .ash-tree-row-inner > .ash-tree-contents');
-			contents?.replaceChildren(this.options.renderElement(node, index));
+			contents?.replaceChildren(this.options.renderElement!(node, index));
 			this.renderedElements.set(row, node.element);
 		} else if (this.options.updateElement) {
 			const content = row.querySelector<HTMLElement>(':scope > .ash-tree-row-inner > .ash-tree-contents')?.firstElementChild;

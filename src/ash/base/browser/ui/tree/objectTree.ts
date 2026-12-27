@@ -1,6 +1,6 @@
 import type { IListElementRenderDetails, IListVirtualDelegate, ListAccessibilityProvider } from '../list/list.js';
 import { RowCache, type IRow } from '../list/rowCache.js';
-import type { IFindWidgetStyles } from './abstractTree.js';
+import type { DynamicTreeOptions, IFindWidgetStyles } from './abstractTree.js';
 import type { IListStyles } from '../list/listWidget.js';
 import { Emitter, Event } from '../../../common/event.js';
 import type { ITreeNode, ITreeRenderer, TreeContextMenuEvent } from './tree.js';
@@ -53,6 +53,11 @@ export interface ObjectTreeRendererOptions<T> extends Omit<ObjectTreeOptions<T>,
 	readonly virtualized?: boolean;
 	readonly virtualDelegate: IListVirtualDelegate<T>;
 	readonly renderers: readonly ITreeRenderer<T, any, any>[];
+}
+
+export interface DynamicObjectTreeOptions<T> extends DynamicTreeOptions<T> {
+	readonly modelOptions: ObjectTreeModelOptions<T>;
+	readonly onWillRender?: () => void;
 }
 
 export interface ObjectTreeActivateEvent<TNode> {
@@ -133,11 +138,69 @@ export class ObjectTree<TNode> extends Disposable {
 		this.tree.updateOptions({ ...options, twistieAdditionalCssClass: options.twistieAdditionalCssClass ? node => options.twistieAdditionalCssClass!(node.element) : undefined });
 	}
 
-	constructor(container: HTMLElement, options: ObjectTreeOptions<TNode> | ObjectTreeRendererOptions<TNode>) {
+	constructor(container: HTMLElement, options: ObjectTreeOptions<TNode> | ObjectTreeRendererOptions<TNode> | DynamicObjectTreeOptions<TNode>) {
 		super();
-		const expandOnlyOnTwistieClick = options.expandOnlyOnTwistieClick;
 		this.onWillRender = options.onWillRender;
 		this.model = this._register(new ObjectTreeModel(options.modelOptions));
+		this.tree = this._register(this.createTree(container, options));
+		this.element = this.tree.element;
+		this.domNode = this.tree.domNode;
+		this.onDidScroll = this.tree.onDidScroll;
+		this.onContextMenu = Event.map(this.tree.onContextMenu, ({ element, ...event }) => ({ ...event, element: element?.element }));
+		this._register(this.model.onDidChange(({ kind, node, visibleSplice }) => {
+			if (kind === 'rerender') {
+				this.onWillRender?.();
+				this.tree.rerender(node?.id);
+				return;
+			}
+			this.render(kind === 'structure' || kind === 'sort', visibleSplice);
+			if (kind === 'filter' && 'renderers' in options && options.renderers?.length) for (const node of this.model.visibleNodes) this.tree.rerender(node.id);
+		}));
+		this._register(this.model.onDidChangeCollapseState(({ node, collapsed }) => {
+			this._onDidChangeCollapseState.fire({ element: node.element, node, collapsed, browserEvent: this.collapseBrowserEvent?.id === node.id ? this.collapseBrowserEvent.event : undefined });
+		}));
+		this._register(this.tree.onPointer(({ element: node, target, browserEvent }) => {
+			this._onPointer.fire({ element: node.element, node, target, browserEvent });
+		}));
+		this._register(this.tree.onDidDoubleClick(({ element: node, target, browserEvent }) => {
+			this._onDidDoubleClick.fire({ element: node.element, node, target, browserEvent });
+		}));
+		this._register(this.tree.onDidAccept(({ element: node, browserEvent }) => {
+			this._onDidAccept.fire({ element: node.element, node, browserEvent });
+		}));
+		this._register(this.tree.onDidChangeFocus(({ element: node, browserEvent }) => {
+			this._onDidChangeFocus.fire({ element: node?.element, node, browserEvent });
+		}));
+		this._register(this.tree.onDidChangeSelection(({ elements: nodes, browserEvent }) => {
+			this._onDidChangeSelection.fire({ elements: nodes.map((node) => node.element), nodes, browserEvent });
+		}));
+		this._register(this.tree.onDidRequestCollapseChange(({ element: node, expanded, browserEvent }) => {
+			this.collapseBrowserEvent = { id: node.id, event: browserEvent };
+			try {
+				if (expanded) this.model.expand(node.id);
+				else this.model.collapse(node.id);
+			} finally {
+				this.collapseBrowserEvent = undefined;
+			}
+		}));
+		this._register(this.tree.onDidActivate(({ element: node, browserEvent }) => {
+			this._onDidActivate.fire({ element: node.element, node, browserEvent });
+		}));
+		this._register(this.tree.onDidChangeFind((event: TreeFindResult<ObjectTreeNode<TNode>>) => {
+			this._onDidChangeFind.fire({ pattern: event.pattern, matches: event.matches.map((node) => node.element), activeMatch: event.activeMatch?.element });
+		}));
+		this.render(true);
+	}
+
+	private createTree(container: HTMLElement, options: ObjectTreeOptions<TNode> | ObjectTreeRendererOptions<TNode> | DynamicObjectTreeOptions<TNode>): AbstractTree<TNode, ObjectTreeNode<TNode>> {
+		if ('supportDynamicHeights' in options) {
+			return new AbstractTree<TNode, ObjectTreeNode<TNode>>(container, {
+				...options, getHeight: node => options.getHeight(node.element),
+				renderRow: (node, index, details) => options.renderRow(node.element, index, details),
+				onDidMount: node => options.onDidMount?.(node.element),
+			});
+		}
+		const expandOnlyOnTwistieClick = options.expandOnlyOnTwistieClick;
 		const renderers = new Map(options.renderers?.map(renderer => [renderer.templateId, renderer]));
 		if (renderers.size ? !options.virtualDelegate || options.renderElement : !options.renderElement) {
 			this.dispose();
@@ -155,7 +218,7 @@ export class ObjectTree<TNode> extends Disposable {
 			}
 			options.onDidRemoveRow?.(row);
 		};
-		this.tree = this._register(new AbstractTree(container, {
+		return new AbstractTree<TNode, ObjectTreeNode<TNode>>(container, {
 			styles: options.styles,
 			findWidgetStyles: options.findWidgetStyles,
 			ariaLabel: options.ariaLabel,
@@ -207,54 +270,7 @@ export class ObjectTree<TNode> extends Disposable {
 			renderTwistie: options.renderTwistie
 				? (node, state, container) => options.renderTwistie!(node.element, state, container)
 				: undefined,
-		}));
-		this.element = this.tree.element;
-		this.domNode = this.tree.domNode;
-		this.onDidScroll = this.tree.onDidScroll;
-		this.onContextMenu = Event.map(this.tree.onContextMenu, ({ element, ...event }) => ({ ...event, element: element?.element }));
-		this._register(this.model.onDidChange(({ kind, node, visibleSplice }) => {
-			if (kind === 'rerender') {
-				this.onWillRender?.();
-				this.tree.rerender(node?.id);
-				return;
-			}
-			this.render(kind === 'structure' || kind === 'sort', visibleSplice);
-			if (templates && kind === 'filter') for (const node of this.model.visibleNodes) this.tree.rerender(node.id);
-		}));
-		this._register(this.model.onDidChangeCollapseState(({ node, collapsed }) => {
-			this._onDidChangeCollapseState.fire({ element: node.element, node, collapsed, browserEvent: this.collapseBrowserEvent?.id === node.id ? this.collapseBrowserEvent.event : undefined });
-		}));
-		this._register(this.tree.onPointer(({ element: node, target, browserEvent }) => {
-			this._onPointer.fire({ element: node.element, node, target, browserEvent });
-		}));
-		this._register(this.tree.onDidDoubleClick(({ element: node, target, browserEvent }) => {
-			this._onDidDoubleClick.fire({ element: node.element, node, target, browserEvent });
-		}));
-		this._register(this.tree.onDidAccept(({ element: node, browserEvent }) => {
-			this._onDidAccept.fire({ element: node.element, node, browserEvent });
-		}));
-		this._register(this.tree.onDidChangeFocus(({ element: node, browserEvent }) => {
-			this._onDidChangeFocus.fire({ element: node?.element, node, browserEvent });
-		}));
-		this._register(this.tree.onDidChangeSelection(({ elements: nodes, browserEvent }) => {
-			this._onDidChangeSelection.fire({ elements: nodes.map((node) => node.element), nodes, browserEvent });
-		}));
-		this._register(this.tree.onDidRequestCollapseChange(({ element: node, expanded, browserEvent }) => {
-			this.collapseBrowserEvent = { id: node.id, event: browserEvent };
-			try {
-				if (expanded) this.model.expand(node.id);
-				else this.model.collapse(node.id);
-			} finally {
-				this.collapseBrowserEvent = undefined;
-			}
-		}));
-		this._register(this.tree.onDidActivate(({ element: node, browserEvent }) => {
-			this._onDidActivate.fire({ element: node.element, node, browserEvent });
-		}));
-		this._register(this.tree.onDidChangeFind((event: TreeFindResult<ObjectTreeNode<TNode>>) => {
-			this._onDidChangeFind.fire({ pattern: event.pattern, matches: event.matches.map((node) => node.element), activeMatch: event.activeMatch?.element });
-		}));
-		this.render(true);
+		});
 	}
 
 	setChildren(children: readonly ObjectTreeElement<TNode>[]): void {
@@ -326,6 +342,12 @@ export class ObjectTree<TNode> extends Disposable {
 		this.tree.setFocus(id, browserEvent);
 	}
 
+	get contentHeight(): number { return this.tree.contentHeight; }
+	indexOfId(id: string): number { return this.tree.indexOfId(id); }
+	elementAt(position: number): TNode | undefined { return this.tree.elementAt(position); }
+	measureRows(width: number | undefined, measurements: readonly [string, number][]): boolean { return this.tree.measureRows(width, measurements); }
+	withScrollAnchorAtBottom(update: () => void): void { this.tree.withScrollAnchorAtBottom(update); }
+	hasUnrenderedNeighbor(id: string, direction: 'previous' | 'next'): boolean { return this.tree.hasUnrenderedNeighbor(id, direction); }
 	get scrollElement(): HTMLElement { return this.tree.scrollElement; }
 	get scrollTop(): number { return this.tree.scrollTop; }
 	set scrollTop(top: number) { this.tree.scrollTop = top; }

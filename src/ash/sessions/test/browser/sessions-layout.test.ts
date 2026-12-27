@@ -1461,7 +1461,7 @@ test('session working sets rebuild clean files and preserve live browser geometr
 	assert.equal(editor.groups.some(group => editor.isGroupVisible(group.id)), false);
 	const hiddenSnapshot = editor.saveWorkingSet('session:b');
 	assert.deepEqual(hiddenSnapshot.toolParts?.layout, savedB.toolParts?.layout);
-	assert.equal(hiddenSnapshot.toolParts?.parts.browser.layout?.type, savedB.toolParts?.parts.browser.layout?.type);
+	assert.equal(hiddenSnapshot.toolParts?.parts.browser.layout?.root.type, savedB.toolParts?.parts.browser.layout?.root.type);
 	assert.deepEqual(hiddenSnapshot.groups.map(group => group.size), savedB.groups.map(group => group.size));
 	editor.setDocumentGroupsVisible(true);
 	assert.equal(editor.activeGroup.activeInput?.resource.path, '/fixture/b');

@@ -1,3 +1,4 @@
+import { Event as AshEvent } from '../../../common/event.js';
 import { SplitView } from '../../../browser/ui/splitview/splitview.js';
 import { bindSashFeedbackPresentation, Orientation } from '../../../browser/ui/sash/sash.js';
 
@@ -6,7 +7,7 @@ const horizontal = params.get('orientation') === 'horizontal';
 const handle = params.get('presentation') === 'handle';
 const viewport = document.querySelector<HTMLElement>('#app')!;
 const windowed = params.has('windowed');
-const splitView = new SplitView(viewport, {
+const splitView = new SplitView<number>(viewport, {
 	orientation: horizontal ? Orientation.HORIZONTAL : Orientation.VERTICAL,
 	styles: { separatorBorder: 'rgb(18, 52, 86)' },
 	getRenderRange: windowed ? () => {
@@ -17,8 +18,8 @@ const splitView = new SplitView(viewport, {
 if (windowed) {
 	viewport.style.width = '300px';
 	viewport.style.overflow = 'auto';
-	splitView.element.style.width = '600px';
-	splitView.element.style.height = '300px';
+	splitView.el.style.width = '600px';
+	splitView.el.style.height = '300px';
 	const refresh = () => splitView.refreshRenderRange();
 	viewport.addEventListener('scroll', refresh);
 	window.addEventListener('pagehide', () => viewport.removeEventListener('scroll', refresh), { once: true });
@@ -28,7 +29,7 @@ window.addEventListener('pagehide', () => presentation?.dispose(), { once: true 
 window.addEventListener('pagehide', () => splitView.dispose(), { once: true });
 for (let index = 0; index < 3; index++) {
 	splitView.addView({
-		element: document.createElement('div'), minimumSize: 0, maximumSize: Number.POSITIVE_INFINITY,
+		element: document.createElement('div'), onDidChange: AshEvent.None, minimumSize: 0, maximumSize: Number.POSITIVE_INFINITY,
 		layout() { },
 	}, 100);
 }

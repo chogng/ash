@@ -20,7 +20,7 @@ import { type Color } from '../../base/common/color.js';
 import { type ExtensionIdentifier } from '../../platform/extensions/common/extensions.js';
 import { EditOperation, type ISingleEditOperation } from './core/editOperation.js';
 import { type LanguageId } from './encodedTokenAttributes.js';
-import { type LanguageSelector, assertLanguageSelector } from './languageSelector.js';
+import { type LanguageSelector, assertLanguageSelector, score } from './languageSelector.js';
 import * as model from './model.js';
 import { TokenizationRegistry as TokenizationRegistryImpl } from './tokenizationRegistry.js';
 import { isNonEmptyArray } from '../../base/common/arrays.js';
@@ -1113,6 +1113,7 @@ export interface CompletionCandidateList extends CompletionList {
 
 export interface CompletionProviderRegistrationOptions {
 	readonly id: string;
+	readonly selector?: LanguageSelector;
 	readonly languageIds: readonly string[];
 	readonly triggerCharacters?: readonly string[];
 	provideCompletionItems(model: model.ITextModel, position: Position, context: CompletionContext, token: CancellationToken): ProviderResult<CompletionCandidateList>;
@@ -1122,6 +1123,7 @@ export interface CompletionProviderRegistrationOptions {
 
 export interface LanguageCompletionProviderMetadata {
 	readonly id: string;
+	readonly selector?: LanguageSelector;
 	readonly languageIds: readonly string[];
 	readonly triggerCharacters: readonly string[];
 }
@@ -1174,17 +1176,15 @@ export function assertLanguageCompletionRequest(request: LanguageCompletionReque
 	assertLanguageCompletionContext(request.context);
 }
 
-export function languageCompletionProviderMatches(provider: LanguageCompletionProviderMetadata, languageId: string, context: CompletionContext): boolean {
+export function languageCompletionProviderMatches(provider: LanguageCompletionProviderMetadata, languageId: string, context: CompletionContext, document?: model.ITextModel): boolean {
 	assertProviderMetadata(provider);
 	assertLanguageId(languageId);
 	assertLanguageCompletionContext(context);
-	return (
-		provider.languageIds.includes('*') ||
-		provider.languageIds.includes(languageId)
-	) && (
-			context.triggerKind !== CompletionTriggerKind.TriggerCharacter ||
-			provider.triggerCharacters.includes(context.triggerCharacter)
-		);
+	if (context.triggerKind === CompletionTriggerKind.TriggerCharacter && !provider.triggerCharacters.includes(context.triggerCharacter)) return false;
+	if (provider.selector !== undefined && document) {
+		return score(provider.selector, document.uri, languageId, model.shouldSynchronizeModel(document), undefined, undefined) > 0;
+	}
+	return provider.languageIds.includes('*') || provider.languageIds.includes(languageId);
 }
 
 const INVOKE_CONTEXT = Object.freeze({
@@ -1225,6 +1225,7 @@ export function normalizeCompletionProvider(provider: CompletionProviderRegistra
 	return Object.freeze({
 		id: provider.id,
 		languageIds: Object.freeze(languageIds),
+		...(provider.selector !== undefined ? { selector: provider.selector } : {}),
 		triggerCharacters: Object.freeze(triggerCharacters),
 		provideCompletionItems: provider.provideCompletionItems.bind(provider),
 		...(provider.resolveCompletionItem === undefined ? {} : { resolveCompletionItem: provider.resolveCompletionItem.bind(provider) }),

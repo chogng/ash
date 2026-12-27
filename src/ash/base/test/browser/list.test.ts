@@ -36,6 +36,26 @@ suite('List splice lifecycle', () => {
 		} finally { dom.window.close(); }
 	});
 
+	test('ListView reveals the far edge of a tall row and keeps the last row after a shrink', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			using view = new ListView<number>(dom.window.document.body, {
+				getHeight: height => height, overscanRows: 1,
+				renderItem: height => h(dom.window.document, 'span', undefined, String(height)),
+			});
+			// The browser can report the old scroll extent until the next layout.
+			Object.defineProperties(view.scrollElement, {
+				clientWidth: { value: 200 }, clientHeight: { value: 100 }, scrollHeight: { value: 320 },
+			});
+			view.items = [20, 200, 100];
+			view.layout(100);
+			view.reveal(1);
+			assert.equal(view.scrollTop, 120);
+			view.items = [10, 20, 30];
+			assert.deepEqual([...view.element.children].map(row => row.textContent), ['20', '30']);
+		} finally { dom.window.close(); }
+	});
+
 	test('ListView publishes an anchored reflow after updating attached rows', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

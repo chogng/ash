@@ -2,11 +2,11 @@ import { Table, type ITableOptions } from '../../../base/browser/ui/table/tableW
 import type { ITableColumn, ITableRenderer, ITableVirtualDelegate } from '../../../base/browser/ui/table/table.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../contextkey/browser/contextKeyService.js';
 import { addDisposableListener, stopEvent } from '../../../base/browser/dom.js';
-import type { IListRenderer, IListVirtualDelegate } from '../../../base/browser/ui/list/list.js';
-import { List, type ListWidgetOptions } from '../../../base/browser/ui/list/listWidget.js';
+import type { DynamicListOptions, IListRenderer, IListVirtualDelegate } from '../../../base/browser/ui/list/list.js';
+import { List, type ListOptions, type ListWidgetOptions } from '../../../base/browser/ui/list/listWidget.js';
 import { defaultListStyles, defaultFindWidgetStyles } from '../../theme/browser/defaultStyles.js';
 import { AsyncDataTree, CompressibleAsyncDataTree, type CompressibleAsyncDataTreeOptions, type AsyncDataTreeOptions } from '../../../base/browser/ui/tree/asyncDataTree.js';
-import { ObjectTree, type ObjectTreeOptions, type ObjectTreeRendererOptions } from '../../../base/browser/ui/tree/objectTree.js';
+import { ObjectTree, type DynamicObjectTreeOptions, type ObjectTreeOptions, type ObjectTreeRendererOptions } from '../../../base/browser/ui/tree/objectTree.js';
 import type { AsyncTreeDataSource, TreeIndentGuides } from '../../../base/browser/ui/tree/tree.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
@@ -33,7 +33,7 @@ export interface ResourceNavigatorOptions {
 	readonly openOnSingleClick?: boolean;
 }
 
-interface WorkbenchListOptions<T> extends ListWidgetOptions<T>, ResourceNavigatorOptions {
+export interface IWorkbenchListOptions<T> extends ListWidgetOptions<T>, ResourceNavigatorOptions {
 	/** Set to false for command lists where moving the selection should not open an item. */
 	readonly selectionNavigation?: boolean;
 }
@@ -42,24 +42,29 @@ interface WorkbenchListOptions<T> extends ListWidgetOptions<T>, ResourceNavigato
 export class WorkbenchList<T> extends List<T> {
 	readonly onDidOpen: Event<ResourceOpenEvent<T>>;
 
-	constructor(user: string, container: HTMLElement, virtualDelegate: IListVirtualDelegate<T>, renderers: readonly IListRenderer<T, any>[], options: WorkbenchListOptions<T>) {
+	constructor(user: string, container: HTMLElement, ...args:
+		[virtualDelegate: IListVirtualDelegate<T>, renderers: readonly IListRenderer<T, any>[], options: IWorkbenchListOptions<T>]
+		| [options: (ListOptions<T> | DynamicListOptions<T>) & IWorkbenchListOptions<T>]
+	) {
+		const options = args.length === 1 ? args[0] : { ...args[2], virtualDelegate: args[0], renderers: args[1] };
 		const { configurationService, openOnSingleClick, selectionNavigation = true, ...listOptions } = options;
-		super(container, {
+		// A hosted list shares its parent's viewport and leaves input to its native controls.
+		const hosted = 'supportDynamicHeights' in listOptions;
+		super(container, hosted ? listOptions : {
 			domFocusable: true,
 			keyboardNavigation: true,
 			loopNavigation: false,
 			...listOptions,
-			virtualDelegate, renderers,
 			ariaLabel: options.ariaLabel ?? user,
 			styles: options.styles ?? defaultListStyles,
 			smoothScrolling: options.smoothScrolling ?? configurationService.getValue<boolean>(ListConfiguration.smoothScrolling),
 		});
-		if (options.smoothScrolling === undefined) {
+		if (!hosted && options.smoothScrolling === undefined) {
 			this._register(configurationService.onDidChangeConfiguration(event => {
 				if (event.affectsConfiguration(ListConfiguration.smoothScrolling)) this.updateOptions({ smoothScrolling: configurationService.getValue<boolean>(ListConfiguration.smoothScrolling) });
 			}));
 		}
-		if (options.keyboardNavigation !== false) {
+		if (!hosted && options.keyboardNavigation !== false) {
 			this._register(addDisposableListener(this.element, 'keydown', event => {
 				if (event.target !== this.element || event.defaultPrevented || event.isComposing || this.activeIndex < 0) return;
 				if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -100,16 +105,15 @@ export class WorkbenchTable<T> extends Table<T> {
 }
 
 export type WorkbenchObjectTreeOptions<T> = (ObjectTreeOptions<T> | ObjectTreeRendererOptions<T>) & ResourceNavigatorOptions;
+export type DynamicWorkbenchObjectTreeOptions<T> = DynamicObjectTreeOptions<T> & ResourceNavigatorOptions;
 
 /** Platform-integrated ObjectTree with canonical resource-opening semantics. */
 export class WorkbenchObjectTree<T> extends ObjectTree<T> {
-	private readonly navigator: ResourceNavigator<T>;
-
 	readonly onDidOpen: Event<ResourceOpenEvent<T>>;
 
-	constructor(container: HTMLElement, options: WorkbenchObjectTreeOptions<T>) {
+	constructor(container: HTMLElement, options: WorkbenchObjectTreeOptions<T> | DynamicWorkbenchObjectTreeOptions<T>) {
 		const { configurationService, openOnSingleClick, ...treeOptions } = options;
-		super(container, {
+		super(container, 'supportDynamicHeights' in treeOptions ? treeOptions : {
 			...treeOptions,
 			styles: treeOptions.styles ?? defaultListStyles,
 			findWidgetStyles: treeOptions.findWidgetStyles ?? defaultFindWidgetStyles,
@@ -117,13 +121,15 @@ export class WorkbenchObjectTree<T> extends ObjectTree<T> {
 			indent: treeOptions.indent ?? configurationService.getValue<number>(ListConfiguration.treeIndent),
 			indentGuides: treeOptions.indentGuides ?? configurationService.getValue<TreeIndentGuides>(ListConfiguration.treeRenderIndentGuides),
 		});
-		this._register(configurationService.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(ListConfiguration.smoothScrolling) && options.smoothScrolling === undefined) this.updateOptions({ smoothScrolling: configurationService.getValue<boolean>(ListConfiguration.smoothScrolling) });
-			if (event.affectsConfiguration(ListConfiguration.treeIndent) && options.indent === undefined) this.updateOptions({ indent: configurationService.getValue<number>(ListConfiguration.treeIndent) });
-			if (event.affectsConfiguration(ListConfiguration.treeRenderIndentGuides) && options.indentGuides === undefined) this.updateOptions({ indentGuides: configurationService.getValue<TreeIndentGuides>(ListConfiguration.treeRenderIndentGuides) });
-		}));
-		this.navigator = this._register(new ResourceNavigator<T>(this, configurationService, openOnSingleClick));
-		this.onDidOpen = this.navigator.onDidOpen;
+		// A hosted viewport owns scrolling and has no tree indent or twisties.
+		if (!('supportDynamicHeights' in treeOptions)) {
+			this._register(configurationService.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration(ListConfiguration.smoothScrolling) && treeOptions.smoothScrolling === undefined) this.updateOptions({ smoothScrolling: configurationService.getValue<boolean>(ListConfiguration.smoothScrolling) });
+				if (event.affectsConfiguration(ListConfiguration.treeIndent) && treeOptions.indent === undefined) this.updateOptions({ indent: configurationService.getValue<number>(ListConfiguration.treeIndent) });
+				if (event.affectsConfiguration(ListConfiguration.treeRenderIndentGuides) && treeOptions.indentGuides === undefined) this.updateOptions({ indentGuides: configurationService.getValue<TreeIndentGuides>(ListConfiguration.treeRenderIndentGuides) });
+			}));
+		}
+		this.onDidOpen = this._register(new ResourceNavigator<T>(this, configurationService, openOnSingleClick)).onDidOpen;
 	}
 }
 

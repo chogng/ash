@@ -18,6 +18,58 @@ interface TestItem {
 	readonly id: string;
 }
 
+test('WorkbenchObjectTree projects dynamic children into a native log and tracks nested focus by identity', () => {
+	const dom = new JSDOM('<!doctype html><body><div><div role="log"></div></div></body>');
+	using configuration = new InMemoryConfigurationService();
+	const viewport = dom.window.document.querySelector('div')!;
+	const host = viewport.querySelector('div')!;
+	const rows = new Map<string, HTMLElement>();
+	using tree = new WorkbenchObjectTree<TestItem>(host, {
+		configurationService: configuration,
+		modelOptions: { identityProvider: { getId: item => item.id } },
+		supportDynamicHeights: true, viewport, userSelection: true, getHeight: () => 20,
+		renderRow: item => {
+			let row = rows.get(item.id);
+			if (!row) {
+				row = h(host.ownerDocument, 'div', {}, h(host.ownerDocument, 'button', {}, item.id));
+				rows.set(item.id, row);
+			}
+			return row;
+		},
+		disposeItem: id => rows.delete(id),
+	});
+	const render = (top: number) => { viewport.scrollTop = top; tree.layout(39); };
+	const request = { element: { id: 'request' }, collapsible: false, children: [{ element: { id: 'reply' } }] };
+	tree.setChildren([request, { element: { id: 'next' } }]);
+	render(0);
+	assert.equal(tree.model.getParent('reply')?.element, request.element);
+	assert.equal(tree.collapse('request'), false);
+	assert.equal(tree.hasUnrenderedNeighbor('reply', 'next'), true);
+	assert.equal(host.getAttribute('role'), 'log');
+	assert.equal(host.querySelector('[role="treeitem"], .ash-list-row, .ash-scrollbar-viewport'), null);
+	const button = rows.get('reply')!.querySelector('button')!;
+	button.focus();
+	assert.equal(tree.focus?.id, 'reply');
+	assert.equal(host.hasAttribute('aria-activedescendant'), false);
+	tree.withScrollAnchorAtBottom(() => tree.measureRows(500, [['reply', 45]]));
+	assert.equal(tree.contentHeight, 85);
+	assert.equal(tree.elementAt(64)?.id, 'reply');
+	assert.equal(tree.getElementTop('next'), 65);
+	tree.setChildren([{ element: { id: 'earlier' } }, request, { element: { id: 'next' } }]);
+	render(0);
+	assert.equal(tree.focus?.id, 'reply');
+	assert.equal(tree.indexOfId('reply'), 2);
+	assert.equal(tree.getElementTop('next'), 85);
+	assert.equal(host.ownerDocument.activeElement, button);
+	tree.setNodeChildren('request', [{ element: { id: 'replacement' } }]);
+	render(40);
+	assert.equal(tree.focus, undefined);
+	assert.equal(rows.has('reply'), false);
+	assert.equal(tree.elementAt(40)?.id, 'replacement');
+	assert.equal(tree.contentHeight, 80);
+	dom.window.close();
+});
+
 test('Platform List owns and validates its shared interaction configuration', () => {
 	assert.equal(configurationRegistry.owns(ListConfiguration.openMode), true);
 	const openMode = configurationRegistry.getConfiguration(ListConfiguration.openMode);
@@ -104,6 +156,47 @@ test('Workbench trees apply smooth scrolling at creation and on setting changes 
 	await configuration.updateValue(ListConfiguration.smoothScrolling, true);
 	for (const viewport of viewports) viewport.dispatchEvent(wheel());
 	assert.deepEqual(viewports.map(viewport => viewport.scrollTop), [120, 360]);
+	dom.window.close();
+});
+
+test('WorkbenchList leaves hosted rows in the native viewport and preserves nested keyboard focus', () => {
+	const dom = new JSDOM('<!doctype html><body><div role="grid"><div role="rowgroup"></div></div></body>');
+	using configurationService = new InMemoryConfigurationService();
+	const viewport = dom.window.document.querySelector('div')!;
+	const host = viewport.querySelector('div')!;
+	const rows = new Map<string, HTMLElement>();
+	using list = new WorkbenchList<string>('Rows', host, {
+		configurationService,
+		supportDynamicHeights: true, viewport, getId: id => id, getHeight: () => 20,
+		renderRow: id => {
+			let row = rows.get(id);
+			if (!row) {
+				row = h(host.ownerDocument, 'div', { attributes: { role: 'row' } }, h(host.ownerDocument, 'button', {}, id));
+				rows.set(id, row);
+			}
+			return row;
+		},
+		disposeItem: id => rows.delete(id),
+	});
+	const opened: string[] = [];
+	using listener = list.onDidOpen(event => opened.push(event.element));
+	list.items = ['one', 'two'];
+	list.layout(50);
+	assert.equal(host.getAttribute('role'), 'rowgroup');
+	assert.equal(host.querySelector('.ash-scrollbar-viewport, .ash-list-row'), null);
+	const button = rows.get('one')!.querySelector('button')!;
+	button.focus();
+	list.splice(0, 0, ['zero']);
+	list.layout(50);
+	assert.equal(list.activeItem, 'one');
+	assert.equal(host.ownerDocument.activeElement, button);
+	assert.equal(button.dispatchEvent(keyboard(dom, 'ArrowDown', { cancelable: true })), true);
+	assert.equal(button.dispatchEvent(keyboard(dom, 'Enter', { cancelable: true })), true);
+	assert.deepEqual(opened, []);
+	list.splice(1, 1);
+	list.layout(50);
+	assert.equal(rows.has('one'), false);
+	assert.equal(list.activeItem, undefined);
 	dom.window.close();
 });
 

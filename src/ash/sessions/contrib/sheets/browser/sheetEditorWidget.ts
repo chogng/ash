@@ -169,7 +169,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			}
 		});
 		bar.append(this.address, h(document, 'span', { className: 'ash-sheet-fx', attributes: { 'aria-hidden': 'true' } }, 'ƒx'), this.formula);
-		this.grid = this._register(new SheetGrid(document, source,
+		this.grid = this._register(new SheetGrid(document, source, config,
 			(column, width) => this.change(() => source.setColumnWidth(column, width)),
 			(row, height) => this.change(() => source.setRowHeight(row, height)),
 			(chart, action) => {

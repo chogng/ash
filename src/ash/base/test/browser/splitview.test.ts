@@ -1,5 +1,7 @@
+import { Event as AshEvent } from '../../common/event.js';
+import { ScrollbarVisibility } from '../../common/scrollable.js';
 import { Orientation } from '../../browser/ui/sash/sash.js';
-import { GridColumnLayout } from '../../browser/ui/list/virtualGrid.js';
+import { GridColumnLayout } from '../../common/virtualizer.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { expect } from '@playwright/test';
@@ -24,9 +26,38 @@ for (const [name, value] of Object.entries({
 	});
 }
 
-const { LayoutPriority, SplitView } = await import(
+const { LayoutPriority, SplitView, Sizing } = await import(
 	'../../browser/ui/splitview/splitview.js'
 );
+
+test('SplitView initializes from a descriptor and forwards its typed layout context', () => {
+	const context = { lineHeight: 24 };
+	const layouts: [number, number, typeof context | undefined][] = [];
+	const view = () => ({
+		element: document.createElement('div'), onDidChange: AshEvent.None, minimumSize: 0, maximumSize: Infinity,
+		layout(size: number, offset: number, ctx: typeof context | undefined) { layouts.push([size, offset, ctx]); },
+	});
+	using split = new SplitView<typeof context>(document.createElement('div'), {
+		descriptor: { size: 400, views: [{ view: view(), size: 100 }, { view: view(), size: 300 }] },
+	});
+	assert.equal(split.length, 2);
+	assert.equal(split.sashes.length, 1);
+	assert.equal(split.getViewSize(2), -1);
+	split.layout(800, context);
+	assert.deepEqual(layouts, [[200, 0, context], [600, 200, context]]);
+});
+
+test('SplitView reports both previous and current native scroll positions', () => {
+	using split = new SplitView(document.createElement('div'), { scrollbarVisibility: ScrollbarVisibility.Auto });
+	Object.defineProperties(split.el, { clientHeight: { value: 80 }, scrollHeight: { value: 400 } });
+	const events: number[][] = [];
+	using listener = split.onDidScroll(e => events.push([e.oldScrollTop, e.scrollTop, e.height, e.scrollHeight]));
+	for (const top of [20, 65]) {
+		split.el.scrollTop = top;
+		split.el.dispatchEvent(new browserEnvironment.window.Event('scroll'));
+	}
+	assert.deepEqual(events, [[0, 20, 80, 400], [20, 65, 80, 400]]);
+});
 
 suite('SplitView rendered separators', () => {
 	const browser = useBrowserTests();
@@ -157,6 +188,7 @@ suite('SplitView rendered separators', () => {
 });
 
 class TestView {
+	readonly onDidChange = AshEvent.None;
 	readonly element: HTMLDivElement;
 	readonly layouts: Array<{
 		readonly size: number;
@@ -186,12 +218,12 @@ class TestView {
 test('SplitView recomputes equal shares when a minimum releases another pane from its maximum', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
-		using split = new SplitView(dom.window.document.body);
+		using split = new SplitView<number>(dom.window.document.body);
 		const views = [[500, Infinity], [310, Infinity], [100, 280], [100, Infinity]].map(
 			([min, max]) => new TestView(dom.window.document, min, max),
 		);
 		split.layout(1300, 400);
-		for (const view of views) split.addView(view);
+		for (const view of views) split.addView(view, Sizing.Distribute);
 		const sizes = () => views.map((_, index) => split.getViewSize(index));
 		assert.deepEqual(sizes(), [500, 310, 245, 245]);
 		assert.deepEqual(views.map(view => view.layouts.length), [4, 3, 2, 1]);
@@ -204,12 +236,12 @@ test('SplitView recomputes equal shares when a minimum releases another pane fro
 test('SplitView appends panes in one layout and exposes their rendered offsets', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
-		using split = new SplitView(dom.window.document.body, { orientation: Orientation.HORIZONTAL });
+		using split = new SplitView<number>(dom.window.document.body, { orientation: Orientation.HORIZONTAL });
 		split.layout(600, 100);
 		const views = Array.from({ length: 4 }, () => new TestView(dom.window.document, 50, Infinity));
 		split.addViews(views.map(view => ({ view, sizing: { type: 'distribute' } })));
 		assert.deepEqual(views.map(view => view.layouts.length), [1, 1, 1, 1]);
-		assert.equal(split.element.querySelectorAll('.ash-sash').length, 3);
+		assert.equal(split.el.querySelectorAll('.ash-sash').length, 3);
 		const offsets = () => views.map((_, index) => split.getViewOffset(index));
 		assert.deepEqual(offsets(), [0, 150, 300, 450]);
 		split.resizeView(0, 180.5);
@@ -227,11 +259,11 @@ test('SplitView mounts only the render range and keeps offscreen focus and drag 
 		let range = { start: 0, end: 3 };
 		let created = 0;
 		let layouts = 0;
-		using split = new SplitView(document.body, { orientation: Orientation.HORIZONTAL, getRenderRange: () => range });
+		using split = new SplitView<number>(document.body, { orientation: Orientation.HORIZONTAL, getRenderRange: () => range });
 		split.addViews(Array.from({ length: 1000 }, (_, index) => ({
 			sizing: 100,
 			view: {
-				minimumSize: 30, maximumSize: 200,
+				onDidChange: AshEvent.None, minimumSize: 30, maximumSize: 200,
 				get element() {
 					created++;
 					const element = document.createElement('button');
@@ -242,26 +274,26 @@ test('SplitView mounts only the render range and keeps offscreen focus and drag 
 			},
 		})));
 		assert.equal(created, 0);
-		assert.equal(split.element.childElementCount, 0);
+		assert.equal(split.el.childElementCount, 0);
 		split.layout(100_000, 40);
-		const panes = () => [...split.element.querySelectorAll('button')].map(button => Number(button.textContent));
-		const handles = () => [...split.element.querySelectorAll<HTMLElement>('.ash-sash')].map(element => element.style.left);
+		const panes = () => [...split.el.querySelectorAll('button')].map(button => Number(button.textContent));
+		const handles = () => [...split.el.querySelectorAll<HTMLElement>('.ash-sash')].map(element => element.style.left);
 		const scroll = (start: number) => {
 			range = { start, end: start + 3 };
 			split.refreshRenderRange();
 		};
 		assert.equal(split.getViewOffset(950), 95_000);
-		assert.equal(split.getSash(950), undefined);
+		assert.equal(split.sashes[950], undefined);
 		assert.equal(created, 3);
-		const first = split.element.querySelector('button')!;
+		const first = split.el.querySelector('button')!;
 		first.focus();
-		const retained = split.getSash(2);
+		const retained = split.sashes[2];
 		scroll(1);
 		assert.equal(layouts, 4);
-		assert.equal(split.getSash(2), retained);
+		assert.equal(split.sashes[2], retained);
 		assert.deepEqual(panes(), [0, 1, 2, 3]);
 		assert.equal(document.activeElement, first);
-		const focused = split.getSash(1)!.element;
+		const focused = split.sashes[1]!.element;
 		focused.focus();
 		assert.ok(!first.isConnected);
 		scroll(997);
@@ -273,25 +305,25 @@ test('SplitView mounts only the render range and keeps offscreen focus and drag 
 		assert.ok(split.getViewSize(1) > 100);
 		assert.equal(document.activeElement, focused);
 		focused.blur();
-		assert.equal(split.getSash(1), undefined);
+		assert.equal(split.sashes[1], undefined);
 		assert.ok(!focused.isConnected);
 
-		const dragged = split.getSash(998)!.element;
+		const dragged = split.sashes[998]!.element;
 		dragged.dispatchEvent(pointerEvent(window, 'pointerdown', 0));
 		scroll(495);
-		assert.equal(split.getSash(998)!.element, dragged);
+		assert.equal(split.sashes[998]!.element, dragged);
 		window.dispatchEvent(pointerEvent(window, 'pointermove', 18));
 		assert.deepEqual(handles(), ['49600px', '49700px', '49800px', '99918px']);
 		assert.equal(split.getViewSize(999), 82);
 		window.dispatchEvent(pointerEvent(window, 'pointerup', 18));
 		assert.ok(!dragged.isConnected);
-		assert.equal(split.getSash(998), undefined);
+		assert.equal(split.sashes[998], undefined);
 		scroll(997);
 		assert.deepEqual(handles(), ['99800px', '99918px']);
 		assert.equal(split.getViewOffset(999), 99918);
 		range = { start: 0, end: 0 };
 		split.refreshRenderRange();
-		assert.equal(split.element.childElementCount, 0);
+		assert.equal(split.el.childElementCount, 0);
 	} finally { window.close(); }
 });
 
@@ -305,7 +337,7 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 		let created = 0;
 		let reads = 0;
 		const writes: number[][] = [];
-		using split = new SplitView(window.document.body, {
+		using split = new SplitView<number>(window.document.body, {
 			orientation: Orientation.HORIZONTAL,
 			getRenderRange: () => range,
 			independentLayout: {
@@ -334,9 +366,9 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 		using change = split.onDidSashChange(index => changes.push(index));
 		using reset = split.onDidSashReset(index => resets.push(index));
 		render();
-		assert.equal(split.viewCount, 1_000_000);
+		assert.equal(split.length, 1_000_000);
 		assert.equal(created, 3);
-		const first = split.getSash(0)!.element;
+		const first = split.sashes[0]!.element;
 		first.dispatchEvent(pointerEvent(window, 'pointerdown', 0));
 		window.dispatchEvent(pointerEvent(window, 'pointermove', 12));
 		window.dispatchEvent(pointerEvent(window, 'pointermove', 35));
@@ -344,7 +376,7 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 		assert.equal(split.getViewSize(0), 135);
 		assert.equal(split.getViewSize(1), 100);
 		assert.equal(split.getViewOffset(1), 135);
-		assert.equal(split.getSash(1)!.element.style.left, '235px');
+		assert.equal(split.sashes[1]!.element.style.left, '235px');
 		range = { start: 999_998, end: 1_000_000 };
 		split.refreshRenderRange();
 		assert.equal(created, 5);
@@ -352,8 +384,8 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 		window.dispatchEvent(pointerEvent(window, 'pointerup', 35));
 		assert.deepEqual(changes, [0]);
 		assert.ok(!first.isConnected);
-		assert.equal(split.element.querySelectorAll('.ash-sash').length, 2);
-		const last = split.getSash(999_999)!.element;
+		assert.equal(split.el.querySelectorAll('.ash-sash').length, 2);
+		const last = split.sashes[999_999]!.element;
 		assert.equal(last.getAttribute('aria-label'), 'Width 999999');
 		assert.equal(last.style.left, '100000035px');
 		dragSash(window, last, -200);
@@ -380,7 +412,7 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 		last.focus();
 		columns.setColumns(0, 100);
 		render();
-		assert.equal(split.element.childElementCount, 0);
+		assert.equal(split.el.childElementCount, 0);
 	} finally { window.close(); }
 });
 
@@ -390,7 +422,7 @@ test('SplitView resets a vertical override even when its height matches the curr
 		let height: number | undefined = 28;
 		let content = 28;
 		let readOnly = false;
-		using split = new SplitView(window.document.body, {
+		using split = new SplitView<number>(window.document.body, {
 			orientation: Orientation.VERTICAL,
 			independentLayout: {
 				viewCount: 1, minimumSize: 18, maximumSize: 800, defaultSize: 28,
@@ -411,7 +443,7 @@ test('SplitView resets a vertical override even when its height matches the curr
 		using preview = split.onDidChangeViewSizes(render);
 		using reset = split.onDidSashReset(index => resets.push(index));
 		render();
-		const sash = split.getSash(0)!.element;
+		const sash = split.sashes[0]!.element;
 		const doubleClick = () => sash.dispatchEvent(new window.MouseEvent('dblclick'));
 		doubleClick();
 		content = 65;
@@ -436,7 +468,7 @@ test('SplitView resets a vertical override even when its height matches the curr
 test('SplitView keeps virtual panes ordered across moves and insertions on the vertical axis', () => {
 	const { window } = new JSDOM('<!doctype html><body></body>');
 	try {
-		using split = new SplitView(window.document.body, { getRenderRange: () => ({ start: 1, end: 4 }) });
+		using split = new SplitView<number>(window.document.body, { getRenderRange: () => ({ start: 1, end: 4 }) });
 		const pane = (label: string) => {
 			const view = new TestView(window.document, 50, 50);
 			view.element.textContent = label;
@@ -444,21 +476,21 @@ test('SplitView keeps virtual panes ordered across moves and insertions on the v
 		};
 		split.addViews(['A', 'B', 'C', 'D', 'E'].map(label => ({ sizing: 50, view: pane(label) })));
 		split.layout(250, 100);
-		assert.equal(split.element.textContent, 'BCD');
+		assert.equal(split.el.textContent, 'BCD');
 		split.moveView(2, 4);
-		assert.equal(split.element.textContent, 'BDE');
+		assert.equal(split.el.textContent, 'BDE');
 		split.addView(pane('X'), 50, 2);
-		assert.equal(split.element.textContent, 'BXD');
+		assert.equal(split.el.textContent, 'BXD');
 		split.removeView(0);
-		assert.equal(split.element.textContent, 'XDE');
-		assert.deepEqual([...split.element.querySelectorAll<HTMLElement>('.ash-split-view-pane')].map(el => el.style.top), ['50px', '100px', '150px']);
+		assert.equal(split.el.textContent, 'XDE');
+		assert.deepEqual([...split.el.querySelectorAll<HTMLElement>('.ash-split-view-pane')].map(el => el.style.top), ['50px', '100px', '150px']);
 	} finally { window.close(); }
 });
 
 test('SplitView distributes fractional space by priority and leaves fixed and hidden panes alone', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
-		using split = new SplitView(dom.window.document.body, { orientation: Orientation.HORIZONTAL });
+		using split = new SplitView<number>(dom.window.document.body, { orientation: Orientation.HORIZONTAL });
 		const view = (min: number, priority = LayoutPriority.Normal) => Object.assign(new TestView(dom.window.document, min, Infinity), { priority });
 		split.addView(new TestView(dom.window.document, 40, 40), 40);
 		split.addView(view(100), { type: 'invisible', cachedVisibleSize: 180 });
@@ -467,7 +499,7 @@ test('SplitView distributes fractional space by priority and leaves fixed and hi
 		}
 		split.layout(1542.5, 400);
 		split.distributeViewSizes();
-		assert.deepEqual(Array.from({ length: split.viewCount }, (_, index) => split.getViewSize(index)), [40, 0, 500, 250, 226, 226, 300.5]);
+		assert.deepEqual(Array.from({ length: split.length }, (_, index) => split.getViewSize(index)), [40, 0, 500, 250, 226, 226, 300.5]);
 		assert.equal(split.getViewCachedVisibleSize(1), 180);
 	} finally { dom.window.close(); }
 });
@@ -475,7 +507,7 @@ test('SplitView distributes fractional space by priority and leaves fixed and hi
 test('SplitView options default to vertical proportional layout', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
-		using split = new SplitView(dom.window.document.body);
+		using split = new SplitView<number>(dom.window.document.body);
 		split.addView(new TestView(dom.window.document, 0, Infinity), 200);
 		split.addView(new TestView(dom.window.document, 0, Infinity), 600);
 		split.layout(800, 400);
@@ -489,7 +521,7 @@ test('SplitView proportional layout preserves unequal pane ratios on either axis
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		for (const orientation of [Orientation.HORIZONTAL, Orientation.VERTICAL] as const) {
-			using split = new SplitView(dom.window.document.body, { orientation: orientation, proportionalLayout: true });
+			using split = new SplitView<number>(dom.window.document.body, { orientation: orientation, proportionalLayout: true });
 			for (const size of [200, 300, 500]) split.addView(new TestView(dom.window.document, 80, Infinity), size);
 			split.layout(1_000, 400);
 			split.layout(800, 600);
@@ -502,7 +534,7 @@ test('SplitView proportional layout preserves unequal pane ratios on either axis
 
 test('SplitView owns constrained pixel sizes and positions', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	const fixed = new TestView(dom.window.document, 35, 35);
 	const center = new TestView(dom.window.document, 100, Infinity);
 	const side = new TestView(dom.window.document, 180, 600);
@@ -512,13 +544,13 @@ test('SplitView owns constrained pixel sizes and positions', () => {
 
 	split.layout(500, 300);
 
-	assert.equal(split.viewCount, 3);
+	assert.equal(split.length, 3);
 	assert.deepEqual(
 		[0, 1, 2].map((index) => split.getViewSize(index)),
 		[35, 172.5, 292.5],
 	);
-	assert.equal(split.element.querySelectorAll('.ash-sash').length, 1);
-	const panes = split.element.querySelectorAll<HTMLElement>(
+	assert.equal(split.el.querySelectorAll('.ash-sash').length, 1);
+	const panes = split.el.querySelectorAll<HTMLElement>(
 		'.ash-split-view-pane',
 	);
 	assert.equal(panes[0]?.style.left, '0px');
@@ -538,7 +570,7 @@ test('SplitView owns constrained pixel sizes and positions', () => {
 test('SplitView separates completed user resizing from code, visibility and reset notifications', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
-		using split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+		using split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 		for (let index = 0; index < 3; index++) {
 			split.addView(new TestView(dom.window.document, 50, Infinity), 200);
 		}
@@ -564,7 +596,7 @@ test('SplitView separates completed user resizing from code, visibility and rese
 		assert.deepEqual(completed, []);
 		assert.deepEqual(resets, []);
 
-		const first = split.getSash(0)!.element;
+		const first = split.sashes[0]!.element;
 		first.dispatchEvent(pointerEvent(dom.window, 'pointerdown', 0));
 		dom.window.dispatchEvent(pointerEvent(dom.window, 'pointermove', 30));
 		dom.window.dispatchEvent(pointerEvent(dom.window, 'pointermove', 70));
@@ -573,7 +605,7 @@ test('SplitView separates completed user resizing from code, visibility and rese
 		dom.window.dispatchEvent(pointerEvent(dom.window, 'pointerup', 70));
 		assert.deepEqual(completed, [0]);
 
-		const second = split.getSash(1)!.element;
+		const second = split.sashes[1]!.element;
 		second.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
 		assert.deepEqual(completed, [0, 1], 'keyboard resizing uses the same completion contract');
 		second.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
@@ -587,12 +619,12 @@ test('SplitView separates completed user resizing from code, visibility and rese
 
 test('SplitView clamps absolute sash drag deltas without boundary jumps', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	const first = new TestView(dom.window.document, 100, 260);
 	split.addView(first, 200);
 	split.addView(new TestView(dom.window.document, 100, Infinity), 200);
 	split.layout(400, 100);
-	const sash = split.element.querySelector<HTMLElement>('.ash-sash');
+	const sash = split.el.querySelector<HTMLElement>('.ash-sash');
 	assert.ok(sash);
 
 	const initialLayouts = first.layouts.length;
@@ -617,7 +649,7 @@ test('SplitView clamps absolute sash drag deltas without boundary jumps', () => 
 
 test('SplitView retains and restores hidden view size', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	const sidebar = new TestView(dom.window.document, 180, 600);
 	const editor = new TestView(dom.window.document, 120, Infinity);
 	split.addView(sidebar, 220);
@@ -628,7 +660,7 @@ test('SplitView retains and restores hidden view size', () => {
 	assert.equal(split.getViewCachedVisibleSize(0), 220);
 	assert.equal(split.getViewSize(1), 800);
 	assert.equal(sidebar.visible, false);
-	assert.equal(sidebar.element.parentElement?.parentElement, split.element);
+	assert.equal(sidebar.element.parentElement?.parentElement, split.el);
 
 	split.setViewVisible(0, true);
 	assert.equal(split.getViewSize(0), 220);
@@ -643,7 +675,7 @@ test('SplitView retains independently requested sizes through viewport constrain
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		const document = dom.window.document;
-		using split = new SplitView(document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+		using split = new SplitView<number>(document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 		split.addView(Object.assign(new TestView(document, 50, 320), { preserveSize: true }), 160);
 		split.addView(Object.assign(new TestView(document, 150, Infinity), { priority: LayoutPriority.High }), 0);
 		split.addView(Object.assign(new TestView(document, 50, 480), { preserveSize: true }), { type: 'invisible', cachedVisibleSize: 220 });
@@ -655,14 +687,14 @@ test('SplitView retains independently requested sizes through viewport constrain
 		split.layout(600, 100);
 		split.setViewVisible(2, true);
 		assert.deepEqual(sizes(), [160, 220, 220]);
-		dragSash(dom.window, split.getSash(0)!.element, -30);
-		split.getSash(1)!.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+		dragSash(dom.window, split.sashes[0]!.element, -30);
+		split.sashes[1]!.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
 		assert.deepEqual(choices(), [130, 210]);
 		assert.deepEqual(changes, [[0, 130], [2, 210]]);
 
 		split.layout(350, 100);
 		assert.deepEqual(sizes(), [60, 150, 140]);
-		dragSash(dom.window, split.getSash(0)!.element, 0);
+		dragSash(dom.window, split.sashes[0]!.element, 0);
 		split.setViewVisible(2, false);
 		assert.deepEqual(sizes(), [130, 220, 0]);
 		assert.deepEqual(choices(), [130, 210]);
@@ -679,20 +711,20 @@ test('SplitView retains independently requested sizes through viewport constrain
 
 test('SplitView snaps a leading view closed and restores it from the edge sash', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	const sidebar = new TestView(dom.window.document, 180, 600, true);
 	split.addView(sidebar, 220);
 	split.addView(new TestView(dom.window.document, 120, Infinity), 580);
 	split.layout(800, 600);
 
-	dragSash(dom.window, requiredSash(split.element), -140);
+	dragSash(dom.window, requiredSash(split.el), -140);
 
 	assert.equal(split.isViewVisible(0), false);
 	assert.equal(split.getViewCachedVisibleSize(0), 220);
 	assert.equal(sidebar.visible, false);
-	assert.equal(requiredSash(split.element).style.left, '0px');
+	assert.equal(requiredSash(split.el).style.left, '0px');
 
-	dragSash(dom.window, requiredSash(split.element), 100);
+	dragSash(dom.window, requiredSash(split.el), 100);
 
 	assert.equal(split.isViewVisible(0), true);
 	assert.equal(split.getViewSize(0), 180);
@@ -705,20 +737,20 @@ test('SplitView snaps a leading view closed and restores it from the edge sash',
 
 test('SplitView snaps a trailing view closed and restores it from the edge sash', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.VERTICAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.VERTICAL });
 	const panel = new TestView(dom.window.document, 80, Infinity, true);
 	split.addView(new TestView(dom.window.document, 120, Infinity), 500);
 	split.addView(panel, 200);
 	split.layout(700, 900);
 
-	dragSash(dom.window, requiredSash(split.element), 170);
+	dragSash(dom.window, requiredSash(split.el), 170);
 
 	assert.equal(split.isViewVisible(1), false);
 	assert.equal(split.getViewCachedVisibleSize(1), 200);
 	assert.equal(panel.visible, false);
-	assert.equal(requiredSash(split.element).style.top, '700px');
+	assert.equal(requiredSash(split.el).style.top, '700px');
 
-	dragSash(dom.window, requiredSash(split.element), -50);
+	dragSash(dom.window, requiredSash(split.el), -50);
 
 	assert.equal(split.isViewVisible(1), true);
 	assert.equal(split.getViewSize(0), 620);
@@ -731,11 +763,11 @@ test('SplitView snaps a trailing view closed and restores it from the edge sash'
 
 test('SplitView sashes support keyboard resizing', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 40, Infinity), 100);
 	split.addView(new TestView(dom.window.document, 40, Infinity), 100);
 	split.layout(200, 100);
-	const sash = split.element.querySelector<HTMLElement>('.ash-sash');
+	const sash = split.el.querySelector<HTMLElement>('.ash-sash');
 	assert.ok(sash);
 
 	sash.dispatchEvent(new dom.window.KeyboardEvent('keydown', {
@@ -754,12 +786,12 @@ test('SplitView sashes support keyboard resizing', () => {
 
 test('SplitView Alt-drag resizes the enclosed pane symmetrically', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.layout(600, 200);
-	const sash = split.element.querySelectorAll<HTMLElement>(':scope > .ash-sash')[0];
+	const sash = split.el.querySelectorAll<HTMLElement>(':scope > .ash-sash')[0];
 	assert.ok(sash);
 
 	dragSash(dom.window, sash, 30, true);
@@ -771,12 +803,12 @@ test('SplitView Alt-drag resizes the enclosed pane symmetrically', () => {
 
 test('SplitView rebases an active drag when Alt changes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.layout(600, 200);
-	const sash = requiredSash(split.element);
+	const sash = requiredSash(split.el);
 
 	sash.dispatchEvent(dragEvent(dom.window, sash, 'pointerdown', 0));
 	dom.window.dispatchEvent(dragEvent(dom.window, sash, 'pointermove', 30));
@@ -795,23 +827,23 @@ test('SplitView rebases an active drag when Alt changes', () => {
 
 test('SplitView keeps a snap sash stable while its view hides and restores', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
-	dom.window.document.body.append(split.element);
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	dom.window.document.body.append(split.el);
 	split.addView(new TestView(dom.window.document, 100, 400, true), 160);
 	split.addView(new TestView(dom.window.document, 100, Infinity), 440);
 	split.layout(600, 200);
-	const sash = requiredSash(split.element);
+	const sash = requiredSash(split.el);
 	sash.focus();
 
 	dragSash(dom.window, sash, -120);
 	assert.equal(split.isViewVisible(0), false);
-	assert.equal(requiredSash(split.element), sash);
+	assert.equal(requiredSash(split.el), sash);
 	assert.equal(dom.window.document.activeElement, sash);
 	assert.equal(sash.classList.contains('ash-sash-minimum'), true);
 
 	dragSash(dom.window, sash, 60);
 	assert.equal(split.isViewVisible(0), true);
-	assert.equal(requiredSash(split.element), sash);
+	assert.equal(requiredSash(split.el), sash);
 	assert.equal(dom.window.document.activeElement, sash);
 
 	split.dispose();
@@ -820,11 +852,11 @@ test('SplitView keeps a snap sash stable while its view hides and restores', () 
 
 test('SplitView keyboard resizing crosses snap boundaries', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, 400, true), 100);
 	split.addView(new TestView(dom.window.document, 100, Infinity), 500);
 	split.layout(600, 200);
-	const sash = requiredSash(split.element);
+	const sash = requiredSash(split.el);
 
 	sash.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'ArrowLeft' }));
 	assert.equal(split.isViewVisible(0), false);
@@ -838,11 +870,12 @@ test('SplitView keyboard resizing crosses snap boundaries', () => {
 
 test('SplitView disables a hidden outer snap sash when edge snapping is disabled', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL, startSnappingEnabled: false });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	split.startSnappingEnabled = false;
 	split.addView(new TestView(dom.window.document, 100, 400, true), 140);
 	split.addView(new TestView(dom.window.document, 100, Infinity), 460);
 	split.layout(600, 200);
-	const sash = requiredSash(split.element);
+	const sash = requiredSash(split.el);
 
 	dragSash(dom.window, sash, -100);
 	assert.equal(split.isViewVisible(0), false);
@@ -863,11 +896,11 @@ test('SplitView disables a hidden outer snap sash when edge snapping is disabled
 
 test('SplitView uses VS Code trailing snap threshold boundaries', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, Infinity), 500);
 	split.addView(new TestView(dom.window.document, 100, 400, true), 100);
 	split.layout(600, 200);
-	const sash = requiredSash(split.element);
+	const sash = requiredSash(split.el);
 
 	dragSash(dom.window, sash, 50);
 	assert.equal(split.isViewVisible(1), false);
@@ -882,14 +915,14 @@ test('SplitView uses VS Code trailing snap threshold boundaries', () => {
 
 test('SplitView emits reset for a visible logical boundary', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.layout(400, 200);
 	let resetBoundary = -1;
 	split.onDidSashReset((index) => resetBoundary = index);
 
-	requiredSash(split.element).dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+	requiredSash(split.el).dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
 
 	assert.equal(resetBoundary, 0);
 	split.dispose();
@@ -898,13 +931,13 @@ test('SplitView emits reset for a visible logical boundary', () => {
 
 test('SplitView keeps one interactive handle across hidden non-snapping panes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, 400, true), 200);
 	split.addView(new TestView(dom.window.document, 100, 400), { type: 'invisible', cachedVisibleSize: 200 });
 	split.addView(new TestView(dom.window.document, 100, 400), 200);
 	split.layout(400, 200);
-	const leading = split.getSash(0)!.element;
-	const trailing = split.getSash(1)!.element;
+	const leading = split.sashes[0]!.element;
+	const trailing = split.sashes[1]!.element;
 	const resets: number[] = [];
 	split.onDidSashReset(index => resets.push(index));
 
@@ -923,12 +956,12 @@ test('SplitView keeps one interactive handle across hidden non-snapping panes', 
 
 test('SplitView resize crosses adjacent constraints into farther panes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, 300), 150);
 	split.addView(new TestView(dom.window.document, 100, 160), 150);
 	split.addView(new TestView(dom.window.document, 100, 400), 300);
 	split.layout(600, 200);
-	const sashes = split.element.querySelectorAll<HTMLElement>(':scope > .ash-sash');
+	const sashes = split.el.querySelectorAll<HTMLElement>(':scope > .ash-sash');
 	const first = sashes[0];
 	assert.ok(first);
 
@@ -941,13 +974,13 @@ test('SplitView resize crosses adjacent constraints into farther panes', () => {
 
 test('SplitView exposes only the sash next to a run of hidden snap views', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	split.addView(new TestView(dom.window.document, 100, Infinity), 400);
 	split.addView(new TestView(dom.window.document, 100, 400, true), 200);
 	split.addView(new TestView(dom.window.document, 100, 400, true), { type: 'invisible', cachedVisibleSize: 200 });
 	split.layout(600, 200);
 	split.setViewVisible(1, false);
-	const sashes = split.element.querySelectorAll<HTMLElement>(':scope > .ash-sash');
+	const sashes = split.el.querySelectorAll<HTMLElement>(':scope > .ash-sash');
 	assert.equal(sashes.length, 2);
 
 	assert.equal(sashes[0]?.classList.contains('ash-sash-maximum'), true);
@@ -964,12 +997,12 @@ test('SplitView exposes only the sash next to a run of hidden snap views', () =>
 
 test('SplitView publishes snap visibility after applying the complete resize', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	const observedSizes: number[][] = [];
 	class ObservingView extends TestView {
 		override setVisible(visible: boolean): void {
 			super.setVisible(visible);
-			if (visible && split.viewCount === 2) {
+			if (visible && split.length === 2) {
 				observedSizes.push([split.getViewSize(0), split.getViewSize(1)]);
 			}
 		}
@@ -978,7 +1011,7 @@ test('SplitView publishes snap visibility after applying the complete resize', (
 	split.addView(new ObservingView(dom.window.document, 100, 500, true), 200);
 	split.layout(600, 200);
 	observedSizes.length = 0;
-	const sash = requiredSash(split.element);
+	const sash = requiredSash(split.el);
 	dragSash(dom.window, sash, 160);
 	dragSash(dom.window, sash, -60);
 
@@ -989,7 +1022,7 @@ test('SplitView publishes snap visibility after applying the complete resize', (
 
 test('SplitView validates view constraints before mounting', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
+	const split = new SplitView<number>(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
 	assert.throws(
 		() => split.addView(
 			new TestView(dom.window.document, 100, 40),
@@ -997,7 +1030,7 @@ test('SplitView validates view constraints before mounting', () => {
 		),
 		/maximum size/,
 	);
-	assert.equal(split.viewCount, 0);
+	assert.equal(split.length, 0);
 	split.dispose();
 	dom.window.close();
 });
@@ -1041,3 +1074,31 @@ function dragEvent(targetWindow: typeof browserEnvironment.window, sash: HTMLEle
 		clientY: vertical ? 0 : coordinate,
 	});
 }
+
+test('SplitView keeps fixed panes stable, swaps live panes and reveals the overflowing edge', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const { document } = dom.window;
+		using split = new SplitView<number>(document.body, { orientation: Orientation.HORIZONTAL, scrollbarVisibility: ScrollbarVisibility.Auto });
+		const views = [false, true, true].map(proportionalLayout => ({
+			element: document.createElement('input'), onDidChange: AshEvent.None, minimumSize: 100, maximumSize: Infinity, proportionalLayout, layout() {},
+		}));
+		split.addViews(views.map((view, index) => ({ view, sizing: (index + 1) * 100 })));
+		split.layout(600, 300);
+		split.layout(1100, 300);
+		assert.deepEqual(views.map((_, index) => split.getViewSize(index)), [100, 400, 600]);
+		split.resizeSash(1, 80);
+		assert.deepEqual(views.map((_, index) => split.getViewSize(index)), [100, 480, 520]);
+		views[0]!.element.focus();
+		split.swapViews(0, 2);
+		assert.deepEqual(views.map((_, index) => split.getViewSize(index)), [100, 480, 520]);
+		assert.equal(document.activeElement, views[0]!.element);
+		assert.deepEqual(Array.from(split.el.querySelectorAll('input')), views.map(view => view.element).reverse());
+		split.layout(250, 300);
+		assert.equal(split.contentSize, 300);
+		split.revealView(2);
+		assert.equal(split.el.scrollLeft, 50);
+		assert.deepEqual(split.removeAllViews(), [...views].reverse());
+		assert.equal(split.length, 0);
+	} finally { dom.window.close(); }
+});

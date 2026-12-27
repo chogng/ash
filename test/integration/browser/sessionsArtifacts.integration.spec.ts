@@ -1351,6 +1351,9 @@ test('Sheet grid keeps a merged cell when only its bottom right corner is visibl
 	await cell('D10').click();
 	const start = (await cell('A1').boundingBox())!;
 	const corner = (await cell('D9').boundingBox())!;
+	// The owner must be recreated from its visible corner even after it has been recycled.
+	await grid.evaluate(element => element.scrollTo(0, element.scrollHeight));
+	await expect(merged).toHaveCount(0);
 	await grid.evaluate((element, { x, y }) => element.scrollTo(x, y), { x: corner.x - start.x - start.width, y: corner.y - start.y });
 	await expect(grid.getByRole('columnheader', { name: 'A', exact: true })).toHaveCount(0);
 	await expect(cell('D6')).toHaveCount(0);

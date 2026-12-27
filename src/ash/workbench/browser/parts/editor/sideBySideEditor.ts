@@ -1,7 +1,10 @@
+import { Event } from '../../../../base/common/event.js';
+import { ScrollbarVisibility } from '../../../../base/common/scrollable.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import './media/sidebysideeditor.css';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
+import { Orientation, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -10,7 +13,7 @@ import { isResourceDiffEditorInput, type IResourceEditorInput, type IEditorPane 
 
 /** Hosts two resource panes with independent lifetimes and a shared editor tab. */
 export class SideBySideEditor extends EditorPane implements IEditorPane {
-	private container: HTMLElement | undefined;
+	private splitView: SplitView<number> | undefined;
 
 	constructor(
 		readonly id: string,
@@ -25,7 +28,7 @@ export class SideBySideEditor extends EditorPane implements IEditorPane {
 	}
 
 	public override create(parent: HTMLElement): void {
-		if (this.container) throw new ReferenceError('Side-by-side editor has already been created');
+		if (this.splitView) throw new ReferenceError('Side-by-side editor has already been created');
 		const container = h(parent.ownerDocument, 'div');
 		container.className = 'ash-side-by-side-editor';
 		const left = h(parent.ownerDocument, 'section');
@@ -37,17 +40,30 @@ export class SideBySideEditor extends EditorPane implements IEditorPane {
 		container.append(left, right);
 		parent.append(container);
 		super.create(container);
-		this.container = container;
 		this.secondaryPane.group = this.group;
 		this.primaryPane.group = this.group;
 		this.secondaryPane.create(left);
 		this.primaryPane.create(right);
+		const split = this.splitView = this._register(new SplitView<number>(container, {
+			orientation: Orientation.HORIZONTAL,
+			scrollbarVisibility: ScrollbarVisibility.Auto,
+			styles: { separatorBorder: 'var(--ash-border)' },
+		}));
+		const child = (element: HTMLElement, pane: EditorPane) => ({
+			element, onDidChange: Event.None, minimumSize: 240, maximumSize: Infinity,
+			layout: (width: number, _offset: number, height: number) => pane.layout({ width, height }),
+		});
+		split.addViews([
+			{ view: child(left, this.secondaryPane), sizing: { type: 'distribute' } },
+			{ view: child(right, this.primaryPane), sizing: { type: 'distribute' } },
+		]);
+		this._register(split.onDidSashReset(() => split.distributeViewSizes()));
 		this._register(toDisposable(() => container.remove()));
 	}
 
 	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		if (!isResourceDiffEditorInput(input)) throw new TypeError('Side-by-side editor requires two inputs');
-		if (!this.container) throw new ReferenceError('Side-by-side editor has not been created');
+		if (!this.splitView) throw new ReferenceError('Side-by-side editor has not been created');
 		throwIfCancelled(signal, 'Side-by-side editor loading was cancelled');
 		const results = await Promise.allSettled([
 			this.secondaryPane.setInput(input.original, signal),
@@ -72,12 +88,7 @@ export class SideBySideEditor extends EditorPane implements IEditorPane {
 	}
 
 	public override layout(dimension: IDimension): void {
-		const width = Math.max(0, dimension.width);
-		const height = Math.max(0, dimension.height);
-		const divider = 1;
-		const leftWidth = Math.floor(Math.max(0, width - divider) / 2);
-		this.secondaryPane.layout({ width: leftWidth, height });
-		this.primaryPane.layout({ width: Math.max(0, width - divider - leftWidth), height });
+		this.splitView?.layout(Math.max(0, dimension.width), Math.max(0, dimension.height));
 	}
 
 	public override setVisible(visibility: boolean): void {

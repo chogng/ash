@@ -1181,17 +1181,16 @@ test('Workbench layout derives flexible editor size from the container', () => {
 	dom.window.close();
 });
 
-test('Workbench sash reset keeps unrelated sidebars at their current widths', () => {
+test('Workbench sash reset distributes space among all resizable siblings', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const harness = createLayoutHarness(dom.window.document, { initialDimension: new Dimension(1_200, 800) });
 	harness.layout.layout(new Dimension(1_200, 800));
 	harness.layout.setPartSize('sidebar', harness.layout.getPartSize('sidebar').with(260));
 	harness.layout.setPartSize('auxiliarybar', harness.layout.getPartSize('auxiliarybar').with(320));
-	const sidebarWidth = harness.layout.getPartSize('sidebar').width;
 
 	resetWorkbenchSash(dom.window, harness.container, 'auxiliarybar', 1);
 
-	assert.equal(harness.layout.getPartSize('sidebar').width, sidebarWidth);
+	assert.equal(harness.layout.getPartSize('sidebar').width, harness.layout.getPartSize('auxiliarybar').width);
 	assert.equal(harness.layout.getPartSize('editor').width, harness.layout.getPartSize('auxiliarybar').width);
 
 	harness.disposables.dispose();

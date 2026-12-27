@@ -1590,7 +1590,7 @@ for (const theme of ['dark', 'light', 'hcDark', 'hcLight'] as const) {
 		await expect(selected).toHaveCSS('background-color', 'rgb(101, 67, 33)');
 		await expect(selected).toHaveCSS('color', 'rgb(254, 220, 186)');
 		await expect(selected).toHaveCSS('outline-color', 'rgb(17, 34, 51)');
-		await expect(picker.locator('.ash-terminal-suggest-detail')).toHaveCSS('color', 'rgb(120, 154, 188)');
+		await expect(picker.locator('.stanza-editor-completion-detail')).toHaveCSS('color', 'rgb(120, 154, 188)');
 		await expect(picker.locator('.ash-terminal-suggest-instructions')).toHaveCSS('color', 'rgb(120, 154, 188)');
 		if (theme === 'hcDark' || theme === 'hcLight') {
 			await expect(picker).toHaveCSS('box-shadow', 'none');

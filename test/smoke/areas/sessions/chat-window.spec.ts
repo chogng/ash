@@ -142,6 +142,10 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	await firstTabItem.hover();
 	await firstTabItem.locator('.ash-tab-close-action button').click();
 	await expect(popup.getByRole('tab')).toHaveCount(1);
+	// Park the first draft. The picker excludes the draft still being edited in the main window.
+	await agents.bringToFront();
+	await agentCommands.runCommand('workbench.action.chat.newChat');
+	await popup.bringToFront();
 	const pickerButton = popup.getByRole('button', { name: 'Open Chat in This Window', exact: true });
 	// Unsent drafts share their default title. Find the captured draft by its content.
 	await pickerButton.click();
@@ -355,8 +359,8 @@ test('restores the detached window after its last chat tab closes', { tag: ['@el
 	await expect(restored.locator(terminalRows)).toContainText(prompt, { timeout: 20_000 });
 	expect((await bounds(restoredEdge)).width).toBeCloseTo(previousEdgeWidth, -1);
 	expect((await bounds(restored.locator('.ash-terminal-editor:visible'))).height).toBeCloseTo(previousTerminalHeight, -1);
-	await expect(restored).toHaveTitle('聊天窗口');
-	await expect(restored.locator('.ash-chat-auxiliary-window')).toHaveAttribute('aria-label', '聊天窗口');
+	await expect(restored).toHaveTitle('detached-editor.txt');
+	await expect(restored.locator('.ash-chat-auxiliary-window')).toHaveAttribute('aria-label', 'detached-editor.txt');
 	await restored.getByRole('button', { name: '新建聊天标签页', exact: true }).click();
 	await expect(restored.locator('.ash-chat-window-editor:visible').getByRole('textbox')).toBeVisible();
 });

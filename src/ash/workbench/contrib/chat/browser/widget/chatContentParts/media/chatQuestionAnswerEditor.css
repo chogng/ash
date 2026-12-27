@@ -7,12 +7,30 @@
 	white-space: pre-line;
 }
 
-.ash-chat-question-answer input,
-.ash-chat-question-answer textarea,
 .ash-chat-question-answer select {
 	box-sizing: border-box;
 	min-inline-size: 0;
 	max-inline-size: 100%;
+}
+
+.ash-chat-question-answer-editor {
+	box-sizing: border-box;
+	min-inline-size: 0;
+	padding-inline: var(--ash-spacing-size60);
+	border: var(--ash-strokeThickness) solid var(--ash-border);
+	background: var(--ash-editor-background);
+}
+
+.ash-chat-question-answer-editor-input {
+	height: 32px;
+}
+
+.ash-chat-question-answer-editor:focus-within {
+	border-color: var(--ash-focusBorder);
+}
+
+.ash-chat-answer-error {
+	color: var(--ash-errorForeground);
 }
 
 .ash-chat-question-answer > div:not([hidden]) {

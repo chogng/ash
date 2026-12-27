@@ -1,6 +1,5 @@
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
-import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
-import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.js';
+import { Orientation, type IBoundarySashes } from '../../../../base/browser/ui/sash/sash.js';
 import { ErrorPlaceholderEditor } from './editorPlaceholder.js';
 import { EditorInputCapabilities } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
@@ -18,9 +17,8 @@ import { URI } from '../../../../base/common/uri.js';
 import { Emitter, Event, PauseableEmitter } from '../../../../base/common/event.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { addDisposableListener, computeScreenAwareSize, Dimension, type IDimension } from '../../../../base/browser/dom.js';
-import { type IPositionedRectangle } from '../../../../base/browser/geometry.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../partGrid/partGridGap.js';
-import { Direction, SerializableGrid, Sizing, type GridDescriptor, type ISerializableView as ISerializableGridView } from '../../../../base/browser/ui/grid/grid.js';
+import { Direction, SerializableGrid, Sizing, type ISerializableView as ISerializableGridView } from '../../../../base/browser/ui/grid/grid.js';
 import { DisposableMap, Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { rot } from '../../../../base/common/numbers.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -64,6 +62,7 @@ import { EditorPanes, type IEditorPaneDescriptor, type IEditorPaneRegistry } fro
 import type { IBulkEditService } from '../../../../editor/browser/services/bulkEditService.js';
 import type { ILanguageDiagnosticsService } from '../../../services/language/common/languageDiagnosticsService.js';
 import { EditorInputSerializers, type EditorInputSerializerRegistry, UnknownEditorInputSerializerError } from '../../../services/editor/common/editorInputSerializer.js';
+import { projectLayout, type EditorLayoutNode } from '../../../services/editor/common/editorWorkingSet.js';
 import type { ApplyEditorWorkingSetOptions, EditorGroupWorkingSet, EditorWorkingSet, EditorWorkingSetLayout, EditorWorkingSetTarget } from '../../../services/editor/common/editorWorkingSet.js';
 import { parseEditorWorkingSet, isEditorGroupId } from '../../../services/editor/common/editorWorkingSet.js';
 import { ModalEditorPart, type ModalEditorPartOptions } from './modalEditorPart.js';
@@ -90,6 +89,7 @@ const gridDirection = {
 /** Editor-region operations available to Workbench contributions. */
 export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSource, IDisposable, IEditorGroupsService {
 	readonly domNode: HTMLElement;
+	setBoundarySashes?(sashes: IBoundarySashes): void;
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent>;
 	readonly groups: readonly IEditorGroupView[];
 	readonly activeGroup: IEditorGroupView;
@@ -205,6 +205,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			}
 		}, undefined, disposables);
 	readonly onDidChangeModalVisibility: Event<boolean>;
+	private boundarySashes: IBoundarySashes = {};
 	private readonly gridSlot = this._register(new MutableDisposable<SerializableGrid<EditorGroupGridView>>());
 	private readonly gridChanges = this._register(new MutableDisposable<IDisposable>());
 	private readonly layoutEmitter = this._register(new PauseableEmitter<Dimension>({ merge: events => events.at(-1)! }));
@@ -218,8 +219,6 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return typeof rule === 'object' ? this.options.contextKeyService?.contextMatchesRules(rule) === true : rule ?? true;
 	}
 	private readonly _groups: EditorGroupHost[] = [];
-	/** Grid retains hidden sizes; retain only the visibility and layout needed to restore this operation. */
-	private maximizedGroup: { id: EditorGroupId; visible: readonly EditorGroupId[]; layout: EditorWorkingSetLayout; } | undefined;
 	private _activeGroup: EditorGroupView;
 	private readonly tabDragAndDrop: EditorTabDragAndDropController;
 	private dimension = Dimension.Zero;
@@ -307,11 +306,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const initial = this.createGroup();
 		this._groups.push(initial);
 		this._activeGroup = initial.group;
-		this.gridSlot.value = new SerializableGrid(this.contentDomNode, {
-			type: 'leaf',
-			view: initial.view,
-			size: 1,
-		}, { styles: EDITOR_GROUP_GRID_STYLES });
+		this.gridSlot.value = new SerializableGrid(initial.view, { styles: EDITOR_GROUP_GRID_STYLES });
 		this.observeGrid();
 		this._register(instantiationService.createInstance(EditorDropTarget,
 			this.contentDomNode,
@@ -420,20 +415,16 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 
 	/** Rebind saved group identities while retaining the live panes and their focus. Missing groups are pruned. */
 	public restoreLayout(layout: EditorWorkingSetLayout, groupMapping: ReadonlyMap<EditorGroupId, EditorGroupId>): void {
-		const retained = filterWorkingSetLayout(layout, new Set(groupMapping.keys()));
-		if (!retained) return;
+		const rebound = projectLayout(layout, new Set(groupMapping.keys()), groupMapping);
+		if (!rebound) return;
 		const mapped = new Set(groupMapping.values());
 		if (mapped.size !== groupMapping.size || [...mapped].some(id => !this.groupHosts.has(id))) throw new TypeError('Invalid Editor Grid group mapping');
 		const missing = this._groups.filter(host => !mapped.has(host.group.id));
-		const extra: EditorWorkingSetLayout[] = missing.map(host => ({ type: 'leaf', data: { groupId: host.group.id }, size: this.editorGrid.getViewSize(host.view).width, visible: this.isGroupVisible(host.group.id), priority: LayoutPriority.Normal }));
-		const rebound = remapWorkingSetLayout(retained, groupMapping);
-		const combined: EditorWorkingSetLayout = extra.length ? {
-			type: 'branch', orientation: Orientation.HORIZONTAL, size: this.dimension.width, priority: LayoutPriority.Normal,
-			children: [...(rebound.type === 'branch' && rebound.orientation === Orientation.HORIZONTAL ? rebound.children : [rebound]), ...extra],
-		} : rebound;
+		const extra: EditorLayoutNode[] = missing.map(host => ({ type: 'leaf', data: { groupId: host.group.id }, size: this.editorGrid.getViewSize(host.view).width, visible: this.isGroupVisible(host.group.id) }));
+		const combined = extra.length ? horizontalLayout([...columns(rebound), ...extra], this.dimension) : rebound;
 		this.changeGrid(() => {
 			this.gridSlot.clear();
-			this.gridSlot.value = SerializableGrid.deserialize<EditorGroupGridView>(this.contentDomNode, combined, {
+			this.gridSlot.value = SerializableGrid.deserialize<EditorGroupGridView>(combined, {
 				fromJSON: data => {
 					const savedId = editorGroupIdFromGridData(data);
 					return this.groupHosts.get(savedId)!.view;
@@ -450,7 +441,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const target = this.groupHosts.get(typeof location === 'number' ? location : location.id)!;
 		if (!this.supportsGroupSplitting || source === target) return source.group;
 		this.changeGrid(() => {
-			this.editorGrid.moveView(source.view, Sizing.Split, target.view, gridDirection[direction]);
+			this.editorGrid.moveView(source.view, Sizing.Auto, target.view, gridDirection[direction]);
 			this._groups.splice(this._groups.indexOf(source), 1);
 			this._groups.splice(this._groups.indexOf(target) + (direction === GroupDirection.LEFT || direction === GroupDirection.UP ? 0 : 1), 0, source);
 			this.layoutEditorContent();
@@ -511,8 +502,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	public setGroupVisible(id: EditorGroupId, visible: boolean): void {
-		if (this.maximizedGroup && visible !== (id === this.maximizedGroup.id)) this.restoreMaximizedGroup();
 		const host = this.groupHosts.get(id)!;
+		if (this.hasMaximizedGroup() && visible !== this.editorGrid.isViewMaximized(host.view)) this.restoreMaximizedGroup();
 		if (this.editorGrid.isViewVisible(host.view) === visible) return;
 		host.group.setEditorContentVisible(visible);
 		this.editorGrid.setViewVisible(host.view, visible);
@@ -521,36 +512,21 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.editorChangeEmitter.fire({ kind: 'groupVisibilityChanged', groupId: id, visible });
 	}
 
-	hasMaximizedGroup(): boolean { return this.maximizedGroup !== undefined; }
+	hasMaximizedGroup(): boolean { return this.gridSlot.value?.hasMaximizedView() ?? false; }
 
 	toggleMaximizeGroup(group: IEditorGroup | EditorGroupId = this.activeGroup): void {
 		if (!this.supportsGroupSplitting) return;
 		const id = typeof group === 'number' ? group : group.id;
 		const host = this.groupHosts.get(id);
 		if (!host) return;
-		const restoring = this.maximizedGroup?.id === id;
-		this.restoreMaximizedGroup();
-		if (!restoring && this._groups.length > 1) {
-			const visible = this._groups.filter(candidate => this.editorGrid.isViewVisible(candidate.view)).map(candidate => candidate.group.id);
-			const layout = this.serializeLayout();
-			this.setGroupVisible(id, true);
-			this.maximizedGroup = { id, visible, layout };
-			for (const candidate of this._groups) {
-				if (candidate !== host) this.setGroupVisible(candidate.group.id, false);
-			}
-		}
-		this.layoutEditorContent();
+		if (this.editorGrid.isViewMaximized(host.view)) this.restoreMaximizedGroup();
+		else if (this._groups.length > 1) this.editorGrid.maximizeView(host.view);
 		this.setActiveGroup(host.group);
 		host.group.focus();
 	}
 
 	private restoreMaximizedGroup(): void {
-		const previous = this.maximizedGroup;
-		if (!previous) return;
-		this.maximizedGroup = undefined;
-		this.restoreLayout(previous.layout, new Map(this._groups.map(host => [host.group.id, host.group.id])));
-		for (const host of this._groups) this.setGroupVisible(host.group.id, previous.visible.includes(host.group.id));
-		this.layoutEditorContent();
+		this.gridSlot.value?.exitMaximizedView();
 	}
 
 	private get editorGrid(): SerializableGrid<EditorGroupGridView> {
@@ -1031,8 +1007,33 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.layoutEmitter.fire(this.dimension);
 	}
 
+	override setBoundarySashes(sashes: IBoundarySashes): void {
+		this.boundarySashes = sashes;
+		if (this.gridSlot.value) this.gridSlot.value.boundarySashes = sashes;
+	}
+
 	private observeGrid(): void {
-		this.gridChanges.value = this.editorGrid.onDidChange(() => this.layoutEmitter.fire(this.dimension));
+		this.contentDomNode.append(this.editorGrid.element);
+		const grid = this.editorGrid;
+		grid.boundarySashes = this.boundarySashes;
+		const listeners = new DisposableStore();
+		this.gridChanges.value = listeners;
+		listeners.add(grid.onDidChange(() => this.layoutEmitter.fire(this.dimension)));
+		const previous = new Set<EditorGroupGridView>();
+		listeners.add(grid.onWillChangeViewMaximized(() => {
+			for (const { view } of this._groups) if (grid.isViewVisible(view)) previous.add(view);
+		}));
+		listeners.add(grid.onDidChangeViewMaximized(() => {
+			this.layoutEditorContent();
+			this.notifyConstraintsChanged();
+			for (const host of this._groups) {
+				const visible = grid.isViewVisible(host.view);
+				if (previous.has(host.view) !== visible) {
+					this.editorChangeEmitter.fire({ kind: 'groupVisibilityChanged', groupId: host.group.id, visible });
+				}
+			}
+			previous.clear();
+		}));
 	}
 
 	public setEditorContentVisible(visible: boolean): void {
@@ -1238,7 +1239,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.changeGrid(() => {
 			// Grid insertion can synchronously resize its parent. Publish the group only
 			// after those layout callbacks can query its registered Grid view.
-			this.editorGrid.addView(created.view, Sizing.Split, sourceHost.view, direction);
+			this.editorGrid.addView(created.view, Sizing.Auto, sourceHost.view, direction);
 			this._groups.splice(targetIndex, 0, created);
 			this.layoutEditorContent();
 			this.notifyConstraintsChanged();
@@ -1256,7 +1257,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			// Grid removal emits layout synchronously; observers must only see groups
 			// whose views still belong to that Grid.
 			this._groups.splice(index, 1);
-			this.editorGrid.removeView(host.view);
+			this.editorGrid.removeView(host.view, Sizing.Auto);
 			if (this._activeGroup === host.group) {
 				const recent = this.editorsMru.find(editor => editor.groupId !== host.group.id);
 				this.setActiveGroup((this._groups.find(candidate => candidate.group.id === recent?.groupId) ?? this._groups[index] ?? this._groups[index - 1])!.group);
@@ -1412,13 +1413,13 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				activeEditorIndex: group.activeInput ? group.inputs.indexOf(group.activeInput) : -1,
 				size: totalArea > 0 ? areas[index]! / totalArea : 1 / this._groups.length,
 			}))),
-			layout: this.maximizedGroup?.layout ?? this.serializeLayout(),
+			layout: this.serializeLayout(),
 		});
 		if (excludedGroups.length === 0) return state;
 		const groups = state.groups.filter(group => !excludedGroups.includes(group.id!));
 		if (groups.length === 0) throw new Error('An editor working set must include a group');
 		const active = state.groups[state.activeGroupIndex]!;
-		return { ...state, groups, activeGroupIndex: Math.max(0, groups.indexOf(active)), layout: filterWorkingSetLayout(state.layout!, new Set(groups.map(group => group.id!)))! };
+		return { ...state, groups, activeGroupIndex: Math.max(0, groups.indexOf(active)), layout: projectLayout(state.layout!, new Set(groups.map(group => group.id!)))! };
 	}
 
 	async applyWorkingSet(workingSet: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions = {}): Promise<void> {
@@ -1446,7 +1447,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 		const activeGroupIndex = Math.max(0, groups.indexOf(savedActiveGroup));
 		const layout = target.layout && groups.length !== restoredGroups.length
-			? filterWorkingSetLayout(target.layout, new Set(groups.map(group => group.id!)))
+			? projectLayout(target.layout, new Set(groups.map(group => group.id!)))
 			: target.layout;
 		const hadEditorFocus = this.domNode.contains(this.domNode.ownerDocument.activeElement);
 		if (!await this.closeActiveModalEditor()) throw new CancellationError('Applying the editor working set was cancelled');
@@ -1486,7 +1487,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			}
 		}
 		const retained = this._groups.filter(host => !inGrid.has(host) && (preserved.has(host.group.id) || host.group.inputs.length > 0));
-		const retainedLayout = retained.length ? filterWorkingSetLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
+		const retainedLayout = retained.length ? projectLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
 		this.changeGrid(() => this.rebuildGroups(groups, layout, activeGroupIndex, retained, retainedLayout, options.allocateNewGroupIds, reused));
 		const destinations = groups.map((state, index) => ({ state, group: this._groups[retained.length + index]!.group }));
 		if (startup) {
@@ -1584,22 +1585,22 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		// A retained product group can already own an ID from a previous process's document snapshot.
 		if (layout) {
 			const mapping = new Map(groups.map((group, index) => [group.id!, hosts[index]!.group.id]));
-			layout = remapWorkingSetLayout(layout, mapping);
+			layout = projectLayout(layout, new Set(mapping.keys()), mapping);
 		}
 		this._groups.push(...retained, ...hosts);
 		const hostById = new Map(this._groups.map(host => [host.group.id, host]));
-		const documentLayout = layout ?? { type: 'branch' as const, orientation: Orientation.HORIZONTAL as const, priority: LayoutPriority.Normal as const, size: this.dimension.width, children: hosts.map((host, index) => ({ type: 'leaf' as const, data: { groupId: host.group.id }, size: groups[index]!.size * this.dimension.width, visible: true, priority: LayoutPriority.Normal as const })) };
-		const combinedLayout = retainedLayout ? { type: 'branch' as const, orientation: Orientation.HORIZONTAL as const, priority: LayoutPriority.Normal as const, size: this.dimension.width, children: [retainedLayout, documentLayout].flatMap(child => child.type === 'branch' && child.orientation === Orientation.HORIZONTAL ? child.children : [child]) } : layout;
-		const grid = combinedLayout
-			? SerializableGrid.deserialize<EditorGroupGridView>(this.contentDomNode, combinedLayout, {
-				fromJSON: data => {
-					const groupId = editorGroupIdFromGridData(data);
-					const host = hostById.get(groupId);
-					if (!host) throw new Error(`Editor Grid references unknown group '${groupId}'`);
-					return host.view;
-				},
-			}, { styles: EDITOR_GROUP_GRID_STYLES })
-			: new SerializableGrid(this.contentDomNode, legacyGridDescriptor(hosts, groups, this.dimension), { styles: EDITOR_GROUP_GRID_STYLES });
+		const documentLayout = layout ?? horizontalLayout(hosts.map((host, index) => ({
+			type: 'leaf', data: { groupId: host.group.id }, size: groups[index]!.size * Math.max(1, this.dimension.width),
+		})), this.dimension);
+		const combinedLayout = retainedLayout ? horizontalLayout([...columns(retainedLayout), ...columns(documentLayout)], this.dimension) : documentLayout;
+		const grid = SerializableGrid.deserialize<EditorGroupGridView>(combinedLayout, {
+			fromJSON: data => {
+				const groupId = editorGroupIdFromGridData(data);
+				const host = hostById.get(groupId);
+				if (!host) throw new Error(`Editor Grid references unknown group '${groupId}'`);
+				return host.view;
+			},
+		}, { styles: EDITOR_GROUP_GRID_STYLES });
 		this.gridSlot.value = grid;
 		this.observeGrid();
 		this.setActiveGroup(hosts[activeGroupIndex]!.group);
@@ -1638,7 +1639,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	private setActiveGroup(group: EditorGroupView): void {
-		if (this.maximizedGroup && group.id !== this.maximizedGroup.id) this.restoreMaximizedGroup();
+		if (this.hasMaximizedGroup() && !this.editorGrid.isViewMaximized(this.groupHosts.get(group.id)!.view)) this.restoreMaximizedGroup();
 		if (this._activeGroup === group) return;
 		this._activeGroup = group;
 		this.editorChangeEmitter.fire(Object.freeze({ kind: 'activeGroupChanged', groupId: group.id }));
@@ -1646,17 +1647,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 }
 
 /** Pruning a working set preserves the exact geometry of the selected group subtree. */
-function filterWorkingSetLayout(layout: EditorWorkingSetLayout, groups: ReadonlySet<EditorGroupId>): EditorWorkingSetLayout | undefined {
-	if (layout.type === 'leaf') return groups.has(layout.data.groupId) ? layout : undefined;
-	const children = layout.children.map(child => filterWorkingSetLayout(child, groups)).filter((child): child is EditorWorkingSetLayout => child !== undefined).flatMap(child => child.type === 'branch' && child.orientation === layout.orientation ? child.children : [child]);
-	if (children.length === 0) return undefined;
-	if (children.length === 1) return { ...children[0]!, size: layout.size };
-	return { ...layout, children };
+function columns(layout: EditorWorkingSetLayout): EditorLayoutNode[] {
+	return layout.orientation === Orientation.HORIZONTAL ? layout.root.data : [layout.root];
 }
 
-function remapWorkingSetLayout(layout: EditorWorkingSetLayout, groups: ReadonlyMap<EditorGroupId, EditorGroupId>): EditorWorkingSetLayout {
-	if (layout.type === 'leaf') return { ...layout, data: { groupId: groups.get(layout.data.groupId)! } };
-	return { ...layout, children: layout.children.map(child => remapWorkingSetLayout(child, groups)) };
+function horizontalLayout(data: EditorLayoutNode[], { width, height }: IDimension): EditorWorkingSetLayout {
+	return { orientation: Orientation.HORIZONTAL, width, height, root: { type: 'branch', data, size: height } };
 }
 
 function emptyWorkingSet(): EditorWorkingSet {
@@ -1672,24 +1668,6 @@ function editorGroupIdFromGridData(value: unknown): EditorGroupId {
 		throw new TypeError('Invalid Editor Grid group data');
 	}
 	return value.groupId;
-}
-
-function legacyGridDescriptor(
-	hosts: readonly EditorGroupHost[],
-	groups: readonly { readonly size: number; }[],
-	dimension: IDimension,
-): GridDescriptor<EditorGroupGridView> {
-	const width = Math.max(1, dimension.width);
-	return {
-		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
-		size: width,
-		children: hosts.map((host, index) => ({
-			type: 'leaf',
-			view: host.view,
-			size: width * groups[index]!.size,
-		})),
-	};
 }
 
 function editorInputLabel(input: Pick<IResourceEditorInput, 'resource' | 'label'>): string {
@@ -1710,6 +1688,7 @@ class EditorGroupHost extends Disposable {
 }
 
 class EditorGroupGridView implements ISerializableGridView {
+	readonly onDidChange = Event.None;
 	get minimumWidth(): number { return 120 + this.insets() * 2; }
 	readonly maximumWidth = Infinity;
 	get minimumHeight(): number { return 119 + this.insets() * 2; }
@@ -1731,12 +1710,12 @@ class EditorGroupGridView implements ISerializableGridView {
 		return new Dimension(Math.max(0, size.width - inset), Math.max(0, size.height - inset));
 	}
 
-	layout(bounds: IPositionedRectangle): void {
+	layout(width: number, height: number): void {
 		if (this.element !== this.group.domNode) this.element.style.padding = `${this.insets()}px`;
-		this.group.layout(this.contentSize(bounds));
+		this.group.layout(this.contentSize({ width, height }));
 	}
 
-	toJSON(): unknown {
+	toJSON(): object {
 		return Object.freeze({ groupId: this.group.id });
 	}
 }

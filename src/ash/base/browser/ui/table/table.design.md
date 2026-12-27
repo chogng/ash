@@ -20,7 +20,7 @@ A [table](tableWidget.ts) aligns comparable information across rows. Choose a [l
 
 ## Usage
 
-Pass the available height and width to table layout. [List](../list/listWidget.ts) virtualizes rows and owns row focus and selection. [SplitView](../splitview/splitview.ts) owns the widths and offsets of every logical column. [VirtualGrid](../list/virtualGrid.ts) reads those measurements to reveal keyboard targets and calculate one range for headers, resize handles and body cells. The range includes a small buffer on either side of the viewport.
+Pass the available height and width to table layout. [List](../list/listWidget.ts) virtualizes rows and owns row focus and selection. [SplitView](../splitview/splitview.ts) owns the widths and offsets of every logical column. [GridVirtualizer](../../../common/virtualizer.ts) reads those measurements to reveal keyboard targets and calculate one range for headers, resize handles and body cells. The range includes a small buffer on either side of the viewport.
 
 Table opts into windowed rendering with `ISplitViewOptions.getRenderRange`. Scrolling calls `refreshRenderRange()` to mount and release panes and handles without recomputing column sizes. A handle belongs to the column on its leading side. Focused controls and active drags stay mounted until focus moves or the drag ends.
 

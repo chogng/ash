@@ -1,4 +1,4 @@
-import { Disposable } from '../../../../sdk/builtin-editor/base.js';
+import { Disposable, Event } from '../../../../sdk/builtin-editor/base.js';
 import { localize } from '../../../../sdk/builtin-editor/nls.js';
 import { IInstantiationService, IStorageService, StorageScope, StorageTarget } from '../../../../sdk/builtin-editor/services.js';
 import { LayoutPriority, Orientation, SplitView, observeElementSize } from '../../../../sdk/builtin-editor/ui.js';
@@ -14,7 +14,7 @@ type SidebarSide = keyof typeof sidebars;
 export class PdfEditorLayout extends Disposable {
 	readonly navigationSidebar: AuxiliaryBarPart;
 	readonly annotationSidebar: AuxiliaryBarPart;
-	private readonly split: SplitView;
+	private readonly split: SplitView<number>;
 	private width = 0;
 	private height = 0;
 
@@ -40,7 +40,7 @@ export class PdfEditorLayout extends Disposable {
 		this.annotationSidebar = this._register(scope.createInstance(AuxiliaryBarPart, container, { side: 'right' }));
 		this.annotationSidebar.domNode.setAttribute('aria-label', localize('sessions.pdfPreview.annotations', 'PDF annotations'));
 		this.annotationSidebar.contentElement.classList.add('ash-sessions-pdf-annotation-panel');
-		this.split = this._register(new SplitView(container, {
+		this.split = this._register(new SplitView<number>(container, {
 			orientation: Orientation.HORIZONTAL,
 			proportionalLayout: false,
 			styles: { separatorBorder: 'var(--ash-contrastBorder, var(--ash-border))' },
@@ -49,14 +49,15 @@ export class PdfEditorLayout extends Disposable {
 		this.addSidebar('left', this.navigationSidebar);
 		this.split.addView({
 			element: readingArea,
+			onDidChange: Event.None,
 			get minimumSize() { return Math.min(160, Math.floor(layout.width / 2)); },
 			maximumSize: Infinity,
 			priority: LayoutPriority.High,
 			layout: () => { },
 		}, 0);
 		this.addSidebar('right', this.annotationSidebar, layoutAnnotations);
-		this.split.getSash(sidebars.left.boundary)?.element.setAttribute('aria-label', localize('sessions.pdfPreview.resizeNavigation', 'Resize PDF page navigation'));
-		this.split.getSash(sidebars.right.boundary)?.element.setAttribute('aria-label', localize('sessions.pdfPreview.resizeAnnotations', 'Resize PDF reading area and annotations'));
+		this.split.sashes[sidebars.left.boundary]?.element.setAttribute('aria-label', localize('sessions.pdfPreview.resizeNavigation', 'Resize PDF page navigation'));
+		this.split.sashes[sidebars.right.boundary]?.element.setAttribute('aria-label', localize('sessions.pdfPreview.resizeAnnotations', 'Resize PDF reading area and annotations'));
 		this._register(this.split.onDidSashChangePreferredSize(index => {
 			const sidebar = Object.values(sidebars).find(sidebar => sidebar.index === index);
 			const width = this.split.getViewLayoutSize(index);
@@ -78,8 +79,8 @@ export class PdfEditorLayout extends Disposable {
 	layout(): void {
 		const { clientWidth: width, clientHeight: height } = this.container;
 		// Keep the last split sizes while hidden, but expose a zero-sized reading viewport.
-		this.split.element.hidden = !width || !height;
-		if (this.split.element.hidden || (this.width === width && this.height === height)) { return; }
+		this.split.el.hidden = !width || !height;
+		if (this.split.el.hidden || (this.width === width && this.height === height)) { return; }
 		this.width = width;
 		this.height = height;
 		this.split.layout(width, height);
@@ -91,10 +92,11 @@ export class PdfEditorLayout extends Disposable {
 		const layout = this;
 		this.split.addView({
 			element: pane.domNode,
+			onDidChange: Event.None,
 			get minimumSize() { return Math.min(minimumWidth, Math.floor(layout.width / 4)); },
 			maximumSize: maximumWidth,
 			preserveSize: true,
-			layout: (width, _offset, height) => {
+			layout: (width, _offset, height = 0) => {
 				pane.layout({ width, height });
 				layoutPane();
 			},

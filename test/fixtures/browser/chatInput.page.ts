@@ -131,6 +131,7 @@ import { CopyPasteController } from '../../../src/ash/editor/contrib/dropOrPaste
 import { ChatInputSessionLinkProvider } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/chatInputSessionLinkProvider.js';
 import { LinkDetector } from '../../../src/ash/editor/contrib/links/browser/links.js';
 import { CopyTextProvider } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/chatPasteProviders.js';
+import { ICodeEditorService } from '../../../src/ash/editor/browser/services/codeEditorService.js';
 import { registerCodeEditorServices } from '../../../src/ash/editor/test/browser/testCodeEditor.js';
 import { CodeEditorWidget } from '../../../src/ash/editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
@@ -224,7 +225,7 @@ declare global {
 		finishModelSelection(index: number, success: boolean): void;
 		switchModelSelectionInput(): void;
 		setWorkingSet(threadId: string, revision: string, repositories: ChatInputState['changesRepositories']): void;
-		finishPaste(): Promise<void>; dropState(): { text: string; pending: boolean; reads: readonly string[]; }; setDropSourceText(text: string): void; releaseDropRead(): void; replaceDropDraft(): void; inputSelection(): { anchor: number; active: number; }; changeTools(): void; setActiveFile(path?: string): void; setActiveDiff(original: string, modified: string, text?: string): void; setChanges(changes: ChatInputState['changes']): void; setChangesScope(scope: 'workspace' | 'conversation'): void; releaseWorkspaceChanges(changes: ChatInputState['changes']): void; workspaceChangesReads(): number; setChangesError(error: string): void; setVisible(visible: boolean): void; inputAccessibility(): string | undefined; contextAccessibility(): { help: string | undefined; content: string | undefined; }; setFooterPhase(phase: ChatInputState['phase'], error?: string): void; setContextUsage(available: boolean, capacity?: number, estimatedTokens?: number): void; setFooterStatus(visible: boolean): void; removeFooterStatus(): void; historyState(): unknown; holdNextHistoryRead(): void; releaseHistorySearch(query: string): void; addHistoryContext(): void; addDeferredContext(content: string): void; addDeferredImageContext(content: string): void; releaseReferencePreview(): void; setHistorySkill(digest: string): void; inputLinkAtCursor(): string | undefined; openInputLink(): Promise<unknown>; setSlashCommands(commands: ChatInputState['slashCommands']): void; refresh(): void; showQuestions(): void; showModels(): void; openModels(): void; setDescription(description: string | null): void; setModelsAvailable(available: boolean): void; modelState(): unknown; finishModelPreference(success: boolean): void; restoreProviderModels(): void; setImageCapability(capability: 'text' | 'image' | 'unknown'): void; appendToDraft(text: string): void; restoreCapturedDraft(): Promise<string | undefined>; setRetirement(retirement: ModelCatalogEntry['retirement']): void; dispose(): void; releaseFileSearch(index: number): void; releaseGitHubSearch(query: string): void; releaseContextSearch(query: string): void; releaseSymbolSearch(query: string): void; releaseInstructions(): void; changeContextSources(): void; disposeContextTerminal(): void; }; }
+		finishPaste(): Promise<void>; dropState(): { text: string; pending: boolean; reads: readonly string[]; }; setDropSourceText(text: string): void; releaseDropRead(): void; replaceDropDraft(): void; inputSelection(): { anchor: number; active: number; }; changeTools(): void; setActiveFile(path?: string): void; setActiveDiff(original: string, modified: string, text?: string): void; setChanges(changes: ChatInputState['changes']): void; setChangesScope(scope: 'workspace' | 'conversation'): void; releaseWorkspaceChanges(changes: ChatInputState['changes']): void; workspaceChangesReads(): number; setChangesError(error: string): void; setVisible(visible: boolean): void; inputAccessibility(): string | undefined; contextAccessibility(): { help: string | undefined; content: string | undefined; }; setFooterPhase(phase: ChatInputState['phase'], error?: string): void; setContextUsage(available: boolean, capacity?: number, estimatedTokens?: number): void; setFooterStatus(visible: boolean): void; removeFooterStatus(): void; historyState(): unknown; holdNextHistoryRead(): void; releaseHistorySearch(query: string): void; addHistoryContext(): void; addDeferredContext(content: string): void; addDeferredImageContext(content: string): void; releaseReferencePreview(): void; setHistorySkill(digest: string): void; inputLinkAtCursor(): string | undefined; openInputLink(): Promise<unknown>; setSlashCommands(commands: ChatInputState['slashCommands']): void; refresh(): void; showQuestions(allowCustom?: boolean): void; answerValue(): string | undefined; showModels(): void; openModels(): void; setDescription(description: string | null): void; setModelsAvailable(available: boolean): void; modelState(): unknown; finishModelPreference(success: boolean): void; restoreProviderModels(): void; setImageCapability(capability: 'text' | 'image' | 'unknown'): void; appendToDraft(text: string): void; restoreCapturedDraft(): Promise<string | undefined>; setRetirement(retirement: ModelCatalogEntry['retirement']): void; dispose(): void; releaseFileSearch(index: number): void; releaseGitHubSearch(query: string): void; releaseContextSearch(query: string): void; releaseSymbolSearch(query: string): void; releaseInstructions(): void; changeContextSources(): void; disposeContextTerminal(): void; }; }
 }
 
 const locale = new URLSearchParams(location.search).get('locale');
@@ -1001,7 +1002,7 @@ const delegate: ChatInputDelegate = {
 	},
 	listAgents: async () => [], selectAgent: () => { }, selectApprovalMode: async approvalMode => { state = { ...state, approvalMode, interaction: undefined }; part.render(state); recordDestination({ approvalMode }); },
 	openModelSettings: async () => { recordDestination({ settings: 'models' }); },
-	resolveInteraction: async response => { if (response.type === 'approval' || response.type === 'toolResultReview') document.querySelector('output')!.textContent = response.response.decision; else if (response.type === 'permissions') document.querySelector('output')!.textContent = JSON.stringify(response.response); },
+	resolveInteraction: async response => { if (response.type === 'approval' || response.type === 'toolResultReview') document.querySelector('output')!.textContent = response.response.decision; else if (response.type === 'permissions' || response.type === 'userInput') document.querySelector('output')!.textContent = JSON.stringify(response.response); },
 };
 const inlineCode = new URLSearchParams(location.search).has('inlineCode');
 const conversationDrop = new URLSearchParams(location.search).has('conversationDrop');
@@ -1471,13 +1472,15 @@ window.ashChatInputIntegration = {
 		part.render(state);
 	},
 	commandExplanations: () => commandExplanations.map(request => ({ resource: request.resource, command: request.command, aborted: request.signal?.aborted === true })),
-	showQuestions: () => part.render({
+	answerValue: () => services.get(ICodeEditorService).listCodeEditors().find(editor =>
+		editor.getDomNode()?.closest('[data-question-id="text"]'))?.getModel()?.getValue(),
+	showQuestions: (allowCustom = false) => part.render({
 		...state, interaction: {
 			requestId: 'questions', request: {
 				type: 'userInput', request: {
 					questions: [
 						{ id: 'text', header: 'Answer', question: 'Your answer', required: true, allowFreeForm: true },
-						{ id: 'choice', header: 'Choice', question: 'Your choice', required: true, allowFreeForm: false, options: [{ label: 'First', description: 'First option' }] },
+						{ id: 'choice', header: 'Choice', question: 'Your choice', required: true, allowFreeForm: allowCustom, options: [{ label: 'First', description: 'First option' }] },
 					]
 				}
 			},

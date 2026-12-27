@@ -1,10 +1,9 @@
-import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.js';
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import { scheduleAtNextAnimationFrame, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
-import { Direction, SerializableGrid, Sizing, type GridDescriptor, type ISerializableView, type IView } from '../../../../base/browser/ui/grid/grid.js';
+import { Direction, SerializableGrid, Sizing, type ISerializedGrid, type ISerializedNode, type ISerializableView, type IView } from '../../../../base/browser/ui/grid/grid.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import type { ISessionGridRestoreState, SessionGridNode } from './sessionGridState.js';
+import type { ISessionGridRestoreState, SessionGridSnapshot, SessionGridNode } from './sessionGridState.js';
 
 interface ISessionGridEntry {
 	readonly id: string;
@@ -14,13 +13,13 @@ interface ISessionGridEntry {
 /** Owns conversation geometry, independently of document editors and their tabs. */
 export class SessionGridLayout extends Disposable {
 	readonly element: HTMLElement;
-	private readonly _onDidChangeLayout = this._register(new Emitter<SessionGridNode>());
+	private readonly _onDidChangeLayout = this._register(new Emitter<SessionGridSnapshot>());
 	readonly onDidChangeLayout = this._onDidChangeLayout.event;
 	private readonly grid = this._register(new MutableDisposable<SerializableGrid<SessionGridItem>>());
 	private readonly gridListener = this._register(new MutableDisposable<IDisposable>());
 	private readonly restoreFrame = this._register(new MutableDisposable<IDisposable>());
 	private items: readonly SessionGridItem[] = [];
-	private savedLayout: SessionGridNode | undefined;
+	private savedLayout: SessionGridSnapshot | undefined;
 	private legacyWidths: ReadonlyMap<string, number> | undefined;
 	private restoring = false;
 	private restorePending = false;
@@ -43,7 +42,7 @@ export class SessionGridLayout extends Disposable {
 	}
 
 	/** Returns the last complete split tree when a save can safely replace the stored geometry. */
-	serialize(): SessionGridNode | undefined {
+	serialize(): SessionGridSnapshot | undefined {
 		if (this.changing || this.restorePending || this.restoring) return undefined;
 		return this.savedLayout;
 	}
@@ -98,7 +97,7 @@ export class SessionGridLayout extends Disposable {
 					for (const [index, item] of replacements.entries()) {
 						if (additions[index]) bindings.set(item.entry.id, additions[index]!);
 					}
-					const current = this.grid.value?.serialize() as SessionGridNode | undefined;
+					const current = this.grid.value?.serialize() as SessionGridSnapshot | undefined;
 					const descriptor = !reordered && current ? bindLayout(current, bindings) : undefined;
 					this.replaceGrid(descriptor ?? horizontalLayout(next, this.dimension?.width ?? next.length));
 					const included = descriptor ? [...bindings.values()] : next;
@@ -159,10 +158,11 @@ export class SessionGridLayout extends Disposable {
 		else this.scheduleRestore();
 	}
 
-	private replaceGrid(descriptor: GridDescriptor<SessionGridItem>): void {
+	private replaceGrid(descriptor: ISerializedGrid): void {
 		this.gridListener.clear();
 		this.grid.clear();
-		this.grid.value = new SerializableGrid(this.element, descriptor);
+		this.grid.value = SerializableGrid.deserialize(descriptor, { fromJSON: data => data as SessionGridItem });
+		this.element.append(this.grid.value.element);
 		this.gridListener.value = this.grid.value.onDidChange(() => this.captureLayout());
 		if (this.dimension) this.grid.value.layout(this.dimension.width, this.dimension.height);
 	}
@@ -176,7 +176,7 @@ export class SessionGridLayout extends Disposable {
 
 	private captureLayout(): void {
 		if (!this.persistLayout || this.changing || this.restorePending || this.restoring || this.grid.value?.hasMaximizedView() || !this.dimension?.width || !this.dimension.height || this.items.some(item => item.entry.id === 'empty')) return;
-		this.savedLayout = this.grid.value!.serialize() as SessionGridNode;
+		this.savedLayout = this.grid.value!.serialize() as SessionGridSnapshot;
 		this._onDidChangeLayout.fire(this.savedLayout);
 	}
 
@@ -191,8 +191,10 @@ export class SessionGridLayout extends Disposable {
 					const widths = this.items.map(item => this.legacyWidths!.get(item.entry.id) ?? this.grid.value!.getViewSize(item).width);
 					const total = widths.reduce((sum, width) => sum + width, 0);
 					this.savedLayout = {
-						type: 'branch', orientation: Orientation.HORIZONTAL, size: this.dimension!.width, priority: LayoutPriority.Normal,
-						children: this.items.map((item, index) => ({ type: 'leaf', data: { id: item.entry.id }, size: widths[index]! / total * this.dimension!.width, visible: true, priority: LayoutPriority.Normal })),
+						...this.dimension!, orientation: Orientation.HORIZONTAL,
+						root: { type: 'branch', size: this.dimension!.height, data: this.items.map((item, index) => ({
+							type: 'leaf', data: { id: item.entry.id }, size: widths[index]! / total * this.dimension!.width,
+						})) },
 					};
 					this.legacyWidths = undefined;
 				}
@@ -200,9 +202,7 @@ export class SessionGridLayout extends Disposable {
 					const bindings = new Map(this.items.map(item => [item.entry.id, item]));
 					const descriptor = bindLayout(this.savedLayout, bindings);
 					if (descriptor) {
-						// Scale before Grid applies live view minimums; adding resize deltas to
-						// stored pixel sizes would distort nested proportions on another viewport.
-						this.preserveFocus(() => this.replaceGrid(scaleLayout(descriptor, this.dimension!)));
+						this.preserveFocus(() => this.replaceGrid(descriptor));
 						if ([...layoutIds(this.savedLayout)].every(id => bindings.has(id))) this.restoring = false;
 					} else {
 						this.savedLayout = undefined;
@@ -232,45 +232,39 @@ class SessionGridItem implements ISerializableView {
 	get minimumHeight() { return this.entry.view.minimumHeight; }
 	get maximumHeight() { return this.entry.view.maximumHeight; }
 	get onDidChange() { return this.entry.view.onDidChange; }
-	layout(bounds: Parameters<IView['layout']>[0]): void {
-		this.entry.view.layout(bounds);
+	layout(...bounds: Parameters<IView['layout']>): void {
+		this.entry.view.layout(...bounds);
 	}
 	toJSON(): { readonly id: string; } { return { id: this.entry.id }; }
 }
 
-function horizontalLayout(items: readonly SessionGridItem[], width: number): GridDescriptor<SessionGridItem> {
-	return { type: 'branch', orientation: Orientation.HORIZONTAL, size: width, children: items.map(view => ({ type: 'leaf', view, size: width / items.length })) };
+function horizontalLayout(items: readonly SessionGridItem[], width: number): ISerializedGrid {
+	return { orientation: Orientation.HORIZONTAL, width, height: 1,
+		root: { type: 'branch', size: 1, data: items.map(data => ({ type: 'leaf', data, size: width / items.length })) } };
 }
 
-function bindLayout(node: SessionGridNode, bindings: ReadonlyMap<string, SessionGridItem>): GridDescriptor<SessionGridItem> | undefined {
-	if (node.type === 'leaf') {
-		const view = bindings.get(node.data.id);
-		return view ? { type: 'leaf', view, size: node.size, priority: node.priority } : undefined;
-	}
-	const children = node.children.map(child => bindLayout(child, bindings)).filter(child => child !== undefined);
-	return children.length ? { ...node, children } : undefined;
-}
-
-function layoutIds(node: SessionGridNode): Set<string> {
-	return new Set(node.type === 'leaf' ? [node.data.id] : node.children.flatMap(child => [...layoutIds(child)]));
-}
-
-function scaleLayout(node: GridDescriptor<SessionGridItem>, dimension: IDimension): GridDescriptor<SessionGridItem> {
-	if (node.type === 'leaf') return node;
-	const horizontal = node.orientation === Orientation.HORIZONTAL;
-	const available = horizontal ? dimension.width : dimension.height;
-	const total = node.children.reduce((sum, child) => sum + child.size, 0);
-	return {
-		...node, size: available,
-		children: node.children.map(child => {
-			const size = total > 0 ? child.size / total * available : available / node.children.length;
-			return { ...scaleLayout(child, horizontal ? { width: size, height: dimension.height } : { width: dimension.width, height: size }), size };
-		}),
+function bindLayout(layout: SessionGridSnapshot, bindings: ReadonlyMap<string, SessionGridItem>): ISerializedGrid | undefined {
+	const bind = (node: SessionGridNode): ISerializedNode[] => {
+		if (node.type === 'leaf') {
+			const view = bindings.get(node.data.id);
+			return view ? [{ type: 'leaf', data: view, size: node.size }] : [];
+		}
+		const data = node.data.flatMap(bind);
+		return data.length ? [{ ...node, data }] : [];
 	};
+	const [root] = bind(layout.root);
+	if (!root) return undefined;
+	return { ...layout, root };
 }
 
-function renameLayout(node: SessionGridNode, renames: ReadonlyMap<string, string>): SessionGridNode {
-	return node.type === 'leaf'
+function layoutIds(layout: SessionGridSnapshot): Set<string> {
+	const ids = (node: SessionGridNode): string[] => node.type === 'leaf' ? [node.data.id] : node.data.flatMap(ids);
+	return new Set(ids(layout.root));
+}
+
+function renameLayout(layout: SessionGridSnapshot, renames: ReadonlyMap<string, string>): SessionGridSnapshot {
+	const rename = (node: SessionGridNode): SessionGridNode => node.type === 'leaf'
 		? { ...node, data: { id: renames.get(node.data.id) ?? node.data.id } }
-		: { ...node, children: node.children.map(child => renameLayout(child, renames)) };
+		: { ...node, data: node.data.map(rename) };
+	return { ...layout, root: { ...layout.root, data: layout.root.data.map(rename) } };
 }

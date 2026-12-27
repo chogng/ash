@@ -153,6 +153,34 @@ suite('terminalSuggest browser component', () => {
 		await page.evaluate(() => window.ashTerminalInputIntegration.close());
 	});
 
+	test('late terminal suggestions preserve keyboard focus and accept only the chosen command', async () => {
+		const { page } = browserTests;
+		await prompt(page);
+		await page.evaluate(() => {
+			window.ashTerminalSuggestIntegration.history('echo second');
+			window.ashTerminalSuggestIntegration.provider([{ label: 'echo extension', replacementRange: [0, 3] }], [], true);
+		});
+		await confirmed(page, 'h');
+		const input = page.locator('.xterm-helper-textarea');
+		const popup = page.locator('.ash-terminal-suggest');
+		const selected = popup.getByRole('option', { selected: true });
+		await expect(popup.getByRole('option')).toHaveCount(2);
+		await expect.poll(() => page.evaluate(() => window.ashTerminalSuggestIntegration.providerRequests().length)).toBe(1);
+		const first = await selected.getAttribute('aria-label');
+		await input.press('ArrowDown');
+		const command = await selected.getAttribute('aria-label');
+		expect(command).not.toBe(first);
+		await page.evaluate(() => window.ashTerminalSuggestIntegration.releaseProvider());
+		await expect(popup.getByRole('option')).toHaveCount(3);
+		await expect(selected).toHaveAttribute('aria-label', command!);
+		await expect(input).toHaveAttribute('aria-activedescendant', (await selected.getAttribute('id'))!);
+		await expect(input).toBeFocused();
+		await input.press('Enter');
+		await expect(popup).toBeHidden();
+		await expect.poll(() => page.evaluate(() => window.ashTerminalInputIntegration.writes)).toEqual(['h', command!.slice(3)]);
+		await page.evaluate(() => window.ashTerminalInputIntegration.close());
+	});
+
 	test('automatic terminal suggestions discard late provider results after input and provider withdrawal', async function () {
 		const { page } = browserTests;
 
@@ -195,7 +223,7 @@ suite('terminalSuggest browser component', () => {
 			return { left: bounds.left >= parent.left, right: bounds.right <= parent.right + 1, top: bounds.top >= parent.top, bottom: bounds.bottom <= parent.bottom + 1 };
 		});
 		expect(geometry).toEqual({ left: true, right: true, top: true, bottom: true });
-		await expect(popup.locator('.ash-terminal-suggest-item').first()).toHaveAttribute('title', /echo long-history-/);
+		await expect(popup.locator('.stanza-editor-completion-item').first()).toHaveAttribute('title', /echo long-history-/);
 		await page.locator('.xterm-helper-textarea').press('Escape');
 		await expect(page.locator('.xterm-helper-textarea')).toHaveAttribute('aria-controls', 'original-owner');
 		await expect(page.locator('.xterm-helper-textarea')).toHaveAttribute('aria-autocomplete', 'none');

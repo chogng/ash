@@ -1,49 +1,53 @@
 import './gridview.css';
-import { type IDimension } from '../../dom.js';
+import { h, type IDimension } from '../../dom.js';
 import { type IPositionedRectangle } from '../../geometry.js';
 import { isFiniteNumber } from '../../../common/numbers.js';
-import { Emitter, type Event } from '../../../common/event.js';
-import { Disposable, DisposableStore, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
+import { Emitter, Event } from '../../../common/event.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../common/lifecycle.js';
 import { type Sash, type SashPresentation, type IBoundarySashes } from '../sash/sash.js';
 import { type IView as ISplitView, SplitView, LayoutPriority, Orientation, type ISplitViewStyles, type Sizing } from '../splitview/splitview.js';
-import { h } from '../../dom.js';
 
-export { Orientation, LayoutPriority } from '../splitview/splitview.js';
+export { Orientation, LayoutPriority, Sizing } from '../splitview/splitview.js';
 
 /** A leaf hosted by a GridView. */
+export interface IViewSize extends IDimension { }
+export interface IGridViewStyles extends ISplitViewStyles { }
+
 export interface IView {
+	readonly pathIndependentLayout?: boolean;
 	readonly element: HTMLElement;
 	readonly minimumWidth: number;
 	readonly maximumWidth: number;
 	readonly minimumHeight: number;
 	readonly maximumHeight: number;
-	readonly preferredWidth?: number;
+	readonly proportionalLayout?: boolean;
 	/** Views with higher priority absorb layout size changes first. May depend on the current composition. */
 	readonly priority?: LayoutPriority;
 	/** Whether the view can snap closed along its primary Grid axis. */
 	readonly snap?: boolean;
-	readonly onDidChange?: Event<void>;
-	layout(bounds: IPositionedRectangle): void;
+	readonly onDidChange: Event<IViewSize | undefined>;
+	layout(width: number, height: number, top: number, left: number): void;
 	setVisible?(visible: boolean): void;
 	/** Receives Grid-owned separators when this view is attached or its boundaries change; cleared on detach. */
 	setBoundarySashes?(sashes: IBoundarySashes): void;
 }
 
 export interface ISerializableView extends IView {
-	toJSON(): unknown;
+	toJSON(): object;
 }
 
 export interface IViewDeserializer<TView extends ISerializableView> {
 	fromJSON(data: unknown): TView;
 }
 
-export type GridLocation = readonly number[];
+export type GridLocation = number[];
 
 export interface Box extends IPositionedRectangle { }
 
 export interface GridLeafNode {
 	readonly view: IView;
 	readonly box: Box;
+	readonly weight?: number;
 	readonly cachedVisibleSize: number | undefined;
 	readonly maximized: boolean;
 }
@@ -51,53 +55,45 @@ export interface GridLeafNode {
 export interface GridBranchNode {
 	readonly children: GridNode[];
 	readonly box: Box;
+	readonly weight?: number;
 }
 
 export type GridNode = GridLeafNode | GridBranchNode;
 
-export type GridViewDescriptor<TView extends IView> =
-	| {
-		readonly type: 'leaf';
-		readonly view: TView;
-		readonly size: number;
-		readonly visible?: boolean;
-		readonly priority?: LayoutPriority;
-	}
-	| {
-		readonly type: 'branch';
-		readonly orientation: Orientation;
-		readonly size: number;
-		readonly children: readonly GridViewDescriptor<TView>[];
-		readonly priority?: LayoutPriority;
-	};
+export interface ISerializedLeafNode {
+	type: 'leaf';
+	data: unknown;
+	size: number;
+	visible?: boolean;
+	maximized?: boolean;
+}
 
-export type SerializedGridViewDescriptor =
-	| {
-		readonly type: 'leaf';
-		readonly data: unknown;
-		readonly size: number;
-		readonly visible: boolean;
-		readonly priority: LayoutPriority;
-	}
-	| {
-		readonly type: 'branch';
-		readonly orientation: Orientation;
-		readonly size: number;
-		readonly children: readonly SerializedGridViewDescriptor[];
-		readonly priority: LayoutPriority;
-	};
+export interface ISerializedBranchNode {
+	type: 'branch';
+	data: ISerializedNode[];
+	size: number;
+	visible?: boolean;
+}
 
-export type GridViewSizing =
-	| number
-	| { readonly type: 'distribute'; }
-	| { readonly type: 'split'; readonly index: number; }
-	| { readonly type: 'invisible'; readonly cachedVisibleSize: number; };
+export type ISerializedNode = ISerializedLeafNode | ISerializedBranchNode;
+
+export interface ISerializedGridView extends IViewSize {
+	root: ISerializedNode;
+	orientation: Orientation;
+}
+
+export function isGridBranchNode(node: GridNode): node is GridBranchNode {
+	return 'children' in node;
+}
 
 export interface IGridViewOptions {
+	/** Editor groups scale with the viewport. Shells can opt into priority-based allocation. */
+	readonly proportionalLayout?: boolean;
+	readonly document?: Document;
 	/** Optional presentation applied to every Grid-owned Sash. */
 	readonly sashPresentation?: SashPresentation;
 	/** Border applied to every SplitView boundary in the Grid. */
-	readonly styles?: ISplitViewStyles;
+	readonly styles?: IGridViewStyles;
 	/** Whether hidden snap views remain recoverable from an outer Grid edge. Defaults to false. */
 	readonly edgeSnapping?: boolean;
 	/** Preserve split weights across viewport constraints and serialize those weights. */
@@ -116,21 +112,10 @@ interface ParentLink {
 	readonly index: number;
 }
 
-interface GridNodeHost {
-	readonly preserveSplitWeights: boolean;
-	readonly container: HTMLElement;
-	readonly sashPresentation: SashPresentation;
-	readonly styles: ISplitViewStyles | undefined;
-	ownSplitView(splitView: SplitView): SplitView;
-	registerEvent(disposable: IDisposable): void;
-	createNode(descriptor: GridViewDescriptor<IView>): LayoutNode;
-	handleSplitViewChange(): void;
-	handleSashChange(): void;
-	handleSashReset(branch: BranchNode, boundaryIndex: number): void;
-}
+abstract class LayoutNode extends Disposable {
+	constructor(readonly initialSize: number) { super(); }
 
-abstract class LayoutNode {
-	constructor(readonly initialSize: number) { }
+	abstract get proportionalLayout(): boolean;
 
 	abstract readonly element: HTMLElement;
 	parent: ParentLink | undefined;
@@ -138,7 +123,7 @@ abstract class LayoutNode {
 	height = 0;
 	top = 0;
 	left = 0;
-	priority: LayoutPriority = LayoutPriority.Normal;
+	get priority(): LayoutPriority { return LayoutPriority.Normal; }
 
 	abstract get minimumWidth(): number;
 	abstract get maximumWidth(): number;
@@ -161,16 +146,22 @@ class LeafNode extends LayoutNode {
 		public visible: boolean,
 		initialSize: number,
 		private readonly canNotifyVisibility: () => boolean,
+		refresh: (size?: IViewSize) => void,
 	) {
 		super(initialSize);
+		this._register(view.onDidChange(refresh));
+		this._register(toDisposable(() => view.setBoundarySashes?.({})));
 	}
 
+	linkedWidth?: LeafNode;
+	linkedHeight?: LeafNode;
+	override get priority(): LayoutPriority { return this.view.priority ?? LayoutPriority.Normal; }
+	get proportionalLayout(): boolean { return this.view.proportionalLayout ?? true; }
 	get element(): HTMLElement { return this.view.element; }
-	get minimumWidth(): number { return this.view.minimumWidth; }
-	get maximumWidth(): number { return this.view.maximumWidth; }
-	get minimumHeight(): number { return this.view.minimumHeight; }
-	get maximumHeight(): number { return this.view.maximumHeight; }
-	get preferredWidth(): number | undefined { return this.view.preferredWidth; }
+	get minimumWidth(): number { return this.linkedWidth ? Math.max(this.view.minimumWidth, this.linkedWidth.view.minimumWidth) : this.view.minimumWidth; }
+	get maximumWidth(): number { return this.linkedWidth ? Math.min(this.view.maximumWidth, this.linkedWidth.view.maximumWidth) : this.view.maximumWidth; }
+	get minimumHeight(): number { return this.linkedHeight ? Math.max(this.view.minimumHeight, this.linkedHeight.view.minimumHeight) : this.view.minimumHeight; }
+	get maximumHeight(): number { return this.linkedHeight ? Math.min(this.view.maximumHeight, this.linkedHeight.view.maximumHeight) : this.view.maximumHeight; }
 	isVisible(): boolean { return this.visible; }
 
 	override setBoundarySashes(sashes: BoundarySashes): void {
@@ -201,7 +192,7 @@ class LeafNode extends LayoutNode {
 		this.height = height;
 		this.top = top;
 		this.left = left;
-		this.view.layout({ width, height, top, left });
+		this.view.layout(width, height, top, left);
 	}
 
 	invalidateLayout(): void {
@@ -209,40 +200,73 @@ class LeafNode extends LayoutNode {
 	}
 }
 
+export interface INodeDescriptor {
+	node: BranchNode | LeafNode;
+	visible?: boolean;
+}
+
 class BranchNode extends LayoutNode {
+	readonly children: LayoutNode[];
 	readonly element: HTMLElement;
-	readonly children: readonly LayoutNode[];
-	readonly splitView: SplitView;
+	readonly splitView: SplitView<number>;
 	private boundarySashes: BoundarySashes = {};
 	private edgeSnapping = false;
 
 	constructor(
 		readonly orientation: Orientation,
-		descriptors: readonly GridViewDescriptor<IView>[],
-		priority: LayoutPriority,
 		initialSize: number,
-		host: GridNodeHost,
+		container: HTMLElement,
+		options: IGridViewOptions,
+		descriptors: INodeDescriptor[] = [],
 	) {
 		super(initialSize);
-		this.priority = priority;
-		this.splitView = host.ownSplitView(new SplitView(
-			host.container,
-			{ proportionalLayout: false, preserveSplitWeights: host.preserveSplitWeights, orientation: orientation, sashPresentation: host.sashPresentation, styles: host.styles },
-		));
-		this.element = this.splitView.element;
-		this.children = descriptors.map((descriptor) => host.createNode(descriptor));
-		for (const [index, child] of this.children.entries()) {
-			child.parent = { branch: this, index };
-			this.splitView.addView(new AxisView(child, orientation), descriptorSizing(descriptors[index]!));
-		}
-		this.updateBoundarySashes();
-		this.tryLink2x2Sashes(host);
-		host.registerEvent(this.splitView.onDidChangeViewSizes(() => host.handleSplitViewChange()));
-		host.registerEvent(this.splitView.onDidSashChange(() => host.handleSashChange()));
-		host.registerEvent(this.splitView.onDidSashReset((boundaryIndex) => {
-			this.resetSash(boundaryIndex);
-			host.handleSashReset(this, boundaryIndex);
+		this.children = descriptors.map(child => child.node);
+		this.reindex();
+		const views = descriptors.map(({ node, visible }) => ({
+			view: new AxisView(node, orientation), size: node.initialSize, visible: visible ?? node.isVisible(),
 		}));
+		this.splitView = this._register(new SplitView<number>(container, {
+			...options, orientation,
+			descriptor: { views, size: views.reduce((sum, item) => item.visible ? sum + item.size : sum, 0) },
+		}));
+		this.element = this.splitView.el;
+		this.updateBoundarySashes();
+	}
+
+	override get priority(): LayoutPriority {
+		const priorities = this.children.map(child => child.priority);
+		return priorities.includes(LayoutPriority.High) ? LayoutPriority.High : priorities.includes(LayoutPriority.Low) ? LayoutPriority.Low : LayoutPriority.Normal;
+	}
+
+	get proportionalLayout(): boolean { return this.children.every(child => child.proportionalLayout); }
+
+	splice(index: number, count: number, children: readonly { node: LayoutNode; sizing: number | Sizing; }[]): void {
+		this.children.splice(index, count, ...children.map(child => child.node));
+		this.reindex();
+		this.splitView.spliceViews(index, count, children.map(({ node, sizing }) => ({
+			view: new AxisView(node, this.orientation),
+			sizing: !node.isVisible() && typeof sizing === 'number' ? { type: 'invisible', cachedVisibleSize: sizing } : sizing,
+		})));
+		this.updateBoundarySashes();
+	}
+
+	move(from: number, to: number): void {
+		const [node] = this.children.splice(from, 1);
+		this.children.splice(to, 0, node!);
+		this.reindex();
+		this.splitView.moveView(from, to);
+		this.updateBoundarySashes();
+	}
+
+	swap(from: number, to: number): void {
+		[this.children[from], this.children[to]] = [this.children[to]!, this.children[from]!];
+		this.reindex();
+		this.splitView.swapViews(from, to);
+		this.updateBoundarySashes();
+	}
+
+	private reindex(): void {
+		for (const [index, child] of this.children.entries()) child.parent = { branch: this, index };
 	}
 
 	get minimumWidth(): number {
@@ -291,7 +315,6 @@ class BranchNode extends LayoutNode {
 	}
 
 	override setEdgeSnapping(enabled: boolean): void {
-		if (this.edgeSnapping === enabled) return;
 		this.edgeSnapping = enabled;
 		for (const child of this.children) child.setEdgeSnapping(enabled);
 		this.updateSplitViewEdgeSnappingEnablement();
@@ -321,58 +344,48 @@ class BranchNode extends LayoutNode {
 		);
 	}
 
-	private resetSash(boundaryIndex: number): void {
-		// Grid owns view preferences; SplitView keeps the reset constrained to the adjacent pair.
-		const beforeIndex = this.findVisibleChild(boundaryIndex, -1);
-		const afterIndex = this.findVisibleChild(boundaryIndex + 1, 1);
-		if (beforeIndex === undefined || afterIndex === undefined) return;
-		const before = this.children[beforeIndex];
-		const after = this.children[afterIndex];
-		const beforeWidth = this.orientation === Orientation.HORIZONTAL && before instanceof LeafNode
-			? before.preferredWidth
-			: undefined;
-		const afterWidth = this.orientation === Orientation.HORIZONTAL && after instanceof LeafNode
-			? after.preferredWidth
-			: undefined;
-		const total = this.splitView.getViewSize(beforeIndex) + this.splitView.getViewSize(afterIndex);
-		const leadingSize = beforeWidth !== undefined
-			? Math.round(beforeWidth)
-			: afterWidth !== undefined
-				? total - Math.round(afterWidth)
-				: undefined;
-		this.splitView.resetSash(boundaryIndex, leadingSize);
-	}
-
-	private findVisibleChild(start: number, step: -1 | 1): number | undefined {
-		for (let index = start; index >= 0 && index < this.children.length; index += step) {
-			if (this.splitView.isViewVisible(index)) return index;
-		}
-		return undefined;
-	}
-
 	private updateBoundarySashes(): void {
+		const sashes = this.splitView.sashes;
 		for (const [index, child] of this.children.entries()) {
 			child.setBoundarySashes({
 				start: this.boundarySashes.orthogonalStart,
 				end: this.boundarySashes.orthogonalEnd,
-				orthogonalStart: index === 0 ? this.boundarySashes.start : this.splitView.getSash(index - 1),
-				orthogonalEnd: index === this.children.length - 1 ? this.boundarySashes.end : this.splitView.getSash(index),
+				orthogonalStart: index === 0 ? this.boundarySashes.start : sashes[index - 1],
+				orthogonalEnd: index === this.children.length - 1 ? this.boundarySashes.end : sashes[index],
 			});
 		}
 	}
 
-	private tryLink2x2Sashes(host: GridNodeHost): void {
+	tryLink2x2Sashes(links: DisposableStore): void {
 		if (this.children.length !== 2) return;
 		const [first, second] = this.children;
 		if (!(first instanceof BranchNode) || !(second instanceof BranchNode)) return;
 		if (first.orientation !== second.orientation || first.children.length !== 2 || second.children.length !== 2) return;
 		if (first.splitView.getViewSize(0) !== second.splitView.getViewSize(0)) return;
-		const firstSash = first.splitView.getSash(0);
-		const secondSash = second.splitView.getSash(0);
+		const firstSash = first.splitView.sashes[0];
+		const secondSash = second.splitView.sashes[0];
 		if (!firstSash || !secondSash) return;
+		const [a, b] = first.children;
+		const [c, d] = second.children;
+		if (!(a instanceof LeafNode && b instanceof LeafNode && c instanceof LeafNode && d instanceof LeafNode)) return;
+		if (![a, b, c, d].every(node => node.visible)) return;
+		const [right, below] = first.orientation === Orientation.HORIZONTAL ? [b, c] : [c, b];
+		const compatibleWidth = (x: LeafNode, y: LeafNode) => x.minimumWidth <= y.maximumWidth && y.minimumWidth <= x.maximumWidth;
+		const compatibleHeight = (x: LeafNode, y: LeafNode) => x.minimumHeight <= y.maximumHeight && y.minimumHeight <= x.maximumHeight;
+		if (!compatibleWidth(a, below) || !compatibleWidth(right, d) || !compatibleHeight(a, right) || !compatibleHeight(below, d)) return;
+		// Matching edges must agree on both their minimum and maximum, even on a window resize.
+		const link = (x: LeafNode, y: LeafNode, axis: 'linkedWidth' | 'linkedHeight') => {
+			x[axis] = y;
+			y[axis] = x;
+		};
+		link(a, below, 'linkedWidth');
+		link(right, d, 'linkedWidth');
+		link(a, right, 'linkedHeight');
+		link(below, d, 'linkedHeight');
 		firstSash.linkedSash = secondSash;
 		secondSash.linkedSash = firstSash;
-		host.registerEvent(toDisposable(() => {
+		links.add(toDisposable(() => {
+			for (const node of [a, b, c, d]) node.linkedWidth = node.linkedHeight = undefined;
 			if (firstSash.linkedSash === secondSash) firstSash.linkedSash = undefined;
 			if (secondSash.linkedSash === firstSash) secondSash.linkedSash = undefined;
 		}));
@@ -380,7 +393,7 @@ class BranchNode extends LayoutNode {
 
 	private updateSplitViewEdgeSnappingEnablement(): void {
 		const root = this.rootNode();
-		const offset = this.orientation === Orientation.HORIZONTAL ? this.left : this.top;
+		const offset = this.orientation === Orientation.HORIZONTAL ? this.left - root.left : this.top - root.top;
 		const size = this.orientation === Orientation.HORIZONTAL ? this.width : this.height;
 		const absoluteSize = this.orientation === Orientation.HORIZONTAL ? root.width : root.height;
 		this.splitView.startSnappingEnabled = this.edgeSnapping || offset > 0;
@@ -394,15 +407,17 @@ class BranchNode extends LayoutNode {
 	}
 }
 
-class AxisView implements ISplitView {
+class AxisView implements ISplitView<number> {
+	readonly onDidChange = Event.None;
 	constructor(
 		readonly node: LayoutNode,
 		readonly orientation: Orientation,
 	) { }
 
 	get element(): HTMLElement { return this.node.element; }
+	get proportionalLayout(): boolean { return this.node.proportionalLayout; }
 	get priority(): LayoutPriority {
-		return this.node instanceof LeafNode ? this.node.view.priority ?? this.node.priority : this.node.priority;
+		return this.node.priority;
 	}
 	get minimumSize(): number {
 		return this.orientation === Orientation.HORIZONTAL
@@ -421,7 +436,7 @@ class AxisView implements ISplitView {
 		return this.node instanceof BranchNode ? 'visible' : 'hidden';
 	}
 
-	layout(size: number, offset: number, orthogonalSize: number): void {
+	layout(size: number, offset: number, orthogonalSize = 0): void {
 		const parent = this.node.parent?.branch;
 		const parentTop = parent?.top ?? 0;
 		const parentLeft = parent?.left ?? 0;
@@ -447,59 +462,84 @@ class AxisView implements ISplitView {
 export class GridView extends Disposable {
 	readonly element: HTMLDivElement;
 	private _sashPresentation: SashPresentation;
-	private readonly styles: ISplitViewStyles | undefined;
-	private readonly treeResources = this._register(new DisposableStore());
+	private styles: ISplitViewStyles | undefined;
+	private _boundarySashes: IBoundarySashes = {};
+	private readonly nodes = this._register(new DisposableMap<LayoutNode, DisposableStore>());
+	private readonly links = this._register(new DisposableStore());
+	private readonly _onDidScroll = this._register(new Emitter<void>());
+	readonly onDidScroll = this._onDidScroll.event;
 	private readonly leaves = new Map<IView, LeafNode>();
-	private readonly _onDidChange = this._register(new Emitter<void>());
+	private readonly added = new Set<LeafNode>();
+	private readonly _onDidChange = this._register(new Emitter<IViewSize | undefined>());
 	private readonly _onDidSashChange = this._register(new Emitter<void>());
 	private readonly _onDidSashReset = this._register(new Emitter<GridLocation>());
+	private readonly _onWillChangeViewMaximized = this._register(new Emitter<boolean>());
+	readonly onWillChangeViewMaximized = this._onWillChangeViewMaximized.event;
 	private readonly _onDidChangeViewMaximized = this._register(new Emitter<boolean>());
-	private maximized: { readonly view: IView; readonly restore: GridViewDescriptor<IView>; } | undefined;
+	private maximized: { readonly view: IView; readonly restore: (() => void)[]; } | undefined;
 	private root!: BranchNode;
 	private layoutWidth = 0;
 	private layoutHeight = 0;
+	private layoutTop = 0;
+	private layoutLeft = 0;
 	private didLayout = false;
 	private layingOut = false;
 	private rebuilding = false;
 	private _edgeSnapping: boolean;
-	private readonly preserveSplitWeights: boolean;
+	private readonly options: IGridViewOptions;
 
-	readonly onDidChange: Event<void> = this._onDidChange.event;
+	readonly onDidChange: Event<IViewSize | undefined> = this._onDidChange.event;
 	/** Ash extension: the current tree has completed a user sash resize. */
 	readonly onDidSashChange: Event<void> = this._onDidSashChange.event;
 	readonly onDidSashReset: Event<GridLocation> = this._onDidSashReset.event;
 	readonly onDidChangeViewMaximized: Event<boolean> = this._onDidChangeViewMaximized.event;
 
-	static deserialize<TView extends ISerializableView>(
-		container: HTMLElement,
-		descriptor: unknown,
-		deserializer: IViewDeserializer<TView>,
-		options: IGridViewOptions = {},
-	): GridView {
-		const normalized = validateSerializedGridViewDescriptor(descriptor);
-		return new GridView(
-			container,
-			deserializeGridViewDescriptor(normalized, deserializer),
-			options,
-		);
+	static deserialize<T extends ISerializableView>(json: ISerializedGridView, deserializer: IViewDeserializer<T>, options: IGridViewOptions = {}): GridView {
+		// VS Code also accepts descriptors without an explicit root cross-axis size.
+		if (json?.root && json.root.size === undefined) {
+			json = { ...json, root: { ...json.root, size: json.orientation === Orientation.HORIZONTAL ? json.height : json.width } };
+		}
+		validateGrid(json);
+		let owner = options.document;
+		let maximized: IView | undefined;
+		const seen = new Set<T>();
+		const revive = (node: ISerializedNode): ISerializedNode => {
+			if (node.type === 'branch') return { ...node, data: node.data.map(revive) };
+			const view = deserializer.fromJSON(node.data);
+			if (seen.has(view)) throw new Error('GridView cannot contain the same view twice');
+			seen.add(view);
+			validateViewConstraints(view);
+			owner ??= view.element.ownerDocument;
+			if (node.maximized) maximized = view;
+			return { ...node, data: view };
+		};
+		const root = revive(json.root);
+		const grid = new GridView({ ...options, document: owner });
+		try {
+			grid.rebuild({ ...json, root });
+			if (maximized) {
+				grid.maximized = { view: maximized, restore: [() => {
+					for (const leaf of [...grid.leaves.values()].reverse()) grid.updateVisibility(leaf, true);
+				}] };
+			}
+			return grid;
+		} catch (error) {
+			grid.dispose();
+			throw error;
+		}
 	}
 
-	constructor(
-		container: HTMLElement,
-		descriptor: GridViewDescriptor<IView>,
-		options: IGridViewOptions = {},
-	) {
+	constructor(options: IGridViewOptions = {}) {
 		super();
-		const ownerDocument = container.ownerDocument;
+		const ownerDocument = options.document ?? document;
 		this.element = h(ownerDocument, 'div');
 		this.element.className = 'ash-grid ash-grid-view';
 		this._sashPresentation = options.sashPresentation;
 		this.styles = options.styles;
 		this._edgeSnapping = options.edgeSnapping ?? false;
-		this.preserveSplitWeights = options.preserveSplitWeights ?? false;
+		this.options = options;
 		this._register(toDisposable(() => this.element.remove()));
-		container.append(this.element);
-		this.rebuild(normalizeRootDescriptor(descriptor));
+		this.root = this.createBranch(Orientation.VERTICAL, 0);
 	}
 
 	get orientation(): Orientation {
@@ -511,25 +551,17 @@ export class GridView extends Disposable {
 			return;
 		}
 		this.exitMaximizedView();
-		const descriptor = this.snapshot();
-		const previousSize = this.root.orientation === Orientation.HORIZONTAL ? this.width : this.height;
+		const previousSize = this.orientation === Orientation.HORIZONTAL ? this.width : this.height;
 		const nextSize = orientation === Orientation.HORIZONTAL ? this.width : this.height;
 		const scale = previousSize > 0 && nextSize > 0 ? nextSize / previousSize : 1;
-		// Descriptor sizes belong to the parent's axis. Rotate each branch and
-		// scale its children on that axis, including the cached sizes of hidden leaves.
-		const rotate = (node: GridViewDescriptor<IView>, size: number, childScale: number): GridViewDescriptor<IView> => {
-			if (node.type === 'leaf') {
-				return { ...node, size };
-			}
-			return {
-				...node,
-				size,
-				orientation: orthogonal(node.orientation),
-				children: node.children.map(child => rotate(child, child.size * childScale, 1 / childScale)),
-			};
+		// Rotating the root rotates every nested axis, including cached hidden sizes.
+		const rotate = (node: ISerializedNode, factor: number): void => {
+			node.size *= factor;
+			if (node.type === 'branch') for (const child of node.data) rotate(child, 1 / factor);
 		};
-		this.rebuild(rotate(descriptor, this.didLayout ? nextSize : descriptor.size, scale));
-		this._onDidChange.fire();
+		const tree = this.snapshot();
+		rotate(tree.root, 1 / scale);
+		this.rebuild({ ...tree, orientation });
 	}
 
 	get width(): number { return this.root.width; }
@@ -540,6 +572,20 @@ export class GridView extends Disposable {
 	get maximumHeight(): number { return this.root.maximumHeight; }
 	get edgeSnapping(): boolean { return this._edgeSnapping; }
 	get sashPresentation(): SashPresentation { return this._sashPresentation; }
+
+	get boundarySashes(): IBoundarySashes { return this._boundarySashes; }
+
+	set boundarySashes(sashes: IBoundarySashes) {
+		this._boundarySashes = sashes;
+		this.root.setBoundarySashes(this.orientation === Orientation.HORIZONTAL
+			? { start: sashes.left, end: sashes.right, orthogonalStart: sashes.top, orthogonalEnd: sashes.bottom }
+			: { start: sashes.top, end: sashes.bottom, orthogonalStart: sashes.left, orthogonalEnd: sashes.right });
+	}
+
+	style(styles: ISplitViewStyles): void {
+		this.styles = styles;
+		for (const [node] of this.nodes) if (node instanceof BranchNode) node.splitView.style(styles);
+	}
 
 	set edgeSnapping(enabled: boolean) {
 		if (this._edgeSnapping === enabled) return;
@@ -552,11 +598,13 @@ export class GridView extends Disposable {
 		this.root.setSashPresentation(presentation);
 	}
 
-	layout(width: number, height: number): void {
+	layout(width: number, height: number, top = 0, left = 0): void {
 		assertDimension(width, 'width');
 		assertDimension(height, 'height');
 		this.layoutWidth = width;
 		this.layoutHeight = height;
+		this.layoutTop = top;
+		this.layoutLeft = left;
 		this.didLayout = true;
 		this.layingOut = true;
 		try {
@@ -565,134 +613,155 @@ export class GridView extends Disposable {
 			for (const leaf of this.leaves.values()) {
 				leaf.invalidateLayout();
 			}
-			this.root.layout(width, height, 0, 0);
+			this.root.layout(width, height, top, left);
 		} finally {
 			this.layingOut = false;
 		}
 	}
 
-	addView(view: IView, sizing: GridViewSizing, location: GridLocation): void {
-		if (this.leaves.has(view)) {
-			throw new Error('GridView cannot contain the same view twice');
-		}
-		validateViewConstraints(view);
+	addView(view: IView, sizing: number | Sizing, location: GridLocation): void {
 		this.exitMaximizedView();
-		const [parentLocation, index] = splitLocation(location);
-		const runtimeParent = this.node(parentLocation);
-		let descriptor = this.snapshot();
-		const parent = descriptorNode(descriptor, parentLocation);
-		const leaf = createAddedLeaf(view, sizing, runtimeParent);
-		let existingSizes: number[];
-		if (parent.type === 'branch') {
-			existingSizes = parent.children.map(child => child.size);
-			assertInsertionIndex(index, parent.children.length);
-			const children = [...parent.children];
-			if (typeof sizing !== 'number' && sizing.type === 'split') {
-				const target = children[sizing.index];
-				if (!target) throw new RangeError('GridView split target is out of range');
-				const splitSize = target.size / 2;
-				children[sizing.index] = { ...target, size: splitSize };
-				leaf.size = splitSize;
-			}
-			children.splice(index, 0, leaf);
-			descriptor = replaceDescriptorNode(
-				descriptor,
-				parentLocation,
-				{ ...parent, children },
-			);
-		} else {
-			if (index !== 0 && index !== 1) {
-				throw new RangeError('GridView nested insertion index must be 0 or 1');
-			}
-			const orientation = orthogonal(runtimeParent.parent?.branch.orientation ?? this.root.orientation);
-			const existingSize = orientation === Orientation.HORIZONTAL
-				? runtimeParent.width
-				: runtimeParent.height;
-			const childSize = existingSize > 0 ? existingSize : parent.size;
-			existingSizes = [childSize];
-			const existing = { ...parent, size: childSize };
-			if (typeof sizing !== 'number' && sizing.type === 'split') {
-				existing.size = childSize / 2;
-				leaf.size = childSize / 2;
-			}
-			const children = index === 0 ? [leaf, existing] : [existing, leaf];
-			descriptor = replaceDescriptorNode(descriptor, parentLocation, {
-				type: 'branch',
-				orientation,
-				size: parent.size,
-				children,
-				priority: parent.priority,
-			});
-		}
-		this.rebuild(descriptor, typeof sizing !== 'number' && sizing.type === 'distribute' ? view : undefined);
-		if (typeof sizing === 'number' && this.didLayout) {
-			const added = this.leaf(view);
-			const wasLayingOut = this.layingOut;
-			this.layingOut = true;
-			try {
-				const branch = added.parent!.branch;
-				let previousIndex = 0;
-				// Rebuild mounts a complete tree. Restore the previous sibling requests
-				// before assigning the new pane, so insertion only consumes available
-				// space from the trailing siblings instead of changing every ratio.
-				for (const [childIndex, child] of branch.children.entries()) {
-					if (child === added) continue;
-					if (previousIndex < existingSizes.length - 1) branch.splitView.resizeView(childIndex, existingSizes[previousIndex]!);
-					previousIndex++;
-				}
-				branch.splitView.resizeView(added.parent!.index, sizing);
-			} finally {
-				this.layingOut = wasLayingOut;
-			}
-		}
-		this._onDidChange.fire();
+		this.mutate(() => this.insertView(view, sizing, location));
 	}
 
-	removeView(location: GridLocation): IView {
+	private insertView(view: IView, sizing: number | Sizing, location: GridLocation): void {
+		if (this.leaves.has(view)) throw new Error('GridView cannot contain the same view twice');
+		validateViewConstraints(view);
+		if (typeof sizing === 'number') assertDimension(sizing, 'added view size');
+		else if (sizing.type === 'invisible') assertDimension(sizing.cachedVisibleSize, 'added view cached visible size');
+		const [parentLocation, index] = splitLocation(location);
+		const parent = this.node(parentLocation);
+		assertInsertionIndex(index, parent instanceof BranchNode ? parent.children.length : 1);
+		if (typeof sizing !== 'number' && sizing.type === 'auto') {
+			sizing = parent instanceof BranchNode && parent.splitView.areViewsDistributed()
+				? { type: 'distribute' } : { type: 'split', index: sizing.index };
+		}
+		if (parent instanceof BranchNode && typeof sizing !== 'number' && sizing.type === 'split') {
+			assertChildIndex(sizing.index, parent.children.length);
+		}
+		const visible = typeof sizing === 'number' || sizing.type !== 'invisible';
+		const leaf = this.createLeaf(view, initialViewSize(sizing, parent), visible);
+		let branch: BranchNode;
+		if (parent instanceof BranchNode) {
+			branch = parent;
+		} else {
+			// Split one leaf in place, retaining its share of the outer split.
+			const outer = parent.parent!;
+			const size = outer.branch.splitView.getViewLayoutSize(outer.index);
+			branch = this.createBranch(orthogonal(outer.branch.orientation), size);
+			const length = (branch.orientation === Orientation.HORIZONTAL ? parent.width : parent.height) || size;
+			branch.splice(0, 0, [{ node: parent, sizing: nodeSizing(parent, typeof sizing === 'number' ? Math.max(0, length - sizing) : length) }]);
+			outer.branch.splice(outer.index, 1, [{ node: branch, sizing: size }]);
+		}
+		const request = !(parent instanceof BranchNode) && typeof sizing !== 'number' && sizing.type === 'split'
+			? { type: 'split' as const, index: 0 } : sizing;
+		branch.splice(index, 0, [{ node: leaf, sizing: request }]);
+		if (typeof sizing === 'number') {
+			branch.splitView.resizeView(index, sizing);
+		} else if (sizing.type === 'distribute') {
+			branch.splitView.distributeViewSizes();
+		}
+	}
+
+	removeView(location: GridLocation, sizing?: Extract<Sizing, { type: 'distribute' | 'auto' }>): IView {
+		const distribute = sizing?.type === 'auto' ? 'auto' : sizing?.type === 'distribute';
 		this.exitMaximizedView();
 		const leaf = this.leafAt(location);
-		if (this.leaves.size === 1) {
-			throw new Error('GridView cannot remove its last view');
-		}
-		let descriptor = this.snapshot();
-		const [parentLocation, index] = splitLocation(location);
-		const parent = descriptorNode(descriptor, parentLocation);
-		if (parent.type !== 'branch' || parent.children[index]?.type !== 'leaf') {
-			throw new Error('GridView location does not identify a leaf');
-		}
-		const children = parent.children.filter((_, childIndex) => childIndex !== index);
-		descriptor = replaceDescriptorNode(
-			descriptor,
-			parentLocation,
-			{ ...parent, children },
-		);
-		this.rebuild(normalizeDescriptor(descriptor, true));
-		leaf.view.element.remove();
-		this._onDidChange.fire();
+		if (this.leaves.size === 1) throw new Error('GridView cannot remove its last view');
+		this.mutate(() => this.detachLeaf(leaf, distribute));
 		return leaf.view;
+	}
+
+	private detachLeaf(leaf: LeafNode, distribute: boolean | 'auto'): void {
+		const { branch, index } = leaf.parent!;
+		const evenly = distribute === 'auto' ? branch.splitView.areViewsDistributed() : distribute;
+		const share = distribute === 'auto' && !evenly ? branch.splitView.getViewSize(index) : 0;
+		branch.splice(index, 1, []);
+		if (share && branch.children.length) {
+			const target = Math.max(0, index - 1);
+			branch.splitView.resizeView(target, branch.splitView.getViewSize(target) + share);
+		}
+		this.leaves.delete(leaf.view);
+		this.nodes.deleteAndDispose(leaf);
+		leaf.element.remove();
+		if (evenly && branch.children.length > 1) branch.splitView.distributeViewSizes();
+		this.collapse(branch);
+	}
+
+	/** Resolve the destination after collapsing the source branch. Observers see only the final tree. */
+	relocateView(source: GridLocation, destination: () => { location: GridLocation; sizing: number | Sizing; }, distribute: boolean | 'auto' = false): void {
+		this.exitMaximizedView();
+		const leaf = this.leafAt(source);
+		if (this.leaves.size === 1) throw new Error('GridView cannot move its last view');
+		const previous = this.snapshot();
+		let failure: { error: unknown; } | undefined;
+		this.mutate(() => {
+			this.detachLeaf(leaf, distribute);
+			try {
+				const { location, sizing } = destination();
+				this.insertView(leaf.view, sizing, location);
+			} catch (error) {
+				// Index paths can become invalid when a singleton branch is promoted.
+				this.installRoot(previous);
+				failure = { error };
+			}
+		});
+		if (failure) throw failure.error;
+	}
+
+	/** Promote singleton branches and join adjacent splits along the same axis. */
+	private collapse(branch: BranchNode): void {
+		if (branch.children.length > 1) return;
+		const child = branch.children[0];
+		if (!branch.parent) {
+			if (child instanceof BranchNode) {
+				child.parent = undefined;
+				child.setBoundarySashes({});
+				this.element.append(child.element);
+				this.root = child;
+				this.nodes.deleteAndDispose(branch);
+			}
+			return;
+		}
+		const { branch: outer, index } = branch.parent;
+		const replacement = child instanceof BranchNode
+			? child.children.map((node, i) => ({ node, sizing: nodeSizing(node, child.splitView.getViewLayoutSize(i)) }))
+			: child ? [{ node: child, sizing: nodeSizing(child, outer.splitView.getViewLayoutSize(index)) }] : [];
+		outer.splice(index, 1, replacement);
+		this.nodes.deleteAndDispose(branch);
+		if (child instanceof BranchNode) this.nodes.deleteAndDispose(child);
+		this.collapse(outer);
 	}
 
 	moveView(parentLocation: GridLocation, from: number, to: number): void {
 		this.exitMaximizedView();
-		let descriptor = this.snapshot();
-		const parent = descriptorNode(descriptor, parentLocation);
-		if (parent.type !== 'branch') {
-			throw new Error('GridView parent location does not identify a branch');
-		}
+		const parent = this.node(parentLocation);
+		if (!(parent instanceof BranchNode)) throw new Error('GridView parent location does not identify a branch');
 		assertChildIndex(from, parent.children.length);
 		assertChildIndex(to, parent.children.length);
-		if (from === to) return;
-		const children = [...parent.children];
-		const [moved] = children.splice(from, 1);
-		children.splice(to, 0, moved!);
-		descriptor = replaceDescriptorNode(
-			descriptor,
-			parentLocation,
-			{ ...parent, children },
-		);
-		this.rebuild(descriptor);
-		this._onDidChange.fire();
+		if (from !== to) this.mutate(() => parent.move(from, to));
 	}
+
+	swapViews(from: GridLocation, to: GridLocation): void {
+		this.exitMaximizedView();
+		const a = this.leafAt(from), b = this.leafAt(to);
+		if (a === b) return;
+		const x = a.parent!, y = b.parent!;
+		this.mutate(() => {
+			if (x.branch === y.branch) {
+				x.branch.swap(x.index, y.index);
+				return;
+			}
+			const sizeA = x.branch.splitView.getViewLayoutSize(x.index);
+			const sizeB = y.branch.splitView.getViewLayoutSize(y.index);
+			x.branch.splice(x.index, 1, [{ node: b, sizing: nodeSizing(b, sizeA) }]);
+			y.branch.splice(y.index, 1, [{ node: a, sizing: nodeSizing(a, sizeB) }]);
+		});
+	}
+
+	get viewCount(): number { return this.leaves.size; }
+
+	hasView(view: IView): boolean { return this.leaves.has(view); }
 
 	getViewLocation(view: IView): GridLocation {
 		const leaf = this.leaf(view);
@@ -709,6 +778,7 @@ export class GridView extends Disposable {
 	getView(location: GridLocation): GridNode;
 	getView(location: GridLocation = []): GridNode {
 		const snapshot = (node: LayoutNode): GridNode => {
+			const weight = node.parent && (this.options.preserveSplitWeights) ? gridNodeSize(node, this.didLayout) : undefined;
 			const box = { width: node.width, height: node.height, top: node.top, left: node.left };
 			if (node instanceof LeafNode) {
 				if (!node.visible && node.parent) {
@@ -717,12 +787,12 @@ export class GridView extends Disposable {
 				}
 				return {
 					view: node.view,
-					box,
+					box, ...(weight !== undefined && { weight }),
 					cachedVisibleSize: node.parent?.branch.splitView.getViewCachedVisibleSize(node.parent.index),
 					maximized: this.maximized?.view === node.view,
 				};
 			}
-			return { box, children: (node as BranchNode).children.map(snapshot) };
+			return { box, ...(weight !== undefined && { weight }), children: (node as BranchNode).children.map(snapshot) };
 		};
 		return snapshot(this.node(location));
 	}
@@ -750,6 +820,7 @@ export class GridView extends Disposable {
 	resizeView(location: GridLocation, dimension: Partial<IDimension>): void {
 		this.exitMaximizedView();
 		const leaf = this.leafAt(location);
+		this.links.clear();
 		if (dimension.width !== undefined) {
 			assertDimension(dimension.width, 'view width');
 			this.resizeOnAxis(leaf, Orientation.HORIZONTAL, dimension.width);
@@ -757,6 +828,71 @@ export class GridView extends Disposable {
 		if (dimension.height !== undefined) {
 			assertDimension(dimension.height, 'view height');
 			this.resizeOnAxis(leaf, Orientation.VERTICAL, dimension.height);
+		}
+		this.linkSashes();
+	}
+
+	distributeViewSizes(location?: GridLocation): void {
+		this.exitMaximizedView();
+		const distribute = (node: LayoutNode): void => {
+			if (!(node instanceof BranchNode)) return;
+			node.splitView.distributeViewSizes();
+			if (!location) node.children.forEach(distribute);
+		};
+		this.mutate(() => distribute(location ? this.node(location) : this.root));
+	}
+
+	expandView(location: GridLocation): void {
+		this.exitMaximizedView();
+		const leaf = this.leafAt(location);
+		const expand = (node: LayoutNode): void => {
+			if (!node.parent) return;
+			const { branch, index } = node.parent;
+			expand(branch);
+			branch.splitView.resizeView(index, branch.orientation === Orientation.HORIZONTAL ? branch.width : branch.height);
+		};
+		this.mutate(() => expand(leaf));
+	}
+
+	isViewExpanded(location: GridLocation): boolean {
+		if (this.maximized) return false;
+		let node: LayoutNode = this.leafAt(location);
+		while (node.parent) {
+			const { branch, index } = node.parent;
+			if (!branch.splitView.isViewExpanded(index)) return false;
+			node = branch;
+		}
+		return true;
+	}
+
+	resizeViewInDirection(location: GridLocation, orientation: Orientation, before: boolean, amount: number): void {
+		if (!Number.isFinite(amount) || !amount) return;
+		let node: LayoutNode = this.leafAt(location);
+		while (node.parent) {
+			const { branch, index } = node.parent;
+			node = branch;
+			const boundary = before ? index - 1 : index;
+			if (branch.orientation !== orientation || boundary < 0 || boundary >= branch.children.length - 1) continue;
+			this.exitMaximizedView();
+			const delta = before ? -amount : amount;
+			const linked = branch.splitView.sashes[boundary]?.linkedSash;
+			const partner = linked && branch.parent?.branch.children.find(child =>
+				child instanceof BranchNode && child.splitView.sashes[boundary] === linked);
+			const restore: (() => void)[] = [];
+			rememberNestedSizes(branch.children[boundary]!, true, restore);
+			rememberNestedSizes(branch.children[boundary + 1]!, false, restore);
+			this.layingOut = true;
+			try {
+				branch.splitView.resizeSash(boundary, delta);
+				if (partner instanceof BranchNode) partner.splitView.resizeSash(boundary, delta);
+				for (const reset of restore) reset();
+				this.links.clear();
+				this.linkSashes();
+			} finally {
+				this.layingOut = false;
+			}
+			this._onDidChange.fire(undefined);
+			return;
 		}
 	}
 
@@ -770,13 +906,15 @@ export class GridView extends Disposable {
 		const wasLayingOut = this.layingOut;
 		this.layingOut = true;
 		try {
+			this.links.clear();
 			this.updateVisibility(this.leafAt(location), visible);
-			if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight);
+			this.linkSashes();
+			if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight, this.layoutTop, this.layoutLeft);
 		} finally {
 			this.layingOut = wasLayingOut;
 		}
 		// Nested SplitViews participate in this change; observers see one completed operation.
-		this._onDidChange.fire();
+		this._onDidChange.fire(undefined);
 	}
 
 	/** Keep the topology and visible view DOM attached while covering the other leaves. */
@@ -787,7 +925,11 @@ export class GridView extends Disposable {
 		const excluded = new Set(excludeViews);
 		const retainedSizes = excludeViews.filter(candidate => candidate !== view && this.leaf(candidate).visible)
 			.map(candidate => ({ leaf: this.leaf(candidate), size: this.getViewSize(this.getViewLocation(candidate)) }));
-		this.maximized = { view, restore: this.snapshot() };
+		this._onWillChangeViewMaximized.fire(true);
+		const restore: (() => void)[] = [];
+		for (const [node] of this.nodes) if (node instanceof BranchNode) restore.push(node.splitView.captureLayout());
+		this.maximized = { view, restore };
+		this.links.clear();
 		this.layingOut = true;
 		try {
 			for (const leaf of this.leaves.values()) {
@@ -802,20 +944,26 @@ export class GridView extends Disposable {
 		} finally {
 			this.layingOut = false;
 		}
-		if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight);
+		if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight, this.layoutTop, this.layoutLeft);
 		this._onDidChangeViewMaximized.fire(true);
-		this._onDidChange.fire();
+		this._onDidChange.fire(undefined);
 	}
 
 	exitMaximizedView(): void {
 		if (!this.maximized) return;
+		this._onWillChangeViewMaximized.fire(false);
 		const { restore } = this.maximized;
 		this.maximized = undefined;
-		// The normal descriptor retains hidden caches and every nested split's size,
-		// rather than inferring them from the geometry of the maximized view.
-		this.rebuild(restore);
+		this.layingOut = true;
+		try {
+			for (const reset of restore) reset();
+			this.linkSashes();
+			if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight, this.layoutTop, this.layoutLeft);
+		} finally {
+			this.layingOut = false;
+		}
 		this._onDidChangeViewMaximized.fire(false);
-		this._onDidChange.fire();
+		this._onDidChange.fire(undefined);
 	}
 
 	hasMaximizedView(): boolean {
@@ -837,86 +985,107 @@ export class GridView extends Disposable {
 		}
 	}
 
-	serialize(): SerializedGridViewDescriptor {
-		return serializeGridNode(this.root, this.didLayout);
+	getViewMap(map: Map<IView, HTMLElement>, node: LayoutNode = this.root): void {
+		if (node instanceof LeafNode) map.set(node.view, node.element);
+		else if (node instanceof BranchNode) for (const child of node.children) this.getViewMap(map, child);
 	}
 
-	private rebuild(descriptor: GridViewDescriptor<IView>, distributeFor?: IView): void {
-		validateDescriptor(descriptor, new Set(), undefined);
+	trySet2x2(): void {
+		this.links.clear();
+		this.linkSashes();
+	}
+
+	private mutate(change: () => void): void {
 		const focused = this.element.ownerDocument.activeElement as HTMLElement | null;
 		const restoreFocus = focused && this.element.contains(focused);
-		this.rebuilding = true;
+		this.rebuilding = this.layingOut = true;
 		try {
-			this.treeResources.clear();
-			this.leaves.clear();
-			const host: GridNodeHost = {
-				preserveSplitWeights: this.preserveSplitWeights,
-				container: this.element,
-				sashPresentation: this._sashPresentation,
-				styles: this.styles,
-				ownSplitView: (splitView) => this.treeResources.add(splitView),
-				registerEvent: (disposable) => {
-					this.treeResources.add(disposable);
-				},
-				createNode: (nodeDescriptor) => this.createNode(nodeDescriptor, host),
-				handleSplitViewChange: () => {
-					if (!this.layingOut) this._onDidChange.fire();
-				},
-				handleSashChange: () => this._onDidSashChange.fire(),
-				handleSashReset: (branch, boundaryIndex) => {
-					const location = [boundaryIndex];
-					let node: LayoutNode = branch;
-					while (node.parent) {
-						location.unshift(node.parent.index);
-						node = node.parent.branch;
-					}
-					this._onDidSashReset.fire(location);
-				},
-			};
-			const root = this.createNode(descriptor, host);
-			if (!(root instanceof BranchNode)) {
-				throw new TypeError('GridView root must be a branch');
-			}
-			this.root = root;
-			// The branch knows its available size only during layout. Avoid painting an intermediate split.
-			if (distributeFor) this.leaf(distributeFor).parent!.branch.splitView.distributeViewSizes();
+			change();
+			this.links.clear();
+			this.boundarySashes = this._boundarySashes;
 			this.root.setEdgeSnapping(this._edgeSnapping);
-			this.element.append(root.element);
+			this.linkSashes();
+			// Visibility callbacks may query sibling locations. Publish newly attached
+			// leaves only after the root and all parent links have been installed.
+			for (const leaf of this.added) leaf.view.setVisible?.(leaf.visible);
+			if (this.didLayout) this.root.layout(this.layoutWidth, this.layoutHeight, this.layoutTop, this.layoutLeft);
 		} finally {
-			this.rebuilding = false;
+			this.added.clear();
+			this.rebuilding = this.layingOut = false;
+			if (restoreFocus && focused.isConnected && !focused.closest('[hidden]')) focused.focus({ preventScroll: true });
 		}
-		// Visibility consumers may query any view synchronously. Publish only once
-		// every parent link and the new root belong to the same complete tree.
-		for (const [view, leaf] of this.leaves) {
-			leaf.setDisplayed(leaf.visible);
-			if (view.onDidChange) {
-				this.treeResources.add(view.onDidChange(() => {
-					if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight);
-				}));
-			}
-		}
-		if (this.didLayout) this.layout(this.layoutWidth, this.layoutHeight);
-		if (restoreFocus && focused.isConnected && !focused.closest('[hidden]')) focused.focus({ preventScroll: true });
+		this._onDidChange.fire(undefined);
 	}
 
-	private createNode(
-		descriptor: GridViewDescriptor<IView>,
-		host: GridNodeHost,
-	): LayoutNode {
-		if (descriptor.type === 'leaf') {
-			const leaf = new LeafNode(descriptor.view, descriptor.visible !== false, descriptor.size, () => !this.rebuilding);
-			leaf.priority = descriptor.priority ?? LayoutPriority.Normal;
-			this.leaves.set(descriptor.view, leaf);
-			host.registerEvent(toDisposable(() => descriptor.view.setBoundarySashes?.({})));
-			return leaf;
-		}
-		return new BranchNode(
-			descriptor.orientation,
-			descriptor.children,
-			descriptor.priority ?? LayoutPriority.Normal,
-			descriptor.size,
-			host,
-		);
+	private linkSashes(): void {
+		for (const [node] of this.nodes) if (node instanceof BranchNode) node.tryLink2x2Sashes(this.links);
+	}
+
+	private rebuild(descriptor: ISerializedGridView): void {
+		const previous = new Map([...this.leaves].map(([view, leaf]) => [view, leaf.visible]));
+		this.mutate(() => {
+			this.installRoot(descriptor);
+			for (const leaf of this.added) if (previous.get(leaf.view) === leaf.visible) this.added.delete(leaf);
+		});
+	}
+
+	private installRoot(descriptor: ISerializedGridView): void {
+		this.nodes.clearAndDisposeAll();
+		this.leaves.clear();
+		this.added.clear();
+		const root = this.createNode(descriptor.root, descriptor.orientation, descriptor.width, descriptor.height);
+		if (!(root instanceof BranchNode)) throw new TypeError('GridView root must be a branch');
+		this.root = root;
+		this.element.append(root.element);
+	}
+
+	private createBranch(orientation: Orientation, size: number, children?: INodeDescriptor[]): BranchNode {
+		const branch = new BranchNode(orientation, size, this.element, {
+			...this.options, sashPresentation: this.sashPresentation, styles: this.styles,
+		}, children);
+		const store = this.nodes.set(branch, new DisposableStore());
+		store.add(branch);
+		store.add(branch.splitView.onDidScroll(() => this._onDidScroll.fire()));
+		store.add(branch.splitView.onDidChangeViewSizes(() => {
+			if (!this.layingOut) this._onDidChange.fire(undefined);
+		}));
+		store.add(branch.splitView.onDidSashChange(() => this._onDidSashChange.fire()));
+		store.add(branch.splitView.onDidSashReset(index => {
+			const location = [index];
+			let node: LayoutNode = branch;
+			while (node.parent) {
+				location.unshift(node.parent.index);
+				node = node.parent.branch;
+			}
+			this._onDidSashReset.fire(location);
+		}));
+		return branch;
+	}
+
+	private createLeaf(view: IView, initialSize: number, visible = true): LeafNode {
+		const leaf = new LeafNode(view, visible, initialSize, () => !this.rebuilding, size => {
+			if (size && !this.rebuilding) this.resizeView(this.getViewLocation(view), size);
+			else if (this.didLayout && !this.rebuilding) this.layout(this.layoutWidth, this.layoutHeight, this.layoutTop, this.layoutLeft);
+		});
+		this.leaves.set(view, leaf);
+		this.added.add(leaf);
+		this.nodes.set(leaf, new DisposableStore()).add(leaf);
+		return leaf;
+	}
+
+	/** Both restored grids and live edits carry view objects in the leaf data at this point. */
+	private createNode(descriptor: ISerializedNode, axis: Orientation, width: number, height: number): BranchNode | LeafNode {
+		const node = descriptor.type === 'leaf'
+			? this.createLeaf(descriptor.data as IView, descriptor.size, descriptor.visible)
+			: this.createBranch(axis, descriptor.size, descriptor.data.map(child => ({
+				node: this.createNode(child, orthogonal(axis),
+					axis === Orientation.HORIZONTAL ? child.size : width,
+					axis === Orientation.VERTICAL ? child.size : height),
+				visible: child.visible,
+			})));
+		node.width = width;
+		node.height = height;
+		return node;
 	}
 
 	private resizeOnAxis(
@@ -961,58 +1130,32 @@ export class GridView extends Disposable {
 		return leaf;
 	}
 
-	private snapshot(): GridViewDescriptor<IView> {
-		return snapshotGridNode(this.root, this.didLayout);
+	private snapshot(): ISerializedGridView {
+		const capture = (node: LayoutNode): ISerializedNode => {
+			const size = gridNodeSize(node, this.didLayout);
+			if (node instanceof LeafNode) return { type: 'leaf', size, visible: node.visible, data: node.view };
+			return { type: 'branch', size, data: (node as BranchNode).children.map(capture) };
+		};
+		return { orientation: this.orientation, width: this.width, height: this.height, root: capture(this.root) };
 	}
 }
 
-function snapshotGridNode(node: LayoutNode, didLayout: boolean): GridViewDescriptor<IView> {
-	const size = gridNodeSize(node, didLayout);
-	if (node instanceof LeafNode) {
-		return {
-			type: 'leaf',
-			view: node.view,
-			size,
-			visible: node.visible,
-			priority: node.priority,
-		};
+// Moving an outer edge should leave interior separators stationary. Restore from the far edge inward.
+function rememberNestedSizes(node: LayoutNode, end: boolean, restore: (() => void)[]): void {
+	if (!(node instanceof BranchNode)) return;
+	for (const child of node.children) {
+		if (!(child instanceof BranchNode)) continue;
+		const split = child.splitView;
+		const sizes = child.children.map((_, index) => split.getViewSize(index));
+		restore.push(() => {
+			for (let i = 0; i < sizes.length - 1; i++) {
+				const index = end ? i : sizes.length - 1 - i;
+				const delta = sizes[index]! - split.getViewSize(index);
+				split.resizeSash(end ? index : index - 1, end ? delta : -delta);
+			}
+		});
+		rememberNestedSizes(child.children[end ? sizes.length - 1 : 0]!, end, restore);
 	}
-	if (!(node instanceof BranchNode)) {
-		throw new TypeError('GridView contains an unsupported node');
-	}
-	return {
-		type: 'branch',
-		orientation: node.orientation,
-		size,
-		children: node.children.map((child) => snapshotGridNode(child, didLayout)),
-		priority: node.priority,
-	};
-}
-
-function serializeGridNode(node: LayoutNode, didLayout: boolean): SerializedGridViewDescriptor {
-	const size = gridNodeSize(node, didLayout);
-	if (node instanceof LeafNode) {
-		if (!isSerializableView(node.view)) {
-			throw new TypeError('SerializableGrid contains a non-serializable view');
-		}
-		return {
-			type: 'leaf',
-			data: node.view.toJSON(),
-			size,
-			visible: node.visible,
-			priority: node.priority,
-		};
-	}
-	if (!(node instanceof BranchNode)) {
-		throw new TypeError('SerializableGrid contains an unsupported node');
-	}
-	return {
-		type: 'branch',
-		orientation: node.orientation,
-		size,
-		children: node.children.map((child) => serializeGridNode(child, didLayout)),
-		priority: node.priority,
-	};
 }
 
 function gridNodeSize(node: LayoutNode, didLayout: boolean): number {
@@ -1021,221 +1164,44 @@ function gridNodeSize(node: LayoutNode, didLayout: boolean): number {
 		return branch.splitView.getViewLayoutSize(index);
 	}
 	if (!didLayout) return node.initialSize;
-	return node instanceof BranchNode && node.orientation === Orientation.VERTICAL ? node.height : node.width;
+	return node instanceof BranchNode && node.orientation === Orientation.VERTICAL ? node.width : node.height;
 }
 
 function sameBoundarySashes(left: BoundarySashes, right: BoundarySashes): boolean {
 	return left.start === right.start && left.end === right.end && left.orthogonalStart === right.orthogonalStart && left.orthogonalEnd === right.orthogonalEnd;
 }
 
-function createAddedLeaf(
-	view: IView,
-	sizing: GridViewSizing,
-	parent: LayoutNode,
-): {
-	type: 'leaf';
-	view: IView;
-	size: number;
-	visible: boolean;
-	priority: LayoutPriority;
-} {
-	if (typeof sizing === 'number') {
-		assertDimension(sizing, 'added view size');
-		return { type: 'leaf', view, size: sizing, visible: true, priority: LayoutPriority.Normal };
-	}
-	if (sizing.type === 'invisible') {
-		assertDimension(sizing.cachedVisibleSize, 'added view cached visible size');
-		return {
-			type: 'leaf',
-			view,
-			size: sizing.cachedVisibleSize,
-			visible: false,
-			priority: LayoutPriority.Normal,
-		};
-	}
-	const primarySize = parent instanceof BranchNode
+function initialViewSize(sizing: number | Sizing, parent: LayoutNode): number {
+	if (typeof sizing === 'number') return sizing;
+	if (sizing.type === 'invisible') return sizing.cachedVisibleSize;
+	const size = parent instanceof BranchNode
 		? (parent.orientation === Orientation.HORIZONTAL ? parent.width : parent.height)
 		: Math.max(parent.width, parent.height);
-	const divisor = parent instanceof BranchNode ? parent.children.length + 1 : 2;
-	return {
-		type: 'leaf',
-		view,
-		size: primarySize > 0 ? primarySize / divisor : parent.initialSize / divisor,
-		visible: true,
-		priority: LayoutPriority.Normal,
+	return (size || parent.initialSize) / (parent instanceof BranchNode ? parent.children.length + 1 : 2);
+}
+
+function nodeSizing(node: LayoutNode, size: number): number | Sizing {
+	return node.isVisible() ? size : { type: 'invisible', cachedVisibleSize: size };
+}
+
+function validateGrid(grid: ISerializedGridView): void {
+	if (!grid || (grid.orientation !== Orientation.HORIZONTAL && grid.orientation !== Orientation.VERTICAL) || grid.root?.type !== 'branch') {
+		throw new TypeError('Invalid GridView root or orientation');
+	}
+	assertDimension(grid.width, 'width');
+	assertDimension(grid.height, 'height');
+	let maximized = false;
+	const check = (node: ISerializedNode, depth: number): void => {
+		if (!node || depth > 64 || (node.visible !== undefined && typeof node.visible !== 'boolean')) throw new TypeError('Invalid GridView serialized node');
+		assertDimension(node.size, 'serialized size');
+		if (node.type === 'branch') {
+			if (!Array.isArray(node.data) || !node.data.length) throw new TypeError('Invalid GridView serialized branch');
+			for (const child of node.data) check(child, depth + 1);
+		} else if (node.type !== 'leaf' || (node.maximized !== undefined && typeof node.maximized !== 'boolean') || (node.maximized && (maximized || node.visible === false))) {
+			throw new TypeError('Invalid GridView serialized leaf');
+		} else if (node.maximized) maximized = true;
 	};
-}
-
-function normalizeRootDescriptor(
-	descriptor: GridViewDescriptor<IView>,
-): GridViewDescriptor<IView> {
-	if (descriptor.type === 'branch') return descriptor;
-	return {
-		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
-		size: descriptor.size,
-		children: [descriptor],
-	};
-}
-
-function normalizeDescriptor(
-	descriptor: GridViewDescriptor<IView>,
-	root: boolean,
-): GridViewDescriptor<IView> {
-	const normalized = normalizeDescriptorNode(descriptor, root);
-	if (!normalized) {
-		throw new Error('GridView cannot normalize an empty tree');
-	}
-	return normalizeRootDescriptor(normalized);
-}
-
-function normalizeDescriptorNode(
-	descriptor: GridViewDescriptor<IView>,
-	root: boolean,
-): GridViewDescriptor<IView> | undefined {
-	if (descriptor.type === 'leaf') return descriptor;
-	const normalized = descriptor.children
-		.map((child) => normalizeDescriptorNode(child, false))
-		.filter((child): child is GridViewDescriptor<IView> => child !== undefined);
-	if (normalized.length === 0) return undefined;
-	const flattened: GridViewDescriptor<IView>[] = [];
-	for (const child of normalized) {
-		if (child.type === 'branch' && child.orientation === descriptor.orientation) {
-			flattened.push(...child.children);
-		} else {
-			flattened.push(child);
-		}
-	}
-	if (!root && flattened.length === 1) {
-		return { ...flattened[0]!, size: descriptor.size };
-	}
-	if (root && flattened.length === 1 && flattened[0]!.type === 'branch') {
-		return { ...flattened[0]!, size: descriptor.size };
-	}
-	return { ...descriptor, children: flattened };
-}
-
-function descriptorNode(
-	root: GridViewDescriptor<IView>,
-	location: GridLocation,
-): GridViewDescriptor<IView> {
-	let node = root;
-	for (const index of location) {
-		if (node.type !== 'branch') {
-			throw new Error('GridView location traverses through a leaf');
-		}
-		assertChildIndex(index, node.children.length);
-		node = node.children[index]!;
-	}
-	return node;
-}
-
-function replaceDescriptorNode(
-	root: GridViewDescriptor<IView>,
-	location: GridLocation,
-	replacement: GridViewDescriptor<IView>,
-): GridViewDescriptor<IView> {
-	if (location.length === 0) return replacement;
-	if (root.type !== 'branch') {
-		throw new Error('GridView replacement parent is not a branch');
-	}
-	const index = location[0]!;
-	assertChildIndex(index, root.children.length);
-	const children = [...root.children];
-	children[index] = replaceDescriptorNode(
-		children[index]!,
-		location.slice(1),
-		replacement,
-	);
-	return { ...root, children };
-}
-
-function descriptorSizing(
-	descriptor: GridViewDescriptor<IView>,
-): Sizing {
-	return descriptor.type === 'leaf' && descriptor.visible === false
-		? { type: 'invisible', cachedVisibleSize: descriptor.size }
-		: descriptor.size;
-}
-
-function validateDescriptor(
-	descriptor: GridViewDescriptor<IView>,
-	seenViews: Set<IView>,
-	parentOrientation: Orientation | undefined,
-): void {
-	assertDimension(descriptor.size, 'descriptor size');
-	assertPriority(descriptor.priority ?? LayoutPriority.Normal);
-	if (descriptor.type === 'leaf') {
-		if (seenViews.has(descriptor.view)) {
-			throw new Error('GridView cannot contain the same view twice');
-		}
-		seenViews.add(descriptor.view);
-		validateViewConstraints(descriptor.view);
-		return;
-	}
-	if (descriptor.children.length === 0) {
-		throw new TypeError('GridView branches must contain at least one child');
-	}
-	if (parentOrientation === descriptor.orientation) {
-		throw new TypeError('GridView nested branches must alternate orientation');
-	}
-	for (const child of descriptor.children) {
-		validateDescriptor(child, seenViews, descriptor.orientation);
-	}
-}
-
-export function validateSerializedGridViewDescriptor(descriptor: unknown): SerializedGridViewDescriptor {
-	return visit(descriptor, undefined, 0);
-
-	function visit(descriptor: unknown, parentOrientation: Orientation | undefined, depth: number): SerializedGridViewDescriptor {
-		if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor) || depth > 64) {
-			throw new TypeError('Invalid GridView serialized node');
-		}
-		const node = descriptor as Record<string, unknown>;
-		const priority = node.priority === 'normal' ? LayoutPriority.Normal : node.priority === 'low' ? LayoutPriority.Low : node.priority === 'high' ? LayoutPriority.High : node.priority;
-		const orientation = node.orientation === 'vertical' ? Orientation.VERTICAL : node.orientation === 'horizontal' ? Orientation.HORIZONTAL : node.orientation;
-		if (typeof node.size !== 'number') throw new TypeError('Invalid GridView serialized size');
-		assertDimension(node.size, 'serialized descriptor size');
-		if (priority !== LayoutPriority.Normal && priority !== LayoutPriority.Low && priority !== LayoutPriority.High) throw new TypeError('Invalid GridView serialized priority');
-		if (node.type === 'leaf') {
-			if (typeof node.visible !== 'boolean') {
-				throw new TypeError('GridView serialized leaf visibility is invalid');
-			}
-			return { type: 'leaf', data: node.data, size: node.size, priority, visible: node.visible };
-		}
-		if (node.type !== 'branch' || (orientation !== Orientation.HORIZONTAL && orientation !== Orientation.VERTICAL)) throw new TypeError('Invalid GridView serialized branch');
-		if (parentOrientation === orientation) {
-			throw new TypeError('GridView serialized branches must alternate orientation');
-		}
-		if (!Array.isArray(node.children) || node.children.length === 0) {
-			throw new TypeError('GridView serialized branches must contain at least one child');
-		}
-		return { type: 'branch', orientation, size: node.size, priority, children: node.children.map(child => visit(child, orientation, depth + 1)) };
-	}
-}
-
-function deserializeGridViewDescriptor<TView extends ISerializableView>(
-	descriptor: SerializedGridViewDescriptor,
-	deserializer: IViewDeserializer<TView>,
-): GridViewDescriptor<TView> {
-	if (descriptor.type === 'leaf') {
-		return {
-			type: 'leaf',
-			view: deserializer.fromJSON(descriptor.data),
-			size: descriptor.size,
-			visible: descriptor.visible,
-			priority: descriptor.priority,
-		};
-	}
-	return {
-		type: 'branch',
-		orientation: descriptor.orientation,
-		size: descriptor.size,
-		children: descriptor.children.map((child) =>
-			deserializeGridViewDescriptor(child, deserializer)
-		),
-		priority: descriptor.priority,
-	};
+	check(grid.root, 0);
 }
 
 function splitLocation(location: GridLocation): [GridLocation, number] {
@@ -1279,18 +1245,8 @@ function validateViewConstraints(view: IView): void {
 	}
 }
 
-function isSerializableView(view: IView): view is ISerializableView {
-	return 'toJSON' in view && typeof view.toJSON === 'function';
-}
-
 export function orthogonal(
 	orientation: Orientation,
 ): Orientation {
 	return orientation === Orientation.HORIZONTAL ? Orientation.VERTICAL : Orientation.HORIZONTAL;
-}
-
-function assertPriority(priority: LayoutPriority): void {
-	if (priority !== LayoutPriority.Low && priority !== LayoutPriority.Normal && priority !== LayoutPriority.High) {
-		throw new TypeError('GridView descriptor priority is invalid');
-	}
 }

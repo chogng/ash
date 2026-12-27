@@ -1,7 +1,7 @@
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
-import { Direction, Orientation, SerializableGrid, Sizing, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
+import { Direction, Orientation, SerializableGrid, Sizing, orthogonal, type ISerializedGrid, type ISerializedNode } from '../../../base/browser/ui/grid/grid.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
@@ -122,26 +122,40 @@ class ToolPartView extends PartView<DesktopEditorTool> {
 	}
 }
 
-type ToolBranch = Extract<SerializedGridDescriptor, { type: 'branch'; }>;
-type ToolLeaf = Extract<SerializedGridDescriptor, { type: 'leaf'; }>;
+// Placement operations carry each cut's axis while moving subtrees between levels.
+type ToolBranch = { type: 'branch'; size: number; orientation: Orientation; children: ToolNode[] };
+type ToolLeaf = { type: 'leaf'; size: number; data: unknown; visible: boolean };
+export type ToolNode = ToolBranch | ToolLeaf;
+
+export function toolTree(grid: ISerializedGrid): ToolNode {
+	const read = (node: ISerializedNode, orientation: Orientation, depth: number): ToolNode => {
+		if (!node || depth > 32 || (node.visible !== undefined && typeof node.visible !== 'boolean')) throw new TypeError('Invalid tool workspace layout');
+		if (node.type === 'leaf') return { type: 'leaf', size: node.size, data: isRecord(node.data) ? node.data.id : node.data, visible: node.visible !== false };
+		if (node.type !== 'branch' || !Array.isArray(node.data)) throw new TypeError('Invalid tool workspace layout');
+		return { type: 'branch', orientation, size: node.size, children: node.data.map(child => read(child, orthogonal(orientation), depth + 1)) };
+	};
+	if (grid.root?.type !== 'branch' || !Number.isFinite(grid.width) || !Number.isFinite(grid.height) || grid.width < 0 || grid.height < 0) throw new TypeError('Invalid tool workspace layout');
+	return read(grid.root, grid.orientation, 0);
+}
+
 type EditorAreaContent = 'none' | 'empty' | 'tools';
 
-function toolLeaves(node: SerializedGridDescriptor): ToolLeaf[] {
+function toolLeaves(node: ToolNode): ToolLeaf[] {
 	return node.type === 'leaf' ? [node] : node.children.flatMap(toolLeaves);
 }
 
-function toolColumns(layout: SerializedGridDescriptor, isVisible: (leaf: ToolLeaf) => boolean): SerializedGridDescriptor[] {
+function toolColumns(layout: ToolNode, isVisible: (leaf: ToolLeaf) => boolean): ToolNode[] {
 	const columns = layout.type === 'branch' && layout.orientation === Orientation.HORIZONTAL ? layout.children : [layout];
 	return columns.filter(column => toolLeaves(column).some(isVisible));
 }
 
-function mapToolLayout(node: SerializedGridDescriptor, map: (node: SerializedGridDescriptor) => SerializedGridDescriptor | undefined): SerializedGridDescriptor | undefined {
+function mapToolLayout(node: ToolNode, map: (node: ToolNode) => ToolNode | undefined): ToolNode | undefined {
 	if (node.type === 'leaf') return map(node);
 	const children = node.children.flatMap(child => mapToolLayout(child, map) ?? []);
 	return map({ ...node, children });
 }
 
-function normalizeToolLayout(node: SerializedGridDescriptor): SerializedGridDescriptor | undefined {
+function normalizeToolLayout(node: ToolNode): ToolNode | undefined {
 	return mapToolLayout(node, node => {
 		if (node.type === 'leaf') return node;
 		const children = node.children.flatMap(child =>
@@ -167,7 +181,7 @@ export class EditorArea extends Part {
 	private readonly multipleToolsContext;
 	private dragging: DesktopEditorTool | undefined;
 	private active: DesktopEditorTool | undefined;
-	private compactLayout: SerializedGridDescriptor | undefined;
+	private compactLayout: ToolNode | undefined;
 	private compact: 'stack' | 'single' | undefined;
 	private readonly positioned = new Set<DesktopEditorTool>();
 	private slots: Partial<Record<DesktopEditorTool, ToolSlot>> = {};
@@ -200,6 +214,7 @@ export class EditorArea extends Part {
 	private setGrid(grid: SerializableGrid<ToolPartView>): void {
 		grid.element.hidden = !this.hasContent;
 		this.gridConstraints.clear();
+		this.contentDomNode.append(grid.element);
 		this.grid.value = grid;
 		this.gridConstraints.value = grid.onDidChange(() => this.publishMinimumSize());
 		this.publishMinimumSize();
@@ -220,9 +235,9 @@ export class EditorArea extends Part {
 		part.domNode.dataset.part = 'tool-editor';
 		this.views.set(tool, view);
 		if (!this.grid.value) {
-			this.setGrid(new SerializableGrid(this.contentDomNode, { type: 'leaf', view, size: 600 }, toolGridOptions));
+			this.setGrid(new SerializableGrid(view, toolGridOptions));
 		} else if (tool === 'chat' || tool === 'search' || tool === 'artifacts') {
-			this.replaceGrid(this.addMissingToolsToLayout(this.grid.value.serialize(), [tool]));
+			this.replaceGrid(this.addMissingToolsToLayout(toolTree(this.grid.value.serialize()), [tool]));
 		} else {
 			this.grid.value.addView(view, Sizing.Invisible(300), [...this.views.values()][this.views.size - 2]!, Direction.Down);
 		}
@@ -253,7 +268,7 @@ export class EditorArea extends Part {
 	}
 
 	/** Read constraints from the saved topology while the window is showing a temporary arrangement. */
-	private expandedMinimum(node: SerializedGridDescriptor, axis: Orientation): number {
+	private expandedMinimum(node: ToolNode, axis: Orientation): number {
 		if (node.type === 'leaf') {
 			const tool = node.data as DesktopEditorTool;
 			if (!this.desired.has(tool)) return 0;
@@ -396,7 +411,7 @@ export class EditorArea extends Part {
 		}
 	}
 
-	private findSlot(layout: SerializedGridDescriptor, tool: DesktopEditorTool): ToolSlot | undefined {
+	private findSlot(layout: ToolNode, tool: DesktopEditorTool): ToolSlot | undefined {
 		let node = layout;
 		let slot: ToolSlot | undefined;
 		while (node.type === 'branch') {
@@ -467,7 +482,7 @@ export class EditorArea extends Part {
 		this.updatingVisibility = true;
 		try {
 			if (this.compact && current) {
-				this.compactLayout ??= this.grid.value!.serialize();
+				this.compactLayout ??= toolTree(this.grid.value!.serialize());
 				const leaves = toolLeaves(this.withDesiredVisibility(this.compactLayout));
 				const visible = this.compact === 'stack' ? leaves.filter(leaf => leaf.visible).length : 1;
 				const size = Math.max(1, this.dimension.height / Math.max(visible, 1));
@@ -475,11 +490,11 @@ export class EditorArea extends Part {
 					...leaf, size, visible: leaf.visible && (this.compact === 'stack' || leaf.data === current),
 				}));
 				const grid = this.grid.value!;
-				const projection = grid.serialize();
+				const projection = toolTree(grid.serialize());
 				if (projection.type !== 'branch' || projection.orientation !== Orientation.VERTICAL ||
 					projection.children.length !== children.length || projection.children.some((node, index) =>
 						node.type !== 'leaf' || node.data !== children[index]!.data || node.visible !== children[index]!.visible)) {
-					this.replaceGrid({ type: 'branch', orientation: Orientation.VERTICAL, size: this.dimension.width, priority: 0, children });
+					this.replaceGrid({ type: 'branch', orientation: Orientation.VERTICAL, size: this.dimension.width, children });
 				}
 			} else {
 				if (this.compactLayout) {
@@ -498,30 +513,30 @@ export class EditorArea extends Part {
 		this.updateTitlebarTool();
 	}
 
-	private withDesiredVisibility(node: SerializedGridDescriptor): SerializedGridDescriptor {
+	private withDesiredVisibility(node: ToolNode): ToolNode {
 		return mapToolLayout(node, node => node.type === 'leaf'
 			? { ...node, visible: this.desired.has(node.data as DesktopEditorTool) } : node)!;
 	}
 
-	private reposition(layout: SerializedGridDescriptor, tool: DesktopEditorTool, target: SerializedGridDescriptor, orientation: Orientation, after: boolean, ratio?: number, parent?: ToolBranch): void {
+	private reposition(layout: ToolNode, tool: DesktopEditorTool, target: ToolNode, orientation: Orientation, after: boolean, ratio?: number, parent?: ToolBranch): void {
 		const source = toolLeaves(layout).find(leaf => leaf.data === tool)!;
-		const isVisibleSibling = (node: SerializedGridDescriptor): boolean =>
+		const isVisibleSibling = (node: ToolNode): boolean =>
 			toolLeaves(node).some(leaf => leaf.visible && leaf.data !== tool && this.desired.has(leaf.data as DesktopEditorTool));
-		const restoreShare = (children: readonly SerializedGridDescriptor[], available: number, ratio: number) => {
+		const restoreShare = (children: readonly ToolNode[], available: number, ratio: number) => {
 			const total = children.reduce((sum, child) => sum + (isVisibleSibling(child) ? child.size : 0), 0);
 			const siblingSpace = (available || total || 2) / (1 + ratio);
 			const visibleCount = children.filter(isVisibleSibling).length;
 			return {
 				moved: { ...source, size: siblingSpace * ratio, visible: true },
-				resize: (child: SerializedGridDescriptor) => isVisibleSibling(child)
+				resize: (child: ToolNode) => isVisibleSibling(child)
 					? { ...child, size: total ? siblingSpace * child.size / total : siblingSpace / visibleCount }
 					: child,
 			};
 		};
-		const move = (node: SerializedGridDescriptor, width: number, height: number): SerializedGridDescriptor | undefined => {
+		const move = (node: ToolNode, width: number, height: number): ToolNode | undefined => {
 			if (node.type === 'leaf' && node.data === tool) return undefined;
 			const available = orientation === Orientation.VERTICAL ? height : width;
-			const moveChild = (child: SerializedGridDescriptor) => node.type === 'branch' && node.orientation === Orientation.HORIZONTAL
+			const moveChild = (child: ToolNode) => node.type === 'branch' && node.orientation === Orientation.HORIZONTAL
 				? move(child, child.size, height)
 				: move(child, width, child.size);
 			if (ratio !== undefined && node.type === 'branch' && node === parent && node.orientation === orientation) {
@@ -543,7 +558,7 @@ export class EditorArea extends Part {
 				const siblings = remaining.type === 'branch' && remaining.orientation === orientation ? remaining.children : [remaining];
 				const { moved, resize } = restoreShare(siblings, available, ratio);
 				const children = siblings.map(resize);
-				return { type: 'branch', orientation, size: node.size, priority: node.priority, children: after ? [...children, moved] : [moved, ...children] };
+				return { type: 'branch', orientation, size: node.size, children: after ? [...children, moved] : [moved, ...children] };
 			}
 			const size = Math.max(1, Math.floor((orientation === Orientation.VERTICAL ? this.dimension.height : this.dimension.width) / 2));
 			const moved = { ...source, size, visible: true };
@@ -553,7 +568,7 @@ export class EditorArea extends Part {
 				return { ...remaining, children: after ? [...remaining.children, inserted] : [inserted, ...remaining.children] };
 			}
 			const sibling = { ...remaining, size };
-			return { type: 'branch', orientation, size: node.size, priority: node.priority, children: after ? [sibling, moved] : [moved, sibling] };
+			return { type: 'branch', orientation, size: node.size, children: after ? [sibling, moved] : [moved, sibling] };
 		};
 		const next = normalizeToolLayout(move(layout, this.dimension.width, this.dimension.height)!);
 		if (!next) return;
@@ -580,13 +595,27 @@ export class EditorArea extends Part {
 		this.moveTool(view.partId, neighbor.partId, direction);
 	}
 
-	public saveLayout(): SerializedGridDescriptor { return this.compactLayout ? this.withDesiredVisibility(this.compactLayout) : this.grid.value!.serialize(); }
+	public serializeTools(layout?: ToolNode): ISerializedGrid {
+		if (!layout && !this.compactLayout) return this.grid.value!.serialize();
+		layout ??= this.saveLayout();
+		const encode = (node: ToolNode): ISerializedNode => {
+			if (node.type === 'leaf') return { type: 'leaf', data: { id: node.data }, size: node.size, ...(!node.visible && { visible: false }) };
+			const data = node.children.map(encode);
+			return { type: 'branch', size: node.size, data, ...(data.every(child => child.visible === false) && { visible: false }) };
+		};
+		const { width, height } = this.dimension;
+		const orientation = layout.type === 'branch' ? layout.orientation : Orientation.HORIZONTAL;
+		const root = layout.type === 'branch' ? encode(layout) : { type: 'branch' as const, size: height, data: [encode(layout)] };
+		return { width, height, orientation, root };
+	}
+
+	public saveLayout(): ToolNode { return this.compactLayout ? this.withDesiredVisibility(this.compactLayout) : toolTree(this.grid.value!.serialize()); }
 
 	public validateLayout(layout: unknown, missing: readonly DesktopEditorTool[] = [], legacyChanges = false): void {
 		const seen = new Set<DesktopEditorTool | 'changes'>();
 		const validate = (node: unknown, depth: number, parentOrientation?: number): void => {
 			if (!isRecord(node) || depth > 32 || typeof node.size !== 'number'
-				|| !Number.isFinite(node.size) || node.size < 0 || ![0, 1, 2].includes(node.priority as number)) {
+				|| !Number.isFinite(node.size) || node.size < 0) {
 				throw new TypeError('Invalid tool workspace layout');
 			}
 			if (node.type === 'leaf') {
@@ -607,7 +636,7 @@ export class EditorArea extends Part {
 		if (seen.size !== expected.length + Number(legacyChanges) || expected.some(tool => !seen.has(tool))) { throw new TypeError('Tool workspace layout is incomplete'); }
 	}
 
-	public migrateChangesLayout(layout: SerializedGridDescriptor, missing: readonly DesktopEditorTool[]): { layout: SerializedGridDescriptor; filesVisible: boolean; changesVisible: boolean; } {
+	public migrateChangesLayout(layout: ToolNode, missing: readonly DesktopEditorTool[]): { layout: ToolNode; filesVisible: boolean; changesVisible: boolean; } {
 		this.validateLayout(layout, missing, true);
 		const leaves = toolLeaves(layout);
 		const filesVisible = leaves.some(leaf => leaf.data === 'files' && leaf.visible);
@@ -624,19 +653,19 @@ export class EditorArea extends Part {
 	}
 
 	/** Append newly registered tools while retaining the saved splits of existing tools. */
-	public addMissingToolsToLayout(layout: SerializedGridDescriptor, missing: readonly DesktopEditorTool[]): SerializedGridDescriptor {
+	public addMissingToolsToLayout(layout: ToolNode, missing: readonly DesktopEditorTool[]): ToolNode {
 		this.validateLayout(layout, missing);
-		const leaves = missing.map(tool => ({ type: 'leaf', data: tool, size: 300, priority: 0, visible: false } as const));
+		const leaves = missing.map(tool => ({ type: 'leaf', data: tool, size: 300, visible: false } as const));
 		return layout.type === 'branch' && layout.orientation === 1
 			? { ...layout, children: [...layout.children, ...leaves] }
-			: { type: 'branch', orientation: 1, size: layout.size, priority: 0, children: [layout, ...leaves] };
+			: { type: 'branch', orientation: 1, size: layout.size, children: [layout, ...leaves] };
 	}
 
 	public get positionedTools(): readonly DesktopEditorTool[] { return [...this.positioned]; }
 	public get hasManualArrangement(): boolean { return this.manuallyArranged; }
 	public get closedSlots(): Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>> { return { ...this.slots }; }
 
-	public restoreLayout(layout: SerializedGridDescriptor, positioned?: readonly DesktopEditorTool[], manuallyArranged?: boolean, slots: Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>> = {}): void {
+	public restoreLayout(layout: ToolNode, positioned?: readonly DesktopEditorTool[], manuallyArranged?: boolean, slots: Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>> = {}): void {
 		this.validateLayout(layout);
 		this.slots = { ...slots };
 		this.positioned.clear();
@@ -652,11 +681,11 @@ export class EditorArea extends Part {
 		if (!this.compact) this.layout(this.dimension);
 	}
 
-	private replaceGrid(layout: SerializedGridDescriptor): void {
+	private replaceGrid(layout: ToolNode): void {
 		const focused = this.domNode.ownerDocument.activeElement as HTMLElement | null;
 		const restoreFocus = focused && this.domNode.contains(focused);
 		const previous = this.grid.value;
-		const next = SerializableGrid.deserialize(this.contentDomNode, layout, { fromJSON: data => this.views.get(data as DesktopEditorTool)! }, toolGridOptions);
+		const next = SerializableGrid.deserialize(this.serializeTools(layout), { fromJSON: data => this.views.get((data as { id: DesktopEditorTool }).id)! }, toolGridOptions);
 		this.setGrid(next);
 		previous?.element.remove();
 		if (restoreFocus && focused.isConnected && !focused.closest('[hidden]')) focused.focus({ preventScroll: true });

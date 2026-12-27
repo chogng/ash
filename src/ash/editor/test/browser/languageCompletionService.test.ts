@@ -1,3 +1,4 @@
+import { URI } from '../../../base/common/uri.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
@@ -21,6 +22,31 @@ const { createTestCodeEditor } = await import('./testCodeEditor.js');
 suiteTeardown(() => {
 	installedGlobals.dispose();
 	browserEnvironment.window.close();
+});
+
+test('Completion triggers and requests respect URI schemes and access to simple editors', async () => {
+	using registry = new LanguageCompletionProviderRegistry();
+	const calls: string[] = [];
+	const provider = {
+		triggerCharacters: ['#'],
+		provideCompletionItems() { calls.push('answer'); return { suggestions: [] }; },
+	};
+	using answer = registry.register({ scheme: 'answer', hasAccessToAllModels: true }, provider);
+	using normal = registry.register('plaintext', {
+		triggerCharacters: ['@'],
+		provideCompletionItems() { calls.push('normal'); return { suggestions: [] }; },
+	});
+	using model = new TextModel('#', { resource: URI.parse('answer:/one'), languageId: 'plaintext', isForSimpleWidget: true });
+	using other = new TextModel('#', { resource: URI.parse('file:///other.txt'), languageId: 'plaintext' });
+	using service = new LanguageCompletionService(model, registry);
+	using otherService = new LanguageCompletionService(other, registry);
+	assert.equal(service.supportsTriggerCharacter('plaintext', '#'), true);
+	assert.equal(service.supportsTriggerCharacter('plaintext', '@'), false);
+	assert.equal(otherService.supportsTriggerCharacter('plaintext', '#'), false);
+	assert.equal(otherService.supportsTriggerCharacter('plaintext', '@'), true);
+	await service.request('plaintext', new Position(1, 2), createLanguageCompletionInvokeContext());
+	await otherService.request('plaintext', new Position(1, 2), createLanguageCompletionInvokeContext());
+	assert.deepEqual(calls, ['answer', 'normal']);
 });
 
 test('Completion service runs providers concurrently and merges deterministically', async () => {

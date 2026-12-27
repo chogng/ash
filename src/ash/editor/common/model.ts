@@ -533,3 +533,7 @@ export interface TextBufferSnapshot {
 	getText(): string;
 	getTextBetweenOffsets(startOffset: number, endOffset: number): string;
 }
+
+export function shouldSynchronizeModel(model: ITextModel): boolean {
+	return !model.isTooLargeForSyncing() && !model.isForSimpleWidget;
+}
