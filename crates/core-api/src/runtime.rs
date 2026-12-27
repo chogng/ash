@@ -503,7 +503,7 @@ pub trait AgentRuntime {
     fn delete_session_threads(
         &self,
         session_id: &SessionId,
-    ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
+    ) -> impl std::future::Future<Output = Result<Vec<ThreadId>, CoreError>> + Send;
     fn thread_updates_after(
         &self,
         thread_id: &ThreadId,

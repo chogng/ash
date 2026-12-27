@@ -688,9 +688,7 @@ async fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktree
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_contents() {
-    let profile = tempfile::tempdir().unwrap();
+fn cleanup_repository() -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
     git(repo.path(), &["config", "user.name", "Ash Test"]);
@@ -698,6 +696,66 @@ async fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_c
     std::fs::write(repo.path().join("tracked.txt"), "initial\n").unwrap();
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "--quiet", "-m", "initial"]);
+    repo
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_session_only_removes_clean_linked_worktrees() {
+    let profile = tempfile::tempdir().unwrap();
+    let repo = cleanup_repository();
+    let server = open_app_server(
+        AppServerOptions::new(profile.path())
+            .without_built_in_skills()
+            .with_dir_root(repo.path()),
+        crate::TEST_ADAPTERS,
+    )
+    .await
+    .unwrap();
+    let mut connection = server.connection();
+    crate::tests::initialize(&server, &mut connection).await;
+    for (id, dirty) in [(2, false), (4, true)] {
+        let response = crate::tests::call(&server, &mut connection, serde_json::json!({
+            "jsonrpc":"2.0","id":id,"method":"session/create","params":{
+                "commandId":format!("create-{id}"),"title":"Managed","access":"workspace","executionTarget":null
+            }
+        })).await;
+        assert!(response.get("error").is_none(), "{response}");
+        let session = &response["result"]["session"];
+        let thread = ThreadId::new(session["threads"][0]["threadId"].as_str().unwrap()).unwrap();
+        let binding = server
+            .git_turn_changes
+            .as_ref()
+            .unwrap()
+            .binding(&thread)
+            .unwrap();
+        assert_eq!(binding.kind(), ManagedDirKind::Git);
+        let tracked = binding.dir().join("tracked.txt");
+        assert!(tracked.is_file());
+        if dirty {
+            std::fs::write(&tracked, "uncommitted").unwrap();
+        }
+        let response = crate::tests::call(&server, &mut connection, serde_json::json!({
+            "jsonrpc":"2.0","id":id+1,"method":"session/request","params":{
+                "commandId":format!("delete-{id}"),"sessionId":session["sessionId"],"request":{"type":"delete"}
+            }
+        })).await;
+        assert!(response.get("error").is_none(), "{response}");
+        assert_eq!(binding.checkout_root().exists(), dirty);
+        if dirty {
+            assert_eq!(std::fs::read_to_string(tracked).unwrap(), "uncommitted");
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("tracked.txt")).unwrap(),
+        "initial\n"
+    );
+    server.close_connection(connection).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_contents() {
+    let profile = tempfile::tempdir().unwrap();
+    let repo = cleanup_repository();
     let search_root = ash_file_access::Dir::open_local(repo.path()).unwrap();
     let server = open_app_server(
         AppServerOptions::new(profile.path())

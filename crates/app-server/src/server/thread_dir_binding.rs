@@ -191,7 +191,7 @@ impl GitTurnChangesRuntime {
         Ok(())
     }
 
-    fn threads_using(&self, binding: &ManagedDirBinding) -> Vec<ThreadId> {
+    pub(super) fn threads_using(&self, binding: &ManagedDirBinding) -> Vec<ThreadId> {
         self.dirs
             .bindings
             .read()

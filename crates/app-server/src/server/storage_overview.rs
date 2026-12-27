@@ -108,7 +108,7 @@ impl AppServer {
         result(&overview)
     }
 
-    fn worktree_storage_settings(
+    pub(super) fn worktree_storage_settings(
         &self,
         profile: &Path,
     ) -> Result<(ConfigRevision, WorktreePreferences, WorktreeManager), RpcError> {

@@ -40,7 +40,7 @@ import { IWorkingCopyService } from '../../../../services/workingCopy/common/wor
 import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { getSessionWindowMode, sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
+import { getSessionWindowMode, hasUnsavedSessionFiles, sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
@@ -91,10 +91,7 @@ function workspaceServices(accessor: ServicesAccessor) {
 }
 
 async function workspaceImpact(session: ISession, { copies, terminals }: ReturnType<typeof workspaceServices>): Promise<string | undefined> {
-	const roots = [session.privateWorkspace.get() ?? session.workspace.get(), ...session.chats.get().map(chat => chat.privateWorkspace.get() ?? chat.workspace.get())]
-		.flatMap(folder => folder ? [sessionWorkspaceUri(folder)] : []);
-	const dirty = copies.dirtyWorkingCopies.some(copy => roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root)));
-	if (dirty) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current working directory has unsaved changes.');
+	if (hasUnsavedSessionFiles(session, copies.dirtyWorkingCopies)) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current working directory has unsaved changes.');
 	// A background command can outlive the turn that started a preview.
 	if (!terminals?.backgroundShells || session.providerId && session.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) return undefined;
 	const signal = AbortSignal.timeout(2000);

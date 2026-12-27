@@ -952,6 +952,7 @@ pub struct LocalProfileRuntime {
 }
 
 struct LocalProfileStores {
+    directory_cleanup: Arc<crate::server::session_directory_cleanup::ProfileDirectoryCleanup>,
     backup: Arc<ash_state::SqliteBackupStore>,
     artifact_catalog: Arc<ash_artifact_catalog::SqliteArtifactCatalog>,
     debug_workspaces: Arc<ash_debug_manager::DebugWorkspaceStore>,
@@ -1044,6 +1045,11 @@ impl LocalProfileStores {
             notes: Arc::new(notes),
             workflows: Arc::new(workflows),
             issue_cache: tokio::sync::OnceCell::new(),
+            directory_cleanup: Arc::new(
+                crate::server::session_directory_cleanup::ProfileDirectoryCleanup::new(
+                    state.profile_root(),
+                ),
+            ),
             turn_changes: tokio::sync::OnceCell::new(),
             message_board: agent_message_board_host::MessageBoardStorage::new(match mode {
                 SessionStateMode::Durable => Some(path.to_path_buf()),
@@ -2713,6 +2719,10 @@ async fn open_directory_server(
     }
     drop(environment);
     let workspace_grant = StartupTrace::span("directory-workspace-grant");
+    server.session_directory_cleanup = Some(stores.directory_cleanup.clone());
+    if options.session_state_mode == SessionStateMode::Durable {
+        Box::pin(server.collect_orphan_directories(options.dir_root.as_deref())).await;
+    }
     let local_dir_root = options.dir_root.clone();
     if let Some(dir_root) = options.dir_root {
         // Keep directory activation out of the already large startup future.
@@ -2751,6 +2761,7 @@ async fn open_directory_server(
             .map_err(OpenAppServerError)?;
     }
     drop(integrations);
+    server.register_directory_runtime();
     drop(directory_services);
     let recovery = StartupTrace::span("directory-recovery");
     server.bind_session_extensions().await.map_err(open_error)?;

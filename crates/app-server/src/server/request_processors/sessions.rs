@@ -64,6 +64,7 @@ pub(super) trait SessionRequestProcessorContext: Send + Sync {
         requests: Vec<ash_protocol::AgentRequestEnvelope>,
     );
     async fn clear_session_dirs(&self, session_id: &ash_protocol::SessionId);
+    async fn cleanup_deleted_directories(&self, deleted: &[ThreadId]);
     async fn collect_message_checkpoints(
         &self,
         source: &dyn core_api::MessageCheckpointSource,
@@ -361,17 +362,9 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         match agent_runtime.read_thread(&thread_id).await {
             Ok(thread) => {
                 let session_id = thread.session_id;
-                let thread_ids = agent_runtime
-                    .read_session(&session_id).await
-                    .map_err(core_error)?
-                    .threads
-                    .into_iter()
-                    .map(|thread| thread.thread_id)
-                    .filter(|thread_id| runtime.binding(thread_id).is_some())
-                    .collect::<Vec<_>>();
                 // Keep bindings until filesystem cleanup succeeds so a failed removal can be retried
                 // from the remaining worktree after the Session history is gone.
-                self.delete_session_request(SessionMutation {
+                let thread_ids = self.delete_session_history(SessionMutation {
                     command_id: command_id.clone(),
                     session_id,
                 }).await?;
@@ -1365,6 +1358,16 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         mutation: SessionMutation,
     ) -> Result<SessionId, RpcError> {
         let session_id = mutation.session_id.clone();
+        let deleted = self.delete_session_history(mutation).await?;
+        self.context.cleanup_deleted_directories(&deleted).await;
+        Ok(session_id)
+    }
+
+    async fn delete_session_history(
+        &self,
+        mutation: SessionMutation,
+    ) -> Result<Vec<ThreadId>, RpcError> {
+        let session_id = mutation.session_id.clone();
         if let Some(runtime) = &self.git_turn_changes {
             runtime
                 .require_session_publications_settled(&session_id)
@@ -1415,7 +1418,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .remove(&ash_extension_api::ExtensionScope::Session(
                 session_id.clone(),
             ));
-        self.context
+        let deleted = self
+            .context
             .agent_runtime()
             .delete_session_threads(&session_id)
             .await
@@ -1437,7 +1441,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         self.updates.publish_session_deleted(&session_id);
         self.updates.forget_session(&session_id);
         self.enforce_turn_changes_cleanup().await;
-        Ok(session_id)
+        Ok(deleted)
     }
 
     async fn enforce_turn_changes_cleanup(&self) {

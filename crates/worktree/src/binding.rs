@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
-const BINDING_FILENAME: &str = "ash-thread-dir.json";
+pub(crate) const BINDING_FILENAME: &str = "ash-thread-dir.json";
 const BINDING_VERSION: u8 = 7;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

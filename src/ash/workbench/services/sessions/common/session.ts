@@ -296,6 +296,14 @@ export function sessionWorkspaceUri(workspace: ISessionWorkspace): URI {
 	return withRemoteWorkspacePath(URI.from({ scheme: ASH_REMOTE_SCHEME, authority: workspace.authorityId }), workspace.root);
 }
 
+/** Includes private chat folders and checkouts owned by individual threads. */
+export function hasUnsavedSessionFiles(session: ISession, dirty: readonly { readonly resource: URI; }[]): boolean {
+	if (!dirty.length) return false;
+	const roots = [session.privateWorkspace.get() ?? session.workspace.get(), ...session.chats.get().map(chat => chat.privateWorkspace.get() ?? chat.workspace.get())]
+		.flatMap(folder => folder ? [sessionWorkspaceUri(folder)] : []);
+	return dirty.some(copy => roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root)));
+}
+
 /** Keeps the execution folder first when presenting the Session's file access. */
 export function sessionFileWorkspaces(session: ISession, workspace: ISessionWorkspace | null | undefined): readonly ISessionWorkspace[] {
 	if (!workspace) return [];

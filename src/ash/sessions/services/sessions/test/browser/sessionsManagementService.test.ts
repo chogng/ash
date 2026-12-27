@@ -1626,6 +1626,20 @@ test('catalog invalidation refreshes a background Session without loading its co
 	assert.equal(service.sessions[1]?.chats.get()[0]?.title.get(), 'Renamed Thread');
 });
 
+test('session deletion protects unsaved editors in the session while allowing unrelated edits', async () => {
+	const fake = sessionHost([{ ...session('first', 'one'), executionTarget: { type: 'local', root: '/checkout' } }]);
+	using services = new InstantiationService();
+	const dirtyWorkingCopies = [{ resource: URI.file('/checkout/note') }, { resource: URI.file('/checkout-other/draft') }];
+	services.registerInstance(IWorkingCopyService, { dirtyWorkingCopies } as unknown as IWorkingCopyService);
+	using service = new SessionsManagementService(createProvider(fake), undefined, undefined, services);
+	await service.initialize();
+	await assert.rejects(service.deleteSession('first'), /unsaved changes/);
+	assert.equal(fake.sessions.length, 1);
+	dirtyWorkingCopies.shift();
+	await service.deleteSession('first');
+	assert.equal(fake.sessions.length, 0);
+});
+
 test('the delete response and provider broadcast retire an identity once, even if already unlisted', async () => {
 	const fake = sessionHost([session('first', 'one'), session('second', 'two')]);
 	using service = createManagement(fake);

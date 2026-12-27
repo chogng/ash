@@ -297,6 +297,7 @@ mod terminal_operations;
 #[path = "server/request_processors/testing.rs"]
 mod testing_operations;
 
+pub(crate) mod session_directory_cleanup;
 mod session_execution_router;
 mod speech_instructions;
 #[cfg(test)]
@@ -465,6 +466,8 @@ pub struct AppServer {
     _tool_config_watcher: Option<crate::local::ToolConfigWatcher>,
     _interaction_deadline_watcher: interaction_runtime::InteractionDeadlineWatcher,
     git_turn_changes: Option<Arc<git_turn_changes_runtime::GitTurnChangesRuntime>>,
+    pub(crate) session_directory_cleanup:
+        Option<Arc<session_directory_cleanup::ProfileDirectoryCleanup>>,
     dir_services: Option<Arc<thread_dirs::ThreadDirs>>,
     issue_processor: Option<Arc<issue_operations::IssueRequestProcessor>>,
     history_store: Option<Arc<ash_state::SqliteThreadStore>>,
@@ -1739,6 +1742,7 @@ impl AppServer {
             _tool_config_watcher: None,
             _interaction_deadline_watcher: interaction_deadline_watcher,
             git_turn_changes: None,
+            session_directory_cleanup: None,
             dir_services: None,
             issue_processor: None,
             history_store: None,

@@ -28,6 +28,9 @@ use crate::binding;
 use crate::metadata;
 use crate::settings::WorktreeSettings;
 
+#[path = "session_cleanup.rs"]
+mod session_cleanup;
+
 pub use ash_git::GitWorktreeAvailability as WorktreeAvailability;
 
 /// Physical role of one checkout in a repository's worktree inventory.
@@ -1993,7 +1996,7 @@ fn discover_nested_repository_roots(
 
 pub(crate) fn copy_directory(source: &Path, destination: &Path) -> Result<String> {
     let mut digest = Sha256::new();
-    copy_directory_entries(source, source, destination, &mut digest)?;
+    visit_directory_entries(source, source, Some(destination), &mut digest)?;
     Ok(format!("{:x}", digest.finalize()))
 }
 
@@ -2021,10 +2024,10 @@ fn resolve_directory_destination(path: &Path) -> Result<PathBuf> {
     Ok(resolved)
 }
 
-fn copy_directory_entries(
+fn visit_directory_entries(
     root: &Path,
     source: &Path,
-    destination: &Path,
+    destination: Option<&Path>,
     digest: &mut Sha256,
 ) -> Result<()> {
     let mut entries = std::fs::read_dir(source)?.collect::<Result<Vec<_>, _>>()?;
@@ -2037,8 +2040,16 @@ fn copy_directory_entries(
         let relative_text = relative
             .to_str()
             .context("managed directory path is not UTF-8")?;
-        let destination_path = destination.join(relative);
+        let destination_path = destination.map(|root| root.join(relative));
         let metadata = std::fs::symlink_metadata(&source_path)?;
+        #[cfg(windows)]
+        if destination.is_none() {
+            use std::os::windows::fs::MetadataExt;
+            // Junctions can redirect a directory walk outside the managed slot.
+            if metadata.file_attributes() & 0x400 != 0 {
+                bail!("cannot verify a directory containing a reparse point");
+            }
+        }
         digest.update((relative_text.len() as u64).to_le_bytes());
         digest.update(relative_text.as_bytes());
         digest.update([0]);
@@ -2053,21 +2064,30 @@ fn copy_directory_entries(
         }
         if metadata.is_dir() && !metadata.file_type().is_symlink() {
             digest.update(b"directory");
-            std::fs::create_dir_all(&destination_path)?;
-            copy_directory_entries(root, &source_path, destination, digest)?;
-            std::fs::set_permissions(&destination_path, metadata.permissions())?;
+            if let Some(path) = &destination_path {
+                std::fs::create_dir_all(path)?;
+            }
+            visit_directory_entries(root, &source_path, destination, digest)?;
+            if let Some(path) = destination_path {
+                std::fs::set_permissions(path, metadata.permissions())?;
+            }
         } else if metadata.file_type().is_symlink() {
             digest.update(b"symlink");
             let target = std::fs::read_link(&source_path)?;
             let target_bytes = target.as_os_str().as_encoded_bytes();
             digest.update((target_bytes.len() as u64).to_le_bytes());
             digest.update(target_bytes);
-            copy_symlink(&source_path, &target, &destination_path)?;
+            if let Some(path) = destination_path {
+                copy_symlink(&source_path, &target, &path)?;
+            }
         } else if metadata.is_file() {
             digest.update(b"file");
             digest.update(metadata.len().to_le_bytes());
             let mut source_file = std::fs::File::open(&source_path)?;
-            let mut destination_file = std::fs::File::create(&destination_path)?;
+            let mut destination_file = destination_path
+                .as_ref()
+                .map(std::fs::File::create)
+                .transpose()?;
             let mut buffer = [0u8; 64 * 1024];
             let mut copied = 0u64;
             loop {
@@ -2081,10 +2101,14 @@ fn copy_directory_entries(
                 }
                 digest.update(&buffer[..read]);
                 copied += read as u64;
-                destination_file.write_all(&buffer[..read])?;
+                if let Some(file) = &mut destination_file {
+                    file.write_all(&buffer[..read])?;
+                }
             }
-            std::fs::set_permissions(&destination_path, metadata.permissions())?;
-            destination_file.sync_all()?;
+            if let Some(file) = destination_file {
+                file.set_permissions(metadata.permissions())?;
+                file.sync_all()?;
+            }
             if copied != metadata.len()
                 || source_file.metadata()?.modified()? != metadata.modified()?
             {

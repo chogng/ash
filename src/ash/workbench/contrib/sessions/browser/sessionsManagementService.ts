@@ -5,6 +5,7 @@ import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
 import { createLastViewedReader } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
 import { sessionFolderKey, sessionWindowModeKey } from '../common/providerSessionCatalog.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
@@ -28,6 +29,7 @@ import { observableSignalFromEvent, observableValue, type IReader } from '../../
 import {
 	getMainChat,
 	getSessionWindowMode,
+	hasUnsavedSessionFiles,
 	parseSessionIdentity,
 	sessionIdentity,
 	sessionResourceId,
@@ -1076,6 +1078,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		await this.initialize();
 		const session = this.getSession(sessionId);
 		if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
+		const dirty = this.services?.invokeFunction(accessor => accessor.getOptional(IWorkingCopyService)?.dirtyWorkingCopies);
+		if (dirty && hasUnsavedSessionFiles(session, dirty)) {
+			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current working directory has unsaved changes.'));
+		}
 		const provider = this.owner(sessionId);
 		await provider.deleteSession(backendSession(session, this.defaultProviderId));
 		this.assertCurrentProvider(provider);

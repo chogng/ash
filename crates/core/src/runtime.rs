@@ -821,11 +821,11 @@ impl AgentRuntime for Runtime<'_> {
         }
         Ok(())
     }
-    async fn delete_session_threads(&self, session_id: &SessionId) -> Result<(), CoreError> {
-        self.threads
-            .delete_session_threads(session_id)
-            .await
-            .map(|_| ())
+    async fn delete_session_threads(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<ThreadId>, CoreError> {
+        self.threads.delete_session_threads(session_id).await
     }
     fn has_active_turns(&self) -> Result<bool, CoreError> {
         Ok(self

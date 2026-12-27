@@ -84,6 +84,12 @@ async fn shared_project_bindings_recover_and_cleanup_only_the_owners_metadata() 
         "local edits"
     );
     assert_eq!(manager.list(&project).await.unwrap().len(), 1);
+    manager.cleanup_unused_session(&b).await.unwrap();
+    assert!(!b.checkout_root().exists());
+    assert_eq!(
+        fs::read_to_string(project.join("README.md")).unwrap(),
+        "local edits"
+    );
 }
 
 #[tokio::test]
@@ -1256,6 +1262,95 @@ fn concurrent_thread_binding_publishes_exactly_one_owner() {
         .expect("read concurrent owner")
         .expect("owner was published");
     assert!(owner == "thread-one" || owner == "thread-two");
+}
+
+#[tokio::test]
+async fn unused_directory_cleanup_checks_owner_layout_and_original_contents() {
+    let temporary = tempfile::tempdir().unwrap();
+    let source = temporary.path().join("source");
+    fs::create_dir_all(source.join("sub")).unwrap();
+    fs::write(source.join("sub/note"), "original").unwrap();
+    let manager = WorktreeManager::new(WorktreeSettings::defaults(temporary.path()));
+    let switched = manager.for_session_directory("dir-id");
+    let owner = thread_owner("old-fork");
+    let copy = switched
+        .provision(&ManagedDirProvisionRequest {
+            source: ManagedDirSource::CurrentDirectory {
+                source_directory: source.clone(),
+            },
+            target: ManagedDirTarget::SourceHead,
+            repository_targets: BTreeMap::new(),
+            source_dir_id: "dir-id".into(),
+            owner: owner.clone(),
+        })
+        .await
+        .unwrap();
+    let slots = manager.session_slots(None).unwrap();
+    assert_eq!(slots.len(), 1);
+    let (found, slot) = &slots[0];
+    assert_eq!(slot, copy.checkout_root());
+    assert_eq!(found.session_binding(slot).await.unwrap(), copy);
+    assert!(
+        manager
+            .session_slots(Some(&[thread_owner("other")]))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(manager.session_slots(Some(&[owner])).unwrap().len(), 1);
+    assert!(manager.cleanup_unused_session(&copy).await.is_err());
+    let note = copy.dir().join("sub/note");
+    fs::write(&note, "modified").unwrap();
+    assert!(found.cleanup_unused_session(&copy).await.is_err());
+    assert_eq!(fs::read_to_string(&note).unwrap(), "modified");
+    fs::write(&note, "original").unwrap();
+    let extra = slot.join("untouched");
+    fs::write(&extra, "user data").unwrap();
+    assert!(found.cleanup_unused_session(&copy).await.is_err());
+    assert_eq!(fs::read_to_string(&extra).unwrap(), "user data");
+    fs::remove_file(extra).unwrap();
+    found.cleanup_unused_session(&copy).await.unwrap();
+    assert!(!slot.exists());
+    assert_eq!(
+        fs::read_to_string(source.join("sub/note")).unwrap(),
+        "original"
+    );
+}
+
+#[tokio::test]
+async fn unused_git_cleanup_preserves_untracked_ignored_and_unreferenced_work() {
+    let fixture = RepositoryFixture::new();
+    let manager = fixture.manager();
+    let binding = manager
+        .provision(&ManagedDirProvisionRequest {
+            source: ManagedDirSource::CurrentDirectory {
+                source_directory: fixture.repository.clone(),
+            },
+            target: ManagedDirTarget::SourceHead,
+            repository_targets: BTreeMap::new(),
+            source_dir_id: "dir-id".into(),
+            owner: thread_owner("old-checkout"),
+        })
+        .await
+        .unwrap();
+    let dir = binding.dir();
+    let note = dir.join("unsaved");
+    fs::write(&note, "local").unwrap();
+    assert!(manager.cleanup_unused_session(&binding).await.is_err());
+    assert_eq!(fs::read_to_string(&note).unwrap(), "local");
+    let exclude = fixture.repository.join(".git/info/exclude");
+    fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    fs::write(&exclude, "unsaved\n").unwrap();
+    assert!(manager.cleanup_unused_session(&binding).await.is_err());
+    assert!(note.exists());
+    run_git(dir, &["add", "-f", "unsaved"]);
+    assert!(manager.cleanup_unused_session(&binding).await.is_err());
+    run_git(dir, &["commit", "-m", "detached"]);
+    assert!(manager.cleanup_unused_session(&binding).await.is_err());
+    assert_eq!(fs::read_to_string(&note).unwrap(), "local");
+    run_git(dir, &["reset", "--hard", binding.target_head()]);
+    manager.cleanup_unused_session(&binding).await.unwrap();
+    assert!(!dir.exists());
+    assert!(fixture.repository.exists());
 }
 
 #[tokio::test]
