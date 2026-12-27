@@ -14,6 +14,7 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import { IChatViewFactory } from '../../../../../workbench/contrib/sessions/browser/chatViewFactory.js';
+import { IWorkflowCatalog } from '../../../workflows/browser/workflowCatalog.js';
 import { ChatWorkspaceContribution, registerChatWorkspace } from '../../electron-browser/chatWorkspace.contribution.js';
 
 const contributionIds = registerChatWorkspace();
@@ -35,6 +36,10 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 		} as unknown as ISessionsService],
 		[ISessionsManagementService, { getSessionReplacement: () => undefined, getReplacedDraft: () => undefined } as unknown as ISessionsManagementService],
 		[IOpenerService, { registerOpener: () => Disposable.None } as unknown as IOpenerService],
+		[IWorkflowCatalog, {
+			records: constObservable([]), activity: constObservable(undefined), refresh: async () => [],
+			watch: () => assert.fail('Unexpected workflow subscription'), write: async () => assert.fail('Unexpected workflow write'),
+		} satisfies IWorkflowCatalog],
 		[IChatViewFactory, { registerSource: () => Disposable.None } as unknown as IChatViewFactory],
 	));
 	const commands = { executeCommand: (id: string, ...args: unknown[]) => services.invokeFunction(CommandsRegistry.getCommand(id)!, ...args) } as ICommandService;

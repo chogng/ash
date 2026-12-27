@@ -5,6 +5,12 @@ App Server library and real-process tests run in `app-server.yml`, independently
 of frontend success. Existing stdio/SSH lifecycle coverage lives with those tests.
 `rust-warnings.yml` retains compilation checks and the TUI suites.
 
+For same-repository pull requests that select the frontend checks, the macOS
+Electron job uploads `ash-workflow-retest` under the calling `blocking-ci.yml`
+run. The [Workflow acceptance guide](../../docs/workflows.md) describes the
+20 `workflow/list` samples, PR merge checkout and versioned `retest.json`.
+A rerun must produce fresh measurements for its own attempt.
+
 On main, selection compares with the most recent completed main push and also
 retries domains selected there that failed, were cancelled, or never ran. This
 covers changes from replaced pending runs without rerunning successful unrelated

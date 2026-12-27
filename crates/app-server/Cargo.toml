@@ -92,6 +92,8 @@ ash-app-server-protocol = { workspace = true }
 ash-app-server-transport = { workspace = true }
 ash-agent-environment = { workspace = true }
 ash-environment-id.workspace = true
+cap-std.workspace = true
+cap-fs-ext.workspace = true
 ash-apply-patch = { workspace = true }
 agent-roles = { workspace = true }
 ash-async-utils = { workspace = true, features = ["runtime", "wait"] }
@@ -169,7 +171,7 @@ ash-web-search-extension = { workspace = true }
 worktree = { workspace = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-rustix = { workspace = true, features = ["time"] }
+rustix = { workspace = true, features = ["time", "fs"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util"] }

@@ -992,13 +992,13 @@ export class ChatListItemRenderer extends Disposable {
 			}
 			return;
 		}
-		if (item.type === 'resourceStop') {
-			article.classList.add('ash-chat-memory-stop');
+		if (item.type === 'resourceStop' || item.type === 'workflowNotice') {
+			article.classList.add(item.type === 'workflowNotice' ? 'ash-chat-workflow-notice' : 'ash-chat-memory-stop');
 			const message = h(article.ownerDocument, 'div');
 			message.setAttribute('role', 'status');
 			message.textContent = item.text;
 			article.append(message);
-			const action = item.memoryAction;
+			const action = item.noticeAction ? { ...item.noticeAction, enabled: true } : item.memoryAction;
 			if (action) {
 				disposables.add(new Button(article, {
 					...defaultButtonStyles, label: action.label, enabled: action.enabled, presentation: 'secondary', size: 'small',
@@ -1313,6 +1313,7 @@ function responseMarkdown(item: IChatListItem) {
 
 function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolean {
 	return left.id === right.id && left.type === right.type && left.contextText === right.contextText && left.contextSourceUrl === right.contextSourceUrl
+		&& left.noticeAction?.label === right.noticeAction?.label
 		&& left.memoryAction?.enabled === right.memoryAction?.enabled && left.memoryAction?.label === right.memoryAction?.label
 		&& equals(left.inlineFollowUp, right.inlineFollowUp)
 		&& left.isResponseProgress === right.isResponseProgress

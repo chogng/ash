@@ -54,7 +54,8 @@ type DeleteHook = for<'a> fn(
 pub struct SqliteProjectStore {
     path: PathBuf,
     on_delete: Option<DeleteHook>,
-    connection: Database,
+    connection: std::sync::Arc<Database>,
+    workflows: crate::WorkflowCatalog,
 }
 
 impl SqliteProjectStore {
@@ -78,7 +79,12 @@ impl SqliteProjectStore {
             .map_err(ProjectStoreError::Storage)?;
         transaction.commit().await.map_err(storage_error)?;
         drop(connection);
+        db.migrate(&crate::workflows::MIGRATOR)
+            .await
+            .map_err(ProjectStoreError::Storage)?;
+        let db = std::sync::Arc::new(db);
         Ok(Self {
+            workflows: crate::WorkflowCatalog(db.clone()),
             path,
             on_delete: None,
             connection: db,
@@ -148,6 +154,10 @@ impl SqliteProjectStore {
 
 #[async_trait::async_trait]
 impl ProjectStore for SqliteProjectStore {
+    fn workflows(&self) -> Option<&crate::WorkflowCatalog> {
+        Some(&self.workflows)
+    }
+
     async fn list(&self) -> Result<Vec<Project>, ProjectStoreError> {
         let mut connection = self.connection.lock().await;
         read_projects(&mut connection).await

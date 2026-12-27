@@ -281,6 +281,49 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 };
                 return serde_json::to_value(result.map_err(rpc_error)?).map_err(json_error);
             }
+            AppToolOperation::ProposeWorkflowTask { route, objective } => {
+                let denied =
+                    || CoreError::Policy("Workflow proposals require the main conversation".into());
+                let catalog = self
+                    .projects
+                    .as_deref()
+                    .and_then(ash_projects::ProjectCoordinator::workflows)
+                    .ok_or_else(denied)?;
+                let main = catalog
+                    .for_session(&context.session_id)
+                    .await
+                    .map_err(|e| CoreError::Execution(e.to_string()))?
+                    .filter(|record| record.thread_id == context.thread_id)
+                    .ok_or_else(denied)?;
+                if objective.trim().is_empty() || objective.len() > 4000 {
+                    return Err(CoreError::Policy("Invalid task objective".into()));
+                }
+                let proposal = ash_protocol::WorkflowProposal {
+                    command_id: CommandId::new(format!(
+                        "proposal:{:x}",
+                        sha2::Sha256::digest(
+                            serde_json::to_vec(&(
+                                &context.session_id,
+                                &context.thread_id,
+                                &context.turn_id,
+                                &context.call_id
+                            ))
+                            .map_err(json_error)?
+                        )
+                    ))
+                    .map_err(|_| denied())?,
+                    turn_id: context.turn_id.clone(),
+                    route,
+                    objective,
+                };
+                catalog
+                    .propose(&main.workflow_id, &proposal)
+                    .await
+                    .map_err(|e| CoreError::Execution(e.to_string()))?;
+                return Ok(
+                    json!({"status":"awaiting_confirmation","commandId":proposal.command_id}),
+                );
+            }
             AppToolOperation::ListProjects {} => {
                 let projects = self
                     .projects
@@ -325,7 +368,11 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 return self
                     .automation_processor
                     .automation_runs(
-                        AutomationRunsParams { id, limit: 20 },
+                        AutomationRunsParams {
+                            id,
+                            limit: 20,
+                            include_workflows: None,
+                        },
                         automation_access().scope,
                     )
                     .await
@@ -379,6 +426,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     .automation_processor
                     .automation_delete(
                         AutomationDeleteParams {
+                            include_workflows: None,
                             id,
                             expected_revision,
                         },
@@ -392,6 +440,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     .automation_processor
                     .automation_run(
                         AutomationRunParams {
+                            include_workflows: None,
                             id,
                             command_id: automation_command_id(context),
                         },
@@ -403,7 +452,13 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppToolOperation::AutomationStop { run_id } => {
                 return self
                     .automation_processor
-                    .automation_stop(AutomationStopParams { run_id }, automation_access().scope)
+                    .automation_stop(
+                        AutomationStopParams {
+                            run_id,
+                            include_workflows: None,
+                        },
+                        automation_access().scope,
+                    )
                     .await
                     .map_err(rpc_error);
             }

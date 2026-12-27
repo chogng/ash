@@ -240,6 +240,31 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.visible.get('editor'), true);
 	});
 
+	test('conversation details follow the selected thread and honor a collapsed overview', async () => {
+		using fixture = new EntryFixture();
+		const main = { id: 'main', detailsContainerId: 'workflow-tasks' };
+		const selection = observableValue<{ id: string; detailsContainerId?: string; }>('selection', { id: 'main' });
+		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext: selection });
+		assert.equal(fixture.visible.get('auxiliarybar'), false);
+		selection.set(main, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.ok(fixture.opened.some(item => item.id === 'workflow-tasks' && !item.focus));
+		assert.equal(fixture.visible.get('auxiliarybar'), true);
+		selection.set({ id: 'other' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.visible.get('auxiliarybar'), false);
+		selection.set(main, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.visible.get('auxiliarybar'), true);
+		fixture.visible.set('auxiliarybar', false);
+		fixture.partVisibilityChanged.fire({ partId: 'auxiliarybar', visible: false });
+		selection.set({ id: 'other' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		selection.set(main, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.visible.get('auxiliarybar'), false);
+	});
+
 	test('browser tabs restore with their conversation working set', async () => {
 		using fixture = new EntryFixture();
 		const browserContext = observableValue('conversation', 'one');

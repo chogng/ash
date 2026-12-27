@@ -164,20 +164,21 @@ export class AutomationHistorySection extends Disposable {
 			createRow: document => h(document, 'button', { className: 'ash-automation-run', properties: { type: 'button', tabIndex: -1 } },
 				h(document, 'span', { className: 'ash-automation-run-title' }), h(document, 'time'), h(document, 'span', { className: 'ash-automation-run-status', attributes: { 'aria-hidden': 'true' } })),
 			updateRow: (button, run) => {
-				const title = this.titles.get(run.id);
+				const status = automationRunStatusLabel(run.status, !!run.workflowTarget);
+				const title = run.definition.target.session.type === 'workflow' ? status : this.titles.get(run.id);
 				const name = button.querySelector<HTMLElement>('.ash-automation-run-title')!;
 				name.hidden = !title;
 				if (name.textContent !== (title ?? '')) name.textContent = title ?? '';
 				const date = new Date(runTime(run));
 				const time = button.querySelector('time')!;
-				const status = automationRunStatusLabel(run.status);
+
 				if (time.dateTime !== date.toISOString()) {
 					time.dateTime = date.toISOString();
 					time.textContent = date.toLocaleString(getNLSLanguage());
 				}
 				button.dataset.runId = run.id;
 				button.dataset.status = run.status;
-				button.ariaLabel = localize('automations.runLink', '{0} · {1}', title ? title + ' · ' + time.textContent : time.textContent, status);
+				button.ariaLabel = localize('automations.runLink', '{0} · {1}', title && title !== status ? title + ' · ' + time.textContent : time.textContent, status);
 				button.title = status;
 			},
 			onOpen: this.onOpen,

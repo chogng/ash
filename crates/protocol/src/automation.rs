@@ -92,6 +92,11 @@ pub enum AutomationSession {
     New,
     /// Starts an independent Chat session on the profile host, without a workspace.
     NewChat,
+    /// A null destination wakes the coordinator. Direct deliveries pin a Team or a local Issue.
+    Workflow {
+        workflow_id: crate::WorkflowId,
+        destination: Option<crate::WorkflowDestination>,
+    },
     Continue {
         session_id: crate::SessionId,
         thread_id: crate::ThreadId,
@@ -253,6 +258,10 @@ pub struct AutomationRun {
     pub thread_id: Option<crate::ThreadId>,
     pub turn_id: Option<crate::TurnId>,
     pub message: Option<String>,
+    /// The downstream owner accepted the request. Its execution has a separate lifecycle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow_target: Option<crate::WorkflowTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub event: Option<AutomationEvent>,

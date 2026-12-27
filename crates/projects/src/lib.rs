@@ -9,6 +9,11 @@ mod project;
 mod reducer;
 mod sqlite;
 mod store;
+mod workflow_steps;
+mod workflows;
+pub use workflow_steps::{
+    WorkflowObservation, WorkflowPublication, WorkflowRepair, WorkflowRepairAttempt, WorkflowStep,
+};
 
 #[cfg(test)]
 mod project_store_tests;
@@ -30,7 +35,11 @@ pub use store::ProjectCommit;
 pub use store::ProjectStore;
 pub use store::ProjectStoreError;
 pub use store::ProjectStoreOutcome;
+pub use workflows::WorkflowCatalog;
+pub use workflows::WorkflowError;
 
 #[cfg(test)]
 #[path = "project_tests.rs"]
 mod tests;
+
+pub use workflows::WorkflowActivity;

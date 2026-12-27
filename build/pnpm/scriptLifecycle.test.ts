@@ -211,18 +211,23 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 	for (const [surface, failure, expected] of [
 		['browser', '', [...checkedBuild, 'browser', 'browser-ui-tests', 'bundle-web-full', 'backend-web', 'browser-connected-tests']],
 		// CI invokes connected Electron smoke tests separately for the general suite and mock Agent Task coverage.
-		['electron', '', [...checkedBuild, 'electron-ui-tests', 'bundle-web-full', 'backend', 'electron-connected-tests', 'electron-connected-tests']],
+		['electron', '', [...checkedBuild, 'backend', 'electron-ui-tests', 'bundle-web-full', 'electron-connected-tests', 'electron-connected-tests']],
 		['browser', 'renderer', ['protocol-export', 'protocol', 'localization', 'common', 'extensions', 'icons', 'renderer']],
-		['electron', 'backend', [...checkedBuild, 'electron-ui-tests', 'bundle-web-full', 'backend']],
-		['electron', 'electron-connected-tests', [...checkedBuild, 'electron-ui-tests', 'bundle-web-full', 'backend', 'electron-connected-tests']],
+		['electron', 'backend', [...checkedBuild, 'backend']],
+		['electron', 'electron-connected-tests', [...checkedBuild, 'backend', 'electron-ui-tests', 'bundle-web-full', 'electron-connected-tests']],
+		['electron-pr', '', [...checkedBuild, 'backend', 'electron-connected-tests', 'electron-ui-tests', 'bundle-web-full', 'electron-connected-tests', 'electron-connected-tests']],
+		['electron-pr', 'electron-connected-tests', [...checkedBuild, 'backend', 'electron-connected-tests']],
 	] as const) {
 		await writeFile(join(directory, 'operations.jsonl'), '');
-		const commands = smokeSteps.filter(step => step.startsWith('Check sources and build Desktop and Web on every platform') || step.includes(`if: matrix.surface == '${surface}'`)).flatMap(step => {
-			if (/^        uses: /m.test(step)) return [];
-			const run = step.match(/^        run: (.+)$/m)?.[1];
-			assert.ok(run, step);
-			return run === '|' ? [...step.matchAll(/^          ((?:pnpm |node |\.\/node_modules\/\.bin\/bun ).+)$/gm)].map(match => match[1]) : [run];
-		});
+		const target = surface === 'electron-pr' ? 'electron' : surface;
+		const commands = smokeSteps.filter(step => step.startsWith('Check sources and build Desktop and Web on every platform')
+			|| step.includes(`if: matrix.surface == '${target}'`)
+			|| (surface === 'electron-pr' && step.includes('id: workflow-retest'))).flatMap(step => {
+				if (/^        uses: /m.test(step)) return [];
+				const run = step.match(/^        run: (.+)$/m)?.[1];
+				assert.ok(run, step);
+				return run === '|' ? [...step.matchAll(/^          ((?:pnpm |node |\.\/node_modules\/\.bin\/bun ).+)$/gm)].map(match => match[1]) : [run];
+			});
 		let status: number | null = 0;
 		for (const command of commands) {
 			// CI's direct generator/checker invocations participate in the same

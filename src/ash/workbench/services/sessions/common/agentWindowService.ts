@@ -22,6 +22,8 @@ export function agentWindowStateKey(key: string, mode: AgentWindowMode | undefin
 export interface IConversationWorkingSet {
 	readonly id: string;
 	readonly draftId?: string;
+	/** Conversation-specific auxiliary view, restored when this selection returns. */
+	readonly detailsContainerId?: string;
 	/** Native Chat threads participate in the session catalog. Extension entries may have no catalog owner. */
 	readonly thread?: { readonly sessionId: string; readonly threadId: string; };
 }

@@ -596,6 +596,84 @@ impl GitClient {
         .require_success()?;
         Ok(())
     }
+    /// Admit only a single fast-forward child of the reviewed remote head. The
+    /// explicit lease prevents recreating a deleted branch or racing another push.
+    pub async fn push_repair_commit(
+        &self,
+        repository: &GitRepository,
+        branch: &str,
+        parent: &str,
+        head: &str,
+        expected_url: &str,
+        integration_base: Option<&str>,
+    ) -> GitResult<()> {
+        let reference = format!("refs/heads/{branch}");
+        let root = repository.worktree_root();
+        self.run_query(root, ["check-ref-format", &reference])
+            .await?
+            .require_success()?;
+        if ![parent, head]
+            .into_iter()
+            .chain(integration_base)
+            .all(|id| id.len() == 40 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+            || self
+                .remote_urls(repository, "origin", RemoteUrlKind::Push)
+                .await?
+                != [expected_url]
+        {
+            return Err(invalid("repair destination changed"));
+        }
+        let snapshot = self.snapshot(repository).await?;
+        if !snapshot.is_clean()
+            || !matches!(snapshot.head(),crate::GitHead::Branch{name,object_id,..} if name==branch && object_id==head)
+        {
+            return Err(invalid("repair checkout changed"));
+        }
+        let parents = self
+            .run_query(
+                root,
+                ["--no-replace-objects", "rev-list", "-1", "--parents", head],
+            )
+            .await?
+            .require_success()?;
+        let expected = match integration_base {
+            Some(base) if base != parent => format!("{head} {parent} {base}\n"),
+            Some(_) => return Err(invalid("invalid repair base")),
+            None => format!("{head} {parent}\n"),
+        };
+        if parents.stdout != expected.as_bytes() {
+            return Err(invalid("repair must be one fast-forward commit"));
+        }
+        self.run_query(
+            root,
+            [
+                "--no-replace-objects",
+                "diff",
+                "--quiet",
+                parent,
+                head,
+                "--",
+                ".github/workflows",
+            ],
+        )
+        .await?
+        .require_success()?;
+        self.run_mutation(
+            root,
+            [
+                "push",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                &format!("--force-with-lease={reference}:{parent}"),
+                "origin",
+                &format!("{head}:{reference}"),
+            ],
+        )
+        .await?
+        .require_success()?;
+        Ok(())
+    }
+
     /// Fetches origin/main into its tracking ref without touching the current checkout.
     pub async fn fetch_main(&self, repository: &GitRepository) -> GitResult<String> {
         self.fetch_branch(repository, "main").await

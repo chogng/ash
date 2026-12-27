@@ -349,6 +349,54 @@ impl AppServer {
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
         }
+        if connection.allows_workflows()
+            && self
+                .projects
+                .as_ref()
+                .is_some_and(|projects| projects.workflows().is_some())
+        {
+            capabilities.contracts.insert(
+                "workflows".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "workflowDispatch".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            if self.automation_processor.is_available() {
+                capabilities.contracts.insert(
+                    "workflowSchedules".into(),
+                    ash_app_server_protocol::protocol::initialize::CapabilityContract {
+                        version: 1,
+                    },
+                );
+            }
+            capabilities.contracts.insert(
+                "workflowReviewRequests".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "workflowPrGate".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "workflowActions".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "workflowRepair".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "workflowVerification".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "workflowSteps".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            self.updates.subscribe_workflows(connection.connection_id);
+        }
         if self.symphony.is_some() {
             capabilities.contracts.insert(
                 "symphony".into(),

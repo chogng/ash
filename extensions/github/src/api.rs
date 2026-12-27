@@ -115,6 +115,34 @@ impl GitHub {
         Ok(ApiResponse { data, headers })
     }
 
+    /// Fetch an Actions ZIP from a validated short-lived URL with no API credentials.
+    pub(crate) async fn artifact_bytes(
+        &self,
+        repository: &Repository,
+        endpoint: &str,
+    ) -> Result<Vec<u8>> {
+        let url = self.log_link(repository, endpoint).await?;
+        let request = HttpRequest::new(
+            HttpMethod::Get,
+            url,
+            vec![HttpHeader::new("User-Agent", "Ash")],
+            Vec::new(),
+        )
+        .map_err(|_| Error::InvalidInput("Invalid artifact URL".into()))?
+        .without_redirects();
+        let response = execute(
+            self.http.clone(),
+            &self.cancellation,
+            request,
+            Operation::Read,
+        )
+        .await?;
+        if response.status() != 200 || response.body().len() > 1024 * 1024 {
+            return Err(Error::InvalidResponse("Cannot read Actions archive".into()));
+        }
+        Ok(response.body().to_vec())
+    }
+
     /// A log capability is returned only on explicit request; bearer credentials never follow it.
     pub(crate) async fn log_link(&self, repository: &Repository, endpoint: &str) -> Result<String> {
         let response = self

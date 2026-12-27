@@ -35,6 +35,7 @@ export class ProviderAutomationService extends Disposable implements IAutomation
 		this.availableProviders = derived(reader => stores(reader).filter(({ store }) => store.catalogueState.read(reader) === 'ready').map(({ provider, store }) => ({
 			id: provider.id,
 			label: provider.label,
+			...(store.supportsWorkflowSchedules ? { supportsWorkflowSchedules: true } : {}),
 			...(store.supportsChatSchedules ? { supportsChatSchedules: true } : {}),
 		})));
 	}

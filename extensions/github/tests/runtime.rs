@@ -66,6 +66,7 @@ impl GitHubCredentialProvider for Credentials {
 #[derive(Default)]
 struct Http {
     responses: Mutex<VecDeque<(u16, serde_json::Value)>>,
+    raw: Mutex<VecDeque<HttpResponse>>,
     requests: Mutex<Vec<HttpRequest>>,
     block: AtomicBool,
     entered: AtomicBool,
@@ -102,6 +103,9 @@ impl HttpClient for Http {
             }
             if let Some(credentials) = self.revoke.lock().unwrap().take() {
                 credentials.revoked.store(true, Ordering::Release);
+            }
+            if let Some(response) = self.raw.lock().unwrap().pop_front() {
+                return Ok(response);
             }
             let queued = self.responses.lock().unwrap().pop_front();
             let (status, body) = if let Some(response) = queued {
@@ -883,6 +887,7 @@ async fn reviewed_merge_binds_the_fork_and_branch_and_never_replays_an_unknown_s
                 &sha,
                 github::MergeMethod::Squash,
                 Some(github::PullRequestTarget {
+                    base_sha: None,
                     head_repository: "Contributor/Fork".into(),
                     head_branch: "feature".into(),
                     base_branch: "main".into(),
@@ -994,4 +999,133 @@ async fn reviewed_lifecycle_refuses_changed_targets_and_rechecks_the_grant_befor
         1
     );
     assert_eq!(requests[3].url(), "https://api.github.com/graphql");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_actions_archive_crosses_the_real_extension_without_credentials_on_the_blob() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use std::io::{Cursor, Write};
+    let f = Fixture::new();
+    let sha = "a".repeat(40);
+    // A later push for the same branch must not mask this PR's report.
+    let run = json!({"total_count":2,"workflow_runs":[{
+        "id":102,"run_attempt":1,"path":".github/workflows/blocking-ci.yml","head_sha":sha,
+        "head_branch":"topic","event":"push","status":"in_progress","head_repository":{"full_name":"team/repo"}
+    },{
+        "id":101,"run_attempt":3,"path":".github/workflows/blocking-ci.yml","head_sha":sha,
+        "head_branch":"topic","event":"pull_request","pull_requests":[{"number":7,"head":{"sha":sha},"base":{"sha":"b".repeat(40)}}],
+        "status":"completed","conclusion":"success","head_repository":{"full_name":"team/repo"}
+    }]});
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("retest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        json!({"version":2,"runId":"101","runAttempt":3,"headSha":sha,"p95Ms":1293,
+            "baseSha":"b".repeat(40),"mergeSha":"c".repeat(40),"pullRequest":7,"metric":"workflow/list","samplesMs":vec![1293;20]})
+            .to_string()
+            .as_bytes(),
+    )
+    .unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let artifacts = json!({"total_count":1,"artifacts":[{
+        "id":401,"name":"ash-workflow-retest","expired":false,"size_in_bytes":bytes.len(),"digest":digest,
+        "workflow_run":{"id":101,"head_sha":sha}
+    }]});
+    let ok = |data: &serde_json::Value| {
+        HttpResponse::new(200, vec![], serde_json::to_vec(data).unwrap())
+    };
+    let url = "https://files.blob.core.windows.net/results?sig=fixture";
+    f.http.raw.lock().unwrap().extend([
+        ok(&run),
+        ok(&artifacts),
+        HttpResponse::new(
+            302,
+            vec![ash_http_client::HttpHeader::new("Location", url)],
+            vec![],
+        ),
+        HttpResponse::new(200, vec![], bytes),
+        ok(&run),
+    ]);
+    let response = f
+        .request(GitHubRequest::ActionsRetest {
+            repository: repository(),
+            number: 7,
+            commit: sha,
+            branch: "topic".into(),
+            workflow: "blocking-ci.yml".into(),
+            artifact: "ash-workflow-retest".into(),
+        })
+        .await
+        .unwrap();
+    let GitHubResponse::ActionsRetest(Some(report)) = response else {
+        panic!("missing measurement")
+    };
+    assert_eq!(
+        report.result,
+        github::RetestResult::Integrated {
+            run_passed: Some(true),
+            base_sha: "b".repeat(40),
+            merge_sha: "c".repeat(40),
+            p95_ms: 1293,
+            digest
+        }
+    );
+    let requests = f.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    for (i, request) in requests.iter().enumerate() {
+        assert_eq!(request.method(), HttpMethod::Get);
+        assert_eq!(request.url() == url, i == 3);
+        assert_eq!(
+            request
+                .headers()
+                .iter()
+                .any(|h| h.name().eq_ignore_ascii_case("authorization")),
+            i != 3
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_merge_refuses_a_moved_base_or_lost_mergeability_at_the_last_read() {
+    let f = Fixture::new();
+    let source = CancellationSource::new();
+    let client = GitHub::for_account(f.credentials.clone(), f.provider.clone(), source.token())
+        .await
+        .unwrap();
+    for (pointer, replacement) in [
+        ("/base/sha", serde_json::json!("c".repeat(40))),
+        ("/mergeable_state", serde_json::json!("behind")),
+        ("/mergeable", serde_json::json!(false)),
+    ] {
+        let mut pr = reviewed_pr();
+        pr["mergeable"] = true.into();
+        pr["mergeable_state"] = "clean".into();
+        *pr.pointer_mut(pointer).unwrap() = replacement;
+        f.http.responses.lock().unwrap().push_back((200, pr));
+        let result = client
+            .merge_reviewed_pull_request(
+                &repository(),
+                7,
+                &"a".repeat(40),
+                github::MergeMethod::Squash,
+                Some(github::PullRequestTarget {
+                    head_repository: "contributor/fork".into(),
+                    head_branch: "feature".into(),
+                    base_branch: "main".into(),
+                    base_sha: Some("b".repeat(40)),
+                }),
+            )
+            .await;
+        assert!(matches!(result, Err(Error::Conflict(_))));
+    }
+    assert!(
+        f.http
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|r| r.method() == HttpMethod::Get)
+    );
 }

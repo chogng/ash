@@ -71,6 +71,8 @@
     ".cargo/**",
     ".github/actions/setup-playwright/action.yml",
     ".github/actions/setup-ubuntu-apt/action.yml",
+    "scripts/workflow_retest.py",
+    "scripts/test_workflow_retest.py",
     ".github/workflows/frontend.yml",
     ".github/workflows/bun-benchmark.yml",
     ".github/workflows/format.yml",

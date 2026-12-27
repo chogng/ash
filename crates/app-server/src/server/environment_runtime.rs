@@ -484,6 +484,30 @@ impl EnvironmentRuntimeControl {
         result.map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
     }
 
+    /// A folderless coordinator can delegate and collect results. It has no checkout,
+    /// directory customizations, file service or shell to pass to its children.
+    pub(crate) fn install_profile_agents(
+        &self,
+        config: &LocalToolConfig,
+    ) -> Result<(), EnvironmentRuntimeError> {
+        if self.is_web_session() {
+            return Ok(());
+        }
+        let agents = MultiAgentToolService::new(
+            self.multi_agent.clone(),
+            self.threads.clone(),
+            self.turn_backend.clone(),
+            crate::local_tools::local_policy_revision(),
+        )
+        .with_model_instructions(self.model_instructions.clone())
+        .with_teams(self.team_memberships.clone())
+        .with_session_members(self.session_members.clone());
+        let source = config
+            .profile_agent_source(Arc::new(agents))
+            .map_err(EnvironmentRuntimeError::Failed)?;
+        self.tools.replace_local(Some(source))
+    }
+
     pub(crate) async fn reconcile_environment_config(
         &self,
         config: &ash_config::ResolvedConfig,
@@ -510,6 +534,9 @@ impl EnvironmentRuntimeControl {
         };
         self.apply_grep_backend(search.as_deref(), environment_config.grep_backend)?;
         let Some(authorization) = authorization else {
+            if tool_policy_changed {
+                self.install_profile_agents(&environment_config.tools)?;
+            }
             *self
                 .environment_config
                 .write()

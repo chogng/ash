@@ -47,7 +47,7 @@ async fn combines_classic_protection_with_rulesets_and_waits_for_an_unreported_r
             None,
         ),
     );
-    http.push(200, json!({"name":BASE,"protection":{"required_status_checks":{"enforcement_level":"everyone","contexts":["build"]}}}));
+    http.push(200, json!({"name":BASE,"commit":{"sha":MERGE},"protection":{"required_status_checks":{"enforcement_level":"everyone","contexts":["build"]}}}));
     http.push(200, json!([{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"gate"}]}}]));
     let status = github(http.clone())
         .await
@@ -55,6 +55,7 @@ async fn combines_classic_protection_with_rulesets_and_waits_for_an_unreported_r
         .await
         .unwrap();
     assert_eq!(status.status, PullRequestChecksStatus::Pending);
+    assert_eq!(status.base_sha.as_deref(), Some(MERGE));
     assert_eq!(status.unreported_required_checks, ["gate"]);
     let requests = http.requests.lock().unwrap();
     assert!(requests[1].url().ends_with("branches/release%2Fstable"));
@@ -219,6 +220,7 @@ fn no_branch_requirements_use_all_reported_checks_and_an_empty_rollup_is_neutral
         summarize_checks(&[], HashSet::new()),
         PullRequestChecks {
             status: PullRequestChecksStatus::Neutral,
+            base_sha: None,
             latest_check_at_unix_ms: None,
             unreported_required_checks: Vec::new(),
         },
@@ -238,8 +240,80 @@ fn failing_rollup_keeps_the_latest_timestamp_after_the_first_failure() {
         summarize_checks(&checks, HashSet::new()),
         PullRequestChecks {
             status: PullRequestChecksStatus::Failure,
+            base_sha: None,
             latest_check_at_unix_ms: Some(25_125),
             unreported_required_checks: Vec::new(),
         },
+    );
+}
+
+#[path = "../../../test/fixtures/workflow_github.rs"]
+mod workflow_github;
+
+/// Exercise the production PR, ruleset and Check Run parsers against an open PR.
+/// The opt-in test uses gh's own login. No credentials pass through test output.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires gh and ASH_WORKFLOW_GITHUB_PR=owner/repo#number"]
+async fn live_workflow_checks() {
+    use workflow_github::LiveRead;
+    let input = std::env::var("ASH_WORKFLOW_GITHUB_PR").unwrap();
+    let (repo, n) = input.split_once('#').unwrap();
+    let (owner, name) = repo.split_once('/').unwrap();
+    let repo = Repository::new("github.com".into(), owner.into(), name.into()).unwrap();
+    let number = n.parse().unwrap();
+    let client = github(Arc::new(LiveRead::default())).await;
+    let before = client.pull_request(&repo, number).await.unwrap();
+    assert_eq!(before.state, "open");
+    let sha = before.head.sha;
+    if std::env::var_os("ASH_WORKFLOW_PR_GATE").is_some() {
+        let reviews = client.pull_request_reviews(&repo, number, 1).await.unwrap();
+        let contains_base = client
+            .commit_descends_from(&repo, &before.base.sha, &sha)
+            .await
+            .unwrap();
+        println!(
+            "Draft {}, merge status {:?}, {} reviews on page 1, head contains base {contains_base}",
+            before.draft,
+            before.mergeable_state,
+            reviews.items.len()
+        );
+    }
+    if let Ok(file) = std::env::var("ASH_WORKFLOW_ACTIONS_FILE") {
+        let artifact = std::env::var("ASH_WORKFLOW_ARTIFACT").expect("set ASH_WORKFLOW_ARTIFACT");
+        let report = client
+            .actions_retest(&repo, number, &sha, &before.head.name, &file, &artifact)
+            .await
+            .unwrap()
+            .expect("no push or PR run matched the workflow, branch and commit");
+        println!(
+            "Actions run {}, attempt {}, artifact {:?}, result {:?}",
+            report.run_id, report.attempt, report.artifact_id, report.result
+        );
+    }
+    let ci = client
+        .pull_request_checks(&repo, number, &sha)
+        .await
+        .unwrap();
+    let runs = client.checks(&repo, &sha, 1).await.unwrap();
+    let run = runs
+        .checks
+        .iter()
+        .find(|r| r.status == "completed" && r.conclusion.as_deref() == Some("success"))
+        .expect("choose a PR with a successful check");
+    let details = client
+        .check_details(&repo, number, &sha, run.id, 1)
+        .await
+        .unwrap();
+    assert!(details.app_slug.is_some());
+    assert_eq!(
+        client.pull_request(&repo, number).await.unwrap().head.sha,
+        sha
+    );
+    println!(
+        "Head {sha}, rollup {:?}, {} Check Runs on page 1, publisher {:?}, {} summary bytes",
+        ci.status,
+        runs.checks.len(),
+        details.app_slug,
+        details.summary.len()
     );
 }

@@ -8,9 +8,18 @@ impl app_tools::AppToolHost for AppServer {
         cancellation: &'a ash_async_utils::CancellationToken,
     ) -> app_tools::AppToolFuture<'a> {
         Box::pin(async move {
-            self.app_tools_processor()
+            let proposal = matches!(
+                operation,
+                app_tools::AppToolOperation::ProposeWorkflowTask { .. }
+            );
+            let result = self
+                .app_tools_processor()
                 .execute_app_tool(operation, context, cancellation)
-                .await
+                .await?;
+            if proposal {
+                self.updates.publish_workflow_changed();
+            }
+            Ok(result)
         })
     }
 }

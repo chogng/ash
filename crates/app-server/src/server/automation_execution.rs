@@ -65,6 +65,7 @@ impl AppServer {
             let target_session = match &run.session_id {
                 Some(id) => Some(id.clone()),
                 None => match &run.definition.session {
+                    AutomationSession::Workflow { .. } => continue,
                     AutomationSession::Continue { session_id, .. } => Some(session_id.clone()),
                     AutomationSession::New | AutomationSession::NewChat => {
                         // Execution may have created the Session before the scheduler saved its
@@ -182,6 +183,9 @@ impl AppServer {
         if run.status.is_finished() {
             return Ok(run.clone());
         }
+        if matches!(run.definition.session, AutomationSession::Workflow { .. }) {
+            return Box::pin(self.advance_workflow_delivery(run, now)).await;
+        }
         if run.status != AutomationRunStatus::Stopping
             && !self.artifact_binding_is_current(&run.definition).await?
         {
@@ -203,6 +207,9 @@ impl AppServer {
         let snapshot = match &run.thread_id {
             Some(id) => self.agent_runtime().read_thread(id).await,
             None => match &run.definition.session {
+                AutomationSession::Workflow { .. } => {
+                    unreachable!("handled before creating sessions")
+                }
                 AutomationSession::New | AutomationSession::NewChat => {
                     let session_command = command_id("session", &run.id)?;
                     match self
@@ -927,6 +934,7 @@ impl AppServer {
         let Some(ash_protocol::AutomationCondition::GitHubChecks {
             number,
             artifact_id,
+            agent_merge: Some(policy),
             ..
         }) = &run.definition.condition
         else {
@@ -992,7 +1000,18 @@ impl AppServer {
                 async {
                     let result = tokio::time::timeout(
                         std::time::Duration::from_secs(30),
-                        client.merge_pull_request(repository, *number, head, method),
+                        client.merge_reviewed_pull_request(
+                            repository,
+                            *number,
+                            head,
+                            method,
+                            Some(github::PullRequestTarget {
+                                base_sha: None,
+                                head_repository: policy.head_repository.clone(),
+                                head_branch: policy.head_branch.clone(),
+                                base_branch: policy.base_branch.clone(),
+                            }),
+                        ),
                     )
                     .await;
                     Ok::<_, String>(match result {
@@ -1007,15 +1026,7 @@ impl AppServer {
                             result.message
                         }
                         Ok(Err(error)) => {
-                            if matches!(
-                                error,
-                                github::Error::InvalidInput(_)
-                                    | github::Error::AuthenticationRequired
-                                    | github::Error::PermissionDenied
-                                    | github::Error::RateLimited
-                                    | github::Error::NotFound
-                                    | github::Error::Conflict(_)
-                            ) {
+                            if !matches!(error, github::Error::SubmissionUncertain) {
                                 actions
                                     .finish_artifact_action(&operation, false)
                                     .await
@@ -1229,7 +1240,7 @@ fn is_automation_start(command: &CommandId) -> bool {
         })
 }
 
-fn command_id(action: &str, run_id: &str) -> Result<CommandId, String> {
+pub(super) fn command_id(action: &str, run_id: &str) -> Result<CommandId, String> {
     let digest = ContentDigest::sha256(run_id.as_bytes())
         .to_string()
         .replace(':', "-");

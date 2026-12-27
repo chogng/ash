@@ -1,6 +1,6 @@
 # Ash 领域模型与命名
 
-> 本文是 Agent、Team、Project、Session、Thread、Environment、Workspace、目录与授权概念的长期架构契约。
+> 本文是 Agent、Team、Project、Workflow、Session、Thread、Environment、Workspace、目录与授权概念的长期架构契约。
 >
 > 状态：Session、Thread、Environment、Dir、目录授权以及 Project 的持久实体和长期多根目录表已经进入当前后端协议与实现。Project 的 Desktop/CLI/TUI 产品入口、根选择和跨 Environment 交互仍未完成；多个 Session 保持独立，不再建立第二套跨 Session 工作状态机。
 
@@ -17,8 +17,9 @@
 | 概念         | 回答的问题                                       | 是否独立持久化                                             |
 | ------------ | ------------------------------------------------ | ---------------------------------------------------------- |
 | `Project`    | 用户长期保存哪些根目录、Session 和共同工作入口？ | 是；拥有名称、描述、多根目录表、弱关联和生命周期           |
-| `Team`       | 哪些长期 Agent 身份作为成员跨任务协作？          | 目标设计；拥有成员关系、协调者和关联任务，当前尚未实现     |
-| `TeamRunId`  | 哪次工作使用了哪个 Team 与成员快照？             | 目标设计；持久关联一次工作与所属 Session，不保存执行状态机 |
+| `Workflow`   | 哪些工作共同推进一个长期目标？                   | [工作流](workflows.md)保存目标、主对话、项目和任务引用     |
+| `Team`       | 哪些长期 Agent 身份作为成员跨任务协作？          | 是，拥有成员关系、协调者和关联任务                         |
+| `TeamRunId`  | 哪次工作使用了哪个 Team 与成员快照？             | 是，持久关联一次团队任务与所属 Session，不另存任务执行状态 |
 | `AgentId`    | 哪个长期 Agent 身份执行这些分支？                | 是；一个身份可绑定多个任务的 Thread，删除任务后保留        |
 | `session_id` | 哪些 Thread 属于同一棵会话树？                   | 作为 Thread 字段保存，不单独建立事实源                     |
 | `Thread`     | 当前操作的是哪条具体对话分支？                   | 是；拥有自己的事件、顺序、恢复和执行状态                   |

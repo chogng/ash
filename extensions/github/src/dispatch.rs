@@ -323,6 +323,25 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .checks(&repository, &commit, page)
             .await
             .map(GitHubResponse::Checks),
+        GitHubRequest::CommitDescendsFrom {
+            repository,
+            base,
+            head,
+        } => client
+            .commit_descends_from(&repository, &base, &head)
+            .await
+            .map(GitHubResponse::CommitDescendsFrom),
+        GitHubRequest::ActionsRetest {
+            repository,
+            number,
+            commit,
+            branch,
+            workflow,
+            artifact,
+        } => client
+            .actions_retest(&repository, number, &commit, &branch, &workflow, &artifact)
+            .await
+            .map(GitHubResponse::ActionsRetest),
         GitHubRequest::PullRequestChecks {
             repository,
             number,

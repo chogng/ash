@@ -262,6 +262,13 @@ mod session_operations;
 mod session_runtime_processor;
 pub(crate) mod subscription_worker;
 mod wire_log;
+mod workflow_automation;
+mod workflow_context;
+mod workflow_dispatch;
+#[path = "server/request_processors/workflows.rs"]
+mod workflow_operations;
+mod workflow_steps;
+mod workflow_verification;
 
 #[path = "server/request_processors/skills.rs"]
 mod skill_operations;
@@ -611,6 +618,12 @@ impl ConnectionState {
         connection_state(self).initialized
     }
 
+    /// Scheduled workflow turns use a local host scope without an attached client.
+    /// External requests must finish initialization before reaching a processor.
+    fn initiating_client(&self) -> Option<u64> {
+        self.is_initialized().then_some(self.connection_id)
+    }
+
     fn set_initialized(&self, window: Option<ash_protocol::WorkbenchWindow>) {
         let mut state = connection_state(self);
         state.window = window;
@@ -630,6 +643,14 @@ impl ConnectionState {
             ash_automation::AutomationScope::CodeOnly
         } else {
             ash_automation::AutomationScope::Profile
+        }
+    }
+
+    fn schedule_scope(&self, include_workflows: bool) -> ash_automation::AutomationScope {
+        if include_workflows && self.allows_workflows() {
+            ash_automation::AutomationScope::WithWorkflows
+        } else {
+            self.automation_scope()
         }
     }
 
@@ -658,6 +679,10 @@ impl ConnectionState {
             self.authority,
             ConnectionAuthority::ProductHost | ConnectionAuthority::RemoteHost
         )
+    }
+
+    fn allows_workflows(&self) -> bool {
+        self.authority == ConnectionAuthority::ProductHost && !self.workspace_sessions_only()
     }
 
     fn allows_local_media(&self) -> bool {
@@ -1243,6 +1268,16 @@ impl AppServer {
         plugin_operations::PluginRequestProcessor::new(&self.environment_runtime, &self.plugins)
     }
 
+    fn workflow_processor(&self) -> workflow_operations::WorkflowRequestProcessor<'_, Self> {
+        workflow_operations::WorkflowRequestProcessor {
+            projects: self.projects.as_deref(),
+            threads: &self.threads,
+            symphony: self.symphony.as_ref(),
+            sessions: self.session_processor(),
+            updates: &self.updates,
+        }
+    }
+
     fn project_processor(&self) -> project_operations::ProjectRequestProcessor<'_> {
         project_operations::ProjectRequestProcessor::new(
             &self.environment_runtime,
@@ -1811,6 +1846,10 @@ impl AppServer {
             .turn_executor = executor;
         self.home = Some(home);
         self
+    }
+
+    pub(crate) fn has_directory_host(&self) -> bool {
+        self.dir_services.is_some()
     }
 
     pub(crate) async fn with_local_dir_services(
@@ -3223,14 +3262,21 @@ impl AppServer {
         let params: ash_app_server_protocol::protocol::agent::AgentToolsReadParams =
             decode(params)?;
         let mut disabled_mcp = BTreeSet::new();
-        let scope = params
+        let mut scope = params
             .turn
             .as_ref()
             .map(|turn| crate::tool_composition::ArtifactScope {
                 session: params.session_id.as_ref(),
                 thread: turn.thread_id.as_ref(),
                 intent: turn.artifact.as_ref(),
+                workflow_main: false,
             });
+        if let Some(scope) = &mut scope
+            && let (Some(session), Some(thread)) = (scope.session, scope.thread)
+        {
+            scope.workflow_main =
+                connection.allows_workflows() && self.is_workflow_main(session, thread).await;
+        }
         if scope
             .and_then(|scope| scope.intent)
             .is_some_and(|intent| !intent.is_valid())
@@ -3330,6 +3376,8 @@ impl AppServer {
                     intent,
                     session: Some(&record.session_id),
                     thread: Some(thread),
+                    workflow_main: host.as_ref().is_some_and(|host| host.agents)
+                        && self.is_workflow_main(&record.session_id, thread).await,
                 },
                 || self.agent_runtime().agent_tool_catalog(),
             )?;
@@ -4681,7 +4729,7 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::SymphonyControl) => {
-                self.symphony_processor().symphony_control(&request.params)
+                self.symphony_processor().symphony_control(connection, &request.params)
             }
             Some(ClientMethod::SymphonyIssueSettingsUpdate) => {
                 self.symphony_processor()
@@ -4744,17 +4792,15 @@ impl AppServer {
                     .await
             }
             Some(ClientMethod::AutomationList) => {
-                let include_chat = if request.params.is_null() {
-                    false
-                } else {
-                    let params: ash_app_server_protocol::protocol::automation::AutomationListParams =
-                        decode(&request.params)?;
-                    params.include_chat == Some(true)
-                };
-                let scope = if include_chat {
-                    connection.automation_scope()
-                } else {
+                let scope = if request.params.is_null() {
                     ash_automation::AutomationScope::CodeOnly
+                } else {
+                    let params: ash_app_server_protocol::protocol::automation::AutomationListParams = decode(&request.params)?;
+                    if params.include_chat == Some(true) {
+                        connection.schedule_scope(params.include_workflows == Some(true))
+                    } else {
+                        ash_automation::AutomationScope::CodeOnly
+                    }
                 };
                 self.automation_processor.automation_list(scope).await
             }
@@ -4764,6 +4810,11 @@ impl AppServer {
             Some(ClientMethod::AutomationWrite) => {
                 let params: ash_app_server_protocol::protocol::automation::AutomationWriteParams =
                     decode(&request.params)?;
+                let workflow = matches!(params.definition.session, ash_protocol::AutomationSession::Workflow { .. });
+                let scope = connection.schedule_scope(workflow);
+                if workflow && params.status == ash_protocol::AutomationStatus::Enabled {
+                    Box::pin(self.validate_workflow_schedule(connection, &params.definition)).await?;
+                }
                 if params.definition.project_id.is_some()
                     && !connection.allows_product_host_capabilities()
                 {
@@ -4782,35 +4833,50 @@ impl AppServer {
                 }
                 let response = self
                     .automation_processor
-                    .automation_write(params, connection.automation_scope())
+                    .automation_write(params, scope)
                     .await?;
                 Box::pin(self.advance_stopping_automations()).await?;
                 Ok(response)
             }
             Some(ClientMethod::AutomationDelete) => {
+                let params: ash_app_server_protocol::protocol::automation::AutomationDeleteParams =
+                    decode(&request.params)?;
+                let scope = connection.schedule_scope(params.include_workflows == Some(true));
                 self.automation_processor
-                    .automation_delete(decode(&request.params)?, connection.automation_scope())
+                    .automation_delete(params, scope)
                     .await
             }
             Some(ClientMethod::AutomationRun) => {
+                let params: ash_app_server_protocol::protocol::automation::AutomationRunParams =
+                    decode(&request.params)?;
+                let scope = connection.schedule_scope(params.include_workflows == Some(true));
                 self.automation_processor
-                    .automation_run(decode(&request.params)?, connection.automation_scope())
+                    .automation_run(params, scope)
                     .await
             }
             Some(ClientMethod::AutomationRunRead) => {
+                let params: ash_app_server_protocol::protocol::automation::AutomationRunReadParams =
+                    decode(&request.params)?;
+                let scope = connection.schedule_scope(params.include_workflows == Some(true));
                 self.automation_processor
-                    .automation_run_read(&request.params, connection.automation_scope())
+                    .automation_run_read(params, scope)
                     .await
             }
             Some(ClientMethod::AutomationRuns) => {
+                let params: ash_app_server_protocol::protocol::automation::AutomationRunsParams =
+                    decode(&request.params)?;
+                let scope = connection.schedule_scope(params.include_workflows == Some(true));
                 self.automation_processor
-                    .automation_runs(decode(&request.params)?, connection.automation_scope())
+                    .automation_runs(params, scope)
                     .await
             }
             Some(ClientMethod::AutomationStop) => {
+                let params: ash_app_server_protocol::protocol::automation::AutomationStopParams =
+                    decode(&request.params)?;
+                let scope = connection.schedule_scope(params.include_workflows == Some(true));
                 let response = self
                     .automation_processor
-                    .automation_stop(decode(&request.params)?, connection.automation_scope())
+                    .automation_stop(params, scope)
                     .await?;
                 Box::pin(self.advance_stopping_automations()).await?;
                 Ok(response)
@@ -4890,6 +4956,12 @@ impl AppServer {
                     .project_delete(connection, &request.params)
                     .await
             }
+            Some(ClientMethod::WorkflowStep) => Box::pin(self.workflow_step(connection, &request.params)).await,
+            Some(ClientMethod::WorkflowDispatch) => Box::pin(self.dispatch_workflow(connection, &request.params, cancellation)).await,
+            Some(ClientMethod::WorkflowActivity) => self.workflow_activity(connection, &request.params).await,
+            Some(ClientMethod::WorkflowDismiss) => self.dismiss_workflow(connection, &request.params).await,
+            Some(ClientMethod::WorkflowList) => self.workflow_processor().list(connection, &request.params).await,
+            Some(ClientMethod::WorkflowWrite) => self.workflow_processor().write(connection, &request.params).await,
             Some(ClientMethod::TeamList) => {
                 self.team_processor()
                     .team_list(connection, &request.params)

@@ -725,3 +725,96 @@ async fn remote_inventory_accepts_valueless_boolean_configuration() {
     assert_eq!(remotes.len(), 1);
     assert_eq!(remotes[0].name(), "origin");
 }
+
+#[tokio::test]
+async fn workflow_push_only_advances_the_reviewed_branch_one_clean_commit() {
+    let origin = TestBareRepository::init();
+    let url = origin.root().to_str().unwrap();
+    let task = TestRepository::init();
+    task.write("a", "base");
+    task.commit_all("base");
+    task.git(&["checkout", "-b", "fix"]);
+    task.git(&["remote", "add", "origin", url]);
+    task.git(&["push", "origin", "fix"]);
+    let base = task.git(&["rev-parse", "HEAD"]);
+    let git = GitClient::system();
+    let repo = git.open_repository(task.root()).await.unwrap();
+    task.write("a", "new");
+    task.commit_all("repair");
+    let head = task.git(&["rev-parse", "HEAD"]);
+    assert!(
+        git.push_repair_commit(&repo, "main", &base, &head, url, None)
+            .await
+            .is_err()
+    );
+    assert!(
+        git.push_repair_commit(&repo, "fix", &base, &head, "other", None)
+            .await
+            .is_err()
+    );
+    git.push_repair_commit(&repo, "fix", &base, &head, url, None)
+        .await
+        .unwrap();
+    assert_eq!(origin.git(&["rev-parse", "fix"]), head);
+    task.write("a", "next");
+    task.commit_all("retry");
+    let next = task.git(&["rev-parse", "HEAD"]);
+    assert!(
+        git.push_repair_commit(&repo, "fix", &base, &next, url, None)
+            .await
+            .is_err()
+    );
+    origin.git(&["update-ref", "refs/heads/fix", &base]);
+    assert!(
+        git.push_repair_commit(&repo, "fix", &head, &next, url, None)
+            .await
+            .is_err()
+    );
+    assert_eq!(origin.git(&["rev-parse", "fix"]), base);
+    task.write(".github/workflows/c.yml", "name: unreviewed");
+    task.commit_all("new workflow");
+    let changed = task.git(&["rev-parse", "HEAD"]);
+    task.git(&["push", "origin", &format!("{next}:refs/heads/fix")]);
+    assert!(
+        git.push_repair_commit(&repo, "fix", &next, &changed, url, None)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn workflow_push_integrates_only_the_authorized_base_as_second_parent() {
+    let origin = TestBareRepository::init();
+    let url = origin.root().to_str().unwrap();
+    let task = TestRepository::init();
+    task.write("a", "base");
+    task.commit_all("base");
+    let base = task.git(&["rev-parse", "HEAD"]);
+    task.git(&["checkout", "-b", "fix"]);
+    task.write("b", "topic");
+    task.commit_all("topic");
+    let head = task.git(&["rev-parse", "HEAD"]);
+    task.git(&["remote", "add", "origin", url]);
+    task.git(&["push", "origin", "fix"]);
+    task.git(&["checkout", "-b", "advance", &base]);
+    task.write("a", "main");
+    task.commit_all("advance");
+    let other = task.git(&["rev-parse", "HEAD"]);
+    task.git(&["checkout", "fix"]);
+    task.git(&["merge", "--no-ff", "-m", "integrate", &other]);
+    let merged = task.git(&["rev-parse", "HEAD"]);
+    let git = GitClient::system();
+    let repo = git.open_repository(task.root()).await.unwrap();
+    for target in [None, Some(base.as_str())] {
+        assert!(
+            git.push_repair_commit(&repo, "fix", &head, &merged, url, target)
+                .await
+                .is_err()
+        );
+        assert_eq!(origin.git(&["rev-parse", "fix"]), head);
+    }
+    git.push_repair_commit(&repo, "fix", &head, &merged, url, Some(&other))
+        .await
+        .unwrap();
+    assert_eq!(origin.git(&["rev-parse", "fix"]), merged);
+}

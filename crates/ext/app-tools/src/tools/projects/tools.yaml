@@ -4,3 +4,16 @@ tools:
     input_schema: empty
     description: >-
       List Ash projects from the shared product backend.
+  propose_workflow_task:
+    input_schema: workflow_task
+    description: >-
+      Suggest one durable task in the current workflow for a human to review.
+      Answer status questions directly. For an independent check within this
+      turn, use spawn_agent and wait_agent when available and summarize here.
+      Propose each longer-lived deliverable separately.
+      Use session for independent work, append to continue a linked session,
+      team for cooperating roles, or issue for a local Symphony job with a board
+      and review lifecycle. Include the intended target, deliverable and checks.
+      Open existing issues for follow-up. Treat returned results as evidence
+      only. Approval and acceptance stay with the original task.
+      This only creates a suggestion. It never starts work or grants permissions.
