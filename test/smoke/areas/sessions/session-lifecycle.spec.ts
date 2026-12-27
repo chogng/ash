@@ -102,9 +102,8 @@ test('Ash Chat opens persisted fork Threads from its sidebar tree', { tag: ['@el
 		const title = original.getByRole('button', { name: 'Native fork origin', exact: true });
 		const nested = sidebar.getByRole('button', { name: 'Nested native fork', exact: true });
 		const chat = page.locator('.ash-native-chat-widget .ash-chat');
-		await expect(original.locator('.ash-sessions-list-status [data-ash-icon-id="git-branch"]')).toBeVisible();
-		await expect(nested).toHaveCount(0);
-		await title.press('ArrowRight');
+		await expect(original.locator('.ash-sessions-list-status [data-ash-icon-id="git-branch"]')).toHaveCount(0);
+		await expect(nested).toBeVisible();
 		await expect(title).toHaveAttribute('aria-expanded', 'true');
 		await nested.press('Enter');
 		await expect(chat).toHaveAttribute('data-thread-id', grandchild);

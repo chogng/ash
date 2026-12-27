@@ -690,7 +690,6 @@ export class SessionItemTemplate extends AbstractDisposable {
 		const status = (this.collapsed ? item.collapsedStatus : undefined) ?? presentation.status;
 		const statusLabel = status?.label ?? presentation.statusLabel;
 		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
-		const branches = item.hasBranches || element.sessionCollapseId;
 		const icon = catalog?.sidebarIcon ?? item.defaultIcon;
 		const pinned = element.parentSection === 'pinned' && element.threadDepth === undefined;
 		const leading = pinned ? icon ?? (this.mode === 'chat' ? Lxicon.chatSession : Lxicon.code) : undefined;
@@ -703,14 +702,10 @@ export class SessionItemTemplate extends AbstractDisposable {
 			}
 		}
 
-		let indicator = status;
-		if (!indicator && source) indicator = { kind: 'static', icon: Lxicon.fork, label: source };
-		if (!indicator && branches) indicator = { kind: 'static', icon: Lxicon.gitBranch, label: localize('sessions.list.forkTree', 'Chat branches') };
-
 		let detail = this.artifact;
 		if (!detail && pullRequest?.icon) detail = { kind: 'static', icon: pullRequest.icon, label: pullRequest.description };
 		if (!detail && icon && !pinned) detail = { kind: 'static', icon, label: item.standalone?.description ?? this.row.title };
-		this.row.setStatus(indicator, detail);
+		this.row.setStatus(status, detail);
 
 		if (catalog) {
 			this.preview.update(this.hoverService, {

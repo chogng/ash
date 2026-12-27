@@ -354,7 +354,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					if (child === thread || child.isArchived.read(reader) !== false || child.origin.read(reader).type !== 'fork') continue;
 					const childState = child.management.read(reader);
 					forkEntries.push({
-						id: threads.get(child.threadId)!.id,
+						id: threads.get(child.threadId)!.id, sessionId: id,
 						title: child.title.read(reader) || localize('sessions.list.untitledChat', 'Untitled Chat'),
 						createdAt: child.createdAt?.getTime(),
 						updatedAt: child.updatedAt.read(reader)?.getTime() ?? childState?.statusChangedAtUnixMs ?? child.createdAt?.getTime(),

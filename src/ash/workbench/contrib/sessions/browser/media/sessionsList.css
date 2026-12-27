@@ -45,34 +45,43 @@
 	--ash-list-row-scrollbar-overlap: 0px;
 }
 
-/* Keep branch guides inside the leading inset of conversation rows. */
-.ash-sessions-list-tree .ash-tree-indent {
-	left: auto;
-	inset-inline-start: var(--ash-sessions-sidebar-item-inset);
-	inset-block-start: calc(-1 * var(--ash-spacing-size20));
+/* Only project membership uses a guide. Threads keep their title indentation. */
+.ash-sessions-list-tree .ash-tree-indent-guide,
+.ash-sessions-list-tree .ash-tree-twistie:empty {
+	display: none;
 }
 
-.ash-sessions-list-tree .ash-tree-indent-guide {
-	display: none;
+.ash-sessions-list-tree .ash-tree-twistie {
+	order: 1;
+	flex-basis: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sessions-list-tree .ash-tree-twistie:hover {
+	background: var(--ash-sidebar-hover-background);
+}
+
+.ash-sessions-list-tree .ash-tree-twistie > .ash-icon {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-sessions-list-tree
+	.ash-tree-row:has([data-parent-project-id])
+	.ash-tree-indent-guide:nth-last-child(
+		1 of [data-tree-parent-id^="section:"]
+	) {
+	display: block;
 	width: var(--ash-spacing-size120);
 	flex-basis: var(--ash-spacing-size120);
 }
 
 .ash-sessions-list-tree
 	.ash-tree-row:has([data-parent-project-id])
-	.ash-tree-indent-guide:last-child,
-.ash-sessions-list-tree
-	.ash-tree-row:has([data-thread-depth])
-	.ash-tree-indent-guide:not(
-		[data-tree-parent-id^="section:"]
-	):nth-last-child(-n + 4) {
-	display: block;
-}
-
-.ash-sessions-list-tree
-	.ash-tree-row:has([data-parent-project-id])
 	.ash-tree-indent {
 	/* Center the guide on the sidebar navigation icons, including the button border. */
+	left: auto;
+	inset-block-start: calc(-1 * var(--ash-spacing-size20));
 	inset-inline-start: calc(
 		var(--ash-strokeThickness) + var(--ash-sessions-sidebar-row-height) / 2
 	);

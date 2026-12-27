@@ -275,11 +275,13 @@ test('Chat and Code group destinations reflect the clicked session and exclude c
 	const menus = new MenuService(commands, context);
 	const target = { sessionId: 'source', threadId: 'branch' };
 	const sessions = { ...testSessionLookup, sessions: [createSession({ sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] })] } as unknown as ISessionsManagementService;
-	const groups: ISessionGroupsService = { ...emptyGroups, getGroups: () => [
-		{ sectionId: 'review', name: 'Review', sessionIds: ['other'] },
-		{ sectionId: 'comparison', name: 'Compare', kind: 'comparison', sessionIds: [] },
-		{ sectionId: 'design', name: 'Design', sessionIds: ['source'] },
-	] };
+	const groups: ISessionGroupsService = {
+		...emptyGroups, getGroups: () => [
+			{ sectionId: 'review', name: 'Review', sessionIds: ['other'] },
+			{ sectionId: 'comparison', name: 'Compare', kind: 'comparison', sessionIds: [] },
+			{ sectionId: 'design', name: 'Design', sessionIds: ['source'] },
+		]
+	};
 	for (const mode of ['chat', 'code'] as const) {
 		const actions = conversationMenuActions(mode, menus, commands, context, sessions, groups, configuration, { target });
 		const move = actions.find(action => action.id === 'agentSession.moveToGroup');
@@ -1210,12 +1212,15 @@ test('Conversation branches expand independently and keep their state through re
 		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 	};
 	const title = () => item(list, first.id)!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
+	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'true');
+	assert.ok(item(list, shortcut(first, nested)));
+	assert.equal(item(list, first.id)?.querySelector('[data-ash-icon-id="git-branch"]'), null);
+	press(title(), 'ArrowLeft');
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
 	assert.equal(title().getAttribute('aria-label'), 'First root. 需要回应');
 	assert.ok(item(list, first.id)?.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
 	press(title(), 'ArrowRight');
-	press(branch(list, second.id)!, 'ArrowRight');
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(title().getAttribute('aria-label'), 'First root');
 	assert.equal(branch(list, second.id)?.getAttribute('aria-expanded'), 'true');
@@ -1225,7 +1230,7 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(nestedRow.dataset.threadDepth, '2');
 	assert.equal(nestedRow.querySelector('.ash-session-leading-icon'), null);
 	assert.ok(nestedRow.querySelector('.ash-sessions-list-status [data-ash-icon-id="question"]'));
-	assert.ok(item(list, shortcut(second, secondChild))!.querySelector('.ash-sessions-list-status [data-ash-icon-id="fork"]'));
+	assert.equal(item(list, shortcut(second, secondChild))!.querySelector('.ash-sessions-list-status [data-ash-icon-id="fork"]'), null);
 	press(branch(list, shortcut(first, nested))!, 'ContextMenu');
 	const source = menu!.getActions().find(action => action.id === 'sessions.openForkSource')!;
 	assert.equal(source.label, '转到来源会话');
@@ -1248,6 +1253,17 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(branch(restored, first.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(branch(restored, second.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(branch(restored, shortcut(first, firstChild))?.getAttribute('aria-expanded'), 'false');
+	press(title(), 'ArrowLeft');
+	snapshot.set({
+		...snapshot.get(),
+		sections: [{ key: 'recent', rows: [{ ...first, sessionId: 'session', selected: true }, second], projects: [] }],
+		forkEntries: [firstChild, { ...nested, sessionId: 'session', selected: true }, secondChild],
+	}, undefined);
+	assert.notEqual(title().getAttribute('aria-current'), 'page');
+	assert.equal(branch(list, shortcut(first, nested))?.getAttribute('aria-current'), 'page');
+	press(title(), 'ArrowLeft');
+	snapshot.set({ ...snapshot.get() }, undefined);
+	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 });
 
 test('Chat restores focus to a fork draft across refreshes and opens it from another page', async () => {

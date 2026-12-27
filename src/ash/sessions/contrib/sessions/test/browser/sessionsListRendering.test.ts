@@ -7,6 +7,38 @@ suite('Sessions list rendering', () => {
 	const browser = useBrowserTests();
 
 	for (const mode of ['Chat', 'Code']) {
+		test(`${mode} toggles indented conversations with a compact chevron on the parent`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?multiHost&sideThreads&sessionMode=${mode.toLowerCase()}&locale=en`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const tree = page.locator('.ash-sessions-list-tree:visible');
+			const parent = tree.getByRole('treeitem', { name: 'Task from Host A', exact: true });
+			const title = parent.locator('.ash-sessions-list-item');
+			const toggle = parent.locator('.ash-tree-twistie');
+			const children = tree.locator('.ash-tree-row:has([data-thread-depth])');
+			await expect(children).toHaveCount(2);
+			await expect(children.locator('.ash-tree-indent-guide:visible, .ash-tree-twistie:visible')).toHaveCount(0);
+			await expect(toggle.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+			const parentTitle = parent.locator('.ash-sessions-list-label');
+			const childTitle = children.first().locator('.ash-sessions-list-label');
+			expect((await childTitle.boundingBox())!.x).toBeGreaterThan((await parentTitle.boundingBox())!.x);
+			const other = tree.getByRole('button', { name: 'Task from Host B', exact: true });
+			await other.click();
+			await expect(other).toHaveAttribute('aria-current', 'page');
+			await toggle.click();
+			await expect(children).toHaveCount(1);
+			await expect(title).toHaveAttribute('aria-expanded', 'false');
+			await expect(toggle.locator('[data-ash-icon-id="chevron-right-compact"]')).toBeVisible();
+			await toggle.click();
+			await expect(children).toHaveCount(2);
+			await expect(title).toHaveAttribute('aria-expanded', 'true');
+			await expect(other).toHaveAttribute('aria-current', 'page');
+			await title.click();
+			await expect(title).toHaveAttribute('aria-current', 'page');
+			await expect(children).toHaveCount(2);
+		});
+
 		test(`${mode} reveals project rows and reverses from the current position without moving focus`, async () => {
 			const { page } = browser;
 			const chat = mode === 'Chat';
@@ -86,7 +118,7 @@ suite('Sessions list rendering', () => {
 
 	async function startRename(longList = false) {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost' + (longList ? '&longSessionList' : ''));
+		await page.goto('/sessions.html?multiHost&sessionMode=chat' + (longList ? '&longSessionList' : ''));
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.sortChats('ascending'));
 		const list = page.locator('[data-part="sidebar"] .ash-sessions-list:visible');

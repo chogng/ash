@@ -1,7 +1,9 @@
 import { addDisposableListener, isHTMLElement } from '../../../../../base/browser/dom.js';
 import type { IListStyles } from '../../../../../base/browser/ui/list/listWidget.js';
+import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../../base/common/actions.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
@@ -91,10 +93,12 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 			},
 			dnd,
-			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
 			rowClassName: element => element.section === undefined ? undefined
 				: 'ash-sessions-list-section-row',
-			renderTwistie: (element, state) => {
+			renderTwistie: (element, state, twistie) => {
+				if (state.collapsible && element.data.item) {
+					appendIcon(state.expanded ? Lxicon.chevronDownCompact : Lxicon.chevronRightCompact, twistie);
+				}
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},
 		});

@@ -127,6 +127,7 @@ export class SessionsList extends DomWidget {
 	});
 	private readonly contributedSessions = new Map<string, ISessionsListRecentItem>();
 	private selectedNativeRow?: string;
+	private selectedForkId?: string;
 	private editing?: { readonly id: string; readonly editor: InlineEditInputBox; };
 	private menuRow?: string;
 	private activeUnlistedSessionId: string | undefined;
@@ -145,7 +146,7 @@ export class SessionsList extends DomWidget {
 	private readonly attention: IObservable<ReadonlyMap<string, IBlockedSession>>;
 	private readonly catalogViewport: HTMLElement | null | undefined;
 	private readonly catalogForks = new Map<string, {
-		readonly collapsedByDefault: boolean;
+		readonly collapsed: boolean;
 		readonly load: () => readonly ObjectTreeElement<SessionListElement>[];
 	}>();
 	private readonly catalogMenu = this._register(new MutableDisposable());
@@ -1305,7 +1306,9 @@ export class SessionsList extends DomWidget {
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
 		const conversations = new Map<string, SessionsCatalogRow>();
 		const catalogProjectNames = new Map<string, string>();
-		for (const row of external?.forkEntries ?? []) conversations.set(row.id, row);
+		const forks = external?.forkEntries ?? [];
+		const nestedIds = new Set(forks.map(row => row.id));
+		for (const row of forks) conversations.set(row.id, row);
 		for (const section of external?.sections ?? []) {
 			for (const row of section.rows) conversations.set(row.id, row);
 			for (const project of section.projects) {
@@ -1323,6 +1326,18 @@ export class SessionsList extends DomWidget {
 			if (children) children.push(row);
 			else forkChildren.set(parent, [row]);
 		}
+		// Reveal a newly opened fork once, so a later manual collapse survives refreshes.
+		const selectedFork = forks.find(row => row.selected);
+		const revealParents = new Set<string>();
+		if (selectedFork && selectedFork.id !== this.selectedForkId) {
+			let parent = selectedFork.forkSource?.id;
+			while (parent && !revealParents.has(parent)) {
+				revealParents.add(parent);
+				parent = conversations.get(parent)?.forkSource?.id;
+			}
+		}
+		this.selectedForkId = selectedFork?.id;
+		const expandedKeys: string[] = [];
 		const catalogElement = (row: SessionsCatalogRow, rootKey: string, ancestors: readonly string[], threadId?: string,
 			projectName = catalogProjectNames.get(row.id), standalone?: ISessionsListRecentItem): SessionListElement => {
 			const reference = ancestors.length > 0;
@@ -1333,7 +1348,7 @@ export class SessionsList extends DomWidget {
 			const targetId = threadId ?? row.rootThreadId;
 			const template = reference ? 'reference' : 'catalog';
 			const item = itemFor(key, template, row.title, {
-				catalog: row, active: row.selected, projectName, standalone,
+				catalog: row, active: row.selected && (reference || !selectedFork || row.sessionId !== selectedFork.sessionId), projectName, standalone,
 				target: !standalone && !reference && row.sessionId && targetId ? { sessionId: row.sessionId, threadId: targetId } : undefined,
 				open: () => this.openCatalogConversation(() => row.open(threadId)),
 				forkSource: row.forkSource && {
@@ -1343,8 +1358,14 @@ export class SessionsList extends DomWidget {
 				collapsedStatus: children?.length ? highestForkStatus(row, forkChildren, path) : undefined,
 			}, reference ? undefined : row.sessionId);
 			if (children?.length) {
+				// Contributed forks also have standalone rows. Native forks only appear here.
+				const collapsedByDefault = !reference && !children.some(child => nestedIds.has(child.id));
+				const stateKey = `fork:${item.id}`;
+				const saved = this.stateStorage.getSavedCollapseState(stateKey, collapsedByDefault);
+				const collapsed = saved && !revealParents.has(row.id);
+				if (saved && !collapsed) expandedKeys.push(stateKey);
 				this.catalogForks.set(item.id, {
-					collapsedByDefault: !reference,
+					collapsed,
 					load: () => sortRows(children.map(child => catalogElement(child, rootKey, path))).map(child => project(child, item)),
 				});
 			}
@@ -1616,9 +1637,7 @@ export class SessionsList extends DomWidget {
 				&& (element.projectId === undefined || rowChildren.length > 0 || this.catalogProjects.has(key));
 			let collapsed: ObjectTreeElementCollapseState | undefined;
 			if (fork) {
-				const id = element.id;
-				const isCollapsed = this.stateStorage.getSavedCollapseState(`fork:${id}`, fork.collapsedByDefault);
-				collapsed = isCollapsed ? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
+				collapsed = fork.collapsed ? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
 			} else if (sessionId !== undefined) {
 				const saved = this.stateStorage.getSavedCollapseState(sessionId);
 				collapsed = saved ? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
@@ -1640,6 +1659,7 @@ export class SessionsList extends DomWidget {
 		if (this.catalog || this.sessionService.hasMoreSessions?.(false)) this.catalogPaging.schedule();
 		this.tree.syncSelection();
 		restoreFocus(() => this.focus());
+		if (expandedKeys.length) this.stateStorage.saveBulkCollapseState(expandedKeys, false);
 	}
 }
 

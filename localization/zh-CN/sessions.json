@@ -474,7 +474,6 @@
     "sessions.list.openForkSource": "转到来源会话",
     "sessions.list.expandBranches": "展开分支",
     "sessions.list.collapseBranches": "收起分支",
-    "sessions.list.forkTree": "聊天分支",
     "sessions.list.forkSourceUnavailable": "来源聊天不可用",
     "sessions.list.forkSidebarHelp": "在侧栏聊天行中，打开「更多操作」或按 Shift+F10，选择「分叉」即可创建分支聊天。同一菜单还可转到来源会话、展开或收起分支。按右方向键展开或移到第一个分支。按左方向键收起或移到父项。",
     "sessions.list.moveToProject": "移至项目",
