@@ -55,6 +55,29 @@ suite('Menu browser behavior', () => {
 		await expect(first).toHaveCSS('padding-inline-end', '37px');
 	});
 
+	test('keeps the host width and reserves space for each inline action when menu styles load last', async () => {
+		await open('inline');
+		const { page } = browser;
+		const menu = page.getByRole('menu');
+		await menu.evaluate(element => element.classList.add('custom-menu'));
+		await page.addStyleTag({ content: '.custom-menu { min-width: 212px; }' });
+		await page.addStyleTag({ path: 'src/ash/base/browser/ui/menu/menu.css' });
+		await expect(menu).toHaveCSS('min-width', '212px');
+		for (const name of ['Primary', 'After']) {
+			const command = menu.getByRole('menuitem', { name, exact: true });
+			const actions = command.locator('..').getByRole('toolbar');
+			const before = await command.locator('.ash-button-label').boundingBox();
+			await command.hover();
+			await expect(actions).toHaveCSS('opacity', '1');
+			const strip = (await actions.boundingBox())!;
+			const bounds = (await command.boundingBox())!;
+			const padding = await command.evaluate(element => parseFloat(getComputedStyle(element).paddingInlineEnd));
+			expect(bounds.x + bounds.width - padding).toBeCloseTo(strip.x);
+			expect(strip.y + strip.height / 2).toBeCloseTo(bounds.y + bounds.height / 2);
+			expect(await command.locator('.ash-button-label').boundingBox()).toEqual(before);
+		}
+	});
+
 	for (const width of ['default', 'content'] as const) {
 		test(`uses ${width} width for a popup menu and its submenus`, async () => {
 			const page = browser.page;

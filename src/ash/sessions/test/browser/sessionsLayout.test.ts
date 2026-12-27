@@ -1243,6 +1243,7 @@ suite('sessions browser component', () => {
 		expect(cover.x + cover.width - button.x - button.width).toBeCloseTo(16);
 		await more.click();
 		const menu = page.locator('.ash-library-card-menu');
+		await expect(menu).toHaveCSS('min-width', '180px');
 		await expect(menu.locator('.ash-button-label')).toHaveText(['Pin to sidebar', 'Rename', 'Duplicate', 'Copy link', 'Share', 'Move to', 'Delete…']);
 		await expect(more).toHaveAttribute('aria-expanded', 'true');
 		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -5865,6 +5866,13 @@ suite('sessions browser component', () => {
 		const value = controls.locator('[aria-live]');
 		const zoomIn = controls.getByRole('button', { name: 'Zoom in' });
 		const zoomOut = controls.getByRole('button', { name: 'Zoom out' });
+		// The desktop bundle can load the shared menu styles after Slides.
+		await page.addStyleTag({ path: 'src/ash/base/browser/ui/menu/menu.css' });
+		const labelBox = (await caption.boundingBox())!;
+		for (const part of [zoomOut, value, zoomIn]) {
+			const box = (await part.boundingBox())!;
+			expect(box.y + box.height / 2).toBeCloseTo(labelBox.y + labelBox.height / 2, 0);
+		}
 		const modifier = process.platform === 'darwin' ? '⌘' : 'Ctrl+';
 		const highlighted = () => row.locator('button').evaluateAll(buttons => buttons
 			.filter(button => getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)')

@@ -2064,6 +2064,9 @@ for (const chinese of [false, true]) {
 		await list.press('ArrowRight');
 		const scale = page.getByRole('menuitem', { name: /(?:Color scale|色阶).*C2:C4/u });
 		await scale.hover();
+		const rangeLabel = (await scale.locator('.ash-icon-label-description').boundingBox())!;
+		const actions = (await scale.locator('..').getByRole('toolbar').boundingBox())!;
+		expect(rangeLabel.x + rangeLabel.width).toBeLessThanOrEqual(actions.x);
 		await page.screenshot({ path: testInfo.outputPath('rules-list.png'), clip: { ...clip, x: main.x - 393, width: 736 } });
 		await scale.locator('..').getByRole('button', { name: chinese ? '下移' : 'Move down', exact: true }).click();
 		await expect(group).toHaveCSS('background-color', 'rgb(251, 218, 215)');
@@ -3437,7 +3440,7 @@ test('Data toolbar submenus follow the selected card across sources', { tag: '@a
 	const more = tools.getByRole('button', { name: 'More Actions', exact: true });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const cards = editor.locator('[data-visual="metric"]');
-	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Team,Cost\nEast,50\nWest,14'));
+	await page.evaluate(() => window.ashSessionsIntegration.chooseDataCsv('Team,Cost\nEast,50\nWest,14'));
 	await header.getByRole('button', { name: 'Source options' }).click();
 	await item('Add file as new source').click();
 	await expect(cards).toHaveCount(5);
@@ -3575,7 +3578,7 @@ test('Data imports quoted CSV and confirms before replacing the existing dashboa
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
 	const editor = page.locator('.ash-data-editor-pane:visible');
-	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Team,Cost\n"West, north",41\nEast,32\nEast,18'));
+	await page.evaluate(() => window.ashSessionsIntegration.chooseDataCsv('Team,Cost\n"West, north",41\nEast,32\nEast,18'));
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source options' }).click();
 	await page.getByRole('menuitem', { name: 'Import CSV or TSV' }).click();
 	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
@@ -3590,7 +3593,7 @@ test('Data combines sources on one dashboard and refreshes a linked CSV with reo
 	const controls = editor.or(page.locator('.ash-artifact-editor-header:visible'));
 	const button = (name: string) => controls.getByRole('button', { name, exact: true });
 	const values = editor.locator('.ash-data-value');
-	const csv = (content: string) => page.evaluate(value => window.ashSessionsIntegration.chooseSheetCsv(value), content);
+	const csv = (content: string) => page.evaluate(value => window.ashSessionsIntegration.chooseDataCsv(value), content);
 	await csv('Team,Cost\nEast,50\nWest,14');
 	await button('Source options').click();
 	await page.getByRole('menuitem', { name: 'Add file as new source' }).click();
@@ -3648,7 +3651,7 @@ test('Data charts keep a common scale across pages and support keyboard paging',
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
 	const editor = page.locator('.ash-data-editor-pane:visible');
-	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Category,Total,Team\n' + [50, 100, 10, 4, 3, 2, 1, 5, 2, 3, 50, 0].map((value, i) => 'Group ' + i + ',' + value + ',Team ' + i).join('\n')));
+	await page.evaluate(() => window.ashSessionsIntegration.chooseDataCsv('Category,Total,Team\n' + [50, 100, 10, 4, 3, 2, 1, 5, 2, 3, 50, 0].map((value, i) => 'Group ' + i + ',' + value + ',Team ' + i).join('\n')));
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Source options' }).click();
 	await page.getByRole('menuitem', { name: 'Import CSV or TSV' }).click();
 	await page.getByRole('button', { name: 'Replace data', exact: true }).click();

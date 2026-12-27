@@ -186,7 +186,7 @@ let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedData: () => Promise<string>;
-let chooseSheetFile: (content: string | number[], extension: 'csv' | 'xls' | 'xlsx' | 'xlsm') => Promise<void>;
+let chooseImportFile: (content: string | number[], extension: 'csv' | 'xls' | 'xlsx' | 'xlsm', expected: readonly string[]) => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
@@ -209,7 +209,7 @@ registerWorkbenchServiceContribution({
 			return (await context.container.get(IFileService).readFile(service.resource(data))).content;
 		};
 		let sheetFolder: URI | undefined;
-		chooseSheetFile = async (content, extension) => {
+		chooseImportFile = async (content, extension, expected) => {
 			if (!sheetFolder) {
 				const provider = context.register(new HTMLFileSystemProvider(indexedDB, window));
 				const root = await navigator.storage.getDirectory();
@@ -224,7 +224,7 @@ registerWorkbenchServiceContribution({
 			dialog.showOpenDialog = async options => {
 				dialog.showOpenDialog = original;
 				const allowed = options.filters?.[0]?.extensions;
-				if (!allowed?.includes(extension) || allowed.includes('csv') !== (extension === 'csv') || allowed.length !== (extension === 'csv' ? 1 : 3)) {
+				if (allowed?.length !== expected.length || !expected.every(value => allowed.includes(value))) {
 					throw new Error('Unexpected file picker for ' + extension);
 				}
 				return [resource];
@@ -1242,6 +1242,7 @@ declare global {
 			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedData(): Promise<string>;
 			chooseSheetCsv(content: string): Promise<void>;
+			chooseDataCsv(content: string): Promise<void>;
 			chooseSheetExcel(bytes: number[], extension?: 'xls' | 'xlsx' | 'xlsm'): Promise<void>;
 			bindChatSheet(bound: boolean): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
@@ -1294,8 +1295,9 @@ window.ashSessionsIntegration = {
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: text => searchArtifactAssets(text),
 	readSavedData: () => readSavedData(),
-	chooseSheetCsv: content => chooseSheetFile(content, 'csv'),
-	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseSheetFile(bytes, extension),
+	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
+	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),
+	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseImportFile(bytes, extension, ['xlsx', 'xlsm', 'xls']),
 	bindChatSheet: bound => bindChatSheet(bound),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,

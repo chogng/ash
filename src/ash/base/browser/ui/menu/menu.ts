@@ -243,6 +243,7 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 		if (this.menuOptions.ariaDescription) this.button.element.setAttribute('aria-description', this.menuOptions.ariaDescription);
 		if (this.menuOptions.inlineActions?.length) {
 			container.classList.add('has-inline-actions');
+			this.button.element.style.setProperty('--ash-menu-row-action-count', String(this.menuOptions.inlineActions.length));
 			const actions = this.rowActions = this._register(new ActionBar(container, {
 				actions: this.menuOptions.inlineActions,
 				ariaLabel: this.action.label,

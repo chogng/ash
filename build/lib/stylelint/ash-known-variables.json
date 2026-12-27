@@ -580,6 +580,8 @@
 		"--ash-menu-item-padding-inline",
 		"--ash-menu-min-width",
 		"--ash-menu-padding",
+		"--ash-menu-row-action-count",
+		"--ash-menu-row-action-size",
 		"--ash-menu-style-background-color",
 		"--ash-menu-style-border-color",
 		"--ash-menu-style-foreground-color",

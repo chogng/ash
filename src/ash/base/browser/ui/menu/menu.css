@@ -51,6 +51,7 @@
 		)
 	);
 	--ash-menu-padding: var(--ash-spacing-size40);
+	--ash-menu-row-action-size: var(--ash-list-rowHeight);
 	--ash-menu-content-inset: var(
 		--ash-menu-item-padding-inline,
 		var(--ash-spacing-size80)
@@ -66,8 +67,12 @@
 		--ash-menu-style-background-color,
 		var(--ash-menu-background)
 	);
-	min-width: var(--ash-menu-min-width, 180px);
 	padding: var(--ash-menu-padding);
+}
+
+/* A menu's own class can set its minimum width in either stylesheet order. */
+:where(.ash-menu) {
+	min-width: var(--ash-menu-min-width, 180px);
 }
 
 .ash-menu.ash-menu-content-width {
@@ -79,25 +84,29 @@
 	outline: none;
 }
 
-.ash-menu .ash-action-view-item {
+/* Inline controls and their nested action bars keep ActionBar's flex layout. */
+.ash-menu > .ash-action-view-item:where(:not(.has-inline-actions)) {
 	display: block;
 }
 .ash-menu .ash-button {
 	display: flex;
 	color: inherit;
-	width: 100%;
 	height: var(--ash-list-rowHeight);
 	min-height: var(--ash-list-rowHeight);
+	border: 0;
+	background: transparent;
+	cursor: default;
+}
+/* Only the command spans the row. Embedded controls own their geometry. */
+.ash-menu > :where(.ash-action-view-item) > .ash-button {
+	width: 100%;
 	padding: 0 var(--ash-menu-content-inset);
 	padding-inline-end: var(
 		--ash-menu-item-padding-end,
 		var(--ash-menu-content-inset)
 	);
-	border: 0;
-	background: transparent;
 	text-align: left;
 	justify-content: flex-start;
-	cursor: default;
 }
 .ash-menu .ash-button:not(:where(.ash-menu-row-actions .ash-button)) {
 	border-radius: var(--ash-cornerRadius-small);
@@ -106,7 +115,7 @@
 .ash-menu > .ash-action-view-item > .ash-button:focus-visible {
 	outline: none;
 }
-.ash-menu .ash-action-view-item.focused > .ash-button {
+.ash-menu > .ash-action-view-item.focused > .ash-button {
 	color: var(
 		--ash-menu-style-selection-foreground-color,
 		var(--ash-menu-selectionForeground)
@@ -282,7 +291,7 @@
 	display: inline-flex;
 }
 
-.ash-menu .ash-action-view-item-separator {
+.ash-menu > .ash-action-view-item-separator {
 	width: auto;
 	height: 0;
 	border-block-end: var(--ash-strokeThickness, 1px) solid
@@ -378,6 +387,13 @@
 	position: relative;
 }
 
+.ash-menu > .has-inline-actions > .ash-button {
+	--ash-menu-item-padding-end: calc(
+		var(--ash-menu-content-inset) + var(--ash-menu-row-action-count) *
+			var(--ash-menu-row-action-size)
+	);
+}
+
 .ash-menu .ash-menu-row-actions {
 	position: absolute;
 	inset-block: 0;
@@ -405,8 +421,10 @@
 }
 
 .ash-menu .ash-menu-row-actions .ash-button {
-	width: var(--ash-list-rowHeight);
-	min-width: var(--ash-list-rowHeight);
+	width: var(--ash-menu-row-action-size);
+	min-width: var(--ash-menu-row-action-size);
+	height: var(--ash-menu-row-action-size);
+	min-height: var(--ash-menu-row-action-size);
 	padding: 0;
 	justify-content: center;
 }

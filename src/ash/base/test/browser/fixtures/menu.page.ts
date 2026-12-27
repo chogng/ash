@@ -35,7 +35,7 @@ const overlay = Object.assign(new EventTarget(), {
 let overlayRect = new DOMRect();
 Object.defineProperty(navigator, 'windowControlsOverlay', { configurable: true, value: overlay });
 
-function mount(kind: 'basic' | 'grouped' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check',
+function mount(kind: 'basic' | 'grouped' | 'inline' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check',
 	width?: IMenuOptions['width']): void {
 	scene.clear();
 	host.replaceChildren();
@@ -109,6 +109,14 @@ function mount(kind: 'basic' | 'grouped' | 'nested' | 'long' | 'shadow' | 'left'
 				? resolveKeybinding(Keybinding.single(logicalKey(item.id === 'primary' ? 'p' : 'a', { ctrlKey: true })), OperatingSystem.Windows) : undefined,
 		getAriaDescription: item => `Details for ${item.id}`,
 		getCheckedActionsRepresentation: () => 'radio',
+		getInlineActions: kind === 'inline' ? item => {
+			if (item === primary) return [
+				Object.assign(action('edit', 'Edit'), { icon: Lxicon.edit }),
+				Object.assign(action('remove', 'Remove'), { icon: Lxicon.trash }),
+			];
+			if (item.id === 'after') return [Object.assign(action('pin', 'Pin'), { icon: Lxicon.pin })];
+			return undefined;
+		} : undefined,
 		actionViewItemProvider: item => { providers.push(item.id); return undefined; },
 	}, defaultMenuStyles));
 	lifetime.add(menu.onScroll(event => scrolls.push({ topChanged: event.scrollTopChanged, leftChanged: event.scrollLeftChanged })));

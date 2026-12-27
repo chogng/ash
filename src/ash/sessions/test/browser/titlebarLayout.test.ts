@@ -727,7 +727,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(chat).toBeVisible();
 		await trigger.click();
 		await expect(chat).toBeHidden();
-		await trigger.press('Control+Shift+Backslash');
+		await trigger.press('ControlOrMeta+Shift+Backslash');
 		await expect(chat).toBeVisible();
 		await toggle.click();
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());

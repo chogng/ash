@@ -32,6 +32,7 @@
 	--ash-sessions-raised-highlight: inset 0 var(--ash-strokeThickness) 0
 		var(--ash-sessions-raisedHighlight, transparent);
 	--ash-menu-divider-inset: var(--ash-spacing-size160);
+	--ash-menu-min-width: 160px;
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-position: absolute;
@@ -743,7 +744,6 @@
 .ash-sessions-window .ash-select-box-list,
 .ash-sessions-window .ash-chat-model-slider-widget.menu-only,
 .ash-sessions-window .ash-menu {
-	--ash-menu-min-width: 160px;
 	--ash-menu-item-padding-inline: var(--ash-spacing-size100);
 	--ash-list-rowHeight: var(--ash-spacing-size280);
 	--ash-menu-padding: var(--ash-spacing-size60);
@@ -766,6 +766,7 @@
 }
 
 .ash-sessions-window .ash-menu {
+	--ash-menu-row-action-size: var(--ash-spacing-size240);
 	--ash-menu-submenu-reserved-space: calc(
 		var(--ash-menu-trailing-icon-size) + var(--ash-spacing-size80)
 	);
@@ -842,24 +843,13 @@
 }
 
 .ash-sessions-window .ash-menu .ash-menu-row-actions {
-	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	inset-block: var(--ash-spacing-size20);
 	inset-inline-end: var(--ash-spacing-size20);
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
 .ash-sessions-window .ash-menu-row-actions > .ash-action-view-item {
-	--ash-button-icon-size: var(--ash-toolbar-actionSize);
-}
-
-.ash-sessions-window
-	.ash-menu-row-actions
-	> .ash-action-view-item
-	> .ash-button {
-	width: var(--ash-button-icon-size);
-	min-width: var(--ash-button-icon-size);
-	height: var(--ash-button-icon-size);
-	min-height: var(--ash-button-icon-size);
+	--ash-button-icon-size: var(--ash-menu-row-action-size);
 }
 
 .ash-sessions-window .ash-keybinding-label-keycap kbd {

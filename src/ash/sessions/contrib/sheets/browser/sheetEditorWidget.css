@@ -790,9 +790,6 @@
 }
 
 .ash-sheet-menu .ash-sheet-rule-row {
-	padding-inline-end: calc(
-		var(--ash-menu-content-inset) + 3 * var(--ash-list-rowHeight)
-	);
 	max-width: min(420px, 85vw);
 }
 
