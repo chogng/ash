@@ -13,18 +13,18 @@ import { IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { createLibraryArtifactCatalog } from '../../artifact/browser/artifactCatalog.js';
-import type { ILibraryPage, LibraryPageHost } from '../../library/browser/library.js';
+import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { RecentChats } from '../../projects/browser/views/projectRecents.js';
 import { chatArtifactPreviews } from './chatArtifactPreviews.js';
-import './chatsPage.css';
+import './chatsWidget.css';
 
-export class ChatsPage extends Disposable implements ILibraryPage {
+export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 	static get title(): string { return localize('sessions.list.chats', 'Chats'); }
 	private readonly visible = observableValue(this, false);
 	private readonly results: HTMLElement;
 
 	constructor(
-		{ viewport, search, actions, content, panelId, getShared }: LibraryPageHost,
+		{ viewport, search, actions, content, panelId, getShared }: ILibrarySectionHost,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IStorageService storage: IStorageService,
 		@IArtifactCatalogService files: IArtifactCatalogService,
@@ -78,6 +78,6 @@ export class ChatsPage extends Disposable implements ILibraryPage {
 	}
 
 	getAccessibleContent(): string {
-		return [ChatsPage.title, this.results.innerText].join('\n');
+		return [ChatsWidget.title, this.results.innerText].join('\n');
 	}
 }

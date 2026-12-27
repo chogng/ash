@@ -1186,8 +1186,10 @@ export class ChatWidgetModel extends Disposable {
 			const local = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			const pending = local && !boundArtifact ? creationKind : undefined;
 			const intent = toolScope?.artifact;
+			const assetIds = contexts?.flatMap(item => item.artifactAssetId ? [item.artifactAssetId] : []) ?? [];
+			if (assetIds.length) contexts = contexts?.filter(item => !item.artifactAssetId);
 			const assets = intent && intent.type !== 'external' && (intent.type === 'create' || intent.origin === 'chat')
-				? this.prepareArtifactAssets?.(active.session.sessionId, active.threadId, intent.kind, text, operation.signal, boundArtifact) : undefined;
+				? this.prepareArtifactAssets?.(active.session.sessionId, active.threadId, intent.kind, question ? '' : text, assetIds, operation.signal, boundArtifact) : undefined;
 			const assetGrant = assets && await this.awaitOperationPreparation(assets, operation);
 			if (!boundArtifact && !pending && local) {
 				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
@@ -2229,7 +2231,7 @@ export class ChatWidgetModel extends Disposable {
 		return this.selection.kind === 'session' ? this.selection.active : undefined;
 	}
 
-	protected prepareArtifactAssets?: (sessionId: string, threadId: string, kind: ChatCreationKind, text: string, signal: AbortSignal | undefined, binding?: { bindingId: string; resource: URI; }) => Promise<string | undefined> | undefined;
+	protected prepareArtifactAssets?: (sessionId: string, threadId: string, kind: ChatCreationKind, text: string, assetIds: readonly string[], signal: AbortSignal | undefined, binding?: { bindingId: string; resource: URI; }) => Promise<string | undefined> | undefined;
 
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
 

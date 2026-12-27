@@ -1,6 +1,8 @@
 import { IndexedDB } from '../../../../base/browser/indexedDB.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { basename } from '../../../../base/common/resources.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -45,7 +47,12 @@ export interface AssetLibrarySnapshot<T extends SavedAsset = SavedAsset> {
 
 export type ArtifactAsset = Exclude<SavedAsset, { kind: 'file'; }>;
 
-/** Artifact pickers and grants share images and text. Other files stay in the library. */
+// Managed canvases use their document ID in the editor. Files with the same name must have distinct pins.
+export function assetDocumentId(resource: URI): string {
+	return resource.scheme === 'ash-artifacts' ? basename(resource) : resource.toString();
+}
+
+/** Artifact pickers and chat use images and text. Other files stay in the library. */
 export function artifactAssetSnapshot(snapshot: AssetLibrarySnapshot): AssetLibrarySnapshot<ArtifactAsset> {
 	const assets = snapshot.assets.filter(asset => asset.kind !== 'file');
 	if (assets.length === snapshot.assets.length) return { ...snapshot, assets };
@@ -53,7 +60,21 @@ export function artifactAssetSnapshot(snapshot: AssetLibrarySnapshot): AssetLibr
 	const collections = snapshot.collections.map(group => ({
 		...group, assetIds: new Set([...group.assetIds].filter(id => ids.has(id))),
 	}));
-	return { assets, collections, pins: snapshot.pins };
+	return { ...snapshot, assets, collections };
+}
+
+export function unfiledAssetIds(snapshot: Pick<AssetLibrarySnapshot, 'assets' | 'collections'>): Set<string> {
+	const unfiled = new Set(snapshot.assets.map(asset => asset.id));
+	for (const group of snapshot.collections) {
+		for (const id of group.assetIds) unfiled.delete(id);
+	}
+	return unfiled;
+}
+
+export function matchesAssetQuery(asset: SavedAsset, query: string): boolean {
+	if (!query) return true;
+	return [asset.title, asset.origin?.title, asset.kind === 'text' ? asset.text : undefined]
+		.some(value => !!value && value.toLocaleLowerCase().includes(query));
 }
 
 interface CollectionIndex {
@@ -62,10 +83,11 @@ interface CollectionIndex {
 	readonly pins: Map<string, string>;
 }
 
-export const ISavedAssets = createServiceIdentifier<ISavedAssets>('sessions.savedAssets');
-export interface ISavedAssets {
+export const IAssetLibraryService = createServiceIdentifier<IAssetLibraryService>('assetLibraryService');
+export interface IAssetLibraryService {
 	readonly onDidChange: Event<void>;
 	snapshot(): Promise<AssetLibrarySnapshot>;
+	getChatDefaultCollectionId(documentId: string): Promise<string | undefined>;
 	addText(text: string, title?: string, origin?: AssetOrigin, collectionId?: string): Promise<void>;
 	addFile(file: File, collectionId?: string): Promise<void>;
 	addImage(blob: Blob, title: string, origin?: AssetOrigin, collectionId?: string): Promise<void>;
@@ -99,7 +121,7 @@ function collectionName(index: CollectionIndex, name: string, except?: string): 
 
 /** Only explicit saves appear here. Keep the original bytes and metadata together in one
  * transaction, independently of the lifetime of a chat attachment, file or artifact. */
-export class SavedAssets extends Disposable implements ISavedAssets {
+export class AssetLibraryService extends Disposable implements IAssetLibraryService {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly name: string;
@@ -136,6 +158,12 @@ export class SavedAssets extends Disposable implements ISavedAssets {
 		const assets = entries.filter(entry => entry.kind !== 'collections');
 		assets.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.addedAt - a.addedAt);
 		return { assets, collections: index?.collections ?? [], pins: index?.pins ?? new Map() };
+	}
+
+	async getChatDefaultCollectionId(documentId: string): Promise<string | undefined> {
+		const db = await this.open();
+		const index = await db.runInTransaction<CollectionIndex | undefined>(store, 'readonly', data => data.get(indexKey));
+		return index?.pins.get(documentId);
 	}
 
 	// Read and mutate inside one live transaction so simultaneous windows never replace each other's memberships.

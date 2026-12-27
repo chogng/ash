@@ -184,7 +184,7 @@ const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
-let searchArtifactAssets: (text: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
+let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedData: () => Promise<string>;
 let chooseImportFile: (content: string | number[], extension: 'csv' | 'xls' | 'xlsx' | 'xlsm', expected: readonly string[]) => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
@@ -194,13 +194,29 @@ registerWorkbenchServiceContribution({
 	dependencies: [IDocsService, IFileService, IArtifactDraftService, IFileDialogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
-		searchArtifactAssets = async text => {
-			const { IArtifactAssetAccess } = await import('../../../src/ash/sessions/contrib/assets/browser/artifactAssetAccess.js');
-			const service = context.container.get(IArtifactAssetAccess);
-			const target = { sessionId: 'fixture', threadId: 'artifact', kind: 'docs' as const };
+		searchArtifactAssets = async (text, scope, selection) => {
+			const { IArtifactAssetContextService } = await import('../../../src/ash/sessions/contrib/assets/browser/artifactAssetContextService.js');
+			const { searchArtifactAssets: search } = await import('../../../src/ash/sessions/contrib/assets/browser/artifactAssetSearch.js');
+			const service = context.container.get(IArtifactAssetContextService);
+			const target = { sessionId: 'fixture', threadId: 'artifact' };
 			const signal = new AbortController().signal;
-			const assetGrant = await service.prepare(target, text, signal);
-			const page = await service.search({ ...target, turnId: 'new', artifact: { type: 'create', kind: target.kind, assetGrant } }, '', 0, signal);
+			const { IAssetLibraryService } = await import('../../../src/ash/sessions/contrib/assets/browser/assetLibraryService.js');
+			const { pins, assets, collections } = await context.container.get(IAssetLibraryService).snapshot();
+			const selected = collections.find(item => item.name === selection) ?? assets.find(item => item.title === selection);
+			if (selection && !selected) throw new Error('Missing fixture asset');
+			const ids = selected ? [selected.id] : [];
+			if (scope === 'pinnedSlides') {
+				const [documentId] = pins.keys();
+				if (pins.size !== 1 || !documentId) throw new Error('Expected one pinned presentation');
+				const bindingId = 'fixture-slides';
+				const assetGrant = await service.prepare({ ...target, kind: 'slides', documentId, bindingId }, text, signal, ids);
+				if (!assetGrant) return [];
+				const page = await search(service, { ...target, turnId: 'edit', artifact: { type: 'bound', origin: 'chat', kind: 'slides', bindingId, assetGrant } }, '', 0, signal);
+				return page.items;
+			}
+			const assetGrant = await service.prepare({ ...target, kind: 'docs' }, text, signal, ids);
+			if (!assetGrant) return [];
+			const page = await search(service, { ...target, turnId: 'new', artifact: { type: 'create', kind: 'docs', assetGrant } }, '', 0, signal);
 			return page.items;
 		};
 		readSavedData = async () => {
@@ -1293,7 +1309,7 @@ window.ashSessionsIntegration = {
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
-	searchArtifactAssets: text => searchArtifactAssets(text),
+	searchArtifactAssets: (text, scope, selection) => searchArtifactAssets(text, scope, selection),
 	readSavedData: () => readSavedData(),
 	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
 	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),

@@ -1,0 +1,129 @@
+.ash-assets-widget {
+	min-width: 0;
+	min-height: 260px;
+}
+.ash-assets-widget[hidden],
+.ash-asset-actions[hidden],
+.ash-assets-widget .ash-assets-bar:has(.ash-toggle[hidden]),
+.ash-asset-form[hidden],
+.ash-assets-widget:has(.ash-asset-form:not([hidden]))
+	:is(.ash-assets-bar, .ash-asset-grid, .ash-assets-collection-tools) {
+	display: none;
+}
+.ash-assets-widget.accept-drop {
+	outline: var(--ash-strokeThickness) dashed var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size40);
+}
+.ash-assets-widget .ash-assets-bar,
+.ash-asset-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	flex-wrap: wrap;
+}
+.ash-assets-widget .ash-assets-bar {
+	justify-content: space-between;
+	margin-bottom: var(--ash-spacing-size200);
+}
+.ash-assets-widget .ash-assets-empty {
+	grid-column: 1 / -1;
+	color: var(--ash-description-foreground);
+	margin: 0;
+	line-height: 1.5;
+}
+.ash-asset-card > .ash-checkbox {
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size160);
+	inset-inline-start: var(--ash-spacing-size160);
+	place-content: center;
+	width: var(--ash-spacing-size320);
+	height: var(--ash-spacing-size320);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-menu-background);
+}
+.list-view .ash-asset-card > .ash-checkbox {
+	inset-block-start: 50%;
+	inset-inline-start: calc(
+		var(--ash-spacing-size80) + var(--ash-spacing-size60)
+	);
+	transform: translateY(-50%);
+	background: transparent;
+}
+.list-view .ash-asset-card .ash-library-illustration > .ash-icon {
+	visibility: hidden;
+}
+@media (hover: hover) and (pointer: fine) {
+	.ash-assets-widget:not(.selecting)
+		.ash-asset-card:not(:hover, :focus-within, .selected)
+		> .ash-checkbox {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.list-view:not(.selecting)
+		.ash-asset-card:not(:hover, :focus-within, .selected)
+		.ash-library-illustration
+		> .ash-icon {
+		visibility: visible;
+	}
+}
+.ash-asset-card.text .ash-library-cover .ash-asset-preview {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 5;
+	overflow: hidden;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+	font-weight: var(--ash-fontWeight-regular);
+	margin: var(--ash-spacing-size160);
+}
+.ash-asset-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	max-width: 620px;
+	gap: var(--ash-spacing-size120);
+	margin-bottom: var(--ash-spacing-size240);
+}
+.ash-asset-form textarea {
+	min-height: 110px;
+}
+.ash-asset-form .ash-asset-actions {
+	justify-content: flex-end;
+}
+.ash-assets-widget .ash-assets-collection-tools {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	min-width: 0;
+}
+.ash-assets-widget .ash-assets-collection-tools:not(:empty) {
+	margin-block-end: var(--ash-spacing-size120);
+	flex-wrap: wrap;
+}
+.ash-assets-widget .ash-assets-collection-tools h3 {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-medium);
+	overflow-wrap: anywhere;
+	margin: 0;
+	margin-inline-end: auto;
+}
+.ash-assets-widget .ash-assets-collection-tools > .ash-select-box {
+	flex: 1 1 120px;
+	max-width: 220px;
+	min-width: 0;
+}
+.ash-asset-card.selected .ash-library-illustration,
+.ash-asset-folder.accept-drop .ash-library-illustration {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+.ash-assets-widget.selecting .ash-library-card-toolbar {
+	display: none;
+}
+.ash-assets-widget .ash-assets-bar > .ash-toggle[hidden] {
+	display: none;
+}
+.ash-assets-widget .ash-assets-bar > .ash-toggle {
+	margin-inline-end: auto;
+	font-size: var(--ash-fontSize-label1);
+}

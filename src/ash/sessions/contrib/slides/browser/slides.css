@@ -1,10 +1,10 @@
-.ash-artifacts-workspace[data-artifact-mode="slides"] .ash-assets-panel {
+.ash-artifacts-workspace[data-artifact-mode="slides"] .ash-asset-picker {
 	padding-block-start: calc(
 		var(--ash-spacing-size400) + var(--ash-spacing-size200)
 	);
 }
-.ash-slides-grid ~ .ash-assets-panel:not([hidden]),
-.ash-artifacts-frame-preview:not([hidden]) ~ .ash-assets-panel:not([hidden]) {
+.ash-slides-grid ~ .ash-asset-picker:not([hidden]),
+.ash-artifacts-frame-preview:not([hidden]) ~ .ash-asset-picker:not([hidden]) {
 	display: none;
 }
 

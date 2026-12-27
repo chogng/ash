@@ -74,7 +74,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 		const tools = this.tools = this.editor.getContribution<SlidesTools>(SlidesTools.id)!;
 		this.editor.usePageView({ pages: this.pages, add: () => this.layouts.addSlide(), scroll: wheel => this.view.scroll(wheel) });
 		this.view = this._register(new SlidesView(this.editor, this.pages, contextKeyService));
-		this.layouts = tools.attachPages(this.editor, this.pages, () => this.assetsPanel.toggle(true), (children, group) => {
+		this.layouts = tools.attachPages(this.editor, this.pages, () => this.assetPicker.toggle(true), (children, group) => {
 			this.view.run('one');
 			this.pages.select(this.addFrame(1280, 720, children, group));
 		});
@@ -149,8 +149,8 @@ class SlidesWorkspace extends CanvasWorkspace {
 			hasSlides.set(frames.length > 0);
 		};
 		this._register(this.pages.onDidChangeSelection(() => {
-			this.assetsPanel.clearDrag();
-			if (!this.pages.selectedFrame) this.assetsPanel.toggle(false);
+			this.assetPicker.clearDrag();
+			if (!this.pages.selectedFrame) this.assetPicker.toggle(false);
 			contextKeys.bufferChangeEvents(update);
 		}));
 		return update;
@@ -165,7 +165,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 
 registerCanvasDocumentOptions('slides', {
 	suggestTitle: document => document.shapes.find(shape => shape.kind === 'frame' && shape.name?.trim())?.name,
-	toolsHelp: () => localize('sessions.artifacts.slides.toolsHelp', 'The bottom toolbar inserts shapes, tables and media on the current slide. Choose Text <keybinding:sessions.artifacts.slides.text>, then click to type or drag to draw a text box. Open Assets or choose From library under Insert media. Drag a saved asset onto the slide or activate its card to insert a copy. Drop an image on another image to replace it. Choose a collection and pin it to this presentation to see it first when Assets reopens. Switching collections leaves the pin in place. Allow Ash to use the pinned collection in the presentation chat, or type @ to choose collections, images or text for a single message. In Shape tools, use the arrow keys and press Enter to insert a shape. Escape closes the menu. The main button inserts another copy of the last shape. Drag a corner of a selected shape to resize it. Hold Shift to keep its proportions. The floating toolbar changes fill, stacking order and alignment, opens shape comments or shows shape properties. In a comment, Enter posts and Shift+Enter inserts a new line. Select a comment marker to reopen the thread. Objects can be dragged off the slide and back. To draw a shape, use a keyboard shortcut for Rectangle <keybinding:sessions.artifacts.slides.rectangle>, Rounded rectangle <keybinding:sessions.artifacts.slides.roundedRectangle>, Ellipse <keybinding:sessions.artifacts.slides.ellipse>, Line <keybinding:sessions.artifacts.slides.line> or Connector <keybinding:sessions.artifacts.slides.connector>, then click or drag on the slide. Escape returns to selection. Ask Ash adds the selected content or current slide text to the chat draft.'),
+	toolsHelp: () => localize('sessions.artifacts.slides.toolsHelp', 'The bottom toolbar inserts shapes, tables and media on the current slide. Choose Text <keybinding:sessions.artifacts.slides.text>, then click to type or drag to draw a text box. Open Assets or choose From library under Insert media. Drag a saved asset onto the slide or activate its card to insert a copy. Drop an image on another image to replace it. Choose a collection and pin it to this presentation to see it first when Assets reopens. Switching collections leaves the pin in place. The presentation chat uses the pinned collection by default. Type @ to choose collections, images or text for a single message. In Shape tools, use the arrow keys and press Enter to insert a shape. Escape closes the menu. The main button inserts another copy of the last shape. Drag a corner of a selected shape to resize it. Hold Shift to keep its proportions. The floating toolbar changes fill, stacking order and alignment, opens shape comments or shows shape properties. In a comment, Enter posts and Shift+Enter inserts a new line. Select a comment marker to reopen the thread. Objects can be dragged off the slide and back. To draw a shape, use a keyboard shortcut for Rectangle <keybinding:sessions.artifacts.slides.rectangle>, Rounded rectangle <keybinding:sessions.artifacts.slides.roundedRectangle>, Ellipse <keybinding:sessions.artifacts.slides.ellipse>, Line <keybinding:sessions.artifacts.slides.line> or Connector <keybinding:sessions.artifacts.slides.connector>, then click or drag on the slide. Escape returns to selection. Ask Ash adds the selected content or current slide text to the chat draft.'),
 	packageRequiredMessage: localize2('sessions.artifacts.slides.openPackage', 'Choose an Ash Slides file package (.ash-design).'),
 	copy: {
 		title: localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy'),

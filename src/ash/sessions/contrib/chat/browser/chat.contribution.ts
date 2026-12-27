@@ -1,5 +1,5 @@
-import { registerLibraryPage } from '../../library/browser/library.js';
-import { ChatsPage } from './chatsPage.js';
+import { librarySectionRegistry } from '../../library/browser/library.js';
+import { ChatsWidget } from './chatsWidget.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { NewChatInSessionsWindowAction, NewSessionFromNavigationAction } from './newSessionAction.js';
@@ -34,9 +34,9 @@ import { SessionsChatCopyActionRendering } from './chatCopyActionRendering.js';
 import { INativeChatModelPreferencesService, NativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 import { ChatWorkspaceListModel, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
-registerLibraryPage({
-	id: 'chats', order: 30, get title() { return ChatsPage.title; },
-	mount: (instantiation, host) => instantiation.createInstance(ChatsPage, host),
+librarySectionRegistry.register({
+	id: 'chats', order: 30, get title() { return ChatsWidget.title; },
+	create: (instantiation, host) => instantiation.createInstance(ChatsWidget, host),
 });
 
 registerWorkbenchContribution(SessionsChatCopyActionRendering.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SessionsChatCopyActionRendering));

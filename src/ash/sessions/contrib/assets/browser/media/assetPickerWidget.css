@@ -1,0 +1,161 @@
+.ash-asset-picker:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: min(284px, 42%);
+	min-width: 0;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size160);
+	flex: none;
+	container-type: inline-size;
+	background: var(--ash-editor-background);
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-input-border);
+}
+.ash-asset-picker-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.ash-asset-picker-heading h2 {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-medium);
+	margin: 0;
+}
+.ash-asset-picker-body {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	flex: 1;
+	gap: var(--ash-spacing-size120);
+}
+.ash-asset-picker .ash-assets-switcher,
+.ash-asset-picker .ash-assets-collection-tools,
+.ash-asset-picker .ash-assets-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	min-width: 0;
+}
+.ash-asset-picker .ash-assets-bar {
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+	flex-wrap: wrap;
+	margin: 0;
+}
+.ash-asset-picker .ash-assets-switcher > .ash-select-box {
+	flex: 1;
+	min-width: 0;
+}
+.ash-asset-picker .ash-assets-pin-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+	margin-block-start: calc(-1 * var(--ash-spacing-size60));
+}
+.ash-asset-picker .ash-assets-pin-status:empty {
+	display: none;
+}
+.ash-asset-picker .ash-assets-pin-status .ash-button {
+	max-width: 100%;
+}
+.ash-asset-picker .ash-assets-pin-status .ash-button-label {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.ash-asset-picker .ash-asset-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
+	overflow-y: auto;
+	padding: var(--ash-spacing-size40);
+	align-content: start;
+}
+.ash-asset-picker .ash-assets-empty {
+	grid-column: 1 / -1;
+	color: var(--ash-description-foreground);
+	margin-block: var(--ash-spacing-size120);
+}
+.ash-asset-picker .ash-asset-card {
+	min-width: 0;
+}
+.ash-asset-picker .ash-asset-card.text {
+	grid-column: 1 / -1;
+}
+.ash-asset-picker .ash-asset-preview {
+	display: flex;
+	align-items: center;
+	aspect-ratio: 16 / 10;
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 6%,
+		var(--ash-editor-background)
+	);
+	overflow: hidden;
+	min-width: 0;
+	border-radius: var(--ash-cornerRadius-large);
+}
+.ash-asset-picker .ash-asset-preview img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	min-width: 0;
+}
+.ash-asset-picker .ash-asset-open:hover .ash-asset-preview {
+	outline: var(--ash-strokeThickness) solid var(--ash-description-foreground);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+.ash-asset-picker .ash-asset-card.text .ash-asset-preview {
+	aspect-ratio: auto;
+}
+.ash-asset-picker .ash-asset-preview > span {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	overflow: hidden;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+	font-weight: var(--ash-fontWeight-regular);
+	margin: var(--ash-spacing-size120);
+}
+.ash-asset-picker .ash-asset-open > .ash-button-content {
+	min-width: 0;
+	justify-content: flex-start;
+}
+.ash-asset-picker .ash-asset-open .ash-button-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ash-asset-picker .ash-button.ash-asset-open {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
+	gap: var(--ash-spacing-size80);
+	width: 100%;
+	border: none;
+	background: transparent;
+	text-align: start;
+	padding: 0;
+	font-weight: var(--ash-fontWeight-medium);
+	font-size: var(--ash-fontSize-label1);
+}
+.ash-asset-picker .ash-asset-open[draggable="true"] {
+	cursor: grab;
+}
+.ash-asset-drop-target {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+@container (width < 220px) {
+	.ash-asset-picker .ash-asset-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

@@ -37,8 +37,8 @@ import { IWorkingCopyBackupService } from '../../../../workbench/services/workin
 import type { DocumentTextFormat } from '../../../../workbench/services/documentEditor/common/documentCodec.js';
 import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
 import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
-import { assetDocumentId } from '../../assets/browser/artifactAssetAccess.js';
-import type { AssetTarget } from '../../assets/browser/assetsPanel.js';
+import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
+import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
 import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleActions.js';
@@ -231,7 +231,7 @@ export class DocsEditorPane extends EditorPane {
 				this.hidePreview();
 				return true;
 			},
-		} satisfies AssetTarget);
+		} satisfies IAssetPickerTarget);
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
 		const updateTitle = () => this.artifactEditorToolbar.setTitle(input.label ?? basename(input.resource), 'docs');
@@ -252,7 +252,7 @@ export class DocsEditorPane extends EditorPane {
 		this.selectionToolbar?.update();
 	}
 	override focus(): void { if (this.preview.hidden) this.editor.focus(); else this.preview.focus(); }
-	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); this.assets.value?.panel.setActive(visible); if (!visible) { this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); } }
+	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); this.assets.value?.setActive(visible); if (!visible) { this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); } }
 	override getControl(): ArkdownEditor | undefined { return this.editor.getControl(); }
 	get isDirty(): boolean { return this.editor.isDirty; }
 	get hasExternalChange(): boolean { return this.editor.hasExternalChange; }

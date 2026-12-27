@@ -7,6 +7,8 @@ import type { IMarkdownString } from '../../../../base/common/htmlContent.js';
 import { localize } from '../../../../nls.js';
 
 export interface ResolvedChatContext {
+	/** Local library selection. Consumed by the artifact turn before constructing model input. */
+	readonly artifactAssetId?: string;
 	readonly localAttachment?: { readonly uri: string; readonly kind: 'file' | 'directory'; };
 	readonly sourceUrl?: string;
 	readonly name: string;
@@ -63,8 +65,15 @@ export function parseChatToolSelection(content: string): string[] {
 	throw new Error(localize('chat.tools.invalidSelection', 'The tool selection is invalid. Configure tools again.'));
 }
 
+/** Repeated inline occurrences have a unique suffix. The first component is the saved library ID. */
+export function artifactAssetId(attachment: ChatContextAttachment): string | undefined {
+	return attachment.kind === 'artifactAsset' ? attachment.id.split(':', 1)[0] : undefined;
+}
+
 /** Carry composer positions alongside the captured content without changing the shared snapshot. */
 export async function resolveChatContextAttachment(attachment: ChatContextAttachment): Promise<ResolvedChatContext> {
+	const assetId = artifactAssetId(attachment);
+	if (assetId) return { name: attachment.name, content: '', artifactAssetId: assetId, reference: attachment.reference };
 	const snapshot = await attachment.resolve();
 	const sourceUrl = attachment.kind === 'transcriptContext' && attachment.resource?.scheme === 'https' ? attachment.resource.toString() : undefined;
 	const localAttachment = attachment.localAttachment && attachment.resource?.scheme === 'file'

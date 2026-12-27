@@ -2,8 +2,8 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { ISavedAssets } from '../../assets/browser/savedAssets.js';
-import { saveToLibrary } from '../../assets/browser/saveToLibrary.js';
+import { IAssetLibraryService } from '../../assets/browser/assetLibraryService.js';
+import { saveToLibrary } from '../../assets/browser/assetsActions.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import type { ICanvasEditorContribution } from './canvasEditorBrowser.js';
 import { registerCanvasEditorContribution } from './canvasEditorExtensions.js';
@@ -16,7 +16,7 @@ class CanvasAssetActions extends Disposable implements ICanvasEditorContribution
 	getSelectionActions(shape: CanvasShape): readonly IAction[] {
 		if (shape.kind !== 'image' && shape.kind !== 'text') return [];
 		const label = localize('sessions.assets.saveSelection', 'Save to library');
-		const action = (save: (library: ISavedAssets) => Promise<void>): IAction => ({
+		const action = (save: (library: IAssetLibraryService) => Promise<void>): IAction => ({
 			id: 'sessions.design.saveToLibrary', label, tooltip: label, enabled: !this.document.isBusy,
 			run: () => saveToLibrary(this.services, save),
 		});
@@ -32,5 +32,5 @@ class CanvasAssetActions extends Disposable implements ICanvasEditorContribution
 }
 
 registerCanvasEditorContribution('canvas.assets', {
-	create: ({ workingCopy }, services) => services.getOptional(ISavedAssets) ? new CanvasAssetActions(workingCopy, services) : undefined,
+	create: ({ workingCopy }, services) => services.getOptional(IAssetLibraryService) ? new CanvasAssetActions(workingCopy, services) : undefined,
 });

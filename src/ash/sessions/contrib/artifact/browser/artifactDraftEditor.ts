@@ -16,8 +16,8 @@ import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
-import { assetDocumentId } from '../../assets/browser/artifactAssetAccess.js';
-import type { AssetTarget } from '../../assets/browser/assetsPanel.js';
+import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
+import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from './artifactAssets.js';
 import { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
@@ -133,7 +133,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			insert: asset => { if (asset.kind === 'text') widget.insertAssetText(asset.text); },
 			focus: () => widget.focus(),
 			layout: () => widget.layout?.(widget.domNode.clientWidth - 48),
-		} satisfies AssetTarget);
+		} satisfies IAssetPickerTarget);
 		this.artifactEditorToolbar.toolbar.context = widget;
 		this.artifactEditorToolbar.scope.setContext(ArtifactKindContext.key, source.kind);
 		widget.layout?.(this.body.clientWidth - 48);
@@ -162,7 +162,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			this.artifactEditorToolbar.resetTitleInteraction();
 			this.widget.value?.hideMenus();
 		}
-		this.assets.value?.panel.setActive(visible);
+		this.assets.value?.setActive(visible);
 		super.setVisible(visible);
 	}
 	override layout(dimension: IDimension): void {

@@ -428,9 +428,10 @@ let turnFiles: readonly Omit<ChatTurnFileChange, 'review'>[] = [];
 let turnFileReads = 0;
 let messageReferences: readonly { readonly id: string; readonly label: string; readonly target: string; }[] = [];
 if (new URLSearchParams(location.search).has('assetLibrary')) {
-	await import('../../../src/ash/sessions/contrib/assets/browser/saveChatAsset.contribution.js');
-	const { ISavedAssets, SavedAssets } = await import('../../../src/ash/sessions/contrib/assets/browser/savedAssets.js');
-	services.registerInstance(ISavedAssets, resources.add(new SavedAssets(new UserDataProfileService())));
+	const { registerChatAssetActions } = await import('../../../src/ash/sessions/contrib/assets/browser/assetsActions.js');
+	registerChatAssetActions();
+	const { IAssetLibraryService, AssetLibraryService } = await import('../../../src/ash/sessions/contrib/assets/browser/assetLibraryService.js');
+	services.registerInstance(IAssetLibraryService, resources.add(new AssetLibraryService(new UserDataProfileService())));
 }
 const selectionTools = new URLSearchParams(location.search).has('selectionTools');
 const listOptions = {

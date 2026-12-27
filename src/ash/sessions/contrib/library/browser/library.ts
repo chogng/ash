@@ -5,8 +5,8 @@ import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/service
 
 export type LibraryLayout = 'grid' | 'list';
 
-export interface LibraryPageHost {
-	/** One instance per library editor, shared across its lazily mounted pages. */
+export interface ILibrarySectionHost {
+	/** One instance per library editor, shared across its lazily mounted sections. */
 	getShared<T extends IDisposable>(create: (services: IInstantiationService) => T): T;
 	readonly layout: ISettableObservable<LibraryLayout>;
 	readonly scope: HTMLElement;
@@ -17,7 +17,7 @@ export interface LibraryPageHost {
 	readonly content: HTMLElement;
 }
 
-export interface ILibraryPage extends IDisposable {
+export interface ILibrarySectionWidget extends IDisposable {
 	setVisible(visible: boolean): void;
 	onDidLeave?(): void;
 	focus?(): void;
@@ -25,22 +25,26 @@ export interface ILibraryPage extends IDisposable {
 	getAccessibleContent(): string;
 }
 
-export interface LibraryPageDescriptor {
+export interface ILibrarySectionContribution {
 	readonly id: string;
 	readonly title: string;
 	readonly order: number;
 	readonly isDefault?: boolean;
-	mount(instantiation: IInstantiationService, host: LibraryPageHost): ILibraryPage;
+	create(instantiation: IInstantiationService, host: ILibrarySectionHost): ILibrarySectionWidget;
 	/** Capture the previous entry before navigation and apply it only after activation. */
 	prepareOpen?(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): () => void;
 }
 
-const pages = new Map<string, LibraryPageDescriptor>();
+class LibrarySectionRegistry {
+	private readonly contributions = new Map<string, ILibrarySectionContribution>();
 
-export function registerLibraryPage(page: LibraryPageDescriptor): void {
-	pages.set(page.id, page);
+	register(section: ILibrarySectionContribution): void {
+		this.contributions.set(section.id, section);
+	}
+
+	get all(): readonly ILibrarySectionContribution[] {
+		return [...this.contributions.values()].sort((a, b) => a.order - b.order);
+	}
 }
 
-export function getLibraryPages(): readonly LibraryPageDescriptor[] {
-	return [...pages.values()].sort((a, b) => a.order - b.order);
-}
+export const librarySectionRegistry = new LibrarySectionRegistry();

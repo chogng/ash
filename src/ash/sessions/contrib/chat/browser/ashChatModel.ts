@@ -1,6 +1,7 @@
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import { ArtifactAssetComposer } from './artifactAssetComposer.js';
-import { assetDocumentId, IArtifactAssetAccess } from '../../assets/browser/artifactAssetAccess.js';
+import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
+import { assetDocumentId, IAssetLibraryService } from '../../assets/browser/assetLibraryService.js';
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -63,10 +64,10 @@ export class AshChatModel extends ChatWidgetModel {
 	) {
 		super(chat, { selection }, management, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, services);
 		if (services) {
-			this.bindArtifactInput = input => services.getOptional(IArtifactAssetAccess) && services.createInstance(ArtifactAssetComposer, input, this);
-			this.prepareArtifactAssets = (sessionId, threadId, kind, text, signal, binding) => services.getOptional(IArtifactAssetAccess)?.prepare({
+			this.bindArtifactInput = input => services.getOptional(IAssetLibraryService) && services.createInstance(ArtifactAssetComposer, input, this);
+			this.prepareArtifactAssets = (sessionId, threadId, kind, text, assetIds, signal, binding) => services.getOptional(IArtifactAssetContextService)?.prepare({
 				sessionId, threadId, kind, bindingId: binding?.bindingId, documentId: binding && assetDocumentId(binding.resource),
-			}, text, signal);
+			}, text, signal, assetIds);
 			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentControlService)?.prepareChat(sessionId, threadId);
 		}
 		this._register(artifactStorage.onDidChangeValue(event => {

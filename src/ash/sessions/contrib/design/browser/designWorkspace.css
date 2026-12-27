@@ -111,7 +111,7 @@
 }
 .ash-design-workspace.narrow
 	> .ash-artifacts-workspace-content:not(
-		:has(> .ash-assets-panel:not([hidden]))
+		:has(> .ash-asset-picker:not([hidden]))
 	) {
 	flex-direction: column;
 }

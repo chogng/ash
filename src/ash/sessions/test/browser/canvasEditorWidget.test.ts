@@ -4484,12 +4484,12 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	await assert.rejects(read(), /no bound artifact/u);
 });
 
-for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`Artifact chat inserts authorized library originals and editable text in new and existing ${kind} canvases`, async () => {
+for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`Artifact chat inserts selected library originals and editable text in new and existing ${kind} canvases`, async () => {
 	using fixture = new AutoSaveFixture();
 	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
-	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
+	const { IArtifactAssetContextService, ArtifactAssetContextService } = await import('../../contrib/assets/browser/artifactAssetContextService.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRroAAAAASUVORK5CYII=', 'base64');
@@ -4500,15 +4500,15 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	const other = { ...image, id: generateUuid(), title: 'Other.png' };
 	const group = { name: 'Trip', id: 'trip', assetIds: new Set([image.id]) };
 	const pins = new Map<string, string>();
-	using access = new ArtifactAssetAccess({
-		onDidChange: AshEvent.None,
+	using access = new ArtifactAssetContextService({
+		getChatDefaultCollectionId: async id => pins.get(id),
 		snapshot: async () => ({ assets: [image, other], collections: [group], pins }),
-	}, { confirm: async () => ({ confirmed: true }) });
-	fixture.child.registerInstance(IArtifactAssetAccess, access);
+	});
+	fixture.child.registerInstance(IArtifactAssetContextService, access);
 	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
 	const target = { sessionId: 'session', threadId: 'main', kind };
-	const grant = await access.prepare(target, 'Use @「Coast.png」', signal);
+	const grant = await access.prepare(target, 'Use @「Coast.png」', signal, [image.id]);
 	const parent = kind === 'slides' ? generateUuid() : null;
 	const bounds = { x: 0, y: 0, width: 320, height: 180 };
 	const photo = (asset: string) => ({ type: 'add' as const, id: generateUuid(), parent, shape: { kind: 'libraryImage' as const, bounds, asset } });
@@ -4530,7 +4530,6 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	const bindingId = 'bound';
 	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: document.resource, kind, bindingId });
 	pins.set(documentId, group.id);
-	await access.toggle(documentId, group);
 	const assetGrant = await access.prepare({ ...target, bindingId, documentId }, 'Edit the canvas', signal);
 	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind, origin: 'chat', bindingId, assetGrant } as const };
 	assert.deepEqual(await tools.searchArtifactAssets(caller, 'Other', 0, signal), { items: [], nextOffset: undefined });
@@ -4550,7 +4549,7 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	assert.deepEqual(children.map(child => child.kind), ['image', 'image', 'text']);
 	assert.ok(children[2].kind === 'text' && children[2].text === 'Editable');
 	group.assetIds.clear();
-	await assert.rejects(access.images(caller, new Set([image.id])), /unavailable/u);
+	await assert.rejects(access.resolveImages(caller, new Set([image.id])), /unavailable/u);
 	verifyImage();
 });
 

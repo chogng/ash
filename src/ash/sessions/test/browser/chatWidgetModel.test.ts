@@ -40,7 +40,7 @@ import type { ILanguageModelsService } from '../../../workbench/contrib/chat/com
 import type { INativeChatModelPreferencesService } from '../../contrib/chat/browser/nativeChatModelPreferencesService.js';
 import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type ISession, type ISessionComposerState, getChatSessionArtifacts, chatCreationKinds, isChatCreationKind, type ChatCreationKind } from '../../../workbench/services/sessions/common/session.js';
-import { resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
+import { captureChatDraft, resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
 import { EXTERNAL_DOCUMENT_SCHEME, isCodeArtifactThread, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -909,8 +909,9 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
 });
 
-for (const kind of chatCreationKinds) test(`Artifact chat shares approved assets when creating and editing ${kind}`, async () => {
-	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
+for (const kind of chatCreationKinds) test(`Artifact chat uses mentions and pinned assets without confirmation when creating and editing ${kind}`, async () => {
+	const { IArtifactAssetContextService, ArtifactAssetContextService } = await import('../../contrib/assets/browser/artifactAssetContextService.js');
+	const { searchArtifactAssets } = await import('../../contrib/assets/browser/artifactAssetSearch.js');
 	const asset = { id: 'note', title: 'Brief', text: 'Private text', kind: 'text' as const, pinned: false, addedAt: 1 };
 	const collection = { id: 'notes', name: 'Notes', assetIds: new Set([asset.id]) };
 	const resource = URI.file('/drafts/work');
@@ -922,19 +923,15 @@ for (const kind of chatCreationKinds) test(`Artifact chat shares approved assets
 		if (type === 'create') writePendingCreationKind(f.storage, active, kind);
 		else await saveArtifactSessionBinding(f.storage, { ...target, kind, resource, bindingId: 'first' });
 		using services = new InstantiationService();
-		using access = new ArtifactAssetAccess({
-			onDidChange: Event.None,
+		using contextService = new ArtifactAssetContextService({
+			getChatDefaultCollectionId: async id => id === resource.toString() ? collection.id : undefined,
 			snapshot: async () => ({ assets: [asset], collections: [collection], pins: new Map([[resource.toString(), collection.id]]) }),
-		}, { confirm: async () => ({ confirmed: true }) });
-		services.registerInstance(IArtifactAssetAccess, access);
+		});
+		services.registerInstance(IArtifactAssetContextService, contextService);
 		using model = new AshChatModel({ kind: 'session', active }, 'session',
 			f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
 		await model.initialize();
-		if (type === 'bound') {
-			await access.toggle(resource.toString(), collection);
-			assert.equal(access.enabled(URI.file('/other/work').toString(), collection), false);
-		}
-		await model.send(type === 'create' ? 'Use @「Brief」' : 'Use the pinned collection');
+		await model.send(type === 'create' ? 'Use @「Brief」' : 'Use the pinned collection', undefined, type === 'create' ? [{ name: '@「Brief」', content: '', artifactAssetId: asset.id }] : undefined);
 		const selection = f.starts[0].input[0];
 		assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === type);
 		assert.equal(selection.artifact.kind, kind);
@@ -942,16 +939,17 @@ for (const kind of chatCreationKinds) test(`Artifact chat shares approved assets
 		assert.doesNotMatch(JSON.stringify(f.starts[0].input), /Private text/u);
 		const caller = { ...target, turnId: 'turn', artifact: selection.artifact };
 		const wrongKind = kind === 'docs' ? 'design' : 'docs';
-		await assert.rejects(access.search({ ...caller, artifact: { ...caller.artifact, kind: wrongKind } }, '', 0, signal), /unavailable/u);
-		assert.deepEqual(await access.search(caller, '', 0, signal), {
+		await assert.rejects(searchArtifactAssets(contextService, { ...caller, artifact: { ...caller.artifact, kind: wrongKind } }, '', 0, signal), /unavailable/u);
+		assert.deepEqual(await searchArtifactAssets(contextService, caller, '', 0, signal), {
 			items: [{ id: 'note', kind: 'text', title: 'Brief', text: 'Private text', collections: type === 'create' ? [] : ['Notes'] }], nextOffset: undefined,
 		});
 	}
 });
 
-test('Slides chat shares only mentioned assets through a private turn grant and keeps the pinned collection for later messages', async () => {
+test('Slides chat shares only mentioned assets through a private turn context and keeps the pinned collection for later messages', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
-	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
+	const { IArtifactAssetContextService, ArtifactAssetContextService } = await import('../../contrib/assets/browser/artifactAssetContextService.js');
+	const { searchArtifactAssets } = await import('../../contrib/assets/browser/artifactAssetSearch.js');
 	const ref = { sessionId: f.session.sessionId, threadId: 'A', bindingId: 'first' };
 	await saveArtifactSessionBinding(f.storage, { ...ref, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	using services = new InstantiationService();
@@ -959,74 +957,129 @@ test('Slides chat shares only mentioned assets through a private turn grant and 
 	const group = { name: 'Trip', id: 'trip', assetIds: new Set(['a', 'b']) };
 	const other = { name: 'Coast', id: 'other', assetIds: new Set(['b', 'c']) };
 	const assets = [asset('a', 'Inland'), asset('b', 'Trail'), asset('c', 'The lighthouse'), asset('d', 'Unshared')];
-	let confirm = true;
-	using access = new ArtifactAssetAccess({
-		onDidChange: Event.None,
-		snapshot: async () => ({ assets, collections: [group, other], pins: new Map([['deck', 'trip']]) }),
-	}, { confirm: async () => ({ confirmed: confirm }) });
-	services.registerInstance(IArtifactAssetAccess, access);
+	const pins = new Map([['deck', group.id]]);
+	using contextService = new ArtifactAssetContextService({
+		getChatDefaultCollectionId: async id => pins.get(id),
+		snapshot: async () => ({ assets, collections: [group, other], pins }),
+	});
+	services.registerInstance(IArtifactAssetContextService, contextService);
 	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'session',
 		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
 	await model.initialize();
 	const target = { ...ref, kind: 'slides' as const, documentId: 'deck' };
 	const signal = new AbortController().signal;
-	assert.equal(await access.prepare(target, 'Design a slide', signal), undefined);
-	await access.toggle('deck', group);
-	const defaultKey = await access.prepare(target, 'Design a slide', signal);
+	assert.equal(await contextService.prepare({ ...target, documentId: 'other-deck' }, 'Design a slide', signal), undefined);
+	const defaultKey = await contextService.prepare(target, 'Design a slide', signal);
 	assert.ok(defaultKey);
 	const message = '请使用@「The lighthouse」 做一张封面';
-	await model.send(message);
+	await model.send(message, undefined, [{ name: '@「The lighthouse」', content: '', artifactAssetId: 'c' }]);
 	const input = f.starts[0].input;
 	assert.doesNotMatch(JSON.stringify(input), /confidential|Inland|Unshared/u);
 	const selection = input[0];
 	assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === 'bound');
 	assert.ok(selection.artifact.assetGrant);
 	const caller = { ...ref, turnId: 'first-turn', artifact: selection.artifact };
-	const search = (assetGrant: string, query = '') => access.search({ ...caller, artifact: { ...caller.artifact, assetGrant } }, query, 0, signal);
+	const search = (assetGrant: string, query = '') => searchArtifactAssets(contextService, { ...caller, artifact: { ...caller.artifact, assetGrant } }, query, 0, signal);
 	const row = (id: number, collections: string[]) => ({ id: assets[id].id, title: assets[id].title, kind: 'text', text: assets[id].text, collections });
 	assert.deepEqual(await search(selection.artifact.assetGrant), { items: [row(2, [])], nextOffset: undefined });
-	await assert.rejects(access.search({ ...caller, threadId: 'other' }, '', 0, signal), /unavailable/u);
-	await assert.rejects(access.search({ ...caller, turnId: 'other' }, '', 0, signal), /unavailable/u);
-	await assert.rejects(access.search({ ...caller, artifact: { ...caller.artifact, bindingId: 'other' } }, '', 0, signal), /unavailable/u);
+	await assert.rejects(searchArtifactAssets(contextService, { ...caller, threadId: 'other' }, '', 0, signal), /unavailable/u);
+	await assert.rejects(searchArtifactAssets(contextService, { ...caller, turnId: 'other' }, '', 0, signal), /unavailable/u);
+	await assert.rejects(searchArtifactAssets(contextService, { ...caller, artifact: { ...caller.artifact, bindingId: 'other' } }, '', 0, signal), /unavailable/u);
 	assert.deepEqual(await search(defaultKey), { items: [row(0, ['Trip']), row(1, ['Trip'])], nextOffset: undefined });
-	const key = await access.prepare(target, 'Use @「Coast」 @Trail', signal);
+	const key = await contextService.prepare(target, 'Use @「Coast」 @「Trail」', signal, [other.id, 'b']);
 	assert.ok(key);
 	assert.deepEqual(await search(key), { items: [row(1, ['Coast']), row(2, ['Coast'])], nextOffset: undefined });
 	other.assetIds.delete('b');
 	other.assetIds.add('d');
 	assert.deepEqual(await search(key, 'confidential b'), { items: [row(1, [])], nextOffset: undefined });
 	assert.deepEqual(await search(key, 'Unshared'), { items: [], nextOffset: undefined });
-	await access.toggle('deck', group);
+	pins.delete('deck');
 	await assert.rejects(search(defaultKey), /unavailable/u);
-	await access.toggle('deck', group);
+	assert.equal(await contextService.prepare(target, 'Design a slide', signal), undefined);
+	pins.set('deck', group.id);
 	await assert.rejects(search(defaultKey), /unavailable/u);
-	const resumed = await access.prepare(target, 'Next slide', signal);
+	const resumed = await contextService.prepare(target, 'Next slide', signal);
 	assert.ok(resumed);
 	assert.deepEqual(await search(resumed, 'trail'), { items: [row(1, ['Trip'])], nextOffset: undefined });
-	await access.toggle('deck', group);
-	assert.equal(await access.prepare(target, 'mail@example.com', signal), undefined);
-	await assert.rejects(access.prepare(target, '@「Missing」', signal), /unavailable/u);
-	confirm = false;
-	await assert.rejects(access.prepare(target, '@「Trail」', signal), isCancellationError);
+	pins.delete('deck');
+	assert.equal(await contextService.prepare(target, 'mail@example.com', signal), undefined);
+	await assert.rejects(contextService.prepare(target, '@「Missing」', signal), /unavailable/u);
+	const unpinned = await contextService.prepare(target, '@「Trail」', signal, ['b']);
+	assert.ok(unpinned);
+	assert.deepEqual(await search(unpinned), { items: [row(1, [])], nextOffset: undefined });
+});
+
+test('Artifact chat restores asset IDs across draft edits and never resolves a replacement by title', async () => {
+	const { ArtifactAssetContextService } = await import('../../contrib/assets/browser/artifactAssetContextService.js');
+	const { restoreChatVariableEntry } = await import('../../../workbench/contrib/chat/common/attachments/chatVariableEntries.js');
+	const name = '@「小林」';
+	const asset = { id: 'original', title: '小林', text: 'original content', kind: 'text' as const, pinned: false, addedAt: 1 };
+	const snapshot = { assets: [asset], collections: [], pins: new Map<string, string>() };
+	using service = new ArtifactAssetContextService({ snapshot: async () => snapshot, getChatDefaultCollectionId: async () => undefined });
+	const target = { sessionId: 'session', threadId: 'thread', kind: 'docs' as const };
+	const signal = new AbortController().signal;
+	assert.equal(await service.prepare(target, '请提醒@小林，周一开会', signal), undefined);
+	await assert.rejects(service.prepare(target, name, signal), /unavailable/u);
+	const draft = await captureChatDraft(name, [{
+		kind: 'artifactAsset', id: asset.id + ':occurrence', name, reference: { start: 0, end: name.length },
+		resolve: async () => ({ name, content: '' }),
+	}]);
+	const restored = await resolveChatContextAttachment(restoreChatVariableEntry(draft.contexts[0]));
+	assert.equal(restored.artifactAssetId, asset.id);
+	asset.title = '新名字';
+	const ids = [restored.artifactAssetId!];
+	const assetGrant = await service.prepare(target, draft.text, signal, ids);
+	const caller = { ...target, turnId: 'turn', artifact: { type: 'create', kind: target.kind, assetGrant } as const };
+	assert.deepEqual((await service.resolve(caller)).map(entry => entry.asset.title), ['新名字']);
+	snapshot.assets[0] = { ...asset, id: 'replacement', title: '小林' };
+	await assert.rejects(service.prepare(target, draft.text, signal, ids), /unavailable/u);
+});
+
+test('Artifact chat sends ordinary messages during a library failure and keeps explicit selections and cancellation strict', async () => {
+	const { IArtifactAssetContextService, ArtifactAssetContextService } = await import('../../contrib/assets/browser/artifactAssetContextService.js');
+	const f = fixture('Cowork'); using resources = f.resources;
+	const active = { session: f.session, threadId: 'A' };
+	const target = { sessionId: f.session.sessionId, threadId: 'A', bindingId: 'bound', kind: 'docs' as const };
+	await saveArtifactSessionBinding(f.storage, { ...target, resource: URI.file('/drafts/work') });
+	using services = new InstantiationService();
+	const fail = async () => { throw new Error('Library unavailable'); };
+	using contextService = new ArtifactAssetContextService({ getChatDefaultCollectionId: fail, snapshot: fail });
+	services.registerInstance(IArtifactAssetContextService, contextService);
+	using model = new AshChatModel({ kind: 'session', active }, 'session',
+		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
+	await model.initialize();
+	await model.send('修正第二段的错字');
+	assert.equal(f.starts.length, 1);
+	const selection = f.starts[0].input[0];
+	assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === 'bound');
+	assert.equal(selection.artifact.assetGrant, undefined);
+	using fallback = new ArtifactAssetContextService({ getChatDefaultCollectionId: async () => 'pinned', snapshot: fail });
+	const bound = { ...target, documentId: 'work' };
+	assert.equal(await fallback.prepare(bound, 'mail@example.com', undefined), undefined);
+	await assert.rejects(fallback.prepare(bound, '@「Brief」', undefined, ['note']), /unavailable/u);
+	using interrupted = new ArtifactAssetContextService({ getChatDefaultCollectionId: async () => { throw canceled(); }, snapshot: fail });
+	await assert.rejects(interrupted.prepare(bound, 'Next', undefined), isCancellationError);
 });
 
 test('Artifact chat disambiguates duplicate asset names and pages long text without splitting Unicode characters', async () => {
-	const { ArtifactAssetAccess, artifactAssetReferences, mentionedArtifactAssets } = await import('../../contrib/assets/browser/artifactAssetAccess.js');
+	const { ArtifactAssetContextService } = await import('../../contrib/assets/browser/artifactAssetContextService.js');
+	const { searchArtifactAssets } = await import('../../contrib/assets/browser/artifactAssetSearch.js');
+	const { artifactAssetReferences, mentionedArtifactAssets } = await import('../../contrib/assets/browser/assetReferences.js');
 	const text = '海岸'.repeat(1999) + '🚲' + '🌊'.repeat(12002);
 	const asset = { id: 'first', title: 'Trip', text, kind: 'text' as const, pinned: false, addedAt: 1 };
 	const snapshot = { assets: [asset, { ...asset, id: 'second', text: 'Private' }], collections: [], pins: new Map<string, string>() };
 	const refs = artifactAssetReferences(snapshot);
 	assert.notEqual(refs[0].label, refs[1].label);
-	assert.ok(mentionedArtifactAssets('@「Trip」', refs).missing);
+	assert.ok(mentionedArtifactAssets(['deleted'], refs).missing);
 	const prompt = '请使用@「' + refs[0].label + '」的文案';
-	using access = new ArtifactAssetAccess({ snapshot: async () => snapshot, onDidChange: Event.None }, { confirm: async () => ({ confirmed: true }) });
+	using contextService = new ArtifactAssetContextService({ snapshot: async () => snapshot, getChatDefaultCollectionId: async () => undefined });
 	const target = { sessionId: 'session', threadId: 'thread', kind: 'sheet' as const };
 	const signal = new AbortController().signal;
-	const assetGrant = await access.prepare(target, prompt, signal);
+	const assetGrant = await contextService.prepare(target, prompt, signal, [refs[0].id]);
 	const caller = { ...target, turnId: 'turn', artifact: { kind: target.kind, type: 'create', assetGrant } as const };
-	const first = await access.search(caller, '', 0, signal);
+	const first = await searchArtifactAssets(contextService, caller, '', 0, signal);
 	assert.equal(first.nextOffset, 4);
-	const rest = await access.search(caller, '', first.nextOffset, signal);
+	const rest = await searchArtifactAssets(contextService, caller, '', first.nextOffset, signal);
 	assert.equal(rest.nextOffset, undefined);
 	const pages = [...first.items, ...rest.items];
 	assert.deepEqual(pages.map(page => page.part), [1, 2, 3, 4, 5]);

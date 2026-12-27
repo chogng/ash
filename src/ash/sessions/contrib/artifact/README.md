@@ -1,8 +1,8 @@
 # Artifacts
 
-[作品页](browser/artifactsPage.ts) 注册到[资源库](../library/README.md)，默认展示七张彩色新建卡片。右上角的“新建”菜单可以创建作品或文件夹，也可收起或显示新建快捷入口。页面会记住这个选择。搜索、筛选或进入文件夹时，页面会暂时隐藏快捷入口。
+[作品分区](browser/artifactsWidget.ts) 注册到[资源库](../library/README.md)，默认展示七张彩色新建卡片。右上角的“新建”菜单可以创建作品或文件夹，也可收起或显示新建快捷入口。页面会记住这个选择。搜索、筛选或进入文件夹时，页面会暂时隐藏快捷入口。
 
-Artifacts 用于继续编辑作品。[素材页](../assets/browser/assetsPage.ts)与[编辑器素材面板](../assets/browser/assetsPanel.ts)由 [Assets](../assets/README.md) 提供。资源库负责标签入口和页面挂载，[编辑器入口](browser/artifactAssets.ts) 将面板绑定到当前作品。各编辑器处理素材插入。
+Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/assetsWidget.ts)与[编辑器素材选择器](../assets/browser/assetPickerWidget.ts)由 [Assets](../assets/README.md) 提供。资源库负责标签入口和分区挂载，[编辑器入口](browser/artifactAssets.ts)将选择器绑定到当前作品。各编辑器处理素材插入。
 
 七项新建入口在新聊天中选中作品类型。输入框左侧工具栏在项目选择器后显示类型图标。移除图标会保留文字和附件。聊天保留所选类型，提问和澄清期间不创建作品。模型用 `create_artifact` 提交标题和首批内容。保存成功后绑定对话，当前对话自动打开编辑器，后台对话保留可打开的作品卡片。用户明确要求空白作品时允许空白内容。Chat 生成的 DOCX 卡片返回来源聊天，文件可从该对话用 Ash Docs 打开。其他已有作品卡片打开对应编辑器。首页和作品编辑器保留 Chat 侧栏。首页可在“排序和筛选”菜单中按类型筛选作品。作品首页隐藏编辑器标签栏。作品列表从生成文件目录、已有文档编辑器、画布文档、工作簿和数据看板派生，不持久化第二份目录。
 
@@ -157,7 +157,7 @@ Slides 和聊天时间线共用 [IndexRail](../../../workbench/contrib/indexRail
 | [browser/canvasWorkingCopyService.ts](../canvasEditor/browser/canvasWorkingCopyService.ts)                                                                               | 工作副本解析、注册、恢复、自动保存和窗口关闭检查                                                          |
 | [browser/canvasWorkspace.ts](../canvasEditor/browser/canvasWorkspace.ts)                                                                                                 | 直接装配编辑器，管理布局、焦点、显隐和工作区菜单上下文                                                    |
 | [browser/canvasEditorService.ts](../canvasEditor/browser/canvasEditorService.ts)、[canvasLayersView.ts](../canvasEditor/browser/canvasLayersView.ts)                     | 编辑器服务跟踪可见编辑器和焦点。共享图层视图按绘制顺序列出对象，并与活动画布同步选区。                    |
-| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsPage.ts](browser/artifactsPage.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)               | `ArtifactsPage` 展示目录。`ArtifactEditor` 通过 `ArtifactWorkspaceHost` 挂载单个作品的工作区              |
+| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsWidget.ts](browser/artifactsWidget.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)           | `ArtifactsWidget` 展示目录。`ArtifactEditor` 通过 `ArtifactWorkspaceHost` 挂载单个作品的工作区            |
 | [browser/artifact.contribution.ts](browser/artifact.contribution.ts)、[canvasEditor.contribution.ts](../canvasEditor/browser/canvasEditor.contribution.ts)               | 前者注册 Artifacts 导航、属性开关及帮助，后者注册共享图层视图、画布快捷键和帮助                           |
 
 一个文件可以承接紧密相关的完整职责。几何和文档序列化目前各自保持在小模块中；新增能力时按实际职责拆分。

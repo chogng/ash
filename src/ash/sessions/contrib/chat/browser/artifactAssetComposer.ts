@@ -14,8 +14,9 @@ import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/w
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
 import { getActiveArtifactBinding, onDidChangeDraftArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import { ISavedAssets, artifactAssetSnapshot, type AssetCollection } from '../../assets/browser/savedAssets.js';
-import { assetDocumentId, IArtifactAssetAccess, mentionedArtifactAssets, artifactAssetReferences, type ArtifactAssetReference } from '../../assets/browser/artifactAssetAccess.js';
+import { artifactAssetId } from '../../../../workbench/services/chat/common/chatContextService.js';
+import { assetDocumentId, IAssetLibraryService, artifactAssetSnapshot, type AssetCollection } from '../../assets/browser/assetLibraryService.js';
+import { artifactAssetReferences, hasUnboundAssetMention, mentionedArtifactAssets, type ArtifactAssetReference } from '../../assets/browser/assetReferences.js';
 import type { AshChatModel } from './ashChatModel.js';
 import './media/artifactAssetComposer.css';
 
@@ -26,8 +27,7 @@ export class ArtifactAssetComposer extends Disposable {
 		@ILanguageFeaturesService languages: ILanguageFeaturesService,
 		@IStorageService storage: IStorageService,
 		@INotificationService notifications: INotificationService,
-		@ISavedAssets library: ISavedAssets,
-		@IArtifactAssetAccess access: IArtifactAssetAccess,
+		@IAssetLibraryService library: IAssetLibraryService,
 	) {
 		super();
 		const editor = input.inputEditor;
@@ -43,38 +43,32 @@ export class ArtifactAssetComposer extends Disposable {
 		let generation = 0;
 		let rendered = '';
 		const render = () => {
-			const { selected, missing } = mentionedArtifactAssets(text.getValue(), references);
+			const ids = input.inlineReferences.variables.map(artifactAssetId).filter(id => id !== undefined);
+			const { selected, missing: unresolved } = mentionedArtifactAssets(ids, references);
+			const missing = unresolved || hasUnboundAssetMention(text.getValue(), ids);
 			const documentId = target;
 			const pin = pinned;
-			const enabled = !!documentId && !!pin && access.enabled(documentId, pin);
 			const label = missing ? localize('sessions.assets.missingMention', 'Asset unavailable · select again with @')
 				: selected.length ? localize('sessions.assets.mentioned', 'This message · {0}', selected.map(item => item.label).join(', '))
-					: pin ? localize('sessions.assets.pinLabel', 'Pinned · {0}', pin.name)
+					: pin ? localize('sessions.assets.pinLabel', 'Default for this chat · {0}', pin.name)
 						: references.length ? localize('sessions.assets.mentionHint', 'Type @ to use a collection, image or text') : '';
 			const collection = selected.length === 1 && selected[0].kind === 'collection' ? selected[0] : undefined;
-			const key = JSON.stringify([documentId, label, enabled, pin?.id, collection?.id]);
+			const key = JSON.stringify([documentId, label, pin?.id, collection?.id]);
 			if (rendered === key) return;
 			rendered = key;
 			actions.clear();
 			if (target === undefined || !label) { row.remove(); return; }
 			status.textContent = label;
 			row.replaceChildren(status);
-			if (documentId && !missing && !selected.length && pin) {
-				actions.add(new Button(row, {
-					...defaultButtonStyles, presentation: 'quiet',
-					label: enabled ? localize('sessions.assets.pauseAsh', 'Pause Ash access') : localize('sessions.assets.enableAsh', 'Let Ash use this collection'),
-					onClick: () => access.toggle(documentId, pin),
-				}));
-			}
-			// Pinning remembers a collection. Sharing it with the model still needs separate approval.
-			if (documentId && !missing && (collection || !selected.length && pin)) {
-				const unpin = !collection || collection.id === pin?.id;
-				const label = unpin ? localize('sessions.assets.unpinArtifact', 'Unpin from this artifact') : localize('sessions.assets.pinArtifact', 'Pin to this artifact');
+			const choice = collection ?? (!selected.length ? pin : undefined);
+			if (documentId && !missing && choice) {
+				const unpin = choice.id === pin?.id;
+				const label = unpin ? localize('sessions.assets.unpinArtifact', 'Unpin from this artifact') : localize('sessions.assets.pinArtifact', 'Pin to this artifact and use by default in chat');
 				actions.add(new Button(row, {
 					...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: unpin ? Lxicon.unpin : Lxicon.pin, label, title: label,
 					onClick: async () => {
 						input.focus();
-						try { await library.pinCollection(documentId, unpin ? undefined : collection.id); }
+						try { await library.pinCollection(documentId, unpin ? undefined : choice.id); }
 						catch (error) { notifications.error(String(error)); }
 					},
 				}));
@@ -111,8 +105,8 @@ export class ArtifactAssetComposer extends Disposable {
 		this._register(storage.onDidChangeValue(event => { if (event.key.startsWith('sessions.artifacts.')) void refresh(); }));
 		this._register(onDidChangeDraftArtifactBindings(() => void refresh()));
 		this._register(library.onDidChange(() => { if (target !== undefined) void refresh(true); }));
-		this._register(access.onDidChange(render));
 		this._register(text.onDidChangeContent(() => { if (target !== undefined) render(); }));
+		this._register(input.inlineReferences.onDidChangeReferences(() => { if (target !== undefined) render(); }));
 		void refresh();
 
 		this._register(languages.completionProvider.register({
@@ -125,6 +119,7 @@ export class ArtifactAssetComposer extends Disposable {
 				const token = ranges && getCompletionRangeWord(ranges);
 				if (!ranges || !token || /[\w.+-]$/u.test(text.getLineContent(position.lineNumber).slice(0, ranges.replace.startColumn - 1))) return undefined;
 				const query = token.slice(1).toLowerCase();
+				const start = text.getOffsetAt(ranges.replace.getStartPosition());
 				const matches = references.filter(item => item.count && item.label.toLowerCase().includes(query));
 				const groups = matches.filter(item => item.kind === 'collection').slice(0, 20);
 				const assets = matches.filter(item => item.kind !== 'collection').slice(0, 60);
@@ -132,6 +127,7 @@ export class ArtifactAssetComposer extends Disposable {
 					incomplete: true,
 					suggestions: [...groups, ...assets].map(item => ({
 						id: item.id, label: '@' + item.label, filterText: '@' + item.label, insertText: '@「' + item.label + '」 ', range: ranges.replace,
+						command: { id: 'ash.chat.acceptArtifactAsset', title: item.label, arguments: [item.id, start, target, item.label] },
 						detail: item.kind === 'collection' ? localize('sessions.assets.groupDetail', 'Collection · {0}', item.count)
 							: item.kind === 'image' ? localize('sessions.assets.imageDetail', 'Image') : localize('sessions.assets.textDetail', 'Text'),
 						kind: CompletionItemKind.Reference,
@@ -139,6 +135,19 @@ export class ArtifactAssetComposer extends Disposable {
 							: { order: -2, label: localize('sessions.assets.completionGroup', 'Assets') },
 					})),
 				};
+			},
+			executeCompletionCommand: async (request, cancellation) => {
+				if (cancellation.isCancellationRequested || this.isDisposed || text.isDisposed() || target === undefined) return;
+				if (request.resource?.toString() !== text.uri.toString() || request.snapshot.version !== text.getVersionId()) return;
+				const [id, start, owner, label] = request.command.arguments;
+				if (owner !== target || typeof start !== 'number' || typeof id !== 'string' || typeof label !== 'string') return;
+				const name = '@「' + label + '」';
+				const end = start + name.length;
+				if (text.getValue().slice(start, end) !== name) return;
+				input.inlineReferences.addReference({
+					id, kind: 'artifactAsset', name, reference: { start, end },
+					resolve: async () => ({ name, content: '' }),
+				}, false);
 			},
 		}));
 	}

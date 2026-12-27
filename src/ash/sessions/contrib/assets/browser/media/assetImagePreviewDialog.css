@@ -1,0 +1,71 @@
+.ash-dialog.ash-asset-image-preview-dialog[open] {
+	display: grid;
+	grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+	width: min(92vw, 1440px);
+	height: 90dvh;
+}
+
+.ash-asset-image-preview-dialog > .ash-dialog-header {
+	margin-block-end: var(--ash-spacing-size40);
+}
+
+.ash-asset-image-preview-dialog > .ash-dialog-body {
+	display: grid;
+	grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-asset-image-details {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	overflow-wrap: anywhere;
+}
+
+.ash-asset-image-stage {
+	overflow: hidden;
+	border-radius: var(--ash-cornerRadius-large);
+	background: color-mix(in srgb, var(--ash-foreground) 5%, transparent);
+}
+
+.ash-asset-image-preview-dialog .ash-dialog-footer {
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+
+	> div {
+		display: flex;
+		align-items: center;
+		gap: var(--ash-spacing-size40);
+	}
+
+	.ash-asset-image-actions {
+		justify-content: flex-end;
+	}
+
+	.ash-asset-image-zoom .ash-button:not(.icon-only) {
+		min-width: 8ch;
+	}
+
+	.ash-asset-image-navigation > span {
+		white-space: nowrap;
+	}
+}
+
+@media (max-width: 640px) {
+	.ash-asset-image-preview-dialog .ash-dialog-footer {
+		grid-template-columns: 1fr auto;
+		row-gap: var(--ash-spacing-size80);
+
+		.ash-asset-image-zoom {
+			grid-row: 1;
+			grid-column: 1 / -1;
+			justify-content: center;
+		}
+	}
+}

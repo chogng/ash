@@ -6,11 +6,11 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { AssetsPanel, type AssetTarget } from '../../assets/browser/assetsPanel.js';
+import { AssetPickerWidget, type IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 
 export const artifactAssetsAction = 'sessions.artifacts.assets';
 // A toolbar forwards its own editor context, including when it moves to another window.
-const panels = new WeakMap<object, AssetsPanel>();
+const mounts = new WeakMap<object, ArtifactAssetMount>();
 
 registerAction2(class extends Action2 {
 	constructor() {
@@ -20,24 +20,60 @@ registerAction2(class extends Action2 {
 		});
 	}
 	override run(_accessor: ServicesAccessor, owner?: object) {
-		if (owner) panels.get(owner)?.toggle();
+		if (owner) mounts.get(owner)?.toggle();
 	}
 });
 
+/** Lazily mounts an AssetPickerWidget beside an artifact editor and binds it to the editor toolbar. */
 export class ArtifactAssetMount extends Disposable {
-	readonly panel: AssetsPanel;
+	private widget?: AssetPickerWidget;
+	private active = true;
+	private open = false;
 
 	constructor(
 		owner: object,
-		parent: HTMLElement,
-		target: AssetTarget,
-		@IInstantiationService instantiation: IInstantiationService,
+		private readonly parent: HTMLElement,
+		private readonly target: IAssetPickerTarget,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
-		this.panel = this._register(instantiation.createInstance(AssetsPanel, parent, target));
-		panels.set(owner, this.panel);
+		mounts.set(owner, this);
 		this._register(toDisposable(() => {
-			if (panels.get(owner) === this.panel) panels.delete(owner);
+			if (mounts.get(owner) === this) mounts.delete(owner);
 		}));
+	}
+
+	clearDrag(): void {
+		this.widget?.clearDrag();
+	}
+
+	restorePinnedCollection(): void {
+		this.widget?.restorePinnedCollection();
+	}
+
+	setActive(active: boolean): void {
+		this.active = active;
+		if (!active) this.widget?.clearDrag();
+		this.widget?.setVisible(active && this.open);
+	}
+
+	toggle(open?: boolean): void {
+		if (!this.active || this.isDisposed || (!this.widget && open === false)) return;
+		const reveal = open !== false && this.target.reveal?.();
+		const visible = open ?? (reveal || !this.open);
+		const widget = this.widget ??= this.createWidget();
+		this.open = visible;
+		widget.domNode.hidden = !visible;
+		if (!visible) widget.clearDrag();
+		widget.setVisible(visible);
+		this.target.layout?.();
+		if (visible) widget.focus();
+		else this.target.focus();
+	}
+
+	private createWidget(): AssetPickerWidget {
+		const widget = this._register(this.instantiation.createInstance(AssetPickerWidget, this.parent, this.target));
+		this._register(widget.onDidRequestClose(() => this.toggle(false)));
+		return widget;
 	}
 }

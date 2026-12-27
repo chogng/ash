@@ -25,10 +25,10 @@ import { NewArtifactWidget } from './newArtifactWidget.js';
 import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import type { ILibraryPage, LibraryPageHost } from '../../library/browser/library.js';
+import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
 import { LibraryItemWidget, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
-import './artifactsPage.css';
+import './artifactsWidget.css';
 
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
 const filterId = 'sessions.artifacts.sortAndFilter';
@@ -37,7 +37,7 @@ export function registerArtifactCatalogActions(): void {
 	registerLibraryToolbarActions(Menus.ArtifactCatalogToolbar, filterId, localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), localize2('sessions.artifacts.layout', 'Artifact view'));
 }
 
-export class ArtifactsPage extends Disposable implements ILibraryPage {
+export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget {
 	public static readonly id = 'artifacts';
 	public static get title(): string { return localize('sessions.artifacts.title', 'Artifacts'); }
 	public draftTarget: ChatDraftTarget | undefined;
@@ -63,7 +63,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	private returnToCard: string | undefined;
 
 	constructor(
-		{ scope, search, actions, content, panelId, layout, getShared }: LibraryPageHost,
+		{ scope, search, actions, content, panelId, layout, getShared }: ILibrarySectionHost,
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
@@ -84,7 +84,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 			}
 		}));
 		const { ownerDocument } = content;
-		content.classList.add('ash-artifacts-page');
+		content.classList.add('ash-artifacts-widget');
 		actions.classList.add('ash-catalog-tools');
 		this.artifactSearch = this._register(new SessionsSearchBox(search, localize('sessions.artifacts.search', 'Search artifacts'), { ariaControls: panelId }));
 		this.artifactsDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-results', attributes: { id: artifactResultsIds.nextId(), 'aria-live': 'polite' } });
@@ -344,6 +344,6 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	public getAccessibleContent(): string {
 		const cards = this.filteredCards();
 		const shortcuts = [localize('sessions.library.new', 'New'), ...(this.creation.domNode.hidden ? [] : chatCreationKinds.map(getArtifactTitle))];
-		return [ArtifactsPage.title, ...shortcuts, ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
+		return [ArtifactsWidget.title, ...shortcuts, ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
 }

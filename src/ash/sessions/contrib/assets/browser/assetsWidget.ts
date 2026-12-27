@@ -6,170 +6,158 @@ import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
-import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
-import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
-import type { Icon } from '../../../../base/common/icon.js';
+import type { IAction } from '../../../../base/common/actions.js';
+import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { createLibraryMenuButton, LibraryItemWidget, type LibraryItemOptions, type LibraryToolbar } from '../../library/browser/libraryWidgets.js';
-import { bindAssetCardActions } from './assetCardActions.js';
-import { AssetCollectionsView } from './assetCollectionsView.js';
-import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';
-import './savedAssetsView.css';
+import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
+import { createLibraryMenuButton, LibraryItemWidget, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { AssetCollectionToolbar } from './assetCollectionToolbar.js';
+import { AssetImagePreviewDialog } from './assetImagePreviewDialog.js';
+import { IAssetLibraryService, matchesAssetQuery, type AssetCollection, type SavedAsset } from './assetLibraryService.js';
+import { bindAssetActions } from './assetsActions.js';
+import { assetFilterId, createAssetFilterActions, type AssetFilter } from './assetsViewActions.js';
+import './media/assetsWidget.css';
 
-type Filter = 'all' | SavedAsset['kind'];
-interface Catalog {
-	readonly toolbar: LibraryToolbar;
-	readonly scope: HTMLElement;
-	readonly search: SessionsSearchBox;
-	readonly tools: HTMLElement;
-}
-export interface AssetPicker {
-	readonly documentId: string;
-	action(asset: ArtifactAsset): { label: string; icon?: Icon; };
-	activate(asset: ArtifactAsset): void;
-	drag?(asset: ArtifactAsset | undefined, event: DragEvent): void;
-}
+/** Library Assets section widget: search, filter, import, edit, preview and organize collections. */
+export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
+	static readonly id = 'assets';
+	static get title(): string { return localize('sessions.assets.title', 'Assets'); }
 
-/** One catalog for the full library and the in-editor picker. */
-export class SavedAssetsView extends Disposable {
 	private readonly tiles = this._register(new DisposableStore());
 	private readonly cards = new Map<string, LibraryItemWidget>();
 	private readonly editing = this._register(new DisposableStore());
-	private readonly collections: AssetCollectionsView;
-	private addMenu?: DropdownMenu;
+	private readonly preview = this._register(new MutableDisposable<AssetImagePreviewDialog>());
+	private readonly results: HTMLElement;
+	private readonly tools: HTMLElement;
+	private readonly importActions: HTMLElement;
+	private readonly toolbar: LibraryToolbar;
+	private readonly collections: AssetCollectionToolbar;
+	private readonly search: SessionsSearchBox;
+	private readonly selectAll: Checkbox;
 	private readonly grid: HTMLElement;
 	private readonly form: HTMLElement;
-	private readonly pickerFilters?: SegmentedControl<Filter>;
-	private readonly catalog?: Catalog;
-	private readonly picker?: AssetPicker;
-	private readonly selectAll?: Checkbox;
+	private addMenu?: DropdownMenu;
 	private matches: string[] = [];
-	private readonly search: SessionsSearchBox;
-	private filter: Filter = 'all';
+	private filter: AssetFilter = 'all';
 	private assets: SavedAsset[] = [];
 	private dragged?: string[];
 	private visible = false;
 	private revision = 0;
 
 	constructor(
-		private readonly root: HTMLElement,
-		options: Catalog | AssetPicker,
+		{ scope, search, actions, content, panelId, layout }: ILibrarySectionHost,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
-		@ISavedAssets private readonly library: ISavedAssets,
+		@IAssetLibraryService private readonly library: IAssetLibraryService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ISessionsService private readonly sessions: ISessionsService,
 	) {
 		super();
-		const doc = root.ownerDocument;
-		const catalog = this.catalog = 'toolbar' in options ? options : undefined;
-		const picker = this.picker = 'documentId' in options ? options : undefined;
-		root.classList.add('ash-saved-assets', picker ? 'picker' : 'catalog');
-		const actions = picker ? undefined : h(doc, 'div', { className: 'ash-asset-actions' });
-		this.collections = this._register(instantiation.createInstance(AssetCollectionsView, root, (keepFilters?: boolean) => {
+		const doc = content.ownerDocument;
+		this.results = content;
+		content.id = panelId + '-asset-results';
+		content.classList.add('ash-assets-widget');
+		this.tools = h(doc, 'div', { className: 'ash-catalog-tools' });
+		actions.append(this.tools);
+		this.search = this._register(new SessionsSearchBox(search, localize('sessions.assets.search', 'Search assets'), { ariaControls: panelId }));
+		this._register(this.search.onDidChange(() => this.render()));
+		this.toolbar = this._register(instantiation.createInstance(LibraryToolbar, this.tools, content, layout, {
+			menu: Menus.AssetCatalogToolbar, filterId: assetFilterId, buttonClassName: 'ash-assets-filter',
+			ariaLabel: localize('sessions.assets.actions', 'Asset actions'),
+			activeLabel: localize('sessions.assets.filterActive', 'Filter assets, filter active'),
+			actions: () => createAssetFilterActions(this.filter, filter => this.setFilter(filter)),
+		}));
+		this.importActions = h(doc, 'div', { className: 'ash-asset-actions' });
+		this.tools.append(this.importActions);
+
+		this.collections = this._register(instantiation.createInstance(AssetCollectionToolbar, content));
+		this._register(this.collections.onDidChangeSelecting(selecting => {
+			content.classList.toggle('selecting', selecting);
+			this.importActions.hidden = selecting;
+		}));
+		this._register(this.collections.onDidChange(({ keepFilters, focusFolderId }) => {
 			if (keepFilters) this.render();
 			else this.resetFilters();
-		}, actions));
-		this.search = catalog?.search ?? this._register(new SessionsSearchBox(root, localize('sessions.assets.search', 'Search assets')));
-		this._register(this.search.onDidChange(() => this.render()));
+			if (focusFolderId) {
+				this.grid.querySelector<HTMLElement>(`[data-collection="${CSS.escape(focusFolderId)}"]`)?.focus();
+			}
+		}));
+
 		const bar = h(doc, 'div', { className: 'ash-assets-bar' });
-		this.grid = h(doc, 'div', { className: picker ? 'ash-asset-grid' : 'ash-asset-grid ash-library-grid' });
 		this.form = h(doc, 'div', { className: 'ash-asset-form' });
 		this.form.hidden = true;
-		root.append(bar, this.form, this.grid);
-		if (catalog && actions) {
-			catalog.tools.append(actions);
-			this.selectAll = this._register(new Checkbox(bar, {
-				...defaultCheckboxStyles, label: localize('sessions.assets.selectAll', 'Select all results'),
-				onChange: checked => {
-					this.collections.setSelected(this.matches, checked);
-					this.render();
-				},
-			}));
-			this.selectAll.element.hidden = true;
-			this.addImportActions(bar, actions, catalog.scope);
-		} else {
-			this.pickerFilters = this._register(new SegmentedControl<Filter>(bar, {
-				ariaLabel: localize('sessions.assets.filter', 'Asset type'), sizing: 'content', selectedId: 'all',
-				items: [
-					{ id: 'all', label: localize('sessions.assets.all', 'All') },
-					{ id: 'image', label: localize('sessions.assets.images', 'Images') },
-					{ id: 'text', label: localize('sessions.assets.text', 'Text') },
-				],
-				onActivate: id => this.setFilter(id),
-			}));
-		}
+		this.grid = h(doc, 'div', { className: 'ash-asset-grid ash-library-grid' });
+		content.append(bar, this.form, this.grid);
+
+		this.selectAll = this._register(new Checkbox(bar, {
+			...defaultCheckboxStyles, label: localize('sessions.assets.selectAll', 'Select all results'),
+			onChange: checked => {
+				this.collections.setSelected(this.matches, checked);
+				this.render();
+			},
+		}));
+		this.selectAll.element.hidden = true;
+		this.bindImportAndDrop(bar, scope);
 		this._register(library.onDidChange(() => { if (this.visible) void this.refresh(); }));
 	}
 
 	setVisible(visible: boolean): void {
 		if (visible === this.visible) return;
 		this.visible = visible;
-		if (this.catalog) this.catalog.tools.hidden = !visible || !this.form.hidden;
-		if (visible) void this.refresh(true);
-		else {
-			this.catalog?.toolbar.hide();
-			this.addMenu?.hide();
-			this.revision++;
-			this.dragged = undefined;
-			this.root.classList.remove('accept-drop');
-			this.cards.clear();
-			this.tiles.clear();
-			this.grid.replaceChildren();
-			this.assets = [];
-			this.matches = [];
+		this.tools.hidden = !visible || !this.form.hidden;
+		if (visible) {
+			void this.refresh();
+			return;
 		}
+		this.toolbar.hide();
+		this.preview.clear();
+		this.addMenu?.hide();
+		this.revision++;
+		this.dragged = undefined;
+		this.results.classList.remove('accept-drop');
+		this.cards.clear();
+		this.tiles.clear();
+		this.grid.replaceChildren();
+		this.assets = [];
+		this.matches = [];
 	}
 
-	restorePinnedCollection(): void {
-		if (this.visible) void this.refresh(true);
+	getAccessibilityHelp(): string {
+		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open an image to preview it. Use Left and Right Arrow to browse matching images, and Escape to return. Press Shift+F10 on an image card to rename it. Open other cards to edit text or save a copy of a file. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for pin and removal actions. Select multiple assets to add them to a collection. Open a folder to browse a collection. An asset can belong to several collections. Removing it from the last one returns it to the Assets tab alongside the folders.');
 	}
 
-	private async refresh(restore = false): Promise<void> {
+	getAccessibleContent(): string {
+		return [AssetsWidget.title, this.results.innerText].join('\n');
+	}
+
+	private async refresh(): Promise<void> {
 		const revision = ++this.revision;
 		try {
-			const library = await this.library.snapshot();
+			const snapshot = await this.library.snapshot();
 			if (this.isDisposed || revision !== this.revision) return;
-			const snapshot = this.picker ? artifactAssetSnapshot(library) : library;
 			this.assets = snapshot.assets;
-			this.collections.update(snapshot, this.picker?.documentId, restore);
-			if (restore && this.picker) this.resetFilters();
-			else this.render();
+			this.collections.update(snapshot);
+			this.render();
 		} catch (error) {
 			if (!this.isDisposed && revision === this.revision) this.notifications.error(String(error));
 		}
 	}
 
-	filterActions(): readonly IAction[] {
-		const choice = (id: Filter, label: string): IAction => ({
-			id: `assets.type.${id}`, label, tooltip: '', enabled: true, checked: this.filter === id,
-			run: () => this.setFilter(id),
-		});
-		return [new SubmenuAction('assets.type', localize('sessions.assets.type', 'Type'), [
-			choice('all', localize('sessions.assets.anyType', 'Any')),
-			choice('image', localize('sessions.assets.image', 'Image')),
-			choice('file', localize('sessions.assets.file', 'File')),
-			choice('text', localize('sessions.assets.text', 'Text')),
-		])];
-	}
-
-	private setFilter(filter: Filter): void {
+	private setFilter(filter: AssetFilter): void {
 		this.filter = filter;
-		this.pickerFilters?.setSelection(filter);
-		this.catalog?.toolbar.setFiltered(filter !== 'all');
+		this.toolbar.setFiltered(filter !== 'all');
 		this.render();
 	}
 
@@ -178,11 +166,11 @@ export class SavedAssetsView extends Disposable {
 		this.setFilter('all');
 	}
 
-	private addImportActions(bar: HTMLElement, actions: HTMLElement, target: HTMLElement): void {
-		const doc = this.root.ownerDocument;
+	private bindImportAndDrop(bar: HTMLElement, target: HTMLElement): void {
+		const doc = this.results.ownerDocument;
 		const files = h(doc, 'input', { properties: { type: 'file', multiple: true, hidden: true } });
 		bar.append(files);
-		const trigger = this._register(createLibraryMenuButton(actions, localize('sessions.assets.add', 'Add')));
+		const trigger = this._register(createLibraryMenuButton(this.importActions, localize('sessions.assets.add', 'Add')));
 		const importFiles: IAction = {
 			id: 'sessions.assets.import', label: localize('sessions.assets.import', 'Import files'), icon: Lxicon.upload,
 			tooltip: '', enabled: true, run: () => files.click(),
@@ -204,19 +192,19 @@ export class SavedAssetsView extends Disposable {
 			if (this.dragged ? !folder : !event.dataTransfer.types.includes('Files')) return;
 			stopEvent(event);
 			event.dataTransfer.dropEffect = this.dragged ? 'move' : 'copy';
-			this.root.classList.toggle('accept-drop', !folder);
+			this.results.classList.toggle('accept-drop', !folder);
 			folder?.classList.add('accept-drop');
 		}));
 		this._register(addDisposableListener(target, 'dragleave', event => {
 			const folder = folderAt(event.target);
 			if (folder && folder !== folderAt(event.relatedTarget)) folder.classList.remove('accept-drop');
-			if (!isNode(event.relatedTarget) || !target.contains(event.relatedTarget)) this.root.classList.remove('accept-drop');
+			if (!isNode(event.relatedTarget) || !target.contains(event.relatedTarget)) this.results.classList.remove('accept-drop');
 		}));
 		this._register(addDisposableListener(target, 'drop', event => {
 			if (!this.visible) return;
 			const folder = folderAt(event.target);
 			folder?.classList.remove('accept-drop');
-			this.root.classList.remove('accept-drop');
+			this.results.classList.remove('accept-drop');
 			const id = folder?.dataset.collection;
 			if (this.dragged && id) {
 				stopEvent(event);
@@ -227,7 +215,7 @@ export class SavedAssetsView extends Disposable {
 			}
 		}));
 		this._register(addDisposableListener(doc, 'paste', event => {
-			if (!this.visible || !this.form.hidden || event.defaultPrevented || !event.clipboardData) return;
+			if (!this.visible || !this.form.hidden || this.preview.value || event.defaultPrevented || !event.clipboardData) return;
 			const element = event.target;
 			if (!isElement(element) || element.closest('input, textarea, [contenteditable=true]')) return;
 			if (element !== doc.body && !target.contains(element)) return;
@@ -251,19 +239,56 @@ export class SavedAssetsView extends Disposable {
 		if (!this.isDisposed) this.resetFilters();
 	}
 
-	private image(asset: SavedAsset & { kind: 'image'; }, scope: DisposableStore): HTMLImageElement {
-		const { url, registration } = createObjectUrl(getWindow(this.root), asset.blob);
+	private createImageElement(asset: Extract<SavedAsset, { kind: 'image'; }>, scope: DisposableStore): HTMLImageElement {
+		const { url, registration } = createObjectUrl(getWindow(this.results), asset.blob);
 		scope.add(registration);
-		return h(this.root.ownerDocument, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } });
+		return h(this.results.ownerDocument, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } });
 	}
 
-	private edit(asset: SavedAsset | undefined, trigger: HTMLElement, initial = ''): void {
+	private async previewImage(asset: Extract<SavedAsset, { kind: 'image'; }>, matches: readonly SavedAsset[]): Promise<void> {
+		const images = matches.filter(item => item.kind === 'image');
+		const dialog = this.preview.value = this.instantiation.createInstance(AssetImagePreviewDialog, this.results, images, images.indexOf(asset));
+		try {
+			await dialog.show();
+		} catch (error) {
+			this.notifications.error(String(error));
+		} finally {
+			if (this.preview.value === dialog) this.preview.clear();
+		}
+	}
+
+	private async renameImage(asset: SavedAsset): Promise<void> {
+		let value = asset.title;
+		let detail: string | undefined;
+		while (!this.isDisposed) {
+			const result = await this.dialogs.input({
+				message: localize('sessions.assets.renameImage', 'Rename image'), detail,
+				inputs: [{ placeholder: localize('sessions.assets.name', 'Asset name'), value }],
+				primaryButton: localize('sessions.assets.save', 'Save'),
+			});
+			if (!result.confirmed || this.isDisposed) return;
+			value = result.values?.[0]?.trim() ?? '';
+			if (!value || value.length > 200) {
+				detail = localize('sessions.assets.invalidName', 'Enter a name between 1 and 200 characters.');
+				continue;
+			}
+			if (value === asset.title) return;
+			try {
+				await this.library.update({ ...asset, title: value });
+				return;
+			} catch (error) {
+				detail = error instanceof Error ? error.message : String(error);
+			}
+		}
+	}
+
+	private edit(asset: Exclude<SavedAsset, { kind: 'image'; }> | undefined, trigger: HTMLElement, initial = ''): void {
 		const scope = this.editing;
 		if (!this.form.hidden) return;
 		this.form.hidden = false;
-		if (this.catalog) this.catalog.tools.hidden = true;
+		this.tools.hidden = true;
 		const collectionId = this.collections.current?.id;
-		const doc = this.root.ownerDocument;
+		const doc = this.results.ownerDocument;
 		const title = localize('sessions.assets.name', 'Asset name');
 		const name = scope.add(new InputBox(this.form, { inputBoxStyles: defaultInputBoxStyles, placeholder: title, ariaLabel: title }));
 		name.inputElement.maxLength = 200;
@@ -273,24 +298,27 @@ export class SavedAssetsView extends Disposable {
 			inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, ariaLabel: label, placeholder: label,
 		}));
 		if (text) text.value = asset?.kind === 'text' ? asset.text : initial;
-		if (asset?.kind === 'image') this.form.append(this.image(asset, scope));
 		const actions = h(doc, 'div', { className: 'ash-asset-actions' });
 		this.form.append(actions);
-		if (asset?.kind === 'file') scope.add(new Button(actions, {
-			...defaultButtonStyles, icon: Lxicon.download, label: localize('sessions.assets.saveAs', 'Save as…'),
-			onClick: () => void this.instantiation.invokeFunction(saveResourceAs, asset.blob, resourceFileName(asset.fileName, ''), doc)
-				.catch(error => this.notifications.error(String(error))),
-		}));
+		if (asset?.kind === 'file') {
+			scope.add(new Button(actions, {
+				...defaultButtonStyles, icon: Lxicon.download, label: localize('sessions.assets.saveAs', 'Save as…'),
+				onClick: () => void this.instantiation.invokeFunction(saveResourceAs, asset.blob, resourceFileName(asset.fileName, ''), doc)
+					.catch(error => this.notifications.error(String(error))),
+			}));
+		}
 		const origin = asset?.origin;
-		if (origin) scope.add(new Button(actions, {
-			...defaultButtonStyles, presentation: 'quiet', icon: Lxicon.chatSession, label: localize('sessions.assets.source', 'Open source chat'),
-			onClick: () => void this.sessions.openSession(origin.sessionId, origin.threadId).catch(error => this.notifications.error(String(error))),
-		}));
+		if (origin) {
+			scope.add(new Button(actions, {
+				...defaultButtonStyles, presentation: 'quiet', icon: Lxicon.chatSession, label: localize('sessions.assets.source', 'Open source chat'),
+				onClick: () => void this.sessions.openSession(origin.sessionId, origin.threadId).catch(error => this.notifications.error(String(error))),
+			}));
+		}
 		const close = () => {
 			scope.clear();
 			this.form.replaceChildren();
 			this.form.hidden = true;
-			if (this.catalog) this.catalog.tools.hidden = !this.visible;
+			this.tools.hidden = !this.visible;
 			if (trigger.isConnected) trigger.focus();
 			else this.search.focus();
 		};
@@ -298,13 +326,13 @@ export class SavedAssetsView extends Disposable {
 		const save = scope.add(new Button(actions, {
 			...defaultButtonStyles, presentation: 'primary', label: localize('sessions.assets.save', 'Save'),
 			onClick: async () => {
-				const title = name.value.trim();
+				const nextTitle = name.value.trim();
 				const content = text?.value.trim() ?? '';
 				save.busy = true;
 				cancel.enabled = false;
 				try {
-					if (!asset) await this.library.addText(content, title, undefined, collectionId);
-					else await this.library.update(asset.kind === 'text' ? { ...asset, title, text: content } : { ...asset, title });
+					if (!asset) await this.library.addText(content, nextTitle, undefined, collectionId);
+					else await this.library.update(asset.kind === 'text' ? { ...asset, title: nextTitle, text: content } : { ...asset, title: nextTitle });
 					if (!this.isDisposed) { close(); this.resetFilters(); }
 				} catch (error) {
 					this.notifications.error(String(error));
@@ -325,7 +353,6 @@ export class SavedAssetsView extends Disposable {
 	}
 
 	private updateSelectAll(): void {
-		if (!this.selectAll) return;
 		const count = this.matches.filter(id => this.collections.selected.has(id)).length;
 		this.selectAll.element.hidden = this.matches.length < 2;
 		this.selectAll.checked = count > 0 && count === this.matches.length;
@@ -334,10 +361,9 @@ export class SavedAssetsView extends Disposable {
 
 	private render(): void {
 		if (!this.visible) return;
-		const doc = this.root.ownerDocument;
+		const doc = this.results.ownerDocument;
 		const query = this.search.value.trim().toLocaleLowerCase();
-		const filtered = this.assets.filter(asset => (this.filter === 'all' || asset.kind === this.filter)
-			&& (!query || [asset.title, asset.origin?.title, asset.kind === 'text' && asset.text].some(value => value && value.toLocaleLowerCase().includes(query))));
+		const filtered = this.assets.filter(asset => (this.filter === 'all' || asset.kind === this.filter) && matchesAssetQuery(asset, query));
 		const matches = filtered.filter(asset => this.collections.contains(asset.id));
 		const active = doc.activeElement;
 		const focusedId = this.grid.contains(active) ? active?.closest<HTMLElement>('[data-asset-id]')?.dataset.assetId : undefined;
@@ -361,11 +387,7 @@ export class SavedAssetsView extends Disposable {
 				}
 			}
 		}
-		for (const asset of matches) {
-			if (this.picker) {
-				if (asset.kind !== 'file') this.renderPickerAsset(this.picker, asset);
-			} else this.renderAsset(asset);
-		}
+		for (const asset of matches) this.renderAsset(asset, matches);
 		if (focusedId && this.form.hidden) {
 			const card = this.cards.get(focusedId);
 			if (card && part) card.focus(part);
@@ -376,9 +398,8 @@ export class SavedAssetsView extends Disposable {
 		if (!this.grid.childElementCount) {
 			const empty = query || this.filter !== 'all' ? localize('sessions.assets.noResults', 'No matching assets.')
 				: this.collections.selecting ? localize('sessions.assets.noMore', 'All assets are in this collection.')
-					: !this.collections.isAll ? localize('sessions.assets.noMembers', 'No assets here yet.')
-						: this.picker ? localize('sessions.assets.pickerEmpty', 'Save images or text in Your library to use them here.')
-							: localize('sessions.assets.empty', 'Drop files here, paste text or save a selection from a chat.');
+					: !this.collections.isAtRoot ? localize('sessions.assets.noMembers', 'No assets here yet.')
+						: localize('sessions.assets.empty', 'Drop files here, paste text or save a selection from a chat.');
 			this.grid.append(h(doc, 'p', { className: 'ash-assets-empty', attributes: { role: 'status' } }, empty));
 		}
 	}
@@ -394,42 +415,24 @@ export class SavedAssetsView extends Disposable {
 		appendIcon(Lxicon.folder, illustration);
 	}
 
-	private renderPickerAsset(picker: AssetPicker, asset: ArtifactAsset): void {
-		const doc = this.root.ownerDocument;
-		const card = h(doc, 'div', { className: 'ash-asset-card ' + asset.kind });
-		const action = picker.action(asset);
-		const open = this.tiles.add(new Button(card, {
-			...defaultButtonStyles, presentation: 'quiet', label: asset.title, ariaLabel: action.label, icon: action.icon, title: action.label,
-			onClick: () => picker.activate(asset),
-		}));
-		const preview = h(doc, 'span', { className: 'ash-asset-preview' });
-		preview.append(asset.kind === 'image' ? this.image(asset, this.tiles) : h(doc, 'span', {}, asset.text));
-		open.element.classList.add('ash-asset-open');
-		open.element.prepend(preview);
-		this.grid.append(card);
-		const drag = picker.drag;
-		if (drag) {
-			open.element.draggable = true;
-			this.tiles.add(addDisposableListener(open.element, 'dragstart', event => drag(asset, event)));
-			this.tiles.add(addDisposableListener(open.element, 'dragend', event => drag(undefined, event)));
-		}
-	}
-
-	private renderAsset(asset: SavedAsset): void {
+	private renderAsset(asset: SavedAsset, matches: readonly SavedAsset[]): void {
 		const group = this.collections.current;
 		const source = asset.origin?.title || (asset.kind === 'image' ? asset.width + ' × ' + asset.height
 			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
 		const card = this.tiles.add(this.instantiation.createInstance(LibraryItemWidget, this.grid, {
-			title: asset.title, ariaLabel: localize('sessions.assets.edit', 'Edit {0}', asset.title),
+			title: asset.title, ariaLabel: asset.kind === 'image' ? localize('media.image.previewNamed', 'Preview {0}', asset.title)
+				: localize('sessions.assets.edit', 'Edit {0}', asset.title),
 			detail: asset.pinned ? localize('sessions.assets.pinnedDetail', 'Pinned · {0}', source) : source,
 			onOpen: () => {
 				if (this.collections.selecting) checkbox.input.click();
+				else if (asset.kind === 'image') void this.previewImage(asset, matches);
 				else this.edit(asset, card.button);
 			},
 			menu: {
 				toolbar: Menus.AssetCardToolbar,
 				isAvailable: () => !this.collections.selecting,
-				bind: (_, context) => bindAssetCardActions(context, {
+				bind: (_, context) => bindAssetActions(context, {
+					...(asset.kind === 'image' ? { rename: () => this.renameImage(asset) } : {}),
 					[asset.pinned ? 'unpin' : 'pin']: () => this.library.update({ ...asset, pinned: !asset.pinned }),
 					...(group ? { removeMember: () => this.library.changeMembers(group.id, [asset.id], false) }
 						: { remove: () => this.removeAsset(asset) }),
@@ -444,7 +447,7 @@ export class SavedAssetsView extends Disposable {
 		appendIcon(asset.kind === 'file' ? Lxicon.file : asset.kind === 'image' ? Lxicon.image : Lxicon.fileText, illustration);
 		if (asset.kind !== 'file') {
 			const cover = card.createCover(asset.kind === 'image' ? 'frame' : 'page');
-			cover.append(asset.kind === 'image' ? this.image(asset, this.tiles)
+			cover.append(asset.kind === 'image' ? this.createImageElement(asset, this.tiles)
 				: h(element.ownerDocument, 'span', { className: 'ash-asset-preview' }, asset.text));
 		}
 		const checkbox = this.tiles.add(new Checkbox(element, {

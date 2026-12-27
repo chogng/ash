@@ -1,17 +1,18 @@
-import { registerLibraryPage } from '../../library/browser/library.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { ArtifactAssetAccess, IArtifactAssetAccess } from './artifactAssetAccess.js';
-import { registerAssetCardActions } from './assetCardActions.js';
-import { AssetsPage, registerAssetCatalogActions } from './assetsPage.js';
-import { ISavedAssets, SavedAssets } from './savedAssets.js';
-import './saveChatAsset.contribution.js';
+import { librarySectionRegistry } from '../../library/browser/library.js';
+import { ArtifactAssetContextService, IArtifactAssetContextService } from './artifactAssetContextService.js';
+import { AssetLibraryService, IAssetLibraryService } from './assetLibraryService.js';
+import { registerAssetsActions, registerChatAssetActions } from './assetsActions.js';
+import { registerAssetsViewActions } from './assetsViewActions.js';
+import { AssetsWidget } from './assetsWidget.js';
 
-registerLibraryPage({
-	id: 'assets', order: 10, get title() { return AssetsPage.title; },
-	mount: (instantiation, host) => instantiation.createInstance(AssetsPage, host),
+librarySectionRegistry.register({
+	id: AssetsWidget.id, order: 10, get title() { return AssetsWidget.title; },
+	create: (instantiation, host) => instantiation.createInstance(AssetsWidget, host),
 });
 
-registerAssetCatalogActions();
-registerAssetCardActions();
-registerSingleton(ISavedAssets, SavedAssets, InstantiationType.Delayed);
-registerSingleton(IArtifactAssetAccess, ArtifactAssetAccess, InstantiationType.Delayed);
+registerAssetsViewActions();
+registerAssetsActions();
+registerChatAssetActions();
+registerSingleton(IAssetLibraryService, AssetLibraryService, InstantiationType.Delayed);
+registerSingleton(IArtifactAssetContextService, ArtifactAssetContextService, InstantiationType.Delayed);

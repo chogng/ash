@@ -20,7 +20,7 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import type { LibraryPageHost } from './library.js';
+import type { ILibrarySectionHost } from './library.js';
 import { libraryLayoutCommands, type LibraryToolbarContext } from './libraryActions.js';
 import './media/library.css';
 
@@ -28,7 +28,7 @@ import './media/library.css';
 class LibraryLayoutActionViewItem extends ActionViewItem {
 	private control!: SegmentedControl<string>;
 
-	constructor(private readonly layout: SubmenuItemAction, options: ActionViewItemOptions, private readonly panel: HTMLElement, private readonly selection: LibraryPageHost['layout']) {
+	constructor(private readonly layout: SubmenuItemAction, options: ActionViewItemOptions, private readonly panel: HTMLElement, private readonly selection: ILibrarySectionHost['layout']) {
 		super(layout, options);
 	}
 
@@ -75,13 +75,13 @@ interface LibraryToolbarOptions {
 	readonly actions: () => readonly IAction[];
 }
 
-/** Each page supplies its own filters. The toolbar keeps their visual and accessible state in sync. */
+/** Each section supplies its own filters. The toolbar keeps their visual and accessible state in sync. */
 export class LibraryToolbar extends Disposable {
 	private readonly toolbar: MenuWorkbenchToolBar;
 	private filter!: LibraryFilterActionViewItem;
 
 	constructor(
-		parent: HTMLElement, panel: HTMLElement, layout: LibraryPageHost['layout'],
+		parent: HTMLElement, panel: HTMLElement, layout: ILibrarySectionHost['layout'],
 		private readonly options: LibraryToolbarOptions,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {

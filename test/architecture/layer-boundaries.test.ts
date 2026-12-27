@@ -399,7 +399,7 @@ test('Shared canvas does not depend on Artifacts modes or Sessions composition',
 });
 
 
-test('Library hosts independently registered pages and Assets owns the editor panel', () => {
+test('Library hosts independently registered sections and Assets owns the editor picker', () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const registry = join(contributions, 'library/browser/library.ts');
 	const libraryApi = new Set([registry, join(contributions, 'library/browser/libraryActions.ts'), join(contributions, 'library/browser/libraryWidgets.ts')]);
@@ -418,14 +418,17 @@ test('Library hosts independently registered pages and Assets owns the editor pa
 	assert.deepEqual(violations, []);
 
 	assert.ok(localImports(join(contributions, 'library/browser/libraryEditor.ts')).includes(registry));
-	for (const [owner, page] of [['artifact', 'artifactsPage'], ['chat', 'chatsPage'], ['assets', 'assetsPage']]) {
+	for (const [owner, widget] of [['artifact', 'artifactsWidget'], ['chat', 'chatsWidget'], ['assets', 'assetsWidget']]) {
 		const browser = join(contributions, owner, 'browser');
 		const imports = localImports(join(browser, owner + '.contribution.ts'));
-		assert.ok(imports.includes(registry) && imports.includes(join(browser, page + '.ts')), owner + ' contributes its own library page');
+		assert.ok(imports.includes(registry) && imports.includes(join(browser, widget + '.ts')), owner + ' contributes its own library section widget');
 	}
-	const panel = localImports(join(contributions, 'artifact/browser/artifactAssets.ts'));
-	assert.ok(panel.includes(join(contributions, 'assets/browser/assetsPanel.ts')));
-	assert.ok(!panel.includes(join(contributions, 'assets/browser/savedAssetsView.ts')));
+	const libraryWidget = join(contributions, 'assets/browser/assetsWidget.ts');
+	const pickerWidget = join(contributions, 'assets/browser/assetPickerWidget.ts');
+	const artifactAssets = localImports(join(contributions, 'artifact/browser/artifactAssets.ts'));
+	assert.ok(artifactAssets.includes(pickerWidget));
+	assert.ok(!artifactAssets.includes(libraryWidget));
+	assert.ok(!localImports(pickerWidget).includes(libraryWidget));
 });
 
 test('The Artifacts catalog, documents, spreadsheets and dashboards are independent of the canvas', () => {

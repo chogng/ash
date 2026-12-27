@@ -6,15 +6,15 @@ import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/service
 import { activeChatDraft } from '../../chat/browser/chatDraftContext.js';
 import { LibraryEditor } from '../../library/browser/libraryEditor.js';
 import { showLibraryCommand } from '../../library/common/library.js';
-import { ArtifactsPage } from './artifactsPage.js';
+import { ArtifactsWidget } from './artifactsWidget.js';
 import { readArtifactState } from './artifactStorage.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 
 export const activeModeKey = 'sessions.artifacts.activeMode';
 
-function catalog(editor: LibraryEditor): ArtifactsPage | undefined {
-	const page = editor.getPage(ArtifactsPage.id);
-	return page instanceof ArtifactsPage ? page : undefined;
+function catalog(editor: LibraryEditor): ArtifactsWidget | undefined {
+	const section = editor.getSection(ArtifactsWidget.id);
+	return section instanceof ArtifactsWidget ? section : undefined;
 }
 
 export function libraryDraftTarget(accessor: ServicesAccessor) {

@@ -1,4 +1,5 @@
-import { IArtifactAssetAccess } from '../../assets/browser/artifactAssetAccess.js';
+import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
+import { searchArtifactAssets } from '../../assets/browser/artifactAssetSearch.js';
 import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { createChatArtifact } from './newArtifactAction.js';
@@ -31,7 +32,7 @@ export class ArtifactHost implements IArtifactHost {
 	public async searchArtifactAssets(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown> {
 		const { artifact, sessionId, threadId } = caller;
 		if (artifact.type === 'bound' && !getThreadArtifactBindings(this.storage, sessionId, threadId).some(item => item.bindingId === artifact.bindingId && item.kind === artifact.kind)) throw artifactUnavailable();
-		return this.instantiation.get(IArtifactAssetAccess).search(caller, query, offset, signal);
+		return searchArtifactAssets(this.instantiation.get(IArtifactAssetContextService), caller, query, offset, signal);
 	}
 
 	public async execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal): Promise<ArtifactHostResult> {

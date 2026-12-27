@@ -23,8 +23,8 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactsPage, registerArtifactCatalogActions } from './artifactsPage.js';
-import { registerLibraryPage } from '../../library/browser/library.js';
+import { ArtifactsWidget, registerArtifactCatalogActions } from './artifactsWidget.js';
+import { librarySectionRegistry } from '../../library/browser/library.js';
 import { openLibraryCommand } from '../../library/common/library.js';
 import { ArtifactWorkspaceHost } from './artifactWorkspaceHost.js';
 import { ArtifactEditor } from './artifactEditor.js';
@@ -39,9 +39,9 @@ import { registerArtifactCardActions } from './artifactCardActions.js';
 import { ArtifactPinService, IArtifactPinService } from './artifactPinService.js';
 import { addArtifactToChat, createArtifactSession, openChatArtifact } from './newArtifactAction.js';
 
-registerLibraryPage({
-	id: ArtifactsPage.id, order: 20, isDefault: true, get title() { return ArtifactsPage.title; },
-	mount: (instantiation, host) => instantiation.createInstance(ArtifactsPage, host),
+librarySectionRegistry.register({
+	id: ArtifactsWidget.id, order: 20, isDefault: true, get title() { return ArtifactsWidget.title; },
+	create: (instantiation, host) => instantiation.createInstance(ArtifactsWidget, host),
 	prepareOpen: prepareArtifactCatalog,
 });
 registerArtifactCatalogActions();

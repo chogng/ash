@@ -1109,6 +1109,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	get inputEditor(): IChatInputEditor['codeEditor'] { return this.input.codeEditor; }
+	get inlineReferences(): Pick<ChatDynamicVariableModel, 'variables' | 'onDidChangeReferences' | 'addReference'> { return this.inlineContext; }
 
 	get isSubmitting(): boolean { return this.submitting; }
 
