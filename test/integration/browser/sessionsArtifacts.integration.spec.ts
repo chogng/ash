@@ -21,6 +21,19 @@ const test = base.extend({
 });
 test.use({ viewport: { width: 1600, height: 900 } });
 
+async function chooseAssetAction(home: Locator, name: 'Import files' | 'New collection') {
+	await home.getByRole('button', { name: 'Add', exact: true }).click();
+	await home.page().getByRole('menuitem', { name, exact: true }).click();
+}
+
+function pasteAssetText(home: Locator, text: string) {
+	return home.evaluate((target, value) => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', value);
+		return target.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+	}, text);
+}
+
 async function openAssetTypes(page: Page, chinese = false) {
 	await page.getByRole('button', { name: chinese ? /^筛选素材/u : /^Filter assets/u }).press('ArrowDown');
 	await page.getByRole('menuitem', { name: chinese ? '类型' : 'Type', exact: true }).press('ArrowRight');
@@ -38,13 +51,12 @@ test('Library assets filter by type and keep file bytes out of artifact grants',
 	await open();
 	await expect(button('Filter assets')).toBeVisible();
 	await expect(button('Images')).toHaveCount(0);
-	await button('Add text').click();
-	await home.getByRole('textbox', { name: 'Text content' }).fill('Coastal notes');
+	await pasteAssetText(home, 'Coastal notes');
 	await button('Save').click();
 	const bytes = Buffer.from('Place,Distance\nBeach,34\n');
 	const image = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
 	const chooser = page.waitForEvent('filechooser');
-	await button('Import files').click();
+	await chooseAssetAction(home, 'Import files');
 	await (await chooser).setFiles([
 		{ name: 'Map.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') },
 		{ name: 'Trip.csv', mimeType: 'text/csv', buffer: bytes },
@@ -110,11 +122,7 @@ test('Library assets keep their own search and handle paste only while the tab i
 	const home = page.locator('.ash-library-home');
 	const tab = (name: string) => home.getByRole('tab', { name, exact: true });
 	const search = home.getByRole('searchbox');
-	const paste = () => home.evaluate(target => {
-		const clipboardData = new DataTransfer();
-		clipboardData.setData('text/plain', 'Coastal notes');
-		return target.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-	});
+	const paste = () => pasteAssetText(home, 'Coastal notes');
 	await search.fill('Studio');
 	await tab('Assets').click();
 	await expect(search).toHaveAccessibleName('Search assets');
@@ -134,7 +142,7 @@ test('Library assets keep their own search and handle paste only while the tab i
 	expect(await paste()).toBe(false);
 	await expect(home.getByRole('textbox', { name: 'Text content' })).toHaveValue('Coastal notes');
 	await home.getByRole('button', { name: 'Cancel', exact: true }).click();
-	await expect(home.getByRole('button', { name: 'Import files', exact: true })).toBeVisible();
+	await expect(home.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
 });
 
 test('Library assets collect a selected excerpt and a loaded chat image', async ({ page }) => {
@@ -163,11 +171,7 @@ test('Library assets accept pasted text, clipboard images and dropped files', as
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	const home = page.locator('.ash-library-home');
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await home.evaluate(target => {
-		const clipboardData = new DataTransfer();
-		clipboardData.setData('text/plain', 'A coastal route\nThree days on foot');
-		target.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-	});
+	await pasteAssetText(home, 'A coastal route\nThree days on foot');
 	await expect(home.getByRole('textbox', { name: 'Text content' })).toHaveValue('A coastal route\nThree days on foot');
 	await home.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(home.getByRole('button', { name: 'Edit A coastal route' })).toBeVisible();
@@ -243,7 +247,8 @@ test('Library assets share selections between collections and preserve originals
 	const button = (name: string) => home.getByRole('button', { name, exact: true });
 	const select = (name: string) => home.getByRole('checkbox', { name: 'Select ' + name, exact: true }).check();
 	const collection = async (name: string, action: string) => {
-		await button(action).click();
+		if (action === 'New collection') await chooseAssetAction(home, action);
+		else await button(action).click();
 		await page.getByPlaceholder('Collection name').fill(name);
 		await page.getByRole('button', { name: action === 'Rename collection' ? 'Save' : 'Create', exact: true }).click();
 		await expect(home.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -253,8 +258,7 @@ test('Library assets share selections between collections and preserve originals
 		await home.getByRole('tab', { name: 'Assets' }).click();
 	};
 	const add = async (text: string) => {
-		await button('Add text').click();
-		await home.getByRole('textbox', { name: 'Text content' }).fill(text);
+		await pasteAssetText(home, text);
 		await button('Save').click();
 		await expect(button('Edit ' + text)).toBeVisible();
 	};
@@ -337,7 +341,7 @@ test('Library assets accept files dropped onto a folder and find them inside it'
 	const button = (name: string) => home.getByRole('button', { name, exact: true });
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await button('New collection').click();
+	await chooseAssetAction(home, 'New collection');
 	await page.getByPlaceholder('Collection name').fill('Forecast');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await button('Back to assets').click();
@@ -362,12 +366,11 @@ for (const [kind, title] of [['slides', 'Slides'], ['docs', 'Docs']] as const) t
 	const home = page.locator('.ash-library-home');
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await home.getByRole('button', { name: 'New collection', exact: true }).click();
+	await chooseAssetAction(home, 'New collection');
 	await page.getByPlaceholder('Collection name').fill('Coastal trip');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(home.getByRole('heading', { name: 'Coastal trip', exact: true })).toBeVisible();
-	await home.getByRole('button', { name: 'Add text' }).click();
-	await home.getByRole('textbox', { name: 'Text content' }).fill('At the lighthouse');
+	await pasteAssetText(home, 'At the lighthouse');
 	await home.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(home.getByRole('button', { name: 'Edit At the lighthouse' })).toBeVisible();
 	await home.getByRole('tab', { name: 'Artifacts' }).click();
@@ -408,13 +411,12 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 	const home = page.locator('.ash-library-home');
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await home.getByRole('button', { name: 'New collection', exact: true }).click();
+	await chooseAssetAction(home, 'New collection');
 	await page.getByPlaceholder('Collection name').fill('Coast');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(home.getByRole('heading', { name: 'Coast', exact: true })).toBeVisible();
-	await home.getByRole('button', { name: 'Add text' }).click();
 	const text = 'At the lighthouse';
-	await home.getByRole('textbox', { name: 'Text content' }).fill(text);
+	await pasteAssetText(home, text);
 	await home.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(home.getByRole('button', { name: 'Edit ' + text })).toBeVisible();
 	const png = await page.evaluate(() => {
@@ -478,12 +480,11 @@ test('Library assets pin a collection per presentation and allow temporary switc
 	await library.click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
 	for (const [name, text] of [['Coast', 'At the lighthouse'], ['Forest', 'The forest path']]) {
-		await home.getByRole('button', { name: 'New collection', exact: true }).click();
+		await chooseAssetAction(home, 'New collection');
 		await page.getByPlaceholder('Collection name').fill(name);
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(home.getByRole('heading', { name, exact: true })).toBeVisible();
-		await home.getByRole('button', { name: 'Add text' }).click();
-		await home.getByRole('textbox', { name: 'Text content' }).fill(text);
+		await pasteAssetText(home, text);
 		await home.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(home.getByRole('button', { name: 'Edit ' + text })).toBeVisible();
 		await home.getByRole('button', { name: 'Back to assets' }).click();
@@ -570,9 +571,8 @@ test('Library assets persist, filter and drag independent image and text copies 
 	await expect(home.getByRole('navigation', { name: 'Collections' })).toHaveCount(0);
 	await expect(home.getByText('All assets', { exact: true })).toHaveCount(0);
 	await expect(home.getByText('Unfiled', { exact: true })).toHaveCount(0);
-	await home.getByRole('button', { name: 'Add text' }).click();
+	await pasteAssetText(home, 'Walk along the coast.');
 	await home.getByRole('textbox', { name: 'Asset name' }).fill('Opening line');
-	await home.getByRole('textbox', { name: 'Text content' }).fill('Walk along the coast.');
 	await home.getByRole('button', { name: 'Save', exact: true }).click();
 	await home.getByRole('button', { name: 'Edit Opening line' }).click();
 	await home.getByRole('textbox', { name: 'Asset name' }).fill('Coastal walk');

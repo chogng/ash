@@ -1,6 +1,8 @@
-import { addDisposableListener, getWindow, h, isElement, isNode, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, isElement, isHTMLElement, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
@@ -10,6 +12,7 @@ import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.j
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
@@ -19,6 +22,7 @@ import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { CatalogFilterToolbar } from '../../../browser/ui/catalogFilterToolbar.js';
+import { createCatalogMenuButton } from '../../../browser/ui/catalogPage.js';
 import { AssetCollectionsView } from './assetCollectionsView.js';
 import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';
 import './savedAssetsView.css';
@@ -42,6 +46,7 @@ export class SavedAssetsView extends Disposable {
 	private readonly tiles = this._register(new DisposableStore());
 	private readonly editing = this._register(new DisposableStore());
 	private readonly collections: AssetCollectionsView;
+	private addMenu?: DropdownMenu;
 	private readonly grid: HTMLElement;
 	private readonly form: HTMLElement;
 	private readonly pickerFilters?: SegmentedControl<Filter>;
@@ -60,6 +65,7 @@ export class SavedAssetsView extends Disposable {
 		private readonly root: HTMLElement,
 		options: Catalog | AssetPicker,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IContextMenuService private readonly menus: IContextMenuService,
 		@ISavedAssets private readonly library: ISavedAssets,
 		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -114,6 +120,7 @@ export class SavedAssetsView extends Disposable {
 		if (visible) void this.refresh(true);
 		else {
 			this.catalog?.toolbar.hide();
+			this.addMenu?.hide();
 			this.revision++;
 			this.dragged = undefined;
 			this.root.classList.remove('accept-drop');
@@ -172,13 +179,16 @@ export class SavedAssetsView extends Disposable {
 		const doc = this.root.ownerDocument;
 		const files = h(doc, 'input', { properties: { type: 'file', multiple: true, hidden: true } });
 		bar.append(files);
-		const textButton = this._register(new Button(actions, {
-			...defaultButtonStyles, icon: Lxicon.text, label: localize('sessions.assets.addText', 'Add text'),
-			onClick: () => this.edit(undefined, textButton.element),
-		}));
-		this._register(new Button(actions, {
-			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.upload, label: localize('sessions.assets.import', 'Import files'),
-			onClick: () => files.click(),
+		const trigger = this._register(createCatalogMenuButton(actions, localize('sessions.assets.add', 'Add')));
+		const importFiles: IAction = {
+			id: 'sessions.assets.import', label: localize('sessions.assets.import', 'Import files'), icon: Lxicon.upload,
+			tooltip: '', enabled: true, run: () => files.click(),
+		};
+		this.addMenu = this._register(new DropdownMenu(trigger.element,
+			() => this.collections.current ? [importFiles] : [importFiles, this.collections.createAction()], {
+			showContextMenu: delegate => this.menus.showContextMenu({
+				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading',
+			}),
 		}));
 		this._register(addDisposableListener(files, 'change', () => {
 			void this.importFiles(Array.from(files.files ?? []));
@@ -224,7 +234,8 @@ export class SavedAssetsView extends Disposable {
 				void this.importFiles(Array.from(data.files));
 			} else if (data.getData('text/plain').trim()) {
 				stopEvent(event);
-				this.edit(undefined, textButton.element, data.getData('text/plain'));
+				const active = doc.activeElement;
+				this.edit(undefined, isHTMLElement(active) && target.contains(active) ? active : target, data.getData('text/plain'));
 			}
 		}));
 	}

@@ -16,6 +16,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { createCatalogMenuButton } from '../../../browser/ui/catalogPage.js';
 import type { ArtifactFolders } from './artifactFolders.js';
 import './newArtifactWidget.css';
 
@@ -42,12 +43,7 @@ export class NewArtifactWidget extends Disposable {
 		const row = h(ownerDocument, 'div', { className: 'ash-new-artifact' });
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-creation-shortcuts' }, header, row);
 		const pager = this._register(new ScrollPager(row));
-		const trigger = this._register(new Button(toolbar, {
-			...defaultButtonStyles, presentation: 'primary', label: localize('sessions.library.new', 'New'),
-		}));
-		const indicator = h(ownerDocument, 'span', { className: 'ash-dropdown-menu-indicator' });
-		appendIcon(Lxicon.chevronDownCompact, indicator);
-		trigger.element.append(indicator);
+		const trigger = this._register(createCatalogMenuButton(toolbar, localize('sessions.library.new', 'New')));
 		let creating = false;
 		const create = async (kind: ChatCreationKind) => {
 			if (creating) return;

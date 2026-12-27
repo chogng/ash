@@ -28,6 +28,16 @@
 	min-width: 0;
 	margin-inline-start: auto;
 }
+/* Reserve the tallest single row of actions across all three tabs. */
+.ash-library-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	min-height: 30px;
+}
+.ash-library.narrow .ash-library-actions {
+	flex-basis: 100%;
+}
 .ash-library-search > [hidden],
 .ash-library-actions > [hidden],
 .ash-library-panel > [hidden] {

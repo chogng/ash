@@ -1,9 +1,13 @@
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import { h } from '../../../base/browser/dom.js';
 import type { ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import { Button } from '../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem, type DropdownMenuActions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../base/common/actions.js';
+import { Lxicon } from '../../../base/common/lxicons.js';
+import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import './catalogPage.css';
 
 function createPageHeader(document: Document, label: string) {
@@ -34,4 +38,12 @@ export function createCatalogDropdown(action: IAction, items: DropdownMenuAction
 	return new DropdownMenuActionViewItem(action, items, {
 		showContextMenu: delegate => menus.showContextMenu({ ...delegate, gap: 8 }),
 	}, { ...options, compactIndicator: true, menuWidth: 'content' });
+}
+
+export function createCatalogMenuButton(parent: HTMLElement, label: string): Button {
+	const trigger = new Button(parent, { ...defaultButtonStyles, presentation: 'primary', label });
+	const indicator = h(parent.ownerDocument, 'span', { className: 'ash-dropdown-menu-indicator' });
+	appendIcon(Lxicon.chevronDownCompact, indicator);
+	trigger.element.append(indicator);
+	return trigger;
 }

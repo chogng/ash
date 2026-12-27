@@ -45,7 +45,7 @@ export class AssetsPage extends Disposable implements ILibraryPage {
 	}
 
 	getAccessibilityHelp(): string {
-		return localize('sessions.assets.help', 'In Assets, import files or add text. Open Filter assets and choose Type to filter by image, file or text. Open a card to edit its name or text, or save a copy of a file. Select the checkboxes under previews to add multiple items to a collection. Open a folder to browse a collection. An asset can belong to several collections. Removing it from the last one returns it to the Assets tab alongside the folders.');
+		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open a card to edit its name or text, or save a copy of a file. Select the checkboxes under previews to add multiple items to a collection. Open a folder to browse a collection. An asset can belong to several collections. Removing it from the last one returns it to the Assets tab alongside the folders.');
 	}
 
 	getAccessibleContent(): string {

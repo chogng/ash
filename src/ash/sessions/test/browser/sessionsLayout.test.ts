@@ -606,8 +606,13 @@ suite('sessions browser component', () => {
 		await expect(panel).toHaveAccessibleName('素材');
 		await expect(searches).toHaveCount(3);
 		await expect(creator.getByRole('searchbox', { name: '搜索素材' })).toBeVisible();
-		await expect(creator.getByRole('button', { name: '导入文件' })).toBeVisible();
-		await expect(creator.getByRole('button', { name: '添加文本' })).toBeVisible();
+		const add = creator.getByRole('button', { name: '添加', exact: true });
+		await expect(add.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+		await add.press('ArrowDown');
+		await expect(page.getByRole('menuitem', { name: '导入文件' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(creator.getByRole('button', { name: '添加文本' })).toHaveCount(0);
+		await expect(creator.locator('.ash-assets-empty')).toHaveCSS('margin-top', '0px');
 		await artifacts.click();
 		await expect(panel).toHaveAccessibleName('Artifacts');
 		await expect(searches).toHaveCount(3);
@@ -725,6 +730,27 @@ suite('sessions browser component', () => {
 		await expect(cards.nth(1)).toBeVisible();
 	});
 
+	test('Your library keeps tabs stable when page actions change', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		const home = page.locator('.ash-library-home');
+		const positions = () => home.locator('.ash-tab, .ash-library-panel').evaluateAll(nodes => nodes.map(node => {
+			const { x, y } = node.getBoundingClientRect();
+			return { x, y };
+		}));
+		for (const width of [1200, 740]) {
+			await page.setViewportSize({ width, height: 798 });
+			await home.getByRole('tab', { name: 'Artifacts' }).click();
+			const initial = await positions();
+			for (const name of ['Chats', 'Assets', 'Artifacts']) {
+				await home.getByRole('tab', { name }).click();
+				expect(await positions()).toEqual(initial);
+			}
+		}
+	});
+
 	test('Your library lists project chats once by activity and keeps the two searches separate', async () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&projectCreation&projectRecents=remote');
@@ -736,6 +762,7 @@ suite('sessions browser component', () => {
 		const search = home.getByRole('searchbox');
 		await search.fill('Slides');
 		await chats.click();
+		await expect(home.getByRole('button', { name: 'New chat', exact: true })).toHaveText('New');
 		await expect(search).toHaveValue('');
 		const rows = home.locator('.ash-project-recent-title');
 		await expect(rows).toHaveText(['Recent chat', 'Older chat']);

@@ -37,6 +37,10 @@
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
 	gap: var(--ash-spacing-size240) var(--ash-spacing-size160);
 }
+.ash-saved-assets.catalog .ash-assets-empty {
+	margin: 0;
+	line-height: 1.5;
+}
 .ash-assets-empty {
 	grid-column: 1 / -1;
 	color: var(--ash-description-foreground);

@@ -209,6 +209,7 @@
     "sessions.modelPicker.maximumBackgroundAccent": "突出显示的模型预设的渐变强调色。",
     "sessions.conversation.background": "会话窗口中主聊天区的背景颜色。",
     "sessions.library.searchChats": "搜索聊天",
+    "sessions.library.chatNew": "新建",
     "sessions.library.newChat": "新建聊天",
     "sessions.library.loadingChats": "正在加载聊天…",
     "sessions.library.noMatches": "没有匹配的聊天。",

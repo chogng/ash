@@ -2,6 +2,7 @@ import { IArtifactAssetAccess } from './artifactAssetAccess.js';
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/button.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -20,7 +21,6 @@ const removeLabel = localize('sessions.assets.removeMembers', 'Remove from colle
 /** The library shows collections as folders. Editors use a flat picker with a collection filter. */
 export class AssetCollectionsView extends Disposable {
 	readonly selected = new Set<string>();
-	private readonly create?: Button;
 	private readonly switcher?: SelectBox;
 	private readonly tools: HTMLElement;
 	private readonly pinStatus?: HTMLElement;
@@ -58,9 +58,6 @@ export class AssetCollectionsView extends Disposable {
 			root.append(line, this.pinStatus);
 		} else {
 			root.append(this.tools);
-			this.create = this._register(new Button(importActions, {
-				...defaultButtonStyles, iconOnly: true, icon: Lxicon.newFolder, label: createLabel, title: createLabel, onClick: () => this.nameCollection(),
-			}));
 			this._register(addDisposableListener(root, 'keydown', event => {
 				if (event.key === 'Escape' && this.selecting && !event.defaultPrevented) {
 					stopEvent(event);
@@ -133,6 +130,13 @@ export class AssetCollectionsView extends Disposable {
 			this.switcher.value = this.scope;
 		}
 		this.renderTools();
+	}
+
+	createAction(): IAction {
+		return {
+			id: 'sessions.assets.newCollection', label: createLabel, icon: Lxicon.newFolder, tooltip: '', enabled: true,
+			run: () => this.nameCollection(),
+		};
 	}
 
 	private async nameCollection(group?: AssetCollection): Promise<void> {
@@ -221,7 +225,6 @@ export class AssetCollectionsView extends Disposable {
 		}
 		this.root.classList.toggle('selecting', this.selecting);
 		if (this.importActions) this.importActions.hidden = this.selecting;
-		if (this.create) this.create.hidden = !!current;
 		if (!this.selecting) {
 			if (current) {
 				button(localize('sessions.assets.back', 'Back to assets'), () => {

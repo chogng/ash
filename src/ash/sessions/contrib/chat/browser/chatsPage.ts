@@ -29,8 +29,10 @@ export class ChatsPage extends Disposable implements ILibraryPage {
 		super();
 		this.results = content;
 		content.classList.add('ash-library-chats');
+		actions.classList.add('ash-catalog-tools');
 		this._register(new Button(actions, {
-			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.add, label: localize('sessions.library.newChat', 'New chat'),
+			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.add,
+			label: localize('sessions.library.chatNew', 'New'), ariaLabel: localize('sessions.library.newChat', 'New chat'),
 			onClick: () => void commands.executeCommand('sessions.newSession').catch(error => notifications.error(error)),
 		}));
 		const input = this._register(new SessionsSearchBox(search, localize('sessions.library.searchChats', 'Search chats'), { ariaControls: panelId }));
