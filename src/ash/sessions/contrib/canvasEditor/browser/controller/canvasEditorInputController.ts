@@ -42,7 +42,7 @@ interface InputHost {
 	getTool(): CanvasTool;
 	getInteraction(): CanvasInteraction;
 	getFixedPage(): CanvasShape | undefined;
-	readonly canNavigate: CanvasInputParticipant['canNavigate'];
+	readonly handleWheel: NonNullable<CanvasInputParticipant['handleWheel']>;
 	getShapesForHitTesting(): readonly CanvasShape[];
 	render(): void;
 	applyTransform(): void;
@@ -98,7 +98,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 	private get selectedShapes(): readonly CanvasShape[] { return getCanvasShapeEntries(this.workingCopy.model.value.shapes).filter(entry => this.selection.ids.has(entry.shape.id) && !entry.ancestors.some(id => this.selection.ids.has(id))).map(entry => entry.shape); }
 	private get selectedShape(): CanvasShape | undefined { return this.selection.ids.size === 1 ? this.selectedShapes[0] : undefined; }
 	private select(ids: readonly string[]): void { this.selection.set(ids); this.host.selectionChanged(); }
-	public canNavigate(action: 'zoom' | 'pan'): boolean { return !this.drawing.preview && this.host.canNavigate(action); }
+	public readonly handleWheel: InputHost['handleWheel'] = (wheel, action) => !!this.drawing.preview || this.host.handleWheel(wheel, action);
 	private async commitConnection(before: Extract<CanvasShape, { kind: 'path'; }>, after: Extract<CanvasShape, { kind: 'path'; }>, selected: number): Promise<void> {
 		const version = this.workingCopy.model.version; this.connecting = true;
 		try {

@@ -41,6 +41,8 @@ const shapes = new MenuId('SlidesShapes');
 const tool = new RawContextKey<CanvasTool>('sessions.artifacts.slides.tool', CanvasTool.Select);
 const shape = new RawContextKey<SlideShape>('sessions.artifacts.slides.shape', 'rectangle');
 const canAsk = new RawContextKey<boolean>('sessions.artifacts.slides.canAsk', true);
+export const CanMoveSlideEarlier = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveEarlier', false);
+export const CanMoveSlideLater = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveLater', false);
 const active = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
 const editable = ContextKeyExpr.and(active, ArtifactWorkspaceCanEdit.isEqualTo(true));
 const prefix = 'sessions.artifacts.slides.';
@@ -141,6 +143,20 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		return this.pages?.selectedFrame;
 	}
 
+	reorder(offset: -1 | 1): void {
+		if (!this.pages) return;
+		const { frames, selectedId } = this.pages;
+		const index = frames.findIndex(frame => frame.id === selectedId);
+		const adjacent = frames[index + offset];
+		if (!adjacent || index < 0) return;
+		const { model } = this.context.workingCopy;
+		const shapes = [...model.value.shapes];
+		const source = shapes.indexOf(frames[index]);
+		const target = shapes.indexOf(adjacent);
+		[shapes[source], shapes[target]] = [shapes[target], shapes[source]];
+		model.applyEdit(shapes);
+	}
+
 	private get center() {
 		const frame = this.frame;
 		if (frame) return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
@@ -226,6 +242,7 @@ interface SlideCommand {
 	title: ILocalizedString;
 	icon?: Icon;
 	toggled?: ContextKeyExpression;
+	precondition?: ContextKeyExpression;
 	run(tools: SlidesTools, accessor: ServicesAccessor): unknown;
 }
 
@@ -235,16 +252,16 @@ function register(menu: MenuId, order: number, command: SlideCommand): void {
 		constructor() {
 			super({
 				id: prefix + command.id, title: command.title, icon: command.icon, toggled: command.toggled,
-				precondition: command.id === 'ask' ? ContextKeyExpr.and(editable, canAsk.isEqualTo(true)) : editable,
-				menu: { id: menu, group: 'navigation', order, when: active },
+				precondition: ContextKeyExpr.and(editable, command.precondition),
+				menu: { id: menu, group: menu === Menus.ArtifactContext ? '2_organize' : 'navigation', order, when: active },
 				keybinding: shortcut && {
 					primary: Keybinding.single(logicalKey(shortcut[0], { shiftKey: shortcut[1] })),
 					when: ContextKeyExpr.has('sessionsDesignCanvasActive'), priority: 1000,
 				},
 			});
 		}
-		override run(accessor: ServicesAccessor, workspace?: { tools?: SlidesTools; }) {
-			let target = workspace?.tools;
+		override run(accessor: ServicesAccessor, workspace?: { tools?: SlidesTools; } | CanvasEditorWidget) {
+			let target = workspace instanceof CanvasEditorWidget ? workspace.getContribution<SlidesTools>(SlidesTools.id) : workspace?.tools;
 			if (!target && shortcut) {
 				const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
 				target = CanvasEditorWidget.getFocused(focused)?.getContribution<SlidesTools>(SlidesTools.id);
@@ -258,7 +275,9 @@ register(toolbar, 0, { id: 'text', title: localize2('sessions.design.text', 'Tex
 MenusRegistry.appendMenuItem(toolbar, { when: active, group: 'navigation', order: 1, submenu: media, title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image });
 register(toolbar, 2, { id: 'table', title: localize2('sessions.artifacts.whiteboard.table', 'Table'), icon: Lxicon.sheets, run: tools => tools.insertTable() });
 MenusRegistry.appendMenuItem(toolbar, { when: active, group: 'navigation', order: 3, submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true });
-register(toolbar, 4, { id: 'ask', title: localize2({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chatSession, run: (tools, services) => tools.ask(services.get(IAgentWindowService), services.get(IChatSessionNavigationService)) });
+register(toolbar, 4, { id: 'ask', title: localize2({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chatSession, precondition: canAsk.isEqualTo(true), run: (tools, services) => tools.ask(services.get(IAgentWindowService), services.get(IChatSessionNavigationService)) });
+register(Menus.ArtifactContext, 0, { id: 'earlier', title: localize2('sessions.artifacts.slides.earlier', 'Move slide earlier'), precondition: CanMoveSlideEarlier.isEqualTo(true), run: tools => tools.reorder(-1) });
+register(Menus.ArtifactContext, 1, { id: 'later', title: localize2('sessions.artifacts.slides.later', 'Move slide later'), precondition: CanMoveSlideLater.isEqualTo(true), run: tools => tools.reorder(1) });
 register(media, 0, { id: 'image', title: localize2('sessions.design.image', 'Image'), icon: Lxicon.image, run: tools => tools.insertMedia('image') });
 register(media, 1, { id: 'video', title: localize2('sessions.artifacts.whiteboard.video', 'Video'), icon: Lxicon.play, run: tools => tools.insertMedia('video') });
 register(media, 2, { id: 'videoLink', title: localize2('sessions.artifacts.slides.videoLink', 'Embed a video link'), icon: Lxicon.link, run: (tools, services) => tools.insertLink(services.get(IQuickInputService)) });

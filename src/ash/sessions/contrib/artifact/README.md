@@ -93,7 +93,7 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 画布工作区、Docs、Sheets 和 Data 共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。Slides 和 Sites 的页码、Data 的视图切换与数据源操作都放在顶部编辑器工具栏。
 
-Slides 在编辑器工具栏提供视图、添加幻灯片、选页、排序和放映操作。[SlidesView](../slides/browser/slidesView.ts) 管理单页和网格视图、标尺、缩略图及缩放。演讲者备注随页面保存，视图状态留在当前编辑器中。单页编辑通过 `CanvasEditorWidget.usePageView` 限制显示、选区和插入范围，沿用画布的绘制、坐标换算和撤销历史。缩略图、页码选择器和放映共用 `CanvasFrameNavigator`。
+Slides 在编辑器工具栏提供视图、添加幻灯片、选页和放映操作。画布右键菜单中的前移和后移可以调整演示顺序。[SlidesView](../slides/browser/slidesView.ts) 管理单页和网格视图、标尺、缩略图及缩放。演讲者备注随页面保存，视图状态留在当前编辑器中。单页编辑通过 `CanvasEditorWidget.usePageView` 限制显示、选区和插入范围，沿用画布的绘制、坐标换算和撤销历史。适应窗口或放映时，触控板和滚轮上下滚动可翻页。手动缩放后，滚动平移画布。滚动翻页、缩略图、页码选择器和放映共用 `CanvasFrameNavigator`。
 
 [SlidesTools](../slides/browser/slidesTools.ts) 在浮动工具栏注册文本、媒体、表格、形状和「询问 Ash」。形状主按钮沿用上次选择，展开按钮打开四列网格。工具提示从已注册的快捷键读取按键。媒体菜单可插入图片、视频、视频链接或其他画布作品的静态快照。放映时点击视频链接会在外部打开网址。「询问 Ash」将选中内容或当前页的文字放入对话草稿。
 

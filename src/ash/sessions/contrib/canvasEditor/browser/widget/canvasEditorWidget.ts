@@ -9,6 +9,7 @@ import type { AssetVersion } from '../../../../../platform/assets/common/assetSe
 import './canvasEditorWidget.css';
 import '../../../artifact/browser/widget/artifactSurface.css';
 import { addDisposableListener, h, isElement, type IDimension } from '../../../../../base/browser/dom.js';
+import type { IMouseWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -39,6 +40,12 @@ import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawing
 const KEYBOARD_ZOOM_FACTOR = 1.2;
 const KEYBOARD_PAN_DISTANCE = 60;
 const focusedViews = new WeakMap<Element, CanvasEditorWidget>();
+interface PageView {
+	readonly pages: CanvasFrameNavigator;
+	add(): void;
+	scroll(wheel: IMouseWheelEvent): void;
+}
+
 /** A single view of a shared canvas document with its own camera, selection and tools. */
 export class CanvasEditorWidget extends Disposable {
 	public readonly domNode: HTMLElement;
@@ -64,7 +71,7 @@ export class CanvasEditorWidget extends Disposable {
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
 	private dimension: IDimension = { width: 0, height: 0 };
-	private pageView?: { pages: CanvasFrameNavigator; add: () => void; size?: IDimension; zoom?: number; dx: number; dy: number; };
+	private pageView?: PageView & { size?: IDimension; zoom?: number; dx: number; dy: number; };
 
 	constructor(
 		ownerDocument: Document,
@@ -179,11 +186,13 @@ export class CanvasEditorWidget extends Disposable {
 			getTool: () => this.tool,
 			getInteraction: () => this.interaction,
 			getFixedPage: () => this.pageView?.pages.selectedFrame,
-			canNavigate: action => {
+			handleWheel: (wheel, action) => {
 				const view = this.pageView;
-				if (!view) { return true; }
-				if (!view.size || !view.pages.selectedId) { return false; }
-				return action === 'zoom' || view.zoom !== undefined;
+				if (!view) { return false; }
+				if (!view.pages.selectedId) { return true; }
+				if (action === 'zoom' || view.zoom !== undefined) { return !view.size; }
+				if (!this.text.editingId && !this.workingCopy.isBusy) { view.scroll(wheel); }
+				return true;
 			},
 			getShapesForHitTesting: () => this.activeContribution?.getScene?.().shapes ?? this.visibleShapes,
 			render: () => this.render(),
@@ -223,8 +232,8 @@ export class CanvasEditorWidget extends Disposable {
 	private get interaction() { return this.pageView && !this.pageView.pages.selectedFrame ? 'none' : canvasInteraction(this.mode); }
 
 	/** Page workspaces share the editor and history, but own the visible frame and camera. */
-	public usePageView(pages: CanvasFrameNavigator, add: () => void): void {
-		const view = this.pageView = { pages, add, dx: 0, dy: 0 };
+	public usePageView(options: PageView): void {
+		const view = this.pageView = { ...options, dx: 0, dy: 0 };
 		this.camera.zoomLimits = { min: 0.1, max: 4 };
 		const changePage = () => {
 			view.dx = view.dy = 0;
@@ -233,7 +242,7 @@ export class CanvasEditorWidget extends Disposable {
 			this.selection.set([]);
 			this.render();
 		};
-		this._register(pages.onDidChangeSelection(changePage));
+		this._register(view.pages.onDidChangeSelection(changePage));
 		this._register(observeElementSize(this.canvas.domNode, size => {
 			if (!this.pageView || !size.width || !size.height) { return; }
 			this.pageView.size = size;

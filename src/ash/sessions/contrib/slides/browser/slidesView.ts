@@ -1,9 +1,11 @@
 import { addDisposableListener, getActiveElement, h, svg } from '../../../../base/browser/dom.js';
+import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
+import { MouseWheelClassifier } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Keybinding, logicalKey, physicalKey, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -32,6 +34,8 @@ export const slidesThumbnails = new RawContextKey<boolean>('sessions.artifacts.s
 const notes = new RawContextKey<boolean>('sessions.artifacts.slides.showNotes', false);
 const rulers = new RawContextKey<boolean>('sessions.artifacts.slides.showRulers', false);
 const views = new WeakMap<CanvasEditorWidget, SlidesView>();
+const scrollThreshold = 24;
+const scrollIdleMs = 140;
 
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: slidesViewMenu, title: localize2('sessions.artifacts.slides.view', 'View'),
@@ -156,6 +160,9 @@ export class SlidesView extends Disposable {
 	private readonly text: HTMLTextAreaElement;
 	private readonly guides: SVGSVGElement;
 	private readonly strip: SlideThumbnails;
+	private readonly wheelClassifier = new MouseWheelClassifier();
+	private lastScrollTime = -Infinity;
+	private scrollDistance = 0;
 	private thumbnailsChosen = false;
 	private lastGuides = '';
 
@@ -177,6 +184,12 @@ export class SlidesView extends Disposable {
 		this.guides = svg(owner, 'svg', { className: 'ash-slide-rulers', attributes: { 'aria-hidden': 'true' } });
 		editor.addOverlay(this.guides);
 		this._register(editor.onDidChangeView(() => this.drawRulers()));
+		this._register(addDisposableListener(pages.previewDomNode, 'wheel', event => {
+			if (!pages.isPresenting || event.ctrlKey || event.metaKey) return;
+			const wheel = new StandardWheelEvent(event);
+			this.scroll(wheel);
+			wheel.stop();
+		}, { passive: false }));
 		const label = localize('sessions.artifacts.slides.notes', 'Speaker notes');
 		this.text = h(owner, 'textarea', { className: 'ash-slide-notes', attributes: { 'aria-label': label, placeholder: label } });
 		editor.domNode.append(this.text);
@@ -209,6 +222,27 @@ export class SlidesView extends Disposable {
 
 	get enabled() { return !this.pages.isPresenting && this.contexts.contextMatchesRules(active); }
 	get scale() { return this.editor.pageTransform.scale; }
+
+	scroll(wheel: IMouseWheelEvent): void {
+		if (!this.pages.isPresenting && (!this.enabled || this.grid.get())) return;
+		const { deltaX, deltaY, browserEvent } = wheel;
+		if (wheel.shiftKey || wheel.altKey || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+
+		// Once a continuous gesture starts, even repeated wheel-sized deltas belong to it.
+		this.wheelClassifier.acceptStandardWheelEvent(wheel);
+		if (browserEvent.deltaMode !== 0 || browserEvent.timeStamp - this.lastScrollTime > scrollIdleMs || this.scrollDistance * deltaY < 0) {
+			this.scrollDistance = 0;
+		}
+		this.lastScrollTime = browserEvent.timeStamp;
+		if (!this.scrollDistance && this.wheelClassifier.isPhysicalMouseWheel()) {
+			this.pages.move(Math.sign(deltaY));
+			return;
+		}
+		if (Math.abs(this.scrollDistance) >= scrollThreshold) return;
+		this.scrollDistance += deltaY;
+		if (Math.abs(this.scrollDistance) >= scrollThreshold) this.pages.move(Math.sign(deltaY));
+	}
+
 	menuItem(action: IAction, options: MenuActionViewItemOptions) {
 		if (action instanceof SubmenuItemAction && action.item.submenu === zoomMenu) { return new ZoomItem(action, options, this); }
 		if (action.id === prefix + 'actual') {

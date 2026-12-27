@@ -147,7 +147,7 @@
     "sessions.artifacts.slides.title": "幻灯片",
     "sessions.artifacts.slides.description": "制作幻灯片、调整顺序，并演示作品。",
     "sessions.artifacts.slides.toolsHelp": "在底部工具栏插入文本、媒体、表格和形状。打开形状工具，用方向键选择，按 Enter 确认，按 Escape 关闭菜单。主按钮会沿用上次选择的形状。选择文本 <keybinding:sessions.artifacts.slides.text>、矩形 <keybinding:sessions.artifacts.slides.rectangle>、圆角矩形 <keybinding:sessions.artifacts.slides.roundedRectangle>、椭圆 <keybinding:sessions.artifacts.slides.ellipse>、直线 <keybinding:sessions.artifacts.slides.line> 或连接线 <keybinding:sessions.artifacts.slides.connector> 后，在幻灯片上单击或拖动。按 Escape 返回选择模式。「询问 Ash」会将选中内容或当前页的文字添加到对话草稿。",
-    "sessions.artifacts.slides.help": "添加幻灯片会创建 16:9 页面。缩略图和页码选择器可切换页面。「视图」可切换单页或网格视图，显示缩略图、演讲者备注和标尺，并调整缩放。「适应幻灯片大小」<keybinding:sessions.artifacts.slides.fit> 会在窗口大小变化时自动缩放并居中。前移和后移可调整演示顺序，并支持撤销。放映时用左右方向键翻页，按 Escape 返回编辑。",
+    "sessions.artifacts.slides.help": "添加幻灯片会创建 16:9 页面。缩略图和页码选择器可切换页面。「视图」可切换单页或网格视图，显示缩略图、演讲者备注和标尺，并调整缩放。「适应幻灯片大小」<keybinding:sessions.artifacts.slides.fit> 会在窗口大小变化时自动缩放并居中。此时在画布上向上或向下滚动即可翻页。画布右键菜单中的「幻灯片前移」和「幻灯片后移」可调整演示顺序，并支持撤销。放映时可滚动或用左右方向键翻页，按 Escape 返回编辑。",
     "sessions.artifacts.slides.exportCopy": "导出可编辑副本",
     "sessions.artifacts.slides.openPackage": "请选择 Ash 幻灯片文件包（.ash-design）。",
     "sessions.artifacts.whiteboard.noteText": "写下你的想法",

@@ -25,11 +25,9 @@ import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, reg
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
 import { SlidesView, slidesThumbnails, slidesViewMenu } from './slidesView.js';
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
-import { SlidesTools } from './slidesTools.js';
+import { CanMoveSlideEarlier, CanMoveSlideLater, SlidesTools } from './slidesTools.js';
 import './slides.css';
 
-const CanMoveSlideEarlier = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveEarlier', false);
-const CanMoveSlideLater = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveLater', false);
 const HasSlides = new RawContextKey<boolean>('sessions.artifacts.slides.hasSlides', false);
 
 class SlidesWorkspace extends CanvasWorkspace {
@@ -55,18 +53,8 @@ class SlidesWorkspace extends CanvasWorkspace {
 				run: (workspace: SlidesWorkspace) => workspace.view.run('grid'),
 			},
 			{
-				id: 'sessions.artifacts.slides.earlier', title: localize2('sessions.artifacts.slides.earlier', 'Move slide earlier'), icon: Lxicon.arrowLeft,
-				precondition: ContextKeyExpr.and(editable, CanMoveSlideEarlier.isEqualTo(true)), menu: { ...menu, order: 2 },
-				run: (workspace: SlidesWorkspace) => workspace.reorder(-1),
-			},
-			{
-				id: 'sessions.artifacts.slides.later', title: localize2('sessions.artifacts.slides.later', 'Move slide later'), icon: Lxicon.arrowRight,
-				precondition: ContextKeyExpr.and(editable, CanMoveSlideLater.isEqualTo(true)), menu: { ...menu, order: 3 },
-				run: (workspace: SlidesWorkspace) => workspace.reorder(1),
-			},
-			{
 				id: 'sessions.artifacts.slides.present', title: localize2('sessions.artifacts.slides.present', 'Present'), icon: Lxicon.play,
-				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, order: 4 },
+				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, order: 2 },
 				run: (workspace: SlidesWorkspace) => workspace.pages.showPreview(true),
 			},
 		]) {
@@ -85,7 +73,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 		this._register(this.pages.onDidChangePresentation(visible => this.setToolbarActive(!visible)));
 		const tools = this.tools = this.editor.getContribution<SlidesTools>(SlidesTools.id)!;
 		tools.pages = this.pages;
-		this.editor.usePageView(this.pages, () => this.addSlide());
+		this.editor.usePageView({ pages: this.pages, add: () => this.addSlide(), scroll: wheel => this.view.scroll(wheel) });
 		this.view = this._register(new SlidesView(this.editor, this.pages, contextKeyService));
 		this.editorToolbarOptions = {
 			contextKeyService,
@@ -158,17 +146,6 @@ class SlidesWorkspace extends CanvasWorkspace {
 			}
 		}));
 	}
-	private reorder(offset: number): void {
-		const shapes = [...this.document.model.value.shapes];
-		const frames = this.pages.frames;
-		const index = frames.findIndex(frame => frame.id === this.pages.selectedId);
-		const adjacent = frames[index + offset];
-		if (!adjacent || index < 0) { return; }
-		const source = shapes.indexOf(frames[index]);
-		const target = shapes.indexOf(adjacent);
-		[shapes[source], shapes[target]] = [shapes[target], shapes[source]];
-		this.document.model.applyEdit(shapes);
-	}
 	protected override bindToolbarContext(contextKeys: IContextKeyService): () => void {
 		const earlier = CanMoveSlideEarlier.bindTo(contextKeys);
 		const later = CanMoveSlideLater.bindTo(contextKeys);
@@ -213,7 +190,7 @@ registerCanvasWorkspace({
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides),
 	description: localize('sessions.artifacts.slides.description', 'Build a slide deck, arrange pages and present your work.'),
 	icon: creationIcons.slides,
-	help: localize('sessions.artifacts.slides.help', 'Add slide creates a 16:9 slide. Use the thumbnails or Pages to switch slides. View switches between one slide and a grid and controls thumbnails, speaker notes, rulers and zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. Move slide earlier and Move slide later change presentation order and support Undo. During a presentation use Left and Right to change slides and Escape to return to editing.'),
+	help: localize('sessions.artifacts.slides.help', 'Add slide creates a 16:9 slide. Use the thumbnails or Pages to switch slides. View switches between one slide and a grid and controls thumbnails, speaker notes, rulers and zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. In fit mode, scroll up or down on the canvas to change slides. The canvas context menu offers Move slide earlier and Move slide later. Undo restores the previous order. During a presentation, scroll or use Left and Right to change slides and press Escape to return to editing.'),
 }, SlidesWorkspace);
 
 registerCanvasDocument('slides', () => getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides));

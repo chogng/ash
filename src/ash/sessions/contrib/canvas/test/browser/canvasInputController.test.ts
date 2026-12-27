@@ -24,20 +24,38 @@ function createInputFixture() {
 		update: input => { calls.push(`update:${input.world.x},${input.world.y}`); },
 		end: () => { calls.push('end'); },
 		cancel: () => { calls.push('cancel'); },
-		canNavigate: () => true,
 	};
 	const viewport = new CanvasViewport();
 	viewport.panBy(10, 20);
 	viewport.zoomAt({ x: 10, y: 20 }, 2);
 	const input = new CanvasInputController({ domNode, focus: () => domNode.focus(), applyTransform: () => { } }, viewport, participant);
 	return {
-		input, calls,
+		input, calls, participant, viewport,
+		scroll(): void {
+			domNode.dispatchEvent(new browser.window.WheelEvent('wheel', { deltaY: 3, deltaMode: 1, cancelable: true }));
+		},
 		fire(type: string, pointerId = 1): void {
 			domNode.dispatchEvent(new browser.window.PointerEvent(type, { pointerId, button: 0, isPrimary: true, clientX: 50, clientY: 60, cancelable: true }));
 		},
 		dispose: toDisposable(() => { input.dispose(); browser.window.close(); }),
 	};
 }
+
+test('Canvas lets the participant consume normalized wheel input outside a drag', () => {
+	const fixture = createInputFixture();
+	using cleanup = fixture.dispose;
+	fixture.participant.handleWheel = (wheel, action) => {
+		fixture.calls.push(`${action}:${wheel.deltaY}`);
+		return true;
+	};
+	fixture.fire('pointerdown');
+	fixture.scroll();
+	assert.deepEqual(fixture.calls, []);
+	fixture.fire('pointerup');
+	fixture.scroll();
+	assert.deepEqual(fixture.calls, ['end', 'pan:48']);
+	assert.equal(fixture.viewport.panY, 20);
+});
 
 test('Canvas completes the captured edit once and ignores other pointers and capture release', () => {
 	const fixture = createInputFixture();

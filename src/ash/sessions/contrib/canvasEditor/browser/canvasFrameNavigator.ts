@@ -96,7 +96,7 @@ export class CanvasFrameNavigator extends Disposable {
 		this.frameId = id;
 		this.selectionChange.fire();
 	}
-	private move(offset: number): void {
+	public move(offset: number): void {
 		const frames = this.frames;
 		const index = frames.findIndex(frame => frame.id === this.frameId);
 		const frame = frames[index + offset];

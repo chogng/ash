@@ -1,5 +1,5 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
+import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { CanvasViewport } from '../common/canvasViewport.js';
 import type { CanvasPoint } from '../common/canvasGeometry.js';
@@ -31,7 +31,8 @@ export interface CanvasInputParticipant {
 	update(input: CanvasPointerInput): void;
 	end(input: CanvasPointerInput): void;
 	cancel(): void;
-	canNavigate(action: 'zoom' | 'pan'): boolean;
+	/** Return true to consume the wheel input without changing the viewport. */
+	handleWheel?(wheel: IMouseWheelEvent, action: 'zoom' | 'pan'): boolean;
 }
 
 interface CanvasInputHost {
@@ -78,7 +79,7 @@ export class CanvasInputController extends Disposable {
 	private handleWheel(event: WheelEvent): void {
 		const wheel = new StandardWheelEvent(event);
 		const zoom = wheel.ctrlKey || wheel.metaKey;
-		if (this.isGesturing || !this.participant.canNavigate(zoom ? 'zoom' : 'pan')) { event.preventDefault(); return; }
+		if (this.isGesturing || this.participant.handleWheel?.(wheel, zoom ? 'zoom' : 'pan')) { wheel.stop(); return; }
 		if (zoom) { this.viewport.zoomAt(this.toViewportPoint(event), Math.exp(-wheel.deltaY * WHEEL_ZOOM_SENSITIVITY)); }
 		else if (wheel.shiftKey && !wheel.deltaX && this.participant.shiftWheelPansHorizontally) { this.viewport.panBy(-wheel.deltaY, 0); }
 		else { this.viewport.panBy(-wheel.deltaX, -wheel.deltaY); }

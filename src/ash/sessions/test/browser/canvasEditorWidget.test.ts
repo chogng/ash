@@ -2030,33 +2030,67 @@ test('Slides inserts editable tables on the current page and preserves all ten s
 	assert.equal(notes.value, '');
 });
 
-test('Artifacts Slides order and Brand variants use their own complete undo history', () => {
+test('Slides scrolls one page per trackpad gesture or wheel notch without editing the deck', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Slides);
+	for (let index = 0; index < 4; index++) fixture.click('Add slide');
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const version = model.version;
+	const ids = model.value.shapes.map(shape => shape.id);
+	const current = () => editor.domNode.querySelector('.ash-sessions-design-shapes > svg')!.getAttribute('data-shape-id');
+	const viewport = editor.domNode.querySelector('.ash-canvas-viewport')!;
+	const scroll = (timeStamp: number, deltaY: number, init: WheelEventInit = {}) => {
+		const event = new browser.window.WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true, ...init });
+		Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+		viewport.dispatchEvent(event);
+		assert.equal(event.defaultPrevented, true);
+	};
+	scroll(0, 120);
+	scroll(10, -120, { shiftKey: true });
+	scroll(20, -120, { ctrlKey: true });
+	scroll(30, -60, { deltaX: 100 });
+	scroll(40, -3);
+	assert.equal(current(), ids[3]);
+	scroll(50, -12);
+	scroll(60, -13);
+	assert.equal(current(), ids[2]);
+	for (const [i, delta] of [-17, -40, -40, -24, -18, -8, -2].entries()) scroll(70 + i * 20, delta);
+	assert.equal(current(), ids[2]);
+	scroll(400, -32);
+	assert.equal(current(), ids[1]);
+	scroll(410, 30);
+	assert.equal(current(), ids[2]);
+	for (const index of [1, 0, 0]) {
+		scroll(500, -1, { deltaMode: 1 });
+		assert.equal(current(), ids[index]);
+	}
+	assert.equal(model.version, version);
+	assert.deepEqual(model.value.shapes.map(shape => shape.id), ids);
+});
+
+test('Artifacts Slides order and Brand variants use their own complete undo history', async () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Slides);
 	assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
-	const toolbar = fixture.page.editorToolbarElement.querySelector('.ash-artifact-title-actions > .ash-toolbar')!;
-	const earlier = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.earlier"] button')!;
-	const later = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.later"] button')!;
-	assert.equal(earlier().disabled, true);
-	assert.equal(later().disabled, true);
+	const toolbar = fixture.page.editorToolbarElement;
 	fixture.click('Add slide');
 	fixture.click('Add slide');
+	const editor = fixture.editors.activeEditor.get()!;
+	assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.slides.earlier"], [data-action-id="sessions.artifacts.slides.later"]'), null);
 	const slides = fixture.copies.getDocument(ArtifactWorkspaceId.Slides).model;
 	const order = slides.value.shapes.map(shape => shape.id);
 	assert.deepEqual(slides.value.shapes.map(shape => [shape.width, shape.height]), [[1280, 720], [1280, 720]]);
-	assert.equal(earlier().disabled, false);
-	assert.equal(later().disabled, true);
-	fixture.click('Move slide earlier');
+	await fixture.runCommand('sessions.artifacts.slides.earlier', editor);
 	assert.deepEqual(slides.value.shapes.map(shape => shape.id), [...order].reverse());
-	assert.equal(earlier().disabled, true);
-	assert.equal(later().disabled, false);
+	await fixture.runCommand('sessions.artifacts.slides.earlier', editor);
+	assert.deepEqual(slides.value.shapes.map(shape => shape.id), [...order].reverse());
 	fixture.click('Present');
 	const preview = fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
 	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
 	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape' }));
 	assert.equal(preview.hidden, true);
-	assert.equal(earlier().disabled, false);
-	assert.equal(later().disabled, true);
+	assert.equal(editor.domNode.querySelector('.ash-sessions-design-shapes > svg')!.getAttribute('data-shape-id'), order[0]);
 	slides.undo();
 	assert.deepEqual(slides.value.shapes.map(shape => shape.id), order);
 	fixture.openMode(ArtifactWorkspaceId.Brand);

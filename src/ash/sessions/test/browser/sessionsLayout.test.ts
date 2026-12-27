@@ -5189,7 +5189,10 @@ suite('sessions browser component', () => {
 		await expect(slide.locator('path[data-shape-id]')).toHaveCount(1);
 		await items.first().press('ArrowDown');
 		await expect(items.nth(1)).toBeFocused();
-		await page.getByRole('button', { name: 'Move slide earlier' }).click();
+		await expect(page.locator('.ash-artifact-editor-header').getByRole('button', { name: /Move slide (earlier|later)/ })).toHaveCount(0);
+		await canvas.press('Shift+F10');
+		await expect(page.getByRole('menuitem', { name: 'Move slide later' })).toBeDisabled();
+		await page.getByRole('menuitem', { name: 'Move slide earlier' }).click();
 		await expect(items.first()).toHaveAttribute('aria-current', 'page');
 		await expect(slide.locator('svg[data-shape-id]')).toHaveCount(10);
 		await page.getByRole('button', { name: 'Present', exact: true }).click();
