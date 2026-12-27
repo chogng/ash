@@ -1,3 +1,8 @@
+import { AgentHostQuestionAnswerCompletions } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/agentHostQuestionAnswerCompletions.js';
+import { AgentHostInputCompletions } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/agentHostInputCompletions.js';
+import { IChatSessionsService } from '../../../src/ash/workbench/contrib/chat/common/chatSessionsService.js';
+import { ChatSessionsService } from '../../../src/ash/workbench/contrib/chat/browser/chatSessions/chatSessions.contribution.js';
+import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../src/ash/workbench/common/contributions.js';
 import '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../src/ash/platform/dialogs/common/dialogs.js';
@@ -198,6 +203,7 @@ declare global {
 		showResultReview(markdown?: string): void;
 		commandExplanations(): readonly { readonly resource: string; readonly command: string; readonly aborted: boolean; }[];
 		triggerInputSuggestions(): Promise<unknown>;
+		completionProviderRevision(): number;
 		hostCompletionRequests(): readonly { text: string; offset: number; }[];
 		setInputReadOnly(readOnly: boolean): void;
 		setAgent(agent: ChatInputState['selectedAgent']): void;
@@ -341,7 +347,7 @@ const composerWidget = {
 	cancelTranscriptProgress: () => { queueEvents.push({ kind: 'interrupt' }); return true; },
 	acceptInput: ((text, options) => part.acceptInput(text, options)) satisfies IChatWidget['acceptInput'],
 } as unknown as IChatWidget;
-services.registerInstance(IChatWidgetService, { get lastFocusedWidget() { return composerWidget; }, getAllWidgets: () => [composerWidget] } as unknown as IChatWidgetService);
+services.registerInstance(IChatWidgetService, { get lastFocusedWidget() { return composerWidget; }, getAllWidgets: () => [composerWidget], getWidgetByInputUri: (uri: URI) => part.inputUri.toString() === uri.toString() ? composerWidget : undefined } as unknown as IChatWidgetService);
 if (!services.has(IActionViewItemService)) {
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)![1];
 	services.registerSingleton(IActionViewItemService, () => services.createInstance(descriptor) as IActionViewItemService);
@@ -928,6 +934,11 @@ services.registerInstance(IFileTextModelService, {
 });
 services.registerInstance(ISearchService, resources.add(services.createInstance(SearchService)));
 registerTestWorkbenchHostServices(services, createDisconnectedRendererApi());
+services.registerSingleton(IChatSessionsService, () => services.createInstance(ChatSessionsService));
+const completionContributions = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, [
+	AgentHostInputCompletions.ID, AgentHostQuestionAnswerCompletions.ID,
+]));
+await completionContributions.advance(WorkbenchPhase.Eventually);
 services.registerInstance(IPathService, services.createInstance(BrowserPathService));
 
 const submission = document.createElement('output');
@@ -1274,6 +1285,7 @@ window.ashChatInputIntegration = {
 		return result;
 	},
 	triggerInputSuggestions: () => Promise.resolve(CommandsRegistry.getCommand('editor.action.triggerSuggest')!(services)),
+	completionProviderRevision: () => languageFeatures.completionProvider.providerCatalog.revision,
 	hostCompletionRequests: () => [...hostCompletionRequests],
 	setInputReadOnly: readOnly => inlineEditor!.setReadOnly(readOnly),
 	openWorkspace: async () => services.invokeFunction(CommandsRegistry.getCommand(OpenWorkspacePickerAction.ID)!),

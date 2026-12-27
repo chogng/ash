@@ -157,8 +157,8 @@ test('workbench contributions start once at their declared phases', async () => 
 		using host = registry.createHost(services);
 		host.advance(WorkbenchPhase.BlockStartup);
 		host.advance(WorkbenchPhase.BlockRestore);
-		host.advance(WorkbenchPhase.AfterRestored);
-		host.advance(WorkbenchPhase.AfterRestored);
+		await host.advance(WorkbenchPhase.AfterRestored);
+		await host.advance(WorkbenchPhase.AfterRestored);
 		await host.workspaceRestored();
 		assert.deepEqual(calls, ['startup:ready', 'restored', 'workspace:restored']);
 	}
@@ -171,7 +171,69 @@ test('workbench contributions start once at their declared phases', async () => 
 	]);
 });
 
-test('a constructor contribution resolves window services at its phase and releases its own instance', () => {
+test('idle batches yield, finish restored contributions first and cancel on window disposal', async () => {
+	const callbacks = new Map<number, IdleRequestCallback>();
+	const timeouts: number[] = [];
+	const previousRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestIdleCallback');
+	const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelIdleCallback');
+	const run = (remaining: number) => {
+		assert.equal(callbacks.size, 1);
+		const [id, callback] = callbacks.entries().next().value!;
+		callbacks.delete(id);
+		callback({ didTimeout: remaining === 0, timeRemaining: () => remaining });
+	};
+	try {
+		Object.defineProperty(globalThis, 'requestIdleCallback', {
+			configurable: true, value: (callback: IdleRequestCallback, options: IdleRequestOptions) => {
+				const id = timeouts.push(options.timeout!);
+				callbacks.set(id, callback);
+				return id;
+			}
+		});
+		Object.defineProperty(globalThis, 'cancelIdleCallback', { configurable: true, value: (id: number) => callbacks.delete(id) });
+		using services = new InstantiationService();
+		using registrations = new DisposableStore();
+		const registry = new WorkbenchContributionRegistry();
+		const calls: string[] = [];
+		for (const [id, phase] of [
+			['late', WorkbenchPhase.Eventually],
+			['first', WorkbenchPhase.AfterRestored],
+			['second', WorkbenchPhase.AfterRestored],
+			['third', WorkbenchPhase.AfterRestored],
+		] as const) {
+			registrations.add(registry.register(id, phase, () => {
+				calls.push(id);
+				return new DisposableStore();
+			}));
+		}
+		using host = registry.createHost(services);
+		const restored = host.advance(WorkbenchPhase.AfterRestored);
+		const eventually = host.advance(WorkbenchPhase.Eventually);
+		assert.deepEqual(calls, []);
+		run(0);
+		assert.deepEqual(calls, ['first']);
+		run(10);
+		await restored;
+		assert.deepEqual(calls, ['first', 'second', 'third']);
+		assert.deepEqual(timeouts, [500, 500, 3000]);
+		run(10);
+		await eventually;
+		assert.deepEqual(calls, ['first', 'second', 'third', 'late']);
+		using closing = registry.createHost(services);
+		const pending = closing.advance(WorkbenchPhase.Eventually);
+		closing.dispose();
+		await pending;
+		assert.equal(callbacks.size, 0);
+		assert.equal(calls.length, 4);
+	} finally {
+		if (previousRequest) Object.defineProperty(globalThis, 'requestIdleCallback', previousRequest);
+		else Reflect.deleteProperty(globalThis, 'requestIdleCallback');
+		if (previousCancel) Object.defineProperty(globalThis, 'cancelIdleCallback', previousCancel);
+		else Reflect.deleteProperty(globalThis, 'cancelIdleCallback');
+	}
+});
+
+test('a constructor contribution resolves window services at its phase and releases its own instance', async () => {
 	const service = createServiceIdentifier<string>('test.contributionWindow');
 	const id = 'test.constructorContribution';
 	const calls: string[] = [];
@@ -197,7 +259,7 @@ test('a constructor contribution resolves window services at its phase and relea
 	assert.deepEqual(calls, []);
 	mainHost.advance(WorkbenchPhase.BlockRestore);
 	auxiliaryHost.advance(WorkbenchPhase.BlockRestore);
-	auxiliaryHost.advance(WorkbenchPhase.AfterRestored);
+	await auxiliaryHost.advance(WorkbenchPhase.AfterRestored);
 	assert.deepEqual(calls, ['start:main', 'start:auxiliary']);
 	auxiliaryHost.dispose();
 	assert.deepEqual(calls, ['start:main', 'start:auxiliary', 'dispose:auxiliary']);
@@ -212,11 +274,11 @@ test('a constructor contribution resolves window services at its phase and relea
 		failures.push(error.message);
 	}, [id]);
 	missingHost.advance(WorkbenchPhase.BlockRestore);
-	missingHost.advance(WorkbenchPhase.AfterRestored);
+	await missingHost.advance(WorkbenchPhase.AfterRestored);
 	assert.deepEqual(failures, ['Unknown service: test.contributionWindow']);
 });
 
-test('a product window starts only its selected contributions and rejects missing declarations', () => {
+test('a product window starts only its selected contributions and rejects missing declarations', async () => {
 	using services = new InstantiationService();
 	const registry = new WorkbenchContributionRegistry();
 	const calls: string[] = [];
@@ -228,15 +290,15 @@ test('a product window starts only its selected contributions and rejects missin
 		return toDisposable(() => calls.push('dispose'));
 	});
 	{
-		using host = registry.createHost(services, error => { throw error; }, ['test.sessions']);
-		host.advance(WorkbenchPhase.Eventually);
+		using host = registry.createHost(services, error => { throw error; }, ['test.sessions', 'test.sessions']);
+		await host.advance(WorkbenchPhase.Eventually);
 		assert.deepEqual(calls, ['start']);
 	}
 	assert.deepEqual(calls, ['start', 'dispose']);
 	assert.throws(() => registry.createHost(services, undefined, ['test.missing']), /Unknown workbench contribution/);
 });
 
-test('startup timing wraps each blocking constructor once and leaves later phases unmeasured', () => {
+test('startup timing wraps each blocking constructor once and leaves later phases unmeasured', async () => {
 	using services = new InstantiationService();
 	const registry = new WorkbenchContributionRegistry();
 	const calls: string[] = [];
@@ -260,8 +322,8 @@ test('startup timing wraps each blocking constructor once and leaves later phase
 		calls.push(`${id}/${phase}`);
 		return construct();
 	});
-	host.advance(WorkbenchPhase.AfterRestored);
-	host.advance(WorkbenchPhase.Eventually);
+	await host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.Eventually);
 	assert.deepEqual(calls, ['test.early/1', 'early', 'failed', 'test.restore/2', 'restore', 'later']);
 });
 

@@ -102,6 +102,7 @@ class RepositoryFixture extends Disposable {
 			onDidChangeWidgets: Event.None,
 			onDidChangeFocusedSession: Event.None,
 			get lastFocusedWidget() { return fixture.currentWidget; },
+			getWidgetByInputUri: () => undefined,
 			getAllWidgets: () => this.currentWidget ? [this.currentWidget] : [],
 			register: () => { throw new Error('Unexpected widget registration'); },
 		});
@@ -117,7 +118,6 @@ class RepositoryFixture extends Disposable {
 		this.services.registerInstance(IImageResizeService, { _serviceBrand: undefined, resizeImage: async () => assert.fail('Unexpected image attachment') });
 		this.services.registerInstance(IChatAttachmentResolveService, this.services.createInstance(ChatAttachmentResolveService));
 		this.host = this._register(WorkbenchContributionsRegistry.createHost(this.services, error => { throw error; }, ['workbench.contrib.githubFileSystemProvider']));
-		this.host.advance(WorkbenchPhase.AfterRestored);
 	}
 }
 
@@ -126,6 +126,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('directory metadata, exact bytes and case-sensitive failures share one immutable tree', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		assert.equal(fixture.files.hasProvider(root), true);
 		const children = await fixture.files.readDirectory(root);
 		assert.deepEqual(children.map(entry => [entry.name, entry.kind]).sort(), [['README.md', FileKind.File], ['node_modules', FileKind.Directory], ['src', FileKind.Directory]]);
@@ -142,6 +143,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('Workbench filename search handles fuzzy ranking, glob intersection, exclusions, limits and native roots', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		const query = { type: QueryType.File as const, folderQueries: [{ folder: root }], filePattern: 'main ts', sortByScore: true };
 		assert.deepEqual((await fixture.search.fileSearch(query)).results.map(result => result.resource.path.slice(root.path.length + 1)), ['src/main.ts', 'src/main.test.ts']);
 		const glob = await fixture.search.fileSearch({ ...query, filePattern: '**/*.ts', shouldGlobMatchFilePattern: true, includePattern: { 'src/**': true }, excludePattern: { '**/*.test.ts': true } });
@@ -163,6 +165,7 @@ suite('GitHub virtual repository production registration', () => {
 	for (const source of ['URI', 'clone URL']) {
 		test(`the registered browse command opens the selected virtual file read-only from a ${source}`, async () => {
 			using fixture = new RepositoryFixture();
+			await fixture.host.advance(WorkbenchPhase.AfterRestored);
 			using accepted = new Emitter<{ inBackground: boolean; }>();
 			using hidden = new Emitter<void>();
 			using changes = new Emitter<string>();
@@ -200,6 +203,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('result actions capture GitHub text in the current draft without opening or sending it', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		using composer = new ChatAttachmentModel();
 		using picker = new RepositoryPicker();
 		const prior: ChatContextAttachment = { id: 'prior', kind: 'file', name: 'prior.txt', resolve: async () => ({ name: 'prior.txt', content: 'Keep existing context' }) };
@@ -235,6 +239,7 @@ suite('GitHub virtual repository production registration', () => {
 	for (const cancellation of ['picker', 'conversation', 'account'] as const) {
 		test(`${cancellation} cancellation cannot attach a late GitHub response to another draft`, async () => {
 			using fixture = new RepositoryFixture();
+			await fixture.host.advance(WorkbenchPhase.AfterRestored);
 			using composer = new ChatAttachmentModel();
 			using replacement = new ChatAttachmentModel();
 			using picker = new RepositoryPicker();
@@ -266,6 +271,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('AI-disabled results omit the context action and a failed read preserves the draft', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		using composer = new ChatAttachmentModel();
 		using picker = new RepositoryPicker();
 		fixture.currentWidget = testWidget(composer);
@@ -293,6 +299,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('account changes cancel old reads, clear cached private metadata and cannot poison replacement reads', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		const pending = new DeferredPromise<GitHubRepositoryTree>();
 		const started = new DeferredPromise<void>();
 		fixture.loadTree = () => { void started.complete(); return pending.p; };
@@ -314,6 +321,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('search cancellation returns promptly and contribution disposal removes routing and cancels reads', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		const pending = new DeferredPromise<GitHubRepositoryTree>();
 		const started = new DeferredPromise<void>();
 		fixture.loadTree = () => { void started.complete(); return pending.p; };
@@ -331,6 +339,7 @@ suite('GitHub virtual repository production registration', () => {
 
 	test('repository errors and command labels use the selected non-default language', async () => {
 		using fixture = new RepositoryFixture();
+		await fixture.host.advance(WorkbenchPhase.AfterRestored);
 		fixture.accounts = [];
 		setNlsMessages('zh-CN', translatedGitHub);
 		try {

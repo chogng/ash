@@ -39,6 +39,7 @@ class Fixture extends Disposable {
 		const fixture = this;
 		this.services.registerInstance(IChatWidgetService, {
 			get lastFocusedWidget() { return fixture.widget; },
+			getWidgetByInputUri: () => undefined,
 			getAllWidgets: () => [...(fixture.widget ? [fixture.widget] : []), ...fixture.additionalWidgets],
 			onDidChangeWidgets: Event.None,
 			onDidChangeFocusedSession: Event.None,

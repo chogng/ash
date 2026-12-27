@@ -108,7 +108,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 			revealHorizontalRightPadding: CHAT_INPUT_CARET_INSET,
 			lineWrapping: EditorLineWrapping.On,
 			wrappingStrategy: 'advanced',
-			tabFocusMode: this.tabFocusMode,
+			tabFocusMode: this.tabFocusMode, tabCompletion: 'on',
 			contributionIds,
 			// Plain-text hosts do not activate the full editor feature package.
 			contributions: [{ id: PlaceholderTextContribution.ID, ctor: PlaceholderTextContribution, instantiation: EditorContributionInstantiation.Eager }],

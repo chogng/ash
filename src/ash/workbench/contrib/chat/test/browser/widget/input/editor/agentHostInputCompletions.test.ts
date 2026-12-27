@@ -1,3 +1,11 @@
+import { createChatInputUri } from '../../../../../browser/widget/input/chatInputEditorRegistry.js';
+import { IChatSessionsService } from '../../../../../common/chatSessionsService.js';
+import { ChatSessionsService } from '../../../../../browser/chatSessions/chatSessions.contribution.js';
+import { AgentHostQuestionAnswerCompletions } from '../../../../../browser/widget/input/editor/agentHostQuestionAnswerCompletions.js';
+import { CHAT_QUESTION_ANSWER_SCHEME } from '../../../../../browser/widget/chatContentParts/chatQuestionAnswerEditor.js';
+import { ChatSessionContentProvider } from '../../../../../browser/chatSessions/chatSession.js';
+import { LocalChatSessionUri } from '../../../../../common/model/chatUri.js';
+import { IChatWidgetService, type IChatWidget } from '../../../../../browser/chat.js';
 import { CancellationTokenSource, CancellationToken } from '../../../../../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -17,16 +25,16 @@ import { InstantiationService } from '../../../../../../../../platform/instantia
 import { IAgentHostInputCompletionService } from '../../../../../../../../platform/agentHost/common/agentService.js';
 import type { AgentHostInputCompletionItem } from '../../../../../../../../platform/agentHost/common/agent.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../../../../../platform/workspace/common/workspace.js';
-import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from '../../../../../browser/widget/input/editor/agentHostInputCompletions.js';
+import { AgentHostInputCompletions } from '../../../../../browser/widget/input/editor/agentHostInputCompletions.js';
 import { SkillSelectorCatalog, toSkillSelectors } from '../../../../../common/skillSelectors.js';
 
 suite('AgentHostInputCompletions', () => {
 	const resource = URI.parse('vscode-remote://ssh-remote+test/project/src/main.ts');
 	const file: AgentHostInputCompletionItem = { label: '#src/main.ts', insertText: '#src/main.ts ', start: 7, end: 17, preselect: true, value: { kind: 'resource', resource, isDirectory: false } };
-	function fixture(resources: DisposableStore, complete: IAgentHostInputCompletionService['complete'], capabilities: Pick<AgentHostInputCompletionHost, 'skills' | 'fallbackSkills'> = { skills: true }) {
+	async function fixture(resources: DisposableStore, complete: IAgentHostInputCompletionService['complete'], skills: SkillSelectorCatalog | false = new SkillSelectorCatalog()) {
 		const services = resources.add(new InstantiationService());
 		const features = resources.add(new LanguageFeaturesService());
-		const model = resources.add(new TextModel('Review #src/ma.ts after', { languageId: 'ash-chat-input' }));
+		const model = resources.add(new TextModel('Review #src/ma.ts after', { languageId: 'ash-chat-input', resource: createChatInputUri() }));
 		const changes = resources.add(new Emitter<void>());
 		const connection = resources.add(new Emitter<void>());
 		let workspace: IWorkspace = { id: 'workspace', folders: [{ id: 'authorized-dir', name: 'project', index: 0, uri: URI.parse('vscode-remote://ssh-remote+test/project') }] };
@@ -37,17 +45,24 @@ suite('AgentHostInputCompletions', () => {
 		services.registerInstance(ILanguageFeaturesService, features);
 		services.registerInstance(IAgentHostInputCompletionService, { complete, onDidChangeConnection: connection.event, getTriggerCharacters: () => triggers });
 		services.registerInstance(IWorkspaceContextService, { getWorkspace: () => workspace, onDidChangeWorkspace: changes.event } as unknown as IWorkspaceContextService);
-		const completions = resources.add(services.createInstance(AgentHostInputCompletions, model, {
-			...capabilities,
-			currentLifecycle: () => lifecycle.signal, getContext: () => ({ sessionId: 'session', threadId: 'thread' }),
-			isEnabled: () => enabled, acceptSkill: skill => { accepted.push(skill); },
-			acceptResource: async (resource, directory, range) => { accepted.push([resource, directory, { start: range.start, end: range.end }]); },
-		} satisfies AgentHostInputCompletionHost));
-		completions.register();
-		const provider = features.completionProvider.getProviders('ash-chat-input', createLanguageCompletionInvokeContext())[0]!;
+		const widget = {
+			input: {
+				inputEditor: { getModel: () => model },
+				completionSkills: skills || undefined,
+				get inputSignal() { return lifecycle.signal; },
+				get completionSessionResource() { return enabled ? LocalChatSessionUri.forSession('session', 'thread') : undefined; },
+				captureSkill: (skill: unknown) => { accepted.push(skill); },
+				acceptResourceCompletion: async (resource: URI, directory: boolean, range: { start: number; end: number; }) => { accepted.push([resource, directory, range]); },
+			}
+		} as unknown as IChatWidget;
+		services.registerInstance(IChatWidgetService, { getWidgetByInputUri: (uri: URI) => uri.toString() === model.uri.toString() ? widget : undefined } as IChatWidgetService);
+		services.registerSingleton(IChatSessionsService, () => services.createInstance(ChatSessionsService));
+		const completions = resources.add(services.createInstance(AgentHostInputCompletions));
+		await Promise.resolve();
 		const request = (): LanguageCompletionProviderRequest => ({ languageId: 'ash-chat-input', resource: model.uri, position: new Position(1, 15), requestId: 1, snapshot: model.createVersionedSnapshot(), context: createLanguageCompletionInvokeContext() });
 		return {
-			model, provider, request, accepted, completions, features,
+			model, request, accepted, completions, features, services,
+			get provider() { return features.completionProvider.getProviders('ash-chat-input', createLanguageCompletionInvokeContext(), model)[0]!; },
 			changeTriggers: (value: string[]) => { triggers = value; connection.fire(); },
 			disable: () => { enabled = false; }, reconnect: () => connection.fire(),
 			switchDraft: () => { lifecycle.abort(); lifecycle = new AbortController(); },
@@ -55,23 +70,81 @@ suite('AgentHostInputCompletions', () => {
 		};
 	}
 
+	test('answer providers follow scheme capabilities and discard removed or superseded registrations', async () => {
+		using resources = new DisposableStore();
+		const value = await fixture(resources, async () => assert.fail('wrong session provider'));
+		const sessions = value.services.get(IChatSessionsService);
+		const answers = resources.add(value.services.createInstance(AgentHostQuestionAnswerCompletions));
+		const changed = resources.add(new Emitter<void>());
+		const first = new DeferredPromise<readonly string[]>();
+		let triggers = first.p;
+		const session = URI.parse('test-host:/session-1');
+		const document = resources.add(new TextModel('#src', {
+			resource: URI.from({ scheme: CHAT_QUESTION_ANSWER_SCHEME, path: '/x', query: session.toString() }),
+			isForSimpleWidget: true,
+		}));
+		const service = resources.add(new LanguageCompletionService(document, value.features.completionProvider));
+		const calls: string[] = [];
+		const registration = resources.add(sessions.registerChatSessionContentProvider(session.scheme, Object.assign(
+			new ChatSessionContentProvider(async () => []), {
+			onDidChangeChatInputCompletionTriggerCharacters: changed.event,
+			provideChatInputCompletionTriggerCharacters: () => triggers,
+			provideChatInputCompletions: async (resource: URI) => {
+				calls.push(resource.toString());
+				return { items: [{ insertText: '#src/main.ts ', start: new Position(1, 1), end: new Position(1, 5), attachment: { kind: 'resource' as const, uri: resource } }] };
+			},
+		},
+		)));
+		const supports = (key: string) => service.supportsTriggerCharacter(document.getLanguageId(), key);
+		triggers = Promise.resolve(['!']);
+		changed.fire();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(supports('!'), true);
+		await first.complete(['~']);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(supports('~'), false);
+		await service.request(document.getLanguageId(), new Position(1, 5), createLanguageCompletionInvokeContext());
+		assert.deepEqual(calls, []);
+		triggers = Promise.resolve(['#']);
+		changed.fire();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(supports('!'), false);
+		await service.request(document.getLanguageId(), new Position(1, 5), createLanguageCompletionInvokeContext());
+		assert.deepEqual(calls, [session.toString()]);
+		assert.equal(service.results.result!.value.suggestions[0]!.command, undefined);
+		const pending = new DeferredPromise<readonly string[]>();
+		triggers = pending.p;
+		changed.fire();
+		registration.dispose();
+		await pending.complete(['!']);
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(supports('!'), false);
+		answers.dispose();
+		assert.equal(supports('#'), false);
+	});
+
 	test('requires the host domain service during production construction', () => {
 		using services = new InstantiationService();
 		using features = new LanguageFeaturesService();
-		using model = new TextModel('', { languageId: 'ash-chat-input' });
 		services.registerInstance(ILanguageFeaturesService, features);
-		assert.throws(() => services.createInstance(AgentHostInputCompletions, model, { skills: true, currentLifecycle: () => new AbortController().signal, getContext: () => ({}), isEnabled: () => true, acceptSkill: () => { }, acceptResource: async () => { } }), /Unknown service: agentHostInputCompletionService/u);
+		assert.throws(() => services.createInstance(ChatSessionsService), /Unknown service: agentHostInputCompletionService/u);
 	});
 
 	for (const skills of [false, true]) test(`host discovery keeps resources, excludes slash commands and respects Skills capability (${skills})`, async () => {
 		using resources = new DisposableStore();
 		const skill = { id: { source: 'host', name: 'review' }, version: { type: 'pinnedDigest' as const, digest: 'original' } };
-		const value = fixture(resources, async () => [
+		const catalog = new SkillSelectorCatalog();
+		catalog.setSkills([{ name: 'review', source: 'host', skill, description: 'Review' }]);
+		const value = await fixture(resources, async () => [
 			file,
 			{ ...file, label: '/init', value: { kind: 'command' } },
 			{ ...file, label: '$review', value: { kind: 'skill', skill } },
-		], { skills });
-		assert.deepEqual(value.provider.triggerCharacters, skills ? ['$', '@', '#'] : ['@', '#']);
+		], skills && catalog);
+		assert.deepEqual(value.provider.triggerCharacters, ['$', '@', '#']);
+		value.model.setValue('$rev');
+		const skillResult = await value.provider.provideCompletionItems(value.model, new Position(1, 5), value.request().context, CancellationToken.None);
+		assert.equal(!!skillResult, skills);
+		value.model.setValue('Review #src/ma.ts after');
 		const result = await value.provider.provideCompletionItems(value.model, value.request().position, value.request().context, CancellationToken.None);
 		assert.deepEqual(result?.suggestions.map(item => item.label), skills ? [file.label, '$review'] : [file.label]);
 	});
@@ -79,7 +152,7 @@ suite('AgentHostInputCompletions', () => {
 	test('sends full context and UTF-16 cursor to the host and admits a remote resource without an early edit', async () => {
 		using resources = new DisposableStore();
 		const calls: unknown[] = [];
-		const value = fixture(resources, async request => { calls.push(request); return [file]; });
+		const value = await fixture(resources, async request => { calls.push(request); return [file]; });
 		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));
 		await service.request('ash-chat-input', value.request().position, createLanguageCompletionInvokeContext());
 		const result = service.results.result?.value;
@@ -91,10 +164,31 @@ suite('AgentHostInputCompletions', () => {
 		assert.deepEqual(value.accepted, [[resource, false, { start: 7, end: 17 }]]);
 	});
 
+	test('commands survive editor cloning but cannot attach across drafts or run twice', async () => {
+		using resources = new DisposableStore();
+		const value = await fixture(resources, async () => [file]);
+		const request = value.request();
+		const provider = value.provider;
+		const getCommand = async () => {
+			const result = await provider.provideCompletionItems(value.model, request.position, request.context, CancellationToken.None);
+			return structuredClone(result!.suggestions[0]!.command!);
+		};
+		const retired = await getCommand();
+		value.switchDraft();
+		await provider.executeCompletionCommand!({ ...request, command: retired }, CancellationToken.None);
+		assert.deepEqual(value.accepted, []);
+		const command = await getCommand();
+		await provider.executeCompletionCommand!({ ...request, command }, CancellationToken.None);
+		await provider.executeCompletionCommand!({ ...request, command }, CancellationToken.None);
+		assert.deepEqual(value.accepted, [[resource, false, { start: 7, end: 17 }]]);
+	});
+
 	test('adopts the exact pinned skill after the editor inserts the host replacement', async () => {
 		using resources = new DisposableStore();
 		const skill = { id: { source: 'host', name: 'review' }, version: { type: 'pinnedDigest' as const, digest: 'original' } };
-		const value = fixture(resources, async () => [{ label: '$review', insertText: '$review ', start: 0, end: 4, preselect: true, value: { kind: 'skill', skill } }]);
+		const catalog = new SkillSelectorCatalog();
+		catalog.setSkills([{ name: 'review', source: 'host', skill, description: 'Review' }]);
+		const value = await fixture(resources, async () => [{ label: '$review', insertText: '$review ', start: 0, end: 4, preselect: true, value: { kind: 'skill', skill } }], catalog);
 		value.model.setValue('$rev');
 		const request = { ...value.request(), position: new Position(1, 5) };
 		const result = await value.provider.provideCompletionItems(value.model, request.position, request.context, CancellationToken.None);
@@ -112,16 +206,16 @@ suite('AgentHostInputCompletions', () => {
 			metadata: name === 'guide' ? { 'composer-visibility': 'hidden' } : undefined,
 		})));
 		skills.setSkills(selectors);
-		const value = fixture(resources, async () => selectors.map(({ name, skill }) => ({
+		const value = await fixture(resources, async () => selectors.map(({ name, skill }) => ({
 			label: '$' + name, insertText: '$' + name + ' ', start: 0, end: 1, preselect: false, value: { kind: 'skill', skill },
-		})), { skills: true, fallbackSkills: skills });
+		})), skills);
 		value.model.setValue('$');
 		const complete = async () => {
 			const result = await value.provider.provideCompletionItems(value.model, new Position(1, 2), value.request().context, CancellationToken.None);
 			return result?.suggestions.map(item => [item.label, item.insertText]);
 		};
 		assert.deepEqual(await complete(), [['$notes', '$notes ']]);
-		value.changeTriggers(['#']);
+		await value.changeTriggers(['#']);
 		assert.deepEqual(await complete(), [['$notes', '$notes ']]);
 	});
 
@@ -133,18 +227,18 @@ suite('AgentHostInputCompletions', () => {
 			skill: { id: { name: 'review', source: 'user:skill-source:test' }, version: { type: 'pinnedDigest', digest: 'sha256:review' } }
 		}]);
 		const requests: string[] = [];
-		const value = fixture(resources, async request => { requests.push(request.text); return []; }, { skills: true, fallbackSkills: skills });
+		const value = await fixture(resources, async request => { requests.push(request.text); return []; }, skills);
 		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));
 		const complete = async (text: string) => {
 			value.model.setValue(text);
 			await service.request('ash-chat-input', value.model.getPositionAt(text.length), createLanguageCompletionInvokeContext());
 		};
-		value.changeTriggers(['#']);
+		await value.changeTriggers(['#']);
 		await complete('#attachment:design');
 		await complete('$rev');
 		assert.deepEqual(requests, []);
 		assert.equal(service.results.result?.value.suggestions[0]?.insertText, '$review ');
-		value.changeTriggers(['#', '$']);
+		await value.changeTriggers(['#', '$']);
 		await complete('$review');
 		assert.deepEqual(requests, ['$review']);
 	});
@@ -152,7 +246,7 @@ suite('AgentHostInputCompletions', () => {
 	test('queries the host only for advertised tokens through the production completion service', async () => {
 		using resources = new DisposableStore();
 		const calls: { text: string; offset: number; }[] = [];
-		const value = fixture(resources, async ({ text, offset }) => { calls.push({ text, offset }); return []; });
+		const value = await fixture(resources, async ({ text, offset }) => { calls.push({ text, offset }); return []; });
 		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));
 		const cases: readonly [string, number, boolean][] = [
 			['', 0, false],
@@ -179,15 +273,15 @@ suite('AgentHostInputCompletions', () => {
 	test('uses changed host capabilities to gate tokens, including punctuation triggers', async () => {
 		using resources = new DisposableStore();
 		let queries = 0;
-		const value = fixture(resources, async () => { queries++; return []; });
+		const value = await fixture(resources, async () => { queries++; return []; });
 		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));
 		value.model.setValue('/mcp enable server');
 		for (const triggers of [[], ['#'], ['/']] as const) {
-			value.changeTriggers([...triggers]);
+			await value.changeTriggers([...triggers]);
 			await service.request('ash-chat-input', value.model.getPositionAt(value.model.length), createLanguageCompletionInvokeContext());
 		}
 		assert.equal(queries, 0);
-		value.changeTriggers(['[', ']', '-', '^', '\\']);
+		await value.changeTriggers(['[', ']', '-', '^', '\\']);
 		for (const trigger of ['[', ']', '-', '^', '\\']) {
 			value.model.setValue(`Review ${trigger}source`);
 			await service.request('ash-chat-input', value.model.getPositionAt(value.model.length), createLanguageCompletionInvokeContext());
@@ -198,7 +292,7 @@ suite('AgentHostInputCompletions', () => {
 	test('rejects an outdated input snapshot before querying the host', async () => {
 		using resources = new DisposableStore();
 		let queries = 0;
-		const value = fixture(resources, async () => { queries++; return []; });
+		const value = await fixture(resources, async () => { queries++; return []; });
 		const request = value.request();
 		value.model.setValue('Ordinary text');
 		assert.equal(await value.provider.provideCompletionItems(value.model, request.position, request.context, CancellationToken.None), undefined);
@@ -210,7 +304,7 @@ suite('AgentHostInputCompletions', () => {
 			using resources = new DisposableStore();
 			const pending = new DeferredPromise<readonly AgentHostInputCompletionItem[]>();
 			let backendSignal: AbortSignal | undefined;
-			const value = fixture(resources, async (_request, signal) => { backendSignal = signal; return pending.p; });
+			const value = await fixture(resources, async (_request, signal) => { backendSignal = signal; return pending.p; });
 			const cancellation = new CancellationTokenSource();
 			const request = value.provider.provideCompletionItems(value.model, value.request().position, value.request().context, cancellation.token);
 			if (retirement === 'draft') value.switchDraft();
@@ -224,22 +318,22 @@ suite('AgentHostInputCompletions', () => {
 		});
 	}
 
-	test('replaces the editor trigger catalog when initialization or reconnection changes capabilities', () => {
+	test('replaces the editor trigger catalog when initialization or reconnection changes capabilities', async () => {
 		using resources = new DisposableStore();
-		const value = fixture(resources, async () => []);
+		const value = await fixture(resources, async () => []);
 		const service = resources.add(new LanguageCompletionService(value.model, value.features.completionProvider, { resource: value.model.uri }));
-		value.changeTriggers([]);
+		await value.changeTriggers([]);
 		assert.equal(service.supportsTriggerCharacter('ash-chat-input', '#'), false);
-		value.changeTriggers(['#']);
+		await value.changeTriggers(['#']);
 		assert.equal(service.supportsTriggerCharacter('ash-chat-input', '#'), true);
-		assert.equal(service.supportsTriggerCharacter('ash-chat-input', '$'), false);
+		assert.equal(service.supportsTriggerCharacter('ash-chat-input', '$'), true);
 		assert.equal(value.features.completionProvider.providerCatalog.providers.length, 1);
 	});
 
 	test('ignores other inputs and disabled AI and releases registration', async () => {
 		using resources = new DisposableStore();
 		let queries = 0;
-		const value = fixture(resources, async () => { queries++; return []; });
+		const value = await fixture(resources, async () => { queries++; return []; });
 		using other = new TextModel(value.model.getValue(), { resource: URI.parse('inmemory:/another-input') });
 		assert.equal(await value.provider.provideCompletionItems(other, value.request().position, value.request().context, CancellationToken.None), undefined);
 		value.disable();
@@ -252,6 +346,19 @@ suite('AgentHostInputCompletions', () => {
 
 suite('Agent host completion browser input', () => {
 	const browser = useBrowserTests();
+	test('creating and retiring answer forms never changes the window completion catalog', async () => {
+		const { page } = browser;
+		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');
+		const revision = () => page.evaluate(() => window.ashChatInputIntegration.completionProviderRevision());
+		const before = await revision();
+		await page.evaluate(() => window.ashChatInputIntegration.showQuestions(true));
+		await expect(page.getByRole('textbox', { name: 'Your answer' })).toBeVisible();
+		assert.equal(await revision(), before);
+		await page.evaluate(() => window.ashChatInputIntegration.refresh());
+		await expect(page.getByRole('textbox', { name: 'Your answer' })).toHaveCount(0);
+		assert.equal(await revision(), before);
+	});
+
 	test('answer suggestions insert plain text, keep required validation and never attach or submit a message', async () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?hostInputCompletions&inlineCode&conversationDrop&locale=en');

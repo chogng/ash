@@ -99,7 +99,7 @@ import {
 	toDisposable,
 } from '../../base/common/lifecycle.js';
 import { CancellationError, getErrorMessage, isCancellationError, onUnexpectedError, setUnexpectedErrorHandler } from '../../base/common/errors.js';
-import { DeferredPromise, raceCancellationError } from '../../base/common/async.js';
+import { DeferredPromise, raceCancellationError, RunOnceScheduler, timeout } from '../../base/common/async.js';
 import { assertDefined } from '../../base/common/types.js';
 import { URI } from '../../base/common/uri.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
@@ -1647,12 +1647,23 @@ export class Workbench extends Disposable {
 		if (createWindow) {
 			this._register(createWindow(services));
 		}
-		void lifecycleService.when(LifecyclePhase.Restored).then(() => {
+		// Slow editors must not hold up contributions once the shell is usable.
+		void shellReady.then(async () => {
 			if (this.isDisposed) return;
-			this._register(disposableWindowTimeout(this.ownerWindow, () => {
-				lifecycleService.phase = LifecyclePhase.Eventually;
-			}, 2_000));
-		});
+			const limit = timeout(2000);
+			try {
+				await Promise.race([this.whenRestored, limit]);
+			} finally {
+				limit.cancel();
+				if (!this.isDisposed) {
+					lifecycleService.phase = LifecyclePhase.Restored;
+					const eventuallyPhaseScheduler = this._register(new RunOnceScheduler(() => {
+						this._register(runWhenWindowIdle(this.ownerWindow, () => lifecycleService.phase = LifecyclePhase.Eventually, 2500));
+					}, 2500));
+					eventuallyPhaseScheduler.schedule();
+				}
+			}
+		}).catch(onUnexpectedError);
 		performance.mark('ash.workbench.constructor-done');
 	}
 
@@ -1696,7 +1707,6 @@ export class Workbench extends Disposable {
 		if (this.isDisposed) return;
 		// Persist the fonts used by restored editors before navigation can disconnect this document.
 		saveFontInfo();
-		this.lifecycleService.phase = LifecyclePhase.Restored;
 		performance.mark('ash.workbench.restored');
 		this.logService.trace('lifecycle', 'Workbench restored');
 	}

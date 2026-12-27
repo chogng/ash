@@ -1,3 +1,5 @@
+import { TestConfigurationService } from '../../../../../services/configuration/test/common/testServices.js';
+import { createDisconnectedAgentHostInputCompletionService } from '../../../../../../platform/agentHost/browser/appServerAgentService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise, timeout } from '../../../../../../base/common/async.js';
@@ -42,7 +44,7 @@ function fixture(request: IConnectorService['requestChatSession']) {
 	const changed = lifetime.add(new Emitter<void>());
 	const localChanged = lifetime.add(new Emitter<number>());
 	const accountChanged = lifetime.add(new Emitter<number>());
-	const registry = lifetime.add(new ChatSessionsService());
+	const registry = lifetime.add(new ChatSessionsService(createDisconnectedAgentHostInputCompletionService(), lifetime.add(new TestConfigurationService())));
 	const events = lifetime.add(new Emitter<BrowserViewEvent>());
 	const state = {
 		allow: false, opened: 0, destroyed: 0, commands: [] as BrowserPageCommand[], urls: [] as string[],

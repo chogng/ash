@@ -1,3 +1,5 @@
+import { TestConfigurationService } from '../../../services/configuration/test/common/testServices.js';
+import { createDisconnectedAgentHostInputCompletionService } from '../../../../platform/agentHost/browser/appServerAgentService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Emitter } from '../../../../base/common/event.js';
@@ -40,7 +42,7 @@ function fixture(invoke: (data: Record<string, JsonValue>, signal: AbortSignal) 
 			return invoke((request.payload as { data: Record<string, JsonValue>; }).data, signal);
 		},
 	} as IExtensionHostApi);
-	const registry = lifetime.add(new ChatSessionsService());
+	const registry = lifetime.add(new ChatSessionsService(createDisconnectedAgentHostInputCompletionService(), lifetime.add(new TestConfigurationService())));
 	services.registerInstance(IChatSessionsService, registry);
 	const adapter = lifetime.add(services.createInstance(MainThreadChatSessions, 5000));
 	const update = (handle = registrationId, digest = 'expected', incarnation = source.incarnation) => adapter.update({

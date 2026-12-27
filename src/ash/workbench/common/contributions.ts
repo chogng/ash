@@ -1,5 +1,7 @@
+import { runWhenGlobalIdle, type IdleDeadline } from '../../base/common/async.js';
 import {
 	Disposable,
+	MutableDisposable,
 	type IDisposable,
 	toDisposable,
 } from '../../base/common/lifecycle.js';
@@ -116,7 +118,7 @@ export class WorkbenchContributionRegistry {
 		measureConstruction?: WorkbenchContributionMeasurement,
 	): WorkbenchContributionHost {
 		// Product windows explicitly select their composition from the shared declarations.
-		const registrations = contributionIds === undefined ? [...this.registrations.values()] : contributionIds.map(id => {
+		const registrations = contributionIds === undefined ? [...this.registrations.values()] : [...new Set(contributionIds)].map(id => {
 			const registration = this.registrations.get(id);
 			if (!registration) {
 				throw new Error(`Unknown workbench contribution: ${id}`);
@@ -149,7 +151,9 @@ export class WorkbenchContributionHost extends Disposable {
 	private readonly registrations:
 		readonly IWorkbenchContributionRegistration[];
 	private readonly onError: WorkbenchContributionErrorHandler;
-	private readonly instantiated = new Set<string>();
+	private readonly idle = this._register(new MutableDisposable<IDisposable>());
+	private pendingRestored = Promise.resolve();
+	private pendingEventually = Promise.resolve();
 	private readonly instances: { readonly id: string; readonly contribution: IWorkbenchContribution; }[] = [];
 	private _phase = 0;
 
@@ -172,42 +176,75 @@ export class WorkbenchContributionHost extends Disposable {
 	}
 
 	start(lifecycle: ILifecycleService): void {
-		this._register(lifecycle.onDidChangePhase(phase => this.advance(contributionPhases[phase])));
-		this.advance(contributionPhases[lifecycle.phase]);
+		this._register(lifecycle.onDidChangePhase(phase => { void this.advance(contributionPhases[phase]); }));
+		void this.advance(contributionPhases[lifecycle.phase]);
 	}
 
-	/**
-	 * Instantiates every pending contribution through the requested phase.
-	 */
-	advance(phase: WorkbenchPhase): void {
+	/** Blocking phases finish synchronously. Later phases resolve after the last idle batch. */
+	advance(phase: WorkbenchPhase): Promise<void> {
 		validateWorkbenchPhase(phase);
-		if (phase < this._phase) {
-			throw new Error('Workbench contribution phases cannot move backwards');
+		if (phase < this._phase) throw new Error('Workbench contribution phases cannot move backwards');
+		while (!this.isDisposed && this._phase < phase) {
+			const next = ++this._phase;
+			const registrations = this.registrations.filter(registration => registration.phase === next);
+			if (next === WorkbenchPhase.AfterRestored) {
+				this.pendingRestored = this.doInstantiateWhenIdle(registrations, next);
+			} else if (next === WorkbenchPhase.Eventually) {
+				this.pendingEventually = this.pendingRestored.then(() => this.doInstantiateWhenIdle(registrations, next));
+			} else {
+				for (const registration of registrations) this.safeCreateContribution(registration);
+			}
 		}
-		if (phase === this._phase) return;
-		this._phase = phase;
+		return phase === WorkbenchPhase.Eventually ? this.pendingEventually : this.pendingRestored;
+	}
 
-		for (const registration of this.registrations) {
-			if (
-				registration.phase > phase ||
-				this.instantiated.has(registration.id)
-			) {
-				continue;
+	private doInstantiateWhenIdle(registrations: readonly IWorkbenchContributionRegistration[], phase: WorkbenchPhase): Promise<void> {
+		if (this.isDisposed || !registrations.length) return Promise.resolve();
+		const forcedTimeout = phase === WorkbenchPhase.Eventually ? 3000 : 500;
+		return new Promise<void>((resolve, reject) => {
+			let index = 0;
+			const instantiateSome = (deadline: IdleDeadline) => {
+				try {
+					while (!this.isDisposed && index < registrations.length) {
+						this.safeCreateContribution(registrations[index++]!);
+						if (this.isDisposed) return;
+						if (index < registrations.length && deadline.timeRemaining() < 1) {
+							handle.dispose();
+							handle = runWhenGlobalIdle(instantiateSome, forcedTimeout);
+							return;
+						}
+					}
+					this.idle.clear();
+				} catch (error) {
+					reject(error);
+					this.idle.clear();
+				}
+			};
+			let handle = runWhenGlobalIdle(instantiateSome, forcedTimeout);
+			this.idle.value = toDisposable(() => {
+				handle.dispose();
+				resolve();
+			});
+		});
+	}
+
+	private safeCreateContribution({ id, phase, factory }: IWorkbenchContributionRegistration): void {
+		try {
+			const contribution = this._register(this.measureConstruction && (phase === WorkbenchPhase.BlockStartup || phase === WorkbenchPhase.BlockRestore)
+				? this.measureConstruction(id, phase, () => factory(this.accessor))
+				: factory(this.accessor));
+			this.instances.push({ id, contribution });
+			if ('mark' in performance && typeof performance.mark === 'function') {
+				performance.mark('code/didCreateWorkbenchContribution/' + phase + '/' + id);
 			}
-			this.instantiated.add(registration.id);
-			try {
-				const { id, phase, factory } = registration;
-				const contribution = this._register(this.measureConstruction && (phase === WorkbenchPhase.BlockStartup || phase === WorkbenchPhase.BlockRestore)
-					? this.measureConstruction(id, phase, () => factory(this.accessor))
-					: factory(this.accessor));
-				this.instances.push({ id: registration.id, contribution });
-			} catch (error) {
-				this.onError(error, registration.id);
-			}
+		} catch (error) {
+			this.onError(error, id);
 		}
 	}
 
 	async workspaceRestored(): Promise<void> {
+		await this.pendingRestored;
+		if (this.isDisposed) return;
 		for (const { id, contribution } of this.instances) {
 			try {
 				await contribution.onWorkspaceRestored?.();

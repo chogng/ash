@@ -1,17 +1,31 @@
 import { createServer } from 'node:http';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { URI } from '../../../../src/ash/base/common/uri.js';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../../automation/test.js';
+import { expect, test as base } from '../../../automation/test.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
 const model = 'completion-fixture';
 const provider = 'custom-input-completion';
+const test = base.extend({
+	backendConfiguration: async ({ testWorkspace }, use) => {
+		const root = join(testWorkspace.directory, 'personal-skills');
+		await mkdir(join(root, 'review-fixture'), { recursive: true });
+		await writeFile(join(root, 'review-fixture', 'SKILL.md'), '---\nname: review-fixture\ndescription: Review the completion fixture.\n---\nCheck the captured text.\n');
+		await use(`schemaVersion = 10
+[skills.sources."user:skill-source:personal"]
+id = "user:skill-source:personal"
+rootReference = ${JSON.stringify(root)}
+enablement = "enabled"
+`);
+	},
+});
 test.use({ video: 'on', electronUserSettings: { 'models.hidden': [{ provider, model, visible: true }] } });
 
 for (const surface of ['workbench', 'sessions']) {
-	test(`Host input completion sends its captured file through App Server in ${surface}`, { tag: ['@electron-app-server'] }, async ({ application, webAppServer, workbench, target, testWorkspace }, testInfo) => {
+	test(`Host input completion sends its file context through App Server in ${surface}`, { tag: ['@electron-app-server'] }, async ({ application, webAppServer, workbench, target, testWorkspace }, testInfo) => {
 		test.setTimeout(180_000);
 		const marker = `completion_capture_${surface}`;
 		const filename = 'completion-source.txt';
@@ -42,8 +56,8 @@ for (const surface of ['workbench', 'sessions']) {
 			connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 			const { client } = connection;
 			const catalog = await client.request(APP_SERVER_METHODS['skills/list'], { reload: 'cached' });
-			const skill = catalog.skills.find(skill => skill.enablement === 'enabled' && skill.compatibility.type === 'compatible');
-			if (!skill) throw new Error('The Desktop package must expose an enabled built-in skill');
+			const skill = catalog.skills.find(skill => skill.id.name === 'review-fixture' && skill.enablement === 'enabled' && skill.compatibility.type === 'compatible');
+			if (!skill) throw new Error('The test profile must expose the enabled review skill');
 			const address = server.address();
 			if (!address || typeof address === 'string') {
 				throw new Error('Missing completion model fixture port');
@@ -70,9 +84,8 @@ for (const surface of ['workbench', 'sessions']) {
 			if (await automatic.isChecked()) {
 				await automatic.press('Space');
 			}
-			await picker.getByRole('combobox').fill(model);
-			await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
-			await picker.getByRole('combobox').press('Enter');
+			await picker.getByText(model, { exact: true }).click();
+			await page.waitForFunction(() => performance.getEntriesByName('code/didCreateWorkbenchContribution/4/workbench.contrib.agentHostInputCompletions').length > 0);
 			const input = composer.locator('.ash-chat-input-editor').getByRole('textbox');
 			await input.pressSequentially('/adv');
 			await expect(composer.locator('.stanza-editor-completion-label').filter({ hasText: '/advisor' })).toBeVisible();
@@ -109,10 +122,13 @@ for (const surface of ['workbench', 'sessions']) {
 			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
 			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
 			const accepted = await read();
-			expect(accepted.turns.flatMap(turn => turn.items).filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toEqual([{ name: filename, content: marker }]);
+			// Agent Window sends a reference for saved files. Workbench captures the contents on acceptance.
+			const content = surface === 'sessions' ? `File: ${URI.file(source).toString()}` : marker;
+			expect(accepted.turns.flatMap(turn => turn.items).filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toEqual([{ name: filename, content }]);
 			expect(JSON.stringify(requests[0])).toContain(JSON.stringify(`<skill-instructions source="${skill.id.source}" name="${skill.id.name}" revision="${skill.contentDigest}">`).slice(1, -1));
 			expect(requests).toHaveLength(1);
-			expect(JSON.stringify(requests[0])).toContain(marker);
+			expect(JSON.stringify(requests[0])).toContain(content);
+			if (surface === 'sessions') expect(JSON.stringify(requests[0])).not.toContain(marker);
 			expect(JSON.stringify(requests[0])).not.toContain('changed after accepting the completion');
 			await testInfo.attach('accepted-thread', { body: JSON.stringify(accepted, null, 2), contentType: 'application/json' });
 		} catch (error) {

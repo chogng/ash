@@ -1,3 +1,6 @@
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
+import { createDisconnectedAgentHostInputCompletionService } from '../../../../../platform/agentHost/browser/appServerAgentService.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -25,7 +28,8 @@ import { ExtensionChatListSource } from '../../electron-browser/extensionChatLis
 ensureNoDisposablesAreLeakedInTestSuite();
 
 function fixture(services: InstantiationService) {
-	services.registerSingleton(IChatSessionsService, () => new ChatSessionsService());
+	services.registerSingleton(IWorkspaceContextService, () => new TestConfigurationService());
+	services.registerSingleton(IChatSessionsService, () => new ChatSessionsService(createDisconnectedAgentHostInputCompletionService(), services.get(IWorkspaceContextService)));
 	const registry = services.get(IChatSessionsService);
 	const views = new Map<string, IChatViewSource>();
 	const active = observableValue<string | undefined>('active', undefined);

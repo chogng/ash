@@ -41,8 +41,14 @@ export class SessionsSearchService implements IFileSearchService, IContentSearch
 		lifetime.add(this.scopes.onDidChangeScopes(() => { active = selected(); bind(); notify(); }));
 		return lifetime;
 	});
-	getTriggerCharacters(sessionId?: string): readonly string[] {
-		try { return this.scopes.getScope(sessionId).services.host.completions.getTriggerCharacters(); } catch { return []; }
+	getAllTriggerCharacters(): readonly string[] {
+		return [...new Set(this.scopes.getScopes().flatMap(scope => scope.services.host.completions.getTriggerCharacters()))];
+	}
+	getTriggerCharacters(sessionId?: string, draftProviderId?: string): readonly string[] {
+		try {
+			const scope = draftProviderId ? this.scopes.getProviderScope(draftProviderId) : this.scopes.getScope(sessionId);
+			return scope.services.host.completions.getTriggerCharacters(sessionId === undefined ? undefined : scope.backendIdentity(sessionId));
+		} catch { return []; }
 	}
 	forScope(scope: ISessionProviderScope): IAgentHostInputCompletionService {
 		const completions = scope.services.host.completions;
@@ -57,8 +63,9 @@ export class SessionsSearchService implements IFileSearchService, IContentSearch
 			complete: (request, signal) => this.completeForScope(scope, request, signal),
 		};
 	}
-	complete(...[request, signal]: Parameters<IAgentHostInputCompletionService['complete']>): ReturnType<IAgentHostInputCompletionService['complete']> {
-		return this.completeForScope(this.scopes.getScope(request.sessionId), request, signal);
+	complete(...[request, signal, draftProviderId]: Parameters<IAgentHostInputCompletionService['complete']>): ReturnType<IAgentHostInputCompletionService['complete']> {
+		const scope = draftProviderId ? this.scopes.getProviderScope(draftProviderId) : this.scopes.getScope(request.sessionId);
+		return this.completeForScope(scope, request, signal);
 	}
 	private completeForScope(scope: ISessionProviderScope, request: AgentHostInputCompletionRequest, signal: AbortSignal): Promise<readonly AgentHostInputCompletionItem[]> {
 		return this.run(scope, signal, async signal => {

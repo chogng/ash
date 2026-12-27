@@ -1,13 +1,17 @@
 import { DeferredPromise, raceCancellationError } from '../../../../../base/common/async.js';
-import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
+import { type CancellationToken, throwIfCancelled, withAbortSignal } from '../../../../../base/common/cancellation.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { canceled } from '../../../../../base/common/errors.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { ResourceMap } from '../../../../../base/common/map.js';
 import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import type { URI } from '../../../../../base/common/uri.js';
+import { PositionOffsetTransformer } from '../../../../../editor/common/core/text/positionToOffset.js';
 import { localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -18,7 +22,10 @@ import { AuxiliaryBarHasActiveViewsContext, AuxiliaryBarVisibleContext, ChatPart
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
 import { IWorkbenchLayoutService } from '../../../../services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
-import { IChatSessionsService, type IChatSession, type IChatSessionContentProvider, type IChatSessionItemController } from '../../common/chatSessionsService.js';
+import { getSkillUri } from '../../common/skillSelectors.js';
+import { LocalChatSessionUri } from '../../common/model/chatUri.js';
+import { isTriggerCharacterPrefix } from '../widget/input/editor/chatInputCompletionUtils.js';
+import { IChatSessionsService, type IChatInputCompletionItem, type IChatInputCompletionsParams, type IChatInputCompletionsResult, type IChatSession, type IChatSessionContentProvider, type IChatSessionItemController } from '../../common/chatSessionsService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID, OPEN_CHAT_COMMAND_ID } from '../../common/chat.js';
 
@@ -140,6 +147,60 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 	private readonly pending = new ResourceMap<PendingSession>();
 	private readonly registrations = this._register(new DisposableStore());
 
+	private readonly schemes = this._register(new Emitter<{ added: string[]; removed: string[]; changed?: string[]; }>());
+	readonly onDidChangeContentProviderSchemes = this.schemes.event;
+
+	constructor(
+		@IAgentHostInputCompletionService private readonly host: IAgentHostInputCompletionService,
+		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+	) {
+		super();
+		this._register(Event.any(host.onDidChangeConnection, workspace.onDidChangeWorkspace)(() => {
+			this.schemes.fire({ added: [], removed: [], changed: [LocalChatSessionUri.scheme] });
+		}));
+	}
+
+	getContentProviderSchemes(): string[] {
+		return [LocalChatSessionUri.scheme, ...this.providers.keys()];
+	}
+
+	async getChatInputCompletionTriggerCharacters(sessionType: string): Promise<readonly string[] | undefined> {
+		if (sessionType === LocalChatSessionUri.scheme) return this.host.getAllTriggerCharacters?.() ?? this.host.getTriggerCharacters();
+		return this.providers.get(sessionType)?.provideChatInputCompletionTriggerCharacters?.();
+	}
+
+	async provideChatInputCompletions(resource: URI, params: IChatInputCompletionsParams, token: CancellationToken): Promise<IChatInputCompletionsResult | undefined> {
+		throwIfCancelled(token);
+		if (resource.scheme !== LocalChatSessionUri.scheme) {
+			const provider = this.providers.get(resource.scheme);
+			const result = await provider?.provideChatInputCompletions?.(resource, params, token);
+			return !token.isCancellationRequested && provider === this.providers.get(resource.scheme) ? result : undefined;
+		}
+		const conversation = LocalChatSessionUri.parse(resource);
+		if (!conversation && (resource.path !== '/draft' || resource.authority || resource.fragment)) return undefined;
+		const draftProviderId = resource.query || undefined;
+		// The window advertises the union of connected hosts. Only the owning host can answer this token.
+		const prefix = params.text.slice(0, params.offset);
+		if (!isTriggerCharacterPrefix(prefix.slice(prefix.lastIndexOf('\n') + 1), this.host.getTriggerCharacters(conversation?.sessionId, draftProviderId))) return undefined;
+		const workspace = this.workspace.getWorkspace();
+		const items = await withAbortSignal(token, signal => this.host.complete({
+			...params, ...conversation,
+			directories: workspace.folders.map(folder => ({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } })),
+		}, signal, draftProviderId));
+		if (token.isCancellationRequested || workspace !== this.workspace.getWorkspace()) return undefined;
+		const positions = new PositionOffsetTransformer(params.text);
+		return {
+			items: items.map(({ start, end, insertText, label, detail, preselect, value }): IChatInputCompletionItem => {
+				const item = { insertText, label, detail, preselect, start: positions.getPosition(start), end: positions.getPosition(end) };
+				switch (value.kind) {
+					case 'resource': return { ...item, attachment: { kind: 'resource', uri: value.resource, displayName: label, isDirectory: value.isDirectory } };
+					case 'skill': return { ...item, attachment: { kind: 'skill', uri: getSkillUri(value.skill, conversation?.sessionId), skill: value.skill, displayName: label, description: detail } };
+					case 'command': return { ...item, attachment: { kind: 'command', command: insertText.trim(), description: detail ?? label } };
+				}
+			})
+		};
+	}
+
 	registerChatSessionItemController(type: string, controller: IChatSessionItemController): IDisposable {
 		if (type !== controller.chatSessionType || this.itemControllers.get().some(item => item.chatSessionType === type)) {
 			throw new Error('Invalid or duplicate chat session controller');
@@ -173,11 +234,19 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 
 	registerChatSessionContentProvider(scheme: string, provider: IChatSessionContentProvider): IDisposable {
 		this.assertNotDisposed();
-		if (this.providers.has(scheme)) throw new Error('Duplicate chat session content provider');
+		if (scheme === LocalChatSessionUri.scheme || this.providers.has(scheme)) throw new Error('Duplicate chat session content provider');
 		this.providers.set(scheme, provider);
+		const listener = provider.onDidChangeChatInputCompletionTriggerCharacters?.(() => {
+			this.schemes.fire({ added: [], removed: [], changed: [scheme] });
+		});
+		if (listener) this.registrations.add(listener);
+		this.schemes.fire({ added: [scheme], removed: [] });
 		return toDisposable(() => {
+			if (this.providers.get(scheme) !== provider) return;
+			if (listener && this.registrations.delete(listener)) listener.dispose();
 			this.providers.delete(scheme);
 			this.release(scheme);
+			this.schemes.fire({ added: [], removed: [scheme] });
 		});
 	}
 

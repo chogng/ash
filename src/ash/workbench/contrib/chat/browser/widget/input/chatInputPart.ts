@@ -41,9 +41,7 @@ import { Event } from '../../../../../../base/common/event.js';
 import { IScreenshotToolService } from '../../../../screenshotTool/browser/screenshotTool.js';
 import { convertBufferToScreenshotVariable } from '../../attachments/chatScreenshotContext.js';
 import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
-import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
-import type { ITextModel } from '../../../../../../editor/common/model.js';
-import { AgentHostQuestionAnswerCompletions } from './editor/agentHostQuestionAnswerCompletions.js';
+import { EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
 import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputCompactControls, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
@@ -265,6 +263,11 @@ export interface IChatDraftStorage {
 /** Input operations consumed by a Chat pane, independent of its product's composer layout. */
 export interface IChatInputPart extends IDisposable {
 	readonly inputUri: URI;
+	readonly completionSessionResource: URI | undefined;
+	readonly inputSignal: AbortSignal;
+	readonly completionSkills: SkillSelectorCatalog | undefined;
+	captureSkill(skill: SkillReference): void;
+	acceptResourceCompletion(resource: URI, isDirectory: boolean, replacement: { start: number; end: number; }, signal: AbortSignal): Promise<void>;
 	readonly noticeHost: ChatInputNoticeHost;
 	readonly attachmentHintContainerElement: HTMLElement;
 	readonly inputEditor?: IChatInputEditor['codeEditor'];
@@ -650,18 +653,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				},
 			} satisfies ChatConversationCompletionHost));
 			this._register(instantiationService.createInstance(ChatPasteProvidersFeature, this.input, () => this.inputLifecycle.signal, () => this.supportsImages()));
-			const completions = this._register(instantiationService.createInstance(AgentHostInputCompletions, this.input.getModel(), {
-				currentLifecycle: () => this.inputLifecycle.signal,
-				getContext: () => this.state.conversation ?? {},
-				acceptSkill: skill => this.captureSkill(skill),
-				skills: !this.replyOnly || options.replySkills === true,
-				fallbackSkills: this.skills,
-				isEnabled: () => this.visible && !this.state.aiDisabled,
-				acceptResource: async (resource, isDirectory, replacement, signal) => {
-					await this.acceptContextCompletion(replacement, async draftSignal => [await this.attachmentResolver.resolveResourceAttachContext(resource, isDirectory, draftSignal)], signal);
-				},
-			} satisfies AgentHostInputCompletionHost));
-			completions.register();
 		}
 		this.secondaryToolbarContainer = options.renderSecondaryToolbar === false
 			? undefined
@@ -1080,6 +1071,19 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.input.focus();
 	}
 
+	get inputSignal(): AbortSignal { return this.inputLifecycle.signal; }
+
+	get completionSessionResource(): URI | undefined {
+		if (this.delegate.draft || !this.visible || this.state.aiDisabled) return undefined;
+		const { conversation, draftReferenceProviderId } = this.state;
+		return conversation ? LocalChatSessionUri.forSession(conversation.sessionId, conversation.threadId)
+			: LocalChatSessionUri.forDraft(draftReferenceProviderId);
+	}
+
+	get completionSkills(): SkillSelectorCatalog | undefined {
+		return !this.replyOnly || this.options.replySkills ? this.skills : undefined;
+	}
+
 	get inputEditor(): IChatInputEditor['codeEditor'] { return this.input.codeEditor; }
 
 	get isSubmitting(): boolean { return this.submitting; }
@@ -1157,6 +1161,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				this.acceptingContext = false;
 			}
 		});
+	}
+
+	async acceptResourceCompletion(resource: URI, isDirectory: boolean, replacement: { start: number; end: number; }, signal: AbortSignal): Promise<void> {
+		await this.acceptContextCompletion(replacement, async draftSignal => [await this.attachmentResolver.resolveResourceAttachContext(resource, isDirectory, draftSignal)], signal);
 	}
 
 	/** Replaces the completion query only after its context is ready and the input still owns the selection. */
@@ -1344,7 +1352,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.captureSkill(skill);
 	}
 
-	private captureSkill(skill: SkillReference): void {
+	captureSkill(skill: SkillReference): void {
 		const captured = this.draftSkills?.references.filter(reference => reference.id.name !== skill.id.name) ?? [];
 		this.draftSkills = { text: this.input.value, references: this.skills.referencesIn(this.input.value, [...captured, skill]) };
 	}
@@ -1831,6 +1839,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.renderSessionWorkingSet();
 		this.renderStatus();
 		this.renderInteraction(state);
+		const readOnly = !!state.aiDisabled || state.phase === 'submitting';
+		for (const { editor } of this.answerEditors) {
+			if (editor.getOption(EditorOption.readOnly) !== readOnly) editor.updateOptions({ readOnly });
+		}
 		this.renderFollowups();
 		this.renderToolbar();
 		// Publish only after installing the new identity and state: the owner can render synchronously.
@@ -2701,11 +2713,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					: this.instantiationService.createInstance(ChatQuestionCarouselPart, this.interaction, request.request, sessionResource, draft.fields, resolve));
 				this.interaction.append(questions.domNode);
 				this.answerEditors = questions.answerEditors;
-				if (conversation && this.answerEditors.length) {
-					this.interactionListeners.add(this.instantiationService.createInstance(AgentHostQuestionAnswerCompletions,
-						conversation.sessionId, (model: ITextModel) => this.visible && !this.state.aiDisabled && this.state.phase !== 'submitting'
-							&& questions.answerEditors.some(answer => answer.editor.getModel() === model)));
-				}
 				break;
 			}
 			case 'dynamicTool': {

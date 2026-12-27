@@ -403,6 +403,8 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 					'chat.skillActions',
 					'chat.promptActions',
 					'workbench.contrib.chatSetup',
+					'workbench.contrib.agentHostInputCompletions',
+					'workbench.contrib.agentHostQuestionAnswerCompletions',
 					'workbench.contrib.chatContextContribution',
 					'workbench.contrib.chatScreenshotActions',
 					'chat.contextContributions',

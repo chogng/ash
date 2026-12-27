@@ -13,7 +13,7 @@ import '../../common/logs.contribution.js';
 import { ILoggerService } from '../../../../../platform/log/common/log.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 
-test('registered loggers reach Output before and after startup, respect visibility and retire with producers', () => {
+test('registered loggers reach Output before and after startup, respect visibility and retire with producers', async () => {
 	using resources = new DisposableStore();
 	const services = workbenchInstantiationService(resources);
 	const output = services.get(IOutputService);
@@ -22,7 +22,7 @@ test('registered loggers reach Output before and after startup, respect visibili
 	startup.warn('before Output loads');
 	services.registerInstance(ILoggerService, loggers);
 	using contribution = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.logs']);
-	contribution.advance(WorkbenchPhase.AfterRestored);
+	await contribution.advance(WorkbenchPhase.AfterRestored);
 	const channel = output.getChannel('logger.startup')!;
 	assert.match(channel.getText(), /before Output loads/);
 	assert.equal(loggers.createLogger('startup'), startup);
@@ -60,7 +60,7 @@ test('Show Window Log selects and reveals the Window channel through the registe
 	using other = output.createChannel({ id: 'other', label: 'Other' });
 	output.selectChannel(other.id);
 	using contribution = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.logs']);
-	contribution.advance(WorkbenchPhase.AfterRestored);
+	await contribution.advance(WorkbenchPhase.AfterRestored);
 	const reveals: [string, string][] = [];
 	using listener = output.onDidRequestShowChannel(event => reveals.push([event.channel.id, event.focus]));
 	await services.get(ICommandService).executeCommand(showWindowLogActionId);
@@ -68,7 +68,7 @@ test('Show Window Log selects and reveals the Window channel through the registe
 	assert.deepEqual(reveals, [[windowLogId, 'take']]);
 });
 
-test('Show Window Log uses the installed Chinese translation in the command palette', () => {
+test('Show Window Log uses the installed Chinese translation in the command palette', async () => {
 	const catalog = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsMessages(catalog.locale, catalog.bundles);
 	try {
@@ -77,7 +77,7 @@ test('Show Window Log uses the installed Chinese translation in the command pale
 		using logger = new LogService();
 		services.registerInstance(ILoggerService, logger);
 		using contribution = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.logs']);
-		contribution.advance(WorkbenchPhase.AfterRestored);
+		await contribution.advance(WorkbenchPhase.AfterRestored);
 		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => isMenuItem(item) && item.command.id === showWindowLogActionId);
 		assert.ok(item && isMenuItem(item));
 		assert.deepEqual(item.command.title, { original: 'Developer: Show Window Log', value: '开发人员: 显示窗口日志' });

@@ -12,7 +12,7 @@ import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 import type { IDocumentAccessibleEditor } from '../../browser/documentEditorAccessibility.js';
 
-test('document focus hints use the editor accessibility contract across product-owned surfaces', () => {
+test('document focus hints use the editor accessibility contract across product-owned surfaces', async () => {
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
 	const root = document.createElement('section');
@@ -36,7 +36,7 @@ test('document focus hints use the editor accessibility contract across product-
 		status: (message: string) => { announcements.push(message); },
 	} as unknown as IAccessibilityService);
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.documentAccessibility']);
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	first.focus();
 	second.focus();
 	assert.deepEqual(announcements, ['Open document help']);

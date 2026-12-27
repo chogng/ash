@@ -2,12 +2,12 @@ import { CancellationToken, throwIfCancelled } from '../../../../../../base/comm
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { ResourceMap } from '../../../../../../base/common/map.js';
-import { Schemas } from '../../../../../../base/common/network.js';
-import { URI } from '../../../../../../base/common/uri.js';
+import type { URI } from '../../../../../../base/common/uri.js';
 import { AppServerRemoteError } from '../../../../../../platform/agentHost/common/appServerError.js';
 import { CancellationError } from '../../../../../../base/common/errors.js';
 import { IAppServerHookApi, IAppServerSkillApi, type HookSource, type SkillDescriptor, type SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { PromptFileParser, type ParsedPromptFile } from '../promptFileParser.js';
+import { getSkillUri } from '../../skillSelectors.js';
 import { getVisibleSkills } from '../../skillVisibility.js';
 import { SkillManagementConflictError, type IAgentSkill, type IPromptsService, type SkillManagementSnapshot } from './promptsService.js';
 
@@ -123,7 +123,7 @@ export class PromptsService extends Disposable implements IPromptsService {
 
 	private discover(skill: SkillDescriptor, sessionId: string | undefined): IAgentSkill {
 		const reference: SkillReference = { id: skill.id, version: { type: 'pinnedDigest', digest: skill.contentDigest } };
-		const uri = URI.from({ scheme: Schemas.internal, authority: 'skill', path: `/${skill.id.name}/SKILL.md`, query: JSON.stringify({ source: skill.id.source, digest: skill.contentDigest, sessionId }) });
+		const uri = getSkillUri(reference, sessionId);
 		this.references.set(uri, { reference, sessionId });
 		return Object.freeze({ ...skill, name: skill.id.name, uri });
 	}

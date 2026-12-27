@@ -272,6 +272,7 @@ export interface IChatWidgetService {
 	/** Most recently focused, still registered and visible Chat in this window. */
 	readonly lastFocusedWidget: IChatWidget | undefined;
 	getAllWidgets(): readonly IChatWidget[];
+	getWidgetByInputUri(uri: URI): IChatWidget | undefined;
 	register(newWidget: IChatWidget): IDisposable;
 }
 

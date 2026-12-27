@@ -1,5 +1,6 @@
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import type { URI } from '../../../../../base/common/uri.js';
 import type { IChatWidget, IChatWidgetService } from '../chat.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -30,6 +31,14 @@ export class ChatWidgetService extends Disposable implements IChatWidgetService 
 
 	getAllWidgets(): readonly IChatWidget[] {
 		return [...this.widgets.keys()];
+	}
+
+	getWidgetByInputUri(uri: URI): IChatWidget | undefined {
+		const key = uri.toString();
+		for (const widget of this.widgets.keys()) {
+			if (widget.input.inputUri.toString() === key) return widget;
+		}
+		return undefined;
 	}
 
 	register(widget: IChatWidget): IDisposable {

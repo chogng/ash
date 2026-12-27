@@ -27,7 +27,7 @@ import '../../browser/codeActions.contribution.js';
 
 const jsonRegistry = Registry.as<IJSONContributionRegistry>(JSONExtensions.JSONContribution);
 
-test('Code Action registration updates settings and command argument suggestions through provider lifetimes', () => {
+test('Code Action registration updates settings and command argument suggestions through provider lifetimes', async () => {
 	const dom = new JSDOM('<body></body>');
 	using close = toDisposable(() => dom.window.close());
 	using profile = new KeybindingTestServices();
@@ -49,7 +49,7 @@ test('Code Action registration updates settings and command argument suggestions
 	};
 	using first = features.codeActionProvider.register('typescript', provider);
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, [CodeActionsContribution.ID]);
-	host.advance(WorkbenchPhase.Eventually);
+	await host.advance(WorkbenchPhase.Eventually);
 	const settings = createConfigurationSchema();
 	const settingKinds = (): string[] => Object.keys(settings.properties!['editor.codeActionsOnSave'].properties!);
 	const shortcutKinds = (command: string): readonly unknown[] => {

@@ -180,7 +180,9 @@ suite('Desktop metered connection renderer', () => {
 				async installUpdate() { throw new Error('Unexpected install'); },
 			});
 			using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.desktopAutomaticUpdate']);
-			host.advance(WorkbenchPhase.AfterRestored);
+			const contributionReady = host.advance(WorkbenchPhase.AfterRestored);
+			mock.timers.tick(0);
+			await contributionReady;
 			networkChanges.fire(false);
 			assert.equal(attempts, 0);
 			mock.timers.tick(60_000);

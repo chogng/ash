@@ -47,7 +47,7 @@ function pane(resources: DisposableStore, position: IEditorPaneScrollPosition, l
 	return resources.add(services.createInstance(ScrollPane, position, limit));
 }
 
-function setup(resources: DisposableStore, initial: readonly IEditorPane[]) {
+async function setup(resources: DisposableStore, initial: readonly IEditorPane[]) {
 	const services = resources.add(createTestEditorServices());
 	const changed = resources.add(new Emitter<void>());
 	let panes = initial;
@@ -63,9 +63,9 @@ function setup(resources: DisposableStore, initial: readonly IEditorPane[]) {
 	services.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({ root: document.body, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService) })));
 	const commands = resources.add(new CommandService(services));
 	const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, [SyncScroll.ID]));
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	assert.equal(statusbar.getEntries(StatusbarAlignment.Right).length, 0);
-	host.advance(WorkbenchPhase.Eventually);
+	await host.advance(WorkbenchPhase.Eventually);
 	return { services, commands, statusbar, host, replace(next: readonly IEditorPane[]) { panes = next; changed.fire(); } };
 }
 
@@ -73,7 +73,7 @@ test('locked scrolling command preserves both offsets, ignores recursive writes 
 	using resources = new DisposableStore();
 	const a = pane(resources, { scrollTop: 100, scrollLeft: 20 });
 	const b = pane(resources, { scrollTop: 300, scrollLeft: 80 });
-	const { commands, statusbar } = setup(resources, [a, b]);
+	const { commands, statusbar } = await setup(resources, [a, b]);
 	await commands.executeCommand('workbench.action.toggleLockedScrolling');
 	assert.deepEqual([a.getScrollPosition(), b.getScrollPosition()], [{ scrollTop: 100, scrollLeft: 20 }, { scrollTop: 300, scrollLeft: 80 }]);
 	a.setScrollPosition({ scrollTop: 150, scrollLeft: 35 });
@@ -95,7 +95,7 @@ test('locked scrolling keeps its baseline when a target clamps and rebuilds it f
 	const a = pane(resources, { scrollTop: 100, scrollLeft: 20 });
 	const b = pane(resources, { scrollTop: 300 }, 340);
 	const c = pane(resources, { scrollTop: 600, scrollLeft: 70 });
-	const { commands, replace, host } = setup(resources, [a, b]);
+	const { commands, replace, host } = await setup(resources, [a, b]);
 	await commands.executeCommand('workbench.action.toggleLockedScrolling');
 	a.setScrollPosition({ scrollTop: 180, scrollLeft: 50 });
 	assert.deepEqual(b.getScrollPosition(), { scrollTop: 340 });
@@ -114,7 +114,7 @@ test('locked scrolling keeps its baseline when a target clamps and rebuilds it f
 test('locked scrolling expands side-by-side panes and deduplicates visible targets', async () => {
 	using resources = new DisposableStore();
 	const a = pane(resources, { scrollTop: 10 });
-	const { services, commands, replace } = setup(resources, [a]);
+	const { services, commands, replace } = await setup(resources, [a]);
 	const primary = services.createInstance(ScrollPane, { scrollTop: 200 }, 1000);
 	const secondary = services.createInstance(ScrollPane, { scrollTop: 400 }, 1000);
 	const pair = resources.add(services.get(IInstantiationService).createInstance(SideBySideEditor, 'test.pair', secondary, primary));
@@ -131,8 +131,8 @@ test('locked scrolling commands resolve the invoking window and localize the sta
 	using second = new DisposableStore();
 	const a = pane(first, { scrollTop: 10 });
 	const b = pane(second, { scrollTop: 20 });
-	const left = setup(first, [a]);
-	const right = setup(second, [b]);
+	const left = await setup(first, [a]);
+	const right = await setup(second, [b]);
 	const catalog = productLanguagePackCatalogs.find(item => item.locale === 'zh-CN');
 	assert.ok(catalog);
 	setNlsMessages(catalog.locale, catalog.bundles);

@@ -139,10 +139,10 @@ import './activityBarAccessibility.js';
 import '../../workbench/contrib/accessibility/browser/accessibilityConfiguration.js';
 import { NotificationActionRunner } from '../../workbench/browser/parts/notifications/notificationsCommands.js';
 import '../../workbench/contrib/accessibility/browser/accessibleViewActions.js';
-import { addDisposableListener, h, type IDimension } from '../../base/browser/dom.js';
+import { addDisposableListener, h, type IDimension, runWhenWindowIdle } from '../../base/browser/dom.js';
 import { isModifierKey } from '../../base/browser/keyboardEvent.js';
 import { canceled, errorHandler, getErrorMessage, onUnexpectedError, setUnexpectedErrorHandler } from '../../base/common/errors.js';
-import { DeferredPromise } from '../../base/common/async.js';
+import { DeferredPromise, RunOnceScheduler } from '../../base/common/async.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { Event } from '../../base/common/event.js';
 import { SessionsViewRegistry } from '../common/views.js';
@@ -319,7 +319,6 @@ import { startExtensionHost } from '../../workbench/api/browser/extensionHost.co
 import { ISnippetsService } from '../../workbench/contrib/snippets/browser/snippets.js';
 import { ITerminalProfileService } from '../../workbench/contrib/terminal/common/terminal.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
-import { disposableWindowTimeout } from '../../base/browser/scheduler.js';
 import { ActivityBar } from './parts/activitybar/activityBarPart.js';
 import { SessionActivityBar } from '../../workbench/contrib/sessions/browser/parts/sessionActivityBar.js';
 import type { PaneCompositePart } from '../../workbench/browser/parts/paneCompositePart.js';
@@ -1410,14 +1409,15 @@ export abstract class Workbench extends Disposable {
 		await agentWindow.restore();
 		if (this.isDisposed) return;
 		this.lifecycleService.phase = LifecyclePhase.Restored;
+		const eventuallyPhaseScheduler = this._register(new RunOnceScheduler(() => {
+			this._register(runWhenWindowIdle(this.domNode.ownerDocument.defaultView!, () => this.lifecycleService.phase = LifecyclePhase.Eventually, 2500));
+		}, 2500));
+		eventuallyPhaseScheduler.schedule();
 		await contributions.workspaceRestored();
 		if (this.isDisposed) return;
 		this.domNode.setAttribute('aria-busy', 'false');
 		this.logService.info('lifecycle', 'Agents restored');
 		performance.mark('ash.sessions.views-restored');
-		this._register(disposableWindowTimeout(this.domNode.ownerDocument.defaultView!, () => {
-			this.lifecycleService.phase = LifecyclePhase.Eventually;
-		}, 2_000));
 	}
 
 	//#endregion

@@ -38,14 +38,16 @@ function fixture(owner: DisposableStore) {
 	return { services, telemetry, configuration, instance, created, disposed, exit, shutdown };
 }
 
-test('terminal telemetry production contribution reports once on disposal and cancels its deferred observer with the window', () => {
+test('terminal telemetry production contribution reports once on disposal and cancels its deferred observer with the window', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using owner = new DisposableStore();
 		const f = fixture(owner);
 		const failures: unknown[] = [];
 		const host = owner.add(WorkbenchContributionsRegistry.createHost(f.services, error => { failures.push(error); }, [TerminalTelemetryContribution.ID]));
-		host.advance(WorkbenchPhase.AfterRestored);
+		const contributionReady = host.advance(WorkbenchPhase.AfterRestored);
+		mock.timers.tick(0);
+		await contributionReady;
 		assert.deepEqual(failures, []);
 		f.created.fire(f.instance);
 		f.disposed.fire(f.instance);

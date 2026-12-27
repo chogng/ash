@@ -84,7 +84,7 @@ services.registerInstance(IEditorService, editors);
 const statusbar = services.get(IStatusbarService);
 resources.add(services.createInstance(StatusbarPart, root));
 const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.syncScrolling']));
-host.advance(WorkbenchPhase.Eventually);
+await host.advance(WorkbenchPhase.Eventually);
 const text = Array.from({ length: 200 }, (_, index) => `${index}: ${'abcdefghij '.repeat(25)}`).join('\n');
 const input = (name: string) => ({ resource: URI.file(`/scroll/${name}.txt`), initialText: text, readOnly: true });
 await part.openEditor(input('first'));

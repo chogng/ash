@@ -214,7 +214,7 @@ services.registerInstance(IEditorService, {
 	},
 } as IEditorService);
 const contribution = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.appServerRecovery', 'workbench.contrib.workspacePermissionStatus', 'workbench.contrib.workspaceTrustRequestHandler']));
-contribution.advance(WorkbenchPhase.AfterRestored);
+await contribution.advance(WorkbenchPhase.AfterRestored);
 let closed = 0;
 window.ashBannerIntegration = {
 	setRunningSessions(value) { runningSessions = value; },

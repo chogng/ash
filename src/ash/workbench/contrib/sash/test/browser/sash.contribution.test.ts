@@ -75,7 +75,7 @@ test('Sash settings controller projects live configuration and restores styles',
 	dom.window.close();
 });
 
-test('Sash contribution starts after restoration', () => {
+test('Sash contribution starts after restoration', async () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	const root = dom.window.document.querySelector('main');
 	assert.ok(root);
@@ -88,7 +88,7 @@ test('Sash contribution starts after restoration', () => {
 	using host = WorkbenchContributionsRegistry.createHost(services);
 	host.advance(WorkbenchPhase.BlockRestore);
 	assertSashStyles(sash, '', '', '');
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	assertSashStyles(sash, '4px', '4px', '300ms');
 	host.dispose();
 	assertSashStyles(sash, '', '', '');

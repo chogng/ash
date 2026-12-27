@@ -76,7 +76,7 @@ test('Code folding applies persisted language overrides independently of the hos
 	await configuration.write('{\n// Keep this comment\n"editor.defaultFoldingRangeProvider": "test.first",\n"[plaintext]": { "editor.defaultFoldingRangeProvider": "test.second" }\n}');
 	const errors: unknown[] = [];
 	const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => errors.push(error), ['workbench.contrib.folding']));
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	const container = document.createElement('div');
 	document.body.appendChild(container);
 	resources.add(toDisposable(() => container.remove()));
@@ -114,7 +114,7 @@ test('changing the default folding provider cancels pending results and refreshe
 	const { services, configuration, features } = createServices(resources);
 	await configuration.updateValue(configName, 'test.pending');
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.folding']);
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	const pending: { token: CancellationToken; resolve: (ranges: { start: number; end: number; }[]) => void; }[] = [];
 	let readyRequests = 0;
 	resources.add(features.foldingRangeProvider.register('plaintext', {
@@ -160,7 +160,7 @@ test('folding candidates follow providers and extension labels and use Chinese c
 	using resources = new DisposableStore();
 	const { services, features, catalogChanged } = createServices(resources);
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.folding']);
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	const registration = resources.add(features.foldingRangeProvider.register('*', { id: 'test.extension', provideFoldingRanges: () => [] }));
 	catalogChanged.fire({ generation: 1, diagnostics: [], extensions: [{ id: 'test.extension', displayName: 'Test extension', name: 'extension', publisher: 'test', version: '1', sourceKind: 'user', manifestSha256: '', packageSha256: '' }] });
 	const definition = Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfiguration(configName)!;

@@ -1,9 +1,15 @@
+import { Schemas } from '../../../../base/common/network.js';
+import { URI } from '../../../../base/common/uri.js';
 import type { SkillDescriptor, SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import { isSkillVisible } from './skillVisibility.js';
 import type { SkillSelectorDefinition } from '../../../services/chat/common/chatService.js';
 
 const SKILL_NAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const SKILL_TOKEN = /(^|\s)\$([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?=\s|$)/g;
+
+export function getSkillUri(skill: SkillReference, sessionId?: string): URI {
+	return URI.from({ scheme: Schemas.internal, authority: 'skill', path: `/${skill.id.name}/SKILL.md`, query: JSON.stringify({ source: skill.id.source, digest: skill.version.digest, sessionId }) });
+}
 
 export function visibleSkillSelectors(skills: readonly SkillSelectorDefinition[]): readonly SkillSelectorDefinition[] {
 	return skills.filter(skill => !skill.hidden);

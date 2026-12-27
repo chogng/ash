@@ -1,3 +1,5 @@
+import './widget/input/editor/agentHostInputCompletions.js';
+import './widget/input/editor/agentHostQuestionAnswerCompletions.js';
 import { chatDebugFocused, chatDebugTitle } from '../common/chatDebug.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';

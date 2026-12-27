@@ -68,7 +68,7 @@ suite('Builtin dictation ownership', () => {
 		using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.dictationWarmup']);
 		host.advance(WorkbenchPhase.BlockRestore);
 		assert.deepEqual(warmed, []);
-		host.advance(WorkbenchPhase.AfterRestored);
+		await host.advance(WorkbenchPhase.AfterRestored);
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.deepEqual(warmed, expected);
 		host.dispose();
@@ -118,7 +118,7 @@ suite('Builtin dictation ownership', () => {
 	});
 	const captureWindow = { navigator: {}, URL, Blob, DOMException, setTimeout, clearTimeout } as unknown as Window & typeof globalThis;
 
-	function services(owner: DisposableStore, start: (onTranscript: (text: string, final: boolean) => void, onEnded: (error?: string) => void) => Promise<TestDictationSession>, options: { source?: string; local?: ILocalTranscriptionService & ILocalTranscriptionModelService; start?: TestDictationCapture['start']; window?: Window & typeof globalThis; } = {}) {
+	async function services(owner: DisposableStore, start: (onTranscript: (text: string, final: boolean) => void, onEnded: (error?: string) => void) => Promise<TestDictationSession>, options: { source?: string; local?: ILocalTranscriptionService & ILocalTranscriptionModelService; start?: TestDictationCapture['start']; window?: Window & typeof globalThis; } = {}) {
 		const registrations = getSingletonServiceDescriptors().filter(([id]) => id === IChatSpeechToTextService || id === ISpeechService || id === IVoiceCodeTranscriptionClient);
 		assert.equal(registrations.length, 3);
 		const services = owner.add(new InstantiationService(new ServiceCollection(...registrations)));
@@ -138,7 +138,7 @@ suite('Builtin dictation ownership', () => {
 			playSignalLoop: () => Disposable.None,
 		});
 		const host = owner.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.speechAccessibilitySignal']));
-		host.advance(WorkbenchPhase.AfterRestored);
+		await host.advance(WorkbenchPhase.AfterRestored);
 		return {
 			services, speech: services.get(IChatSpeechToTextService), cues, audio, notifications,
 			preparation: () => readDictationPreparation(services.get(IConfigurationService), services.get(ILocalTranscriptionModelService), services.get(ISpeechService)),
@@ -205,7 +205,7 @@ suite('Builtin dictation ownership', () => {
 		const local = new LocalCapture();
 		const clock = deadlineWindow();
 		if (scenario === 'long') local.finalText = 'a'.repeat(4001);
-		const fixture = services(owner, async () => assert.fail('Unexpected cloud capture'), {
+		const fixture = await services(owner, async () => assert.fail('Unexpected cloud capture'), {
 			local, window: clock.target,
 			source: JSON.stringify({ 'dictation.backend': 'local', 'chat.disableAIFeatures': scenario === 'aiDisabled', 'dictation.experimental.llmCleanup': scenario !== 'disabled', 'dictation.experimental.llmCleanupModel': 'example/small/v1' }),
 		});
@@ -242,7 +242,7 @@ suite('Builtin dictation ownership', () => {
 	test('freezes backend, language and microphone selection before publishing startup', async () => {
 		using owner = new DisposableStore();
 		let received: unknown;
-		const fixture = services(owner, async () => assert.fail('Unexpected capture'), {
+		const fixture = await services(owner, async () => assert.fail('Unexpected capture'), {
 			source: '{"dictation.backend":"cloud","dictation.language":"zh","dictation.inputDevice":"mic-2"}',
 			start: async options => { received = options; return { stop: async () => { }, cancel: async () => { } }; },
 		});
@@ -265,7 +265,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
 		local.stop = async () => final;
-		const fixture = services(owner, async () => assert.fail('Unexpected cloud capture'), { source: '{"dictation.backend":"local"}', local });
+		const fixture = await services(owner, async () => assert.fail('Unexpected cloud capture'), { source: '{"dictation.backend":"local"}', local });
 		const updates: IChatDictationTranscript[] = [];
 		owner.add(fixture.speech.onDidUpdateTranscript(update => updates.push(update)));
 		await fixture.speech.start(captureWindow);
@@ -278,7 +278,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
 		local.finalText = 'first second final';
-		const fixture = services(owner, async () => assert.fail('Unexpected cloud capture'), { source: '{"dictation.backend":"local"}', local });
+		const fixture = await services(owner, async () => assert.fail('Unexpected cloud capture'), { source: '{"dictation.backend":"local"}', local });
 		const updates: IChatDictationTranscript[] = [];
 		owner.add(fixture.speech.onDidUpdateTranscript(update => updates.push(update)));
 		await fixture.speech.start(captureWindow);
@@ -291,7 +291,7 @@ suite('Builtin dictation ownership', () => {
 	test('flushes the PCM tail as signed little-endian audio before sending stop', async () => {
 		using owner = new DisposableStore();
 		let stops = 0;
-		const fixture = services(owner, async transcript => ({ stop: async () => { stops++; transcript('tail accepted', true); }, cancel: async () => { } }));
+		const fixture = await services(owner, async transcript => ({ stop: async () => { stops++; transcript('tail accepted', true); }, cancel: async () => { } }));
 		const packet = new DeferredPromise<void>();
 		const accepted = new DeferredPromise<void>();
 		const chunks: number[][] = [];
@@ -324,7 +324,7 @@ suite('Builtin dictation ownership', () => {
 			let starts = 0;
 			local.cancelPending = release.p;
 			local.stop = async () => { void entered.complete(); await final.p; return 'late final'; };
-			const fixture = services(owner, async onTranscript => {
+			const fixture = await services(owner, async onTranscript => {
 				starts++; transcript = onTranscript;
 				return { stop: async () => { void entered.complete(); await final.p; onTranscript('late final', true); }, cancel: async () => { await release.p; } };
 			}, { source: JSON.stringify({ 'dictation.backend': backend }), local, window: clock.target });
@@ -360,7 +360,7 @@ suite('Builtin dictation ownership', () => {
 	for (const backend of ['local', 'cloud'] as const) test(`${backend} cancellation retires a pending browser microphone request without blocking the next capture`, async () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
-		const fixture = services(owner, async () => ({ stop: async () => { }, cancel: async () => { } }), { source: JSON.stringify({ 'dictation.backend': backend }), local });
+		const fixture = await services(owner, async () => ({ stop: async () => { }, cancel: async () => { } }), { source: JSON.stringify({ 'dictation.backend': backend }), local });
 		const media = captureWindow.navigator.mediaDevices;
 		const acquire = media.getUserMedia.bind(media);
 		const stream = new DeferredPromise<MediaStream>();
@@ -386,7 +386,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('a disconnected cloud owner is unavailable before microphone acquisition', async () => {
 		using owner = new DisposableStore();
-		const fixture = services(owner, async () => assert.fail('Unexpected capture'));
+		const fixture = await services(owner, async () => assert.fail('Unexpected capture'));
 		Object.assign(fixture.services.get(IVoiceCodeTranscriptionBackendService)!, { isConnected: false });
 		assert.equal(fixture.speech.isConfigured, false);
 		await assert.rejects(fixture.speech.start(captureWindow), /unavailable/);
@@ -406,7 +406,7 @@ suite('Builtin dictation ownership', () => {
 			if (++connections === 1) { void connected.complete(); await release.p; }
 		};
 		VoiceCodeTranscriptionClient.prototype.startSession = async function (options) { acquisitions++; await startSession.call(this, options); };
-		const fixture = services(owner, async () => ({ stop: async () => { }, cancel: async () => { } }));
+		const fixture = await services(owner, async () => ({ stop: async () => { }, cancel: async () => { } }));
 		const starting = fixture.speech.start(captureWindow);
 		const rejected = assert.rejects(starting, isCancellationError);
 		await connected.p;
@@ -423,7 +423,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('a stale microphone selection releases its stream without replacing the latest device', async () => {
 		using owner = new DisposableStore();
-		const fixture = services(owner, async transcript => ({ stop: async () => transcript('done', true), cancel: async () => { } }));
+		const fixture = await services(owner, async transcript => ({ stop: async () => transcript('done', true), cancel: async () => { } }));
 		await fixture.speech.start(captureWindow);
 		const first = new DeferredPromise<MediaStream>();
 		const second = new DeferredPromise<MediaStream>();
@@ -444,7 +444,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('switching microphones retains the analyser and releases every track and context on stop', async () => {
 		using owner = new DisposableStore();
-		const fixture = services(owner, async onTranscript => ({ stop: async () => onTranscript('complete', true), cancel: async () => { } }));
+		const fixture = await services(owner, async onTranscript => ({ stop: async () => onTranscript('complete', true), cancel: async () => { } }));
 		await fixture.speech.start(captureWindow);
 		const analyser = fixture.speech.analyserNode;
 		assert.ok(analyser);
@@ -461,7 +461,7 @@ suite('Builtin dictation ownership', () => {
 	test('failed AudioContext construction releases the microphone and the admitted host session', async () => {
 		using owner = new DisposableStore();
 		let cancelled = 0;
-		const fixture = services(owner, async () => ({ stop: async () => { }, cancel: async () => { cancelled++; } }));
+		const fixture = await services(owner, async () => ({ stop: async () => { }, cancel: async () => { cancelled++; } }));
 		const descriptor = Object.getOwnPropertyDescriptor(captureWindow, 'AudioContext')!;
 		Object.defineProperty(captureWindow, 'AudioContext', { configurable: true, value: class { constructor() { throw new Error('audio initialization failed'); } } });
 		try { await assert.rejects(fixture.speech.start(captureWindow), /audio initialization failed/); }
@@ -475,7 +475,7 @@ suite('Builtin dictation ownership', () => {
 	test('preserveLiveTranscript keeps the visible hypothesis when the final result retracts it', async () => {
 		using owner = new DisposableStore();
 		let transcript!: (text: string, final: boolean) => void;
-		const fixture = services(owner, async onTranscript => { transcript = onTranscript; return { stop: async () => onTranscript('short', true), cancel: async () => { } }; });
+		const fixture = await services(owner, async onTranscript => { transcript = onTranscript; return { stop: async () => onTranscript('short', true), cancel: async () => { } }; });
 		await fixture.speech.start(captureWindow);
 		transcript('long live transcript', false);
 		assert.equal(await fixture.speech.stopAndTranscribe({ preserveLiveTranscript: true }), 'long live transcript');
@@ -485,7 +485,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
 		const ready = new DeferredPromise<void>(); local.pending = ready.p;
-		const fixture = services(owner, async () => assert.fail('Unexpected cloud session'), { source: '{"dictation.backend":"local"}', local });
+		const fixture = await services(owner, async () => assert.fail('Unexpected cloud session'), { source: '{"dictation.backend":"local"}', local });
 		const preparing: boolean[] = [], downloading: boolean[] = [];
 		owner.add(fixture.speech.onDidChangePreparingModel(value => preparing.push(value)));
 		owner.add(fixture.speech.onDidChangeDownloadingModel(value => downloading.push(value)));
@@ -505,7 +505,7 @@ suite('Builtin dictation ownership', () => {
 		local.modelAvailable = modelAvailable;
 		local.installedModels = [{ model: 'imported-model', available: true, sizeBytes: 1024 }];
 		const model = modelAvailable ? 'custom-online' : 'imported-model';
-		const fixture = services(owner, async () => assert.fail('Local capture must not use the cloud adapter'), {
+		const fixture = await services(owner, async () => assert.fail('Local capture must not use the cloud adapter'), {
 			source: '{"dictation.backend":"local","dictation.model":"custom-online","dictation.inputDevice":"mic-2","dictation.language":"zh"}', local,
 		});
 		assert.equal(fixture.speech.isConfigured, true);
@@ -522,7 +522,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
 		local.modelAvailable = false;
-		const fixture = services(owner, async () => assert.fail('Unexpected cloud session'), { source: '{"dictation.backend":"local"}', local });
+		const fixture = await services(owner, async () => assert.fail('Unexpected cloud session'), { source: '{"dictation.backend":"local"}', local });
 		const starting = fixture.speech.start(captureWindow);
 		await local.acquired.p;
 		local.modelStatus.fire({ state: LocalTranscriptionModelState.Downloading });
@@ -551,7 +551,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('a disconnected microphone retries with the system default', async () => {
 		using owner = new DisposableStore();
-		const fixture = services(owner, async () => ({ stop: async () => { }, cancel: async () => { } }), {
+		const fixture = await services(owner, async () => ({ stop: async () => { }, cancel: async () => { } }), {
 			source: '{"dictation.backend":"cloud","dictation.inputDevice":"disconnected"}',
 		});
 		const devices = captureWindow.navigator.mediaDevices;
@@ -570,7 +570,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('host failure during acquisition reports once and never opens the microphone', async () => {
 		using owner = new DisposableStore();
-		const fixture = services(owner, async (_onTranscript, onEnded) => {
+		const fixture = await services(owner, async (_onTranscript, onEnded) => {
 			onEnded('recognizer initialization failed');
 			return { stop: async () => { }, cancel: async () => { } };
 		});
@@ -584,7 +584,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
 		const ready = new DeferredPromise<void>(); local.pending = ready.p;
-		const fixture = services(owner, async () => assert.fail('Unexpected cloud capture'), { source: '{"dictation.backend":"local"}', local });
+		const fixture = await services(owner, async () => assert.fail('Unexpected cloud capture'), { source: '{"dictation.backend":"local"}', local });
 		const updates: IChatDictationTranscript[] = [];
 		owner.add(fixture.speech.onDidUpdateTranscript(event => updates.push(event)));
 		const starting = fixture.speech.start(captureWindow);
@@ -605,7 +605,7 @@ suite('Builtin dictation ownership', () => {
 		test(backend + ' selection resolves configuration before invoking RPC capture', async () => {
 			using owner = new DisposableStore();
 			let received: unknown;
-			const fixture = services(owner, async () => assert.fail('Unexpected capture'), {
+			const fixture = await services(owner, async () => assert.fail('Unexpected capture'), {
 				source: JSON.stringify({ 'dictation.backend': backend, 'dictation.cloudProvider': 'xai', 'dictation.inputDevice': 'mic-2', 'dictation.language': 'zh' }),
 				start: async options => { received = options; return { stop: async () => { }, cancel: async () => { } }; },
 			});
@@ -621,7 +621,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		let transcript!: (text: string, final: boolean) => void;
 		let stops = 0;
-		const fixture = services(owner, async (onTranscript, onEnded) => {
+		const fixture = await services(owner, async (onTranscript, onEnded) => {
 			transcript = onTranscript;
 			return { stop: async () => { stops++; onTranscript('first second', true); onEnded(); }, cancel: async () => { } };
 		});
@@ -656,7 +656,7 @@ suite('Builtin dictation ownership', () => {
 		const acquiring = new DeferredPromise<void>();
 		let transcript!: (text: string, final: boolean) => void;
 		let cancels = 0;
-		const fixture = services(owner, onTranscript => { transcript = onTranscript; void acquiring.complete(); return acquired.p; });
+		const fixture = await services(owner, onTranscript => { transcript = onTranscript; void acquiring.complete(); return acquired.p; });
 		const updates: IChatDictationTranscript[] = [];
 		owner.add(fixture.speech.onDidUpdateTranscript(event => updates.push(event)));
 		const starting = fixture.speech.start(captureWindow);
@@ -671,7 +671,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('failed acquisition releases ownership without recording cues and permits a retry', async () => {
 		using owner = new DisposableStore(); let fail = true;
-		const fixture = services(owner, async () => {
+		const fixture = await services(owner, async () => {
 			if (fail) throw new Error('microphone unavailable');
 			return { stop: async () => { }, cancel: async () => { } };
 		});
@@ -683,7 +683,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('synchronous cancel from busy publication never acquires the microphone', async () => {
 		using owner = new DisposableStore(); let captures = 0;
-		const fixture = services(owner, async () => { captures++; return { stop: async () => { }, cancel: async () => { } }; });
+		const fixture = await services(owner, async () => { captures++; return { stop: async () => { }, cancel: async () => { } }; });
 		owner.add(fixture.speech.onDidChangeState(state => {
 			if (state === ChatSpeechToTextState.Idle && fixture.speech.isBusy) void fixture.speech.cancel();
 		}));
@@ -695,7 +695,7 @@ suite('Builtin dictation ownership', () => {
 		using owner = new DisposableStore();
 		let ended!: (error?: string) => void;
 		let transcript!: (text: string, final: boolean) => void;
-		const fixture = services(owner, async (onTranscript, onEnded) => {
+		const fixture = await services(owner, async (onTranscript, onEnded) => {
 			ended = onEnded; transcript = onTranscript;
 			return { stop: async () => { }, cancel: async () => { } };
 		});
@@ -712,7 +712,7 @@ suite('Builtin dictation ownership', () => {
 
 	for (const stop of ['explicit', 'natural'] as const) test(`extension recognition delivers its final transcript on ${stop} stop`, async () => {
 		using owner = new DisposableStore();
-		const fixture = services(owner, async () => assert.fail('An extension provider must not open builtin capture'));
+		const fixture = await services(owner, async () => assert.fail('An extension provider must not open builtin capture'));
 		const events = owner.add(new Emitter<ISpeechToTextEvent>());
 		const speech = fixture.services.get(ISpeechService);
 		owner.add(speech.registerSpeechProvider('example', {
@@ -743,7 +743,7 @@ suite('Builtin dictation ownership', () => {
 
 	test('Cancel command reaches the input owner and clears its window context key', async () => {
 		using owner = new DisposableStore(); let cancels = 0;
-		const fixture = services(owner, async () => ({ stop: async () => assert.fail('Cancel must discard'), cancel: async () => { cancels++; } }));
+		const fixture = await services(owner, async () => ({ stop: async () => assert.fail('Cancel must discard'), cancel: async () => { cancels++; } }));
 		const contexts = fixture.services.get(IContextKeyService);
 		await fixture.speech.start(captureWindow, 'terminal');
 		assert.equal(contexts.contextMatchesRules(ChatSpeechToTextInProgress.isEqualTo(true)), true);

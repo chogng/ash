@@ -159,7 +159,7 @@ resources.add(updateServices.createInstance(NotificationsToasts, root, notificat
 if (new URLSearchParams(location.search).has('chinese')) setNlsMessages('zh-CN', chineseCatalog.bundles);
 await import('../../../src/ash/workbench/contrib/update/browser/update.contribution.js');
 const contribution = resources.add(WorkbenchContributionsRegistry.createHost(updateServices, error => { throw error; }, ['workbench.contrib.webUpdate']));
-contribution.advance(WorkbenchPhase.AfterRestored);
+await contribution.advance(WorkbenchPhase.AfterRestored);
 
 const fixture = {
 	rename: () => content.rename(),

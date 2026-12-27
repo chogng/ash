@@ -39,7 +39,7 @@ test('Testing navigation follows capability in the production contribution and r
 	assert.equal(model.viewContainer.icon, Lxicon.beaker);
 
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.testing']);
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	await Promise.resolve();
 	assert.equal(refreshes, 1, 'initial startup detects tasks without opening the Testing pane');
 	testing.hasTestCapability = true;
@@ -71,7 +71,7 @@ test('Testing startup and workspace restoration do not read backend tasks in a d
 	services.registerInstance(ITestingService, { hasTestCapability: false, onDidChangeTestCapability: changes.event } as ITestingService);
 	services.registerInstance(ITaskService, { getWorkspaceTasks: async () => { refreshes++; return []; } } as unknown as ITaskService);
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.testing']);
-	host.advance(WorkbenchPhase.AfterRestored);
+	await host.advance(WorkbenchPhase.AfterRestored);
 	await Promise.resolve();
 	assert.equal(refreshes, 0, 'UI-only startup must not request workspace metadata from the disconnected API');
 	await host.workspaceRestored();

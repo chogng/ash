@@ -96,11 +96,34 @@ function fixture(primaryWorkspace: () => IWorkspace = () => ({ id: 'primary', fo
 		lifetime.add(new SessionProviderServices(primaryChat, models, prompts, execution, primaryHost, tools)), registry, management, root));
 	const search = new SessionsSearchService('primary', primaryWorkspace, scopes, registry);
 	return {
-		lifetime, registry, remote, remoteHost, primaryHost, remoteChat, primaryChat, registration, scopes, goals, threadGoals, models, execution, tools, management, changed,
+		lifetime, registry, remote, remoteHost, primaryHost, remoteChat, primaryChat, registration, scopes, search, goals, threadGoals, models, execution, tools, management, changed,
 		sessionId: sessionIdentity('remote', 'same', 'primary'), threadId: sessionIdentity('remote', 'thread', 'primary'),
 		[Symbol.dispose]: () => lifetime.dispose(),
 	};
 }
+
+test('window completions advertise connected hosts and route remote answers and drafts without relying on focus', async () => {
+	using context = fixture();
+	const calls: unknown[] = [];
+	Object.assign(context.primaryHost.completions, {
+		getTriggerCharacters: () => ['#'],
+		complete: () => assert.fail('remote completion reached the primary host'),
+	});
+	Object.assign(context.remoteHost.completions, {
+		getTriggerCharacters: () => ['$', '#'],
+		complete: async (request: unknown) => { calls.push(request); return []; },
+	});
+	assert.deepEqual([...context.search.getAllTriggerCharacters()].sort(), ['#', '$']);
+	assert.deepEqual(context.search.getTriggerCharacters('same'), ['#']);
+	assert.deepEqual(context.search.getTriggerCharacters(context.sessionId), ['$', '#']);
+	const request = { text: '$', offset: 1, directories: [] };
+	const signal = new AbortController().signal;
+	await context.search.complete({ ...request, sessionId: context.sessionId, threadId: context.threadId }, signal);
+	await context.search.complete(request, signal, 'remote');
+	assert.deepEqual(calls, [{ ...request, sessionId: 'same', threadId: 'thread' }, request]);
+	context.registration.dispose();
+	assert.deepEqual(context.search.getAllTriggerCharacters(), ['#']);
+});
 
 test('a scoped draft completes on its own host without passing window folders from another host', async () => {
 	const folder = { id: 'primary', uri: URI.file('/primary'), name: 'Primary', index: 0 };

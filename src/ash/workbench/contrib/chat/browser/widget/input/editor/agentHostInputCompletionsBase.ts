@@ -1,99 +1,103 @@
-import { throwIfCancelled, CancellationTokenSource, CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../../../../../base/common/async.js';
-import { isCancellationError } from '../../../../../../../base/common/errors.js';
-import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
+import { CancellationTokenSource, type CancellationToken } from '../../../../../../../base/common/cancellation.js';
+import { isCancellationError, onUnexpectedError } from '../../../../../../../base/common/errors.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
+import type { URI } from '../../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../../base/common/uuid.js';
-import { createCompletionRequest, type CompletionProviderRegistrationOptions, LanguageCompletionProviderRegistration, LanguageCompletionProviderRequest, CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
-import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
+import type { Position } from '../../../../../../../editor/common/core/position.js';
+import { Range } from '../../../../../../../editor/common/core/range.js';
+import { CompletionItemKind, type CompletionCandidate, type CompletionCandidateList, type CompletionContext, type CompletionProviderRegistrationOptions } from '../../../../../../../editor/common/languages.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
-import type { AgentHostInputCompletionRequest } from '../../../../../../../platform/agentHost/common/agent.js';
-import type { IWorkspace } from '../../../../../../../platform/workspace/common/workspace.js';
-import { CHAT_INPUT_LANGUAGE_ID } from './chatInputCompletions.js';
-import { isAtTriggerCharacterToken } from './chatInputCompletionUtils.js';
+import type { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
+import type { IChatInputCompletionItem, IChatSessionsService } from '../../../../common/chatSessionsService.js';
+import { isAtTriggerCharacterToken, isBareChatCompletion } from './chatInputCompletionUtils.js';
 
-export function createHostCompletionRequest(
-	text: string, offset: number, workspace: IWorkspace, context: Pick<AgentHostInputCompletionRequest, 'sessionId' | 'threadId'>,
-): AgentHostInputCompletionRequest {
-	return {
-		text, offset, ...context,
-		directories: workspace.folders.map(folder => ({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } })),
-	};
-}
-
-/** Registers host-backed candidates for one input model and its current draft lifetime. */
-export abstract class AgentHostInputCompletionsBase extends Disposable {
-	private readonly lifetime = new AbortController();
-	private readonly providerId = `ash.chat.agentHost.${generateUuid()}`;
-	private readonly registration: LanguageCompletionProviderRegistration;
+/** Owns the editor registrations for this window, one per contributing session scheme. */
+export abstract class AgentHostInputCompletionsBase<TContext> extends Disposable {
+	private readonly registrations = this._register(new DisposableMap<string, DisposableStore>());
 
 	constructor(
-		protected readonly model: ITextModel,
-		protected readonly currentLifecycle: () => AbortSignal,
-		private readonly isEnabled: () => boolean,
-		languageFeatures: ILanguageFeaturesService,
+		private readonly languageFeatures: ILanguageFeaturesService,
+		private readonly sessions: IChatSessionsService,
+		private readonly inputScheme: string,
 	) {
 		super();
-		this.registration = this._register(languageFeatures.completionProvider.registerGroup([]));
-		this._register(toDisposable(() => this.lifetime.abort()));
+		this._register(sessions.onDidChangeContentProviderSchemes(({ added, removed, changed }) => {
+			for (const scheme of removed) this.registrations.deleteAndDispose(scheme);
+			for (const scheme of [...added, ...(changed ?? [])]) this._registerForScheme(scheme);
+		}));
+		for (const scheme of sessions.getContentProviderSchemes()) this._registerForScheme(scheme);
 	}
 
-	protected registerProvider(provider: Omit<CompletionProviderRegistrationOptions, 'id' | 'languageIds'>): void {
-		this.registration.replace([{
-			...provider,
-			triggerCharacters: provider.triggerCharacters,
-			id: this.providerId,
-			languageIds: [CHAT_INPUT_LANGUAGE_ID],
-			provideCompletionItems: (document, position, context, signal) => {
-				const request = createCompletionRequest(document, position, context);
-				return this.provide(request, signal, provider);
-			},
-			executeCompletionCommand: async (request, signal) => {
-				if (!this.isCurrentInput(request.resource?.toString())) {
-					return;
-				}
-				try {
-					using source = CancellationTokenSource.fromAbortSignal(AbortSignal.any([this.currentLifecycle(), this.lifetime.signal]));
-					using listener = signal.onCancellationRequested(() => source.cancel());
-					throwIfCancelled(signal);
-					await provider.executeCompletionCommand?.(request, source.token);
-				} catch (error) {
-					if (!isCancellationError(error)) {
-						throw error;
-					}
-				}
-			},
-		}]);
+	private _registerForScheme(scheme: string): void {
+		const store = this.registrations.set(scheme, new DisposableStore());
+		const lifetime = new AbortController();
+		store.add(toDisposable(() => lifetime.abort()));
+		void this.sessions.getChatInputCompletionTriggerCharacters(scheme).then(characters => {
+			if (store.isDisposed || !characters) return;
+			const triggers = this.triggerCharacters(scheme, characters);
+			if (!triggers.length) return;
+			store.add(this.languageFeatures.completionProvider.register({
+				id: 'ash.chat.agentHost.' + generateUuid(),
+				selector: { scheme: this.inputScheme, hasAccessToAllModels: true },
+				languageIds: ['*'],
+				triggerCharacters: triggers,
+				provideCompletionItems: (model, position, context, token) => {
+					if (store.isDisposed || model.isDisposed() || !isAtTriggerCharacterToken(model, position, triggers)) return undefined;
+					return this._provide(model, position, context, token, scheme, lifetime.signal);
+				},
+				executeCompletionCommand: this.executeCompletionCommand?.bind(this),
+			}));
+		}).catch(error => { if (!store.isDisposed) onUnexpectedError(error); });
 	}
 
-	private isCurrentInput(resource: string | undefined): boolean {
-		return !this.isDisposed && !this.model.isDisposed() && this.isEnabled() && resource === this.model.uri.toString();
-	}
+	protected triggerCharacters(_scheme: string, characters: readonly string[]): readonly string[] { return characters; }
+	protected abstract _resolveContext(model: ITextModel, position: Position): { sessionResource: URI; context: TContext; lifecycle?: AbortSignal; } | undefined;
+	protected executeCompletionCommand?: CompletionProviderRegistrationOptions['executeCompletionCommand'];
+	protected fallback?(context: TContext, model: ITextModel, position: Position, request: CompletionContext, token: CancellationToken): ReturnType<CompletionProviderRegistrationOptions['provideCompletionItems']>;
 
-	private async provide(
-		request: LanguageCompletionProviderRequest,
-		token: CancellationToken,
-		provider: Omit<CompletionProviderRegistrationOptions, 'id' | 'languageIds'>,
-	): Promise<CompletionCandidateList | undefined> {
-		if (!this.isCurrentInput(request.resource?.toString()) || this.model.getVersionId() !== request.snapshot.version
-			|| !isAtTriggerCharacterToken(this.model, request.position, provider.triggerCharacters ?? [])) {
-			return undefined;
-		}
-		const draft = this.currentLifecycle();
-		using source = CancellationTokenSource.fromAbortSignal(AbortSignal.any([draft, this.lifetime.signal]));
+	private async _provide(model: ITextModel, position: Position, request: CompletionContext, token: CancellationToken, scheme: string, lifetime: AbortSignal): Promise<CompletionCandidateList | undefined> {
+		const target = this._resolveContext(model, position);
+		if (!target || target.sessionResource.scheme !== scheme) return undefined;
+		const { sessionResource, context, lifecycle } = target;
+		const signal = lifecycle ? AbortSignal.any([lifetime, lifecycle]) : lifetime;
+		using source = CancellationTokenSource.fromAbortSignal(signal);
 		using listener = token.onCancellationRequested(() => source.cancel());
-		throwIfCancelled(token);
-		const cancellation = source.token;
+		if (token.isCancellationRequested || source.token.isCancellationRequested) return undefined;
+		const version = model.getVersionId();
+		const text = model.getValue();
+		const offset = model.getOffsetAt(position);
 		try {
-			const result = await raceCancellationError(Promise.resolve(provider.provideCompletionItems(this.model, request.position, request.context, cancellation)), cancellation);
-			if (cancellation.isCancellationRequested || draft !== this.currentLifecycle() || !this.isCurrentInput(request.resource?.toString()) || this.model.getVersionId() !== request.snapshot.version) {
-				return undefined;
+			const result = await raceCancellationError(this.sessions.provideChatInputCompletions(sessionResource, { text, offset }, source.token), source.token);
+			if (source.token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== version) return undefined;
+			const current = this._resolveContext(model, position);
+			if (!current || current.lifecycle !== lifecycle || current.sessionResource.toString() !== sessionResource.toString()) return undefined;
+			if (!result) return await this.fallback?.(context, model, position, request, source.token) ?? undefined;
+			const bare = isBareChatCompletion(text.slice(0, offset));
+			const suggestions: CompletionCandidate[] = [];
+			for (const [index, item] of result.items.entries()) {
+				const attachment = item.attachment;
+				const start = model.getOffsetAt(item.start ?? position);
+				let end = model.getOffsetAt(item.end ?? position);
+				// Leave the following space intact until a resource has been attached.
+				if (item.insertText.endsWith(' ') && /[ \t]/u.test(text[end] ?? '') && !(attachment.kind === 'resource' && this.executeCompletionCommand)) end++;
+				const candidate = this._buildItem({
+					id: String(index), label: item.label ?? item.insertText, detail: item.detail,
+					kind: attachment.kind === 'resource' ? attachment.isDirectory ? CompletionItemKind.Folder : CompletionItemKind.File : CompletionItemKind.Text,
+					range: Range.fromPositions(item.start ?? position, model.getPositionAt(end)),
+					insertText: item.insertText, filterText: text.slice(start, offset),
+					preselect: !bare && item.preselect, sortText: String(index).padStart(6, '0'),
+				}, item, context, signal, text, start, end);
+				if (candidate) suggestions.push(candidate);
 			}
-			return result ?? undefined;
+			return { incomplete: true, suggestions };
 		} catch (error) {
-			if (cancellation.isCancellationRequested || isCancellationError(error)) {
-				return undefined;
-			}
+			if (source.token.isCancellationRequested || isCancellationError(error)) return undefined;
 			throw error;
 		}
+	}
+
+	protected _buildItem(candidate: CompletionCandidate, _item: IChatInputCompletionItem, _context: TContext, _signal: AbortSignal, _text: string, _start: number, _end: number): CompletionCandidate | undefined {
+		return candidate;
 	}
 }

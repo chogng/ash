@@ -45,7 +45,7 @@ for (const mode of ['paste', 'drop'] as const) {
 			openUserSettings: async options => { opened.push(options!); },
 		});
 		using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, [DropOrPasteIntoCommands.ID]);
-		host.advance(WorkbenchPhase.Eventually);
+		await host.advance(WorkbenchPhase.Eventually);
 		const key = mode === 'paste' ? pasteAsPreferenceConfig : dropAsPreferenceConfig;
 		const config = services.get(IConfigurationService);
 		await config.updateValue(key, ['text']);

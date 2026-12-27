@@ -354,7 +354,8 @@ export interface IAgentBrowserHostScope {
 /** Host-owned discovery; the input editor owns presentation, edits and context admission. */
 export interface IAgentHostInputCompletionService {
 	readonly onDidChangeConnection: Event<void>;
-	getTriggerCharacters(sessionId?: string): readonly string[];
-	complete(request: Agent.AgentHostInputCompletionRequest, signal: AbortSignal): Promise<readonly Agent.AgentHostInputCompletionItem[]>;
+	getAllTriggerCharacters?(): readonly string[];
+	getTriggerCharacters(sessionId?: string, draftProviderId?: string): readonly string[];
+	complete(request: Agent.AgentHostInputCompletionRequest, signal: AbortSignal, draftProviderId?: string): Promise<readonly Agent.AgentHostInputCompletionItem[]>;
 }
 export const IAgentHostInputCompletionService = createServiceIdentifier<IAgentHostInputCompletionService>('agentHostInputCompletionService');

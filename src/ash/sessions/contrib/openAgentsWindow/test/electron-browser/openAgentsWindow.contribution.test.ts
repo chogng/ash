@@ -144,9 +144,11 @@ class Fixture extends Disposable {
 		this.services.registerInstance(ILogService, this.log);
 	}
 
-	public start(): void {
+	public async start(): Promise<void> {
 		const host = this._register(WorkbenchContributionsRegistry.createHost(this.services, error => { throw error; }, [OpenAgentsWindowSystemWideKeybindingContribution.ID]));
-		host.advance(WorkbenchPhase.AfterRestored);
+		const contributionReady = host.advance(WorkbenchPhase.AfterRestored);
+		mock.timers.tick(0);
+		await contributionReady;
 	}
 
 	public startTip(ownerWindow: Window, offerRecommendedKey: boolean): IChatTipService {
@@ -183,7 +185,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 
 	test('creates through the contribution host and sends an initial empty payload', async () => {
 		using fixture = new Fixture();
-		fixture.start();
+		await fixture.start();
 		await flush();
 		assert.deepEqual(fixture.payloads, [[]]);
 		using incompleteServices = new InstantiationService();
@@ -198,7 +200,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 			binding('ctrl+shift+b', { command: 'runCommands', args: { commands: [OPEN_AGENTS_WINDOW_COMMAND_ID] } }),
 			binding('ctrl+shift+c', { args }),
 		]);
-		fixture.start();
+		await fixture.start();
 		await flush();
 		assert.deepEqual(fixture.payloads.map(payload => payload.map(({ commandId, args, userSettingsLabel }) => ({ commandId, args, userSettingsLabel }))), [[{
 			commandId: OPEN_AGENTS_WINDOW_COMMAND_ID, args, userSettingsLabel: 'ctrl+shift+c',
@@ -208,7 +210,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 
 	test('debounces changes, skips successful unchanged payloads and clears removed ownership', async () => {
 		using fixture = new Fixture([binding('ctrl+shift+a')]);
-		fixture.start();
+		await fixture.start();
 		await flush();
 		await fixture.resource.updateKeybindings([binding('ctrl+shift+a')]);
 		mock.timers.tick(100);
@@ -227,7 +229,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 	test('retries registration failures without repeating warnings', async () => {
 		using fixture = new Fixture([binding('ctrl+shift+a')]);
 		fixture.result = { failed: ['ctrl+shift+a'] };
-		fixture.start();
+		await fixture.start();
 		await flush();
 		await fixture.resource.updateKeybindings(fixture.resource.bindings);
 		mock.timers.tick(100);
@@ -242,7 +244,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 
 	test('resends a previously successful payload after a later IPC failure', async () => {
 		using fixture = new Fixture([binding('ctrl+shift+a')]);
-		fixture.start();
+		await fixture.start();
 		await flush();
 		fixture.error = new Error('connection interrupted');
 		await fixture.resource.updateKeybindings([binding('ctrl+shift+b')]);
@@ -260,7 +262,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 		using fixture = new Fixture([binding('ctrl+shift+a')]);
 		const result = promiseWithResolvers<INativeSystemWideKeybindingResult>();
 		fixture.result = result.promise;
-		fixture.start();
+		await fixture.start();
 		await flush();
 		await fixture.resource.updateKeybindings([]);
 		fixture.dispose();

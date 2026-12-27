@@ -1,3 +1,6 @@
+import type { CancellationToken } from '../../../../base/common/cancellation.js';
+import type { IPosition } from '../../../../editor/common/core/position.js';
+import type { SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -90,13 +93,81 @@ export interface IChatSession extends IDisposable {
 	interrupt(): void;
 }
 
+export interface IChatInputCompletionsParams {
+	readonly text: string;
+	/** UTF-16 offset in the full input. */
+	readonly offset: number;
+}
+
+export interface IChatInputCompletionItem {
+	readonly insertText: string;
+	readonly label?: string;
+	readonly start?: IPosition;
+	readonly end?: IPosition;
+	readonly attachment: IChatInputCompletionTextAttachment | IChatInputCompletionResourceAttachment | IChatInputCompletionCommandAttachment | IChatInputCompletionSkillAttachment | IChatInputCompletionChatAttachment;
+	readonly detail?: string;
+	readonly preselect?: boolean;
+}
+
+export interface IChatInputCompletionTextAttachment {
+	readonly kind: 'text';
+}
+
+export interface IChatInputCompletionResourceAttachment {
+	readonly kind: 'resource';
+	readonly uri: URI;
+	readonly displayName?: string;
+	readonly isDirectory?: boolean;
+	readonly _meta?: Record<string, unknown>;
+}
+
+export interface IChatInputCompletionCommandAttachment {
+	readonly kind: 'command';
+	readonly command: string;
+	readonly description: string;
+	readonly isSkill?: true;
+	readonly retriggerSuggestions?: true;
+	readonly submitOnAccept?: true;
+	readonly _meta?: Record<string, unknown>;
+}
+
+export interface IChatInputCompletionSkillAttachment {
+	readonly kind: 'skill';
+	readonly uri: URI;
+	readonly displayName?: string;
+	readonly description?: string;
+	readonly _meta?: Record<string, unknown>;
+	/** Ash submits the exact revision selected by the host. */
+	readonly skill?: SkillReference;
+}
+
+export interface IChatInputCompletionChatAttachment {
+	readonly kind: 'chat';
+	readonly uri: URI;
+	readonly endTurn?: string;
+	readonly title: string;
+	readonly displayName?: string;
+	readonly _meta?: Record<string, unknown>;
+}
+
+export interface IChatInputCompletionsResult {
+	readonly items: readonly IChatInputCompletionItem[];
+}
+
 export interface IChatSessionContentProvider {
+	readonly onDidChangeChatInputCompletionTriggerCharacters?: Event<void>;
+	provideChatInputCompletionTriggerCharacters?(): Promise<readonly string[]>;
+	provideChatInputCompletions?(sessionResource: URI, params: IChatInputCompletionsParams, token: CancellationToken): Promise<IChatInputCompletionsResult | undefined>;
 	provideChatSessionContent(sessionResource: URI, signal: AbortSignal): Promise<IChatSession>;
 }
 
 export const IChatSessionsService = createServiceIdentifier<IChatSessionsService>('chatSessionsService');
 
 export interface IChatSessionsService {
+	readonly onDidChangeContentProviderSchemes: Event<{ readonly added: string[]; readonly removed: string[]; readonly changed?: readonly string[]; }>;
+	getContentProviderSchemes(): string[];
+	getChatInputCompletionTriggerCharacters(sessionType: string): Promise<readonly string[] | undefined>;
+	provideChatInputCompletions(sessionResource: URI, params: IChatInputCompletionsParams, token: CancellationToken): Promise<IChatInputCompletionsResult | undefined>;
 	readonly itemControllers: IObservable<readonly IChatSessionItemController[]>;
 	registerChatSessionItemController(chatSessionType: string, controller: IChatSessionItemController): IDisposable;
 	registerChatSessionContentProvider(scheme: string, provider: IChatSessionContentProvider): IDisposable;

@@ -6,7 +6,7 @@ export enum LifecyclePhase {
 	Starting = 1,
 	/** Services are assembled; UI restoration can begin. */
 	Ready = 2,
-	/** Editors, working copies and views have finished their startup restoration. */
+	/** The shell is usable. Slow editors can still be restoring. */
 	Restored = 3,
 	/** Deferred work may run after the restored window has had time to settle. */
 	Eventually = 4,

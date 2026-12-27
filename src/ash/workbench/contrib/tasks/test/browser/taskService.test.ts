@@ -105,7 +105,9 @@ suite('Workspace task progress signals', () => {
 			using provider = tasks.registerTaskProvider({ id: 'progress-test', provideTasks: () => [{ id: 'watch', label: 'Watch', command: 'watch', group: 'build' }, { id: 'watch-second', label: 'Watch second', command: 'watch', group: 'build' }] });
 			await tasks.refresh();
 			using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.taskProgressAccessibility']);
-			host.advance(WorkbenchPhase.AfterRestored);
+			const contributionReady = host.advance(WorkbenchPhase.AfterRestored);
+			mock.timers.tick(0);
+			await contributionReady;
 			assert.deepEqual(cues, [], 'discovery is quiet');
 			const first = await tasks.run(tasks.tasks[0]);
 			mock.timers.tick(4999);
