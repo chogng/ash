@@ -1,78 +1,31 @@
-import { IndentationRule } from '../languageConfiguration.js';
+import type { IndentationRule } from '../languageConfiguration.js';
 
-export const enum IndentConsts {
-	INCREASE_MASK = 0b00000001,
-	DECREASE_MASK = 0b00000010,
-	INDENT_NEXTLINE_MASK = 0b00000100,
-	UNINDENT_MASK = 0b00001000,
-}
-
-function resetGlobalRegex(reg: RegExp) {
-	if (reg.global) {
-		reg.lastIndex = 0;
+function matches(pattern: RegExp | null | undefined, text: string): boolean {
+	if (!pattern) {
+		return false;
 	}
-
-	return true;
+	if (pattern.global) {
+		pattern.lastIndex = 0;
+	}
+	return pattern.test(text);
 }
 
 export class IndentRulesSupport {
-
-	private readonly _indentationRules: IndentationRule;
-
-	constructor(indentationRules: IndentationRule) {
-		this._indentationRules = indentationRules;
-	}
+	constructor(private readonly rules: IndentationRule) { }
 
 	public shouldIncrease(text: string): boolean {
-		if (this._indentationRules) {
-			if (this._indentationRules.increaseIndentPattern && resetGlobalRegex(this._indentationRules.increaseIndentPattern) && this._indentationRules.increaseIndentPattern.test(text)) {
-				return true;
-			}
-			// if (this._indentationRules.indentNextLinePattern && this._indentationRules.indentNextLinePattern.test(text)) {
-			// 	return true;
-			// }
-		}
-		return false;
+		return matches(this.rules.increaseIndentPattern, text);
 	}
 
 	public shouldDecrease(text: string): boolean {
-		if (this._indentationRules && this._indentationRules.decreaseIndentPattern && resetGlobalRegex(this._indentationRules.decreaseIndentPattern) && this._indentationRules.decreaseIndentPattern.test(text)) {
-			return true;
-		}
-		return false;
+		return matches(this.rules.decreaseIndentPattern, text);
 	}
 
 	public shouldIndentNextLine(text: string): boolean {
-		if (this._indentationRules && this._indentationRules.indentNextLinePattern && resetGlobalRegex(this._indentationRules.indentNextLinePattern) && this._indentationRules.indentNextLinePattern.test(text)) {
-			return true;
-		}
-
-		return false;
+		return matches(this.rules.indentNextLinePattern, text);
 	}
 
 	public shouldIgnore(text: string): boolean {
-		// the text matches `unIndentedLinePattern`
-		if (this._indentationRules && this._indentationRules.unIndentedLinePattern && resetGlobalRegex(this._indentationRules.unIndentedLinePattern) && this._indentationRules.unIndentedLinePattern.test(text)) {
-			return true;
-		}
-
-		return false;
-	}
-
-	public getIndentMetadata(text: string): number {
-		let ret = 0;
-		if (this.shouldIncrease(text)) {
-			ret += IndentConsts.INCREASE_MASK;
-		}
-		if (this.shouldDecrease(text)) {
-			ret += IndentConsts.DECREASE_MASK;
-		}
-		if (this.shouldIndentNextLine(text)) {
-			ret += IndentConsts.INDENT_NEXTLINE_MASK;
-		}
-		if (this.shouldIgnore(text)) {
-			ret += IndentConsts.UNINDENT_MASK;
-		}
-		return ret;
+		return matches(this.rules.unIndentedLinePattern, text);
 	}
 }

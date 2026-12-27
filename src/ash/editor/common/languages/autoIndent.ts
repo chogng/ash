@@ -2,11 +2,11 @@ import * as strings from '../../../base/common/strings.js';
 import { Range } from '../core/range.js';
 import { ITextModel } from '../model.js';
 import { IndentAction } from './languageConfiguration.js';
-import { IndentConsts } from './supports/indentRules.js';
+import type { IndentRulesSupport } from './supports/indentRules.js';
 import { EditorAutoIndentStrategy } from '../config/editorOptions.js';
 import { ILanguageConfigurationService } from './languageConfigurationRegistry.js';
 import { IViewLineTokens } from '../tokens/lineTokens.js';
-import { IndentationContextProcessor, isLanguageDifferentFromLineStart, ProcessedIndentRulesSupport } from './supports/indentationLineProcessor.js';
+import { IndentationContextProcessor, IndentationLineProcessor, isLanguageDifferentFromLineStart } from './supports/indentationLineProcessor.js';
 import { CursorConfiguration } from '../cursorCommon.js';
 
 export interface IVirtualModel {
@@ -19,281 +19,107 @@ export interface IVirtualModel {
 	getLineContent(lineNumber: number): string;
 }
 
-export interface IIndentConverter {
+interface IIndentConverter {
 	shiftIndent(indentation: string): string;
 	unshiftIndent(indentation: string): string;
-	normalizeIndentation?(indentation: string): string;
 }
 
-/**
- * Get nearest preceding line which doesn't match unIndentPattern or contains all whitespace.
- * Result:
- * -1: run into the boundary of embedded languages
- * 0: every line above are invalid
- * else: nearest preceding line of the same language
- */
-function getPrecedingValidLine(model: IVirtualModel, lineNumber: number, processedIndentRulesSupport: ProcessedIndentRulesSupport) {
-	const languageId = model.tokenization.getLanguageIdAtPosition(lineNumber, 0);
-	if (lineNumber > 1) {
-		let lastLineNumber: number;
-		let resultLineNumber = -1;
-
-		for (lastLineNumber = lineNumber - 1; lastLineNumber >= 1; lastLineNumber--) {
-			if (model.tokenization.getLanguageIdAtPosition(lastLineNumber, 0) !== languageId) {
-				return resultLineNumber;
-			}
-			const text = model.getLineContent(lastLineNumber);
-			if (processedIndentRulesSupport.shouldIgnore(lastLineNumber) || /^\s+$/.test(text) || text === '') {
-				resultLineNumber = lastLineNumber;
-				continue;
-			}
-
-			return lastLineNumber;
-		}
-	}
-
-	return -1;
+interface InheritedIndent {
+	readonly indentation: string;
+	readonly action: IndentAction.Indent | null;
 }
 
-/**
- * Get inherited indentation from above lines.
- * 1. Find the nearest preceding line which doesn't match unIndentedLinePattern.
- * 2. If this line matches indentNextLinePattern or increaseIndentPattern, it means that the indent level of `lineNumber` should be 1 greater than this line.
- * 3. If this line doesn't match any indent rules
- *   a. check whether the line above it matches indentNextLinePattern
- *   b. If not, the indent level of this line is the result
- *   c. If so, it means the indent of this line is *temporary*, go upward until we find a line whose indent is not temporary (the same workflow a -> b -> c).
- * 4. Otherwise, we fail to get an inherited indent from above. Return null and we should not touch the indent of `lineNumber`
- *
- * This function only return the inherited indent based on above lines, it doesn't check whether current line should decrease or not.
- */
-export function getInheritIndentForLine(
-	autoIndent: EditorAutoIndentStrategy,
+interface PrecedingLine {
+	readonly lineNumber: number;
+	readonly processed: string;
+}
+
+function getPrecedingValidLine(
 	model: IVirtualModel,
 	lineNumber: number,
-	honorIntentialIndent: boolean = true,
-	languageConfigurationService: ILanguageConfigurationService
-): { indentation: string; action: IndentAction | null; line?: number; } | null {
-	if (autoIndent < EditorAutoIndentStrategy.Full) {
-		return null;
-	}
-
-	const indentRulesSupport = languageConfigurationService.getLanguageConfiguration(model.tokenization.getLanguageId()).indentRulesSupport;
-	if (!indentRulesSupport) {
-		return null;
-	}
-	const processedIndentRulesSupport = new ProcessedIndentRulesSupport(model, indentRulesSupport, languageConfigurationService);
-
-	if (lineNumber <= 1) {
-		return {
-			indentation: '',
-			action: null
-		};
-	}
-
-	// Use no indent if this is the first non-blank line
-	for (let priorLineNumber = lineNumber - 1; priorLineNumber > 0; priorLineNumber--) {
-		if (model.getLineContent(priorLineNumber) !== '') {
-			break;
+	processor: IndentationLineProcessor,
+	rules: IndentRulesSupport,
+): PrecedingLine | undefined {
+	const languageId = model.tokenization.getLanguageIdAtPosition(lineNumber, 0);
+	let skipped: PrecedingLine | undefined;
+	for (let i = lineNumber - 1; i > 0; i--) {
+		if (model.tokenization.getLanguageIdAtPosition(i, 0) !== languageId) {
+			// Stay inside the embedded language even if it only contains ignored lines.
+			return skipped;
 		}
-		if (priorLineNumber === 1) {
-			return {
-				indentation: '',
-				action: null
-			};
+		const processed = processor.getProcessedLine(i);
+		if (!rules.shouldIgnore(processed) && !/^\s*$/.test(model.getLineContent(i))) {
+			return { lineNumber: i, processed };
 		}
+		skipped = { lineNumber: i, processed };
 	}
-
-	const precedingUnIgnoredLine = getPrecedingValidLine(model, lineNumber, processedIndentRulesSupport);
-	if (precedingUnIgnoredLine < 0) {
-		return null;
-	} else if (precedingUnIgnoredLine < 1) {
-		return {
-			indentation: '',
-			action: null
-		};
-	}
-
-	if (processedIndentRulesSupport.shouldIncrease(precedingUnIgnoredLine) || processedIndentRulesSupport.shouldIndentNextLine(precedingUnIgnoredLine)) {
-		const precedingUnIgnoredLineContent = model.getLineContent(precedingUnIgnoredLine);
-		return {
-			indentation: strings.getLeadingWhitespace(precedingUnIgnoredLineContent),
-			action: IndentAction.Indent,
-			line: precedingUnIgnoredLine
-		};
-	} else if (processedIndentRulesSupport.shouldDecrease(precedingUnIgnoredLine)) {
-		const precedingUnIgnoredLineContent = model.getLineContent(precedingUnIgnoredLine);
-		return {
-			indentation: strings.getLeadingWhitespace(precedingUnIgnoredLineContent),
-			action: null,
-			line: precedingUnIgnoredLine
-		};
-	} else {
-		// precedingUnIgnoredLine can not be ignored.
-		// it doesn't increase indent of following lines
-		// it doesn't increase just next line
-		// so current line is not affect by precedingUnIgnoredLine
-		// and then we should get a correct inherited indentation from above lines
-		if (precedingUnIgnoredLine === 1) {
-			return {
-				indentation: strings.getLeadingWhitespace(model.getLineContent(precedingUnIgnoredLine)),
-				action: null,
-				line: precedingUnIgnoredLine
-			};
-		}
-
-		const previousLine = precedingUnIgnoredLine - 1;
-
-		const previousLineIndentMetadata = indentRulesSupport.getIndentMetadata(model.getLineContent(previousLine));
-		if (!(previousLineIndentMetadata & (IndentConsts.INCREASE_MASK | IndentConsts.DECREASE_MASK)) &&
-			(previousLineIndentMetadata & IndentConsts.INDENT_NEXTLINE_MASK)) {
-			let stopLine = 0;
-			for (let i = previousLine - 1; i > 0; i--) {
-				if (processedIndentRulesSupport.shouldIndentNextLine(i)) {
-					continue;
-				}
-				stopLine = i;
-				break;
-			}
-
-			return {
-				indentation: strings.getLeadingWhitespace(model.getLineContent(stopLine + 1)),
-				action: null,
-				line: stopLine + 1
-			};
-		}
-
-		if (honorIntentialIndent) {
-			return {
-				indentation: strings.getLeadingWhitespace(model.getLineContent(precedingUnIgnoredLine)),
-				action: null,
-				line: precedingUnIgnoredLine
-			};
-		} else {
-			// search from precedingUnIgnoredLine until we find one whose indent is not temporary
-			for (let i = precedingUnIgnoredLine; i > 0; i--) {
-				if (processedIndentRulesSupport.shouldIncrease(i)) {
-					return {
-						indentation: strings.getLeadingWhitespace(model.getLineContent(i)),
-						action: IndentAction.Indent,
-						line: i
-					};
-				} else if (processedIndentRulesSupport.shouldIndentNextLine(i)) {
-					let stopLine = 0;
-					for (let j = i - 1; j > 0; j--) {
-						if (processedIndentRulesSupport.shouldIndentNextLine(i)) {
-							continue;
-						}
-						stopLine = j;
-						break;
-					}
-
-					return {
-						indentation: strings.getLeadingWhitespace(model.getLineContent(stopLine + 1)),
-						action: null,
-						line: stopLine + 1
-					};
-				} else if (processedIndentRulesSupport.shouldDecrease(i)) {
-					return {
-						indentation: strings.getLeadingWhitespace(model.getLineContent(i)),
-						action: null,
-						line: i
-					};
-				}
-			}
-
-			return {
-				indentation: strings.getLeadingWhitespace(model.getLineContent(1)),
-				action: null,
-				line: 1
-			};
-		}
-	}
+	return undefined;
 }
 
-export function getGoodIndentForLine(
-	autoIndent: EditorAutoIndentStrategy,
-	virtualModel: IVirtualModel,
-	languageId: string,
+function getInheritedIndent(
+	model: IVirtualModel,
 	lineNumber: number,
-	indentConverter: IIndentConverter,
-	languageConfigurationService: ILanguageConfigurationService
-): string | null {
-	if (autoIndent < EditorAutoIndentStrategy.Full) {
+	languageConfigurationService: ILanguageConfigurationService,
+	source: 'enter' | 'type',
+): InheritedIndent | null {
+	const rules = languageConfigurationService.getLanguageConfiguration(model.tokenization.getLanguageId()).indentRulesSupport;
+	if (!rules) {
 		return null;
 	}
 
-	const richEditSupport = languageConfigurationService.getLanguageConfiguration(languageId);
-	if (!richEditSupport) {
-		return null;
+	let prior = lineNumber - 1;
+	while (prior > 0 && model.getLineContent(prior) === '') {
+		prior--;
+	}
+	if (prior === 0) {
+		return { indentation: '', action: null };
 	}
 
-	const indentRulesSupport = languageConfigurationService.getLanguageConfiguration(languageId).indentRulesSupport;
-	if (!indentRulesSupport) {
+	const processor = new IndentationLineProcessor(model, languageConfigurationService);
+	const preceding = getPrecedingValidLine(model, lineNumber, processor, rules);
+	if (!preceding) {
 		return null;
 	}
+	const indentAt = (line: number, action: IndentAction.Indent | null = null): InheritedIndent => ({
+		indentation: strings.getLeadingWhitespace(model.getLineContent(line)),
+		action,
+	});
+	const { lineNumber: previous, processed } = preceding;
+	if (rules.shouldIncrease(processed) || rules.shouldIndentNextLine(processed)) {
+		return indentAt(previous, IndentAction.Indent);
+	}
+	if (previous === 1 || rules.shouldDecrease(processed)) {
+		return indentAt(previous);
+	}
 
-	const processedIndentRulesSupport = new ProcessedIndentRulesSupport(virtualModel, indentRulesSupport, languageConfigurationService);
-	const indent = getInheritIndentForLine(autoIndent, virtualModel, lineNumber, undefined, languageConfigurationService);
-
-	if (indent) {
-		const inheritLine = indent.line;
-		if (inheritLine !== undefined) {
-			// Apply enter action as long as there are only whitespace lines between inherited line and this line.
-			let shouldApplyEnterRules = true;
-			for (let inBetweenLine = inheritLine; inBetweenLine < lineNumber - 1; inBetweenLine++) {
-				if (!/^\s*$/.test(virtualModel.getLineContent(inBetweenLine))) {
-					shouldApplyEnterRules = false;
-					break;
-				}
-			}
-			if (shouldApplyEnterRules) {
-				const enterResult = richEditSupport.onEnter(autoIndent, '', virtualModel.getLineContent(inheritLine), '');
-
-				if (enterResult) {
-					let indentation = strings.getLeadingWhitespace(virtualModel.getLineContent(inheritLine));
-
-					if (enterResult.removeText) {
-						indentation = indentation.substring(0, indentation.length - enterResult.removeText);
-					}
-
-					if (
-						(enterResult.indentAction === IndentAction.Indent) ||
-						(enterResult.indentAction === IndentAction.IndentOutdent)
-					) {
-						indentation = indentConverter.shiftIndent(indentation);
-					} else if (enterResult.indentAction === IndentAction.Outdent) {
-						indentation = indentConverter.unshiftIndent(indentation);
-					}
-
-					if (processedIndentRulesSupport.shouldDecrease(lineNumber)) {
-						indentation = indentConverter.unshiftIndent(indentation);
-					}
-
-					if (enterResult.appendText) {
-						indentation += enterResult.appendText;
-					}
-
-					return strings.getLeadingWhitespace(indentation);
-				}
-			}
+	// A chain of single-line indents ends after the first ordinary statement.
+	const text = model.getLineContent(previous - 1);
+	if (!rules.shouldIncrease(text) && !rules.shouldDecrease(text) && rules.shouldIndentNextLine(text)) {
+		let start = previous - 1;
+		while (start > 1 && rules.shouldIndentNextLine(processor.getProcessedLine(start - 1))) {
+			start--;
 		}
+		return indentAt(start);
+	}
 
-		if (processedIndentRulesSupport.shouldDecrease(lineNumber)) {
-			if (indent.action === IndentAction.Indent) {
-				return indent.indentation;
-			} else {
-				return indentConverter.unshiftIndent(indent.indentation);
-			}
-		} else {
-			if (indent.action === IndentAction.Indent) {
-				return indentConverter.shiftIndent(indent.indentation);
-			} else {
-				return indent.indentation;
-			}
+	if (source === 'enter') {
+		return indentAt(previous);
+	}
+
+	// Typing a closing delimiter looks past manually indented lines.
+	for (let i = previous - 1; i > 0; i--) {
+		const line = processor.getProcessedLine(i);
+		if (rules.shouldIncrease(line)) {
+			return indentAt(i, IndentAction.Indent);
+		}
+		if (rules.shouldIndentNextLine(line)) {
+			break;
+		}
+		if (rules.shouldDecrease(line)) {
+			return indentAt(i);
 		}
 	}
-	return null;
+	return indentAt(1);
 }
 
 export function getIndentForEnter(
@@ -323,13 +149,10 @@ export function getIndentForEnter(
 	const languageIsDifferentFromLineStart = isLanguageDifferentFromLineStart(model, range.getStartPosition());
 	const currentLine = model.getLineContent(range.startLineNumber);
 	const currentLineIndent = strings.getLeadingWhitespace(currentLine);
-	const afterEnterAction = getInheritIndentForLine(autoIndent, virtualModel, range.startLineNumber + 1, undefined, languageConfigurationService);
+	const beforeEnter = languageIsDifferentFromLineStart ? currentLineIndent : beforeEnterIndent;
+	const afterEnterAction = getInheritedIndent(virtualModel, range.startLineNumber + 1, languageConfigurationService, 'enter');
 	if (!afterEnterAction) {
-		const beforeEnter = languageIsDifferentFromLineStart ? currentLineIndent : beforeEnterIndent;
-		return {
-			beforeEnter: beforeEnter,
-			afterEnter: beforeEnter
-		};
+		return { beforeEnter, afterEnter: beforeEnter };
 	}
 
 	let afterEnterIndent = languageIsDifferentFromLineStart ? currentLineIndent : afterEnterAction.indentation;
@@ -343,7 +166,7 @@ export function getIndentForEnter(
 	}
 
 	return {
-		beforeEnter: languageIsDifferentFromLineStart ? currentLineIndent : beforeEnterIndent,
+		beforeEnter,
 		afterEnter: afterEnterIndent
 	};
 }
@@ -386,7 +209,7 @@ export function getIndentActionForType(
 	if (!indentRulesSupport.shouldDecrease(textAroundRange) && indentRulesSupport.shouldDecrease(textAroundRangeWithCharacter)) {
 		// after typing `ch`, the content matches decreaseIndentPattern, we should adjust the indent to a good manner.
 		// 1. Get inherited indent action
-		const r = getInheritIndentForLine(autoIndent, model, range.startLineNumber, false, languageConfigurationService);
+		const r = getInheritedIndent(model, range.startLineNumber, languageConfigurationService, 'type');
 		if (!r) {
 			return null;
 		}
@@ -403,7 +226,7 @@ export function getIndentActionForType(
 	if (previousLineNumber > 0) {
 		const previousLine = model.getLineContent(previousLineNumber);
 		if (indentRulesSupport.shouldIndentNextLine(previousLine) && indentRulesSupport.shouldIncrease(textAroundRangeWithCharacter)) {
-			const inheritedIndentationData = getInheritIndentForLine(autoIndent, model, range.startLineNumber, false, languageConfigurationService);
+			const inheritedIndentationData = getInheritedIndent(model, range.startLineNumber, languageConfigurationService, 'type');
 			const inheritedIndentation = inheritedIndentationData?.indentation;
 			if (inheritedIndentation !== undefined) {
 				const currentLine = model.getLineContent(range.startLineNumber);
@@ -423,21 +246,6 @@ export function getIndentActionForType(
 	}
 
 	return null;
-}
-
-export function getIndentMetadata(
-	model: ITextModel,
-	lineNumber: number,
-	languageConfigurationService: ILanguageConfigurationService
-): number | null {
-	const indentRulesSupport = languageConfigurationService.getLanguageConfiguration(model.getLanguageId()).indentRulesSupport;
-	if (!indentRulesSupport) {
-		return null;
-	}
-	if (lineNumber < 1 || lineNumber > model.getLineCount()) {
-		return null;
-	}
-	return indentRulesSupport.getIndentMetadata(model.getLineContent(lineNumber));
 }
 
 function createVirtualModelWithModifiedTokensAtLine(model: ITextModel, modifiedLineNumber: number, modifiedTokens: IViewLineTokens): IVirtualModel {

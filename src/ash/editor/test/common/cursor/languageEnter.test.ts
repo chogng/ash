@@ -61,6 +61,21 @@ test('Full Enter inherits indentation across a blank line', () => {
 	assert.deepEqual({ text: model.getText(), position: selections.getSelections()[0]!.getPosition() }, { text: 'block:\n\n  ', position: new Position(3, 3) });
 });
 
+test('Full Enter ends a chain of single-line indents at the original indentation', () => {
+	const text = '  if first\n    if second\n      run';
+	using model = new TextModel(text, { languageId: 'demo' });
+	using selections = createTestCursorsController(model, [Selection.fromPositions(new Position(3, 10))]);
+	using configurations = new TestLanguageConfigurationService();
+	using rules = configurations.register('demo', {
+		indentationRules: { increaseIndentPattern: /:\s*$/, decreaseIndentPattern: /^end\b/, indentNextLinePattern: /^\s*if\b/g },
+	});
+	executeTestEditOperation(selections, createLanguageEnterCommand(model, selections.getSelections(), configurations.getLanguageConfiguration('demo'), {
+		autoIndent: 'full', indentation: { kind: EditorIndentationKind.Spaces, tabSize: 2 },
+	}));
+	assert.equal(model.getText(), text + '\n  ');
+	assert.deepEqual(selections.getSelections()[0]!.getPosition(), new Position(4, 3));
+});
+
 test('Language Enter creates an indented line between configured brackets', () => {
 	using model = new TextModel('if (ok) {}');
 	using selections = createTestCursorsController(model, [caret(9)]);

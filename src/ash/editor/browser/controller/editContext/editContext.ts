@@ -15,6 +15,7 @@ import { type View } from '../../view.js';
 import { ViewPart } from '../../view/viewPart.js';
 import { type EditorViewTextUpdateEvent } from '../../view/viewController.js';
 import { type SemanticTokenSource } from '../../viewParts/viewLines/viewLine.js';
+import type * as viewEvents from '../../../common/viewEvents.js';
 import { type ViewContext } from '../../../common/viewModel/viewContext.js';
 import { type IViewModel } from '../../../common/viewModel.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
@@ -181,6 +182,50 @@ export abstract class AbstractEditContext extends ViewPart {
 	abstract clearComposition(): void;
 	/** Updates the read-only state when IME availability changes. */
 	abstract setReadOnly(readOnly: boolean): void;
+
+	protected abstract synchronizeState(): void;
+
+	public override onCursorStateChanged(_event: viewEvents.ViewCursorStateChangedEvent): boolean {
+		this.synchronizeState();
+		return true;
+	}
+
+	public override onDecorationsChanged(_event: viewEvents.ViewDecorationsChangedEvent): boolean {
+		return true;
+	}
+
+	public override onFlushed(_event: viewEvents.ViewFlushedEvent): boolean {
+		this.synchronizeState();
+		return true;
+	}
+
+	public override onLineMappingChanged(_event: viewEvents.ViewLineMappingChangedEvent): boolean {
+		this.synchronizeState();
+		return true;
+	}
+
+	public override onLinesChanged(_event: viewEvents.ViewLinesChangedEvent): boolean {
+		this.synchronizeState();
+		return true;
+	}
+
+	public override onLinesDeleted(_event: viewEvents.ViewLinesDeletedEvent): boolean {
+		this.synchronizeState();
+		return true;
+	}
+
+	public override onLinesInserted(_event: viewEvents.ViewLinesInsertedEvent): boolean {
+		this.synchronizeState();
+		return true;
+	}
+
+	public override onScrollChanged(_event: viewEvents.ViewScrollChangedEvent): boolean {
+		return true;
+	}
+
+	public override onZonesChanged(_event: viewEvents.ViewZonesChangedEvent): boolean {
+		return true;
+	}
 
 	get compositionController(): CompositionController {
 		if (!this.compositionControllerValue) throw new ReferenceError('Edit context controller is not initialized');

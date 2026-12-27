@@ -25,11 +25,11 @@ import { CopyActionViewItem, type CopyActionOperation } from '../widget/copyActi
 const connectionAuthority = 'local';
 export const CopyItemActionId = 'workbench.action.chat.copyItem';
 
-class ChatCopyActionViewItem extends CopyActionViewItem {
+export class ChatCopyActionViewItem extends CopyActionViewItem {
 	private status: HTMLElement | undefined;
 
 	constructor(action: MenuItemAction, options: ActionViewItemOptions, @IAccessibilityService private readonly accessibility: IAccessibilityService) {
-		super(action, options);
+		super(action, { ...options, iconOnly: true });
 	}
 
 	override render(container: HTMLElement): void {

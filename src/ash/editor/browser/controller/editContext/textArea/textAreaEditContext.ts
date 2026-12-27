@@ -175,7 +175,7 @@ export class TextAreaEditContext extends AbstractEditContext implements ITextAre
 	}
 
 	/** The accessibility controller is the state mirror for textarea input. */
-	private synchronizeState(): void {
+	protected override synchronizeState(): void {
 		this.lastRenderPosition = this._context.viewModel.getSelections()[0]!.getPosition();
 	}
 
@@ -218,48 +218,6 @@ export class TextAreaEditContext extends AbstractEditContext implements ITextAre
 			this.textArea.domNode.tabIndex = this._context.configuration.options.get(EditorOption.tabIndex);
 		}
 		return event.hasChanged(EditorOption.readOnly) || event.hasChanged(EditorOption.ariaLabel) || event.hasChanged(EditorOption.tabIndex);
-	}
-
-	public override onCursorStateChanged(_event: viewEvents.ViewCursorStateChangedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onDecorationsChanged(_event: viewEvents.ViewDecorationsChangedEvent): boolean {
-		return true;
-	}
-
-	public override onFlushed(_event: viewEvents.ViewFlushedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLineMappingChanged(_event: viewEvents.ViewLineMappingChangedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLinesChanged(_event: viewEvents.ViewLinesChangedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLinesDeleted(_event: viewEvents.ViewLinesDeletedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLinesInserted(_event: viewEvents.ViewLinesInsertedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onScrollChanged(_event: viewEvents.ViewScrollChangedEvent): boolean {
-		return true;
-	}
-
-	public override onZonesChanged(_event: viewEvents.ViewZonesChangedEvent): boolean {
-		return true;
 	}
 
 	public override prepareRender(_context: RenderingContext): void {

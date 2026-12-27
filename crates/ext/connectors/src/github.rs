@@ -3,9 +3,11 @@ use std::sync::Arc;
 use crate::ConnectorAccountId;
 use crate::ConnectorDefinition;
 use ash_http_client::HttpClient;
+use ash_http_client::HttpClientError;
 use ash_http_client::HttpHeader;
 use ash_http_client::HttpMethod;
 use ash_http_client::HttpRequest;
+use ash_http_client::HttpResponse;
 use ash_secrets::SecretValue;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -25,9 +27,84 @@ use crate::ConnectorOAuthRefreshRequest;
 use crate::ConnectorOAuthRevokeRequest;
 
 const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";
-const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
+pub(super) const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 const USER_URL: &str = "https://api.github.com/user";
 const API_VERSION: &str = "2022-11-28";
+
+pub(super) async fn post_form(
+    http: &dyn HttpClient,
+    url: &str,
+    fields: &[(&str, &str)],
+) -> Result<HttpResponse, HttpClientError> {
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(fields.iter().copied())
+        .finish()
+        .into_bytes();
+    let request = HttpRequest::post(
+        url,
+        vec![
+            HttpHeader::new("Accept", "application/json"),
+            HttpHeader::new("Content-Type", "application/x-www-form-urlencoded"),
+            HttpHeader::new("User-Agent", "ash-connector-oauth"),
+        ],
+        body,
+    )?;
+    http.execute(&request).await
+}
+
+pub(super) async fn account(
+    http: &dyn HttpClient,
+    token: &str,
+    failure: fn() -> ConnectorOAuthError,
+) -> Result<(ConnectorAccountId, String), ConnectorOAuthError> {
+    let request = HttpRequest::new(
+        HttpMethod::Get,
+        USER_URL,
+        vec![
+            HttpHeader::new("Accept", "application/vnd.github+json"),
+            HttpHeader::new("Authorization", format!("Bearer {token}")),
+            HttpHeader::new("X-GitHub-Api-Version", API_VERSION),
+            HttpHeader::new("User-Agent", "ash-connector-oauth"),
+        ],
+        Vec::new(),
+    )
+    .map_err(|_| failure())?;
+    let response = http.execute(&request).await.map_err(|_| failure())?;
+    if !response.is_success() {
+        return Err(failure());
+    }
+    let user: GitHubUser = serde_json::from_slice(response.body()).map_err(|_| failure())?;
+    let id = ConnectorAccountId::new(user.id.to_string()).map_err(|_| failure())?;
+    let name = user
+        .name
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(user.login);
+    Ok((id, name))
+}
+
+pub(super) fn valid_client(client_id: &str, scopes: &[String]) -> bool {
+    !client_id.trim().is_empty()
+        && !client_id.contains(char::is_control)
+        && scopes
+            .iter()
+            .all(|scope| !scope.is_empty() && !scope.contains(char::is_whitespace))
+}
+
+pub(super) fn authorization_url(
+    mut url: Url,
+    client_id: &str,
+    scopes: &[String],
+    challenge: ConnectorOAuthChallenge<'_>,
+) -> String {
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("redirect_uri", challenge.redirect_uri)
+        .append_pair("scope", &scopes.join(" "))
+        .append_pair("state", challenge.state)
+        .append_pair("code_challenge", challenge.code_challenge)
+        .append_pair("code_challenge_method", "S256");
+    url.into()
+}
 
 /// Product-owned GitHub OAuth application configuration.
 pub struct GitHubOAuthConfig {
@@ -47,13 +124,8 @@ impl GitHubOAuthProvider {
         config: GitHubOAuthConfig,
         http: Arc<dyn HttpClient>,
     ) -> Result<Self, ConnectorOAuthError> {
-        if config.client_id.trim().is_empty()
-            || config.client_id.contains(char::is_control)
-            || config.client_secret.expose().is_empty()
-            || config
-                .scopes
-                .iter()
-                .any(|scope| scope.is_empty() || scope.contains(char::is_whitespace))
+        if config.client_secret.expose().is_empty()
+            || !valid_client(&config.client_id, &config.scopes)
         {
             return Err(invalid_config());
         }
@@ -64,7 +136,9 @@ impl GitHubOAuthProvider {
         &self,
         fields: &[(&str, &str)],
     ) -> Result<GitHubTokenBundle, ConnectorOAuthError> {
-        let response = self.post_form(TOKEN_URL, fields).await?;
+        let response = post_form(self.http.as_ref(), TOKEN_URL, fields)
+            .await
+            .map_err(|_| provider_failure())?;
         if !response.is_success() {
             return Err(provider_failure());
         }
@@ -82,55 +156,6 @@ impl GitHubOAuthProvider {
             token_type: response.token_type,
             scope: response.scope,
         })
-    }
-
-    async fn post_form(
-        &self,
-        url: &str,
-        fields: &[(&str, &str)],
-    ) -> Result<ash_http_client::HttpResponse, ConnectorOAuthError> {
-        let body = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(fields.iter().copied())
-            .finish()
-            .into_bytes();
-        let request = HttpRequest::post(
-            url,
-            vec![
-                HttpHeader::new("Accept", "application/json"),
-                HttpHeader::new("Content-Type", "application/x-www-form-urlencoded"),
-                HttpHeader::new("User-Agent", "ash-connector-oauth"),
-            ],
-            body,
-        )
-        .map_err(|_| provider_failure())?;
-        self.http
-            .execute(&request)
-            .await
-            .map_err(|_| provider_failure())
-    }
-
-    async fn account(&self, token: &str) -> Result<GitHubUser, ConnectorOAuthError> {
-        let request = HttpRequest::new(
-            HttpMethod::Get,
-            USER_URL,
-            vec![
-                HttpHeader::new("Accept", "application/vnd.github+json"),
-                HttpHeader::new("Authorization", format!("Bearer {token}")),
-                HttpHeader::new("X-GitHub-Api-Version", API_VERSION),
-                HttpHeader::new("User-Agent", "ash-connector-oauth"),
-            ],
-            Vec::new(),
-        )
-        .map_err(|_| provider_failure())?;
-        let response = self
-            .http
-            .execute(&request)
-            .await
-            .map_err(|_| provider_failure())?;
-        if !response.is_success() {
-            return Err(provider_failure());
-        }
-        serde_json::from_slice(response.body()).map_err(|_| provider_failure())
     }
 
     fn encode_bundle(
@@ -157,16 +182,13 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         _: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
     ) -> Result<String, ConnectorOAuthError> {
-        let mut url = Url::parse(AUTHORIZE_URL).expect("GitHub authorization URL is valid");
-        let scopes = self.config.scopes.join(" ");
-        url.query_pairs_mut()
-            .append_pair("client_id", &self.config.client_id)
-            .append_pair("redirect_uri", challenge.redirect_uri)
-            .append_pair("scope", &scopes)
-            .append_pair("state", challenge.state)
-            .append_pair("code_challenge", challenge.code_challenge)
-            .append_pair("code_challenge_method", "S256");
-        Ok(url.into())
+        let url = Url::parse(AUTHORIZE_URL).expect("GitHub authorization URL is valid");
+        Ok(authorization_url(
+            url,
+            &self.config.client_id,
+            &self.config.scopes,
+            challenge,
+        ))
     }
 
     async fn exchange(
@@ -192,16 +214,11 @@ impl ConnectorOAuthProvider for GitHubOAuthProvider {
         code.zeroize();
         client_secret.zeroize();
         let bundle = bundle?;
-        let user = self.account(&bundle.access_token).await?;
-        let account_id =
-            ConnectorAccountId::new(user.id.to_string()).map_err(|_| provider_failure())?;
-        let display_name = user
-            .name
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or(user.login);
+        let (account_id, account_display_name) =
+            account(self.http.as_ref(), &bundle.access_token, provider_failure).await?;
         Ok(ConnectorOAuthCredential {
             account_id,
-            account_display_name: display_name,
+            account_display_name,
             runtime_secret: SecretValue::new(bundle.access_token.as_bytes().to_vec()),
             secret: self.encode_bundle(&bundle)?,
         })

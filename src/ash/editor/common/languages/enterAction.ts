@@ -19,7 +19,7 @@ export function getEnterAction(
 	}
 	const indentationContextProcessor = new IndentationContextProcessor(model, languageConfigurationService);
 	const processedContextTokens = indentationContextProcessor.getProcessedTokenContextAroundRange(range);
-	const previousLineText = processedContextTokens.previousLineProcessedTokens.getLineContent();
+	const previousLineText = indentationContextProcessor.getProcessedPreviousLineText(range);
 	const beforeEnterText = processedContextTokens.beforeRangeProcessedTokens.getLineContent();
 	const afterEnterText = processedContextTokens.afterRangeProcessedTokens.getLineContent();
 

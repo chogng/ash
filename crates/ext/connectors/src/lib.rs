@@ -11,6 +11,8 @@ mod error;
 mod github;
 mod github_broker;
 mod github_device;
+#[cfg(test)]
+mod github_test_support;
 mod identity;
 mod oauth;
 mod snapshot;

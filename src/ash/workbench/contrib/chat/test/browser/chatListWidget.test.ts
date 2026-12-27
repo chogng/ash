@@ -1600,6 +1600,8 @@ suite('chatRenderer browser component', () => {
 			{ id: 'stream', type: 'agentMessage', text: 'Starting', transient: true },
 		];
 		await page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), items);
+		// Finish the initial IntersectionObserver measurement before observing streaming updates.
+		await expect(page.locator('[data-item-id="history"]')).toHaveClass(/\bash-chat-item-measured\b/);
 		const changes = await page.evaluate(async items => {
 			const history = document.querySelector('[data-item-id="history"]')!;
 			const records: MutationRecord[] = [];

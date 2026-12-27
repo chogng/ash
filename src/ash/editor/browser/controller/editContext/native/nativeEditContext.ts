@@ -407,46 +407,9 @@ export class NativeEditContext extends AbstractEditContext {
 	}
 
 	public override onCursorStateChanged(event: viewEvents.ViewCursorStateChangedEvent): boolean {
-		this.synchronizeState();
+		const needsRender = super.onCursorStateChanged(event);
 		this.screenReaderSupport.onCursorStateChanged(event);
-		return true;
-	}
-
-	public override onDecorationsChanged(_event: viewEvents.ViewDecorationsChangedEvent): boolean {
-		return true;
-	}
-
-	public override onFlushed(_event: viewEvents.ViewFlushedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLineMappingChanged(_event: viewEvents.ViewLineMappingChangedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLinesChanged(_event: viewEvents.ViewLinesChangedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLinesDeleted(_event: viewEvents.ViewLinesDeletedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onLinesInserted(_event: viewEvents.ViewLinesInsertedEvent): boolean {
-		this.synchronizeState();
-		return true;
-	}
-
-	public override onScrollChanged(_event: viewEvents.ViewScrollChangedEvent): boolean {
-		return true;
-	}
-
-	public override onZonesChanged(_event: viewEvents.ViewZonesChangedEvent): boolean {
-		return true;
+		return needsRender;
 	}
 
 	public override prepareRender(context: RenderingContext): void {
@@ -512,7 +475,7 @@ export class NativeEditContext extends AbstractEditContext {
 	/** Native EditContext retains its own editing buffer; there is no textarea value to clear. */
 	clear(): void { }
 
-	private synchronizeState(): void {
+	protected override synchronizeState(): void {
 		if (this.composing) return;
 		const { model } = this._context.viewModel;
 		const selection = this._context.viewModel.getSelections()[0]!;

@@ -4,47 +4,6 @@ import { Selection } from '../core/selection.js';
 import { ICommand, ICursorStateComputerData, IEditOperationBuilder } from '../editorCommon.js';
 import { ITextModel } from '../model.js';
 
-export class SurroundSelectionCommand implements ICommand {
-	private readonly _range: Selection;
-	private readonly _charBeforeSelection: string;
-	private readonly _charAfterSelection: string;
-
-	constructor(range: Selection, charBeforeSelection: string, charAfterSelection: string) {
-		this._range = range;
-		this._charBeforeSelection = charBeforeSelection;
-		this._charAfterSelection = charAfterSelection;
-	}
-
-	public getEditOperations(model: ITextModel, builder: IEditOperationBuilder): void {
-		builder.addTrackedEditOperation(new Range(
-			this._range.startLineNumber,
-			this._range.startColumn,
-			this._range.startLineNumber,
-			this._range.startColumn
-		), this._charBeforeSelection);
-
-		builder.addTrackedEditOperation(new Range(
-			this._range.endLineNumber,
-			this._range.endColumn,
-			this._range.endLineNumber,
-			this._range.endColumn
-		), this._charAfterSelection || null); // addTrackedEditOperation() ignores us if the text == ''. Causing a chain of errors in computeCursorState()
-	}
-
-	public computeCursorState(model: ITextModel, helper: ICursorStateComputerData): Selection {
-		const inverseEditOperations = helper.getInverseEditOperations();
-		const firstOperationRange = inverseEditOperations[0].range;
-		const secondOperationRange = inverseEditOperations[1].range;
-
-		return new Selection(
-			firstOperationRange.endLineNumber,
-			firstOperationRange.endColumn,
-			secondOperationRange.endLineNumber,
-			secondOperationRange.endColumn - this._charAfterSelection.length
-		);
-	}
-}
-
 /**
  * A surround selection command that runs after composition finished.
  */

@@ -23,14 +23,13 @@ import { IContextMenuService } from '../../../../../platform/contextview/browser
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../platform/actions/browser/toolbar.js';
 import { createActionViewItem } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IMenuService, MenuId } from '../../../../../platform/actions/common/actions.js';
-import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ChatResourceGroupWidget } from './chatContentParts/chatResourceGroupWidget.js';
 import { DefaultChatAttachmentWidget } from '../attachments/chatAttachmentWidgets.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ChatAttachmentsContentPart } from './chatContentParts/chatAttachmentsContentPart.js';
-import { addDisposableListener, getWindow, getWindowId, h } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { formatChatMessageTime, type ChatTurnErrorAction, type IChatListItem } from '../../common/model/chatViewModel.js';
@@ -168,7 +167,6 @@ export class ChatListItemRenderer extends Disposable {
 		@IStorageService private readonly storageService: IStorageService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IMenuService private readonly menus: IMenuService,
-		@IActionViewItemService private readonly actionViewItems: IActionViewItemService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IOpenerService private readonly opener: IOpenerService,
 	) {
@@ -441,7 +439,6 @@ export class ChatListItemRenderer extends Disposable {
 	}
 
 	private createMessageToolbar(actions: HTMLElement, menu: MenuId, label: string, context: IContextKeyService, lifetime: DisposableStore): MenuWorkbenchToolBar {
-		const windowId = getWindowId(getWindow(actions)) ?? 0;
 		const toolbar = lifetime.add(this.instantiationService.createInstance(MenuWorkbenchToolBar, actions, menu, {
 			ariaLabel: label,
 			contextKeyService: context,
@@ -454,9 +451,7 @@ export class ChatListItemRenderer extends Disposable {
 				if (action.id === ShowLoadedSkillsActionId && this.item.loadedSkills?.length) {
 					return new ChatLoadedSkillsActionViewItem(action, buttonOptions, this.item.loadedSkills.length);
 				}
-				const factory = this.actionViewItems.lookUp(menu, action.id);
-				return factory?.(action, buttonOptions, this.instantiationService, windowId)
-					?? createActionViewItem(action, this.contextMenus, buttonOptions)
+				return createActionViewItem(action, this.contextMenus, buttonOptions)
 					?? new ButtonActionViewItem(action, buttonOptions);
 			},
 		} satisfies IMenuWorkbenchToolBarOptions));

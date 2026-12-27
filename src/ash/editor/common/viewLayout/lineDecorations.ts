@@ -1,6 +1,4 @@
-import { isHighSurrogate } from '../../../base/common/strings.js';
 import { InlineDecorationType, type InlineDecoration } from '../viewModel/inlineDecorations.js';
-import { LinePartMetadata } from './linePart.js';
 
 /** One one-based source span after line decorations have been clipped. */
 export class LineDecoration {
@@ -78,76 +76,4 @@ export class LineDecoration {
 		const order = [3, 1, 2, 4, 0];
 		return order[left]! - order[right]!;
 	}
-}
-
-export class DecorationSegment {
-	public startOffset: number;
-	public endOffset: number;
-	public className: string;
-	public metadata: number;
-
-	public constructor(
-		startOffset: number,
-		endOffset: number,
-		className: string,
-		metadata: number,
-	) {
-		this.startOffset = startOffset;
-		this.endOffset = endOffset;
-		this.className = className;
-		this.metadata = metadata;
-	}
-}
-
-/** Converts overlapping line decorations into sorted, renderable segments. */
-export class LineDecorationsNormalizer {
-	public static normalize(lineContent: string, decorations: LineDecoration[]): DecorationSegment[] {
-		if (typeof lineContent !== 'string') throw new TypeError('Line content must be a string');
-		if (decorations.length === 0) return [];
-		const normalizedDecorations = decorations.map(decoration => ({
-			decoration,
-			startColumn: moveSurrogateBoundary(lineContent, decoration.startColumn - 1),
-			endColumn: moveSurrogateBoundary(lineContent, decoration.endColumn - 1),
-		}));
-		const boundaries = new Set<number>([0, lineContent.length]);
-		for (const { startColumn, endColumn } of normalizedDecorations) {
-			if (endColumn > lineContent.length) throw new RangeError('Line decoration exceeds line content');
-			boundaries.add(startColumn);
-			boundaries.add(endColumn);
-		}
-		const sortedBoundaries = [...boundaries].sort((left, right) => left - right);
-		const result: DecorationSegment[] = [];
-		for (let index = 0; index + 1 < sortedBoundaries.length; index += 1) {
-			const startOffset = sortedBoundaries[index]!;
-			const endOffset = sortedBoundaries[index + 1]!;
-			if (endOffset <= startOffset) continue;
-			const active = normalizedDecorations.filter(({ startColumn, endColumn }) => startColumn <= startOffset && endColumn >= endOffset);
-			if (active.length === 0) continue;
-			result.push(new DecorationSegment(
-				startOffset,
-				endOffset,
-				active.map(({ decoration }) => decoration.className).join(' '),
-				active.reduce((metadata, { decoration }) => metadata | metadataFor(decoration.type), 0),
-			));
-		}
-		for (const { decoration, startColumn, endColumn } of normalizedDecorations) {
-			if (startColumn !== endColumn) continue;
-			const metadata = metadataFor(decoration.type);
-			if (metadata === 0) continue;
-			result.push(new DecorationSegment(startColumn, endColumn, decoration.className, metadata));
-		}
-		return result.sort((left, right) => left.startOffset - right.startOffset || left.endOffset - right.endOffset);
-	}
-}
-
-function metadataFor(type: InlineDecorationType): number {
-	return type === InlineDecorationType.Before
-		? LinePartMetadata.PSEUDO_BEFORE
-		: type === InlineDecorationType.After ? LinePartMetadata.PSEUDO_AFTER : 0;
-}
-
-function moveSurrogateBoundary(lineContent: string, column: number): number {
-	return column > 0 && column < lineContent.length && isHighSurrogate(lineContent.charCodeAt(column - 1))
-		? column - 1
-		: column;
 }

@@ -4,7 +4,7 @@ import { DomReadingContext } from './domReadingContext.js';
 import { RangeUtil } from './rangeUtil.js';
 import { type ViewLineOptions } from './viewLineOptions.js';
 import { EditorFontLigatures } from '../../../common/config/editorOptions.js';
-import { SemanticTokenModifier, SemanticTokenPresentation, type ResolvedSemanticToken, type SemanticTokenSource } from '../../../common/tokens/languageTokens.js';
+import { SemanticTokenModifier, SemanticTokenPresentation, type ResolvedSemanticToken } from '../../../common/tokens/languageTokens.js';
 import { type LanguageToken } from '../../../common/tokens/languageTokens.js';
 import { CharacterMapping, DomPosition } from '../../../common/viewLayout/viewLineRenderer.js';
 import { InlineDecorationType, type InlineDecoration } from '../../../common/viewModel/inlineDecorations.js';
@@ -486,30 +486,6 @@ export function projectStanzaSemanticTokenLine(
 	if (!reuse && !patchText) reset(element, fragment);
 	renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, spanStyles, segments, mapping: characterMapping });
 	return characterMapping;
-}
-
-/** Captures and validates one source before a viewport replaces its snapshot. */
-export function snapshotStanzaSemanticTokenLines(source: SemanticTokenSource): ReadonlyMap<number, readonly ResolvedSemanticToken[]> {
-	const result = new Map<number, readonly ResolvedSemanticToken[]>();
-	for (const line of source.lines) {
-		if (!Number.isSafeInteger(line.lineIndex) || line.lineIndex < 0) {
-			throw new RangeError('Stanza semantic token line index must be a non-negative safe integer');
-		}
-		if (result.has(line.lineIndex)) {
-			throw new RangeError(`Duplicate Stanza semantic token line ${line.lineIndex}`);
-		}
-		const tokens = Object.freeze(line.tokens.map(token => Object.freeze({
-			startColumn: token.startColumn,
-			endColumn: token.endColumn,
-			presentation: token.presentation,
-			...(token.modifiers && token.modifiers.length > 0 ? { modifiers: Object.freeze([...token.modifiers]) } : {}),
-			...(token.syntaxPresentation === undefined ? {} : { syntaxPresentation: token.syntaxPresentation }),
-			...(token.semanticType === undefined ? {} : { semanticType: token.semanticType, semanticModifiers: token.semanticModifiers, semanticLanguage: token.semanticLanguage }),
-		})));
-		validateLineTokens(source.textModel.getLineContent((line.lineIndex) + 1), tokens);
-		result.set(line.lineIndex, tokens);
-	}
-	return result;
 }
 
 function validateLineTokens(lineText: string, tokens: readonly ResolvedSemanticToken[]): void {

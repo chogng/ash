@@ -2,9 +2,8 @@ use std::sync::Arc;
 
 use crate::ConnectorAccountId;
 use crate::ConnectorDefinition;
+use crate::github;
 use ash_http_client::HttpClient;
-use ash_http_client::HttpHeader;
-use ash_http_client::HttpRequest;
 use ash_secrets::SecretValue;
 use serde::Deserialize;
 use serde::Serialize;
@@ -60,7 +59,9 @@ impl GitHubBrokeredOAuthProvider {
         &self,
         fields: &[(&str, &str)],
     ) -> Result<BrokerTokenResponse, ConnectorOAuthError> {
-        let response = self.post_form(self.token_url.as_str(), fields).await?;
+        let response = github::post_form(self.http.as_ref(), self.token_url.as_str(), fields)
+            .await
+            .map_err(|_| provider_failure())?;
         if !response.is_success() {
             return Err(provider_failure());
         }
@@ -73,31 +74,6 @@ impl GitHubBrokeredOAuthProvider {
             return Err(provider_failure());
         }
         Ok(response)
-    }
-
-    async fn post_form(
-        &self,
-        url: &str,
-        fields: &[(&str, &str)],
-    ) -> Result<ash_http_client::HttpResponse, ConnectorOAuthError> {
-        let body = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(fields.iter().copied())
-            .finish()
-            .into_bytes();
-        let request = HttpRequest::post(
-            url,
-            vec![
-                HttpHeader::new("Accept", "application/json"),
-                HttpHeader::new("Content-Type", "application/x-www-form-urlencoded"),
-                HttpHeader::new("User-Agent", "ash-connector-oauth"),
-            ],
-            body,
-        )
-        .map_err(|_| provider_failure())?;
-        self.http
-            .execute(&request)
-            .await
-            .map_err(|_| provider_failure())
     }
 
     fn credential(
@@ -130,16 +106,12 @@ impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
         _: &ConnectorDefinition,
         challenge: ConnectorOAuthChallenge<'_>,
     ) -> Result<String, ConnectorOAuthError> {
-        let mut url = self.authorize_url.clone();
-        let scopes = self.config.scopes.join(" ");
-        url.query_pairs_mut()
-            .append_pair("client_id", &self.config.client_id)
-            .append_pair("redirect_uri", challenge.redirect_uri)
-            .append_pair("scope", &scopes)
-            .append_pair("state", challenge.state)
-            .append_pair("code_challenge", challenge.code_challenge)
-            .append_pair("code_challenge_method", "S256");
-        Ok(url.into())
+        Ok(github::authorization_url(
+            self.authorize_url.clone(),
+            &self.config.client_id,
+            &self.config.scopes,
+            challenge,
+        ))
     }
 
     async fn exchange(
@@ -204,17 +176,17 @@ impl ConnectorOAuthProvider for GitHubBrokeredOAuthProvider {
         request: ConnectorOAuthRevokeRequest,
     ) -> Result<(), ConnectorOAuthError> {
         let mut bundle = decode_bundle(request.credential)?;
-        let response = self
-            .post_form(
-                self.revoke_url.as_str(),
-                &[
-                    ("client_id", &self.config.client_id),
-                    ("access_token", &bundle.access_token),
-                ],
-            )
-            .await;
+        let response = github::post_form(
+            self.http.as_ref(),
+            self.revoke_url.as_str(),
+            &[
+                ("client_id", &self.config.client_id),
+                ("access_token", &bundle.access_token),
+            ],
+        )
+        .await;
         bundle.zeroize();
-        let response = response?;
+        let response = response.map_err(|_| provider_failure())?;
         if response.is_success() || response.status() == 404 {
             Ok(())
         } else {
@@ -278,12 +250,7 @@ fn validate_config(config: &GitHubBrokeredOAuthConfig) -> Result<(), ConnectorOA
         || config.broker_base_url.query().is_some()
         || config.broker_base_url.fragment().is_some()
         || !config.broker_base_url.path().ends_with('/')
-        || config.client_id.trim().is_empty()
-        || config.client_id.contains(char::is_control)
-        || config
-            .scopes
-            .iter()
-            .any(|scope| scope.is_empty() || scope.contains(char::is_whitespace))
+        || !github::valid_client(&config.client_id, &config.scopes)
     {
         return Err(ConnectorOAuthError::new(
             ConnectorOAuthErrorKind::InvalidRequest,

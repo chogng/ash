@@ -98,8 +98,6 @@
     "comments.thread.experimental.style.inline": "行内",
     "comments.thread.experimental.style.floating": "浮动",
     "comments.thread.styleTitle": "审阅评论样式",
-    "iconPicker.changeIcon": "更换图标",
-    "iconPicker.resetIcon": "恢复默认图标",
     "agentSessionsWelcome.title": "Agent 会话欢迎页",
     "agentSessionsWelcome.open": "打开 Agent 会话欢迎页",
     "agentSessionsWelcome.unavailable": "此窗口中无法使用聊天。",

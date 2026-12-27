@@ -109,8 +109,7 @@ suite('Conversation links', () => {
 			f.select({ sessionId: 'later', threadId: 'later-peer' });
 			await copy.run();
 			assert.deepEqual(f.copied.map(value => parseOpenSessionLinkUri(URI.parse(value))), [{ connectionAuthority: 'local', sessionId: 'active', threadId: 'root' }]);
-			menu!.onHide!(true);
-			assert.equal(dom.window.document.activeElement, title);
+			assert.equal(menu!.focusRestore, title);
 			control.dispose();
 			assert.ok(menu!.cancellationToken!.isCancellationRequested);
 		} finally {
@@ -136,8 +135,7 @@ suite('Conversation links', () => {
 				f.select({ sessionId: 'later', threadId: 'later-peer' });
 				const copy = menu!.getActions().find(action => action.id === 'workbench.action.chat.copySessionLink')!;
 				await assert.rejects(Promise.resolve(copy.run()), /Send a message/);
-				menu!.onHide!(true);
-				assert.equal(dom.window.document.activeElement, title);
+				assert.equal(menu!.focusRestore, title);
 			}
 			assert.deepEqual(f.copied, []);
 		} finally {
