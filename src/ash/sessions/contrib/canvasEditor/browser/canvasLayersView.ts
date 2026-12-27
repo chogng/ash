@@ -13,7 +13,7 @@ interface CanvasLayer { readonly element: CanvasShape; readonly children?: reado
 
 function shapeLabel(shape: CanvasShape): string {
 	const label = layerName(shape);
-	return shape.scrollPosition === 'fixed' ? localize('sessions.design.prototype.fixedLayer', '{0} (Fixed)', label) : shape.scrollPosition === 'sticky' ? localize('sessions.design.prototype.stickyLayer', '{0} (Sticky)', label) : label;
+	return shape.scrollPosition === 'fixed' ? localize('sessions.design.interactions.fixedLayer', '{0} (Fixed)', label) : shape.scrollPosition === 'sticky' ? localize('sessions.design.interactions.stickyLayer', '{0} (Sticky)', label) : label;
 }
 
 function layerName(shape: CanvasShape): string {

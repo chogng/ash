@@ -44,7 +44,7 @@
 	padding: 0 var(--ash-spacing-size40) 0
 		var(--ash-sessions-titlebar-leading-padding);
 
-	&:has(> .ash-sessions-titlebar-side-pane:not([hidden])) {
+	&:has(.ash-sessions-titlebar-side-pane:not([hidden])) {
 		padding-right: var(--ash-spacing-size60);
 	}
 }
@@ -64,7 +64,7 @@
 
 .ash-sessions-titlebar.has-editor-region
 	> .ash-workbench-part-content:not(
-		:has(> .ash-sessions-titlebar-side-pane:not([hidden]))
+		:has(.ash-sessions-titlebar-side-pane:not([hidden]))
 	) {
 	padding-right: 0;
 }
@@ -123,14 +123,17 @@
 	margin-left: auto;
 }
 
-.ash-sessions-titlebar.editor-leading {
-	.ash-sessions-titlebar-left {
-		order: -2;
-	}
+.ash-sessions-titlebar-main {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	align-self: stretch;
+	align-items: center;
+	gap: var(--ash-actionBar-gap);
+}
 
-	.ash-sessions-titlebar-editor-region {
-		order: -1;
-	}
+.ash-sessions-titlebar.editor-leading .ash-sessions-titlebar-editor-region {
+	order: -1;
 }
 
 .ash-sessions-titlebar-right:not([hidden]) {
@@ -205,8 +208,19 @@
 	padding-inline-start: 0;
 }
 
-.ash-sessions-titlebar.has-editor-region .ash-sessions-titlebar-right {
-	padding-right: var(--ash-spacing-size40);
+/* A trailing editor separates the toolbars at the pane divider. */
+.ash-sessions-titlebar.has-editor-region:not(.editor-leading) {
+	.ash-sessions-titlebar-main {
+		gap: 0;
+	}
+
+	.ash-sessions-titlebar-right {
+		padding-right: var(--ash-spacing-size40);
+	}
+
+	.ash-sessions-titlebar-session-content {
+		padding-inline-end: var(--ash-spacing-size80);
+	}
 }
 
 .ash-sessions-titlebar.has-editor-region
@@ -216,7 +230,6 @@
 	min-width: calc(
 		var(--ash-toolbar-actionSize) + 2 * var(--ash-spacing-size80)
 	);
-	padding-inline-end: var(--ash-spacing-size80);
 }
 
 .ash-sessions-titlebar-session-content {

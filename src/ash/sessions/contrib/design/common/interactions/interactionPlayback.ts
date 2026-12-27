@@ -1,44 +1,45 @@
-import type { CanvasTextMeasurer } from '../../canvasEditor/common/model/canvasText.js';
-import { applyPrototypeScroll, prototypePath, prototypeScrollVector, prototypeScrollFrames, prototypeScrollOffset, prototypeScrollRange, prototypeScrollTo, prototypeVisibleShapes, type PrototypeScrollPositions } from './prototypeScroll.js';
-import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
-import { evaluatePrototypeExpression } from './prototypeExpression.js';
-import type { PrototypeValue } from '../../canvasEditor/common/model/prototypeExpression.js';
-import { resolveCanvasLayout } from '../../canvasEditor/common/model/layout.js';
-import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { remapCanvasInstance, resolveCanvasComponents } from '../../canvasEditor/common/model/components.js';
-import { emptyCanvasResources, getCanvasResourceCatalog, resolveCanvasVariable, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
-import { prototypeComponent, prototypeVariants, prototypeFrames, type PrototypeFrame, type PrototypeInteraction, type PrototypeTransition, type PrototypeStep, type PrototypeSpring } from '../../canvasEditor/common/model/prototype.js';
+import { interactionPath, interactionVariants } from './interactionTargets.js';
+import type { CanvasTextMeasurer } from '../../../canvasEditor/common/model/canvasText.js';
+import { applyInteractionScroll, interactionScrollVector, interactionScrollFrames, interactionScrollOffset, interactionScrollRange, interactionScrollTo, interactionVisibleShapes, type InteractionScrollPositions } from './interactionScroll.js';
+import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { evaluateInteractionExpression } from './interactionExpression.js';
+import type { InteractionValue } from '../../../canvasEditor/common/model/canvasInteractionExpression.js';
+import { resolveCanvasLayout } from '../../../canvasEditor/common/model/layout.js';
+import { flattenCanvasShapes, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { remapCanvasInstance, resolveCanvasComponents } from '../../../canvasEditor/common/model/components.js';
+import { emptyCanvasResources, getCanvasResourceCatalog, resolveCanvasVariable, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../../canvasEditor/common/model/canvasResources.js';
+import { interactionComponent, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionStep, type InteractionSpring } from '../../../canvasEditor/common/model/canvasInteractions.js';
 
-interface OverlayState { readonly frame: PrototypeFrame; readonly settings: NonNullable<PrototypeStep['overlay']>; }
-export interface PrototypeState { readonly frame: PrototypeFrame; readonly overlays: readonly OverlayState[]; }
-export interface PrototypeSnapshot { readonly state: PrototypeState; readonly history: readonly PrototypeState[]; readonly scroll: PrototypeScrollPositions; readonly values: Readonly<Record<string, PrototypeValue>>; readonly modes: Readonly<Record<string, string>>; }
-export interface PrototypeEffect { readonly from: PrototypeFrame; readonly transition: PrototypeTransition; readonly url?: string; readonly failed?: boolean; readonly scroll?: { readonly from: PrototypeScrollPositions; readonly to: PrototypeScrollPositions; }; }
+interface OverlayState { readonly frame: InteractionFrame; readonly settings: NonNullable<InteractionStep['overlay']>; }
+export interface InteractionState { readonly frame: InteractionFrame; readonly overlays: readonly OverlayState[]; }
+export interface InteractionSnapshot { readonly state: InteractionState; readonly history: readonly InteractionState[]; readonly scroll: InteractionScrollPositions; readonly values: Readonly<Record<string, InteractionValue>>; readonly modes: Readonly<Record<string, string>>; }
+export interface InteractionEffect { readonly from: InteractionFrame; readonly transition: InteractionTransition; readonly url?: string; readonly failed?: boolean; readonly scroll?: { readonly from: InteractionScrollPositions; readonly to: InteractionScrollPositions; }; }
 
 /** One preview owns its navigation stack. It never writes to the design document. */
-export class PrototypePlayback {
-	public state: PrototypeState;
-	private history: readonly PrototypeState[] = [];
-	private values: Readonly<Record<string, PrototypeValue>> = {};
+export class InteractionPlayback {
+	public state: InteractionState;
+	private history: readonly InteractionState[] = [];
+	private values: Readonly<Record<string, InteractionValue>> = {};
 	private modes: Readonly<Record<string, string>> = {};
-	private scroll: PrototypeScrollPositions = {};
+	private scroll: InteractionScrollPositions = {};
 	private readonly sources: readonly CanvasShape[];
 	constructor(private readonly shapes: readonly CanvasShape[], start: string, private readonly resources: CanvasResources = emptyCanvasResources, private readonly measureText?: CanvasTextMeasurer) {
 		this.sources = resolveCanvasResources([...shapes, ...getCanvasLibraryShapes(resources)], resources);
-		const frames = prototypeFrames(shapes);
+		const frames = interactionFrames(shapes);
 		this.state = { frame: frames.find(frame => frame.id === start) ?? frames[0], overlays: [] };
 	}
-	public get activeFrame(): PrototypeFrame { return this.materialize(this.state.overlays.at(-1)?.frame ?? this.state.frame); }
+	public get activeFrame(): InteractionFrame { return this.materialize(this.state.overlays.at(-1)?.frame ?? this.state.frame); }
 	public get canBack(): boolean { return this.history.length > 0; }
-	public snapshot(): PrototypeSnapshot { return { state: this.state, history: this.history, scroll: this.scroll, values: this.values, modes: this.modes }; }
-	public restore(snapshot: PrototypeSnapshot): void { this.state = snapshot.state; this.history = snapshot.history; this.scroll = snapshot.scroll; this.values = snapshot.values; this.modes = snapshot.modes; }
+	public snapshot(): InteractionSnapshot { return { state: this.state, history: this.history, scroll: this.scroll, values: this.values, modes: this.modes }; }
+	public restore(snapshot: InteractionSnapshot): void { this.state = snapshot.state; this.history = snapshot.history; this.scroll = snapshot.scroll; this.values = snapshot.values; this.modes = snapshot.modes; }
 	/** Pausing at each yield lets the browser finish one animation before evaluating the next action. */
-	public *run(interaction: PrototypeInteraction, sourceId?: string): Generator<PrototypeEffect> {
-		const componentId = sourceId ? prototypeComponent([this.activeFrame], sourceId)?.id : undefined;
-		const visit = function* (this: PrototypePlayback, actions: readonly PrototypeStep[]): Generator<PrototypeEffect> {
+	public *run(interaction: CanvasInteraction, sourceId?: string): Generator<InteractionEffect> {
+		const componentId = sourceId ? interactionComponent([this.activeFrame], sourceId)?.id : undefined;
+		const visit = function* (this: InteractionPlayback, actions: readonly InteractionStep[]): Generator<InteractionEffect> {
 			for (const action of actions) {
 				if (action.action === 'conditional') {
 					for (const branch of action.branches!) {
-						const matches = branch.condition ? evaluatePrototypeExpression(branch.condition, id => this.variable(id)) : true;
+						const matches = branch.condition ? evaluateInteractionExpression(branch.condition, id => this.variable(id)) : true;
 						if (matches === undefined) { yield { from: this.scene, transition: action.transition, failed: true }; break; }
 						if (matches === true) { yield* visit.call(this, branch.actions); break; }
 					}
@@ -46,16 +47,16 @@ export class PrototypePlayback {
 				}
 				const from = this.scene;
 				if (action.action === 'scrollTo') {
-					const component = sourceId ? prototypeComponent([this.activeFrame], sourceId) : undefined;
+					const component = sourceId ? interactionComponent([this.activeFrame], sourceId) : undefined;
 					const target = component && flattenCanvasShapes([component]).find(shape => shape.sourceId === action.destination)?.id || action.destination!;
-					const before = this.scroll; this.scroll = prototypeScrollTo(this.activeFrame, target, this.scroll);
+					const before = this.scroll; this.scroll = interactionScrollTo(this.activeFrame, target, this.scroll);
 					if (before !== this.scroll) { yield { from, transition: action.transition, scroll: { from: before, to: this.scroll } }; }
 					continue;
 				}
 				if (action.action === 'url') { if (action.url) { yield { from, transition: action.transition, url: action.url }; } continue; }
 				if (action.action === 'setVariable') {
 					const variable = getCanvasResourceCatalog(this.resources).variables.find(item => item.id === action.variableId);
-					const value = evaluatePrototypeExpression(action.value!, id => this.variable(id));
+					const value = evaluateInteractionExpression(action.value!, id => this.variable(id));
 					const valid = variable && value !== undefined && (variable.type === 'color' ? typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value) : typeof value === variable.type);
 					if (valid) { this.values = { ...this.values, [variable.id]: value! }; }
 					yield { from, transition: action.transition, ...(!valid ? { failed: true } : {}) }; continue;
@@ -66,14 +67,14 @@ export class PrototypePlayback {
 					if (valid) { this.modes = { ...this.modes, [collection!.id]: action.modeId! }; }
 					yield { from, transition: action.transition, ...(!valid ? { failed: true } : {}) }; continue;
 				}
-				if (this.execute(action, sourceId && prototypeComponent([this.activeFrame], sourceId) ? sourceId : componentId ?? sourceId)) { yield { from, transition: action.transition }; }
+				if (this.execute(action, sourceId && interactionComponent([this.activeFrame], sourceId) ? sourceId : componentId ?? sourceId)) { yield { from, transition: action.transition }; }
 			}
 		};
 		yield* visit.call(this, interaction.actions);
 	}
-	private variable(id: string): PrototypeValue | undefined { return resolveCanvasVariable(this.resources, id, { ...this.resources.modes, ...this.modes }, undefined, this.values); }
-	private materialize(frame: PrototypeFrame): PrototypeFrame { return resolveCanvasLayout(resolveCanvasResources([frame], { ...this.resources, modes: { ...this.resources.modes, ...this.modes } }, this.values), [frame], this.measureText)[0] as PrototypeFrame; }
-	private execute(interaction: PrototypeStep, sourceId?: string): boolean {
+	private variable(id: string): InteractionValue | undefined { return resolveCanvasVariable(this.resources, id, { ...this.resources.modes, ...this.modes }, undefined, this.values); }
+	private materialize(frame: InteractionFrame): InteractionFrame { return resolveCanvasLayout(resolveCanvasResources([frame], { ...this.resources, modes: { ...this.resources.modes, ...this.modes } }, this.values), [frame], this.measureText)[0] as InteractionFrame; }
+	private execute(interaction: InteractionStep, sourceId?: string): boolean {
 		const { action } = interaction;
 		if (action === 'changeTo') { return sourceId ? this.changeVariant(sourceId, interaction.destination!) : false; }
 		if (action === 'back') {
@@ -85,7 +86,7 @@ export class PrototypePlayback {
 			if (!this.state.overlays.length) { return false; }
 			this.state = { ...this.state, overlays: this.state.overlays.slice(0, -1) }; return true;
 		}
-		const destination = prototypeFrames(this.shapes).find(frame => frame.id === interaction.destination);
+		const destination = interactionFrames(this.shapes).find(frame => frame.id === interaction.destination);
 		if (!destination || !['navigate', 'overlay', 'swap'].includes(action)) { return false; }
 		if (action !== 'navigate' && (destination.id === this.state.frame.id || this.state.overlays.some(item => item.frame.id === destination.id))) { return false; }
 		this.rememberScroll(destination, !!interaction.resetScroll);
@@ -107,49 +108,49 @@ export class PrototypePlayback {
 	private changeVariant(sourceId: string, destination: string): boolean {
 		const active = this.state.overlays.at(-1)?.frame ?? this.state.frame;
 		const trees = [active, ...this.sources];
-		const instance = prototypeComponent([active], sourceId);
-		const target = prototypeVariants(trees, sourceId).find(frame => frame.id === destination);
+		const instance = interactionComponent([active], sourceId);
+		const target = interactionVariants(trees, sourceId).find(frame => frame.id === destination);
 		if (!instance?.instance || !target) { return false; }
-		const previous = flattenCanvasShapes(this.sources).find(shape => shape.id === instance.instance!.componentId) as PrototypeFrame | undefined;
+		const previous = flattenCanvasShapes(this.sources).find(shape => shape.id === instance.instance!.componentId) as InteractionFrame | undefined;
 		const remapped = remapCanvasInstance(instance, target, previous, true);
 		const resolved = resolveCanvasResources(resolveCanvasComponents([remapped], this.sources), this.resources)[0];
 		const update = (shape: CanvasShape): CanvasShape => shape.id === instance.id ? resolved : shape.kind === 'frame' || shape.kind === 'group' ? { ...shape, children: shape.children.map(update) } : shape;
-		if (this.state.overlays.length) { this.state = { ...this.state, overlays: this.state.overlays.map((overlay, index) => index === this.state.overlays.length - 1 ? { ...overlay, frame: resolveCanvasResources([update(overlay.frame)], this.resources)[0] as PrototypeFrame } : overlay) }; }
-		else { this.state = { ...this.state, frame: resolveCanvasResources([update(this.state.frame)], this.resources)[0] as PrototypeFrame }; }
+		if (this.state.overlays.length) { this.state = { ...this.state, overlays: this.state.overlays.map((overlay, index) => index === this.state.overlays.length - 1 ? { ...overlay, frame: resolveCanvasResources([update(overlay.frame)], this.resources)[0] as InteractionFrame } : overlay) }; }
+		else { this.state = { ...this.state, frame: resolveCanvasResources([update(this.state.frame)], this.resources)[0] as InteractionFrame }; }
 		return true;
 	}
 
 	/** Offsets are session state, including remembered screens, and never become authored geometry. */
-	public get scrollRegions(): readonly PrototypeFrame[] { return prototypeVisibleShapes(applyPrototypeScroll(this.activeFrame, this.scroll)).filter((shape): shape is PrototypeFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none'); }
-	public get scrollFrames(): readonly PrototypeFrame[] { return prototypeScrollFrames([this.activeFrame]); }
-	public scrollOffset(id: string): CanvasPoint { const frame = this.scrollFrames.find(frame => frame.id === id); return frame ? prototypeScrollOffset(frame, this.scroll) : { x: 0, y: 0 }; }
+	public get scrollRegions(): readonly InteractionFrame[] { return interactionVisibleShapes(applyInteractionScroll(this.activeFrame, this.scroll)).filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none'); }
+	public get scrollFrames(): readonly InteractionFrame[] { return interactionScrollFrames([this.activeFrame]); }
+	public scrollOffset(id: string): CanvasPoint { const frame = this.scrollFrames.find(frame => frame.id === id); return frame ? interactionScrollOffset(frame, this.scroll) : { x: 0, y: 0 }; }
 	public scrollBy(id: string, delta: CanvasPoint): boolean {
 		let x = delta.x, y = delta.y, changed = false;
-		const path = prototypePath([this.activeFrame], id);
+		const path = interactionPath([this.activeFrame], id);
 		for (const shape of [...path].reverse()) {
 			if (shape.kind !== 'frame' || !shape.overflowDirection || shape.overflowDirection === 'none') { continue; }
-			const chain = path.slice(1, path.indexOf(shape) + 1), local = prototypeScrollVector(chain, { x, y });
-			const before = prototypeScrollOffset(shape, this.scroll), next = prototypeScrollOffset(shape, { [shape.id]: { x: before.x + local.x, y: before.y + local.y } });
+			const chain = path.slice(1, path.indexOf(shape) + 1), local = interactionScrollVector(chain, { x, y });
+			const before = interactionScrollOffset(shape, this.scroll), next = interactionScrollOffset(shape, { [shape.id]: { x: before.x + local.x, y: before.y + local.y } });
 			if (next.x !== before.x || next.y !== before.y) { this.scroll = { ...this.scroll, [shape.id]: next }; changed = true; }
-			const consumed = prototypeScrollVector(chain, { x: next.x - before.x, y: next.y - before.y }, true); x -= consumed.x; y -= consumed.y;
+			const consumed = interactionScrollVector(chain, { x: next.x - before.x, y: next.y - before.y }, true); x -= consumed.x; y -= consumed.y;
 		}
 		return changed;
 	}
 	public scrollEdge(id: string, end: boolean): boolean {
-		const frame = [...prototypePath([this.activeFrame], id)].reverse().find((shape): shape is PrototypeFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none');
+		const frame = [...interactionPath([this.activeFrame], id)].reverse().find((shape): shape is InteractionFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none');
 		if (!frame) { return false; }
-		const range = end ? prototypeScrollRange(frame) : { x: 0, y: 0 }, before = this.scrollOffset(frame.id);
+		const range = end ? interactionScrollRange(frame) : { x: 0, y: 0 }, before = this.scrollOffset(frame.id);
 		this.scroll = { ...this.scroll, [frame.id]: range }; return before.x !== range.x || before.y !== range.y;
 	}
-	private rememberScroll(destination: PrototypeFrame, reset: boolean): void {
+	private rememberScroll(destination: InteractionFrame, reset: boolean): void {
 		const next = { ...this.scroll };
-		if (reset) { for (const frame of prototypeScrollFrames([destination])) { next[frame.id] = { x: 0, y: 0 }; } }
+		if (reset) { for (const frame of interactionScrollFrames([destination])) { next[frame.id] = { x: 0, y: 0 }; } }
 		else {
 			const source = this.activeFrame;
-			const family = (frame: PrototypeFrame): string => frame.name?.split('/')[0].trim() ?? '';
+			const family = (frame: InteractionFrame): string => frame.name?.split('/')[0].trim() ?? '';
 			if (source.id !== destination.id && family(source) && family(source) === family(destination)) {
 				const match = (from: CanvasShape, to: CanvasShape): void => {
-					if (from.kind === 'frame' && to.kind === 'frame') { next[to.id] = prototypeScrollOffset(to, { [to.id]: prototypeScrollOffset(from, this.scroll) }); }
+					if (from.kind === 'frame' && to.kind === 'frame') { next[to.id] = interactionScrollOffset(to, { [to.id]: interactionScrollOffset(from, this.scroll) }); }
 					if ((from.kind === 'frame' || from.kind === 'group') && (to.kind === 'frame' || to.kind === 'group')) {
 						const remaining = [...from.children];
 						for (const child of to.children) { const index = remaining.findIndex(item => (item.name ?? item.kind) === (child.name ?? child.kind)); if (index >= 0) { match(remaining.splice(index, 1)[0], child); } }
@@ -159,8 +160,8 @@ export class PrototypePlayback {
 		}
 		this.scroll = next;
 	}
-	public sceneAtScroll(positions: PrototypeScrollPositions): PrototypeFrame { return prototypeScene({ frame: applyPrototypeScroll(this.materialize(this.state.frame), positions), overlays: this.state.overlays.map(overlay => ({ ...overlay, frame: applyPrototypeScroll(this.materialize(overlay.frame), positions) })) }); }
-	public get scene(): PrototypeFrame { return this.sceneAtScroll(this.scroll); }
+	public sceneAtScroll(positions: InteractionScrollPositions): InteractionFrame { return interactionScene({ frame: applyInteractionScroll(this.materialize(this.state.frame), positions), overlays: this.state.overlays.map(overlay => ({ ...overlay, frame: applyInteractionScroll(this.materialize(overlay.frame), positions) })) }); }
+	public get scene(): InteractionFrame { return this.sceneAtScroll(this.scroll); }
 	/** Delay clocks belong to the screen, even when the trigger layer is outside its viewport. */
 	public get delayHotspots(): readonly CanvasShape[] {
 		const frame = this.activeFrame;
@@ -168,11 +169,11 @@ export class PrototypePlayback {
 		return visit(frame).filter(shape => shape.interactions?.some(item => item.trigger === 'delay'));
 	}
 	public get hotspots(): readonly CanvasShape[] {
-		return prototypeVisibleShapes(applyPrototypeScroll(this.activeFrame, this.scroll)).filter(shape => shape.interactions?.length);
+		return interactionVisibleShapes(applyInteractionScroll(this.activeFrame, this.scroll)).filter(shape => shape.interactions?.length);
 	}
 }
 
-export function prototypeScene(state: PrototypeState): PrototypeFrame {
+export function interactionScene(state: InteractionState): InteractionFrame {
 	const children = [...state.frame.children];
 	for (const [index, overlay] of state.overlays.entries()) {
 		const { frame, settings } = overlay;
@@ -185,7 +186,7 @@ export function prototypeScene(state: PrototypeState): PrototypeFrame {
 }
 
 /** CSS easing curves are evaluated in time, including solving their non-linear x coordinate. */
-export function prototypeProgress(time: number, easing: PrototypeTransition['easing']): number {
+export function interactionProgress(time: number, easing: InteractionTransition['easing']): number {
 	const t = Math.min(1, Math.max(0, time));
 	if (easing === 'linear' || t === 0 || t === 1) { return t; }
 	const [x1, y1, x2, y2] = easing === 'easeIn' ? [0.42, 0, 1, 1] : easing === 'easeOut' ? [0, 0, 0.58, 1] : [0.42, 0, 0.58, 1];
@@ -222,10 +223,10 @@ export function smartAnimate(from: CanvasShape, to: CanvasShape, t: number): Can
 	return result;
 }
 
-export interface PrototypeAnimationLayer { readonly shape: CanvasShape; readonly x: number; readonly y: number; readonly opacity: number; }
-export function samplePrototypeTransition(from: PrototypeFrame, to: PrototypeFrame, transition: PrototypeTransition, progress: number): readonly PrototypeAnimationLayer[] {
-	const t = transition.easing === 'spring' && transition.spring ? springProgress(progress * prototypeTransitionDuration(transition) / 1000, transition.spring) : prototypeProgress(progress, transition.easing);
-	const layer = (shape: CanvasShape, x = 0, y = 0, opacity = 1): PrototypeAnimationLayer => ({ shape, x: x || 0, y: y || 0, opacity: Math.max(0, Math.min(1, opacity)) });
+export interface InteractionAnimationLayer { readonly shape: CanvasShape; readonly x: number; readonly y: number; readonly opacity: number; }
+export function sampleInteractionTransition(from: InteractionFrame, to: InteractionFrame, transition: InteractionTransition, progress: number): readonly InteractionAnimationLayer[] {
+	const t = transition.easing === 'spring' && transition.spring ? springProgress(progress * interactionTransitionDuration(transition) / 1000, transition.spring) : interactionProgress(progress, transition.easing);
+	const layer = (shape: CanvasShape, x = 0, y = 0, opacity = 1): InteractionAnimationLayer => ({ shape, x: x || 0, y: y || 0, opacity: Math.max(0, Math.min(1, opacity)) });
 	if (transition.type === 'instant' || progress >= 1) { return [layer(to)]; }
 	if (transition.type === 'smart') { return [layer(smartAnimate(from, to, t))]; }
 	if (transition.type === 'dissolve') { return [layer(from, 0, 0, 1 - t), layer(to, 0, 0, t)]; }
@@ -237,7 +238,7 @@ export function samplePrototypeTransition(from: PrototypeFrame, to: PrototypeFra
 }
 
 /** Unit step response with an initial velocity, solved for all three damping regimes. Time is seconds. */
-export function springProgress(time: number, spring: PrototypeSpring): number {
+export function springProgress(time: number, spring: InteractionSpring): number {
 	if (time <= 0) { return 0; }
 	const a = spring.damping / (2 * spring.mass), w2 = spring.stiffness / spring.mass, discriminant = a * a - w2;
 	if (Math.abs(discriminant) < 1e-8 * w2) { return 1 - Math.exp(-a * time) * (1 + (a - spring.initialVelocity) * time); }
@@ -248,7 +249,7 @@ export function springProgress(time: number, spring: PrototypeSpring): number {
 }
 
 /** Springs derive their duration from settling, so changing mass changes speed instead of stretching time. */
-export function prototypeTransitionDuration(transition: PrototypeTransition): number {
+export function interactionTransitionDuration(transition: InteractionTransition): number {
 	if (transition.easing !== 'spring' || !transition.spring) { return transition.duration; }
 	const { mass, damping, stiffness, initialVelocity } = transition.spring;
 	const a = damping / (2 * mass), w2 = stiffness / mass, discriminant = a * a - w2;

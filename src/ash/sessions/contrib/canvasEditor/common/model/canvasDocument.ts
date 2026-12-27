@@ -9,7 +9,7 @@ import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { canvasPropertyTypes, canvasStyleFields, freezeCanvasResources, parseCanvasResources, parseCanvasResourceProperties, resourceShapeKeys, validateCanvasShapeResources, getCanvasLibraryShapes, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
-import { parsePrototypeProperties, prototypeFrames, prototypeScrollScope, flattenPrototypeActions, validatePrototypeExpressions, type PrototypeInteraction } from './prototype.js';
+import { parseInteractionProperties, interactionFrames, interactionScrollScope, flattenInteractionActions, validateInteractionExpressions, type CanvasInteraction } from './canvasInteractions.js';
 import type { CanvasFrame, CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 
 /** Geometry is in design pixels, independent of zoom and the display's pixel ratio. */
@@ -26,7 +26,7 @@ export interface CanvasShapeGeometry extends CanvasFrame {
 	readonly styleBindings?: Partial<Readonly<Record<CanvasStyleKind, string>>>;
 	readonly variableModes?: Readonly<Record<string, string>>;
 	readonly motion?: CanvasMotion;
-	readonly interactions?: readonly PrototypeInteraction[];
+	readonly interactions?: readonly CanvasInteraction[];
 	readonly flowStart?: string;
 	/** Only frames scroll. Offsets belong to a preview session, never to saved geometry. */
 	readonly overflowDirection?: 'none' | 'horizontal' | 'vertical' | 'both';
@@ -302,15 +302,15 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	const libraryShapes = getCanvasLibraryShapes(resources);
 	const allShapes = [...shapes, ...libraryShapes];
 	if (new Set(flattenCanvasShapes(allShapes).map(shape => shape.id)).size !== flattenCanvasShapes(allShapes).length) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
-	if (flattenCanvasShapes(shapes).some(shape => shape.flowStart && (!shapes.includes(shape) || shape.kind !== 'frame' || shape.component))) { throw new TypeError(localize('sessions.design.prototype.invalid', 'Invalid prototype interaction or flow starting point.')); }
-	const targets = new Set(prototypeFrames(shapes).map(frame => frame.id));
+	if (flattenCanvasShapes(shapes).some(shape => shape.flowStart && (!shapes.includes(shape) || shape.kind !== 'frame' || shape.component))) { throw new TypeError(localize('sessions.design.interactions.invalid', 'Invalid interaction or flow starting point.')); }
+	const targets = new Set(interactionFrames(shapes).map(frame => frame.id));
 	const variants = new Set(flattenCanvasShapes(shapes).filter(shape => shape.kind === 'frame' && shape.component?.kind === 'main').map(shape => shape.id));
-	if (flattenCanvasShapes(shapes).some(shape => shape.interactions?.some(interaction => flattenPrototypeActions(interaction.actions).some(item => item.destination && ['navigate', 'overlay', 'swap', 'changeTo'].includes(item.action) && ids.has(item.destination) && !(item.action === 'changeTo' ? variants : targets).has(item.destination))))) { throw new TypeError(localize('sessions.design.prototype.invalid', 'Invalid prototype interaction or flow starting point.')); }
+	if (flattenCanvasShapes(shapes).some(shape => shape.interactions?.some(interaction => flattenInteractionActions(interaction.actions).some(item => item.destination && ['navigate', 'overlay', 'swap', 'changeTo'].includes(item.action) && ids.has(item.destination) && !(item.action === 'changeTo' ? variants : targets).has(item.destination))))) { throw new TypeError(localize('sessions.design.interactions.invalid', 'Invalid interaction or flow starting point.')); }
 	for (const shape of flattenCanvasShapes(shapes)) {
-		const owner = prototypeScrollScope(shapes, shape.id);
-		for (const action of (shape.interactions ?? []).flatMap(item => flattenPrototypeActions(item.actions))) { if (action.action === 'scrollTo' && ids.has(action.destination!) && (!owner || !flattenCanvasShapes([owner]).some(target => target.id === action.destination || target.sourceId === action.destination))) { throw new TypeError(localize('sessions.design.prototype.invalid', 'Invalid prototype interaction or flow starting point.')); } }
+		const owner = interactionScrollScope(shapes, shape.id);
+		for (const action of (shape.interactions ?? []).flatMap(item => flattenInteractionActions(item.actions))) { if (action.action === 'scrollTo' && ids.has(action.destination!) && (!owner || !flattenCanvasShapes([owner]).some(target => target.id === action.destination || target.sourceId === action.destination))) { throw new TypeError(localize('sessions.design.interactions.invalid', 'Invalid interaction or flow starting point.')); } }
 	}
-	validatePrototypeExpressions(shapes, resources);
+	validateInteractionExpressions(shapes, resources);
 	validateCanvasComponents(allShapes);
 	validateCanvasShapeResources(allShapes, resources);
 	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as ArtifactWorkspaceId, ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
@@ -346,7 +346,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 	ids.add(value.id);
 	if ((value.sourceId !== undefined && (typeof value.sourceId !== 'string' || !isUUID(value.sourceId))) || (value.overrides !== undefined && (!Array.isArray(value.overrides) || new Set(value.overrides).size !== value.overrides.length || value.overrides.some(field => !isCanvasOverride(field))))) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
 	if (value.blendMode !== undefined && value.blendMode !== 'pass-through' && !canvasBlendModes.includes(value.blendMode as CanvasBlendMode)) { throw new TypeError(localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode')); }
-	const geometry: CanvasShapeGeometry = { ...(value.fills !== undefined ? { fills: parseCanvasPaints(value.fills) } : {}), ...(value.blendMode !== undefined ? { blendMode: value.blendMode as CanvasShapeGeometry['blendMode'] } : {}), id: value.id, x: value.x, y: value.y, width: value.width, height: value.height, rotation: value.rotation, fill: value.fill, ...(value.sourceId === undefined ? {} : { sourceId: value.sourceId as string }), ...(value.overrides === undefined ? {} : { overrides: value.overrides as CanvasOverride[] }), ...(value.motion === undefined ? {} : { motion: parseMotion(value.motion) }), ...parseLayoutProperties(value), ...parseCanvasResourceProperties(value), ...parsePrototypeProperties(value) };
+	const geometry: CanvasShapeGeometry = { ...(value.fills !== undefined ? { fills: parseCanvasPaints(value.fills) } : {}), ...(value.blendMode !== undefined ? { blendMode: value.blendMode as CanvasShapeGeometry['blendMode'] } : {}), id: value.id, x: value.x, y: value.y, width: value.width, height: value.height, rotation: value.rotation, fill: value.fill, ...(value.sourceId === undefined ? {} : { sourceId: value.sourceId as string }), ...(value.overrides === undefined ? {} : { overrides: value.overrides as CanvasOverride[] }), ...(value.motion === undefined ? {} : { motion: parseMotion(value.motion) }), ...parseLayoutProperties(value), ...parseCanvasResourceProperties(value), ...parseInteractionProperties(value) };
 	const keys = ['id', 'kind', 'x', 'y', 'width', 'height', 'rotation', 'fill', 'fills', 'blendMode', ...resourceShapeKeys];
 	for (const key of ['name', 'sizing', 'constraints', 'sizeLimits', 'gridCell', 'sourceId', 'overrides', 'interactions', 'flowStart', 'overflowDirection', 'scrollPosition', 'layoutPositioning']) { if (value[key] !== undefined) { keys.push(key); } }
 	if (value.motion !== undefined) { keys.push('motion'); }

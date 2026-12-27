@@ -9,11 +9,10 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { sessionResource, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
-import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const detailsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.details.editorTitle' }, 'Session Details');
@@ -69,7 +68,6 @@ registerAction2(class ShowConversationRecapAction extends Action2 {
 			id: 'sessions.showConversationRecap',
 			title: localize2({ bundle: 'ash.sessions', key: 'sessions.recap.command' }, 'Show Session Recap'),
 			f1: true,
-			menu: { id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 3, when: SessionsMenuActiveConversationContext.isEqualTo(true) },
 			precondition: canShowSessionDetails,
 		});
 	}

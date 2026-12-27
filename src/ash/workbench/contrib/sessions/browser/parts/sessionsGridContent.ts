@@ -31,7 +31,7 @@ import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../..
 import { Direction, type IView } from '../../../../../base/browser/ui/grid/grid.js';
 import type { IPositionedRectangle } from '../../../../../base/browser/geometry.js';
 import { Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { observableValue, type IObservable } from '../../../../../base/common/observable.js';
+import { observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { WELCOME_COMPLETE_KEY } from '../../../../services/sessions/common/welcome.js';
 import { getMainChat, type SessionId } from '../../../../services/sessions/common/session.js';
@@ -57,7 +57,7 @@ export interface SessionsGridContentOptions {
 	readonly closeSelection: (selection: SessionsViewSelection) => void;
 	readonly createNewSession: () => void;
 	readonly createComparisonControls?: (container: HTMLElement) => IDisposable;
-	readonly createSessionActivityBar?: (container: HTMLElement, hasDesktopChatSource: IObservable<boolean>) => IDisposable;
+	readonly createSessionActivityBar?: (container: HTMLElement) => IDisposable;
 }
 
 type AgentSessionView = SessionView<SessionsViewSelection, ISessionsConversationPane>;
@@ -210,7 +210,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			this._register(options.createComparisonControls(host.contentArea));
 		}
 		if (options.createSessionActivityBar) {
-			this._register(options.createSessionActivityBar(this.content, this.hasDesktopChatSource));
+			this._register(options.createSessionActivityBar(this.content));
 		}
 		this._register(observeElementSize(this.grid.element, ({ width, height }) => {
 			if (width && height) this.grid.layout(width, height);

@@ -122,7 +122,7 @@ export function renderCanvasPlusDarker(document: Document, source: SVGGraphicsEl
 }
 
 /** A filter image has no descendant DOM. Preserve container coordinates and clipping for
- * prototype hotspots, scrolling and keyboard focus without painting the source twice. */
+ * interaction hotspots, scrolling and keyboard focus without painting the source twice. */
 function interactionTree(document: Document, shape: CanvasShape): SVGGraphicsElement {
 	const container = shape.kind === 'frame' || shape.kind === 'group';
 	const node = element(document, container ? 'svg' : 'rect', {

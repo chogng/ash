@@ -170,7 +170,7 @@ function shadowLayer(
 /** SVG has no spatially varying Gaussian primitive. Interpolate Gaussian samples with
  * triangular weights whose sum is one. Arithmetic addition preserves premultiplied
  * alpha; stacking translucent bands with source-over would leave seams and darken them.
- * Keep the original artwork as SourceGraphic so text and prototype targets remain live. */
+ * Keep the original artwork as SourceGraphic so text and interaction targets remain live. */
 function blurFilter(document: Document, shape: CanvasShape, effect: CanvasEffect, bounds: Bounds): SVGFilterElement {
 	const filter = svg(document, 'filter', {
 		id: `${effect.type}-${generateUuid()}`,

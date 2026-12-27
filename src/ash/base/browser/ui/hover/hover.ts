@@ -9,7 +9,7 @@ import { getAriaAttribute, setAriaAttribute } from '../aria/aria.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybindingLabels.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
-import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
+import { KeybindingLabel, type KeybindingLabelPresentation } from '../keybindinglabel/keybindinglabel.js';
 import { HoverPosition } from './hoverWidget.js';
 import { HoverHideDelay, HoverPointerGracePeriod, repeatsVisibleLabel } from './hoverDelegate.js';
 
@@ -22,6 +22,8 @@ export type HoverPersistence = 'transient' | 'sticky';
 export interface IHoverAppearanceOptions {
 	/** Defaults to compact for plain text and regular for custom content. */
 	readonly compact?: boolean;
+	/** Compact action hints use keycaps by default. */
+	readonly keybindingPresentation?: KeybindingLabelPresentation;
 }
 
 export interface IHoverPositionOptions {
@@ -106,7 +108,7 @@ export class Hover extends Disposable {
 	private readonly anchorPosition: AnchorPosition;
 	private readonly gap: number;
 	private content: HoverContent;
-	private readonly compact: boolean | undefined;
+	private readonly appearance: IHoverAppearanceOptions | undefined;
 	private readonly getKeybinding: HoverOptions['getKeybinding'];
 	private readonly getHoverOptions: (() => IDelayedHoverOptions) | undefined;
 	private tooltip: HTMLDivElement | undefined;
@@ -135,7 +137,7 @@ export class Hover extends Disposable {
 		this.element = target;
 		this.anchor = options.anchor ?? target;
 		this.content = options.content;
-		this.compact = options.appearance?.compact;
+		this.appearance = options.appearance;
 		this.getKeybinding = options.getKeybinding;
 		this.getHoverOptions = options.getHoverOptions;
 		this.trapFocus = options.trapFocus ?? false;
@@ -515,7 +517,7 @@ export class Hover extends Disposable {
 		}
 	}
 
-	private isCompact(content: HoverContent, compact = this.compact): boolean {
+	private isCompact(content: HoverContent, compact = this.appearance?.compact): boolean {
 		return !this.dialogLabel && (compact ?? typeof content === 'string');
 	}
 
@@ -578,7 +580,8 @@ export class Hover extends Disposable {
 		if (isText && keybinding) {
 			const row = h(container.ownerDocument, 'div', { className: 'ash-hover-action' });
 			row.append(h(container.ownerDocument, 'span', content));
-			this.contentLifetime.add(new KeybindingLabel(row, { keybinding, presentation: 'keycap', useArrowSymbols: true }));
+			const presentation = options?.appearance?.keybindingPresentation ?? this.appearance?.keybindingPresentation ?? 'keycap';
+			this.contentLifetime.add(new KeybindingLabel(row, { keybinding, presentation, useArrowSymbols: true }));
 			container.append(row);
 		} else {
 			container.append(content);

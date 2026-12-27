@@ -1011,6 +1011,8 @@ export class Menu extends ActionBar {
 	private activate(entry: MenuEntry | undefined, event?: KeyboardEvent): void {
 		if (!entry?.action.enabled) return;
 		if (entry.item instanceof MenuButtonActionViewItem) entry.item.runAction(event);
+		// A custom row of inline controls has no default action on its caption.
+		else if (entry.container.classList.contains('has-inline-actions')) entry.container.querySelector<HTMLButtonElement>('button:focus')?.click();
 		else entry.container.querySelector<HTMLButtonElement>('button')?.click();
 	}
 

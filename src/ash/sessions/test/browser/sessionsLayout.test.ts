@@ -2281,14 +2281,14 @@ suite('sessions browser component', () => {
 			['设计图层', '移动选中的图层 10 像素', 8],
 			['设计矢量编辑', '联集', 3],
 			['设计文本编辑', '结束文本编辑', 3],
-			['设计原型预览', '按页滚动原型预览', 2],
+			['设计交互预览', '按页滚动交互预览', 2],
 		] as const : [
 			['Terminal in Code', 'Toggle terminal', 2],
 			['Design Canvas', 'Switch to the pen tool', 1],
 			['Design Layers', 'Move selected layers by ten pixels', 8],
 			['Design Vector Editing', 'Union selection', 3],
 			['Design Text Editing', 'Finish editing text', 3],
-			['Design Prototype Preview', 'Scroll the prototype preview by a page', 2],
+			['Design Interaction Preview', 'Scroll the interaction preview by a page', 2],
 		] as const) {
 			const group = shortcuts.getByRole('heading', { name: heading, exact: true }).locator('+ ul');
 			await expect(group.getByRole('listitem').filter({ hasText: command }).locator('kbd')).toHaveCount(keyCount);
@@ -2296,7 +2296,7 @@ suite('sessions browser component', () => {
 		const designCanvas = shortcuts.getByRole('heading', { name: chinese ? '设计画布' : 'Design Canvas', exact: true }).locator('+ ul');
 		await expect(designCanvas.getByRole('listitem').filter({ hasText: chinese ? '保存设计' : 'Save design' }).locator('kbd')).toHaveCount(2);
 		await expect(designCanvas.getByText(chinese ? '保存' : 'Save', { exact: true })).toHaveCount(0);
-		await shortcuts.getByRole('heading', { name: chinese ? '设计原型预览' : 'Design Prototype Preview' }).scrollIntoViewIfNeeded();
+		await shortcuts.getByRole('heading', { name: chinese ? '设计交互预览' : 'Design Interaction Preview' }).scrollIntoViewIfNeeded();
 		await expect(search).toBeInViewport();
 		await expect(tabs).toBeInViewport();
 		const rightColumn = shortcuts.getByRole('heading', { name: chinese ? '设计图层' : 'Design Layers', exact: true }).locator('+ ul');
@@ -2317,11 +2317,11 @@ suite('sessions browser component', () => {
 			await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 			await expect(picker).toBeVisible();
 		}
-		await search.fill(chinese ? '设计原型预览' : 'design prototype preview');
-		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '设计原型预览' : 'Design Prototype Preview');
+		await search.fill(chinese ? '设计交互预览' : 'design interaction preview');
+		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '设计交互预览' : 'Design Interaction Preview');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(3);
 		await search.fill('Page Up');
-		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '按页滚动原型预览' : 'Scroll the prototype preview by a page' })).toBeVisible();
+		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '按页滚动交互预览' : 'Scroll the interaction preview by a page' })).toBeVisible();
 		await search.fill('+');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '放大' : 'Zoom in' })).toBeVisible();
@@ -3365,7 +3365,7 @@ suite('sessions browser component', () => {
 			await expect(back).toHaveCSS('background-color', rowHover);
 			await expect(settings.locator('.ash-sessions-settings-list').first()).toHaveCSS('border-top-width', '0px');
 			const groups = settings.locator('.ash-sessions-settings-list:has(> .ash-configuration-setting)');
-			const headings = ['Layout', 'Colors', 'Font', 'Chat', 'Accessibility'];
+			const headings = ['Colors', 'Font', 'Chat', 'Accessibility'];
 			await expect(groups).toHaveCount(headings.length);
 			for (const name of headings) {
 				await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -3378,10 +3378,10 @@ suite('sessions browser component', () => {
 			await expect(title).toHaveCSS('font-weight', '400');
 			await expect(row).toHaveCSS('padding-block-start', '12px');
 			await expect(row).toHaveCSS('padding-inline-end', '16px');
-			const layout = settings.getByRole('heading', { name: 'Layout', exact: true });
-			await expect(layout).toHaveCSS('font-size', '15px');
+			const firstHeading = settings.getByRole('heading', { name: 'Colors', exact: true });
+			await expect(firstHeading).toHaveCSS('font-size', '15px');
 			const textStart = (await title.boundingBox())!.x;
-			expect(await layout.evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))).toBeCloseTo(textStart, 0);
+			expect(await firstHeading.evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))).toBeCloseTo(textStart, 0);
 			const scrolledTitle = editorHeader.locator('.ash-sessions-settings-scrolled-title');
 			const pageViewport = settings.locator('.ash-sessions-settings-page-scrollable > .ash-scrollbar-viewport');
 			await expect(scrolledTitle).toHaveCount(0);
@@ -3403,7 +3403,7 @@ suite('sessions browser component', () => {
 			});
 			await expect(scrolledTitle).toHaveCount(0);
 			const content = settings.locator('.ash-sessions-settings-page-content');
-			expect((await layout.boundingBox())!.y).toBeCloseTo((await content.boundingBox())!.y + 12, 0);
+			expect((await firstHeading.boundingBox())!.y).toBeCloseTo((await content.boundingBox())!.y + 12, 0);
 			await expect(settings.locator('.ash-setting-item-actions')).toHaveCount(0);
 			const description = row.locator('.ash-configuration-setting-description:not([hidden])');
 			await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
@@ -3423,7 +3423,7 @@ suite('sessions browser component', () => {
 			await expect(menu).toHaveCount(0);
 			await expect(control).toBeFocused();
 			await expect(title).toHaveCSS('color', 'rgb(26, 26, 26)');
-			await expect(layout).toHaveCSS('color', 'rgb(26, 26, 26)');
+			await expect(firstHeading).toHaveCSS('color', 'rgb(26, 26, 26)');
 			await expect(description).toHaveCSS('color', 'rgb(97, 97, 97)');
 			const sidebar = sessionsSettingsNavigation(settings);
 			const settingsPage = settings.locator('.ash-sessions-settings-page');
@@ -3651,7 +3651,7 @@ suite('sessions browser component', () => {
 			for (const [section, categories] of [
 				['Basics', ['Appearance', 'Voice']],
 				['Assistant', ['Models', 'API Keys', 'Subscriptions', 'Agents']],
-				['Tools', ['Tool catalog', 'Design']],
+				['Tools', ['Tool catalog', 'Design', 'Code']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
@@ -3721,7 +3721,7 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('[data-configuration-key="dictation.backend"]')).toBeVisible();
 			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toBeVisible();
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
-			await expect(settings.getByRole('heading', { name: 'Layout', exact: true })).toBeVisible();
+			await expect(settings.getByRole('heading', { name: 'Colors', exact: true })).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'Desktop app' }).click();
 			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
@@ -3731,7 +3731,7 @@ suite('sessions browser component', () => {
 			await expect(navigation.getByRole('button', { name: 'Keyboard shortcuts', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('group', { name: 'Management', exact: true })).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
-			await expect(settings.getByRole('heading', { name: 'Layout', exact: true })).toBeVisible();
+			await expect(settings.getByRole('heading', { name: 'Colors', exact: true })).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="workbench.dockSetting"]')).toHaveCount(0);
 			const searchSettings = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
 			await expect(searchSettings).toHaveAttribute('placeholder', 'Search');
@@ -4626,6 +4626,113 @@ suite('sessions browser component', () => {
 		}
 	});
 
+	test('the floating session activity bar follows the pointer without capture and stays near the bottom on resize', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.showSessionActivityBar', true));
+		const grip = page.locator('.ash-session-activity-grip');
+		const strip = page.locator('.ash-session-activity-strip');
+		const host = page.locator('.ash-sessions-chat-view');
+		await expect(grip).toBeVisible();
+		await expect(grip).toHaveCSS('cursor', 'grab');
+		const top = () => strip.evaluate(element => element.getBoundingClientRect().top);
+		const clearance = async () => await host.evaluate(element => element.getBoundingClientRect().bottom)
+			- await strip.evaluate(element => element.getBoundingClientRect().bottom);
+		await expect.poll(async () => await top() - await host.evaluate(element => element.getBoundingClientRect().top)).toBe(4);
+		const start = await top();
+		// A host can decline pointer capture even when the pointer is still down.
+		await grip.evaluate(element => { element.setPointerCapture = () => { }; });
+		await grip.hover();
+		await page.mouse.down();
+		await page.mouse.move(600, 715, { steps: 8 });
+		await page.mouse.up();
+		await expect.poll(top).toBeGreaterThan(start + 100);
+		await expect.poll(clearance).toBe(30);
+		const notifications = page.locator('.ash-feedback-host');
+		await expect.poll(async () => await notifications.evaluate(element => element.getBoundingClientRect().right)
+			- await strip.evaluate(element => element.getBoundingClientRect().left)).toBeLessThanOrEqual(-12);
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await expect.poll(clearance).toBe(30);
+		await grip.dblclick();
+		await expect.poll(top).toBe(start);
+	});
+
+	test('the session activity bar settings on the Code page sync with the position menu before sending a message', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		const bar = page.getByRole('toolbar', { name: 'Session Activity Bar', exact: true });
+		await expect(bar).toBeHidden();
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
+		const row = settings.locator('[data-settings-item-id="sessions.showSessionActivityBar"]');
+		await expect(row).toHaveCount(0);
+		await navigation.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(settings.getByRole('heading', { name: 'Code', level: 1, exact: true })).toBeVisible();
+		await row.locator('.ash-switch-track').click();
+		await expect(row.getByRole('switch')).toBeChecked();
+		const positions = settings.locator('[data-settings-item-id="sessions.sessionActivityBar.fixedColumn"]');
+		const dock = positions.getByRole('button', { name: 'Docked', exact: true });
+		const float = positions.getByRole('button', { name: 'Floating', exact: true });
+		await expect(float).toHaveAttribute('aria-pressed', 'true');
+		await dock.click();
+		await expect(dock).toHaveAttribute('aria-pressed', 'true');
+		await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+		await expect(page.locator('.ash-session-activity-column .ash-menu-activity-bar')).toBeVisible();
+		const position = page.getByRole('menuitem', { name: 'Position', exact: true });
+		const docked = page.getByRole('menuitemcheckbox', { name: 'Docked', exact: true });
+		const floating = page.getByRole('menuitemcheckbox', { name: 'Floating', exact: true });
+		const files = bar.locator('[data-action-id="ash.sessions.toggleFiles"] button');
+		await files.press('Shift+F10');
+		await position.press('ArrowRight');
+		await expect(docked).toBeChecked();
+		await floating.click();
+		await expect(bar).toBeVisible();
+		await expect(files).toBeVisible();
+		await bar.locator('[data-action-id="ash.sessions.toggleChanges"] button').click();
+		await expect(page.locator('[data-part="editor"]')).toBeVisible();
+		await expect(bar).toBeVisible();
+		const grip = page.locator('.ash-session-activity-grip');
+		const start = await grip.evaluate(element => element.getBoundingClientRect().top);
+		await grip.hover();
+		await page.mouse.down();
+		await page.mouse.move(600, start + 95);
+		await page.mouse.up();
+		await expect.poll(() => grip.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThan(start + 50);
+		await grip.dblclick();
+		await expect.poll(() => grip.evaluate(element => element.getBoundingClientRect().top)).toBe(start);
+		await grip.click({ button: 'right' });
+		await position.press('ArrowRight');
+		await expect(floating).toBeChecked();
+		await docked.click();
+		await expect(grip).toBeHidden();
+		await page.setViewportSize({ width: 1440, height: 900 });
+		const column = page.locator('.ash-session-activity-column');
+		await expect.poll(() => column.evaluate(element => element.getBoundingClientRect().right)).toBe(1440);
+		await expect(column).toHaveCSS('width', '34px');
+		const editor = page.locator('[data-part="editor"]');
+		await expect.poll(async () => await editor.evaluate(element => element.getBoundingClientRect().right)
+			- await column.evaluate(element => element.getBoundingClientRect().left)).toBeLessThanOrEqual(0);
+		await files.click();
+		await expect(files).toHaveAttribute('aria-pressed', 'true');
+		await files.press('Shift+F10');
+		await position.press('ArrowRight');
+		await expect(docked).toBeChecked();
+		await floating.click();
+		await expect(grip).toBeVisible();
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+		await navigation.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(float).toHaveAttribute('aria-pressed', 'true');
+	});
+
 	for (const locale of ['en', 'zh-CN']) test(`the session activity bar moves Code tools beside the conversation in ${locale}`, async () => {
 		const { page } = browserTests;
 		const chinese = locale === 'zh-CN';
@@ -4651,12 +4758,13 @@ suite('sessions browser component', () => {
 		await expect(bar).toHaveAttribute('aria-orientation', 'vertical');
 		await expect(titlebar.locator(filesSelector)).toHaveCount(0);
 		await expect(titlebar.locator(changesSelector)).toHaveCount(0);
-		await expect.poll(async () => await width(grid) + await width(bar)).toBeCloseTo(originalWidth, 0);
+		await expect.poll(async () => originalWidth - await width(grid)).toBe(34);
+		await expect(conversation.locator('.ash-session-activity-strip')).toHaveCSS('width', '30px');
 		const files = bar.locator(filesSelector);
 		const changes = bar.locator(changesSelector);
 		await expect(files).toHaveCSS('width', '24px');
 		await changes.focus();
-		await changes.press('End');
+		await changes.press('ArrowDown');
 		await expect(files).toBeFocused();
 		await files.press('Alt+F1');
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /按 Tab 进入会话活动栏/u : /Use Tab to reach the Session Activity Bar/u);
@@ -4787,6 +4895,9 @@ suite('sessions browser component', () => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		const header = page.locator('.ash-artifact-editor-header');
+		const headerRow = page.locator('.ash-editor-group-header').filter({ has: header });
+		const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="slides"]');
+		await expect(headerRow).toHaveCSS('background-color', await workspace.evaluate(node => getComputedStyle(node).backgroundColor));
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
 		await expect(header.locator('.ash-floating-toolbar')).toHaveCount(0);
 		await expect(canvas.locator('.ash-floating-toolbar')).toHaveCount(1);
@@ -4811,8 +4922,10 @@ suite('sessions browser component', () => {
 		await view.click();
 		await expect(menu).toBeVisible();
 		await expect(menu.getByText('One slide')).toBeVisible();
-		const top = (await header.boundingBox())!;
+		const top = (await headerRow.boundingBox())!;
 		const bottom = (await canvas.boundingBox())!;
+		expect(top.x).toBeCloseTo(bottom.x, 0);
+		expect(top.width).toBeCloseTo(bottom.width, 0);
 		const clip = { x: bottom.x, y: top.y, width: bottom.width, height: bottom.y + bottom.height - top.y };
 		await page.screenshot({ clip, path: info.outputPath('slides-view.png') });
 		await menu.getByText('Grid', { exact: true }).click();
@@ -4852,9 +4965,79 @@ suite('sessions browser component', () => {
 		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(fit, 0);
 		await canvas.press('Shift+Digit0');
 		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1280, 0);
+		await canvas.press('ControlOrMeta+Equal');
+		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1408, 0);
+		await canvas.press('ControlOrMeta+Minus');
+		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1280, 0);
+		await canvas.press('ControlOrMeta+Shift+Equal');
+		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(1408, 0);
 		await canvas.press('ControlOrMeta+Digit0');
 		await expect.poll(async () => (await slide.boundingBox())!.width).toBeCloseTo(fit, 0);
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
+	});
+
+	test('Slides highlights only the zoom control under the pointer or keyboard focus', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
+		const row = page.locator('.ash-slides-zoom');
+		const caption = row.getByText('Zoom', { exact: true });
+		const controls = row.getByRole('toolbar', { name: 'Zoom' });
+		const value = controls.locator('[aria-live]');
+		const zoomIn = controls.getByRole('button', { name: 'Zoom in' });
+		const zoomOut = controls.getByRole('button', { name: 'Zoom out' });
+		const modifier = process.platform === 'darwin' ? '⌘' : 'Ctrl+';
+		const highlighted = () => row.locator('button').evaluateAll(buttons => buttons
+			.filter(button => getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)')
+			.map(button => button.getAttribute('aria-label')));
+		for (const [button, symbol] of [[zoomOut, '-'], [zoomIn, '+']] as const) {
+			await button.hover();
+			const bounds = (await button.boundingBox())!;
+			expect(bounds).toMatchObject({ width: 28, height: 24 });
+			await expect(button).toHaveCSS('border-radius', '8px');
+			const icon = (await button.locator('.ash-icon').boundingBox())!;
+			expect(icon.x + icon.width / 2).toBeCloseTo(bounds.x + bounds.width / 2);
+			expect(icon.y + icon.height / 2).toBeCloseTo(bounds.y + bounds.height / 2);
+			const label = (await button.getAttribute('aria-label'))!;
+			await expect.poll(highlighted).toEqual([label]);
+			const tooltip = page.getByRole('tooltip');
+			await expect(tooltip).toContainText(label);
+			await expect(tooltip.locator('kbd')).toHaveText(modifier + symbol);
+		}
+		const fit = parseInt(await value.innerText(), 10);
+		await zoomIn.click();
+		await expect(value).toHaveText(`${fit + 10}%`);
+		await expect(row.getByRole('menuitem')).toHaveCount(0);
+		await expect(row.getByRole('button')).toHaveCount(2);
+		for (const [text, key] of [[caption, 'Enter'], [value, 'Space']] as const) {
+			await text.hover();
+			await expect.poll(highlighted).toEqual([]);
+			await expect(text).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await text.click();
+			await expect(text).not.toBeFocused();
+			await page.keyboard.press(key);
+			await expect(value).toHaveText(`${fit + 10}%`);
+		}
+		await zoomIn.hover();
+		await page.keyboard.press('Tab');
+		await expect(zoomOut).toBeFocused();
+		await expect.poll(highlighted).toEqual(['Zoom out']);
+		const initial = parseInt(await value.innerText(), 10);
+		await page.keyboard.press('Enter');
+		await expect(value).toHaveText(`${initial - 10}%`);
+		await page.keyboard.press('Tab');
+		await expect(zoomIn).toBeFocused();
+		await page.keyboard.press('Space');
+		await expect(value).toHaveText(`${initial}%`);
+		await page.keyboard.press('ArrowUp');
+		await page.keyboard.press('ArrowDown');
+		await expect(zoomOut).toBeFocused();
+		await page.keyboard.press('ArrowRight');
+		await expect(zoomIn).toBeFocused();
+		await expect(value).toHaveText(`${initial}%`);
 	});
 
 	test('Slides zooms around the pointer on trackpad pinch and pans only after leaving fit mode', async () => {
@@ -4871,6 +5054,9 @@ suite('sessions browser component', () => {
 		const bounds = async () => (await slide.boundingBox())!;
 		const viewport = canvas.locator('.ash-canvas-viewport');
 		const area = (await viewport.boundingBox())!;
+		const editor = (await canvas.boundingBox())!;
+		expect(area.x).toBeCloseTo(editor.x, 0);
+		expect(area.width).toBeCloseTo(editor.width, 0);
 		await expect.poll(async () => (await bounds()).width).toBeLessThan(area.width);
 		const fit = await bounds();
 		await viewport.dispatchEvent('wheel', { deltaX: 24 });
@@ -4886,7 +5072,13 @@ suite('sessions browser component', () => {
 		expect((x - zoomed.x) / zoomed.width).toBeCloseTo((x - fit.x) / fit.width, 3);
 		expect(await page.evaluate(() => window.visualViewport!.scale)).toBe(1);
 
-		await page.mouse.move(x, y);
+		// The slide and pointer input continue below the floating thumbnails.
+		const thumbnails = canvas.getByRole('navigation', { name: 'Slide thumbnails' });
+		const last = (await thumbnails.getByRole('button').last().boundingBox())!;
+		const below = { x: last.x + last.width / 2, y: area.y + area.height / 2 };
+		expect(below.y).toBeGreaterThan(last.y + last.height);
+		expect(zoomed.x).toBeLessThan(below.x);
+		await page.mouse.move(below.x, below.y);
 		await page.mouse.wheel(24, 0);
 		await expect.poll(async () => (await bounds()).x).toBeCloseTo(zoomed.x - 24, 0);
 		await pinch(0.5);
@@ -4962,8 +5154,9 @@ suite('sessions browser component', () => {
 		const before = await slide.boundingBox();
 		await viewport.hover();
 		await page.mouse.wheel(160, 120);
-		await viewport.dragTo(viewport, { sourcePosition: { x: 8, y: 8 }, targetPosition: { x: 90, y: 80 } });
-		await viewport.dragTo(viewport, { targetPosition: { x: 110, y: 120 } });
+		const belowThumbnails = (await rail.boundingBox())!.height + 8;
+		await viewport.dragTo(viewport, { sourcePosition: { x: 8, y: 8 }, targetPosition: { x: 90, y: belowThumbnails } });
+		await viewport.dragTo(viewport, { targetPosition: { x: 110, y: belowThumbnails } });
 		await canvas.press('ArrowRight');
 		await canvas.press('+');
 		await canvas.press('0');
@@ -5147,6 +5340,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: '视图' }).click();
 		await page.locator('.ash-slides-view-menu').getByText('幻灯片缩略图', { exact: true }).click();
 		await expect(thumbnails).toBeVisible();
+		await expect(tools).toBeInViewport({ ratio: 1 });
 		await expect.poll(() => canvas.locator('.ash-canvas-viewport').evaluate(viewport => {
 			const area = viewport.getBoundingClientRect();
 			const page = viewport.querySelector('.ash-sessions-design-shapes > svg[data-shape-id]')!.getBoundingClientRect();
@@ -7123,7 +7317,7 @@ suite('sessions browser component', () => {
 		await expect(colorToolbar.getByRole('button', { name: chinese ? '重置设置' : 'Reset Setting', exact: true })).toBeVisible();
 		await colorToolbar.getByRole('button', { name: chinese ? '关闭' : 'Close', exact: true }).click();
 		await expect(foreground).toBeFocused();
-		for (const name of chinese ? ['布局', '颜色', '字体', '聊天'] : ['Layout', 'Colors', 'Font', 'Chat']) {
+		for (const name of chinese ? ['颜色', '字体', '聊天'] : ['Colors', 'Font', 'Chat']) {
 			await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 		}
 		const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
@@ -7187,7 +7381,7 @@ suite('sessions browser component', () => {
 		await settingsAction.click();
 		const appearance = chinese ? '外观' : 'Appearance';
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: appearance, exact: true }).click();
-		const categoryTitle = settings.getByRole('heading', { name: chinese ? '布局' : 'Layout', exact: true });
+		const categoryTitle = settings.getByRole('heading', { name: chinese ? '颜色' : 'Colors', exact: true });
 		await expect(categoryTitle).toHaveCSS('font-size', '15px');
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
 		await expect(categoryTitle).toHaveCSS('--ash-fontSize-body2', '12px');

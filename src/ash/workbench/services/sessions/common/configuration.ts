@@ -203,6 +203,15 @@ export const SessionsConfiguration = Object.freeze({
 			get description() { return localize('sessions.storage.suggestionDescription', 'Suggest cleaning up archived session worktrees when they use substantial disk space.'); },
 		},
 	}),
+	sessionActivityBarFixedColumn: configurationRegistry.registerConfiguration<boolean>({
+		key: 'sessions.sessionActivityBar.fixedColumn',
+		defaultValue: false,
+		schema: { type: 'boolean' },
+		parse(value: unknown): boolean {
+			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.sessionActivityBar.invalidPosition', 'Choose whether to dock the session activity bar.'));
+			return value;
+		},
+	}),
 	showSessionActivityBar: configurationRegistry.registerConfiguration<boolean>({
 		key: 'sessions.showSessionActivityBar',
 		defaultValue: false,
@@ -215,7 +224,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'boolean',
 			get title() { return localize('sessions.sessionActivityBar.title', 'Session Activity Bar'); },
-			get description() { return localize('sessions.sessionActivityBar.description', 'Show Code tool shortcuts beside the session.'); },
+			get description() { return localize('sessions.sessionActivityBar.description', 'Show shortcuts for Changes, Files, and Browser in Code.'); },
 		},
 	}),
 });

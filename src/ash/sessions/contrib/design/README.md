@@ -1,9 +1,11 @@
 # Design
 
-Design 统一提供视觉编辑、代码查看、HTML 运行预览和 Agent 对话入口，不注册独立 Make 模式。
+Design 统一提供视觉编辑、交互与播放预览、代码查看、HTML 运行预览和 Agent 对话入口，不注册独立 Make 模式。
 
-- [design.contribution.ts](browser/design.contribution.ts) 注册 Design 模式、代码面板贡献和恢复入口。
+- [design.contribution.ts](browser/design.contribution.ts) 注册 Design 工作区、交互编辑器、代码面板和恢复入口。
 - [designWorkspace.ts](browser/designWorkspace.ts) 组合共享画布编辑器与 HTML 预览。预览开启时显示代码与运行结果，关闭或隐藏工作区时释放 iframe 执行上下文。
+- [interactionEditor.ts](browser/interactions/interactionEditor.ts) 在属性栏提供交互设置，管理画板连线和预览。收起属性栏后，[画板播放按钮](browser/interactions/artboardPlayButton.ts) 仍可启动原位预览。
+- [interactionCommands.ts](common/interactions/interactionCommands.ts) 将交互修改写入画布文档。[interactionPlayback.ts](common/interactions/interactionPlayback.ts) 在预览期间管理导航、浮层、滚动和变量，退出时丢弃播放状态。
 - [designCodeWidget.ts](browser/code/designCodeWidget.ts) 展示当前文档生成的代码，提供导出操作。
 - [designCodeGenerator.ts](browser/code/designCodeGenerator.ts) 从同一份文档生成 HTML/CSS/SVG，供代码面板、预览和对话附件使用。
 

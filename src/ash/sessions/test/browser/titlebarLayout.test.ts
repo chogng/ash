@@ -543,6 +543,41 @@ suite('Sessions native titlebar layout', () => {
 		return { page, mode, toggle, trigger, editor, expectSplit, dragSplit, resetSplit };
 	}
 
+	test('Adjacent titlebar actions use the action bar gap across toolbars', async () => {
+		const { page, mode, toggle, trigger } = await openSidePaneFixture();
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const navigation = titlebar.getByRole('toolbar', { name: 'Title bar left actions' });
+		const back = navigation.getByRole('button', { name: 'Back' });
+		const forward = navigation.getByRole('button', { name: 'Forward' });
+		const actions = titlebar.getByRole('toolbar', { name: 'Session actions' });
+		const info = actions.getByRole('button', { name: 'Toggle session information' });
+		const share = actions.getByRole('button', { name: 'Share', exact: true });
+		await expect(share).toBeVisible();
+		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+		const gap = async (first: Locator, second: Locator) => {
+			const left = (await first.boundingBox())!;
+			return (await second.boundingBox())!.x - left.x - left.width;
+		};
+		const expectGaps = async (expected: number) => {
+			expect(await gap(back, forward)).toBe(expected);
+			expect(await gap(info, share)).toBe(expected);
+			expect(await gap(share, toggle)).toBe(expected);
+		};
+		await expectGaps(await titlebar.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--ash-actionBar-gap'))));
+		await titlebar.evaluate(element => element.style.setProperty('--ash-actionBar-gap', '6px'));
+		await expectGaps(6);
+
+		await toggle.click();
+		await trigger.press('ArrowDown');
+		await page.getByRole('menu', { name: 'Side panel' }).getByRole('button', { name: 'Move to left' }).click();
+		await expect(titlebar).toHaveClass(/editor-leading/);
+		expect(await gap(share, trigger)).toBe(6);
+		expect(await gap(trigger, toggle)).toBe(6);
+	});
+
 	test('Opening the empty Code side panel leaves Files unfocused and its tooltip hidden', async () => {
 		const { page, mode, toggle, editor } = await openSidePaneFixture();
 		await mode.getByRole('button', { name: 'Code', exact: true }).click();
@@ -847,9 +882,12 @@ suite('Sessions native titlebar layout', () => {
 		await resetSplit();
 		await expectSplit(0.5);
 		await dragSplit(0.4);
-		await page.setViewportSize({ width: 820, height: 900 });
-		await expect.poll(async () => (await editor.boundingBox())?.width).toBe(300);
-		// The minimum width prevents a visible change here. Widening reveals the reset.
+		// Keep the sidebar and constrain both panes to their 300px minimum.
+		await page.setViewportSize({ width: defaultSidebarWidth + 600, height: 900 });
+		await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
+		await expect(page.locator('[data-part="sessions"]')).toHaveCSS('width', '300px');
+		await expect(editor).toHaveCSS('width', '300px');
+		// Widening reveals whether the reset replaced the saved 40% split.
 		await resetSplit();
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await expectSplit(0.5);
@@ -1000,7 +1038,11 @@ suite('Sessions native titlebar layout', () => {
 			await page.setViewportSize({ width, height: 900 });
 			await expectEmptyGroup();
 			if (width === 480) {
-				await expect(editor.getByRole('button', { name: '添加标签页', exact: true })).toBeFocused();
+				// Only the editor fits, so the titlebar can host its tab strip.
+				await expect(conversation).toBeHidden();
+				await expect(titlebar.getByRole('button', { name: '添加标签页', exact: true })).toBeFocused();
+			} else {
+				await expect(conversation).toBeVisible();
 			}
 			await expect(addTab).toBeFocused();
 		}

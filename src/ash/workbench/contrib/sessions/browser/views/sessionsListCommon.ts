@@ -101,7 +101,7 @@ export interface SessionItemData {
 export const sessionTemplateIds = ['section', 'subgroup', 'project', 'projectLink', 'session', 'catalog', 'catalogStatic', 'reference', 'draft', 'command', 'placeholder', 'status'] as const;
 export type SessionTemplateId = typeof sessionTemplateIds[number];
 
-/** Identifies one occurrence. A conversation may appear in a project, pinned and recent at once. */
+/** Identifies one occurrence. A conversation may appear in both a project and Recents. */
 export interface SessionListElement {
 	readonly id: string;
 	readonly template: SessionTemplateId;

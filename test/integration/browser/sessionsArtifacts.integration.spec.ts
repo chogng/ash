@@ -2700,23 +2700,20 @@ test('Artifact details share the conversation and dock their views in the editor
 		} else {
 			await expect(pane.locator('.ash-sessions-design-properties')).toBeVisible();
 			await expect(pane.locator('.ash-design-resources')).toHaveCount(kind === 'design' ? 1 : 0);
-			await expect(pane.locator('.ash-prototype-properties')).toHaveCount(kind === 'design' ? 1 : 0);
+			await expect(pane.locator('.ash-interaction-properties')).toHaveCount(kind === 'design' ? 1 : 0);
 		}
 		await toggle.click();
 		await expect(dock).toBeHidden();
 	}
-	for (const mode of ['brand', 'sites', 'prototype']) {
+	for (const mode of ['brand', 'sites']) {
 		await commands.runCommand(`sessions.artifacts.open.${mode}`);
 		await expect(editor.locator(`[data-artifact-mode="${mode}"]:visible`)).toBeVisible();
 		await showProperties.click();
 		const pane = dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${mode}Properties.view"]`);
 		await expect(pane).toBeVisible();
 		await expect(pane.locator('.ash-design-resources')).toBeVisible();
-		await expect(pane.locator('.ash-design-guide-row')).toHaveCount(mode === 'prototype' ? 0 : 1);
-		await expect(pane.locator('.ash-prototype-properties')).toHaveCount(mode === 'prototype' ? 1 : 0);
-		if (mode === 'prototype') {
-			await expect(pane.locator('details.ash-design-property-section').first()).toHaveClass(/ash-prototype-properties/u);
-		}
+		await expect(pane.locator('.ash-design-guide-row')).toHaveCount(1);
+		await expect(pane.locator('.ash-interaction-properties')).toHaveCount(0);
 		await expect(header.getByRole('heading')).toBeVisible();
 		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 	}
@@ -2904,27 +2901,15 @@ async function openArtifactDetails(page: Page): Promise<Locator> {
 	return page.locator('[data-part="auxiliarybar"]');
 }
 
-async function runPrototypeAction(workspace: Locator, name: 'Add screen' | 'Preview flow'): Promise<void> {
-	const toolbar = workspace.locator('.ash-floating-toolbar');
-	const button = toolbar.getByRole('button', { name, exact: true });
-	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
-	await expect(button.or(more).first()).toBeVisible();
-	if (await button.isVisible()) {
-		await button.click();
-	} else {
-		await more.click();
-		await workspace.page().getByRole('menuitem', { name, exact: true }).click();
-	}
-}
-
-test('Sessions Prototype expressions, ordered conditional actions and custom springs run without changing variables', async ({ page }, testInfo) => {
+test('Sessions Design interaction expressions, ordered conditional actions and custom springs run without changing variables', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.prototype');
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page);
-	const prototype = properties.locator('.ash-prototype-properties'), resources = properties.locator('.ash-design-resources');
-	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="prototype"]'), layers = await openDesignLayers(page);
+	const interactions = properties.locator('.ash-interaction-properties'), resources = properties.locator('.ash-design-resources');
+	const layers = await openDesignLayers(page);
+	await interactions.locator(':scope > summary').click();
 	for (const name of ['Home', 'Cart', 'Empty', 'Confirmation']) {
-		await runPrototypeAction(workspace, 'Add screen');
+		await canvas.press('f');
 		const input = properties.getByRole('textbox', { name: 'Layer name', exact: true }); await input.fill(name); await input.press('Tab');
 	}
 	await layers.getByRole('treeitem', { name: 'Home', exact: true }).click();
@@ -2935,23 +2920,23 @@ test('Sessions Prototype expressions, ordered conditional actions and custom spr
 	const name = resources.getByRole('textbox', { name: 'Variable name', exact: true }); await name.fill('count'); await name.press('Tab');
 	const initial = resources.getByRole('spinbutton', { name: 'Default: value', exact: true }); await initial.fill('0'); await initial.press('Tab');
 	await resources.locator(':scope > summary').click();
-	const control = (key: string) => prototype.locator(`[data-prototype-control="${key}"]`);
+	const control = (key: string) => interactions.locator(`[data-interaction-control="${key}"]`);
 	const choose = async (key: string, value: string): Promise<void> => { await control(key).selectOption(value); };
 	const field = async (key: string, value: string): Promise<void> => { await control(key).fill(value); await control(key).press('Tab'); };
 	await control('add').click(); await choose('actions.0.action', 'setVariable'); await field('actions.0.value', 'count + 1');
 	await control('actions.add').click(); await choose('actions.1.action', 'conditional'); await field('actions.1.branch.0.condition', 'count == 1');
 	await control('actions.1.branch.0.add').click(); await choose('actions.1.branch.0.0.action', 'navigate'); await control('actions.1.branch.0.0.destination').selectOption({ label: 'Cart' });
 	await choose('actions.1.branch.0.0.transition', 'smart'); await choose('actions.1.branch.0.0.easing', 'spring'); await field('actions.1.branch.0.0.mass', '1.5'); await field('actions.1.branch.0.0.damping', '14');
-	await expect(prototype.getByRole('img', { name: /Spring curve/u })).toBeVisible();
+	await expect(interactions.getByRole('img', { name: /Spring curve/u })).toBeVisible();
 	await control('actions.1.branch.0.0.damping').focus(); await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/animations run in sequence.*Custom spring/u); await page.keyboard.press('Escape');
-	await control('actions.1.branch.0.0.mass').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('prototype-custom-spring.png') });
+	await control('actions.1.branch.0.0.mass').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('interaction-custom-spring.png') });
 	await control('actions.1.branch.1.add').click(); await choose('actions.1.branch.1.0.action', 'navigate'); await control('actions.1.branch.1.0.destination').selectOption({ label: 'Empty' });
 	await control('actions.add').click(); await choose('actions.2.action', 'overlay'); await control('actions.2.destination').selectOption({ label: 'Confirmation' });
 	const homeId = await canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]').nth(0).getAttribute('data-shape-id');
 	const cartId = await control('actions.1.branch.0.0.destination').inputValue(), emptyId = await control('actions.1.branch.1.0.destination').inputValue(), confirmationId = await control('actions.2.destination').inputValue();
-	await runPrototypeAction(workspace, 'Preview flow');
-	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true }), scene = preview.locator('.ash-prototype-preview-scene');
+	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
+	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true }), scene = preview.locator('.ash-interaction-preview-scene');
 	const activate = async (): Promise<void> => { await preview.getByRole('button', { name: /Home: On click/u }).focus(); await page.keyboard.press('Enter'); await expect(scene).toHaveAttribute('data-screen-id', confirmationId); };
 	await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', cartId);
 	await preview.focus(); await page.keyboard.press('Escape'); await preview.getByRole('button', { name: 'Back', exact: true }).click(); await expect(scene).toHaveAttribute('data-screen-id', homeId!);
@@ -2959,80 +2944,107 @@ test('Sessions Prototype expressions, ordered conditional actions and custom spr
 	await preview.getByRole('button', { name: 'Restart flow', exact: true }).click(); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', cartId);
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
 	await control('actions.0.down').click(); await page.emulateMedia({ reducedMotion: 'reduce' });
-	await runPrototypeAction(workspace, 'Preview flow'); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', emptyId);
+	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click(); await activate(); await expect(scene.locator(':scope > svg')).toHaveAttribute('data-shape-id', emptyId);
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click(); await canvas.press('ControlOrMeta+z');
 	await field('actions.1.branch.0.condition', 'count + true'); await expect(control('actions.1.branch.0.condition')).toHaveAttribute('aria-invalid', 'true');
-	await field('actions.1.branch.0.condition', 'count == 1'); await control('actions.1.branch.0.condition').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('prototype-conditional-actions.png') });
+	await field('actions.1.branch.0.condition', 'count == 1'); await control('actions.1.branch.0.condition').scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath('interaction-conditional-actions.png') });
 	await resources.locator(':scope > summary').click(); await expect(resources.getByRole('spinbutton', { name: 'Default: value', exact: true })).toHaveValue('0');
 });
 
-test('Sessions Prototype connects screens by dragging and plays transitions, branches and overlays', async ({ page }, testInfo) => {
+test('Sessions Design interactions connect screens by dragging and play transitions, branches and overlays', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.prototype');
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	const properties = await openArtifactDetails(page);
-	const prototype = properties.locator('.ash-prototype-properties');
+	const interactions = properties.locator('.ash-interaction-properties');
 	const layers = await openDesignLayers(page);
-	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="prototype"]');
+	await interactions.locator(':scope > summary').click();
 	for (const name of ['Home', 'Detail']) {
-		await runPrototypeAction(workspace, 'Add screen');
+		await canvas.press('f');
 		const input = properties.getByRole('textbox', { name: 'Layer name', exact: true }); await input.fill(name); await input.press('Tab');
-		for (const [field, value] of [['Width', '180'], ['Height', '300']]) { const size = properties.getByRole('spinbutton', { name: field, exact: true }); await size.fill(value); await size.press('Tab'); }
+		for (const [field, value] of [['X', name === 'Home' ? '24' : '244'], ['Y', '70'], ['Width', '180'], ['Height', '300']]) { const size = properties.getByRole('spinbutton', { name: field, exact: true }); await size.fill(value); await size.press('Tab'); }
 	}
 	await layers.getByRole('treeitem', { name: 'Home', exact: true }).click();
 	await canvas.press('0');
 	const roots = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 	const homeId = await roots.nth(0).getAttribute('data-shape-id'); const detailId = await roots.nth(1).getAttribute('data-shape-id');
-	const handle = canvas.locator(`[data-prototype-handle="${homeId}"]`);
+	const handle = canvas.locator(`[data-interaction-handle="${homeId}"]`);
 	const from = await handle.boundingBox(); const to = await roots.nth(1).boundingBox(); expect(from).not.toBeNull(); expect(to).not.toBeNull();
 	await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2); await page.mouse.down(); await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 8 }); await page.mouse.up();
-	await expect(prototype.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue(detailId!);
-	await expect(canvas.locator('.ash-prototype-connections > path')).toHaveCount(2);
+	await expect(interactions.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue(detailId!);
+	await expect(canvas.locator('.ash-interaction-connections > path')).toHaveCount(2);
 	await canvas.press('Escape'); await page.mouse.click((from!.x + from!.width / 2 + to!.x) / 2, from!.y + from!.height / 2);
-	await expect(prototype.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue(detailId!);
-	await prototype.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('smart');
-	const duration = prototype.getByRole('spinbutton', { name: 'Duration (ms)', exact: true }); await duration.fill('200'); await duration.press('Tab');
-	await prototype.getByRole('combobox', { name: 'Easing', exact: true }).focus(); await page.keyboard.press('Alt+F1');
+	await expect(interactions.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue(detailId!);
+	await interactions.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('smart');
+	const duration = interactions.getByRole('spinbutton', { name: 'Duration (ms)', exact: true }); await duration.fill('200'); await duration.press('Tab');
+	await interactions.getByRole('combobox', { name: 'Easing', exact: true }).focus(); await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Smart animate matches layer names and hierarchy/u); await page.keyboard.press('Escape');
-	await page.screenshot({ path: testInfo.outputPath('prototype-connections.png') });
-	await runPrototypeAction(workspace, 'Preview flow');
-	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true }); const scene = preview.locator('.ash-prototype-preview-scene');
+	await page.screenshot({ path: testInfo.outputPath('interaction-connections.png') });
+	await layers.getByRole('treeitem', { name: 'Detail', exact: true }).click();
+	const play = canvas.getByRole('button', { name: 'Play Home on canvas' });
+	await expect(canvas.getByRole('button', { name: 'Play Detail on canvas' })).toHaveCount(0);
+	const home = await roots.first().boundingBox();
+	const button = await play.boundingBox();
+	expect(button!.y + button!.height).toBeLessThan(home!.y);
+	await play.click();
+	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true });
+	const scene = preview.locator('.ash-interaction-preview-scene');
 	await expect(scene).toHaveAttribute('data-screen-id', homeId!);
+	expect(await scene.boundingBox()).toEqual(home);
 	await preview.getByRole('button', { name: /Home: On click/u }).focus(); await page.keyboard.press('Enter');
 	await expect(scene).toHaveAttribute('data-screen-id', detailId!);
+	await page.screenshot({ path: testInfo.outputPath('design-play-on-canvas.png') });
 	await preview.getByRole('button', { name: 'Back', exact: true }).click(); await expect(scene).toHaveAttribute('data-screen-id', homeId!);
-	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
-	await prototype.getByRole('combobox', { name: 'Action', exact: true }).selectOption('overlay');
-	await prototype.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('dissolve');
+	await preview.getByRole('button', { name: 'Stop playback', exact: true }).click();
+	await expect(play).toBeFocused();
+	await expect(properties.getByRole('textbox', { name: 'Layer name', exact: true })).toHaveValue('Detail');
+	await page.getByRole('button', { name: 'Hide Canvas Properties', exact: true }).click();
+	await expect(interactions).toBeHidden();
+	await canvas.press('-');
+	const zoomed = await roots.first().boundingBox();
+	expect(zoomed!.width).toBeLessThan(home!.width);
+	expect((await play.boundingBox())!.width).toBe(button!.width);
+	await play.press('Enter');
+	const inPlace = await scene.boundingBox();
+	for (const key of ['x', 'y', 'width', 'height'] as const) expect(inPlace![key]).toBeCloseTo(zoomed![key], 0);
+	await preview.getByRole('button', { name: /Home: On click/u }).click();
+	await expect(scene).toHaveAttribute('data-screen-id', detailId!);
+	await page.keyboard.press('Escape');
+	await expect(play).toBeFocused();
+	await canvas.press('0');
+	await openArtifactDetails(page);
+	await layers.getByRole('treeitem', { name: 'Home', exact: true }).click();
+	await interactions.getByRole('combobox', { name: 'Action', exact: true }).selectOption('overlay');
+	await interactions.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('dissolve');
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await runPrototypeAction(workspace, 'Preview flow'); await preview.getByRole('button', { name: /Home: On click/u }).click();
+	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click(); await preview.getByRole('button', { name: /Home: On click/u }).click();
 	await expect(scene).toHaveAttribute('data-screen-id', detailId!); await preview.focus(); await page.keyboard.press('Escape');
 	await expect(scene).toHaveAttribute('data-screen-id', homeId!); await expect(preview).toBeVisible();
-	await page.screenshot({ path: testInfo.outputPath('prototype-preview.png') });
+	await page.screenshot({ path: testInfo.outputPath('interaction-preview.png') });
 	await page.keyboard.press('Escape'); await expect(preview).toBeHidden();
-	await canvas.press('ControlOrMeta+z'); await expect(prototype.getByRole('combobox', { name: 'Transition', exact: true })).toHaveValue('smart');
+	await canvas.press('ControlOrMeta+z'); await expect(interactions.getByRole('combobox', { name: 'Transition', exact: true })).toHaveValue('smart');
 });
 
-test('Sessions Prototype Change to previews interactive component variants without editing the instance', async ({ page }, testInfo) => {
+test('Sessions Design interaction previews component variants with Change to without editing the instance', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
-	const properties = await openArtifactDetails(page); const prototype = properties.locator('.ash-prototype-properties');
+	const properties = await openArtifactDetails(page); const interactions = properties.locator('.ash-interaction-properties');
 	const layers = await openDesignLayers(page);
 	const field = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('textbox', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 200, y: 100 } }); await page.keyboard.press('Escape'); await field('Text content', 'Off'); await canvas.press('ControlOrMeta+Alt+k'); await field('Layer name', 'Toggle');
 	await properties.getByRole('button', { name: 'Add variant', exact: true }).click();
 	await layers.getByRole('treeitem', { name: 'Off', exact: true }).first().click(); await field('Text content', 'On');
 	await layers.getByRole('treeitem', { name: 'Main component: Toggle', exact: true }).last().click();
-	await prototype.locator(':scope > summary').click(); await prototype.getByRole('button', { name: 'Add interaction', exact: true }).click();
-	await expect(prototype.getByRole('combobox', { name: 'Action', exact: true })).toHaveValue('changeTo');
+	await interactions.locator(':scope > summary').click(); await interactions.getByRole('button', { name: 'Add interaction', exact: true }).click();
+	await expect(interactions.getByRole('combobox', { name: 'Action', exact: true })).toHaveValue('changeTo');
 	await properties.getByRole('button', { name: 'Create instance', exact: true }).click();
-	await prototype.getByRole('button', { name: 'Prototype preview', exact: true }).click();
-	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true });
+	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
+	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true });
 	await expect(preview.locator('[data-artifact-canvas-text]')).toHaveText('Off');
 	await preview.getByRole('button', { name: /Toggle: On click/u }).focus(); await page.keyboard.press('Enter');
 	await expect(preview.locator('[data-artifact-canvas-text]')).toHaveText('On');
-	await page.screenshot({ path: testInfo.outputPath('prototype-component.png') });
+	await page.screenshot({ path: testInfo.outputPath('interaction-component.png') });
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
 	await expect(properties.getByRole('combobox', { name: 'Variant: State', exact: true })).toHaveValue('Variant 1');
 });
@@ -3183,27 +3195,28 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(1);
 });
 
-test('Sessions Prototype scrolls with wheel, drag and keyboard, pins layers and animates Scroll to', async ({ page }, testInfo) => {
+test('Sessions Design interaction preview scrolls with wheel, drag and keyboard, pins layers and animates Scroll to', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.prototype');
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page), layers = await openDesignLayers(page);
-	const workspace = page.locator('.ash-artifacts-workspace[data-artifact-mode="prototype"]'), prototype = properties.locator('.ash-prototype-properties');
+	const interactions = properties.locator('.ash-interaction-properties');
+	await interactions.locator(':scope > summary').click();
 	const text = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('textbox', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	const number = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('spinbutton', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
-	await runPrototypeAction(workspace, 'Add screen'); await text('Layer name', 'Scrolling page');
+	await canvas.press('f'); await text('Layer name', 'Scrolling page');
 	for (const [name, x, y, width, height] of [['Jump to footer', '20', '10', '100', '40'], ['Sticky heading', '150', '90', '130', '40'], ['Footer', '20', '900', '260', '60']]) {
 		await canvas.press('r'); await text('Layer name', name); await number('X', x); await number('Y', y); await number('Width', width); await number('Height', height);
 	}
 	await layers.getByRole('treeitem', { name: 'Scrolling page', exact: true }).click(); await number('Width', '300'); await number('Height', '300');
-	await prototype.getByRole('combobox', { name: 'Overflow scrolling', exact: true }).selectOption('vertical');
-	await layers.getByRole('treeitem', { name: 'Sticky heading', exact: true }).click(); await prototype.getByRole('combobox', { name: 'Scroll position', exact: true }).selectOption('sticky');
-	await layers.getByRole('treeitem', { name: 'Jump to footer', exact: true }).click(); await prototype.getByRole('combobox', { name: 'Scroll position', exact: true }).selectOption('fixed');
-	await prototype.getByRole('button', { name: 'Add interaction', exact: true }).click();
-	await prototype.getByRole('combobox', { name: 'Action', exact: true }).selectOption('scrollTo'); await prototype.getByRole('combobox', { name: 'Destination', exact: true }).selectOption({ label: 'Footer' });
-	await prototype.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('scroll'); await number('Duration (ms)', '250');
-	const footerId = await prototype.getByRole('combobox', { name: 'Destination', exact: true }).inputValue();
-	await runPrototypeAction(workspace, 'Preview flow');
-	const preview = canvas.getByRole('region', { name: 'Prototype preview', exact: true }), scene = preview.locator('.ash-prototype-preview-scene'), frame = scene.locator(':scope > svg');
+	await interactions.getByRole('combobox', { name: 'Overflow scrolling', exact: true }).selectOption('vertical');
+	await layers.getByRole('treeitem', { name: 'Sticky heading', exact: true }).click(); await interactions.getByRole('combobox', { name: 'Scroll position', exact: true }).selectOption('sticky');
+	await layers.getByRole('treeitem', { name: 'Jump to footer', exact: true }).click(); await interactions.getByRole('combobox', { name: 'Scroll position', exact: true }).selectOption('fixed');
+	await interactions.getByRole('button', { name: 'Add interaction', exact: true }).click();
+	await interactions.getByRole('combobox', { name: 'Action', exact: true }).selectOption('scrollTo'); await interactions.getByRole('combobox', { name: 'Destination', exact: true }).selectOption({ label: 'Footer' });
+	await interactions.getByRole('combobox', { name: 'Transition', exact: true }).selectOption('scroll'); await number('Duration (ms)', '250');
+	const footerId = await interactions.getByRole('combobox', { name: 'Destination', exact: true }).inputValue();
+	await interactions.getByRole('button', { name: 'Play preview', exact: true }).click();
+	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true }), scene = preview.locator('.ash-interaction-preview-scene'), frame = scene.locator(':scope > svg');
 	const bounds = await frame.locator(':scope > rect').first().boundingBox(); expect(bounds).not.toBeNull();
 	await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height * 0.8); await page.mouse.wheel(0, 180);
 	await expect.poll(async () => Number(await frame.getAttribute('data-scroll-y'))).toBeGreaterThan(0);
@@ -3214,12 +3227,12 @@ test('Sessions Prototype scrolls with wheel, drag and keyboard, pins layers and 
 	await expect.poll(async () => Number(await frame.getAttribute('data-scroll-y'))).toBeGreaterThan(50);
 	await preview.getByRole('button', { name: /Jump to footer: On click/u }).focus(); await page.keyboard.press('Enter'); await expect(frame).toHaveAttribute('data-scroll-y', '660');
 	await expect(preview.getByRole('button', { name: /Jump to footer: On click/u })).toHaveAttribute('y', '10');
-	await page.screenshot({ path: testInfo.outputPath('prototype-scrolling.png') });
+	await page.screenshot({ path: testInfo.outputPath('interaction-scrolling.png') });
 	await preview.getByRole('button', { name: 'Restart flow', exact: true }).click(); await expect(frame).toHaveAttribute('data-scroll-y', '0');
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
 	await layers.getByRole('treeitem', { name: 'Footer', exact: true }).click(); await expect(properties.getByRole('spinbutton', { name: 'Y', exact: true })).toHaveValue('900');
 	await layers.getByRole('treeitem', { name: 'Jump to footer (Fixed)', exact: true }).click();
-	await prototype.getByRole('combobox', { name: 'Scroll position', exact: true }).focus(); await page.keyboard.press('Alt+F1'); await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Sticky layers stop at the top.*Reset scroll position/u); await page.keyboard.press('Escape');
+	await interactions.getByRole('combobox', { name: 'Scroll position', exact: true }).focus(); await page.keyboard.press('Alt+F1'); await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Sticky layers stop at the top.*Reset scroll position/u); await page.keyboard.press('Escape');
 });
 
 test('Sessions Design composites fill order, opacity and plus darker against the backdrop', async ({ page }, testInfo) => {
@@ -3912,12 +3925,12 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const pane = page.locator('[data-part="auxiliarybar"]');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
-	await expect(pane.locator('details:visible > summary')).toHaveText(['Design resources', 'Prototype']);
+	await expect(pane.locator('details:visible > summary')).toHaveText(['Design resources', 'Interactions']);
 	await expect(pane.getByRole('region', { name: 'Layout guide', exact: true })).toContainText('Grid · 12 px');
 	await expect(pane.getByRole('button', { name: 'Export design', exact: true })).toBeDisabled();
 	await canvas.press('r');
 	await expect(pane.getByRole('heading', { name: 'Rectangle', exact: true })).toBeVisible();
-	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Prototype']);
+	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Interactions']);
 	await expect(pane.getByRole('button', { name: 'Export design', exact: true })).toBeEnabled();
 	const opacity = pane.getByRole('spinbutton', { name: 'Fill opacity (%)', exact: true });
 	await opacity.fill('50'); await opacity.press('Tab');
@@ -3939,7 +3952,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await page.keyboard.press('Escape');
 	await expect(x).toBeFocused();
 	await drawBezierPath(canvas);
-	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Prototype']);
+	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Interactions']);
 	const path = canvas.locator('path[data-shape-id]');
 	const originalWidth = await path.getAttribute('stroke-width');
 	const stroke = pane.getByRole('spinbutton', { name: 'Stroke width', exact: true });
@@ -3975,7 +3988,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	expect(overflow.fieldsFit).toBe(true);
 	await canvas.press('ControlOrMeta+a');
 	await expect(pane.getByRole('heading', { name: '3 objects selected.', exact: true })).toBeVisible();
-	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Arrange', 'Vector tools', 'Prototype']);
+	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Arrange', 'Vector tools', 'Interactions']);
 	await canvas.press('Escape');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
 	await expect(pane.getByRole('textbox', { name: 'Page background color', exact: true })).toBeVisible();

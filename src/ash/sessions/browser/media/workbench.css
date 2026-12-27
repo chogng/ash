@@ -36,7 +36,7 @@
 		.dragging,
 		.ash-chat-pending-drag-handle,
 		.ash-customize-import-drop:disabled,
-		.ash-prototype-hotspot
+		.ash-interaction-hotspot
 	) {
 	cursor: default;
 }
@@ -83,6 +83,13 @@ html[data-window-material]
 .ash-sessions-workbench-layout > .ash-grid {
 	position: absolute;
 	inset: 0;
+}
+
+.ash-session-activity-column {
+	position: absolute;
+	z-index: 1;
+	inset: var(--ash-sessions-titlebar-height) 0 0 auto;
+	display: flex;
 }
 
 .ash-sessions-window .ash-sessions-chat-input-card {

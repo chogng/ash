@@ -134,16 +134,14 @@ Relative、Absolute、Fixed、Sticky 保存各自的定位语义。图层树可�
 sessions/contrib/
 ├─ artifact/      # 创作入口与共享编辑器
 ├─ canvas/        # 公共空间画布、坐标转换与手势机制
-├─ design/
+├─ design/        # 设计与交互预览
 ├─ whiteboard/
 ├─ slides/
 ├─ brand/
-├─ sites/
-├─ make/
-└─ prototype/
+└─ sites/
 ```
 
-布局、外观、交互等完整编辑能力也按职责平级归属。Sessions 的 `DesktopWorkbenchLayout` 管理窗口布局，Sites 管理网站内容布局。能力自己的公共契约跟随拥有方，只有窗口核心或共享服务也需要消费的契约才放进相应共享层。
+各工作区负责自己的布局、外观和交互编辑。Sessions 的 `DesktopWorkbenchLayout` 管理窗口布局，Sites 管理网站内容布局。能力自己的公共契约跟随拥有方，只有窗口核心或共享服务也需要消费的契约才放进相应共享层。
 
 [`artifact`](contrib/artifact/README.md) 提供共享编辑器和工作区装配，各模式在同级贡献中注册。编辑器通过 [`canvas`](contrib/canvas/README.md) 获得空间编辑机制，网站模式拥有排版与定位规则。
 

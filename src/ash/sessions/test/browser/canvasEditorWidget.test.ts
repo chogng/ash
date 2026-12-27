@@ -84,7 +84,7 @@ for (const [name, value] of Object.entries({
 }
 
 const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = await import('../../contrib/canvasEditor/common/model/canvasDocument.js');
-const { DesignPrototypeWidget } = await import('../../contrib/prototype/browser/designPrototypeWidget.js');
+const { InteractionEditor } = await import('../../contrib/design/browser/interactions/interactionEditor.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
 const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopy.js');
 const { CanvasWorkspace } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
@@ -111,7 +111,6 @@ await import('../../contrib/slides/browser/slides.contribution.js');
 await import('../../contrib/motion/browser/motion.contribution.js');
 await import('../../contrib/brand/browser/brand.contribution.js');
 await import('../../contrib/sites/browser/sites.contribution.js');
-await import('../../contrib/prototype/browser/prototype.contribution.js');
 const { createSlides } = await import('./fixtures/artifactExampleShapes.js');
 const DESIGN_EDITOR_RESOURCE = URI.parse('ash-artifacts:/design');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
@@ -150,8 +149,8 @@ let revision = '0';
 let errors: string[] = [];
 let saveDecision = ConfirmResult.DONT_SAVE;
 const writes: IFileWriteRequest[] = [];
-const openedPrototypeLinks: string[] = [];
-services.registerInstance(IOpenerService, { _serviceBrand: undefined, open: async target => { openedPrototypeLinks.push(target.toString()); return true; }, registerOpener: () => Disposable.None, registerValidator: () => Disposable.None, registerExternalUriResolver: () => Disposable.None, registerExternalOpener: () => Disposable.None, setDefaultExternalOpener: () => { }, resolveExternalUri: async resource => ({ ...Disposable.None, resolved: resource }) });
+const openedInteractionLinks: string[] = [];
+services.registerInstance(IOpenerService, { _serviceBrand: undefined, open: async target => { openedInteractionLinks.push(target.toString()); return true; }, registerOpener: () => Disposable.None, registerValidator: () => Disposable.None, registerExternalUriResolver: () => Disposable.None, registerExternalOpener: () => Disposable.None, setDefaultExternalOpener: () => { }, resolveExternalUri: async resource => ({ ...Disposable.None, resolved: resource }) });
 const unexpected = async (): Promise<never> => { throw new Error('Unexpected service call'); };
 let contextMenu: IContextMenuDelegate | undefined;
 services.registerInstance(IContextMenuService, {
@@ -808,17 +807,17 @@ test('Design property sections follow the selected object and path stroke edits 
 	using view = createView();
 	const sections = (): string[] => [...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent!);
 	pressCanvas(view, 'r');
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Prototype']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Interactions']);
 	const position = [...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].find(section => section.querySelector('summary')?.textContent === 'Position')!;
 	position.open = false;
 	createText(view);
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Typography', 'Vector tools', 'Prototype']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Typography', 'Vector tools', 'Interactions']);
 	assert.equal(position.open, false);
 	CanvasEditorWidget.getFocused(view.domNode)!.focusProperties();
 	assert.equal(position.open, true);
 	assert.equal(browser.window.document.activeElement?.getAttribute('aria-label'), 'X');
 	view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Prototype']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Interactions']);
 	const path = view.domNode.querySelector<SVGPathElement>('path[data-shape-id]')!;
 	const original = path.getAttribute('stroke-width');
 	const stroke = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Stroke width"]')!;
@@ -831,7 +830,7 @@ test('Design property sections follow the selected object and path stroke edits 
 	stroke.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(path.getAttribute('stroke-width'), original);
 	pressCanvas(view, 'f');
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Auto layout', 'Prototype']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Auto layout', 'Interactions']);
 	assert.equal(view.propertiesDomNode.querySelector<HTMLElement>('.ash-design-frame-properties')!.hidden, false);
 });
 
@@ -842,7 +841,7 @@ test('Design properties switch between Page, object and multiple selection while
 	const heading = (): string => root.querySelector('h2')!.textContent!;
 	const visibleSections = (): string[] => [...root.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent!);
 	const exportButton = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Export design')!;
-	assert.deepEqual({ heading: heading(), sections: visibleSections(), visible: root.classList.contains('visible'), exportDisabled: exportButton.disabled }, { heading: 'Page', sections: ['Design resources', 'Prototype'], visible: true, exportDisabled: true });
+	assert.deepEqual({ heading: heading(), sections: visibleSections(), visible: root.classList.contains('visible'), exportDisabled: exportButton.disabled }, { heading: 'Page', sections: ['Design resources', 'Interactions'], visible: true, exportDisabled: true });
 	pressCanvas(view, 'r');
 	const rectangle = editor.workingCopy.model.value.shapes[0];
 	const opacity = root.querySelector<HTMLInputElement>('input[aria-label="Fill opacity (%)"]')!;
@@ -852,7 +851,7 @@ test('Design properties switch between Page, object and multiple selection while
 	assert.equal(editor.workingCopy.model.value.shapes[0].fill, rectangle.fill);
 	pressCanvas(view, 'e');
 	editor.selectShapes(editor.workingCopy.model.value.shapes.map(shape => shape.id));
-	assert.deepEqual({ heading: heading(), sections: visibleSections(), exportDisabled: exportButton.disabled }, { heading: '2 objects selected.', sections: ['Components', 'Design resources', 'Arrange', 'Vector tools', 'Prototype'], exportDisabled: false });
+	assert.deepEqual({ heading: heading(), sections: visibleSections(), exportDisabled: exportButton.disabled }, { heading: '2 objects selected.', sections: ['Components', 'Design resources', 'Arrange', 'Vector tools', 'Interactions'], exportDisabled: false });
 	editor.selectShapes([]);
 	assert.equal(heading(), 'Page');
 	const exportFormat = root.querySelector<HTMLSelectElement>('select[aria-label="Export format"]')!;
@@ -878,7 +877,7 @@ test('Chinese Design actions and new property labels are localized', async () =>
 		using view = createView();
 		createText(view);
 		assert.equal(view.propertiesDomNode.querySelector('.ash-sessions-design-properties textarea')!.getAttribute('aria-label'), '文字内容');
-		assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['组件', '设计资源', '图层', '排列', '位置', '布局', '外观', '效果', '文字排版', '矢量工具', '原型']);
+		assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['组件', '设计资源', '图层', '排列', '位置', '布局', '外观', '效果', '文字排版', '矢量工具', '交互']);
 		view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="出控制点 X"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="描边宽度"]'));
@@ -916,14 +915,14 @@ test('Design editors share document edits and history while keeping selection, c
 	assert.equal(second.domNode.querySelectorAll('[data-shape-id]').length, 0);
 	second.redo();
 	assert.equal(first.domNode.querySelectorAll('[data-shape-id]').length, 1);
-	const firstPrototype = DesignPrototypeWidget.get(first);
-	const secondPrototype = DesignPrototypeWidget.get(second);
-	assert.ok(firstPrototype && secondPrototype);
-	assert.notEqual(firstPrototype, secondPrototype);
+	const firstInteractionEditor = InteractionEditor.get(first);
+	const secondInteractionEditor = InteractionEditor.get(second);
+	assert.ok(firstInteractionEditor && secondInteractionEditor);
+	assert.notEqual(firstInteractionEditor, secondInteractionEditor);
 	first.dispose();
-	assert.equal(firstPrototype.isDisposed, true);
-	assert.equal(DesignPrototypeWidget.get(first), undefined);
-	assert.equal(secondPrototype.isDisposed, false);
+	assert.equal(firstInteractionEditor.isDisposed, true);
+	assert.equal(InteractionEditor.get(first), undefined);
+	assert.equal(secondInteractionEditor.isDisposed, false);
 	assert.equal(CanvasEditorWidget.getFocused(first.domNode), undefined);
 	pressCanvas(second, 'e');
 	assert.equal(document.model.value.shapes.length, 2);
@@ -1198,7 +1197,7 @@ test('Registered properties panes only borrow their own active canvas and releas
 	assert.equal(slides.element.querySelector('[aria-label="Export format"]'), format);
 	assert.equal(format.value, 'html');
 	assert.equal(slides.element.querySelectorAll('.ash-design-page-properties').length, 1);
-	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-prototype-properties, .ash-design-guide-row').length, 0);
+	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-interaction-properties, .ash-design-guide-row').length, 0);
 });
 
 test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', () => {
@@ -1277,7 +1276,7 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	controller.restoreBackup(JSON.stringify({ manifest: serializeCanvasDocument(documentFromShapes([frame], undefined, [asset])), media: { [sha256]: Buffer.from(bytes).toString('base64') } }));
 	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
 	editor.selectShape(image.id);
-	assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Image crop', 'Constraints', 'Prototype']);
+	assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Image crop', 'Constraints', 'Interactions']);
 	const crop = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Crop width (%)"]')!;
 	crop.value = '50'; crop.dispatchEvent(new browser.window.Event('change'));
 	assert.equal(view.domNode.querySelector('svg[data-shape-id] svg[data-shape-id]')!.getAttribute('viewBox'), '0 0 0.5 1');
@@ -1781,7 +1780,6 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		[ArtifactWorkspaceId.Slides, 'add'],
 		[ArtifactWorkspaceId.Brand, 'square'],
 		[ArtifactWorkspaceId.Sites, 'page'],
-		[ArtifactWorkspaceId.Prototype, 'screen'],
 	] as const) {
 		fixture.openMode(mode);
 		const editor = fixture.editors.activeEditor.get()!;
@@ -2445,15 +2443,63 @@ test('Chinese Design resource controls and accessibility help use translated nam
 	} finally { resetNlsResolver(); }
 });
 
-function prototypeScreens(): { home: Extract<CanvasShape, { kind: 'frame'; }>; detail: Extract<CanvasShape, { kind: 'frame'; }>; dialog: Extract<CanvasShape, { kind: 'frame'; }>; } {
+function interactionScreens(): { home: Extract<CanvasShape, { kind: 'frame'; }>; detail: Extract<CanvasShape, { kind: 'frame'; }>; dialog: Extract<CanvasShape, { kind: 'frame'; }>; } {
 	const frame = (name: string): Extract<CanvasShape, { kind: 'frame'; }> => ({ id: generateUuid(), kind: 'frame', name, x: 0, y: 0, width: 390, height: 844, rotation: 0, fill: '#ffffff', clip: true, children: [] });
 	return { home: frame('Home'), detail: frame('Detail'), dialog: { ...frame('Dialog'), width: 160, height: 100 } };
 }
 
-test('Prototype properties author interactions and transitions, save them, and retain undo and keyboard focus', async () => {
-	using view = createView(); const editor = view.editor; const controller = view.editor.workingCopy; const { home, detail } = prototypeScreens();
+test('Design plays an interactive frame in place without changing the selection or document', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView();
+	const { editor } = view;
+	const { model } = editor.workingCopy;
+	const { home, detail, dialog } = interactionScreens();
+	const hotspot: CanvasShape = {
+		...dialog, id: generateUuid(), name: 'Continue', interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }],
+	};
+	model.replace(documentFromShapes([
+		{ ...home, x: 40, y: 80, children: [hotspot] },
+		{ ...detail, x: 500, y: 80, children: [{ ...hotspot, id: generateUuid(), visible: false }] },
+		{ ...dialog, visible: false, flowStart: 'Hidden' },
+	]));
+	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.prototype'), false);
+	assert.equal(SessionsViewRegistry.getViewContainer('workbench.sessions.auxiliaryBar.prototypeProperties'), undefined);
+	assert.equal(view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-interaction-properties')!.open, false);
+	editor.selectShape(detail.id);
+	const version = model.version;
+	const buttons = () => [...view.domNode.querySelectorAll<HTMLButtonElement>('.ash-artboard-play-buttons button')];
+	assert.deepEqual(buttons().map(button => button.ariaLabel), ['Play Home on canvas']);
+	const [play] = buttons();
+	play.focus();
+	play.click();
+	const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
+	const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
+	assert.equal(scene.dataset.screenId, home.id);
+	assert.equal(scene.style.left, '40px');
+	assert.equal(scene.style.top, '80px');
+	scene.querySelector('[role="button"]')!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
+	assert.equal(scene.dataset.screenId, detail.id);
+	preview.querySelector<HTMLButtonElement>('[aria-label="Restart flow"]')!.click();
+	assert.equal(scene.dataset.screenId, home.id);
+	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(browser.window.document.activeElement, play);
+	assert.deepEqual([...editor.selection.ids], [detail.id]);
+	assert.equal(model.version, version);
+	play.click();
+	editor.setMode(CanvasEditorMode.Draw);
+	assert.equal(preview.hidden, true);
+	assert.equal(buttons().length, 0);
+	editor.setMode(CanvasEditorMode.Design);
+	buttons()[0].click();
+	model.replace(documentFromShapes([]));
+	assert.equal(preview.hidden, true);
+	assert.equal(buttons().length, 0);
+});
+
+test('Editing interactions and transitions supports saving, undo and keyboard focus', async () => {
+	using view = createView(); const editor = view.editor; const controller = view.editor.workingCopy; const { home, detail } = interactionScreens();
 	controller.model.replace(documentFromShapes([home, detail])); editor.selectShape(home.id);
-	const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-prototype-properties')!; root.open = true;
+	const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-interaction-properties')!; root.open = true;
 	const click = (name: string): void => { const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name); assert.ok(button, name); button.click(); };
 	const change = (name: string, value: string): void => { const input = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${name}"]`)!; input.focus(); input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	click('Add interaction'); assert.equal(controller.model.value.shapes[0].flowStart, 'Flow 1');
@@ -2466,15 +2512,15 @@ test('Prototype properties author interactions and transitions, save them, and r
 	assert.equal(controller.model.value.shapes[0].interactions?.length, 1);
 });
 
-test('Prototype preview follows hotspot branches, overlay dismissal and Back, leaving the saved document unchanged', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const { home, detail, dialog } = prototypeScreens();
-	const wire = (action: 'navigate' | 'overlay' | 'close', destination?: string) => ({ id: generateUuid(), trigger: 'click' as const, actions: [{ action, destination, transition: defaultPrototypeTransition }] });
+test('Interaction preview follows hotspot branches, overlay dismissal and Back, leaving the saved document unchanged', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const { home, detail, dialog } = interactionScreens();
+	const wire = (action: 'navigate' | 'overlay' | 'close', destination?: string) => ({ id: generateUuid(), trigger: 'click' as const, actions: [{ action, destination, transition: defaultInteractionTransition }] });
 	model.replace(documentFromShapes([{ ...home, interactions: [wire('navigate', detail.id)] }, { ...detail, interactions: [wire('overlay', dialog.id)] }, { ...dialog, interactions: [wire('close')] }]));
 	editor.selectShape(home.id); editor.focus(); const version = model.version; const saved = serializeCanvasDocument(model.value);
-	DesignPrototypeWidget.get(editor)!.showPreview();
-	const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!;
-	const scene = preview.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!;
+	InteractionEditor.get(editor)!.showPreview();
+	const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
+	const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
 	const activate = (id: string): void => { const button = scene.querySelector<SVGElement>(`[data-shape-id="${id}"]`)!; assert.equal(button.getAttribute('role'), 'button'); assert.equal(button.closest('[aria-hidden="true"]'), null); button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); };
 	activate(home.id); assert.equal(scene.dataset.screenId, detail.id);
 	activate(detail.id); assert.equal(scene.dataset.screenId, dialog.id);
@@ -2487,13 +2533,13 @@ test('Prototype preview follows hotspot branches, overlay dismissal and Back, le
 	assert.equal(model.version, version); assert.equal(serializeCanvasDocument(model.value), saved);
 });
 
-test('Prototype hover and press restore temporary navigation while mouse enter is permanent', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
+test('Interaction hover and press restore temporary navigation while mouse enter is permanent', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	for (const trigger of ['hover', 'press', 'enter'] as const) {
-		using view = createView(); const editor = view.editor; const { home, detail } = prototypeScreens();
-		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] }, detail]));
-		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview();
-		const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!;
+		using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
+		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
+		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview();
+		const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
 		scene.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent(trigger === 'press' ? 'pointerdown' : 'pointerover', { bubbles: true, button: 0 }));
 		assert.equal(scene.dataset.screenId, detail.id);
 		if (trigger === 'press') { browser.window.document.dispatchEvent(new browser.window.MouseEvent('pointerup', { bubbles: true })); } else { preview.dispatchEvent(new browser.window.MouseEvent('pointerleave')); }
@@ -2501,58 +2547,64 @@ test('Prototype hover and press restore temporary navigation while mouse enter i
 	}
 });
 
-test('Prototype cancels delayed transitions when hidden and renders animation frames without edits', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.editor; const { home, detail } = prototypeScreens();
+test('Interaction preview cancels delayed transitions when hidden and renders animation frames without edits', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
 	const callbacks = new Map<number, FrameRequestCallback>(); let next = 0;
 	const previousRequest = browser.window.requestAnimationFrame, previousCancel = browser.window.cancelAnimationFrame;
 	browser.window.requestAnimationFrame = callback => { callbacks.set(++next, callback); return next; };
 	browser.window.cancelAnimationFrame = id => { callbacks.delete(id); };
 	try {
-		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: { ...defaultPrototypeTransition, type: 'dissolve', duration: 1000, easing: 'linear' } }] }] }, detail]));
-		editor.selectShape(home.id); const version = editor.workingCopy.model.version; DesignPrototypeWidget.get(editor)!.showPreview();
-		const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!;
+		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: { ...defaultInteractionTransition, type: 'dissolve', duration: 1000, easing: 'linear' } }] }] }, detail]));
+		editor.selectShape(home.id); const version = editor.workingCopy.model.version; InteractionEditor.get(editor)!.showPreview();
+		const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
 		preview.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 		assert.equal(callbacks.size, 1); const [id, tick] = [...callbacks][0]; callbacks.delete(id); tick(browser.window.performance.now() + 500);
-		assert.equal(preview.querySelectorAll('.ash-prototype-preview-scene > g').length, 2);
-		const opacity = Number(preview.querySelector('.ash-prototype-preview-scene > g')!.getAttribute('opacity')); assert.ok(opacity > 0.4 && opacity < 0.6);
+		assert.equal(preview.querySelectorAll('.ash-interaction-preview-scene > g').length, 2);
+		const opacity = Number(preview.querySelector('.ash-interaction-preview-scene > g')!.getAttribute('opacity')); assert.ok(opacity > 0.4 && opacity < 0.6);
 		editor.setVisible(false); assert.equal(callbacks.size, 0); assert.equal(preview.hidden, true); assert.equal(editor.workingCopy.model.version, version);
 	} finally { browser.window.requestAnimationFrame = previousRequest; browser.window.cancelAnimationFrame = previousCancel; }
 	const timers = new Map<number, () => void>(); const previousSet = browser.window.setTimeout, previousClear = browser.window.clearTimeout;
 	browser.window.setTimeout = ((handler: TimerHandler) => { assert.equal(typeof handler, 'function'); timers.set(++next, handler as () => void); return next; }) as typeof browser.window.setTimeout;
 	browser.window.clearTimeout = id => { timers.delete(id!); };
 	try {
-		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'delay', delay: 800, actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] }, detail]));
+		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'delay', delay: 800, actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
 		await editor.workingCopy.flushAutoSave();
-		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview(); assert.equal(timers.size, 1);
-		const fire = [...timers.values()][0]; fire(); assert.equal(view.domNode.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!.dataset.screenId, detail.id);
+		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); assert.equal(timers.size, 1);
+		const fire = [...timers.values()][0]; fire(); assert.equal(view.domNode.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!.dataset.screenId, detail.id);
 		editor.setVisible(false); assert.equal(timers.size, 0);
-		DesignPrototypeWidget.get(editor)!.showPreview(); assert.equal(timers.size, 1); editor.setVisible(false); assert.equal(timers.size, 0);
+		InteractionEditor.get(editor)!.showPreview(); assert.equal(timers.size, 1); editor.setVisible(false); assert.equal(timers.size, 0);
 	} finally { browser.window.setTimeout = previousSet; browser.window.clearTimeout = previousClear; }
 });
 
-test('Chinese Prototype properties, triggers and accessible descriptions use translated names', async () => {
+test('Chinese interaction properties, triggers and accessible descriptions use translated names', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const { home, detail } = prototypeScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
-		const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!;
+		using view = createView(); const { home, detail } = interactionScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
+		const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
+		assert.equal(root.querySelector('summary')!.textContent, '交互');
+		assert.ok([...root.querySelectorAll('button')].some(button => button.textContent === '播放预览'));
 		[...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加交互')!.click();
 		assert.ok(root.querySelector('select[aria-label="触发器"]')); assert.ok(root.querySelector('select[aria-label="过渡"]'));
 		assert.match(view.editor.getAccessibleContent(), /点击／轻触时.*跳转至/u);
-		assert.match(chinese.bundles.ash['sessions.design.prototype.help'], /智能动画.*未匹配图层溶解/u);
+		const play = view.domNode.querySelector<HTMLButtonElement>('[aria-label="在画布上播放“Home”"]');
+		assert.ok(play);
+		play.click();
+		assert.ok(view.domNode.querySelector('[aria-label="停止播放"]'));
+		assert.match(chinese.bundles.ash['sessions.design.interactions.help'], /智能动画.*未匹配图层溶解/u);
 	} finally { resetNlsResolver(); }
 });
 
-test('Prototype key, pointer and link triggers use the preview and repeated preview opens restore canvas input', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
+test('Interaction key, pointer and link triggers use the preview and repeated preview opens restore canvas input', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	for (const trigger of ['key', 'drag', 'down', 'up', 'leave'] as const) {
-		using view = createView(); const editor = view.editor; const { home, detail } = prototypeScreens();
-		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, key: 'k', actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] }, detail]));
-		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview(); DesignPrototypeWidget.get(editor)!.showPreview();
-		const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!; const hotspot = scene.querySelector(`[data-shape-id="${home.id}"]`)!;
+		using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
+		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, key: 'k', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
+		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); InteractionEditor.get(editor)!.showPreview();
+		const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!; const hotspot = scene.querySelector(`[data-shape-id="${home.id}"]`)!;
 		if (trigger === 'key') { preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'k', bubbles: true })); }
 		else if (trigger === 'drag') { hotspot.dispatchEvent(new browser.window.MouseEvent('pointerdown', { button: 0, clientX: 1, clientY: 1, bubbles: true })); preview.dispatchEvent(new browser.window.MouseEvent('pointermove', { clientX: 30, clientY: 1, bubbles: true })); }
 		else { hotspot.dispatchEvent(new browser.window.MouseEvent(trigger === 'down' ? 'pointerdown' : trigger === 'up' ? 'pointerup' : 'pointerout', { button: 0, bubbles: true })); }
@@ -2560,40 +2612,40 @@ test('Prototype key, pointer and link triggers use the preview and repeated prev
 		preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		assert.equal(!!view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!.inert, false);
 	}
-	using view = createView(); const { home } = prototypeScreens();
-	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url: 'https://example.com/prototype', transition: defaultPrototypeTransition }] }] }]));
-	DesignPrototypeWidget.get(view.editor)!.showPreview();
-	const count = openedPrototypeLinks.length;
-	view.domNode.querySelector(`.ash-prototype-preview [data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
-	assert.deepEqual(openedPrototypeLinks.slice(count), ['https://example.com/prototype']);
+	using view = createView(); const { home } = interactionScreens();
+	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url: 'https://example.com/interaction', transition: defaultInteractionTransition }] }] }]));
+	InteractionEditor.get(view.editor)!.showPreview();
+	const count = openedInteractionLinks.length;
+	view.domNode.querySelector(`.ash-interaction-preview [data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
+	assert.deepEqual(openedInteractionLinks.slice(count), ['https://example.com/interaction']);
 });
 
-test('Prototype Change to authoring and preview preserve editable component instances', async () => {
+test('Change to authoring and preview preserve editable component instances', async () => {
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
-	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model); const { home } = prototypeScreens();
+	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model); const { home } = interactionScreens();
 	const main: Extract<CanvasShape, { kind: 'frame'; }> = { ...home, name: 'Button', component: { kind: 'main' }, width: 120, height: 40 };
 	model.replace(documentFromShapes([main])); const variant = commands.components.addVariant(main.id)!;
 	commands.updateShape({ ...model.value.shapes.flatMap(shape => shape.kind === 'frame' ? shape.children : []).find(shape => shape.id === variant)!, fill: '#ff0000' });
 	editor.selectShape(main.id);
-	const properties = view.propertiesDomNode.querySelector('.ash-prototype-properties')!;
+	const properties = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
 	[...properties.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Add interaction')!.click();
 	assert.equal(properties.querySelector<HTMLSelectElement>('[aria-label="Action"]')!.value, 'changeTo');
 	const instanceId = commands.components.createInstance(main.id)!; const instance = model.value.shapes.find(shape => shape.id === instanceId)!;
 	const page = { ...home, id: generateUuid(), children: [instance] };
 	model.applyEdit([...model.value.shapes.filter(shape => shape.id !== instanceId), page]); editor.selectShape(page.id); const saved = serializeCanvasDocument(model.value);
-	DesignPrototypeWidget.get(editor)!.showPreview(); const scene = view.domNode.querySelector('.ash-prototype-preview-scene')!;
+	InteractionEditor.get(editor)!.showPreview(); const scene = view.domNode.querySelector('.ash-interaction-preview-scene')!;
 	scene.querySelector(`[data-shape-id="${instanceId}"]`)!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 	assert.equal(scene.querySelector(`[data-shape-id="${instanceId}"]`)!.getAttribute('fill'), '#ff0000');
 	assert.equal(serializeCanvasDocument(model.value), saved);
 });
 
-test('Prototype action editor authors expressions, branches and custom springs, reorders with undo, and saves stable references', async () => {
+test('The interaction editor supports expressions, branches and custom springs, reorders with undo, and saves stable references', async () => {
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
-	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = interactionScreens();
 	model.replace(documentFromShapes([home, detail, dialog])); const commands = new DocumentCommands(model);
 	const collection = commands.resources.addCollection('State'), variable = commands.resources.addVariable(collection, 'count', 'number');
-	editor.selectShape(home.id); const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-prototype-properties')!; root.open = true;
-	const control = (key: string) => { const node = root.querySelector<HTMLElement>(`[data-prototype-control="${key}"]`); assert.ok(node, key); return node; };
+	editor.selectShape(home.id); const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-interaction-properties')!; root.open = true;
+	const control = (key: string) => { const node = root.querySelector<HTMLElement>(`[data-interaction-control="${key}"]`); assert.ok(node, key); return node; };
 	const change = (key: string, value: string): void => { const input = control(key) as HTMLInputElement; input.focus(); input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	control('add').click(); change('actions.0.action', 'setVariable'); change('actions.0.value', 'count + 1');
 	assert.equal(model.value.shapes[0].interactions![0].actions[0].variableId, variable);
@@ -2601,7 +2653,7 @@ test('Prototype action editor authors expressions, branches and custom springs, 
 	change('actions.0.value', 'count + 1'); control('actions.add').click(); change('actions.1.action', 'conditional'); change('actions.1.branch.0.condition', 'count >= 1 and count < 4');
 	control('actions.1.branch.0.add').click(); change('actions.1.branch.0.0.action', 'navigate'); change('actions.1.branch.0.0.destination', detail.id); change('actions.1.branch.0.0.transition', 'smart'); change('actions.1.branch.0.0.easing', 'spring'); change('actions.1.branch.0.0.mass', '1.5'); change('actions.1.branch.0.0.damping', '9');
 	assert.equal(browser.window.document.activeElement, control('actions.1.branch.0.0.damping'));
-	assert.match(root.querySelector('.ash-prototype-spring')!.getAttribute('aria-label')!, /mass 1.5.*damping 9/u);
+	assert.match(root.querySelector('.ash-interaction-spring')!.getAttribute('aria-label')!, /mass 1.5.*damping 9/u);
 	control('actions.1.branch.1.add').click(); change('actions.1.branch.1.0.action', 'navigate'); change('actions.1.branch.1.0.destination', dialog.id);
 	control('actions.1.elseIf').click(); change('actions.1.branch.1.condition', 'count == 4');
 	assert.equal(model.value.shapes[0].interactions![0].actions[1].branches!.length, 3);
@@ -2612,15 +2664,15 @@ test('Prototype action editor authors expressions, branches and custom springs, 
 	assert.match(editor.getAccessibleContent(), /Set variable.*Conditional.*Navigate to/u);
 });
 
-test('Prototype animated chains defer later effects and cancel the entire continuation when closed or restarted', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = prototypeScreens();
+test('Interaction animated chains defer later effects and cancel the entire continuation when closed or restarted', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = interactionScreens();
 	model.replace(documentFromShapes([{
 		...home, interactions: [{
 			id: generateUuid(), trigger: 'click', actions: [
-				{ action: 'navigate', destination: detail.id, transition: { ...defaultPrototypeTransition, type: 'smart', easing: 'spring', spring: { mass: 1, stiffness: 100, damping: 8, initialVelocity: 0 } } },
-				{ action: 'url', url: 'https://example.com/after-animation', transition: defaultPrototypeTransition },
-				{ action: 'overlay', destination: dialog.id, transition: { ...defaultPrototypeTransition, type: 'dissolve', duration: 300 } },
+				{ action: 'navigate', destination: detail.id, transition: { ...defaultInteractionTransition, type: 'smart', easing: 'spring', spring: { mass: 1, stiffness: 100, damping: 8, initialVelocity: 0 } } },
+				{ action: 'url', url: 'https://example.com/after-animation', transition: defaultInteractionTransition },
+				{ action: 'overlay', destination: dialog.id, transition: { ...defaultInteractionTransition, type: 'dissolve', duration: 300 } },
 			]
 		}]
 	}, detail, dialog]));
@@ -2628,40 +2680,40 @@ test('Prototype animated chains defer later effects and cancel the entire contin
 	const request = browser.window.requestAnimationFrame, cancel = browser.window.cancelAnimationFrame;
 	browser.window.requestAnimationFrame = callback => { callbacks.set(++next, callback); return next; }; browser.window.cancelAnimationFrame = id => { callbacks.delete(id); };
 	try {
-		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!;
+		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
 		const click = () => preview.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 		const tick = () => { assert.equal(callbacks.size, 1); const [id, run] = [...callbacks][0]; callbacks.delete(id); run(browser.window.performance.now() + 100000); };
-		const opened = openedPrototypeLinks.length; click(); assert.equal(openedPrototypeLinks.length, opened); tick(); assert.equal(openedPrototypeLinks.length, opened + 1); assert.equal(callbacks.size, 1); tick();
-		assert.equal(preview.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!.dataset.screenId, dialog.id);
+		const opened = openedInteractionLinks.length; click(); assert.equal(openedInteractionLinks.length, opened); tick(); assert.equal(openedInteractionLinks.length, opened + 1); assert.equal(callbacks.size, 1); tick();
+		assert.equal(preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!.dataset.screenId, dialog.id);
 		const restart = [...preview.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Restart flow')!;
-		restart.click(); click(); assert.equal(callbacks.size, 1); restart.click(); assert.equal(callbacks.size, 0); assert.equal(openedPrototypeLinks.length, opened + 1);
-		click(); editor.setVisible(false); assert.equal(callbacks.size, 0); assert.equal(openedPrototypeLinks.length, opened + 1); assert.equal(serializeCanvasDocument(model.value), saved);
+		restart.click(); click(); assert.equal(callbacks.size, 1); restart.click(); assert.equal(callbacks.size, 0); assert.equal(openedInteractionLinks.length, opened + 1);
+		click(); editor.setVisible(false); assert.equal(callbacks.size, 0); assert.equal(openedInteractionLinks.length, opened + 1); assert.equal(serializeCanvasDocument(model.value), saved);
 	} finally { browser.window.requestAnimationFrame = request; browser.window.cancelAnimationFrame = cancel; }
 });
 
-test('Chinese Prototype action chains, condition errors and spring parameters use localized controls and help', async () => {
+test('Chinese action chains, condition errors and spring parameters use localized controls and help', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const { home, detail } = prototypeScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
-		const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!;
+		using view = createView(); const { home, detail } = interactionScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
+		const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
 		const click = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === text)!.click();
 		const change = (label: string, value: string) => { const input = root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
-		click('添加交互'); change('过渡', 'smart'); change('缓动', 'spring'); assert.ok(root.querySelector('[aria-label="刚度"]')); assert.match(root.querySelector('.ash-prototype-spring')!.getAttribute('aria-label')!, /收敛时长/u);
+		click('添加交互'); change('过渡', 'smart'); change('缓动', 'spring'); assert.ok(root.querySelector('[aria-label="刚度"]')); assert.match(root.querySelector('.ash-interaction-spring')!.getAttribute('aria-label')!, /收敛时长/u);
 		change('操作', 'conditional'); change('条件', '2'); assert.match(root.querySelector('[role="alert"]')!.textContent!, /布尔值/u); assert.ok([...root.querySelectorAll('button')].some(button => button.textContent === '添加否则如果'));
-		assert.match(chinese.bundles.ash['sessions.design.prototype.help'], /动画依次播放.*自定义弹簧/u);
+		assert.match(chinese.bundles.ash['sessions.design.interactions.help'], /动画依次播放.*自定义弹簧/u);
 	} finally { resetNlsResolver(); }
 });
 
-test('Prototype scroll controls save undoable settings and preview handles wheel, keyboard and drag without document edits', async () => {
-	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = prototypeScreens();
+test('Interaction scroll controls save undoable settings and preview handles wheel, keyboard and drag without document edits', async () => {
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = interactionScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Destination', x: 20, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
 	const fixed: CanvasShape = { ...target, id: generateUuid(), name: 'Toolbar', y: 10, height: 30 };
 	model.replace(documentFromShapes([{ ...home, height: 200, children: [fixed, target] }])); editor.selectShape(home.id);
-	const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!;
-	const control = (key: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-prototype-control="${key}"]`)!;
+	const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!;
+	const control = (key: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-interaction-control="${key}"]`)!;
 	const change = (key: string, value: string) => { control(key).focus(); control(key).value = value; control(key).dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	change('overflow', 'vertical'); editor.selectShape(fixed.id); change('scrollPosition', 'fixed');
 	assert.match(view.layersDomNode.textContent!, /Toolbar \(Fixed\)/u);
@@ -2670,7 +2722,7 @@ test('Prototype scroll controls save undoable settings and preview handles wheel
 	editor.undo(); assert.equal(control('actions.0.transition').value, 'instant');
 	await editor.workingCopy.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
 	const saved = serializeCanvasDocument(model.value), version = model.version;
-	DesignPrototypeWidget.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!, scene = preview.querySelector('.ash-prototype-preview-scene')!;
+	InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
 	const frame = () => scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${home.id}"]`)!;
 	const wheel = new browser.window.WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }); frame().dispatchEvent(wheel);
 	assert.equal(wheel.defaultPrevented, true); assert.equal(frame().dataset.scrollY, '120'); assert.equal(scene.querySelector(`[data-shape-id="${fixed.id}"]`)!.getAttribute('y'), '10');
@@ -2686,52 +2738,52 @@ test('Prototype scroll controls save undoable settings and preview handles wheel
 	assert.equal(model.version, version); assert.equal(serializeCanvasDocument(model.value), saved);
 });
 
-test('Prototype scroll animation recomputes fixed and sticky positions per frame, sequences actions and cancels on close', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = prototypeScreens();
+test('Interaction scroll animation recomputes fixed and sticky positions per frame, sequences actions and cancels on close', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = interactionScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' }, sticky: CanvasShape = { ...target, id: generateUuid(), y: 100, scrollPosition: 'sticky' }, fixed: CanvasShape = { ...target, id: generateUuid(), y: 10, scrollPosition: 'fixed' };
-	model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target, sticky, fixed], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultPrototypeTransition, type: 'scroll', duration: 1000, easing: 'linear' } }, { action: 'url', url: 'https://example.com/scrolled', transition: defaultPrototypeTransition }] }] }]));
+	model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target, sticky, fixed], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultInteractionTransition, type: 'scroll', duration: 1000, easing: 'linear' } }, { action: 'url', url: 'https://example.com/scrolled', transition: defaultInteractionTransition }] }] }]));
 	const callbacks = new Map<number, FrameRequestCallback>(); let next = 0;
 	const request = browser.window.requestAnimationFrame, cancel = browser.window.cancelAnimationFrame;
 	browser.window.requestAnimationFrame = callback => { callbacks.set(++next, callback); return next; }; browser.window.cancelAnimationFrame = id => { callbacks.delete(id); };
 	try {
-		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!, scene = preview.querySelector('.ash-prototype-preview-scene')!;
+		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
 		const click = () => scene.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 		const tick = (offset: number) => { const [id, callback] = [...callbacks][0]; callbacks.delete(id); callback(browser.window.performance.now() + offset); };
-		const opened = openedPrototypeLinks.length; click(); tick(500);
-		assert.equal(scene.querySelector(`[data-shape-id="${fixed.id}"]`)!.getAttribute('y'), '10'); assert.equal(scene.querySelector(`[data-shape-id="${sticky.id}"]`)!.getAttribute('y'), '0'); assert.equal(openedPrototypeLinks.length, opened);
-		tick(1500); assert.equal(openedPrototypeLinks.length, opened + 1); assert.equal(scene.querySelector<SVGElement>(`[data-shape-id="${home.id}"]`)!.dataset.scrollY, '660');
+		const opened = openedInteractionLinks.length; click(); tick(500);
+		assert.equal(scene.querySelector(`[data-shape-id="${fixed.id}"]`)!.getAttribute('y'), '10'); assert.equal(scene.querySelector(`[data-shape-id="${sticky.id}"]`)!.getAttribute('y'), '0'); assert.equal(openedInteractionLinks.length, opened);
+		tick(1500); assert.equal(openedInteractionLinks.length, opened + 1); assert.equal(scene.querySelector<SVGElement>(`[data-shape-id="${home.id}"]`)!.dataset.scrollY, '660');
 		[...preview.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Restart flow')!.click(); click(); assert.equal(callbacks.size, 1); editor.setVisible(false); assert.equal(callbacks.size, 0);
 	} finally { browser.window.requestAnimationFrame = request; browser.window.cancelAnimationFrame = cancel; }
 });
 
-test('Chinese Prototype overflow, fixed positioning, Scroll to and keyboard help use translated controls', async () => {
+test('Chinese interaction overflow, fixed positioning, Scroll to and keyboard help use translated controls', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const editor = view.editor, { home } = prototypeScreens();
+		using view = createView(); const editor = view.editor, { home } = interactionScreens();
 		const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: '页脚', x: 0, y: 900, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
 		view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, overflowDirection: 'vertical', children: [target] }])); editor.selectShape(home.id);
-		const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!; assert.ok(root.querySelector('[aria-label="溢出滚动"]'));
+		const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!; assert.ok(root.querySelector('[aria-label="溢出滚动"]'));
 		editor.selectShape(target.id); const field = root.querySelector<HTMLSelectElement>('[aria-label="滚动定位"]')!; assert.deepEqual([...field.options].map(option => option.textContent), ['随父层滚动', '固定', '粘性']);
-		assert.match(chinese.bundles.ash['sessions.design.prototype.scrollHelp'], /粘性.*直接父层边界/u);
-		DesignPrototypeWidget.get(editor)!.showPreview(); assert.match(view.domNode.querySelector('.ash-prototype-preview [data-scroll-y]')!.getAttribute('aria-label')!, /垂直滚动位置/u);
+		assert.match(chinese.bundles.ash['sessions.design.interactions.scrollHelp'], /粘性.*直接父层边界/u);
+		InteractionEditor.get(editor)!.showPreview(); assert.match(view.domNode.querySelector('.ash-interaction-preview [data-scroll-y]')!.getAttribute('aria-label')!, /垂直滚动位置/u);
 	} finally { resetNlsResolver(); }
 });
 
 test('Scrolling preview keeps pending delay deadlines and respects reduced motion for Scroll to', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.editor, { home } = prototypeScreens();
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView(); const editor = view.editor, { home } = interactionScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
-	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target], interactions: [{ id: generateUuid(), trigger: 'delay', delay: 5000, actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultPrototypeTransition, type: 'scroll' } }] }] }]));
+	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target], interactions: [{ id: generateUuid(), trigger: 'delay', delay: 5000, actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultInteractionTransition, type: 'scroll' } }] }] }]));
 	const timers = new Map<number, () => void>(); let next = 0;
 	const timeout = browser.window.setTimeout, clear = browser.window.clearTimeout, media = browser.window.matchMedia;
 	browser.window.setTimeout = ((callback: () => void) => { timers.set(++next, callback); return next; }) as typeof timeout; browser.window.clearTimeout = id => { if (id !== undefined) { timers.delete(id); } };
 	browser.window.matchMedia = query => ({ matches: true, media: query, onchange: null, addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { }, dispatchEvent() { return true; } });
 	try {
-		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!, frame = () => preview.querySelector<SVGElement>(`[data-shape-id="${home.id}"]`)!;
+		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, frame = () => preview.querySelector<SVGElement>(`[data-shape-id="${home.id}"]`)!;
 		const pending = [...timers.keys()]; assert.equal(pending.length, 1);
 		frame().dispatchEvent(new browser.window.WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })); assert.deepEqual([...timers.keys()], pending);
 		timers.get(pending[0])!(); assert.equal(frame().dataset.scrollY, '660'); assert.equal(timers.size, 0);
@@ -2947,13 +2999,13 @@ test('Gradient properties commit stacks and keyboard edits atomically and persis
 });
 
 
-test('Plus darker containers retain clipped child prototype hotspots and keyboard navigation', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = prototypeScreens();
-	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#c0c0c0', interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] };
+test('Plus darker containers retain clipped child interaction hotspots and keyboard navigation', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = interactionScreens();
+	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#c0c0c0', interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, blendMode: 'plus-darker', clip: true, children: [button] }, detail]));
-	editor.selectShape(home.id); const version = model.version; DesignPrototypeWidget.get(editor)!.showPreview();
-	const scene = view.domNode.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!, hotspot = scene.querySelector<SVGElement>(`[data-shape-id="${button.id}"]`)!;
+	editor.selectShape(home.id); const version = model.version; InteractionEditor.get(editor)!.showPreview();
+	const scene = view.domNode.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!, hotspot = scene.querySelector<SVGElement>(`[data-shape-id="${button.id}"]`)!;
 	assert.equal(hotspot.getAttribute('role'), 'button'); assert.equal(hotspot.getAttribute('tabindex'), '0'); assert.equal(hotspot.parentElement!.getAttribute('overflow'), 'hidden');
 	assert.equal(hotspot.getAttribute('transform'), 'rotate(15 50 35)'); assert.equal(hotspot.getAttribute('opacity'), null);
 	hotspot.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); assert.equal(scene.dataset.screenId, detail.id); assert.equal(model.version, version);
@@ -2988,14 +3040,14 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 	controller.model.redo(); assert.deepEqual(canvasEffects(controller.model.value.shapes[0]), effects);
 });
 
-test('Shadow and blur containers preserve nested prototype keyboard hotspots without duplicating them in masks', async () => {
-	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
+test('Shadow and blur containers preserve nested interactive keyboard hotspots without duplicating them in masks', async () => {
+	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { createCanvasEffect } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
-	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = prototypeScreens();
-	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#ffffff80', effects: [{ id: generateUuid(), type: 'background-blur', blur: 24, progressive: { startBlur: 0, start: { x: 0, y: .5 }, end: { x: 1, y: .5 } } }, createCanvasEffect('inner-shadow')], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] };
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = interactionScreens();
+	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#ffffff80', effects: [{ id: generateUuid(), type: 'background-blur', blur: 24, progressive: { startBlur: 0, start: { x: 0, y: .5 }, end: { x: 1, y: .5 } } }, createCanvasEffect('inner-shadow')], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, clip: true, children: [button], effects: [createCanvasEffect('drop-shadow'), { id: generateUuid(), type: 'layer-blur', blur: 8, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } }] }, detail]));
-	editor.selectShape(home.id); const version = model.version; DesignPrototypeWidget.get(editor)!.showPreview();
-	const scene = view.domNode.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!;
+	editor.selectShape(home.id); const version = model.version; InteractionEditor.get(editor)!.showPreview();
+	const scene = view.domNode.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
 	assert.equal(scene.querySelectorAll(`[data-shape-id="${button.id}"]`).length, 1);
 	const hotspot = scene.querySelector<SVGElement>(`[data-shape-id="${button.id}"]`)!;
 	assert.equal(hotspot.getAttribute('role'), 'button'); assert.equal(hotspot.getAttribute('tabindex'), '0');

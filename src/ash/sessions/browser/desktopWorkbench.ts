@@ -3,7 +3,7 @@ import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../base/browser/dom.js';
 import { registerMenuRegions } from '../../base/browser/ui/contextview/contextview.js';
 import { getWindowId } from '../../base/browser/window.js';
-import { observeResize } from '../../base/browser/observer.js';
+import { observeElementSize, observeResize } from '../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../base/browser/scheduler.js';
 import type { IPositionedRectangle } from '../../base/browser/geometry.js';
 import {
@@ -421,6 +421,12 @@ export class DesktopWorkbenchLayout
 
 	readonly onDidChangePartVisibility = this._onDidChangePartVisibility.event;
 	readonly domNode: HTMLDivElement;
+	readonly sessionActivityBarColumn: HTMLElement;
+	private activityBarWidth = 0;
+
+	private get windowSize(): Dimension {
+		return new Dimension(this.grid.width + this.activityBarWidth, this.grid.height);
+	}
 
 	constructor(
 		container: HTMLElement,
@@ -435,6 +441,15 @@ export class DesktopWorkbenchLayout
 		this.domNode = h(container.ownerDocument, 'div');
 		this.domNode.className = 'ash-sessions-workbench-layout';
 		container.append(this.domNode);
+		this.sessionActivityBarColumn = h(container.ownerDocument, 'div');
+		this.sessionActivityBarColumn.className = 'ash-session-activity-column';
+		this.domNode.append(this.sessionActivityBarColumn);
+		this._register(observeElementSize(this.sessionActivityBarColumn, ({ width }) => {
+			if (!this.grid || this.activityBarWidth === width) return;
+			const size = this.windowSize;
+			this.activityBarWidth = width;
+			this.layout(size);
+		}));
 		this._register(toDisposable(() => this.domNode.remove()));
 		this.stateModel = new SessionsWorkbenchLayoutStateModel(
 			storageService,
@@ -590,7 +605,7 @@ export class DesktopWorkbenchLayout
 		this._register(requiredPart(parts, 'editor').onDidChangeConstraints(() => {
 			if (this.responsiveLayout) return;
 			if (this.partUpdateDepth === 0 && this.grid.width > 0 && this.grid.height > 0) {
-				this.layout(new Dimension(this.grid.width, this.grid.height));
+				this.layout(this.windowSize);
 			} else {
 				this.compositionChanged.fire();
 			}
@@ -602,7 +617,7 @@ export class DesktopWorkbenchLayout
 				updateTitlebarHeight();
 				// Grid and overlays follow the titlebar's new height.
 				if (this.grid.width > 0 && this.grid.height > 0)
-					this.layout(new Dimension(this.grid.width, this.grid.height));
+					this.layout(this.windowSize);
 			}),
 		);
 		// Save before the Grid is disposed; hidden views retain their cached user sizes.
@@ -722,7 +737,7 @@ export class DesktopWorkbenchLayout
 				// Only completed drags and explicit resets change requested widths.
 				if (this.desiredVisibility.sidebar !== wasSidebarVisible) this.saveState();
 				// Publish completed sash geometry to overlays and the shared startup cache.
-				super.layout(new Dimension(this.grid.width, this.grid.height));
+				super.layout(this.windowSize);
 			}
 		}));
 		if (restoreFocus && focused.isConnected) focused.focus({ preventScroll: true });
@@ -773,8 +788,9 @@ export class DesktopWorkbenchLayout
 		} finally { this.partUpdateDepth--; }
 	}
 
-	override layout(dimension: IDimension = getContainerDimension(this.mainContainer)): void {
-		assertDimension(dimension);
+	override layout(windowSize: IDimension = getContainerDimension(this.mainContainer)): void {
+		assertDimension(windowSize);
+		const dimension = new Dimension(Math.max(0, windowSize.width - this.activityBarWidth), windowSize.height);
 		if (this.responsiveLayout) return;
 		const focused = this.mainContainer.ownerDocument.activeElement;
 		if (this.partUpdateDepth === 0) {
@@ -811,7 +827,7 @@ export class DesktopWorkbenchLayout
 		}
 
 		// Overlay consumers observe completed Part and nested Chat geometry.
-		super.layout(dimension);
+		super.layout(windowSize);
 		// Reload can precede the periodic storage save; commit only the completed Part arrangement.
 		this.saveState();
 	}
@@ -836,7 +852,7 @@ export class DesktopWorkbenchLayout
 		if (position === this.preferredPosition || this.primaryPart !== 'sessions' || this.customViewVisible || !this.isSidePaneVisible()) return;
 		this.preferredPosition = position;
 		this.storageService.store(sidePanePositionKey, position, StorageScope.PROFILE, StorageTarget.MACHINE);
-		this.layout(new Dimension(this.grid.width, this.grid.height));
+		this.layout(this.windowSize);
 	}
 
 	private get verticalSplit(): boolean {
@@ -1004,7 +1020,7 @@ export class DesktopWorkbenchLayout
 			} finally {
 				this.partUpdateDepth--;
 				if (this.partUpdateDepth === 0) {
-					this.layout(new Dimension(this.grid.width, this.grid.height));
+					this.layout(this.windowSize);
 				}
 			}
 		}
@@ -1013,7 +1029,7 @@ export class DesktopWorkbenchLayout
 	public setPrimaryPart(partId: 'sessions' | 'editor'): void {
 		if (partId === this.primaryPart) return;
 		const state = this.state;
-		const dimension = new Dimension(this.grid.width, this.grid.height);
+		const dimension = this.windowSize;
 		this.primaryPart = partId;
 		this.compositionChanged.fire();
 		// View priorities already follow the composition. Retain the Grid so titlebar
@@ -1109,7 +1125,7 @@ export class DesktopWorkbenchLayout
 		if (partId === 'sessions') {
 			if (this.compactTools && this.isPartAvailable('sessions') && !this.isPartVisible('sessions')) {
 				this.narrowConversation = true;
-				this.layout(new Dimension(this.grid.width, this.grid.height));
+				this.layout(this.windowSize);
 				const part = this.view('sessions').part;
 				if (part instanceof SessionsPart) part.focus();
 			}
@@ -1148,7 +1164,7 @@ export class DesktopWorkbenchLayout
 	getPartSize(partId: string): Dimension {
 		const view = this.views.get(partId as SessionsPartId);
 		if (!view) return new Dimension(0, 0);
-		if (partId === 'titlebar') return new Dimension(Math.max(0, this.grid.width - this.trailingWidth), this.titlebarHeight);
+		if (partId === 'titlebar') return new Dimension(Math.max(0, this.windowSize.width - this.trailingWidth), this.titlebarHeight);
 		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) {
 			const size = this.editorParts!.filesPart.dockedAuxiliaryBarSize;
 			return this.isPartVisible(partId) ? new Dimension(size.width, size.height) : new Dimension(this.detailsWidth, 0);
@@ -1194,7 +1210,7 @@ export class DesktopWorkbenchLayout
 		} else if (partId === 'editor' || partId === 'sessions') {
 			this.rememberSidePaneSplit('resize');
 		}
-		this.layout(new Dimension(this.grid.width, this.grid.height));
+		this.layout(this.windowSize);
 	}
 
 	private updatePartVisibility(partId: SessionsPartId, visible: boolean): void {
@@ -1284,7 +1300,7 @@ export class DesktopWorkbenchLayout
 		if (!this.isViewVisible(this.view('sidebar'))) return;
 		// Retain the default even if the titlebar currently requires a wider sidebar.
 		this.rememberSidebarWidth(defaultSidebarWidth);
-		this.layout(new Dimension(this.grid.width, this.grid.height));
+		this.layout(this.windowSize);
 	}
 
 	private rememberSidebarWidth(width?: number): void {

@@ -1494,6 +1494,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(groups).toHaveText(chinese ? ['置顶', '项目', '最近'] : ['Pinned', 'Projects', 'Recents']);
 		await expect(recent).toHaveAttribute('aria-expanded', 'true');
 		await expect(pinnedB).toBeVisible();
+		await expect(taskB).toHaveCount(1);
 		await expect(page.locator('[data-part="sidebar"]').getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true })).toBeVisible();
 		const projectToggle = projects.locator(':scope > h3 button');
 		const projectChevron = projectToggle.locator('.ash-sessions-list-section-icon');
@@ -1550,11 +1551,13 @@ for (const locale of ['en', 'zh-CN'])
 		await page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true }).click();
 		const pinnedA = pinnedRows.getByRole('button', { name: 'Task from Host A', exact: true });
 		await expect(pinnedA).toBeVisible();
-		await expect(recentA).toBeVisible();
+		await expect(recentA).toHaveCount(0);
 		await expect(taskA).toHaveCount(0);
 		await pinnedA.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true }).click();
 		await expect(taskA).toBeVisible();
+		await expect(recentA).toBeVisible();
+		await expect(pinnedA).toHaveCount(0);
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await projectToggle.focus();

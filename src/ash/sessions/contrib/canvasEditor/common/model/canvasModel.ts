@@ -6,7 +6,7 @@ import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { documentFromShapes, serializeCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 import { recordCanvasOverrides, resolveCanvasComponents } from './components.js';
 import { emptyCanvasResources, getCanvasLibraryShapes, recordCanvasResourceEdits, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
-import { reconcilePrototypeLinks } from './prototype.js';
+import { reconcileInteractionLinks } from './canvasInteractions.js';
 import { resolveCanvasLayout } from './layout.js';
 
 /** Owns committed edits. A pointer gesture commits once, so undo restores the whole gesture. */
@@ -99,7 +99,7 @@ export class CanvasModel extends Disposable {
 		const layout = resolveCanvasLayout(source, this.document.shapes, this.measureText);
 		const components = resolveCanvasResources(resolveCanvasComponents(layout, resolveCanvasResources(getCanvasLibraryShapes(resources), resources), this.measureText), resources);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
-		const resolved = reconcilePrototypeLinks(resolveCanvasLayout(components, components, this.measureText), this.document.shapes);
+		const resolved = reconcileInteractionLinks(resolveCanvasLayout(components, components, this.measureText), this.document.shapes);
 		const { documentId, artifactId, mode, background, title, createdAt } = this.document;
 		const next = documentFromShapes(resolved, {
 			documentId, artifactId, mode,

@@ -121,7 +121,7 @@ import { ILocalGitService } from '../../platform/git/common/localGitService.js';
 import { AppServerPluginManagementService } from '../../workbench/services/extensionManagement/browser/appServerPluginManagementService.js';
 import { IAppServerRemoteAgentService } from '../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { AppServerRemoteAgentService } from '../../workbench/services/remote/browser/appServerRemoteAgentService.js';
-import { autorun, derived, observableFromEvent } from '../../base/common/observable.js';
+import { autorun, observableFromEvent } from '../../base/common/observable.js';
 import { CustomViewGridPart } from './parts/customViewGridPart.js';
 import { CustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../workbench/contrib/sessions/browser/customView.js';
@@ -1092,10 +1092,11 @@ export abstract class Workbench extends Disposable {
 		const createNewSession = () => view.openNewSession();
 		const contentOptions: SessionsGridContentOptions = {
 			...services.get(IWindowContributions).createPanes(services, this._store, createNewSession),
-			createSessionActivityBar: (container, hasDesktopChatSource) => services.createInstance(
+			createSessionActivityBar: container => services.createInstance(
 				SessionActivityBar,
 				container,
-				derived(reader => conversationVisible.read(reader) && !hasDesktopChatSource.read(reader)),
+				layout.sessionActivityBarColumn,
+				conversationVisible,
 				() => this.sessionsPart?.focus(),
 			),
 			returnToGrid: selection => view.activateSelection(selection),
@@ -1462,6 +1463,7 @@ function sameWorkspace(first: SessionWorkspaceSelection, second: SessionWorkspac
 export type SidePanePosition = 'left' | 'right' | 'top' | 'bottom';
 
 export interface IAgentWorkbenchLayoutService extends ILayoutService {
+	readonly sessionActivityBarColumn?: HTMLElement;
 	getSideBarPosition(): Position;
 	createWorkbenchLayout(parts: ReadonlyMap<SessionsPartId, Part>, editorParts?: EditorParts): void;
 	layout(dimension?: IDimension): void;

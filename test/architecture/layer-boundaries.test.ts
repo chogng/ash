@@ -416,7 +416,7 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const shared = ['artifact', 'canvasEditor'].map(name => join(contributions, name));
-	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'prototype', 'artifactProjects'];
+	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'artifactProjects'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(join(contributions, 'appTools'))) {

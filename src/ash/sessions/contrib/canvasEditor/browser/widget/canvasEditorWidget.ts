@@ -93,6 +93,7 @@ export class CanvasEditorWidget extends Disposable {
 			ownerDocument,
 			editorDomNode: this.domNode,
 			canvasDomNode: this.canvas.domNode,
+			viewport: this.camera,
 			overlayDomNode: this.canvas.overlayDomNode,
 			toDesignPoint: point => { const rect = this.canvas.domNode.getBoundingClientRect(); return this.camera.toWorld({ x: point.clientX - rect.left, y: point.clientY - rect.top }); },
 			workingCopy,

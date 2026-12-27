@@ -48,7 +48,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	readonly onDidChangeSidebarHover = this.sidebarHover.event;
 	readonly focusSidebarToggle: () => void;
 	private readonly rightControls: HTMLElement;
-	private readonly centerLeft: HTMLElement;
+	private readonly main: HTMLElement;
 	private readonly sessionContent: HTMLElement;
 	private readonly editorRegion: HTMLElement;
 	private readonly sidePaneActions: MenuWorkbenchToolBar;
@@ -216,21 +216,23 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		const updateSidebarConstraint = this._register(new AnimationFrameScheduler(ownerWindow, updateSidebarMinimumWidth));
 		this._register(observeResize([this.contentDomNode, menubar.domNode, modeHost], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
 		updateSidebarMinimumWidth();
-		this.centerLeft = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-center-left' });
+		const centerLeft = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-center-left' });
+		const main = this.main = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-main' });
+		this.contentDomNode.append(centerLeft, main);
 		this.sessionContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-session-content' });
-		this.contentDomNode.append(this.centerLeft, this.sessionContent);
+		main.append(this.sessionContent);
 		this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.sessionContent, Menus.CommandCenter, {
 			ariaLabel: localize('sessions.titlebar.title', 'Session title'),
 			contextKeyService: contextKeys,
 			tabNavigation: 'each-action',
 		}));
-		const centerNavToolBar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.centerLeft, Menus.TitleBarCenterLeft, {
+		const centerNavToolBar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, centerLeft, Menus.TitleBarCenterLeft, {
 			ariaLabel: localize({ bundle: 'ash.regions', key: 'titleBarCenterLeft' }, 'Title bar navigation'),
 			contextKeyService: contextKeys,
 			toolbarOptions: { primaryGroup: () => true },
 		} satisfies IMenuWorkbenchToolBarOptions));
 		const updateNavigationVisibility = (): void => {
-			this.centerLeft.hidden = centerNavToolBar.element.hidden;
+			centerLeft.hidden = centerNavToolBar.element.hidden;
 		};
 		this._register(centerNavToolBar.onDidChangeMenuItems(updateNavigationVisibility));
 		updateNavigationVisibility();
@@ -238,7 +240,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		right.className = 'ash-sessions-titlebar-right';
 		this.editorRegion = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-editor-region' });
 		this.editorRegion.hidden = true;
-		this.contentDomNode.append(right, this.editorRegion);
+		main.append(right, this.editorRegion);
 		const horizontalPadding = (element: HTMLElement): number => {
 			const style = ownerWindow.getComputedStyle(element);
 			return pixels(style.paddingLeft) + pixels(style.paddingRight);
@@ -252,24 +254,23 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 				responsiveBehavior: {
 					enabled: true,
-					observedElement: this.contentDomNode,
+					observedElement: main,
 					getAvailableWidth: () => {
 						const center = this.sessionContent;
+						const { start, end, gap } = this.measureMain();
 						// With no conversation, tabs and layout actions share the remaining width.
 						const sharesEditorWidth = !this.editorRegion.hidden && this.domNode.classList.contains('conversation-hidden') && this.domNode.classList.contains('has-editor-region');
 						const editorRegionWidth = sharesEditorWidth ? this.hostedTabWidth : this.editorRegion.getBoundingClientRect().width;
-						const centerWidth = center.getClientRects().length ? Math.max(horizontalPadding(center), pixels(ownerWindow.getComputedStyle(center).minWidth)) : 0;
+						const centerWidth = center.getClientRects().length ? Math.max(horizontalPadding(center), pixels(ownerWindow.getComputedStyle(center).minWidth)) + gap : 0;
 						// Use the remaining titlebar space so growing the window can restore overflowed actions.
-						const reservedWidth = horizontalPadding(this.contentDomNode) + left.getBoundingClientRect().width
-							+ this.centerLeft.getBoundingClientRect().width + centerWidth + horizontalPadding(right)
-							+ editorRegionWidth + (this.sidePaneActions?.element.offsetWidth ?? 0);
-						return Math.max(0, this.contentDomNode.clientWidth - reservedWidth);
+						const reservedWidth = centerWidth + horizontalPadding(right) + (this.editorRegion.hidden ? 0 : editorRegionWidth + gap);
+						return Math.max(0, end - start - reservedWidth);
 					},
 				},
 			} satisfies IMenuWorkbenchToolBarOptions),
 		);
 		layoutActions.element.classList.add('ash-sessions-titlebar-actions');
-		this.sidePaneActions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.contentDomNode, Menus.TitleBarSidePane, {
+		this.sidePaneActions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, main, Menus.TitleBarSidePane, {
 			ariaLabel: localize({ bundle: 'ash', key: 'sessions.layout.sidePane' }, 'Side panel'),
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
@@ -285,7 +286,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			// An empty toolbar would mount and discard the overflow button on every resize.
 			if (!layoutActions.element.hidden) layoutActions.relayout();
 		}));
-		this._register(observeResize([this.contentDomNode, left, right, this.centerLeft, this.sessionContent, this.editorRegion, this.sidePaneActions.element], () => {
+		this._register(observeResize([main, right, this.sessionContent, this.editorRegion, this.sidePaneActions.element], () => {
 			this.editorRegionSpaceChanged.fire();
 			this.relayoutActions.schedule();
 		}, { box: 'border-box' }));
@@ -297,20 +298,25 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 	animateSidebarReveal(): Animation | undefined { return animateSidebarReveal(this.sidebarBand); }
 
+	/** Both tab hosting and toolbar overflow must leave room for the pinned side panel actions. */
+	private measureMain() {
+		const bounds = this.main.getBoundingClientRect();
+		const gap = parseFloat(this.main.ownerDocument.defaultView!.getComputedStyle(this.main).columnGap) || 0;
+		const sidePane = this.sidePaneActions?.element;
+		const end = bounds.right - (sidePane && !sidePane.hidden ? sidePane.getBoundingClientRect().width + gap : 0);
+		return { start: bounds.left, end, gap };
+	}
+
 	private measureEditorRegion(boundary: number, leading: boolean, conversationVisible: boolean): number {
-		const row = this.contentDomNode;
-		const ownerWindow = row.ownerDocument.defaultView!;
-		const navigationEnd = this.leftControls.getBoundingClientRect().right;
-		const rightControlsWidth = this.rightControls.getBoundingClientRect().width;
-		const rowInset = parseFloat(ownerWindow.getComputedStyle(row).paddingRight) || 0;
-		const trailingWidth = this.sidePaneActions.element.getBoundingClientRect().width;
-		const end = row.getBoundingClientRect().right - rowInset - trailingWidth;
+		const { start, end, gap } = this.measureMain();
 		if (conversationVisible) {
+			const ownerWindow = this.main.ownerDocument.defaultView!;
 			const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
-			const space = leading ? end - boundary : boundary - navigationEnd;
+			const rightControlsWidth = this.rightControls.hidden ? 0 : this.rightControls.getBoundingClientRect().width + gap;
+			const space = leading ? end - boundary : boundary - start;
 			if (space < centerMinimum + rightControlsWidth) return 0;
 		}
-		return Math.max(0, leading ? boundary - navigationEnd : end - Math.max(boundary, navigationEnd));
+		return Math.max(0, leading ? boundary - start - gap : end - Math.max(boundary, start));
 	}
 
 	public layoutEditorRegion(boundary: number | undefined, leading: boolean, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {

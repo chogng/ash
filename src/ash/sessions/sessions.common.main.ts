@@ -100,7 +100,6 @@ import './contrib/data/browser/data.contribution.js';
 import './contrib/motion/browser/motion.contribution.js';
 import './contrib/brand/browser/brand.contribution.js';
 import './contrib/sites/browser/sites.contribution.js';
-import './contrib/prototype/browser/prototype.contribution.js';
 import './contrib/projects/browser/projects.contribution.js';
 import './contrib/customize/browser/customize.contribution.js';
 import './contrib/symphony/browser/symphony.contribution.js';
