@@ -129,7 +129,7 @@ suite('Customize page', () => {
 			await expect(glyph).toHaveCSS('width', '20px');
 		}
 		const localPlugin = root.getByRole('button', { name: 'Local productivity', exact: true });
-		await expect(localPlugin.locator('[data-ash-icon-id="extensions"]')).toHaveCSS('width', '32px');
+		await expect(localPlugin.locator('[data-ash-icon-id="extensions"]')).toHaveCSS('width', '28px');
 		const tabs = (await root.getByRole('tablist').boundingBox())!;
 		const filters = (await types.boundingBox())!;
 		expect(filters.x >= tabs.x + tabs.width || filters.y >= tabs.y + tabs.height).toBe(true);
@@ -148,8 +148,8 @@ suite('Customize page', () => {
 		await expect(types.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
 		await expect(names).toHaveText(['ChatGPT Web', 'GitHub', 'Linear', 'Standalone']);
 		const fallback = root.getByRole('button', { name: 'Standalone', exact: true }).locator('[data-ash-icon-id="skill"]');
-		await expect(fallback).toHaveCSS('width', '32px');
-		expect(await fallback.evaluate(icon => getComputedStyle(icon, '::before').fontVariationSettings)).toBe('"opsz" 32');
+		await expect(fallback).toHaveCSS('width', '28px');
+		expect(await fallback.evaluate(icon => getComputedStyle(icon, '::before').fontVariationSettings)).toBe('"opsz" 28');
 		for (const name of ['GitHub', 'Standalone']) {
 			await expect(root.getByRole('toolbar', { name, exact: true }).locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 		}
@@ -955,7 +955,7 @@ suite('Customize page', () => {
 			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 			const grid = root.getByRole('tabpanel', { name: 'Discover plugins' });
 			const native = grid.getByRole('article').filter({ hasText: description });
-			await expect(native.locator(enabled ? '[data-ash-icon-id="github"]' : 'img.ash-customize-resource-icon')).toHaveCSS('width', '32px');
+			await expect(native.locator(enabled ? '[data-ash-icon-id="github"]' : 'img.ash-customize-resource-icon')).toHaveCSS('width', '28px');
 			await expect(native.locator(enabled ? '[data-ash-icon-id="arrow-right"]' : '[data-ash-icon-id="sync"]')).toBeVisible();
 			await expect(grid.getByRole('article').filter({ hasText: 'Another source' }).getByRole('button', { name: 'Install GitHub' })).toBeVisible();
 			await expect(grid.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(2);
@@ -1211,7 +1211,7 @@ suite('Customize page', () => {
 				await page.locator('[data-action-id="sessions.open.customize"] button').click();
 				await expect(name).toBeVisible();
 				await expect(slot).toHaveCSS('visibility', 'hidden');
-				await expect(slot).toHaveCSS('width', '32px');
+				await expect(slot).toHaveCSS('width', '28px');
 				await expect(skill.locator('.ash-customize-resource-icon')).toHaveCSS('visibility', 'hidden');
 				await expect(grid.getByRole('button', { name: 'Linear', exact: true }).locator('[data-ash-icon-id="linear"]')).toBeVisible();
 				bounds = await name.boundingBox();
@@ -1252,7 +1252,8 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		const row = root.getByRole('button', { name: 'GitHub', exact: true });
 		const image = row.locator('img.ash-customize-resource-icon');
-		await expect(image).toHaveCSS('width', '32px');
+		await expect(image).toHaveCSS('width', '28px');
+		await expect(image).toHaveCSS('height', '28px');
 		await root.evaluate(el => el.setAttribute('data-color-scheme', 'dark'));
 		await expect(image).toHaveCSS('filter', 'none');
 		const src = await image.getAttribute('src');
@@ -1386,7 +1387,7 @@ suite('Customize page', () => {
 		await expect(skillActions).toHaveCSS('opacity', '0');
 		await skillRow.hover();
 		await expect(skillActions).toHaveCSS('opacity', '1');
-		await expect(skillRow.locator(':scope > [data-ash-icon-id="skill"]')).toHaveCSS('width', '32px');
+		await expect(skillRow.locator(':scope > [data-ash-icon-id="skill"]')).toHaveCSS('width', '28px');
 		await expect(skills.getByRole('article')).toHaveCSS('border-width', '0px');
 		const size = await skillRow.boundingBox();
 		await skillRow.click();
@@ -1405,7 +1406,7 @@ suite('Customize page', () => {
 		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'linear'], ['ChatGPT Web', 'extensions']] as const) {
 			const row = discover.getByRole('button', { name, exact: true });
 			const glyph = row.locator(`:scope > [data-ash-icon-id="${icon}"]`);
-			await expect(glyph).toHaveCSS('width', '32px');
+			await expect(glyph).toHaveCSS('width', '28px');
 			await expect(glyph).toHaveCSS('border-width', '0px');
 			const toolbar = discover.getByRole('toolbar', { name, exact: true });
 			const arrow = toolbar.locator('[data-ash-icon-id="arrow-right"]');
@@ -1472,6 +1473,7 @@ suite('Customize page', () => {
 		await expect(github).toBeFocused();
 		await github.press('Enter');
 		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="github"]')).toBeVisible();
+		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="github"]')).toHaveCSS('width', '32px');
 		await expect(root.locator('.extension-detail-icon')).toHaveCSS('width', '48px');
 	});
 
@@ -1872,8 +1874,8 @@ suite('Customize page', () => {
 		await expect(review).toHaveCSS('padding', '12px 52px 12px 12px');
 		await expect(review).toHaveCSS('gap', '12px');
 		const icon = review.locator('[data-ash-icon-id="skill"]');
-		await expect(icon).toHaveCSS('width', '32px');
-		await expect(icon).toHaveCSS('height', '32px');
+		await expect(icon).toHaveCSS('width', '28px');
+		await expect(icon).toHaveCSS('height', '28px');
 		const arrow = grid.getByRole('button', { name: 'Details for code-review', exact: true });
 		await expect(arrow.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 		await rows.first().press('Tab');

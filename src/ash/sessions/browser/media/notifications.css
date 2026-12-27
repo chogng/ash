@@ -11,6 +11,16 @@
 	pointer-events: none;
 }
 
+/* Keep the grip and the docked tools reachable beside right-aligned notifications. */
+.ash-sessions-workbench-layout:has(.ash-session-activity-strip > .ash-menu-activity-bar:not([hidden]))
+	~ :is(
+		.ash-feedback-host:not([data-notification-position="bottom-left"]),
+		.ash-notifications-center:not([data-position="bottom-left"])
+	) {
+	inset-inline-end: calc(12px + 34px);
+	max-width: calc(100% - 24px - 34px);
+}
+
 .ash-sessions-window .ash-notification-host {
 	display: flex;
 	align-self: flex-end;

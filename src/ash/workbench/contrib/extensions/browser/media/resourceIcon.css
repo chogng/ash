@@ -1,5 +1,8 @@
-.ash-customize-grid,
-.ash-customize-resource-icon {
+.ash-customize-grid {
+	--ash-customize-resource-icon-size: var(--ash-spacing-size280);
+}
+
+.extension-detail-icon {
 	--ash-customize-resource-icon-size: var(--ash-spacing-size320);
 }
 
