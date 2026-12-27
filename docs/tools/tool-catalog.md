@@ -1,6 +1,6 @@
 # 当前工具表
 
-Ash 有 **136 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
+Ash 有 **139 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
 
 总数按 [App Server 导出](../../crates/app-server/src/server/tool_catalog_export.rs)的精确工具名去重，包含条件启用的工具和 Core 注入的入口。各节标注当前 ToolSet，同一集合可以出现在多节。未独立分组的入口仍须满足各自的装配条件。实际可见性还取决于平台、窗口、配置、授权和本轮范围，排查单个实例见[运行时目录](tools.md#174-查看工具目录与范围诊断)。
 
@@ -263,9 +263,11 @@ Ash 有 **136 个内置工具定义**，按用途分列。点击工具名可查�
 
 当前 ToolSet 为 `app.projects`。[项目](../../crates/ext/app-tools/src/tools/projects/tools.yaml)。
 
-| 工具与参数                                              | 用途     | 条件与结果           |
-| ------------------------------------------------------- | -------- | -------------------- |
-| [`list_projects`](../agent-tools-spec.md#list_projects) | 列出项目 | 通过共享项目服务读取 |
+| 工具与参数                                                                | 用途               | 条件与结果                             |
+| ------------------------------------------------------------------------- | ------------------ | -------------------------------------- |
+| [`list_projects`](../agent-tools-spec.md#list_projects)                   | 列出项目           | 通过共享项目服务读取                   |
+| [`start_background_task`](../agent-tools-spec.md#start_background_task)   | 启动独立的后台任务 | 沿用当前项目和权限，结果返回当前对话   |
+| [`propose_workflow_task`](../agent-tools-spec.md#propose_workflow_task)   | 提议工作流任务     | 由用户审核后决定是否执行               |
 
 ## 自动化
 
@@ -299,6 +301,7 @@ Ash 有 **136 个内置工具定义**，按用途分列。点击工具名可查�
 | 工具与参数                                                          | 用途                             | 条件与结果                               |
 | ------------------------------------------------------------------- | -------------------------------- | ---------------------------------------- |
 | [`create_artifact`](../agent-tools-spec.md#create_artifact)         | 创建并打开作品                   | 类型须匹配本次创建请求，直接提交首批内容 |
+| [`search_slide_assets`](../agent-tools-spec.md#search_slide_assets) | 搜索演示稿可用的素材             | 仅返回本轮已授权的文本、图片预览和素材 ID |
 | [`read_bound_artifact`](../agent-tools-spec.md#read_bound_artifact) | 读取当前绑定的作品               | 返回内容、版本和编辑说明                 |
 | [`edit_bound_document`](../agent-tools-spec.md#edit_bound_document) | 追加正文或替换唯一匹配的片段     | 一批编辑基于同一快照                     |
 | [`edit_bound_sheet`](../agent-tools-spec.md#edit_bound_sheet)       | 更新单元格区域或删除行列         | 作用于当前工作表，行列从 1 开始          |

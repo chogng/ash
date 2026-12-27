@@ -118,6 +118,15 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 		const range = document.createRange(); range.setStart(...point(this.start)); range.setEnd(...point(this.end));
 		const selection = document.getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
 	}
+	public insertText(text: string): boolean {
+		if (!this.editor || !this.id || this.composing) return false;
+		this.editor.focus();
+		this.typingGroup = {};
+		this.replace(text);
+		this.typingGroup = {};
+		return true;
+	}
+
 	private replace(text: string, runs?: ReturnType<typeof canvasTextSegments>): void {
 		if (!this.id) { return; }
 		const { start, end } = this;

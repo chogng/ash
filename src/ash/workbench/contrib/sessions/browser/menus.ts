@@ -44,6 +44,7 @@ export const Menus = {
 	ArtifactFloatingToolbar: new MenuId('ArtifactFloatingToolbar'),
 	ArtifactContext: new MenuId('ArtifactContext'),
 	ArtifactCatalogToolbar: new MenuId('ArtifactCatalogToolbar'),
+	AssetCatalogToolbar: new MenuId('AssetCatalogToolbar'),
 	ArtifactCatalogLayout: new MenuId('ArtifactCatalogLayout'),
 	ArtifactCardToolbar: new MenuId('ArtifactCardToolbar'),
 	ArtifactCardContext: new MenuId('ArtifactCardContext'),

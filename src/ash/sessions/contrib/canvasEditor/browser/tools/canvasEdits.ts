@@ -1,9 +1,12 @@
 import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { parseCanvasDocument, type CanvasDocument, type CanvasMotion } from '../../common/model/canvasDocument.js';
+import { parseCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasMotion } from '../../common/model/canvasDocument.js';
 
 interface EditableShape {
+	assetId?: string;
+	assetVersionId?: string;
+	crop?: { x: number; y: number; width: number; height: number; };
 	readonly id: string;
 	readonly kind: string;
 	children?: string[];
@@ -21,9 +24,9 @@ interface EditableShape {
 
 interface EditableComposition { readonly roots: string[]; readonly objects: Record<string, EditableShape>; }
 
-export function canvasEdits(serialized: string, edits: readonly ArtifactCanvasEdit[]): CanvasDocument {
+export function canvasEdits(serialized: string, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>): CanvasDocument {
 	// Start from the native codec's own snapshot. Only object records and their ownership lists can change.
-	const manifest = JSON.parse(serialized) as { artifactOrder: string[]; artifacts: Record<string, EditableComposition>; };
+	const manifest = JSON.parse(serialized) as { assets: Record<string, CanvasAsset>; artifactOrder: string[]; artifacts: Record<string, EditableComposition>; };
 	const { roots, objects } = manifest.artifacts[manifest.artifactOrder[0]];
 	const find = (id: string) => {
 		if (!Object.hasOwn(objects, id)) throw invalidObject();
@@ -41,6 +44,20 @@ export function canvasEdits(serialized: string, edits: readonly ArtifactCanvasEd
 				const children = edit.parent == null ? roots : find(edit.parent).children;
 				if (!children) throw invalidObject();
 				const { shape } = edit;
+				if (shape.kind === 'libraryImage') {
+					const image = images?.get(shape.asset);
+					if (!image || !edit.parent || find(edit.parent).kind !== 'frame') throw invalidObject();
+					const version = image.versions[0];
+					const existing = manifest.assets[image.id];
+					if (existing && !existing.versions.some(v => v.id === version.id && v.sha256 === version.sha256)) throw invalidObject();
+					manifest.assets[image.id] ??= image;
+					objects[edit.id] = {
+						id: edit.id, kind: 'image', ...shape.bounds, rotation: 0, fill: '#ffffff',
+						assetId: image.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 },
+					};
+					children.push(edit.id);
+					break;
+				}
 				objects[edit.id] = {
 					id: edit.id, kind: shape.kind, ...shape.bounds, rotation: 0, fill: shape.fill,
 					...(shape.kind === 'text' && { text: shape.text, fontSize: shape.font }),

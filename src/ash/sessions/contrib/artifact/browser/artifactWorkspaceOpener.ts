@@ -22,7 +22,7 @@ export function openArtifacts(accessor: ServicesAccessor, options?: IAgentWindow
 		id: 'artifacts.home', agentWindowMode: 'chat', activityContext: 'sessions.activity.artifactsSelected', content: 'editor',
 		showEditorTabs: false, restoreCommand: 'sessions.show.artifacts', focus: 'editor',
 		editorInput: {
-			resource: URI.from({ scheme: 'ash-artifacts', path: '/page' }), label: localize('sessions.artifacts.title', 'Artifacts'),
+			resource: URI.from({ scheme: 'ash-artifacts', path: '/page' }), label: localize('sessions.library.title', 'Your library'),
 			showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose,
 		},
 		onDidActivateEditor: () => {

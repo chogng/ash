@@ -37,11 +37,17 @@ pub enum ArtifactOrigin {
 pub enum ArtifactIntent {
     Create {
         kind: ArtifactKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        slide_assets: Option<String>,
     },
     Bound {
         kind: ArtifactKind,
         binding_id: String,
         origin: ArtifactOrigin,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        slide_assets: Option<String>,
     },
     External {
         binding_id: String,
@@ -56,7 +62,33 @@ impl ArtifactIntent {
         })
     }
 
+    /// Opaque renderer grant, scoped to the submitted Slides turn.
+    pub fn slide_assets(&self) -> Option<&str> {
+        match self {
+            Self::Create { slide_assets, .. } | Self::Bound { slide_assets, .. } => {
+                slide_assets.as_deref()
+            }
+            Self::External { .. } => None,
+        }
+    }
+
     pub fn is_valid(&self) -> bool {
+        if let Some(grant) = self.slide_assets()
+            && (!matches!(
+                self,
+                Self::Create {
+                    kind: ArtifactKind::Slides,
+                    ..
+                } | Self::Bound {
+                    kind: ArtifactKind::Slides,
+                    origin: ArtifactOrigin::Chat,
+                    ..
+                }
+            ) || grant.len() != 36
+                || !grant.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
+        {
+            return false;
+        }
         match self {
             Self::Create { .. } => true,
             Self::Bound { binding_id, .. } | Self::External { binding_id } => {

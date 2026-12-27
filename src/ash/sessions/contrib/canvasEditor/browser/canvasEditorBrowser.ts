@@ -88,6 +88,7 @@ export interface ICanvasPropertiesContribution {
 }
 
 export interface ICanvasTextContribution {
+	insertText(text: string): boolean;
 	readonly editingId: string | undefined;
 	readonly typingStyleId: string | undefined;
 	readonly typingStyle: CanvasTextStyle | undefined;
@@ -125,6 +126,7 @@ export interface CanvasEditorContributionContext {
 	getTool(): CanvasTool;
 	setTool(tool: CanvasTool): void;
 	editText(id: string, returnTo?: string): void;
+	insertTextAtCaret(text: string): boolean;
 	ensureVisible(bounds: CanvasBounds): void;
 	getMode(): CanvasEditorMode;
 	getInteraction(): CanvasInteraction;

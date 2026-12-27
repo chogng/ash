@@ -34,6 +34,9 @@ export class AppServerAppToolsHost extends Disposable {
 			case 'ashExtensionCheck':
 			case 'ashExtensionRun':
 				throw new Error('Extension development requires a local IDE');
+			case 'searchSlideAssets':
+				if (!caller.artifact || caller.artifact.type === 'external' || !this.host.artifacts.searchSlideAssets) throw new Error('Missing Slides target for this Turn');
+				return this.host.artifacts.searchSlideAssets({ ...caller, artifact: caller.artifact }, operation.query, operation.offset, signal);
 			case 'createArtifact':
 			case 'readBoundArtifact':
 			case 'readBoundData':

@@ -61,6 +61,11 @@ pub enum ArtifactCanvasEdit {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ArtifactCanvasShape {
+    /// Original image from search_slide_assets for this Slides turn. Use the returned id as asset.
+    LibraryImage {
+        bounds: ArtifactCanvasBounds,
+        asset: String,
+    },
     Rectangle {
         bounds: ArtifactCanvasBounds,
         fill: String,

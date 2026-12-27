@@ -3,7 +3,7 @@ import type { ActionViewItemProvider } from '../../../../../base/browser/ui/acti
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { SubmenuAction } from '../../../../../base/common/actions.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { onDidChangeLanguage, localize, localize2 } from '../../../../../nls.js';
 import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
@@ -16,6 +16,7 @@ import { canChangeChatContext, chatInputStateChanges } from '../../../chat/brows
 import './media/chatInputArtifactPill.css';
 
 export interface ChatCreationModel {
+	bindArtifactInput?(input: ChatInputPart): IDisposable | undefined;
 	readonly creationKind: ChatCreationKind | undefined;
 	readonly isNestedDraft?: boolean;
 	setCreationKind(kind: ChatCreationKind | undefined): boolean;
@@ -110,6 +111,8 @@ export class ChatInputArtifactPill extends Disposable {
 
 	bind(input: ChatInputPart): void {
 		this.input = input;
+		const binding = this.model.bindArtifactInput?.(input);
+		if (binding) this._register(binding);
 		if (this.kind) input.setDraftPlaceholder(getChatCreationPlaceholder(this.kind));
 	}
 }

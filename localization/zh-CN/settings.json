@@ -431,6 +431,7 @@
     "toolCatalog.tool.browser_run_playwright": "在当前页面执行 Playwright 操作。",
     "toolCatalog.tool.browser_screenshot": "截取浏览器页面的图像。",
     "toolCatalog.tool.browser_scroll": "滚动当前页面。",
+    "toolCatalog.tool.search_slide_assets": "搜索本次设计演示稿时分享的素材集和素材。",
     "toolCatalog.tool.browser_type": "在页面中输入文本。",
     "toolCatalog.tool.canvas_list": "列出当前聊天可用的画布类型。",
     "toolCatalog.tool.canvas_open": "在聊天旁打开画布。",

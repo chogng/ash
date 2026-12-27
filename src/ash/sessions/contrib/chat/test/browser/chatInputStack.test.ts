@@ -484,7 +484,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(attachment).toHaveText('References');
 		await input.focus();
 		await page.keyboard.insertText('Keep this draft');
-		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).hover();
+		await navigation.getByRole('button', { name: 'Your library', exact: true }).hover();
 		await navigation.getByRole('button', { name: 'New artifact', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Design', exact: true }).click();
 		await expect(pill).toHaveAttribute('data-artifact-kind', 'design');
@@ -499,7 +499,7 @@ suite('Sessions input stack browser layout', () => {
 		await pill.getByRole('button').click();
 		await expect(project).toContainText('Search project fixture');
 		await expect(input).toBeFocused();
-		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-new-artifact-button[data-creation-kind="slides"]').click();
 		await expect(project).toContainText('Search project fixture');
 		await expect(pill).toHaveAttribute('data-artifact-kind', 'slides');
@@ -581,7 +581,7 @@ suite('Sessions input stack browser layout', () => {
 		await page.keyboard.insertText('Parked draft');
 		await nav.getByRole('button', { name: 'Projects', exact: true }).click();
 		await expect(page.locator('.ash-projects-view .ash-project-card-open')).toBeVisible();
-		await nav.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await nav.getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-new-artifact-button[data-creation-kind="docs"]').click();
 		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'docs');
 		await expect(form.locator('.view-lines')).not.toContainText('Parked draft');
@@ -596,7 +596,7 @@ suite('Sessions input stack browser layout', () => {
 		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
 		await form.getByRole('textbox').focus();
 		await page.keyboard.insertText('Session draft');
-		await nav.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await nav.getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-new-artifact-button[data-creation-kind="motion"]').click();
 		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'motion');
 		await expect(form.locator('.view-lines')).toContainText('Session draft');
@@ -616,7 +616,7 @@ suite('Sessions input stack browser layout', () => {
 		const project = page.locator('.ash-projects-composer');
 		await project.getByRole('textbox').focus();
 		await page.keyboard.insertText('Project draft');
-		const gallery = nav.getByRole('button', { name: 'Artifacts', exact: true });
+		const gallery = nav.getByRole('button', { name: 'Your library', exact: true });
 		await gallery.hover();
 		await nav.getByRole('button', { name: 'New artifact', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Design', exact: true }).click();

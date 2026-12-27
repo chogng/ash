@@ -139,6 +139,7 @@
     "chat.transcript.toolStderr": "工具标准错误",
     "chat.transcript.toolStdout": "工具标准输出",
     "chat.media.openImage": "打开图片",
+    "chat.media.saveToLibrary": "存到资源库",
     "chat.media.copyImage": "复制图片",
     "chat.media.copyFailed": "无法复制此图片：{0}",
     "chat.media.copyHelp": "对于已加载的本地图片，按 Tab 聚焦“复制图片”，再按 Enter 或空格将其复制到剪贴板。",

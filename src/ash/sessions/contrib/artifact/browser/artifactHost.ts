@@ -1,3 +1,4 @@
+import { ISlideAssetAccess } from './slideAssetAccess.js';
 import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { createChatArtifact } from './newArtifactAction.js';
@@ -27,6 +28,12 @@ export class ArtifactHost implements IArtifactHost {
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 	) { }
 
+	public async searchSlideAssets(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown> {
+		const { artifact, sessionId, threadId } = caller;
+		if (artifact.type === 'bound' && !getThreadArtifactBindings(this.storage, sessionId, threadId).some(item => item.bindingId === artifact.bindingId && item.kind === 'slides')) throw artifactUnavailable();
+		return this.instantiation.get(ISlideAssetAccess).search(caller, query, offset, signal);
+	}
+
 	public async execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal): Promise<ArtifactHostResult> {
 		const { sessionId, threadId, turnId, artifact } = caller;
 		const key = JSON.stringify([sessionId, threadId, turnId]);
@@ -39,7 +46,7 @@ export class ArtifactHost implements IArtifactHost {
 		let binding: ArtifactSessionBinding | undefined = matches[0];
 		if (operation.type === 'createArtifact') {
 			if (binding || artifact.type !== 'create' || artifact.kind !== operation.kind) throw artifactUnavailable();
-			binding = await this.instantiation.invokeFunction(createChatArtifact, operation, sessionId, threadId, turnId, signal);
+			binding = await this.instantiation.invokeFunction(createChatArtifact, operation, sessionId, threadId, turnId, signal, caller);
 			if (binding.kind === 'docs') this.createdDocs.set(key, binding.resource.toString());
 		}
 		if (!binding) throw new Error(localize('sessions.artifacts.noBoundArtifact', 'This Session has no bound artifact.'));
@@ -54,7 +61,7 @@ export class ArtifactHost implements IArtifactHost {
 		};
 		const target = binding;
 		return this.instantiation.invokeFunction(artifactDraftProvider(kind).withContent, {
-			resource, signal, createdThisTurn: this.createdDocs.get(key) === resource.toString(),
+			resource, caller, signal, createdThisTurn: this.createdDocs.get(key) === resource.toString(),
 			recordBefore: content => history.record(content, 'before'), recordSaved,
 		}, async content => {
 			if (content) return applyArtifactOperation(target, operation, content, signal);

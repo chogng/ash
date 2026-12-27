@@ -799,7 +799,7 @@ test('startup ignores retired draft keys and preserves a current draft', async (
 });
 
 test('Artifacts canvas responds to wheel, drag and keyboard input', async ({ page }) => {
-	const creator = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true });
+	const creator = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true });
 	await creator.click();
 	await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'library');
 	await expect(creator).toHaveAttribute('aria-current', 'page');

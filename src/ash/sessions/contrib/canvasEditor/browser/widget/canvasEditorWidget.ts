@@ -32,6 +32,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { CanvasMediaPreview } from '../rendering/canvasMedia.js';
 import { CanvasViewport } from '../../../canvas/common/canvasViewport.js';
 import { CanvasEditorInputController } from '../controller/canvasEditorInputController.js';
+import { ISavedAssets } from '../../../artifact/browser/savedAssets.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/widget/artifactContextMenu.js';
 import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
 import { CanvasEditorActions, canvasInteraction } from '../canvasEditorActions.js';
@@ -79,7 +80,7 @@ export class CanvasEditorWidget extends Disposable {
 		public readonly workingCopy: CanvasWorkingCopy,
 		contributionsFactory: CanvasEditorContributionFactory,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IInstantiationService instantiationService: IInstantiationService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
@@ -112,6 +113,7 @@ export class CanvasEditorWidget extends Disposable {
 			getMode: () => this.mode,
 			setTool: tool => this.setTool(tool),
 			editText: (id, returnTo) => this.text.edit(id, returnTo),
+			insertTextAtCaret: text => this.text.insertText(text),
 			ensureVisible: bounds => this.ensureVisible(bounds),
 			importVideo: () => this.importMedia('video'),
 			finishEditing: () => { this.text.finish(); this.cancelGesture(); },
@@ -617,6 +619,25 @@ export class CanvasEditorWidget extends Disposable {
 		this.contextMenu.show({ anchor, actions: this.getContextMenuActions(), restoreFocus, autoSelectFirstItem: isElement(anchor) });
 	}
 
+	private saveAssetActions(shape: CanvasShape | undefined): IAction[] {
+		if (shape?.kind !== 'image' && shape?.kind !== 'text') return [];
+		const library = this.instantiationService.getOptional(ISavedAssets);
+		if (!library) return [];
+		const save = (run: () => Promise<void>) => this.action('saveToLibrary', localize('sessions.assets.saveSelection', 'Save to library'), async () => {
+			try {
+				await run();
+				this.notifications.info(localize('sessions.assets.saved', 'Saved to Your library · Assets'));
+			} catch (error) {
+				this.notifications.error(String(error));
+			}
+		}, !this.workingCopy.isBusy);
+		if (shape.kind === 'text') return shape.text.trim() ? [save(() => library.addText(shape.text))] : [];
+		const image = this.workingCopy.model.value.assets.find(asset => asset.id === shape.assetId);
+		const version = image?.versions.find(item => item.id === shape.assetVersionId);
+		if (!image || !version || version.video) return [];
+		return [save(() => library.addImage(new Blob([new Uint8Array(this.workingCopy.readMedia(version))], { type: version.mediaType }), image.name))];
+	}
+
 	private getContextMenuActions(): readonly IAction[] {
 		const shapes = this.workingCopy.model.value.shapes;
 		const selected = this.selectedShape;
@@ -627,6 +648,7 @@ export class CanvasEditorWidget extends Disposable {
 			this.action('delete', localize('sessions.design.delete', 'Delete'), () => this.deleteSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('selectAll', localize('sessions.design.selectAll', 'Select all'), () => this.selectAll(), !this.workingCopy.isBusy && shapes.length > 0),
 			this.action('duplicate', localize('sessions.design.duplicate', 'Duplicate'), () => this.duplicateSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
+			...this.saveAssetActions(selected),
 			this.action('bringToFront', localize('sessions.design.bringToFront', 'Bring to front'), () => this.reorderSelected('front'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('sendToBack', localize('sessions.design.sendToBack', 'Send to back'), () => this.reorderSelected('back'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('addAutoLayout', localize('sessions.design.addAutoLayout', 'Add auto layout'), () => this.addAutoLayout(), !this.workingCopy.isBusy && this.commands.canAddAutoLayout(this.selection.ids)),

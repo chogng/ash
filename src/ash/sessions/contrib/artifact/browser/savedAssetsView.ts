@@ -1,0 +1,445 @@
+import { addDisposableListener, getWindow, h, isElement, isNode, stopEvent } from '../../../../base/browser/dom.js';
+import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
+import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
+import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { localize } from '../../../../nls.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { ByteSize } from '../../../../platform/files/common/files.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { AssetCollectionsView } from './assetCollectionsView.js';
+import { LibraryCatalogToolbar } from './artifactCatalogToolbar.js';
+import { ISavedAssets, slideAssetSnapshot, type AssetCollection, type SavedAsset, type SlideAsset } from './savedAssets.js';
+import './savedAssetsView.css';
+
+type Filter = 'all' | SavedAsset['kind'];
+interface Catalog {
+	readonly search: SessionsSearchBox;
+	readonly tools: HTMLElement;
+}
+interface Picker {
+	readonly documentId: string;
+	insert(asset: SlideAsset): void;
+	drag(asset: SlideAsset | undefined, event: DragEvent): void;
+}
+
+/** One catalog for the full library and the in-editor picker. */
+export class SavedAssetsView extends Disposable {
+	private readonly tiles = this._register(new DisposableStore());
+	private readonly editing = this._register(new DisposableStore());
+	private readonly collections: AssetCollectionsView;
+	private readonly grid: HTMLElement;
+	private readonly form: HTMLElement;
+	private readonly pickerFilters?: SegmentedControl<Filter>;
+	private readonly toolbar?: LibraryCatalogToolbar;
+	private readonly selectAll?: Checkbox;
+	private matches: string[] = [];
+	private readonly search: SessionsSearchBox;
+	private filter: Filter = 'all';
+	private assets: SavedAsset[] = [];
+	private dragged?: string[];
+	private visible = false;
+	private revision = 0;
+
+	constructor(
+		private readonly root: HTMLElement,
+		private readonly catalog: Catalog | undefined,
+		private readonly picker: Picker | undefined,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ISavedAssets private readonly library: ISavedAssets,
+		@IDialogService private readonly dialogs: IDialogService,
+		@INotificationService private readonly notifications: INotificationService,
+		@ISessionsService private readonly sessions: ISessionsService,
+	) {
+		super();
+		const doc = root.ownerDocument;
+		root.classList.add('ash-saved-assets', picker ? 'picker' : 'catalog');
+		const actions = picker ? undefined : h(doc, 'div', { className: 'ash-asset-actions' });
+		this.collections = this._register(instantiation.createInstance(AssetCollectionsView, root, (keepFilters?: boolean) => {
+			if (keepFilters) this.render();
+			else this.resetFilters();
+		}, actions));
+		this.search = catalog?.search ?? this._register(new SessionsSearchBox(root, localize('sessions.assets.search', 'Search assets')));
+		this._register(this.search.onDidChange(() => this.render()));
+		const bar = h(doc, 'div', { className: 'ash-assets-bar' });
+		this.grid = h(doc, 'div', { className: 'ash-asset-grid' });
+		this.form = h(doc, 'div', { className: 'ash-asset-form' });
+		this.form.hidden = true;
+		root.append(bar, this.form, this.grid);
+		if (catalog && actions) {
+			this.toolbar = this._register(instantiation.createInstance(LibraryCatalogToolbar, catalog.tools, undefined, () => this.filterActions()));
+			catalog.tools.append(actions);
+			this.selectAll = this._register(new Checkbox(bar, {
+				...defaultCheckboxStyles, label: localize('sessions.assets.selectAll', 'Select all results'),
+				onChange: checked => {
+					this.collections.setSelected(this.matches, checked);
+					this.render();
+				},
+			}));
+			this.selectAll.element.hidden = true;
+			this.addImportActions(bar, actions);
+		} else {
+			this.pickerFilters = this._register(new SegmentedControl<Filter>(bar, {
+				ariaLabel: localize('sessions.assets.filter', 'Asset type'), sizing: 'content', selectedId: 'all',
+				items: [
+					{ id: 'all', label: localize('sessions.assets.all', 'All') },
+					{ id: 'image', label: localize('sessions.assets.images', 'Images') },
+					{ id: 'text', label: localize('sessions.assets.text', 'Text') },
+				],
+				onActivate: id => this.setFilter(id),
+			}));
+		}
+		this._register(library.onDidChange(() => { if (this.visible) void this.refresh(); }));
+	}
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) return;
+		this.visible = visible;
+		if (this.catalog) this.catalog.tools.hidden = !visible || !this.form.hidden;
+		if (visible) void this.refresh(true);
+		else {
+			this.toolbar?.hide();
+			this.revision++;
+			this.dragged = undefined;
+			this.root.classList.remove('accept-drop');
+			this.tiles.clear();
+			this.grid.replaceChildren();
+			this.assets = [];
+			this.matches = [];
+		}
+	}
+
+	restorePresentation(): void {
+		if (this.visible) void this.refresh(true);
+	}
+
+	private async refresh(restore = false): Promise<void> {
+		const revision = ++this.revision;
+		try {
+			const library = await this.library.snapshot();
+			if (this.isDisposed || revision !== this.revision) return;
+			const snapshot = this.picker ? slideAssetSnapshot(library) : library;
+			this.assets = snapshot.assets;
+			this.collections.update(snapshot, this.picker?.documentId, restore);
+			if (restore && this.picker) this.resetFilters();
+			else this.render();
+		} catch (error) {
+			if (!this.isDisposed && revision === this.revision) this.notifications.error(String(error));
+		}
+	}
+
+	private filterActions(): readonly IAction[] {
+		const choice = (id: Filter, label: string): IAction => ({
+			id: `assets.type.${id}`, label, tooltip: '', enabled: true, checked: this.filter === id,
+			run: () => this.setFilter(id),
+		});
+		return [new SubmenuAction('assets.type', localize('sessions.artifacts.type', 'Type'), [
+			choice('all', localize('sessions.artifacts.anyType', 'Any')),
+			choice('image', localize('sessions.assets.image', 'Image')),
+			choice('file', localize('sessions.assets.file', 'File')),
+			choice('text', localize('sessions.assets.text', 'Text')),
+		])];
+	}
+
+	private setFilter(filter: Filter): void {
+		this.filter = filter;
+		this.pickerFilters?.setSelection(filter);
+		this.toolbar?.setFiltered(filter !== 'all');
+		this.render();
+	}
+
+	private resetFilters(): void {
+		this.search.value = '';
+		this.setFilter('all');
+	}
+
+	private addImportActions(bar: HTMLElement, actions: HTMLElement): void {
+		const doc = this.root.ownerDocument;
+		const files = h(doc, 'input', { properties: { type: 'file', multiple: true, hidden: true } });
+		bar.append(files);
+		const textButton = this._register(new Button(actions, {
+			...defaultButtonStyles, icon: Lxicon.text, label: localize('sessions.assets.addText', 'Add text'),
+			onClick: () => this.edit(undefined, textButton.element),
+		}));
+		this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.upload, label: localize('sessions.assets.import', 'Import files'),
+			onClick: () => files.click(),
+		}));
+		this._register(addDisposableListener(files, 'change', () => {
+			void this.importFiles(Array.from(files.files ?? []));
+			files.value = '';
+		}));
+		const target = this.root.closest<HTMLElement>('.ash-artifacts-home') ?? this.root;
+		const folderAt = (node: EventTarget | null) => isElement(node) ? node.closest<HTMLElement>('.ash-asset-folder') : null;
+		this._register(addDisposableListener(target, 'dragover', event => {
+			if (!this.visible || !event.dataTransfer) return;
+			const folder = folderAt(event.target);
+			if (this.dragged ? !folder : !event.dataTransfer.types.includes('Files')) return;
+			stopEvent(event);
+			event.dataTransfer.dropEffect = this.dragged ? 'move' : 'copy';
+			this.root.classList.toggle('accept-drop', !folder);
+			folder?.classList.add('accept-drop');
+		}));
+		this._register(addDisposableListener(target, 'dragleave', event => {
+			const folder = folderAt(event.target);
+			if (folder && folder !== folderAt(event.relatedTarget)) folder.classList.remove('accept-drop');
+			if (!isNode(event.relatedTarget) || !target.contains(event.relatedTarget)) this.root.classList.remove('accept-drop');
+		}));
+		this._register(addDisposableListener(target, 'drop', event => {
+			if (!this.visible) return;
+			const folder = folderAt(event.target);
+			folder?.classList.remove('accept-drop');
+			this.root.classList.remove('accept-drop');
+			const id = folder?.dataset.collection;
+			if (this.dragged && id) {
+				stopEvent(event);
+				void this.library.changeMembers(id, this.dragged, true).catch(error => this.notifications.error(String(error)));
+			} else if (event.dataTransfer?.files.length) {
+				stopEvent(event);
+				void this.importFiles(Array.from(event.dataTransfer.files), id);
+			}
+		}));
+		this._register(addDisposableListener(doc, 'paste', event => {
+			if (!this.visible || !this.form.hidden || event.defaultPrevented || !event.clipboardData) return;
+			const element = event.target;
+			if (!isElement(element) || element.closest('input, textarea, [contenteditable=true]')) return;
+			if (element !== doc.body && !this.root.closest('.ash-artifacts')?.contains(element)) return;
+			const data = event.clipboardData;
+			if (data.files.length) {
+				stopEvent(event);
+				void this.importFiles(Array.from(data.files));
+			} else if (data.getData('text/plain').trim()) {
+				stopEvent(event);
+				this.edit(undefined, textButton.element, data.getData('text/plain'));
+			}
+		}));
+	}
+
+	private async importFiles(files: File[], collectionId = this.collections.current?.id): Promise<void> {
+		for (const file of files) {
+			try { await this.library.addFile(file, collectionId); }
+			catch (error) { this.notifications.error(String(error)); }
+		}
+		if (!this.isDisposed) this.resetFilters();
+	}
+
+	private image(asset: SavedAsset & { kind: 'image'; }, scope: DisposableStore): HTMLImageElement {
+		const { url, registration } = createObjectUrl(getWindow(this.root), asset.blob);
+		scope.add(registration);
+		return h(this.root.ownerDocument, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } });
+	}
+
+	private edit(asset: SavedAsset | undefined, trigger: HTMLElement, initial = ''): void {
+		const scope = this.editing;
+		if (!this.form.hidden) return;
+		this.form.hidden = false;
+		if (this.catalog) this.catalog.tools.hidden = true;
+		const collectionId = this.collections.current?.id;
+		const doc = this.root.ownerDocument;
+		const title = localize('sessions.assets.name', 'Asset name');
+		const name = scope.add(new InputBox(this.form, { inputBoxStyles: defaultInputBoxStyles, placeholder: title, ariaLabel: title }));
+		name.inputElement.maxLength = 200;
+		name.value = asset?.title ?? '';
+		const label = localize('sessions.assets.content', 'Text content');
+		const text = asset && asset.kind !== 'text' ? undefined : scope.add(new InputBox(this.form, {
+			inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, ariaLabel: label, placeholder: label,
+		}));
+		if (text) text.value = asset?.kind === 'text' ? asset.text : initial;
+		if (asset?.kind === 'image') this.form.append(this.image(asset, scope));
+		const actions = h(doc, 'div', { className: 'ash-asset-actions' });
+		this.form.append(actions);
+		if (asset?.kind === 'file') scope.add(new Button(actions, {
+			...defaultButtonStyles, icon: Lxicon.download, label: localize('sessions.assets.saveAs', 'Save as…'),
+			onClick: () => void this.instantiation.invokeFunction(saveResourceAs, asset.blob, resourceFileName(asset.fileName, ''), doc)
+				.catch(error => this.notifications.error(String(error))),
+		}));
+		const origin = asset?.origin;
+		if (origin) scope.add(new Button(actions, {
+			...defaultButtonStyles, presentation: 'quiet', icon: Lxicon.chatSession, label: localize('sessions.assets.source', 'Open source chat'),
+			onClick: () => void this.sessions.openSession(origin.sessionId, origin.threadId).catch(error => this.notifications.error(String(error))),
+		}));
+		const close = () => {
+			scope.clear();
+			this.form.replaceChildren();
+			this.form.hidden = true;
+			if (this.catalog) this.catalog.tools.hidden = !this.visible;
+			if (trigger.isConnected) trigger.focus();
+			else this.search.focus();
+		};
+		const cancel = scope.add(new Button(actions, { ...defaultButtonStyles, label: localize('sessions.assets.cancel', 'Cancel'), onClick: close }));
+		const save = scope.add(new Button(actions, {
+			...defaultButtonStyles, presentation: 'primary', label: localize('sessions.assets.save', 'Save'),
+			onClick: async () => {
+				const title = name.value.trim();
+				const content = text?.value.trim() ?? '';
+				save.busy = true;
+				cancel.enabled = false;
+				try {
+					if (!asset) await this.library.addText(content, title, undefined, collectionId);
+					else await this.library.update(asset.kind === 'text' ? { ...asset, title, text: content } : { ...asset, title });
+					if (!this.isDisposed) { close(); this.resetFilters(); }
+				} catch (error) {
+					this.notifications.error(String(error));
+					save.busy = false;
+					cancel.enabled = true;
+				}
+			},
+		}));
+		const validate = () => { save.enabled = (!asset || !!name.value.trim()) && (!text || !!text.value.trim()); };
+		scope.add(name.onDidChange(validate));
+		if (text) scope.add(text.onDidChange(validate));
+		validate();
+		scope.add(addDisposableListener(this.form, 'keydown', event => {
+			if (event.key === 'Escape' && cancel.enabled) { stopEvent(event); close(); }
+		}));
+		(asset ? name : text)?.focus();
+		this.form.scrollIntoView({ block: 'nearest' });
+	}
+
+	private updateSelectAll(): void {
+		if (!this.selectAll) return;
+		const count = this.matches.filter(id => this.collections.selected.has(id)).length;
+		this.selectAll.element.hidden = this.matches.length < 2;
+		this.selectAll.checked = count > 0 && count === this.matches.length;
+		this.selectAll.input.indeterminate = count > 0 && count < this.matches.length;
+	}
+
+	private render(): void {
+		if (!this.visible) return;
+		const doc = this.root.ownerDocument;
+		const query = this.search.value.trim().toLocaleLowerCase();
+		const filtered = this.assets.filter(asset => (this.filter === 'all' || asset.kind === this.filter)
+			&& (!query || [asset.title, asset.origin?.title, asset.kind === 'text' && asset.text].some(value => value && value.toLocaleLowerCase().includes(query))));
+		const matches = filtered.filter(asset => this.collections.contains(asset.id));
+		this.dragged = undefined;
+		this.tiles.clear();
+		this.grid.replaceChildren();
+		this.matches = matches.map(asset => asset.id);
+		this.updateSelectAll();
+		const folders = this.collections.folders;
+		if (folders.length) {
+			// A match inside a folder keeps the filter active when the folder opens.
+			const ids = query || this.filter !== 'all' ? new Set(filtered.map(asset => asset.id)) : undefined;
+			for (const folder of folders) {
+				if (!ids || (this.filter === 'all' && folder.name.toLocaleLowerCase().includes(query))) {
+					this.renderFolder(folder, false);
+				} else if (Array.from(folder.assetIds).some(id => ids.has(id))) {
+					this.renderFolder(folder, true);
+				}
+			}
+		}
+		for (const asset of matches) this.renderAsset(asset);
+		if (!this.grid.childElementCount) {
+			const empty = query || this.filter !== 'all' ? localize('sessions.assets.noResults', 'No matching assets.')
+				: this.collections.selecting ? localize('sessions.assets.noMore', 'All assets are in this collection.')
+					: !this.collections.isAll ? localize('sessions.assets.noMembers', 'No assets here yet.')
+						: this.picker ? localize('sessions.assets.pickerEmpty', 'Save images or text in Your library to use them here.')
+							: localize('sessions.assets.empty', 'Drop files here, paste text or save a selection from a chat.');
+			this.grid.append(h(doc, 'p', { className: 'ash-assets-empty', attributes: { role: 'status' } }, empty));
+		}
+	}
+
+	private renderFolder(folder: AssetCollection, keepFilters: boolean): void {
+		const button = this.tiles.add(new Button(this.grid, {
+			...defaultButtonStyles, presentation: 'quiet', label: folder.name, title: folder.name,
+			onClick: () => this.collections.openFolder(folder.id, keepFilters),
+		}));
+		const node = button.element;
+		node.classList.add('ash-asset-folder');
+		node.dataset.collection = folder.id;
+		node.setAttribute('aria-description', localize('sessions.assets.groupDetail', 'Collection · {0}', folder.assetIds.size));
+		const preview = h(node.ownerDocument, 'span', { className: 'ash-asset-preview' });
+		appendIcon(Lxicon.folder, preview);
+		node.prepend(preview);
+	}
+
+	private renderAsset(asset: SavedAsset): void {
+		const doc = this.root.ownerDocument;
+		const card = h(doc, 'div', { className: 'ash-asset-card ' + asset.kind });
+		const label = this.picker ? localize('sessions.assets.insert', 'Insert {0}', asset.title) : localize('sessions.assets.edit', 'Edit {0}', asset.title);
+		let checkbox: Checkbox | undefined;
+		const open = this.tiles.add(new Button(card, {
+			...defaultButtonStyles, presentation: 'quiet', label: asset.title, ariaLabel: label,
+			onClick: () => {
+				if (this.picker && asset.kind !== 'file') this.picker.insert(asset);
+				else if (this.collections.selecting && checkbox) checkbox.input.click();
+				else this.edit(asset, open.element);
+			},
+		}));
+		const preview = h(doc, 'span', { className: 'ash-asset-preview' });
+		if (asset.kind === 'file') appendIcon(Lxicon.file, preview);
+		else preview.append(asset.kind === 'image' ? this.image(asset, this.tiles) : h(doc, 'span', {}, asset.text));
+		open.element.classList.add('ash-asset-open');
+		open.element.prepend(preview);
+		this.grid.append(card);
+		const picker = this.picker;
+		if (picker && asset.kind !== 'file') {
+			open.element.draggable = true;
+			this.tiles.add(addDisposableListener(open.element, 'dragstart', event => picker.drag(asset, event)));
+			this.tiles.add(addDisposableListener(open.element, 'dragend', event => picker.drag(undefined, event)));
+			return;
+		}
+		if (this.collections.folders.length) {
+			open.element.draggable = true;
+			this.tiles.add(addDisposableListener(open.element, 'dragstart', event => {
+				if (!event.dataTransfer) return;
+				this.dragged = this.collections.selected.has(asset.id) ? [...this.collections.selected] : [asset.id];
+				event.dataTransfer.effectAllowed = 'move';
+				event.dataTransfer.setData('application/x-ash-asset', asset.id);
+			}));
+			this.tiles.add(addDisposableListener(open.element, 'dragend', () => this.dragged = undefined));
+		}
+		const info = h(doc, 'div', { className: 'ash-asset-info' });
+		checkbox = this.tiles.add(new Checkbox(info, {
+			...defaultCheckboxStyles, ariaLabel: localize('sessions.assets.select', 'Select {0}', asset.title),
+			checked: this.collections.selected.has(asset.id),
+			onChange: checked => {
+				this.collections.setSelected([asset.id], checked);
+				this.updateSelectAll();
+				card.classList.toggle('selected', checked);
+			},
+		}));
+		card.classList.toggle('selected', checkbox.checked);
+		const source = asset.origin?.title || (asset.kind === 'image' ? asset.width + ' × ' + asset.height
+			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
+		info.append(h(doc, 'span', {}, source));
+		card.append(info);
+		const pin = this.tiles.add(new Button(info, {
+			...defaultButtonStyles, size: 'small', presentation: 'quiet', iconOnly: true, icon: asset.pinned ? Lxicon.unpin : Lxicon.pin,
+			label: asset.pinned ? localize('sessions.assets.unpin', 'Unpin {0}', asset.title) : localize('sessions.assets.pin', 'Pin {0}', asset.title),
+			onClick: () => void this.library.update({ ...asset, pinned: !asset.pinned }).catch(error => this.notifications.error(String(error))),
+		}));
+		pin.checked = asset.pinned;
+		const group = this.collections.current;
+		if (group) {
+			this.tiles.add(new Button(info, {
+				...defaultButtonStyles, size: 'small', presentation: 'quiet', iconOnly: true, icon: Lxicon.remove,
+				label: localize('sessions.assets.removeMember', 'Remove {0} from {1}', asset.title, group.name),
+				onClick: () => void this.library.changeMembers(group.id, [asset.id], false).catch(error => this.notifications.error(String(error))),
+			}));
+			return;
+		}
+		this.tiles.add(new Button(info, {
+			...defaultButtonStyles, size: 'small', presentation: 'quiet', iconOnly: true, icon: Lxicon.trash,
+			label: localize('sessions.assets.remove', 'Remove {0}', asset.title),
+			onClick: async () => {
+				const result = await this.dialogs.confirm({
+					message: localize('sessions.assets.removeConfirm', 'Remove “{0}” from Your library?', asset.title),
+					detail: asset.kind === 'file' ? undefined : localize('sessions.assets.removeDetail', 'Copies already inserted in slides will stay in place.'),
+					primaryButton: localize('sessions.assets.removeAction', 'Remove'), destructive: true,
+				});
+				if (result.confirmed) await this.library.remove(asset.id).catch(error => this.notifications.error(String(error)));
+			},
+		}));
+	}
+}

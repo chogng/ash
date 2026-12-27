@@ -2755,6 +2755,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
     for name in [
         "edit_bound_document",
         "read_bound_artifact",
+        "search_slide_assets",
         "edit_bound_canvas",
         "edit_bound_sheet",
         "read_bound_data",
@@ -2840,6 +2841,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
     check(None, &["read_file", "reader_0", "reader_1", "reader_2"]);
     check(
         Some(ArtifactIntent::Create {
+            slide_assets: None,
             kind: ArtifactKind::Docs,
         }),
         &[
@@ -2885,6 +2887,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
     ] {
         check(
             Some(ArtifactIntent::Bound {
+                slide_assets: None,
                 kind,
                 binding_id: "tab-a".into(),
                 origin: ArtifactOrigin::Code,
@@ -2894,6 +2897,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
     }
     check(
         Some(ArtifactIntent::Bound {
+            slide_assets: None,
             kind: ArtifactKind::Design,
             binding_id: "tab-b".into(),
             origin: ArtifactOrigin::Chat,
@@ -2903,6 +2907,21 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
             "read_bound_artifact",
             "read_file",
             "reader_0",
+        ],
+    );
+    check(
+        Some(ArtifactIntent::Bound {
+            slide_assets: Some("ac844ba1-afd4-4178-b8bc-06b64ed47758".into()),
+            kind: ArtifactKind::Slides,
+            binding_id: "tab-slides".into(),
+            origin: ArtifactOrigin::Chat,
+        }),
+        &[
+            "edit_bound_canvas",
+            "read_bound_artifact",
+            "read_file",
+            "reader_0",
+            "search_slide_assets",
         ],
     );
     check(

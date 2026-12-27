@@ -90,7 +90,7 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 		const pill = chat.locator('.ash-chat-input-artifact-pill:visible');
 		const editor = new Editor(chat);
 		const select = async (kind: 'sheet' | 'slides' | 'data') => {
-			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 			await page.locator(`.ash-new-artifact-button[data-creation-kind="${kind}"]`).press('Enter');
 			await expect(pill).toHaveAttribute('data-artifact-kind', kind);
 		};
@@ -156,7 +156,7 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 		expect(names).not.toContain('read_bound_artifact');
 		expect(posts[3]).toContain('# Ash Data dashboards');
 		await expect(page.locator('.ash-data-editor-pane:visible .ash-data-value')).toHaveText('650');
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 		await expect(page.locator('[data-artifact-id]').filter({ hasText: 'Launch plan' })).toHaveCount(1);
 	} catch (error) {
 		if (!page.isClosed()) await testInfo.attach('creation-intent-sessions', { body: await page.screenshot(), contentType: 'image/png' });

@@ -792,6 +792,91 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
 });
 
+test('Slides chat shares only mentioned assets through a private turn grant and keeps the pinned collection for later messages', async () => {
+	const f = fixture('Cowork'); using resources = f.resources;
+	const { ISlideAssetAccess, SlideAssetAccess } = await import('../../contrib/artifact/browser/slideAssetAccess.js');
+	const ref = { sessionId: f.session.sessionId, threadId: 'A', bindingId: 'first' };
+	await saveArtifactSessionBinding(f.storage, { ...ref, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
+	using services = new InstantiationService();
+	const asset = (id: string, title: string) => ({ id, title, kind: 'text' as const, text: 'confidential ' + id, addedAt: 1, pinned: false });
+	const group = { name: 'Trip', id: 'trip', assetIds: new Set(['a', 'b']) };
+	const other = { name: 'Coast', id: 'other', assetIds: new Set(['b', 'c']) };
+	const assets = [asset('a', 'Inland'), asset('b', 'Trail'), asset('c', 'The lighthouse'), asset('d', 'Unshared')];
+	let confirm = true;
+	using access = new SlideAssetAccess({
+		onDidChange: Event.None,
+		snapshot: async () => ({ assets, collections: [group, other], pins: new Map([['deck', 'trip']]) }),
+	}, { confirm: async () => ({ confirmed: confirm }) });
+	services.registerInstance(ISlideAssetAccess, access);
+	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'session',
+		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
+	await model.initialize();
+	const target = { ...ref, documentId: 'deck' };
+	const signal = new AbortController().signal;
+	assert.equal(await access.prepare(target, 'Design a slide', signal), undefined);
+	await access.toggle('deck', group);
+	const defaultKey = await access.prepare(target, 'Design a slide', signal);
+	assert.ok(defaultKey);
+	const message = '请使用@「The lighthouse」 做一张封面';
+	await model.send(message);
+	const input = f.starts[0].input;
+	assert.doesNotMatch(JSON.stringify(input), /confidential|Inland|Unshared/u);
+	const selection = input[0];
+	assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === 'bound');
+	assert.ok(selection.artifact.slideAssets);
+	const caller = { ...ref, turnId: 'first-turn', artifact: selection.artifact };
+	const search = (slideAssets: string, query = '') => access.search({ ...caller, artifact: { ...caller.artifact, slideAssets } }, query, 0, signal);
+	const row = (id: number, collections: string[]) => ({ id: assets[id].id, title: assets[id].title, kind: 'text', text: assets[id].text, collections });
+	assert.deepEqual(await search(selection.artifact.slideAssets), { items: [row(2, [])], nextOffset: undefined });
+	await assert.rejects(access.search({ ...caller, threadId: 'other' }, '', 0, signal), /unavailable/u);
+	await assert.rejects(access.search({ ...caller, turnId: 'other' }, '', 0, signal), /unavailable/u);
+	await assert.rejects(access.search({ ...caller, artifact: { ...caller.artifact, bindingId: 'other' } }, '', 0, signal), /unavailable/u);
+	assert.deepEqual(await search(defaultKey), { items: [row(0, ['Trip']), row(1, ['Trip'])], nextOffset: undefined });
+	const key = await access.prepare(target, 'Use @「Coast」 @Trail', signal);
+	assert.ok(key);
+	assert.deepEqual(await search(key), { items: [row(1, ['Coast']), row(2, ['Coast'])], nextOffset: undefined });
+	other.assetIds.delete('b');
+	other.assetIds.add('d');
+	assert.deepEqual(await search(key, 'confidential b'), { items: [row(1, [])], nextOffset: undefined });
+	assert.deepEqual(await search(key, 'Unshared'), { items: [], nextOffset: undefined });
+	await access.toggle('deck', group);
+	await assert.rejects(search(defaultKey), /unavailable/u);
+	await access.toggle('deck', group);
+	await assert.rejects(search(defaultKey), /unavailable/u);
+	const resumed = await access.prepare(target, 'Next slide', signal);
+	assert.ok(resumed);
+	assert.deepEqual(await search(resumed, 'trail'), { items: [row(1, ['Trip'])], nextOffset: undefined });
+	await access.toggle('deck', group);
+	assert.equal(await access.prepare(target, 'mail@example.com', signal), undefined);
+	await assert.rejects(access.prepare(target, '@「Missing」', signal), /unavailable/u);
+	confirm = false;
+	await assert.rejects(access.prepare(target, '@「Trail」', signal), isCancellationError);
+});
+
+test('Slides chat disambiguates duplicate asset names and pages long text without splitting Unicode characters', async () => {
+	const { SlideAssetAccess, slideAssetReferences, mentionedSlideAssets } = await import('../../contrib/artifact/browser/slideAssetAccess.js');
+	const text = '海岸'.repeat(1999) + '🚲' + '🌊'.repeat(12002);
+	const asset = { id: 'first', title: 'Trip', text, kind: 'text' as const, pinned: false, addedAt: 1 };
+	const snapshot = { assets: [asset, { ...asset, id: 'second', text: 'Private' }], collections: [], pins: new Map<string, string>() };
+	const refs = slideAssetReferences(snapshot);
+	assert.notEqual(refs[0].label, refs[1].label);
+	assert.ok(mentionedSlideAssets('@「Trip」', refs).missing);
+	const prompt = '请使用@「' + refs[0].label + '」的文案';
+	using access = new SlideAssetAccess({ snapshot: async () => snapshot, onDidChange: Event.None }, { confirm: async () => ({ confirmed: true }) });
+	const target = { sessionId: 'session', threadId: 'thread' };
+	const signal = new AbortController().signal;
+	const slideAssets = await access.prepare(target, prompt, signal);
+	const caller = { ...target, turnId: 'turn', artifact: { kind: 'slides', type: 'create', slideAssets } as const };
+	const first = await access.search(caller, '', 0, signal);
+	assert.equal(first.nextOffset, 4);
+	const rest = await access.search(caller, '', first.nextOffset, signal);
+	assert.equal(rest.nextOffset, undefined);
+	const pages = [...first.items, ...rest.items];
+	assert.deepEqual(pages.map(page => page.part), [1, 2, 3, 4, 5]);
+	assert.ok(pages.every(page => !page.text?.match(/[\uD800-\uDFFF]/u)));
+	assert.equal(pages.map(page => page.text).join(''), text);
+});
+
 test('Chat captures the selected binding before asynchronous request preparation', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
 	const address = { sessionId: f.session.sessionId, threadId: 'A', kind: 'design' } as const;

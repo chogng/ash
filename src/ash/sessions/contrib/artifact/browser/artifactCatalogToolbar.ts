@@ -11,20 +11,19 @@ import { CommandsRegistry } from '../../../../platform/commands/common/commands.
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
 
 const commands = {
-	search: { id: 'sessions.artifacts.search', title: localize2('sessions.artifacts.search', 'Search artifacts'), icon: Lxicon.search },
 	sort: { id: 'sessions.artifacts.sortAndFilter', title: localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), icon: Lxicon.listFilter },
+	filter: { id: 'sessions.assets.filterMenu', title: localize2('sessions.assets.filterMenu', 'Filter assets'), icon: Lxicon.listFilter },
 	grid: { id: 'sessions.artifacts.layoutGrid', title: localize2('sessions.artifacts.layoutGrid', 'Grid view'), icon: Lxicon.layoutGrid },
 	list: { id: 'sessions.artifacts.layoutList', title: localize2('sessions.artifacts.layoutList', 'List view'), icon: Lxicon.listUnordered },
 };
-type CatalogTarget = Record<keyof typeof commands, () => void>;
+type CatalogTarget = Partial<Record<keyof typeof commands, () => void>>;
 
 export function registerArtifactCatalogActions(): void {
 	for (const [key, menu, order] of [
-		['search', Menus.ArtifactCatalogToolbar, 1], ['sort', Menus.ArtifactCatalogToolbar, 2],
+		['sort', Menus.ArtifactCatalogToolbar, 1],
+		['filter', Menus.AssetCatalogToolbar, 1],
 		['grid', Menus.ArtifactCatalogLayout, 1], ['list', Menus.ArtifactCatalogLayout, 2],
 	] as const) {
 		const command = commands[key];
@@ -67,41 +66,37 @@ class ArtifactLayoutActionViewItem extends ActionViewItem {
 	override setTabbable(tabbable: boolean): void { this.control.setTabbable(tabbable); }
 }
 
-export class ArtifactCatalogToolbar extends Disposable {
-	readonly search: SessionsSearchBox;
+export class LibraryCatalogToolbar extends Disposable {
 	private readonly toolbar: MenuWorkbenchToolBar;
 	private sort!: DropdownMenuActionViewItem;
+	private readonly activeLabel: string;
 
 	constructor(
-		parent: HTMLElement, panel: HTMLElement, sortActions: () => readonly IAction[],
+		parent: HTMLElement, panel: HTMLElement | undefined, sortActions: () => readonly IAction[],
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextMenuService menus: IContextMenuService,
 	) {
 		super();
-		this.search = this._register(new SessionsSearchBox(parent, commands.search.title.value, { variant: 'expandable', ariaControls: panel.id }));
-		let search: ToolbarSearchActionViewItem;
 		let layout: ArtifactLayoutActionViewItem;
-		const target: CatalogTarget = {
-			search: () => { search.setExpanded(true); search.focus(); },
+		this.activeLabel = panel ? localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active')
+			: localize('sessions.assets.filterActive', 'Filter assets, filter active');
+		const target: CatalogTarget = panel ? {
 			sort: () => this.sort.show(true),
 			grid: () => layout.setLayout('grid'),
 			list: () => layout.setLayout('list'),
-		};
-		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, parent, Menus.ArtifactCatalogToolbar, {
-			ariaLabel: localize('sessions.artifacts.actions', 'Artifact actions'),
+		} : { filter: () => this.sort.show(true) };
+		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, parent, panel ? Menus.ArtifactCatalogToolbar : Menus.AssetCatalogToolbar, {
+			ariaLabel: panel ? localize('sessions.artifacts.actions', 'Artifact actions') : localize('sessions.assets.actions', 'Asset actions'),
 			menuOptions: { arg: target },
 			actionViewItemProvider: (action, options) => {
-				if (action.id === commands.search.id) {
-					return search = new ToolbarSearchActionViewItem(action, { ...options, iconOnly: true }, this.search, localize('sessions.artifacts.closeSearch', 'Close artifact search'));
-				}
-				if (action.id === commands.sort.id) {
+				if (action.id === commands.sort.id || action.id === commands.filter.id) {
 					return this.sort = new DropdownMenuActionViewItem(action, sortActions, {
 						showContextMenu: delegate => menus.showContextMenu({
 							...delegate, iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
 						}),
-					}, { ...options, iconOnly: true, buttonClassName: 'ash-artifacts-sort' });
+					}, { ...options, iconOnly: true, buttonClassName: panel ? 'ash-artifacts-sort' : 'ash-assets-filter' });
 				}
-				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCatalogLayout) {
+				if (panel && action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCatalogLayout) {
 					return layout = new ArtifactLayoutActionViewItem(action, options, panel);
 				}
 				return undefined;
@@ -118,8 +113,7 @@ export class ArtifactCatalogToolbar extends Disposable {
 	}
 
 	private updateSortLabel(): void {
-		this.sort.setLabel(this.sort.action.label, this.toolbar.element.classList.contains('filtered')
-			? localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active') : this.sort.action.label);
+		this.sort.setLabel(this.sort.action.label, this.toolbar.element.classList.contains('filtered') ? this.activeLabel : this.sort.action.label);
 	}
 
 	hide(): void { this.sort.hide(); }

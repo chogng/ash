@@ -731,6 +731,50 @@ fn data_and_sheet_tools_have_separate_schemas_and_never_take_file_paths() {
 }
 
 #[test]
+fn slide_assets_require_a_scoped_turn_and_preserve_image_parts() {
+    use ash_protocol::{ArtifactIntent, ArtifactKind, ContentPart, ToolExecutionOutput};
+    let grant = "ac844ba1-afd4-4178-b8bc-06b64ed47758";
+    let slides = |slide_assets| ArtifactIntent::Create {
+        kind: ArtifactKind::Slides,
+        slide_assets,
+    };
+    assert!(!super::artifact_tools(&slides(None)).contains(&"search_slide_assets"));
+    let intent = slides(Some(grant.into()));
+    assert!(super::artifact_tools(&intent).contains(&"search_slide_assets"));
+    let ash_protocol::UserInput::Context { content, .. } = super::artifact_context(&intent) else {
+        panic!()
+    };
+    assert!(content.contains("search_slide_assets"));
+    assert!(!content.contains(grant));
+    let search = |args| AppToolService::operation(&call("search_slide_assets", args));
+    assert!(search(json!({"query":"lighthouse","offset":0})).is_ok());
+    assert!(search(json!({"query":"a".repeat(257),"offset":0})).is_err());
+    assert!(search(json!({"query":"","offset":0,"slideAssets":grant})).is_err());
+    let url = "data:image/jpeg;base64,AQID";
+    let result = super::artifacts::slide_asset_output(json!({
+        "items":[{"id":"one","text":"Coast"},{"id":"two","preview":url}],"nextOffset":2
+    }))
+    .unwrap();
+    let ToolExecutionOutput::SuccessContent(parts) = result else {
+        panic!()
+    };
+    assert!(
+        matches!(parts.as_slice(), [ContentPart::Text(page), ContentPart::Text(text),
+        ContentPart::Text(image), ContentPart::ImageUrl { url: preview, .. }]
+        if page.contains("nextOffset") && text.contains("Coast") && image.contains("two") && !image.contains(url) && preview == url)
+    );
+    assert!(
+        super::artifacts::slide_asset_output(json!({"items":[{"preview":"https://example.com"}]}))
+            .is_err()
+    );
+    let args = json!({"revision":"a".repeat(64),"edits":[{
+        "type":"add","id":"photo","parent":"slide","shape":{"kind":"libraryImage",
+        "asset":"two","bounds":{"x":0,"y":0,"width":20,"height":30}}
+    }]});
+    assert!(AppToolService::operation(&call("edit_bound_canvas", args)).is_ok());
+}
+
+#[test]
 fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     use ash_protocol::ArtifactIntent;
     use ash_protocol::ArtifactKind;
@@ -745,6 +789,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
         (name, content)
     };
     let (name, content) = guidance(ArtifactIntent::Create {
+        slide_assets: None,
         kind: ArtifactKind::Data,
     });
     assert_eq!(name, "ash.artifactRequest.data");
@@ -752,6 +797,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     assert!(content.contains("ask a brief question without calling tools"));
     assert!(content.contains("read_bound_data"));
     let (name, content) = guidance(ArtifactIntent::Bound {
+        slide_assets: None,
         kind: ArtifactKind::Design,
         binding_id: "opaque-id".into(),
         origin: ArtifactOrigin::Code,

@@ -1,3 +1,7 @@
+import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
+import { SlideAssetComposer } from './slideAssetComposer.js';
+import { ISlideAssetAccess } from '../../artifact/browser/slideAssetAccess.js';
+import { basename } from '../../../../base/common/resources.js';
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -32,6 +36,8 @@ export class AshChatModel extends ChatWidgetModel {
 	protected override get useCodeModelDefaults(): boolean { return false; }
 	protected override get initializeInConstructor(): boolean { return false; }
 	protected override get supportsConversationChangeReview(): boolean { return false; }
+	readonly bindArtifactInput?: (input: ChatInputPart) => SlideAssetComposer | undefined;
+
 	protected override get supportsChatCreation(): boolean { return true; }
 	override get commandInterpretation(): 'literal' { return 'literal'; }
 	protected override get isCodeConversation(): boolean { return false; }
@@ -58,6 +64,10 @@ export class AshChatModel extends ChatWidgetModel {
 	) {
 		super(chat, { selection }, management, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, services);
 		if (services) {
+			this.bindArtifactInput = input => services.getOptional(ISlideAssetAccess) && services.createInstance(SlideAssetComposer, input, this);
+			this.prepareSlideAssets = (sessionId, threadId, text, signal, binding) => services.getOptional(ISlideAssetAccess)?.prepare({
+				sessionId, threadId, bindingId: binding?.bindingId, documentId: binding && basename(binding.resource),
+			}, text, signal);
 			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentControlService)?.prepareChat(sessionId, threadId);
 		}
 		this._register(artifactStorage.onDidChangeValue(event => {

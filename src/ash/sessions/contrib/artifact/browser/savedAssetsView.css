@@ -1,0 +1,247 @@
+.ash-saved-assets {
+	min-width: 0;
+}
+.ash-saved-assets[hidden],
+.ash-asset-actions[hidden],
+.ash-saved-assets.catalog .ash-assets-bar:has(.ash-toggle[hidden]),
+.ash-asset-form[hidden],
+.ash-saved-assets:has(.ash-asset-form:not([hidden]))
+	:is(.ash-assets-bar, .ash-asset-grid) {
+	display: none;
+}
+.ash-saved-assets.catalog {
+	min-height: 260px;
+	container-type: inline-size;
+}
+.ash-saved-assets.accept-drop {
+	outline: var(--ash-strokeThickness) dashed var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size40);
+}
+.ash-assets-bar,
+.ash-asset-actions,
+.ash-asset-info {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+.ash-assets-bar,
+.ash-asset-actions {
+	flex-wrap: wrap;
+}
+.ash-assets-bar {
+	justify-content: space-between;
+	margin-bottom: var(--ash-spacing-size200);
+}
+.ash-asset-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+	gap: var(--ash-spacing-size240) var(--ash-spacing-size160);
+}
+.ash-assets-empty {
+	grid-column: 1 / -1;
+	color: var(--ash-description-foreground);
+	margin-block: var(--ash-spacing-size120);
+}
+.ash-asset-card,
+.ash-asset-open > .ash-button-content {
+	min-width: 0;
+}
+.ash-asset-card .ash-button.ash-asset-open,
+.ash-asset-grid .ash-button.ash-asset-folder {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
+	gap: var(--ash-spacing-size80);
+	width: 100%;
+	border: none;
+	background: transparent;
+	text-align: start;
+	padding: 0;
+	font-weight: var(--ash-fontWeight-medium);
+}
+.ash-asset-open > .ash-button-content,
+.ash-asset-folder > .ash-button-content {
+	justify-content: flex-start;
+}
+.ash-asset-open .ash-button-label,
+.ash-asset-folder .ash-button-label,
+.ash-asset-info > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ash-asset-info {
+	gap: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+.ash-asset-info > span {
+	flex: 1;
+}
+.ash-asset-preview {
+	display: flex;
+	align-items: center;
+	aspect-ratio: 16 / 10;
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 6%,
+		var(--ash-editor-background)
+	);
+	overflow: hidden;
+	min-width: 0;
+}
+.ash-asset-preview img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	min-width: 0;
+}
+.ash-asset-folder .ash-asset-preview,
+.ash-asset-card.file .ash-asset-preview {
+	justify-content: center;
+	--ash-icon-font-size: var(--ash-spacing-size400);
+}
+.ash-asset-folder {
+	align-self: start;
+}
+.ash-asset-open:hover .ash-asset-preview,
+.ash-asset-folder:hover .ash-asset-preview {
+	outline: var(--ash-strokeThickness) solid var(--ash-description-foreground);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+.ash-asset-card.text .ash-asset-preview > span {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 5;
+	overflow: hidden;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+	font-weight: var(--ash-fontWeight-regular);
+	margin: var(--ash-spacing-size160);
+}
+.ash-asset-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	max-width: 620px;
+	gap: var(--ash-spacing-size120);
+	margin-bottom: var(--ash-spacing-size240);
+}
+.ash-asset-form img {
+	max-width: 100%;
+	max-height: 260px;
+	object-fit: contain;
+}
+.ash-asset-form textarea {
+	min-height: 110px;
+}
+.ash-asset-form .ash-asset-actions {
+	justify-content: flex-end;
+}
+.ash-saved-assets.picker {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	gap: var(--ash-spacing-size120);
+}
+.ash-saved-assets.picker .ash-assets-bar {
+	margin: 0;
+}
+.ash-saved-assets.picker .ash-asset-grid {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
+	overflow-y: auto;
+	padding: var(--ash-spacing-size40);
+	align-content: start;
+}
+.ash-saved-assets.picker .ash-asset-card.text {
+	grid-column: 1 / -1;
+}
+.ash-saved-assets.picker .ash-asset-preview {
+	border-radius: var(--ash-cornerRadius-large);
+}
+.ash-saved-assets.picker .text .ash-asset-preview {
+	aspect-ratio: auto;
+}
+.ash-saved-assets.picker .ash-asset-preview > span {
+	margin: var(--ash-spacing-size120);
+	-webkit-line-clamp: 4;
+}
+.ash-saved-assets.picker .ash-asset-open {
+	font-size: var(--ash-fontSize-label1);
+	cursor: grab;
+}
+
+.ash-assets-collection-tools,
+.ash-assets-switcher {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	min-width: 0;
+}
+.ash-assets-switcher > .ash-select-box {
+	flex: 1;
+	min-width: 0;
+}
+.ash-saved-assets.catalog .ash-assets-collection-tools:not(:empty) {
+	margin-block-end: var(--ash-spacing-size120);
+	flex-wrap: wrap;
+}
+.ash-assets-collection-tools h3 {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-medium);
+	overflow-wrap: anywhere;
+	margin: 0;
+	margin-inline-end: auto;
+}
+.ash-assets-collection-tools > .ash-select-box {
+	flex: 1 1 120px;
+	max-width: 220px;
+	min-width: 0;
+}
+.ash-asset-card.selected .ash-asset-preview,
+.ash-asset-folder.accept-drop .ash-asset-preview {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+.ash-saved-assets.selecting .ash-asset-info .ash-button,
+.ash-saved-assets:has(.ash-asset-form:not([hidden]))
+	.ash-assets-collection-tools {
+	display: none;
+}
+@container (width < 740px) {
+	.ash-saved-assets.catalog .ash-asset-grid {
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 164px), 1fr));
+	}
+}
+
+.ash-assets-pin-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+	margin-block-start: calc(-1 * var(--ash-spacing-size60));
+}
+.ash-assets-pin-status:empty {
+	display: none;
+}
+.ash-assets-pin-status .ash-button {
+	max-width: 100%;
+}
+.ash-assets-pin-status .ash-button-label {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-assets-bar > .ash-toggle[hidden] {
+	display: none;
+}
+.ash-assets-bar > .ash-toggle {
+	margin-inline-end: auto;
+	font-size: var(--ash-fontSize-label1);
+}

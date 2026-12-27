@@ -396,11 +396,11 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
 		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
-		const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
-		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
+		const creator = navigation.getByRole('button', { name: 'Your library', exact: true });
+		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'library');
 		await creator.click();
 		await expect(creator).toHaveAttribute('aria-current', 'page');
-		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
+		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'library');
 	} finally {
 		await agents.close();
 	}

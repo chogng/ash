@@ -118,6 +118,7 @@ declare_tools! {
     AutomationRun => ("automation_run", Automations, "automation_id"),
     AutomationStop => ("automation_stop", Automations, "automation_run_id"),
     CreateArtifact => ("create_artifact", Artifacts, "artifact_create"),
+    SearchSlideAssets => ("search_slide_assets", Artifacts, "slide_assets"),
     ReadBoundArtifact => ("read_bound_artifact", Artifacts, "empty"),
     EditBoundDocument => ("edit_bound_document", Artifacts, "document_edit"),
     ReadBoundData => ("read_bound_data", Artifacts, "data_read"),

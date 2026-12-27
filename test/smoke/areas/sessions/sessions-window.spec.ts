@@ -520,7 +520,7 @@ test('Sessions Design contribution keeps its viewport and applies canvas cursor 
 	let page = await workbench.openAgentsWindow(target.kind);
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const openDesign = async (): Promise<void> => {
-		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	};
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -645,7 +645,7 @@ test(
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page
 			.locator('.ash-sessions-activity-content')
-			.getByRole('button', { name: 'Artifacts', exact: true })
+			.getByRole('button', { name: 'Your library', exact: true })
 			.click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -759,7 +759,7 @@ test(
 		}
 		await page
 			.locator('.ash-sessions-activity-content')
-			.getByRole('button', { name: 'Artifacts', exact: true })
+			.getByRole('button', { name: 'Your library', exact: true })
 			.click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -876,7 +876,7 @@ test(
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page
 			.locator('.ash-sessions-activity-content')
-			.getByRole('button', { name: 'Artifacts', exact: true })
+			.getByRole('button', { name: 'Your library', exact: true })
 			.click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -955,7 +955,7 @@ test(
 		await page.locator('[data-action-id="ash.code.open-sessions"] button').click();
 		await page
 			.locator('.ash-sessions-activity-content')
-			.getByRole('button', { name: 'Artifacts', exact: true })
+			.getByRole('button', { name: 'Your library', exact: true })
 			.click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const folderName = await page.evaluate(async () => {
@@ -1077,7 +1077,7 @@ test(
 		}
 		await page
 			.locator('.ash-sessions-activity-content')
-			.getByRole('button', { name: 'Artifacts', exact: true })
+			.getByRole('button', { name: 'Your library', exact: true })
 			.click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -2237,7 +2237,7 @@ test(
 		await page.locator('[data-action-id="ash.code.open-sessions"] button').click();
 		const activityBar = page.locator('.ash-sessions-activity-content');
 		await expect(activityBar).toBeVisible();
-		await activityBar.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await activityBar.getByRole('button', { name: 'Your library', exact: true }).click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		await expect(page.getByRole('region', { name: 'Design canvas' })).toBeVisible();
 		await activityBar.getByRole('button', { name: /^New (Chat|Session)$/u }).click();

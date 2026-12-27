@@ -195,7 +195,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?search&artifacts&customize');
 		await page.locator('body[data-ready="true"]').waitFor();
-		for (const label of ['Customize', 'Projects', 'Artifacts']) {
+		for (const label of ['Customize', 'Projects', 'Your library']) {
 			await page.locator('.ash-sessions-navigation').getByRole('button', { name: label, exact: true }).click();
 			const host = page.locator('.ash-catalog-scroll:visible');
 			await expect(host).toHaveCount(1);
@@ -313,7 +313,7 @@ suite('sessions browser component', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		const navigation = page.locator('.ash-sessions-navigation');
 		await expect(page.locator('.ash-sessions-native-chat-welcome-heading')).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
-		for (const [id, label] of [['customize', locale === 'en' ? 'Customize' : '自定义'], ['projects', locale === 'en' ? 'Projects' : '项目'], ['artifacts', 'Artifacts']]) {
+		for (const [id, label] of [['customize', locale === 'en' ? 'Customize' : '自定义'], ['projects', locale === 'en' ? 'Projects' : '项目'], ['artifacts', locale === 'en' ? 'Your library' : '资源库']]) {
 			await navigation.getByRole('button', { name: label, exact: true }).click();
 			const heading = page.locator(`.ash-${id}`).getByRole('heading', { level: 1, name: label, exact: true });
 			await expect(heading).toBeInViewport();
@@ -385,7 +385,7 @@ suite('sessions browser component', () => {
 		await search.hover();
 		const hover = await background(search);
 		expect(hover).not.toBe('rgba(0, 0, 0, 0)');
-		for (const [label, action] of [['Projects', 'New project'], ['Artifacts', 'New artifact']]) {
+		for (const [label, action] of [['Projects', 'New project'], ['Your library', 'New artifact']]) {
 			const row = button(label);
 			const add = button(action);
 			await row.hover();
@@ -412,7 +412,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts');
 		await page.locator('body[data-ready="true"]').waitFor();
 		const navigation = page.locator('.ash-sessions-navigation');
-		const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+		const artifacts = navigation.getByRole('button', { name: 'Your library', exact: true });
 		await artifacts.hover();
 		const hover = await artifacts.evaluate(element => getComputedStyle(element).backgroundColor);
 		const add = navigation.getByRole('button', { name: 'New artifact', exact: true });
@@ -433,7 +433,7 @@ suite('sessions browser component', () => {
 		await items.first().hover();
 		await expect(artifacts).toHaveCSS('background-color', hover);
 		await expect(add).toHaveCSS('background-color', /, 0\.08\)$/);
-		await expect(navigation.getByRole('toolbar', { name: 'Artifacts' })).toHaveCSS('opacity', '1');
+		await expect(navigation.getByRole('toolbar', { name: 'Your library' })).toHaveCSS('opacity', '1');
 		const icons = items.locator('[data-ash-icon-id]');
 		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
 			.toEqual(chatCreationKinds);
@@ -456,7 +456,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts');
 		await page.locator('body[data-ready="true"]').waitFor();
 		const nav = page.locator('.ash-sessions-navigation');
-		const home = nav.getByRole('button', { name: 'Artifacts', exact: true });
+		const home = nav.getByRole('button', { name: 'Your library', exact: true });
 		await home.click();
 		const cards = page.locator('.ash-new-artifact-illustration > .ash-icon');
 		const menu = page.locator('.ash-menu').getByRole('menuitem').locator('.ash-icon');
@@ -479,7 +479,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true }).click();
 		const home = page.locator('.ash-artifacts');
 		const row = home.locator('.ash-new-artifact');
 		const viewport = row.locator('.ash-scrollbar-viewport');
@@ -553,14 +553,14 @@ suite('sessions browser component', () => {
 		await expect(tiles.last()).toBeInViewport({ ratio: 1 });
 	});
 
-	test('Artifacts ownership uses navigation tabs and updates the localized results panel', async function () {
+	test('Your library switches between localized Artifacts, Chats and Assets tabs with the keyboard', async function () {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true }).click();
 		const creator = page.locator('.ash-artifacts');
-		await expect(creator).toHaveAccessibleName('Artifacts');
+		await expect(creator).toHaveAccessibleName('资源库');
 		const icons = creator.locator('.ash-new-artifact-illustration > .ash-icon');
 		await expect(icons).toHaveCount(chatCreationKinds.length);
 		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
@@ -572,38 +572,123 @@ suite('sessions browser component', () => {
 			.toEqual(chatCreationKinds.map(() => '"opsz" 40'));
 		expect(await page.evaluate(async () => (await document.fonts.load('40px "Ash UI Variable"')).length)).toBeGreaterThan(0);
 		await expect(page.locator('.ash-artifact-editor-header:visible')).toHaveCount(0);
-		const navigation = creator.locator('.ash-tab-list-navigation');
-		const tabs = navigation.getByRole('tablist', { name: '作品归属' });
-		const all = tabs.getByRole('tab', { name: '全部', exact: true });
-		const yours = tabs.getByRole('tab', { name: '我的', exact: true });
-		const shared = tabs.getByRole('tab', { name: '与你共享', exact: true });
+		const tabs = creator.getByRole('tablist', { name: '资源库' });
+		const artifacts = tabs.getByRole('tab', { name: 'Artifacts', exact: true });
+		const chats = tabs.getByRole('tab', { name: '聊天', exact: true });
 		const panel = creator.getByRole('tabpanel');
-		await expect(all).toHaveAttribute('aria-selected', 'true');
-		await expect(panel).toHaveAccessibleName('全部');
-		await expect(shared).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
-		await expect(navigation).toHaveCSS('height', '28px');
-		await creator.screenshot({ path: info.outputPath('artifacts-filters-zh-CN.png') });
-
-		await all.focus();
+		await expect(tabs.getByRole('tab')).toHaveText(['Artifacts', '聊天', '素材']);
+		await expect(artifacts).toHaveAttribute('aria-selected', 'true');
+		await expect(panel).toHaveAccessibleName('Artifacts');
+		await expect(chats).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
+		await creator.screenshot({ path: info.outputPath('library-zh-CN.png') });
+		await artifacts.focus();
 		await page.keyboard.press('ArrowRight');
-		await expect(yours).toBeFocused();
-		await page.keyboard.press('ArrowRight');
-		await expect(shared).toBeFocused();
-		await expect(all).toHaveAttribute('aria-selected', 'true');
+		await expect(chats).toBeFocused();
+		await expect(artifacts).toHaveAttribute('aria-selected', 'true');
 		await page.keyboard.press('Enter');
-		await expect(shared).toHaveAttribute('aria-selected', 'true');
-		await expect(panel).toHaveAccessibleName('与你共享');
-		await expect(panel).toHaveText('暂无与你共享的作品。');
-		await yours.click();
-		await expect(yours).toHaveAttribute('aria-selected', 'true');
-		await expect(panel).toHaveAccessibleName('我的');
+		await expect(chats).toHaveAttribute('aria-selected', 'true');
+		await expect(panel).toHaveAccessibleName('聊天');
+		await expect(creator.getByRole('searchbox', { name: '搜索聊天' })).toBeVisible();
+		await expect(creator.getByRole('button', { name: '新建聊天' })).toBeVisible();
+		await expect(creator.locator('.ash-new-artifact')).toBeHidden();
+		await page.keyboard.press('ArrowRight');
+		await expect(tabs.getByRole('tab', { name: '素材' })).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(panel).toHaveAccessibleName('素材');
+		await expect(creator.getByRole('searchbox', { name: '搜索素材' })).toBeVisible();
+		await expect(creator.getByRole('button', { name: '导入文件' })).toBeVisible();
+		await expect(creator.getByRole('button', { name: '添加文本' })).toBeVisible();
+		await artifacts.click();
+		await expect(panel).toHaveAccessibleName('Artifacts');
+		await expect(creator.locator('.ash-new-artifact')).toBeVisible();
+		await chats.click();
+		await creator.getByRole('button', { name: '新建聊天' }).click();
+		await expect(creator).toBeHidden();
+		await expect(page.locator('.ash-sessions-native-chat-welcome-heading')).toBeVisible();
+	});
+
+	test('Your library moves creation shortcuts into New and pins the same choices back to Artifacts', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		const library = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true });
+		await library.click();
+		const home = page.locator('.ash-artifacts-home');
+		const cards = home.locator('.ash-new-artifact-button');
+		const trigger = home.getByRole('button', { name: 'New', exact: true });
+		const hide = home.getByRole('button', { name: 'Hide creation shortcuts' });
+		const popup = page.getByRole('dialog', { name: 'Make something new' });
+		const labels = ['Docs', 'Slides', 'Design', 'Sheets', 'Whiteboard', 'Data', 'Motion'];
+		await expect(cards).toHaveText(labels);
+		await expect(trigger).toBeHidden();
+		await home.screenshot({ path: info.outputPath('library-pinned.png') });
+		await hide.press('Enter');
+		await expect(trigger).toBeFocused();
+		await expect(cards).toHaveCount(0);
+		await trigger.press('Enter');
+		await expect(popup.getByRole('button', { name: 'Docs' })).toBeFocused();
+		await expect(popup.locator('.ash-new-artifact-button')).toHaveText(labels);
+		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		await home.screenshot({ path: info.outputPath('library-new.png') });
+		await page.keyboard.press('Escape');
+		await expect(popup).toBeHidden();
+		await expect(trigger).toBeFocused();
+		await page.reload();
+		await page.locator('body[data-ready="true"]').waitFor();
+		await library.click();
+		await expect(trigger).toBeVisible();
+		await expect(cards).toHaveCount(0);
+		await trigger.click();
+		await popup.getByRole('button', { name: 'Pin to page' }).click();
+		await expect(hide).toBeFocused();
+		await expect(cards).toHaveText(labels);
+		await expect(trigger).toBeHidden();
+		await hide.click();
+		await trigger.click();
+		await popup.getByRole('button', { name: 'Slides' }).click();
+		await expect(page.locator('.ash-chat-input-artifact-pill:visible')).toHaveAttribute('data-artifact-kind', 'slides');
+		await library.click();
+		await expect(trigger).toBeVisible();
+		await expect(cards).toHaveCount(0);
+	});
+
+	test('Your library lists project chats once by activity and keeps the two searches separate', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?artifacts&projectCreation&projectRecents=remote');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		const home = page.locator('.ash-artifacts-home');
+		const artifacts = home.getByRole('tab', { name: 'Artifacts' });
+		const chats = home.getByRole('tab', { name: 'Chats' });
+		const search = home.getByRole('searchbox');
+		await search.fill('Slides');
+		await chats.click();
+		await expect(search).toHaveValue('');
+		const rows = home.locator('.ash-project-recent-title');
+		await expect(rows).toHaveText(['Recent chat', 'Older chat']);
+		await expect(home.getByRole('toolbar', { name: 'Artifact actions' })).toBeHidden();
+		await home.screenshot({ path: info.outputPath('library-chats.png') });
+		await search.fill('absent');
+		await expect(home.getByText('No matching chats.')).toBeVisible();
+		await search.fill('RECENT');
+		await expect(rows).toHaveText(['Recent chat']);
+		await artifacts.click();
+		await expect(search).toHaveValue('Slides');
+		await expect(home.locator('.ash-new-artifact')).toBeHidden();
+		await search.fill('');
+		await expect(home.locator('.ash-new-artifact')).toBeVisible();
+		await chats.click();
+		await expect(search).toHaveValue('RECENT');
+		await home.getByRole('button', { name: 'Recent chat', exact: true }).click();
+		await expect(page.locator('body')).toHaveAttribute('data-opened-conversation', 'recent');
 	});
 
 	test('Artifacts refreshes a visible DOCX preview larger than 2 MiB without reopening the file', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?artifacts');
 		await page.locator('body[data-ready="true"]').waitFor();
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('brief', 'Initial brief'));
 		const preview = page.locator('.ash-artifacts-document');
 		await expect(preview).toHaveText('Initial brief');
@@ -623,7 +708,7 @@ suite('sessions browser component', () => {
 		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		const sidebar = page.locator('.ash-sessions-navigation');
-		await sidebar.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
 		const home = page.locator('.ash-artifacts');
 		const sheet = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' });
 		const toolbar = home.getByRole('toolbar', { name: 'Sheets example', exact: true });
@@ -692,7 +777,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?artifacts&artifactExamples');
 		await page.locator('body[data-ready="true"]').waitFor();
-		const home = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true });
+		const home = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true });
 		await home.click();
 		await page.locator('.ash-artifacts-card.data').click();
 		const header = page.locator('.ash-artifact-editor-header:visible');
@@ -730,7 +815,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?artifacts&artifactExamples');
 		await page.locator('body[data-ready="true"]').waitFor();
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		const title = page.locator('.ash-artifact-title-text:visible');
 		await expect(title).toHaveText('Sheets example');
@@ -765,7 +850,7 @@ suite('sessions browser component', () => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await page.goto('/sessions.html?artifacts&artifactExamples&locale=zh-CN');
 		await page.locator('body[data-ready="true"]').waitFor();
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true }).click();
 		const home = page.locator('.ash-artifacts');
 		const menu = page.locator('.ash-artifacts-card-menu');
 		const dialog = page.locator('.ash-dialog[open]');
@@ -812,7 +897,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts');
 		await page.locator('body[data-ready="true"]').waitFor();
 		const sidebar = page.locator('.ash-sessions-navigation');
-		await sidebar.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('brief', 'Brief'));
 		const home = page.locator('.ash-artifacts');
 		const menu = page.locator('.ash-artifacts-card-menu');
@@ -833,7 +918,7 @@ suite('sessions browser component', () => {
 		await pinned.click();
 		await expect(page.locator('.ash-docs-workspace')).toBeVisible();
 		await expect(page.locator('.ash-artifact-title-text:visible')).toHaveText('Edited brief');
-		await sidebar.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
 		await home.getByRole('button', { name: 'More actions for Edited brief', exact: true }).press('Enter');
 		await menu.getByText('Delete…', { exact: true }).click();
 		await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -848,7 +933,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts&artifactExamples&locale=zh-CN');
 		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true }).click();
 		const artifacts = page.locator('.ash-artifacts');
 		const grid = artifacts.locator('.ash-artifacts-work-grid');
 		await expect(grid.locator('.ash-artifacts-document')).toContainText('工作室发布简报');
@@ -889,7 +974,9 @@ suite('sessions browser component', () => {
 		})).toBe(true);
 		await expect(sheet).toContainText('Rui');
 		const table = await sheet.locator('.ash-artifacts-table').elementHandle();
-		await artifacts.getByRole('tab', { name: '我的', exact: true }).click();
+		await artifacts.locator('.ash-artifacts-sort').click();
+		await page.getByRole('menuitem', { name: '所有者', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: '自己', exact: true }).click();
 		expect(await table?.evaluate(element => element.isConnected)).toBe(true);
 	});
 
@@ -898,18 +985,16 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
-		const home = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true });
+		const home = page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true });
 		await home.click();
 		const creator = page.locator('.ash-artifacts');
 		const actions = creator.getByRole('toolbar', { name: '作品操作' });
-		const search = actions.getByRole('button', { name: '搜索作品' });
 		const sort = actions.getByRole('button', { name: /^排序和筛选/u });
 		const views = actions.getByRole('group', { name: '作品视图' });
 		const grid = views.getByRole('button', { name: '网格视图' });
 		const list = views.getByRole('button', { name: '列表视图' });
-		const searchInput = actions.getByRole('searchbox', { name: '搜索作品' });
-		const closeSearch = actions.getByRole('button', { name: '关闭作品搜索' });
-		const panel = creator.getByRole('tabpanel');
+		const searchInput = creator.getByRole('searchbox', { name: '搜索作品' });
+		const panel = creator.locator('.ash-artifacts-results');
 		const createTiles = creator.locator('.ash-new-artifact');
 		await expect(grid).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
 		await expect(list).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
@@ -925,19 +1010,15 @@ suite('sessions browser component', () => {
 		await expect(list).toHaveAttribute('aria-pressed', 'false');
 		await grid.hover();
 		await expect(page.getByRole('tooltip')).toHaveText('网格视图');
-		await creator.getByRole('tab', { name: '我的', exact: true }).click();
-		const empty = panel.getByText(/没有符合当前筛选条件的作品/u);
-		await expect(empty).toBeVisible();
-		expect((await panel.boundingBox())!.height).toBeGreaterThan((await empty.boundingBox())!.height);
+		await expect(searchInput).toBeVisible();
+		await expect(createTiles).toBeVisible();
 
 		for (let count = 0; count < 4; count++) {
 			await page.evaluate(count => window.ashSessionsIntegration.publishArtifactResource(`layout-${count}`, '未命名文档'), count);
 		}
 		const cards = panel.getByRole('button', { name: /^未命名文档/u });
 		await expect(cards).toHaveCount(4);
-		await search.focus();
-		await page.keyboard.press('ArrowRight');
-		await expect(sort).toBeFocused();
+		await sort.focus();
 		await sort.press('Enter');
 		await expect(page.getByRole('menuitem', { name: /排序方式/u })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -945,11 +1026,8 @@ suite('sessions browser component', () => {
 		await expect(grid).toBeFocused();
 		await grid.press('ArrowLeft');
 		await expect(sort).toBeFocused();
-		await search.click();
+		await searchInput.click();
 		await expect(searchInput).toBeFocused();
-		await expect(search).toBeHidden();
-		await expect(actions.locator('.ash-toolbar-search-field')).toBeVisible();
-		await expect(closeSearch.locator('[data-ash-icon-id="close"]')).toBeVisible();
 		await creator.screenshot({ path: info.outputPath('artifacts-search-zh-CN.png'), animations: 'disabled' });
 		await searchInput.fill('no match');
 		await expect(cards).toHaveCount(0);
@@ -957,15 +1035,10 @@ suite('sessions browser component', () => {
 		await expect(searchInput).toBeFocused();
 		await sort.focus();
 		await expect(searchInput).toBeVisible();
-		await closeSearch.click();
-		await expect(search).toHaveAttribute('aria-expanded', 'false');
-		await expect(search).toBeFocused();
-		await expect(searchInput).toBeHidden();
+		await expect(createTiles).toBeHidden();
+		await searchInput.fill('');
 		await expect(cards).toHaveCount(4);
-		await search.press('Enter');
-		await expect(searchInput).toHaveValue('');
-		await searchInput.press('Escape');
-		await expect(search).toBeFocused();
+		await expect(createTiles).toBeVisible();
 		await expect(grid).toHaveAttribute('aria-pressed', 'true');
 		const [first, second, third, fourth] = await cards.evaluateAll(elements => elements.map(card => {
 			const { x, y } = card.getBoundingClientRect();
@@ -996,7 +1069,7 @@ suite('sessions browser component', () => {
 		expect(await createTiles.boundingBox()).toEqual(createBounds);
 		await creator.screenshot({ path: info.outputPath('artifacts-list-zh-CN.png'), animations: 'disabled' });
 		await list.press('ArrowRight');
-		await expect(search).toBeFocused();
+		await expect(sort).toBeFocused();
 		await grid.click();
 		await expect(grid).toHaveAttribute('aria-pressed', 'true');
 		await expect(list).toHaveAttribute('aria-pressed', 'false');
@@ -1013,12 +1086,12 @@ suite('sessions browser component', () => {
 		await expect(sort).toHaveAccessibleName('排序和筛选');
 
 		await page.setViewportSize({ width: 620, height: 860 });
-		await search.click();
+		await searchInput.click();
 		await expect(searchInput).toBeFocused();
 		await creator.screenshot({ path: info.outputPath('artifacts-search-narrow.png'), animations: 'disabled' });
 		expect(await actions.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 		await sort.focus();
-		await expect(searchInput).toBeHidden();
+		await expect(searchInput).toBeVisible();
 		await expect(sort).toBeFocused();
 	});
 
@@ -1348,13 +1421,13 @@ suite('sessions browser component', () => {
 			await expect(dialog).toBeVisible();
 			await expect(dialog.locator('[data-action-id="sessions.newSession"], [data-action-id="sessions.customizeSidebar"]')).toHaveCount(0);
 		};
-		await expect(items).toHaveText(['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Projects', 'Your library', 'Customize', 'More']);
 		await expect(more).toHaveAttribute('aria-haspopup', 'dialog');
 		await expect(more.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'ellipsis');
 		await open();
 		await dialog.getByRole('button', { name: 'Unpin Projects from Sidebar' }).click();
 		await dialog.getByRole('button', { name: 'Customize', exact: true }).press('Alt+ArrowUp');
-		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts', 'More']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Your library', 'More']);
 		await dialog.getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(dialog.getByRole('button', { name: 'Collab', exact: true })).toHaveCount(0);
 		const discussions = dialog.locator('[data-action-id="sessions.open.discussions"]');
@@ -1373,7 +1446,7 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Escape');
 		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Projects', 'Customize', 'More']);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
-		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts', 'More']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Your library', 'More']);
 		await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
 		await expect(page.getByRole('menuitem', { name: 'Navigation Dock' })).toHaveCount(0);
 		await page.getByRole('menuitem', { name: 'Customize Sidebar…' }).click();
@@ -1977,7 +2050,7 @@ suite('sessions browser component', () => {
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
 	});
 
-	for (const [label, selector] of [['Projects', '.ash-projects-view'], ['Artifacts', '.ash-artifacts-home']]) test(`Top navigation retains the chat list when opening ${label} and returning through a saved chat`, async () => {
+	for (const [label, selector] of [['Projects', '.ash-projects-view'], ['Your library', '.ash-artifacts-home']]) test(`Top navigation retains the chat list when opening ${label} and returning through a saved chat`, async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -2102,7 +2175,7 @@ suite('sessions browser component', () => {
 		};
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			for (const [label, selector] of [['Projects', '.ash-projects'], ['Artifacts', '.ash-artifacts'], ['Customize', '.ash-customize']]) {
+			for (const [label, selector] of [['Projects', '.ash-projects'], ['Your library', '.ash-artifacts'], ['Customize', '.ash-customize']]) {
 				await navigation.getByRole('button', { name: label, exact: true }).click();
 				await assertSurface(selector, theme);
 			}
@@ -4488,7 +4561,7 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?artifacts&locale=en');
 		await page.locator('body[data-ready="true"]').waitFor();
 		const sidebar = page.locator('[data-part="sidebar"]');
-		const item = sidebar.getByRole('button', { name: 'Artifacts', exact: true });
+		const item = sidebar.getByRole('button', { name: 'Your library', exact: true });
 		const idle = await item.evaluate(node => getComputedStyle(node).backgroundColor);
 		await item.hover();
 		await expect(item).not.toHaveCSS('background-color', idle);
@@ -5623,7 +5696,7 @@ suite('sessions browser component', () => {
 		const iconColor = (name: string) => button(name).locator('.ash-icon').first().evaluate(icon => getComputedStyle(icon).color);
 		expect(await iconColor('Table')).toBe(await iconColor('Text'));
 		await button('Insert media').click();
-		await expect(page.locator('.ash-artifact-menu').getByRole('menuitem')).toHaveText(['Image', 'Video', 'Embed a video link', 'Artifact']);
+		await expect(page.locator('.ash-artifact-menu').getByRole('menuitem')).toHaveText(['Image', 'Video', 'Embed a video link', 'Artifact', 'From library']);
 		await canvas.screenshot({ path: info.outputPath('slides-media.png') });
 		await page.keyboard.press('Escape');
 		await button('Rectangle').hover();
@@ -5806,7 +5879,7 @@ suite('sessions browser component', () => {
 		await expect(floating).toHaveCount(0);
 		await expect(slides).toBeVisible();
 		expect(await bar.evaluate((node, previous) => node === previous, owner)).toBe(true);
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await expect(bar).toBeHidden();
 		const switcher = page.locator('.ash-window-mode-control');
 		await switcher.getByRole('button', { name: 'Code', exact: true }).click();
@@ -6928,6 +7001,11 @@ suite('sessions browser component', () => {
 		await expect(workspace).toHaveText(expectedName);
 		await expect(workspace).toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
 		const created = list.getByRole('button', { name: expectedName, exact: true });
+		await expect(created).toHaveCount(0);
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		const card = page.locator('.ash-project-card').filter({ has: page.getByRole('button', { name: expectedName, exact: true }) });
+		await card.hover();
+		await card.getByRole('button', { name: chinese ? '置顶项目' : 'Pin project', exact: true }).click();
 		await expect(created.locator('[data-ash-icon-id="clockface"]')).toHaveCSS('color', previewColor);
 	});
 
@@ -7001,11 +7079,6 @@ suite('sessions browser component', () => {
 			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(created).toHaveCount(0);
-		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-		const card = page.locator('.ash-project-card').filter({ has: page.getByRole('button', { name: expectedName, exact: true }) });
-		await card.hover();
-		await card.getByRole('button', { name: chinese ? '置顶项目' : 'Pin project', exact: true }).click();
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			await page.locator('.ash-projects-view .ash-catalog-header').getByRole('button', { name: locale === 'zh-CN' ? '新建项目' : 'New project', exact: true }).click();
 			const field = page.locator('.ash-project-details-form .ash-input-box-multiline');

@@ -215,6 +215,7 @@ export class SlidesView extends Disposable {
 
 	get enabled() { return !this.pages.isPresenting && this.contexts.contextMatchesRules(active); }
 	get scale() { return this.editor.pageTransform.scale; }
+	get isGrid() { return !!this.grid.get() && !!this.pages.selectedId; }
 
 	scroll(wheel: IMouseWheelEvent): void {
 		if (!this.pages.isPresenting && (!this.enabled || this.grid.get())) return;
@@ -273,7 +274,7 @@ export class SlidesView extends Disposable {
 	}
 
 	private refresh(): void {
-		const showGrid = !!this.grid.get() && !!this.pages.selectedId;
+		const showGrid = this.isGrid;
 		const showStrip = !!this.thumbnails.get();
 		this.editor.domNode.classList.toggle('ash-slides-grid', showGrid);
 		this.strip.setLayout(showGrid, showStrip);

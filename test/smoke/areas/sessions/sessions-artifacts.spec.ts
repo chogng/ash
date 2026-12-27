@@ -70,7 +70,7 @@ test.describe('Artifacts conversation ownership', () => {
 		const agents = await workbench.openAgentsWindow(target.kind);
 		const mode = agents.locator('.ash-window-mode-control');
 		await mode.getByRole('button', { name: 'Code', exact: true }).click();
-		const creationPage = agents.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+		const creationPage = agents.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 		await expect(creationPage).toHaveCount(0);
 		await agents.locator('.ash-sessions-list-item').filter({ hasText: title }).click();
 		const entry = artifacts(agents);
@@ -254,7 +254,7 @@ test.describe('Artifacts conversation ownership', () => {
 						await commands.runCommand(artifact.command);
 					} else {
 						await modeButton('Ash').click();
-						await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+						await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 						await page.locator(`.ash-artifacts-card.sheet[data-artifact-workspace="sheet:${sheetId}"]`).press('Enter');
 					}
 					const body = page.locator(artifact.body);
@@ -328,7 +328,7 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const selectors = ['[data-part="sidebar"]', '[data-part="sessions"]', '[data-part="editor"]:not(.ash-sessions-chat-grid)', '[data-part="auxiliarybar"].ash-desktop-auxiliarybar'];
 	const parts = await Promise.all(selectors.map(selector => page.locator(selector).elementHandle()));
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 	const creatorNavigation = page.locator('.ash-artifacts-home');
 	await expect(creatorNavigation).toBeVisible();
 	const sidebarContent = page.locator('[data-part="sidebar"] [data-view-container-id]:visible');
@@ -343,8 +343,8 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 	await new QuickAccess(page).runCommand('sessions.artifacts.toggleDetails');
 	await expect(page.locator('[data-part="auxiliarybar"]')).toContainText('Page');
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await expect(navigation.getByRole('button', { name: 'Artifacts', exact: true })).toHaveAttribute('aria-current', 'page');
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
+	await expect(navigation.getByRole('button', { name: 'Your library', exact: true })).toHaveAttribute('aria-current', 'page');
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	expect(await sidebarContent.evaluate((element, retained) => element === retained, retainedSidebar)).toBe(true);
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).focus();
@@ -369,7 +369,7 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 
 test('Sessions Artifacts retains Design and Slides canvases independently', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	const creator = page.locator('.ash-artifacts:visible');
 	const artifactHeader = page.locator('.ash-artifact-editor-header:visible');
 	await expect(creator.locator('.ash-new-artifact-button')).toHaveCount(7);
@@ -399,7 +399,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await canvas.press('+');
 	const world = canvas.locator('.ash-canvas-world');
 	const transform = await world.evaluate(element => (element as HTMLElement).style.transform);
-	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	await artifacts.click();
 	await expect(artifactHeader).toHaveCount(0);
 	await expect(artifacts).toBeFocused();
@@ -421,7 +421,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await expect.poll(() => world.evaluate(element => (element as HTMLElement).style.transform)).toBe(transform);
 	await canvas.press('ControlOrMeta+z');
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(0);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.setViewportSize({ width: 620, height: 860 });
 	await expect(creator).toHaveClass(/narrow/);
 	const tiles = creator.locator('.ash-new-artifact-button');
@@ -447,7 +447,7 @@ test('Sessions Artifacts resets side panel widths and retains them across page c
 		await expect.poll(async () => Math.abs(await page.evaluate(() => window.innerWidth) - contentWidth)).toBeLessThanOrEqual(1);
 	};
 	await resize(1440);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await new QuickAccess(page).runCommand('workbench.sessions.sidebar.designLayers');
 	await new QuickAccess(page).runCommand('sessions.artifacts.toggleDetails');
@@ -490,7 +490,7 @@ test('Sessions Artifacts resets side panel widths and retains them across page c
 	await leftSash.dblclick();
 	await rightSash.dblclick();
 	await expect.poll(panelWidths).toEqual(initialWidths);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await expect.poll(panelWidths).toEqual(initialWidths);
 	await leftSash.focus();
@@ -510,7 +510,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	({ workbench, application } = await restartWorkbench());
 	const page = await workbench.openAgentsWindow(target.kind);
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+	const artifacts = navigation.getByRole('button', { name: '资源库', exact: true });
 	const creator = page.locator('.ash-artifacts');
 	const home = creator.locator('.ash-artifacts-home');
 	const header = page.locator('.ash-artifact-editor-header:visible');
@@ -521,10 +521,10 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 		['sessions.open.projects', 'projects'],
 		['sessions.open.customize', 'briefcase'],
 	] as const;
-	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
+	await expect(artifacts.locator('.ash-icon-library')).toBeVisible();
 	await artifacts.click();
 	await expect(artifacts).toHaveAttribute('aria-current', 'page');
-	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
+	await expect(artifacts.locator('.ash-icon-library')).toBeVisible();
 	for (const [id, outline] of entries) {
 		const entry = navigation.locator(`[data-action-id="${id}"] .ash-sessions-activity-item`);
 		await expect(entry).toHaveAccessibleName(/\S/u);
@@ -546,7 +546,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	}
 	for (const title of ['文档', '幻灯片', '设计']) { await expect(home.getByRole('button', { name: title, exact: true })).toBeVisible(); }
 	await home.getByRole('button', { name: '幻灯片', exact: true }).press('Alt+F1');
-	await expect(help).toHaveValue(/Artifacts 导航返回首页/u);
+	await expect(help).toHaveValue(/点击「资源库」可返回目录/u);
 	await page.keyboard.press('Escape');
 	await commands.runCommand('sessions.artifacts.open.slides');
 	const pages = creator.getByRole('combobox', { name: '页面', exact: true });
@@ -593,7 +593,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 
 test('Sessions Design vector booleans keep editable operands, holes, history and exported paths', async ({ target, workbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	let properties = page.locator('[data-part="auxiliarybar"]');
@@ -652,7 +652,7 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 
 test('Sessions Design edits four gradient types, canvas stops and paint stacks through save and reopen', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -691,7 +691,7 @@ test('Sessions Design edits four gradient types, canvas stops and paint stacks t
 
 test('Sessions Design smooths corners and preserves aligned strokes around holes through outlining and reopen', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -732,7 +732,7 @@ test('Sessions Design smooths corners and preserves aligned strokes around holes
 
 test('Sessions Design edits independent arrow endpoints, preserves network endpoints and outlines exported tips', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -773,7 +773,7 @@ test('Sessions Design edits independent arrow endpoints, preserves network endpo
 
 test('Sessions Design rounds editable nodes and previews signed offsets with holes and undo', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -821,7 +821,7 @@ test('Sessions Design rounds editable nodes and previews signed offsets with hol
 
 test('Sessions Design variable width supports canvas points, numeric editing, outlining and persistence', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -863,7 +863,7 @@ test('Sessions Design variable width supports canvas points, numeric editing, ou
 
 test('Sessions Design branches shared vector nodes and paints network regions', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	await canvas.press('p');
@@ -898,7 +898,7 @@ test('Sessions Design branches shared vector nodes and paints network regions', 
 
 test('Sessions Design connects crossings, merges anchors and previews simplification with atomic undo', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	await canvas.press('p');
@@ -947,7 +947,7 @@ test('Sessions Design connects crossings, merges anchors and previews simplifica
 
 test('Sessions Design resolves overlapping lines, self-crossing cubics and tangent contacts', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click(); await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click(); await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	const nodes = properties.getByRole('combobox', { name: 'Path node', exact: true }), segments = properties.getByRole('combobox', { name: 'Network segment', exact: true });
 	const draw = async (points: { x: number; y: number; }[], closed = false): Promise<void> => {
@@ -991,7 +991,7 @@ test('Sessions Design resolves overlapping lines, self-crossing cubics and tange
 
 test('Sessions Design converts shaped variable-font text to editable outlines and restores text with undo', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
@@ -1070,7 +1070,7 @@ async function reopenOutlinedDesign(page: Page, name: string, application?: Play
 
 test('Sessions Design keeps rich outline colors, truncation and font failures atomic across save and reopen', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	await page.evaluate(() => Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: async () => { throw new DOMException('Denied', 'NotAllowedError'); } }));
@@ -1104,7 +1104,7 @@ test('Sessions Design keeps rich outline colors, truncation and font failures at
 
 test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo and persistence', { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -1155,7 +1155,7 @@ test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo 
 for (const type of ['layer-blur', 'background-blur'] as const) {
 	test(`Sessions Design progressive ${type} interpolates pixels and preserves editing, persistence and export`, { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 		const properties = page.locator('[data-part="auxiliarybar"]');
@@ -1299,7 +1299,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 			dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
 		}, path);
 		let page = await workbench.openAgentsWindow(target.kind);
-		const openArtifacts = (page: Page) => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		const openArtifacts = (page: Page) => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 		await openArtifacts(page);
 		await page.locator(`[data-artifact-workspace="canvas:${id}"]`).press('Enter');
 		const workspace = page.locator('[data-artifact-mode="slides"]:visible');
@@ -1385,7 +1385,9 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(page.locator('[data-part="sessions"] .stanza-editor:visible'))
 			.toContainText('Keep this unsent draft while opening the artifact.');
 		await openArtifacts(page);
-		await page.getByRole('tab', { name: 'Yours', exact: true }).click();
+		await page.locator('.ash-artifacts-sort').click();
+		await page.getByRole('menuitem', { name: 'Owner', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: 'You', exact: true }).click();
 		const card = page.locator('.ash-artifacts-card.slides[data-artifact-workspace]').filter({ hasText: 'Studio launch' });
 		await expect(card).toHaveCount(1);
 		expect(await card.getAttribute('data-artifact-workspace')).not.toBe(`canvas:${snapshot.documentId}`);
@@ -1400,7 +1402,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 
 test('Sessions Design automatically retains an untitled draft across window reopen without save confirmation', async ({ target, workbench, application }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await expect(page.locator('.ash-artifact-editor-header:visible h1')).toHaveText('Untitled design');
@@ -1422,7 +1424,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	expect(menu).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Save a copy', enabled: true }), expect.objectContaining({ label: 'Export SVG', enabled: true })]));
 	await page.screenshot({ path: testInfo.outputPath('design-autosaved-draft.png') });
 	page = await workbench.reopenAgentsWindow(application, page);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await expect(canvas.locator('.ash-sessions-design-shapes > rect[data-shape-id]')).toHaveAttribute('data-shape-id', id!);
@@ -1431,7 +1433,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	const movedX = await canvas.locator('.ash-sessions-design-shapes > rect[data-shape-id]').getAttribute('x');
 	if (target.kind === 'browser') { await expect(canvas).not.toHaveClass(/\bdirty\b/u); }
 	page = await workbench.reopenAgentsWindow(application, page);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await expect(canvas.locator('.ash-sessions-design-shapes > rect[data-shape-id]')).toHaveAttribute('x', movedX!);
@@ -1449,7 +1451,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 
 test('Sessions Design color widgets edit page backgrounds and fills and restore them after closing', async ({ application, target, workbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
 	let properties = page.locator('[data-part="auxiliarybar"]');
@@ -1481,7 +1483,7 @@ test('Sessions Design color widgets edit page backgrounds and fills and restore 
 	await page.screenshot({ path: testInfo.outputPath('fill-color-widget.png') });
 	if (target.kind === 'browser') { await expect(canvas).not.toHaveClass(/\bdirty\b/u); }
 	page = await workbench.reopenAgentsWindow(application, page);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	properties = page.locator('[data-part="auxiliarybar"]');

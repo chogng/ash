@@ -3,7 +3,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { artifactDraftProvider } from '../common/artifactDraftService.js';
-import type { CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { ArtifactCaller, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
@@ -36,7 +36,7 @@ export async function openChatArtifact(accessor: ServicesAccessor, sessionId: st
 }
 
 /** A creation request is local to this thread and remains pending across clarification turns. */
-export async function createChatArtifact(accessor: ServicesAccessor, request: CreateArtifactOperation, sessionId: string, threadId: string, turnId: string, signal: AbortSignal): Promise<ArtifactSessionBinding> {
+export async function createChatArtifact(accessor: ServicesAccessor, request: CreateArtifactOperation, sessionId: string, threadId: string, turnId: string, signal: AbortSignal, caller?: ArtifactCaller): Promise<ArtifactSessionBinding> {
 	const storage = accessor.get(IStorageService);
 	const contexts = accessor.get(IContextKeyService);
 	const view = accessor.get(ISessionsService);
@@ -47,7 +47,7 @@ export async function createChatArtifact(accessor: ServicesAccessor, request: Cr
 	signal.throwIfAborted();
 	if (!eligible() || !isArtifactName(title)) throw new Error(localize('sessions.artifacts.invalidCreation', 'Check the selected artifact type and title before creating it.'));
 	const provider = artifactDraftProvider(kind);
-	const draft = await provider.create(accessor, content, title);
+	const draft = await provider.create(accessor, content, title, caller);
 	const binding: ArtifactSessionBinding = { resource: draft.resource, kind, sessionId, threadId, owner: 'chat', creation: { id: generateUuid(), title, turnId } };
 	try {
 		signal.throwIfAborted();

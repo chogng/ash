@@ -81,6 +81,7 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         | AppTool::FireConfetti
         | AppTool::CreateArtifact
         | AppTool::ReadBoundArtifact
+        | AppTool::SearchSlideAssets
         | AppTool::EditBoundDocument
         | AppTool::ReadBoundData
         | AppTool::EditBoundData
@@ -285,6 +286,10 @@ fn tool_parameters(tool: AppTool) -> Value {
             "content": inline_schema::<ArtifactInitialContent>()
         }),
         AppTool::EditBoundDocument => return artifacts::edit_parameters::<ArtifactDocumentEdit>(),
+        AppTool::SearchSlideAssets => json!({
+            "query": {"type":"string","maxLength":256,"description":"Filter by item title, collection or text. Use an empty string to browse."},
+            "offset": {"type":"integer","minimum":0,"description":"Start at zero, then use nextOffset for the same query."}
+        }),
         AppTool::ReadBoundData => {
             json!({"offset":{"type":"integer","minimum":0,"description":"Start at zero, then pass nextOffset from the preceding Data page."}})
         }

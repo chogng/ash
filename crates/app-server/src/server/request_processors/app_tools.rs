@@ -508,6 +508,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 content,
             },
             AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
+            AppToolOperation::SearchSlideAssets { query, offset } => {
+                AppHostOperation::SearchSlideAssets { query, offset }
+            }
             AppToolOperation::ReadBoundData { offset } => {
                 AppHostOperation::ReadBoundData { offset }
             }
@@ -700,7 +703,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             .find(|turn| turn.turn_id == context.turn_id)
             .and_then(|turn| turn.tool_profile.as_ref()?.artifact());
         if let AppHostOperation::CreateArtifact { kind, .. } = &host_operation
-            && !matches!(artifact, Some(ash_protocol::ArtifactIntent::Create { kind: requested }) if kind == requested)
+            && !matches!(artifact, Some(ash_protocol::ArtifactIntent::Create { kind: requested, .. }) if kind == requested)
         {
             return Err(CoreError::Policy(
                 "Artifact creation does not match the submitted intent".into(),

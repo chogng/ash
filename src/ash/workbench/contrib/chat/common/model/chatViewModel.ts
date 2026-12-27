@@ -209,6 +209,7 @@ function artifactToolActivity(tool: IChatToolInvocation, boundArtifactKind: Chat
 	if (!isAshArtifactTool(tool)) return undefined;
 	const active = tool.streaming || tool.executionStarted || tool.output.length > 0;
 	switch (tool.call.name) {
+		case 'search_slide_assets':
 		case 'read_bound_artifact':
 		case 'read_bound_data':
 			return !tool.streaming && (tool.executionStarted || tool.output.length > 0) ? 'reading' : undefined;

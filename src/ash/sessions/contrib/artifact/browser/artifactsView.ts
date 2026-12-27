@@ -6,22 +6,21 @@ import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, getWindow, h, stopEvent, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
+import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun, autorunWithStore } from '../../../../base/common/observable.js';
+import { autorun, autorunWithStore, observableValue } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
-import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactCatalogToolbar } from './artifactCatalogToolbar.js';
+import { LibraryCatalogToolbar } from './artifactCatalogToolbar.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactFoldersKey, folderSearchViewItem } from './artifactFolders.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -33,10 +32,15 @@ import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSo
 import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
+import { SavedAssetsView } from './savedAssetsView.js';
 import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { RecentChats } from '../../projects/browser/views/projectRecents.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 
-type ArtifactFilter = 'all' | 'yours' | 'shared';
+type LibraryTab = 'artifacts' | 'chats' | 'assets';
 
 const pages = new WeakMap<Element, ArtifactsView>();
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
@@ -51,12 +55,17 @@ export class ArtifactsView extends EditorPane {
 	private artifactsDomNode!: HTMLElement;
 	private readonly artifactCards = this._register(new DisposableStore());
 	private resultsDirty = true;
-	private catalogToolbar!: ArtifactCatalogToolbar;
+	private catalogToolbar!: LibraryCatalogToolbar;
 	private readonly catalog: ArtifactCatalog;
 	private readonly cardActions: ArtifactCardActions;
 	private openCardMenu: SubmenuEntryActionViewItem | undefined;
-	private filters!: TabList<ArtifactFilter>;
-	private tabs!: readonly TabListItem<ArtifactFilter>[];
+	private tab: LibraryTab = 'artifacts';
+	private creation!: NewArtifactWidget;
+	private artifactSearch!: SessionsSearchBox;
+	private readonly chatsVisible = observableValue(this, false);
+	private chatResults!: HTMLElement;
+	private savedAssets?: SavedAssetsView;
+	private assetResults!: HTMLElement;
 	private sort: ArtifactSort = 'modified';
 	private descending = true;
 	private owner: ArtifactOwner = 'anyone';
@@ -64,7 +73,6 @@ export class ArtifactsView extends EditorPane {
 	private readonly displayedPreviews = new Map<string, { content: Element; version: string | number | undefined; }>();
 	private readonly dateTimer = this._register(new IntervalTimer());
 	private dates: { element: HTMLTimeElement; timestamp: number | undefined; prefix: string; }[] = [];
-	private filter: ArtifactFilter = 'all';
 	private returnToCard: string | undefined;
 
 	constructor(
@@ -96,40 +104,73 @@ export class ArtifactsView extends EditorPane {
 		super.create(parent);
 		const { ownerDocument } = parent;
 		const { instantiation, contextKeys, accessibleViews } = this;
-		const title = localize('sessions.artifacts.title', 'Artifacts');
+		const title = localize('sessions.library.title', 'Your library');
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
 		parent.append(this.domNode);
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
 		const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Artifacts);
 		if (hint) { this.domNode.setAttribute('aria-description', hint); }
-		const { column, toolbar, scroll } = createCatalogPage(this.domNode, title);
+		const { column, header, toolbar, scroll } = createCatalogPage(this.domNode, title);
 		this._register(scroll).element.classList.add('ash-artifacts-home');
 		const panelId = artifactResultsIds.nextId();
-		const filterTabs = [
-			{ id: 'all', label: localize('sessions.artifacts.all', 'All') },
-			{ id: 'yours', label: localize('sessions.artifacts.yours', 'Yours') },
-			{ id: 'shared', label: localize('sessions.artifacts.shared', 'Shared with you') },
-		] as const;
-		const tabs = this.tabs = filterTabs.map(tab => ({ ...tab, value: tab.id, tabId: `${panelId}-${tab.id}`, panelId }));
-		const filters = this.filters = this._register(new TabList<ArtifactFilter>(toolbar, {
-			ariaLabel: localize('sessions.artifacts.filters', 'Artifact ownership'),
-			presentation: 'navigation',
-			onActivate: filter => {
-				this.filter = filter;
-				this.owner = filter === 'yours' ? 'you' : 'anyone';
-				filters.setTabs(tabs, filter);
-				this.artifactsDomNode.setAttribute('aria-labelledby', `${panelId}-${filter}`);
-				this.renderArtifacts();
-			},
+		const tabs = ([
+			{ id: 'artifacts', label: localize('sessions.artifacts.title', 'Artifacts') },
+			{ id: 'chats', label: localize('sessions.list.chats', 'Chats') },
+			{ id: 'assets', label: localize('sessions.assets.title', 'Assets') },
+		] as const).map(tab => ({ ...tab, value: tab.id, tabId: `${panelId}-${tab.id}`, panelId }));
+		const panel = h(ownerDocument, 'div', { className: 'ash-library-panel', attributes: { id: panelId, role: 'tabpanel' } });
+		const searches = h(ownerDocument, 'div', { className: 'ash-library-search' });
+		header.insertBefore(searches, toolbar);
+		const search = (label: string) => this._register(new SessionsSearchBox(searches, label, { ariaControls: panelId }));
+		this.artifactSearch = search(localize('sessions.artifacts.search', 'Search artifacts'));
+		const chatSearch = search(localize('sessions.library.searchChats', 'Search chats'));
+		const assetSearch = search(localize('sessions.assets.search', 'Search assets'));
+		const navigation = this._register(new TabList<LibraryTab>(toolbar, {
+			ariaLabel: title, presentation: 'underline', onActivate: tab => selectTab(tab),
 		}));
-		filters.setTabs(tabs, this.filter);
-		const introduction = h(ownerDocument, 'h2', { className: 'ash-artifacts-introduction' }, localize('sessions.artifacts.introduction', 'Make something new'));
-		const creation = this._register(instantiation.createInstance(NewArtifactWidget, ownerDocument));
-		this.artifactsDomNode = h(ownerDocument, 'section', { className: 'ash-artifacts-results', attributes: { id: panelId, role: 'tabpanel', 'aria-labelledby': `${panelId}-${this.filter}`, 'aria-live': 'polite' } });
-		this.catalogToolbar = this._register(instantiation.createInstance(ArtifactCatalogToolbar, toolbar, this.artifactsDomNode, () => this.getCatalogActions()));
-		this._register(this.catalogToolbar.search.onDidChange(() => this.renderArtifacts()));
-		column.append(introduction, creation.domNode, this.artifactsDomNode);
+		navigation.element.classList.add('ash-catalog-tabs');
+		const actions = h(ownerDocument, 'div', { className: 'ash-library-actions' });
+		toolbar.append(actions);
+		const tools = h(ownerDocument, 'div', { className: 'ash-library-tools' });
+		const assetTools = h(ownerDocument, 'div', { className: 'ash-library-tools', properties: { hidden: true } });
+		actions.append(tools, assetTools);
+		const newChat = this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.add, label: localize('sessions.library.newChat', 'New chat'),
+			onClick: () => void this.commands.executeCommand('sessions.newSession').catch(error => this.notifications.error(error)),
+		}));
+		this.artifactsDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-results', attributes: { id: artifactResultsIds.nextId(), 'aria-live': 'polite' } });
+		this.catalogToolbar = this._register(instantiation.createInstance(LibraryCatalogToolbar, tools, this.artifactsDomNode, () => this.getCatalogActions()));
+		this.creation = this._register(instantiation.createInstance(NewArtifactWidget, tools));
+		this._register(this.artifactSearch.onDidChange(() => this.renderArtifacts()));
+		const artifacts = h(ownerDocument, 'div', {}, this.creation.domNode, this.artifactsDomNode);
+		this.chatResults = h(ownerDocument, 'div', { className: 'ash-library-chats' });
+		this.assetResults = h(ownerDocument, 'div');
+		panel.append(artifacts, this.chatResults, this.assetResults);
+		column.append(panel);
+		this.createChats(chatSearch, scroll.scrollableElement);
+		const selectTab = (tab: LibraryTab) => {
+			this.tab = tab;
+			const chats = tab === 'chats';
+			navigation.setTabs(tabs, tab);
+			panel.setAttribute('aria-labelledby', `${panelId}-${tab}`);
+			tools.hidden = artifacts.hidden = this.artifactSearch.element.hidden = tab !== 'artifacts';
+			newChat.element.hidden = this.chatResults.hidden = chatSearch.element.hidden = !chats;
+			this.assetResults.hidden = assetSearch.element.hidden = tab !== 'assets';
+			if (tab === 'assets' && !this.savedAssets) {
+				this.savedAssets = this._register(instantiation.createInstance(SavedAssetsView, this.assetResults, { search: assetSearch, tools: assetTools }, undefined));
+			}
+			this.savedAssets?.setVisible(tab === 'assets' && this.isVisible());
+			this.chatsVisible.set(chats && this.isVisible());
+			if (tab !== 'artifacts') {
+				this.creation.hide();
+				this.catalogToolbar.hide();
+				this.openCardMenu?.hide();
+			} else if (this.resultsDirty) {
+				this.renderArtifacts();
+			}
+		};
+		selectTab(this.tab);
 		this._register(autorun(reader => {
 			this.catalog.cards.read(reader);
 			for (const source of this.catalogSources) {
@@ -137,6 +178,36 @@ export class ArtifactsView extends EditorPane {
 				source.error?.read(reader);
 			}
 			this.renderArtifacts();
+		}));
+	}
+
+	private createChats(search: SessionsSearchBox, viewport: HTMLElement): void {
+		const { ownerDocument } = viewport;
+		const message = h(ownerDocument, 'p', { className: 'ash-artifacts-empty', attributes: { role: 'status' } });
+		const rows = h(ownerDocument, 'div');
+		this.chatResults.append(rows, message);
+		const query = observableValue(this, '');
+		this._register(search.onDidChange(value => query.set(value.trim().toLocaleLowerCase())));
+		this._register(autorunWithStore((reader, store) => {
+			if (!this.chatsVisible.read(reader)) return;
+			const model = this.instantiation.get(IChatWorkspaceListModel);
+			store.add(model.attach(getWindow(viewport), () => this.chatsVisible.get()));
+			const list = store.add(this.instantiation.createInstance(RecentChats, rows));
+			store.add(autorun(r => {
+				const snapshot = model.snapshot.read(r);
+				const filter = query.read(r);
+				// Pinned, grouped and project rows can all point to the same conversation.
+				const chats = snapshot.sections.flatMap(section => [...section.rows, ...section.projects.flatMap(project => project.rows)]);
+				chats.push(...(snapshot.forkEntries ?? []));
+				const matches = chats.filter(chat => chat.title.toLocaleLowerCase().includes(filter));
+				list.setRows(matches);
+				message.hidden = matches.length > 0;
+				message.textContent = snapshot.loading ? localize('sessions.library.loadingChats', 'Loading chats…')
+					: filter ? localize('sessions.library.noMatches', 'No matching chats.') : localize('sessions.library.noChats', 'Your chats will appear here.');
+			}));
+			store.add(addDisposableListener(viewport, 'scroll', () => {
+				if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 100) model.loadMore?.();
+			}));
 		}));
 	}
 
@@ -171,12 +242,7 @@ export class ArtifactsView extends EditorPane {
 		return [
 			new SubmenuAction('artifacts.sortBy', localize('sessions.artifacts.sortBy', 'Sort by'), sort),
 			new SubmenuAction('artifacts.owner', localize('sessions.artifacts.owner', 'Owner'), owner.map(([value, label]) =>
-				choice(`artifacts.owner.${value}`, label, this.owner === value, () => {
-					this.owner = value;
-					this.filter = value === 'you' ? 'yours' : 'all';
-					this.filters.setTabs(this.tabs, this.filter);
-					this.artifactsDomNode.setAttribute('aria-labelledby', this.tabs.find(tab => tab.value === this.filter)!.tabId);
-				}))),
+				choice(`artifacts.owner.${value}`, label, this.owner === value, () => { this.owner = value; }))),
 			new SubmenuAction('artifacts.type', localize('sessions.artifacts.type', 'Type'), [
 				typeChoice('any', localize('sessions.artifacts.anyType', 'Any')),
 				...chatCreationKinds.map(kind => typeChoice(kind, getArtifactTitle(kind))),
@@ -185,9 +251,7 @@ export class ArtifactsView extends EditorPane {
 			new Separator(),
 			{
 				id: 'artifacts.reset', tooltip: '', label: localize('sessions.artifacts.resetFilters', 'Reset filters'), enabled: true, run: () => {
-					this.sort = 'modified'; this.descending = true; this.owner = 'anyone'; this.filter = 'all'; this.catalogToolbar.search.inputElement.value = '';
-					this.filters.setTabs(this.tabs, this.filter);
-					this.artifactsDomNode.setAttribute('aria-labelledby', this.tabs[0].tabId);
+					this.sort = 'modified'; this.descending = true; this.owner = 'anyone'; this.artifactSearch.inputElement.value = '';
 					this.kind = 'any';
 					this.renderArtifacts();
 				}
@@ -250,7 +314,6 @@ export class ArtifactsView extends EditorPane {
 	}
 
 	private filteredCards(): readonly ArtifactCard[] {
-		if (this.filter === 'shared') return [];
 		const folders = this.cardActions.folders.membership();
 		const cards = this.catalog.cards.get().map(card => {
 			const folder = folders.get(artifactCardId(card));
@@ -258,11 +321,11 @@ export class ArtifactsView extends EditorPane {
 		});
 		return selectArtifactCards(cards, {
 			sort: this.sort, descending: this.descending, owner: this.owner, kind: this.kind,
-		}, this.catalogToolbar.search.value);
+		}, this.artifactSearch.value);
 	}
 
 	private renderArtifacts(): void {
-		this.resultsDirty = !this.isVisible();
+		this.resultsDirty = !this.isVisible() || this.tab !== 'artifacts';
 		if (this.resultsDirty) return;
 		const active = this.domNode.ownerDocument.activeElement;
 		const focusedItem = this.artifactsDomNode.contains(active) ? active?.closest('.ash-artifacts-item') : undefined;
@@ -273,11 +336,12 @@ export class ArtifactsView extends EditorPane {
 		this.dates = [];
 		const hasFilters = this.owner !== 'anyone' || this.kind !== 'any';
 		this.catalogToolbar.setFiltered(hasFilters);
+		this.creation.setFiltered(hasFilters || !!this.artifactSearch.value.trim());
 		this.artifactsDomNode.replaceChildren();
 		const cards = this.filteredCards();
-		const restoring = this.filter !== 'shared' && this.catalogSources.some(source => source.isRestoring?.get());
+		const restoring = this.catalogSources.some(source => source.isRestoring?.get());
 		this.artifactsDomNode.setAttribute('aria-busy', String(restoring));
-		for (const source of this.filter === 'shared' ? [] : this.catalogSources) {
+		for (const source of this.catalogSources) {
 			const error = source.error?.get();
 			if (error) this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty', attributes: { role: 'status' } }, error));
 		}
@@ -301,8 +365,8 @@ export class ArtifactsView extends EditorPane {
 			}
 			this.observePreviews(previews);
 		} else {
-			const message = restoring ? localize('sessions.artifacts.loading', 'Loading artifacts…') : this.filter === 'shared' ? localize('sessions.artifacts.noShared', 'No artifacts have been shared with you.')
-				: this.catalogToolbar.search.value.trim() || hasFilters ? localize('sessions.artifacts.noMatches', 'No artifacts match these filters.') : localize('sessions.artifacts.empty', 'Your work will appear here.');
+			const message = restoring ? localize('sessions.artifacts.loading', 'Loading artifacts…')
+				: this.artifactSearch.value.trim() || hasFilters ? localize('sessions.artifacts.noMatches', 'No artifacts match these filters.') : localize('sessions.artifacts.empty', 'Your work will appear here.');
 			this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty' }, message));
 		}
 		if (focusedCard) {
@@ -386,8 +450,11 @@ export class ArtifactsView extends EditorPane {
 
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
+		this.chatsVisible.set(visible && this.tab === 'chats');
+		this.savedAssets?.setVisible(visible && this.tab === 'assets');
 		if (!visible) {
 			this.draftTarget = undefined;
+			this.creation.hide();
 			this.catalogToolbar.hide();
 			this.openCardMenu?.hide();
 		}
@@ -403,6 +470,10 @@ export class ArtifactsView extends EditorPane {
 		this.domNode.classList.toggle('compact', dimension.width < 420);
 	}
 	public override focus(): void {
+		if (this.tab !== 'artifacts') {
+			this.domNode.focus();
+			return;
+		}
 		const key = this.returnToCard;
 		this.returnToCard = undefined;
 		const card = key ? Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-id]'))
@@ -411,8 +482,11 @@ export class ArtifactsView extends EditorPane {
 	}
 	public getWorkspaceAccessibilityHelp(): undefined { return undefined; }
 	public getAccessibleContent(): string {
+		if (this.tab === 'assets') return [localize('sessions.assets.title', 'Assets'), this.assetResults.innerText].join('\n');
+		if (this.tab === 'chats') return [localize('sessions.list.chats', 'Chats'), this.chatResults.innerText].join('\n');
 		const cards = this.filteredCards();
-		return [localize('sessions.artifacts.title', 'Artifacts'), ...chatCreationKinds.map(getArtifactTitle), ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
+		const shortcuts = this.creation.domNode.hidden ? [localize('sessions.library.new', 'New')] : chatCreationKinds.map(getArtifactTitle);
+		return [localize('sessions.artifacts.title', 'Artifacts'), ...shortcuts, ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
 	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode?.remove(); }
 }

@@ -1,4 +1,4 @@
-import type { ArtifactHostOperation, ArtifactHostResult, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { localize } from '../../../../nls.js';
@@ -28,6 +28,7 @@ export function artifactUnavailable(): Error {
 }
 
 export interface ArtifactEditContext {
+	readonly caller?: ArtifactCaller;
 	readonly resource: URI;
 	readonly signal: AbortSignal;
 	readonly createdThisTurn: boolean;
@@ -38,7 +39,7 @@ export interface ArtifactEditContext {
 interface ArtifactDraftProvider {
 	/** Keep any temporary working copy alive until the operation finishes. */
 	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
-	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string): Promise<{ resource: URI; discard(): Promise<void>; }>;
+	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string, caller?: ArtifactCaller): Promise<{ resource: URI; discard(): Promise<void>; }>;
 	open(commands: ICommandService, resource: URI, title: string): Promise<unknown>;
 }
 

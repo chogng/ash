@@ -41,6 +41,15 @@ class SlidesWorkspace extends CanvasWorkspace {
 		const showPages = ContextKeyExpr.and(activeSlide, slidesThumbnails.isEqualTo(false));
 		for (const { run, ...desc } of [
 			{
+				id: 'sessions.artifacts.slides.assets', title: localize2('sessions.assets.title', 'Assets'), icon: Lxicon.library,
+				precondition: ContextKeyExpr.and(editable, HasSlides.isEqualTo(true)), menu: { ...menu, order: 3 },
+				run: (workspace: SlidesWorkspace) => {
+					const showSlide = workspace.view.isGrid;
+					if (showSlide) workspace.view.run('one');
+					workspace.tools.toggleAssets(showSlide ? true : undefined);
+				},
+			},
+			{
 				id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.add,
 				precondition: editable, menu: { ...menu, order: 0 },
 				run: (workspace: SlidesWorkspace) => workspace.layouts.addSlide(),
@@ -73,7 +82,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 		const tools = this.tools = this.editor.getContribution<SlidesTools>(SlidesTools.id)!;
 		this.editor.usePageView({ pages: this.pages, add: () => this.layouts.addSlide(), scroll: wheel => this.view.scroll(wheel) });
 		this.view = this._register(new SlidesView(this.editor, this.pages, contextKeyService));
-		this.layouts = tools.attachPages(this.pages, (children, group) => {
+		this.layouts = tools.attachPages(this.pages, this.contentDomNode, (children, group) => {
 			this.view.run('one');
 			this.pages.select(this.addFrame(1280, 720, children, group));
 		});
@@ -93,7 +102,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 					}, { ...options, iconOnly: false, indicator: 'visible' });
 				}
 				if (action instanceof MenuItemAction) {
-					if (action.id === 'sessions.artifacts.slides.add') return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
+					if (action.id === 'sessions.artifacts.slides.add' || action.id === 'sessions.artifacts.slides.assets') return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
 					if (action.id === 'sessions.artifacts.slides.pages') return new CanvasPageActionViewItem(action, this.pages);
 				}
 				return undefined;
@@ -154,7 +163,7 @@ class SlidesWorkspace extends CanvasWorkspace {
 
 registerCanvasDocumentOptions('slides', {
 	suggestTitle: document => document.shapes.find(shape => shape.kind === 'frame' && shape.name?.trim())?.name,
-	toolsHelp: () => localize('sessions.artifacts.slides.toolsHelp', 'Use the bottom toolbar to insert text, media, tables and shapes. Open Shape tools and use the arrow keys to choose a shape. Enter selects it and Escape closes the menu. The main button reuses the last shape. Choose Text <keybinding:sessions.artifacts.slides.text>, Rectangle <keybinding:sessions.artifacts.slides.rectangle>, Rounded rectangle <keybinding:sessions.artifacts.slides.roundedRectangle>, Ellipse <keybinding:sessions.artifacts.slides.ellipse>, Line <keybinding:sessions.artifacts.slides.line> or Connector <keybinding:sessions.artifacts.slides.connector>, then click or drag on the slide. Escape returns to selection. Ask Ash adds the selected content or current slide text to the chat draft.'),
+	toolsHelp: () => localize('sessions.artifacts.slides.toolsHelp', 'Use the bottom toolbar to insert text, media, tables and shapes. Open Assets or choose From library under Insert media. Drag a saved asset onto the slide or activate its card to insert a copy. Drop an image on another image to replace it. Choose a collection and pin it to this presentation to see it first when Assets reopens. Switching collections leaves the pin in place. Allow Ash to use the pinned collection in the presentation chat, or type @ to choose collections, images or text for a single message. Open Shape tools and use the arrow keys to choose a shape. Enter selects it and Escape closes the menu. The main button reuses the last shape. Choose Text <keybinding:sessions.artifacts.slides.text>, Rectangle <keybinding:sessions.artifacts.slides.rectangle>, Rounded rectangle <keybinding:sessions.artifacts.slides.roundedRectangle>, Ellipse <keybinding:sessions.artifacts.slides.ellipse>, Line <keybinding:sessions.artifacts.slides.line> or Connector <keybinding:sessions.artifacts.slides.connector>, then click or drag on the slide. Escape returns to selection. Ask Ash adds the selected content or current slide text to the chat draft.'),
 	packageRequiredMessage: localize2('sessions.artifacts.slides.openPackage', 'Choose an Ash Slides file package (.ash-design).'),
 	copy: {
 		title: localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy'),

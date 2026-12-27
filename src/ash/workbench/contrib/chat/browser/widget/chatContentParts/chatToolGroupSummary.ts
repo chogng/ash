@@ -242,7 +242,7 @@ function summarizeCalls(calls: IChatToolGroup['calls']): string {
 }
 
 export function isArtifactTool({ call }: IChatToolInvocation): boolean {
-	return ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_sheet', 'read_bound_data', 'edit_bound_data', 'edit_bound_canvas'].includes(call.name)
+	return ['create_artifact', 'search_slide_assets', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_sheet', 'read_bound_data', 'edit_bound_data', 'edit_bound_canvas'].includes(call.name)
 		&& !!call.binding?.sourceChain.some(source => source.type === 'product' && source.component === 'ash-app-tools');
 }
 
@@ -260,6 +260,7 @@ function groupLabel(tool: IChatToolInvocation): NonNullable<IChatToolInvocation[
 		}
 		switch (call.name) {
 			case 'create_artifact': return { action: done ? localize('chat.tool.created', 'Created an artifact') : localize('chat.tool.creating', 'Creating an artifact'), target: title };
+			case 'search_slide_assets': return { action: done ? localize('chat.tool.searchedAssets', 'Searched slide assets') : localize('chat.tool.searchingAssets', 'Searching slide assets') };
 			case 'read_bound_data':
 			case 'read_bound_artifact': return { action: done ? localize('chat.tool.readArtifact', 'Read an artifact') : localize('chat.tool.readingArtifact', 'Reading an artifact'), target: title };
 			case 'edit_bound_document':

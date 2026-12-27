@@ -4455,6 +4455,75 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	await assert.rejects(read(), /no bound artifact/u);
 });
 
+test('Slides chat inserts authorized library originals and editable text in new and existing slide frames', async () => {
+	using fixture = new AutoSaveFixture();
+	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
+	const { ISlideAssetAccess, SlideAssetAccess } = await import('../../contrib/artifact/browser/slideAssetAccess.js');
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRroAAAAASUVORK5CYII=', 'base64');
+	const image = {
+		id: generateUuid(), title: 'Coast.png', kind: 'image' as const, width: 1, height: 1,
+		blob: new Blob([new Uint8Array(bytes)]), mediaType: 'image/png' as const, pinned: false, addedAt: 1,
+	};
+	const other = { ...image, id: generateUuid(), title: 'Other.png' };
+	const group = { name: 'Trip', id: 'trip', assetIds: new Set([image.id]) };
+	const pins = new Map<string, string>();
+	using access = new SlideAssetAccess({
+		onDidChange: AshEvent.None,
+		snapshot: async () => ({ assets: [image, other], collections: [group], pins }),
+	}, { confirm: async () => ({ confirmed: true }) });
+	fixture.child.registerInstance(ISlideAssetAccess, access);
+	const tools = fixture.child.createInstance(ArtifactHost);
+	const signal = new AbortController().signal;
+	const target = { sessionId: 'session', threadId: 'main' };
+	const grant = await access.prepare(target, 'Use @「Coast.png」', signal);
+	const parent = generateUuid();
+	const bounds = { x: 0, y: 0, width: 320, height: 180 };
+	const photo = (asset: string) => ({ type: 'add' as const, id: generateUuid(), parent, shape: { kind: 'libraryImage' as const, bounds, asset } });
+	const created = await fixture.child.invokeFunction(artifactDraftProvider('slides').create, {
+		type: 'canvas', edits: [
+			{ type: 'add', id: parent, shape: { kind: 'frame', bounds, fill: '#ffffff', clip: true } },
+			photo(image.id),
+		]
+	}, 'Trip', { ...target, turnId: 'new', artifact: { type: 'create', kind: 'slides', slideAssets: grant } });
+	const document = await canvases.resolve(created.resource);
+	assert.ok(document);
+	const verifyImage = () => {
+		assert.equal(document.model.value.assets.length, 1);
+		assert.equal(document.model.value.assets[0].id, image.id);
+		assert.deepEqual(Buffer.from(document.readMedia(document.model.value.assets[0].versions[0])), bytes);
+	};
+	verifyImage();
+	const documentId = document.model.value.documentId;
+	const bindingId = 'bound';
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: document.resource, kind: 'slides', bindingId });
+	pins.set(documentId, group.id);
+	await access.toggle(documentId, group);
+	const slideAssets = await access.prepare({ ...target, bindingId, documentId }, 'Edit the slide', signal);
+	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind: 'slides', origin: 'chat', bindingId, slideAssets } as const };
+	const read = await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; };
+	const before = document.model.value;
+	await assert.rejects(tools.execute(caller, { type: 'editBoundCanvas', revision: read.revision, edits: [photo(other.id)] }, signal), /unavailable/u);
+	assert.equal(document.model.value, before);
+	await tools.execute(caller, {
+		type: 'editBoundCanvas', revision: read.revision, edits: [
+			photo(image.id),
+			{ type: 'add', id: generateUuid(), parent, shape: { kind: 'text', bounds, text: 'Editable', font: 20, fill: '#000000' } },
+		]
+	}, signal);
+	verifyImage();
+	const slide = document.model.value.shapes[0];
+	assert.ok(slide.kind === 'frame');
+	assert.deepEqual(slide.children.map(child => child.kind), ['image', 'image', 'text']);
+	assert.ok(slide.children[2].kind === 'text' && slide.children[2].text === 'Editable');
+	group.assetIds.clear();
+	await assert.rejects(access.images(caller, new Set([image.id])), /unavailable/u);
+	verifyImage();
+});
+
 test('Bound artifact tools preserve the canvas identity across all creation types', async () => {
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');

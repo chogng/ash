@@ -34,7 +34,7 @@ import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessio
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
-type MediaTarget = CanvasPoint | { readonly placeholderId: string; };
+type MediaTarget = CanvasPoint | { readonly placeholderId: string; } | { readonly imageId: string; };
 
 function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
 	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
@@ -49,6 +49,8 @@ interface CanvasInput {
 	readonly id: string;
 	readonly resource: URI;
 	readonly shapes?: readonly CanvasShape[];
+	readonly assets?: readonly CanvasAsset[];
+	readonly media?: ReadonlyMap<string, Uint8Array>;
 	readonly title?: string;
 }
 
@@ -138,7 +140,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.mode = typeof input === 'string' ? input : canvasModes[input.kind];
 		this.model = this._register(new CanvasModel(this.mode, measureCanvasText));
 		if (this.artifact?.shapes) {
-			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id, title: this.artifact.title }));
+			if (this.artifact.media) this.installMedia(this.artifact.media);
+			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id, title: this.artifact.title }, this.artifact.assets));
 		}
 		this.resource = URI.from({
 			scheme: 'ash-artifacts',
@@ -237,8 +240,12 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 		}
 		// The persisted baseline and its media remain available to Revert after backup recovery.
-		for (const [key, bytes] of media) { this.media.set(key, bytes); }
+		this.installMedia(media);
 		this.model.replace(document);
+	}
+
+	public installMedia(media: ReadonlyMap<string, Uint8Array>): void {
+		for (const [key, bytes] of media) { this.media.set(key, bytes); }
 	}
 
 	public readMedia(version: CanvasAssetVersion | CanvasVideoSource): Uint8Array {
@@ -309,6 +316,16 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return this.runImageImport(token => this.placeImage(metadata, center, token));
 	}
 
+	public insertImageCopy(image: { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; }, target: MediaTarget): Promise<string | undefined> {
+		return this.runImageImport(async token => {
+			const bytes = new Uint8Array(await image.blob.arrayBuffer());
+			const sha256 = await hashCanvasMedia(bytes);
+			return this.insertMedia(image.id, image.title, {
+				id: image.id, width: image.width, height: image.height, mediaType: image.mediaType, sha256, path: `assets/${sha256}`,
+			}, bytes, target, token);
+		});
+	}
+
 	public async insertSnapshot(source: CanvasWorkingCopy, center: CanvasPoint): Promise<string | undefined> {
 		await source.ready;
 		return this.runImageImport(async token => {
@@ -363,7 +380,11 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const image = { kind: 'image' as const, assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, fill: '#ffffff' };
 		const commands = new DocumentCommands(this.model);
 		let shape: CanvasShape;
-		if ('placeholderId' in target) {
+		if ('imageId' in target) {
+			const previous = flattenCanvasShapes(this.model.value.shapes).find(shape => shape.id === target.imageId);
+			if (previous?.kind !== 'image') return undefined;
+			shape = { ...previous, assetId: asset.id, assetVersionId: version.id };
+		} else if ('placeholderId' in target) {
 			const placeholder = flattenCanvasShapes(this.model.value.shapes).find(shape => shape.id === target.placeholderId);
 			if (placeholder?.kind !== 'rectangle' || !placeholder.imagePlaceholder) { return undefined; }
 			const { imagePlaceholder: _, ...geometry } = placeholder;
@@ -376,7 +397,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 		this.media.set(version.sha256, bytes);
 		if (version.video && video) { this.media.set(version.video.sha256, video); }
-		if ('placeholderId' in target) { commands.updateShapes([shape], assets); }
+		if ('placeholderId' in target || 'imageId' in target) { commands.updateShapes([shape], assets); }
 		else { commands.insertShape(shape, assets); }
 		this.changeEmitter.fire({ message: localize('sessions.design.imageImported', 'Imported {0}', asset.name) });
 		return shape.id;

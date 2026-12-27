@@ -685,7 +685,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await expect(activeChat().locator('.ash-chat-input-project-pill.has-project')).toHaveCount(0);
 		await expect(activeChat().locator('.ash-chat-input-model-action')).toHaveText(model.model);
 		await sendNewChat(new Editor(activeChat()), 'Start an independent conversation.');
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-new-artifact-button[data-creation-kind="docs"]').click();
 		await expect(activeChat().locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'docs');
 		await expect(activeChat().locator('.ash-chat-input-model-action')).toHaveText(model.model);

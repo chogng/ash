@@ -3,6 +3,8 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { encodeImageAsPng } from '../../mediaPreview/browser/imageEncoder.js';
 
+export const saveChatImageToLibrary = 'sessions.library.saveChatImage';
+
 /** Use the loaded bytes or decoded local image while the click still grants clipboard access. */
 export function copyChatImage(accessor: ServicesAccessor, image: HTMLImageElement, data: Blob | undefined): Promise<void> {
 	const clipboard = accessor.get(IClipboardService);

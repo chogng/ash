@@ -70,17 +70,39 @@
 	place-content: center;
 	height: 100%;
 }
+.ash-artifacts .ash-catalog-toolbar {
+	flex-basis: 100%;
+}
+.ash-artifacts .ash-catalog-header {
+	row-gap: var(--ash-spacing-size160);
+	margin-bottom: var(--ash-spacing-size240);
+}
+.ash-library-search {
+	width: min(240px, 100%);
+	min-width: 0;
+	margin-inline-start: auto;
+}
+.ash-library-search > [hidden],
+.ash-library-actions > [hidden] {
+	display: none;
+}
+.ash-library-tools {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size120);
+}
+.ash-library-chats .ash-project-recent {
+	height: var(--ash-spacing-size400);
+}
+.ash-library-chats .ash-project-recent time {
+	font-size: var(--ash-fontSize-label1);
+}
 .ash-artifacts-actions {
 	--ash-actionBar-gap: var(--ash-spacing-size80);
 
 	align-items: center;
-}
-.ash-artifacts-introduction {
-	margin: 0 0 var(--ash-spacing-size160);
-	font-size: var(--ash-fontSize-body1);
-	font-weight: var(--ash-fontWeight-regular);
-	line-height: 1.5;
-	color: var(--ash-description-foreground);
 }
 .ash-artifacts
 	.ash-catalog-scroll
@@ -93,7 +115,6 @@
 	flex-direction: column;
 	flex: 1 0 auto;
 	gap: var(--ash-spacing-size200);
-	margin-top: var(--ash-spacing-size400);
 }
 .ash-artifacts-work-grid {
 	display: grid;
@@ -331,7 +352,7 @@
 	color: var(--ash-description-foreground);
 	line-height: 1.5;
 }
-.ash-artifacts.compact .ash-artifacts-actions {
+.ash-artifacts.compact .ash-library-search {
 	width: 100%;
 }
 .ash-artifacts.compact .ash-artifacts-card-detail {
@@ -349,10 +370,12 @@
 	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
 	--ash-description-foreground: var(--ash-foreground);
 }
-.ash-artifacts-sort {
+.ash-artifacts-sort,
+.ash-assets-filter {
 	position: relative;
 }
-.ash-artifacts-actions.filtered .ash-artifacts-sort::after {
+.ash-artifacts-actions.filtered
+	:is(.ash-artifacts-sort, .ash-assets-filter)::after {
 	position: absolute;
 	inset-block-start: var(--ash-spacing-size40);
 	inset-inline-end: var(--ash-spacing-size40);

@@ -1,0 +1,31 @@
+.ash-slide-asset-reference {
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	padding-inline: var(--ash-spacing-size60);
+	margin-block-end: var(--ash-spacing-size40);
+}
+
+.ash-slide-asset-reference > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-slide-asset-reference .ash-button {
+	flex-shrink: 0;
+	max-width: 100%;
+}
+
+.ash-chat-input-adaptive:not(.expanded) > .ash-slide-asset-reference {
+	grid-column: 1 / -1;
+}
+
+@container (max-width: 540px) {
+	.ash-chat-input-adaptive > .ash-slide-asset-reference {
+		grid-column: 1 / -1;
+	}
+}

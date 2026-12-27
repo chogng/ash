@@ -90,10 +90,10 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(quick.element.locator('.ash-quick-pick-row-description').getByText('workbench.action.document.new', { exact: true })).toHaveCount(1);
 		await quick.close();
 		const navigation = page.locator('.ash-sessions-activity-content');
-		const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+		const artifacts = navigation.getByRole('button', { name: locale === 'en' ? 'Your library' : '资源库', exact: true });
 		await artifacts.click();
 		await expect(artifacts).toHaveAttribute('aria-current', 'page');
-		await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
+		await expect(artifacts.locator('.ash-icon-library')).toBeVisible();
 		await quick.runCommand('workbench.action.document.new');
 		const docs = page.locator('[data-editor-tool="artifacts"] .ash-docs-workspace:visible');
 		const row = page.locator('[data-editor-tool="artifacts"] .ash-editor-group-header:has(.ash-artifact-editor-header:visible)');

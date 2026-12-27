@@ -23,7 +23,8 @@ import { EditorPanes } from '../../../../../browser/editor.js';
 import type { IEditorPane } from '../../../../../common/editor.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ChatImageReveal, type IChatImageRevealOrigin } from '../../attachments/chatImageReveal.js';
-import { copyChatImage } from '../../chatImageActions.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { copyChatImage, saveChatImageToLibrary } from '../../chatImageActions.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
@@ -70,6 +71,7 @@ class MediaRow extends Disposable {
 	public readonly media: HTMLElement;
 	public readonly downloadButton: Button;
 	public readonly copyButton: Button | undefined;
+	public readonly saveButton: Button | undefined;
 	public blob: Blob | undefined;
 	public readonly preview = this._register(new MutableDisposable<IWebviewElement | IEditorPane>());
 	public readonly objectUrl = this._register(new MutableDisposable());
@@ -134,6 +136,10 @@ class MediaRow extends Disposable {
 		if (image) {
 			this.copyButton = addButton(localize('chat.media.copyImage', 'Copy image'));
 			this.copyButton.hidden = true;
+			if (CommandsRegistry.hasCommand(saveChatImageToLibrary)) {
+				this.saveButton = addButton(localize('chat.media.saveToLibrary', 'Save to library'));
+				this.saveButton.hidden = true;
+			}
 		}
 		this._register(toDisposable(() => {
 			this.controller.abort();
@@ -227,6 +233,20 @@ export class ChatAttachmentsContentPart extends Disposable {
 						current.downloadButton.busy = false;
 					}
 				}));
+				if (row.saveButton) {
+					const save = row.saveButton;
+					row.resources.add(save.onDidClick(async () => {
+						if (!current.blob || save.hidden) return;
+						save.busy = true;
+						try {
+							await this.instantiation.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(
+								saveChatImageToLibrary, current.blob, mediaName(current.part, !!current.imageTrigger),
+							));
+						} finally {
+							if (!current.isDisposed) save.busy = false;
+						}
+					}));
+				}
 				if (row.copyButton) {
 					const button = row.copyButton;
 					const image = row.media as HTMLImageElement;
@@ -246,6 +266,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 					}));
 				}
 				row.resources.add(addDisposableListener(row.media, 'load', event => {
+					if (current.saveButton) current.saveButton.hidden = !current.blob || !['image/png', 'image/jpeg', 'image/webp'].includes(current.blob.type);
 					current.imageReveal.value?.reveal(event.timeStamp);
 					if (current.imageTrigger) {
 						current.imageTrigger.hidden = false;
@@ -266,6 +287,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 					current.imageReveal.clear();
 					if (current.imageTrigger) current.imageTrigger.hidden = true;
 					if (current.copyButton) current.copyButton.hidden = true;
+					if (current.saveButton) current.saveButton.hidden = true;
 					if (current.imageContainer) {
 						current.media.hidden = true;
 						current.openButton.hidden = current.downloadButton.hidden = true;

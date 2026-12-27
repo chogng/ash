@@ -1,3 +1,39 @@
+.ash-creation-shortcuts {
+	margin-bottom: var(--ash-spacing-size400);
+}
+.ash-creation-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	margin-bottom: var(--ash-spacing-size120);
+	color: var(--ash-description-foreground);
+}
+.ash-artifacts-introduction {
+	margin: 0;
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-regular);
+	line-height: 1.5;
+}
+.ash-creation-popup {
+	box-sizing: border-box;
+	width: min(448px, 100vw - var(--ash-spacing-size240));
+	padding: var(--ash-spacing-size160);
+}
+.ash-creation-popup .ash-artifacts-introduction {
+	color: var(--ash-foreground);
+	font-weight: var(--ash-fontWeight-medium);
+}
+.ash-creation-popup .ash-creation-grid {
+	--ash-new-artifact-preview-height: 64px;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
+	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
+}
+.ash-creation-grid .ash-new-artifact-illustration > .ash-icon {
+	--ash-icon-font-size: 32px;
+}
 .ash-new-artifact {
 	--ash-new-artifact-preview-height: 84px;
 	--ash-scroll-pager-control-top: calc(

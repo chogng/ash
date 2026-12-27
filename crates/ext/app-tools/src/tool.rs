@@ -126,6 +126,10 @@ pub enum AppToolOperation {
         content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
+    SearchSlideAssets {
+        query: String,
+        offset: u32,
+    },
     ReadBoundData {
         offset: u32,
     },
@@ -357,6 +361,7 @@ impl AppToolService {
             return Err(CoreError::Policy(message.into()));
         }
         let operation = Self::operation(call)?;
+        let slide_assets = matches!(operation, AppToolOperation::SearchSlideAssets { .. });
         let needs_instructions = matches!(
             operation,
             AppToolOperation::CreateArtifact { .. }
@@ -367,6 +372,9 @@ impl AppToolService {
             .host
             .execute_async(operation, &context, cancellation)
             .await?;
+        if slide_assets {
+            return artifacts::slide_asset_output(result);
+        }
         if needs_instructions {
             artifacts::add_instructions(&mut result)?;
         }
@@ -425,6 +433,11 @@ impl AppToolService {
                 artifacts::validate_creation(*kind, content)?;
             }
             AppToolOperation::ReadBoundArtifact {} | AppToolOperation::ReadBoundData { .. } => {}
+            AppToolOperation::SearchSlideAssets { query, .. } => {
+                if query.chars().count() > 256 {
+                    return Err(CoreError::Policy("Slide asset query is too long".into()));
+                }
+            }
             AppToolOperation::EditBoundData { revision, edits } => {
                 artifacts::validate(revision, edits)?
             }

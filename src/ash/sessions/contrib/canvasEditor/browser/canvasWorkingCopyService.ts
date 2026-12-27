@@ -1,3 +1,4 @@
+import type { CanvasAsset } from '../common/model/canvasDocument.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
@@ -29,7 +30,7 @@ export interface ICanvasWorkingCopyService {
 	resolveArtifactDocument(id: string): Promise<CanvasWorkingCopy | undefined>;
 	getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy;
 	loadArtifactDocuments(): Promise<void>;
-	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string): CanvasWorkingCopy;
+	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>): CanvasWorkingCopy;
 	deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void>;
 }
 
@@ -125,10 +126,10 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		}
 	}
 
-	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string): CanvasWorkingCopy {
+	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>): CanvasWorkingCopy {
 		const id = generateUuid();
 		const resource = this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
-		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title });
+		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title, assets, media });
 		this.addArtifactDocument(id, document);
 		if (!shapes.length) registerUntitledArtifact(this.storage, document.resource, () => {
 			if (document.isDirty || document.isBusy || document.needsSaveRetry || document.savedRevision) return false;

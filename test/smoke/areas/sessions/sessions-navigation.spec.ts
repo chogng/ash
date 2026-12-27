@@ -158,8 +158,8 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 		await expect(button).toBeFocused();
 	};
 	await openPage('Projects', '.ash-projects');
-	await openPage('Artifacts', '.ash-artifacts-home');
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).press('Enter');
+	await openPage('Your library', '.ash-artifacts-home');
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).press('Enter');
 	await expect(page.locator('.ash-artifacts')).toBeFocused();
 	if (target.appServerMode !== 'disabled') {
 		await openPage('Scheduled', '[data-custom-view-id="sessions.customView.scheduled"]');
@@ -400,7 +400,7 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 
 test('Artifacts creation cards select a toolbar icon without saving a blank artifact', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	const home = page.locator('.ash-artifacts-home');
 	const sessions = page.locator('[data-part="sessions"]');
 	const conversation = new Editor(sessions.locator(':is(.chat-composer, .native-chat-composer):visible'));
@@ -436,7 +436,9 @@ test('Artifacts creation cards select a toolbar icon without saving a blank arti
 	await expect(conversation.input).toBeFocused();
 	await conversation.waitForEditorContents(text => text === 'Animate this draft');
 	await artifacts.click();
-	await home.getByRole('tab', { name: 'Yours', exact: true }).press('Enter');
+	await page.locator('.ash-artifacts-sort').click();
+	await page.getByRole('menuitem', { name: 'Owner', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitemradio', { name: 'You', exact: true }).click();
 	await expect(home.locator('.ash-artifacts-card')).toHaveCount(0);
 });
 
@@ -447,9 +449,9 @@ test('Artifacts creation cards show Chinese keyboard help and the selected Chat 
 	await input.press('Enter');
 	await expect(workbench.page.locator('html')).toHaveAttribute('lang', /^zh/i);
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '资源库', exact: true }).click();
 	const cards = page.locator('.ash-new-artifact');
-	await expect(cards.locator('.ash-new-artifact-button')).toHaveText(['文档', '幻灯片', '设计', '电子表格', '白板', '数据', '动效']);
+	await expect(cards.locator('.ash-new-artifact-button')).toHaveText(['文档', '幻灯片', '设计', '电子表格', '白板', '数据可视化', '动效']);
 	const motion = cards.getByRole('button', { name: '动效', exact: true });
 	await motion.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/首次保存作品内容后打开编辑器/u);
@@ -468,7 +470,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.setViewportSize({ width: 1440, height: 860 });
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+	const artifacts = navigation.getByRole('button', { name: 'Your library', exact: true });
 	const editor = page.locator('[data-part="editor"] [data-editor-tool="artifacts"]');
 	const titlebar = page.locator('[data-part="titlebar"]');
 	const header = editor.locator('.ash-artifact-editor-header:visible');
@@ -598,7 +600,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 			} finally { database.close(); }
 		}, value)).toBe(true);
 	};
-	const openArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	const openArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	const openDraft = async (kind: string) => {
 		await page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
 	};
@@ -664,7 +666,9 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 	page = await workbench.reopenAgentsWindow(application, page);
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
-		await page.getByRole('tab', { name: 'Yours', exact: true }).press('Enter');
+		await page.locator('.ash-artifacts-sort').click();
+		await page.getByRole('menuitem', { name: 'Owner', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: 'You', exact: true }).click();
 		if (kind === 'sheet' && target.appServerMode === 'required' && 'windows' in application) {
 			await pin().click();
 			await expect(title()).toHaveText('Budget sheet');
@@ -698,7 +702,7 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	const sidebar = page.locator('[data-part="sidebar"]');
 	const conversations = sidebar.locator('.ash-sessions-navigation-view');
 	await expect(conversations).toBeVisible();
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 	const home = page.locator('.ash-artifacts-home');
 	await expect(home).toBeVisible();
 	await expect(page.locator('.ash-artifact-editor-header:visible')).toHaveCount(0);
@@ -725,16 +729,14 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await expect(preview).toHaveCSS('transform', 'none');
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-editor-tabs')).toBeHidden();
-	await home.getByRole('tab', { name: 'All', exact: true }).focus();
+	await home.getByRole('tab', { name: 'Artifacts', exact: true }).focus();
 	await page.keyboard.press('ArrowRight');
-	await expect(home.getByRole('tab', { name: 'Yours', exact: true })).toBeFocused();
-	await page.keyboard.press('ArrowRight');
-	const shared = home.getByRole('tab', { name: 'Shared with you', exact: true });
-	await expect(shared).toBeFocused();
+	const chats = home.getByRole('tab', { name: 'Chats', exact: true });
+	await expect(chats).toBeFocused();
 	await page.keyboard.press('Enter');
-	await expect(shared).toHaveAttribute('aria-selected', 'true');
-	await expect(home.getByText('No artifacts have been shared with you.')).toBeVisible();
-	await home.getByRole('tab', { name: 'All', exact: true }).click();
+	await expect(chats).toHaveAttribute('aria-selected', 'true');
+	await expect(tiles.first()).toBeHidden();
+	await home.getByRole('tab', { name: 'Artifacts', exact: true }).click();
 	const design = home.getByRole('button', { name: 'Design', exact: true });
 	await design.focus();
 	await page.keyboard.press('Alt+F1');
@@ -742,13 +744,14 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await page.keyboard.press('Escape');
 	await expect(design).toBeFocused();
 	await page.screenshot({ path: testInfo.outputPath('artifacts-home.png') });
-	await home.getByRole('tab', { name: 'Yours', exact: true }).click();
+	await page.locator('.ash-artifacts-sort').click();
+	await page.getByRole('menuitem', { name: 'Owner', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitemradio', { name: 'You', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await canvas.press('r');
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 	await expect(home.locator('.ash-artifacts-card')).toHaveCount(1);
-	await home.getByRole('button', { name: 'Search artifacts', exact: true }).click();
 	await home.getByRole('searchbox').fill('missing_artifact');
 	await expect(home.locator('.ash-artifacts-card')).toHaveCount(0);
 	await expect(home.getByText('No artifacts match these filters.')).toBeVisible();
@@ -757,25 +760,25 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await expect(home.locator('.ash-artifacts-results')).toHaveClass(/list-view/);
 	await home.locator('.ash-artifacts-card').click();
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 	const quick = new QuickAccess(page);
 	await quick.runCommand('workbench.action.document.new');
 	const paragraph = page.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
 	await paragraph.click();
 	await page.keyboard.insertText('Retained artifact document');
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 	await expect(home.locator('.ash-artifacts-card')).toHaveCount(2);
 	await home.locator('.ash-artifacts-card.docs').click();
 	await expect(paragraph).toHaveText('Retained artifact document');
-	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.setViewportSize({ width: 620, height: 860 });
 	await expect.poll(() => home.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 	await page.screenshot({ path: testInfo.outputPath('artifacts-narrow.png') });
 });
 
-test('Artifacts keeps creation and ownership controls legible across themes', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
+test('Your library keeps creation shortcuts and tabs legible across themes', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	for (const [label, id] of [['Ash Dark', 'ash-dark'], ['Ash High Contrast Dark', 'ash-high-contrast-dark'], ['Ash High Contrast Light', 'ash-high-contrast-light']] as const) {
 		await workbench.quickaccess.runCommand('workbench.action.selectTheme');
 		const picker = workbench.page.locator('.ash-quick-pick').getByRole('combobox');
@@ -784,7 +787,7 @@ test('Artifacts keeps creation and ownership controls legible across themes', { 
 		await expect(workbench.page.locator('.ash-quick-pick')).toHaveCount(0);
 		await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
 		const home = page.locator('.ash-artifacts-home');
-		await expect(home.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(home.getByRole('tab', { name: 'Artifacts', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(home.locator('.ash-new-artifact-button')).toHaveCount(7);
 		for (const illustration of await home.locator('.ash-new-artifact-button > .ash-new-artifact-illustration').all()) {
 			await expect(illustration).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
@@ -804,7 +807,7 @@ test('Sessions pages keep Code tabs separate and retain dirty files and Design s
 	const page = await new Workbench(code).switchAgentWindowMode('chat');
 	await page.setViewportSize({ width: 1440, height: 860 });
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+	const creator = navigation.getByRole('button', { name: 'Your library', exact: true });
 	const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
 	await creator.click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
@@ -848,7 +851,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const trace = navigation.getByRole('button', { name: /^(?:Trace|Agent Debug Logs)$/ });
 	await expect(trace).toHaveCount(0);
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
-	const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+	const creator = navigation.getByRole('button', { name: 'Your library', exact: true });
 	const editor = new Editor(page.locator('.ash-native-chat-widget:visible'));
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText('Retain the navigation draft');

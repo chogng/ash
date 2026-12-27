@@ -29,6 +29,7 @@ import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../..
 import { sessionNameLabel, validateSessionName } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { sessionListProjectActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import { IProjectDialogService } from '../projectDialogService.js';
+import './recentChats.css';
 
 interface RecentItem extends IDisposable {
 	readonly element: HTMLElement;
@@ -37,14 +38,42 @@ interface RecentItem extends IDisposable {
 }
 
 export class ProjectRecents extends Disposable {
+	constructor(
+		parent: HTMLElement, id: string,
+		@IChatWorkspaceListModel chats: IChatWorkspaceListModel,
+		@IInstantiationService instantiation: IInstantiationService,
+	) {
+		super();
+		const document = parent.ownerDocument;
+		const label = localize('sessions.list.recents', 'Recents');
+		const section = h(document, 'section', { className: 'ash-projects-recents', attributes: { 'aria-label': label } },
+			h(document, 'h2', {}, label));
+		parent.append(section);
+		const items = h(document, 'div');
+		section.append(items);
+		const list = this._register(instantiation.createInstance(RecentChats, items));
+		const moreButton = this._register(new MutableDisposable<Button>());
+		this._register(autorun(reader => {
+			const project = chats.snapshot.read(reader).sections.flatMap(section => section.projects).find(project => project.key === id);
+			const more = project?.history ?? (project?.loadMore ? {
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: project.loadMore,
+			} : undefined);
+			section.hidden = !project?.rows.length && !more;
+			list.setRows(project?.rows ?? []);
+			moreButton.value = more ? new Button(section, { ...defaultButtonStyles, presentation: 'quiet', label: more.label, onClick: more.action }) : undefined;
+		}));
+	}
+}
+
+/** Keep chat identity, keyboard focus and the conversation menu across catalog updates. */
+export class RecentChats extends Disposable {
 	private readonly rows = this._register(new DisposableMap<string, RecentItem>());
 	private readonly menu = this._register(new MutableDisposable<DisposableStore>());
 	private readonly editing = this._register(new MutableDisposable<DisposableStore>());
 	private readonly formatter = new Intl.RelativeTimeFormat(getNLSLanguage(), { numeric: 'auto' });
 
 	constructor(
-		parent: HTMLElement, id: string,
-		@IChatWorkspaceListModel chats: IChatWorkspaceListModel,
+		private readonly section: HTMLElement,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IMenuService private readonly menus: IMenuService,
 		@ICommandService private readonly commands: ICommandService,
@@ -56,40 +85,27 @@ export class ProjectRecents extends Disposable {
 		@IProjectDialogService private readonly dialogs: IProjectDialogService,
 	) {
 		super();
-		const document = parent.ownerDocument;
-		const label = localize('sessions.list.recents', 'Recents');
-		const section = h(document, 'section', { className: 'ash-projects-recents', attributes: { 'aria-label': label } });
-		const heading = h(document, 'h2', {}, label);
-		section.append(heading);
-		parent.append(section);
-		const moreButton = this._register(new MutableDisposable<Button>());
 		const window = getWindow(section);
 		const timer = window.setInterval(() => {
 			const now = Date.now();
 			for (const [, item] of this.rows) item.updateTime(now);
 		}, 60_000);
 		this._register(toDisposable(() => window.clearInterval(timer)));
-		this._register(autorun(reader => {
-			const project = chats.snapshot.read(reader).sections.flatMap(section => section.projects).find(project => project.key === id);
-			const activity = (row: SessionsCatalogRow) => row.updatedAt ?? row.createdAt ?? 0;
-			const rows = new Map((project?.rows ?? []).map(row => [row.id, row]));
-			const more = project?.history ?? (project?.loadMore ? {
-				label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: project.loadMore,
-			} : undefined);
-			section.hidden = !rows.size && !more;
-			for (const key of this.rows.keys()) {
-				if (!rows.has(key)) this.rows.deleteAndDispose(key);
-			}
-			let previous: HTMLElement = heading;
-			for (const row of [...rows.values()].sort((a, b) => activity(b) - activity(a))) {
-				const item = this.rows.get(row.id) ?? this.rows.set(row.id, this.createItem(document));
-				item.update(row);
-				if (previous.nextElementSibling !== item.element) previous.after(item.element);
-				previous = item.element;
-			}
-			moreButton.value?.element.remove();
-			moreButton.value = more ? new Button(section, { ...defaultButtonStyles, presentation: 'quiet', label: more.label, onClick: more.action }) : undefined;
-		}));
+	}
+
+	setRows(entries: readonly SessionsCatalogRow[]): void {
+		const activity = (row: SessionsCatalogRow) => row.updatedAt ?? row.createdAt ?? 0;
+		const rows = new Map(entries.map(row => [row.id, row]));
+		for (const key of this.rows.keys()) {
+			if (!rows.has(key)) this.rows.deleteAndDispose(key);
+		}
+		let next = this.section.firstElementChild;
+		for (const row of [...rows.values()].sort((a, b) => activity(b) - activity(a))) {
+			const item = this.rows.get(row.id) ?? this.rows.set(row.id, this.createItem(this.section.ownerDocument));
+			item.update(row);
+			if (next !== item.element) this.section.insertBefore(item.element, next);
+			next = item.element.nextElementSibling;
+		}
 	}
 
 	private createItem(document: Document): RecentItem {

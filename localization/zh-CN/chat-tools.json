@@ -61,6 +61,8 @@
     "chat.tool.created": "已创建作品",
     "chat.tool.creating": "正在创建作品",
     "chat.tool.readArtifact": "已读取作品",
+    "chat.tool.searchedAssets": "已搜索演示稿素材",
+    "chat.tool.searchingAssets": "正在搜索演示稿素材",
     "chat.tool.readingArtifact": "正在读取作品",
     "chat.tool.editedArtifact": "已更新作品",
     "chat.tool.editingArtifact": "正在更新作品",
