@@ -36,7 +36,7 @@ ash-cli → crates/tui → ash-app-server-client → shared App Server crates
 | 扩展、Connector 与目录授权                       | 对应功能模块；目录授权见 [dirs.rs](src/dirs.rs)                                                                                                                                |
 | 上下文、会话状态、账户额度与内存诊断             | [context.rs](src/context.rs)、[status](src/status)、[usage.rs](src/usage.rs)、[memory.rs](src/memory.rs)                                                                       |
 | 听写                                             | [state.rs](src/app/state.rs)、[请求调度](src/app/driver/command.rs)；App Server 的 [realtime-voice](../realtime-voice/README.md) 负责识别与模型安装，`ash-voice-host` 负责音频 |
-| 终端、ANSI 转换与 Mermaid 排版                   | [终端检测](../../docs/terminal.md#ash-code-的宿主终端)、[ansi-escape](../ansi-escape/README.md)、[mermaid](../../docs/terminal.md#ash-code-的宿主终端)                         |
+| 终端、ANSI 转换与 Mermaid 排版                   | [终端检测](../terminal-detection/src/lib.rs)、[ansi-escape](../ansi-escape/README.md)、[Mermaid 排版](../mermaid/src/lib.rs)                                                   |
 
 功能模块维护自己的状态、交互与请求。跨功能命令经 `dispatch.rs` 调用功能接口，App 只做调度；共享 `widgets` 提供通用控件。公开接口与参数以 [lib.rs](src/lib.rs) 为准。
 
