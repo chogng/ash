@@ -19,10 +19,13 @@ import { ByteSize } from '../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { CatalogFilterToolbar } from '../../../browser/ui/catalogFilterToolbar.js';
 import { createCatalogMenuButton } from '../../../browser/ui/catalogPage.js';
+import { LibraryCardWidget, type LibraryCardOptions } from '../../../browser/ui/libraryCardWidget.js';
+import { bindAssetCardActions } from './assetCardActions.js';
 import { AssetCollectionsView } from './assetCollectionsView.js';
 import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';
 import './savedAssetsView.css';
@@ -44,6 +47,7 @@ export interface AssetPicker {
 /** One catalog for the full library and the in-editor picker. */
 export class SavedAssetsView extends Disposable {
 	private readonly tiles = this._register(new DisposableStore());
+	private readonly cards = new Map<string, LibraryCardWidget>();
 	private readonly editing = this._register(new DisposableStore());
 	private readonly collections: AssetCollectionsView;
 	private addMenu?: DropdownMenu;
@@ -84,7 +88,7 @@ export class SavedAssetsView extends Disposable {
 		this.search = catalog?.search ?? this._register(new SessionsSearchBox(root, localize('sessions.assets.search', 'Search assets')));
 		this._register(this.search.onDidChange(() => this.render()));
 		const bar = h(doc, 'div', { className: 'ash-assets-bar' });
-		this.grid = h(doc, 'div', { className: 'ash-asset-grid' });
+		this.grid = h(doc, 'div', { className: picker ? 'ash-asset-grid' : 'ash-asset-grid ash-library-grid' });
 		this.form = h(doc, 'div', { className: 'ash-asset-form' });
 		this.form.hidden = true;
 		root.append(bar, this.form, this.grid);
@@ -124,6 +128,7 @@ export class SavedAssetsView extends Disposable {
 			this.revision++;
 			this.dragged = undefined;
 			this.root.classList.remove('accept-drop');
+			this.cards.clear();
 			this.tiles.clear();
 			this.grid.replaceChildren();
 			this.assets = [];
@@ -336,7 +341,12 @@ export class SavedAssetsView extends Disposable {
 		const filtered = this.assets.filter(asset => (this.filter === 'all' || asset.kind === this.filter)
 			&& (!query || [asset.title, asset.origin?.title, asset.kind === 'text' && asset.text].some(value => value && value.toLocaleLowerCase().includes(query))));
 		const matches = filtered.filter(asset => this.collections.contains(asset.id));
+		const active = doc.activeElement;
+		const focusedId = this.grid.contains(active) ? active?.closest<HTMLElement>('[data-asset-id]')?.dataset.assetId : undefined;
+		const part = focusedId ? this.cards.get(focusedId)?.focusedPart : undefined;
+		const index = focusedId ? this.matches.indexOf(focusedId) : -1;
 		this.dragged = undefined;
+		this.cards.clear();
 		this.tiles.clear();
 		this.grid.replaceChildren();
 		this.matches = matches.map(asset => asset.id);
@@ -353,7 +363,18 @@ export class SavedAssetsView extends Disposable {
 				}
 			}
 		}
-		for (const asset of matches) this.renderAsset(asset);
+		for (const asset of matches) {
+			if (this.picker) {
+				if (asset.kind !== 'file') this.renderPickerAsset(this.picker, asset);
+			} else this.renderAsset(asset);
+		}
+		if (focusedId && this.form.hidden) {
+			const card = this.cards.get(focusedId);
+			if (card && part) card.focus(part);
+			else if (card) card.element.querySelector('input')?.focus();
+			else if (this.matches.length) this.cards.get(this.matches[Math.min(index, this.matches.length - 1)])?.focus();
+			else this.search.focus();
+		}
 		if (!this.grid.childElementCount) {
 			const empty = query || this.filter !== 'all' ? localize('sessions.assets.noResults', 'No matching assets.')
 				: this.collections.selecting ? localize('sessions.assets.noMore', 'All assets are in this collection.')
@@ -365,100 +386,98 @@ export class SavedAssetsView extends Disposable {
 	}
 
 	private renderFolder(folder: AssetCollection, keepFilters: boolean): void {
-		const button = this.tiles.add(new Button(this.grid, {
-			...defaultButtonStyles, presentation: 'quiet', label: folder.name, title: folder.name,
-			onClick: () => this.collections.openFolder(folder.id, keepFilters),
+		const { button, illustration } = this.tiles.add(this.instantiation.createInstance(LibraryCardWidget, this.grid, {
+			title: folder.name,
+			detail: localize('sessions.assets.groupDetail', 'Collection · {0}', folder.assetIds.size),
+			onOpen: () => this.collections.openFolder(folder.id, keepFilters),
 		}));
-		const node = button.element;
-		node.classList.add('ash-asset-folder');
-		node.dataset.collection = folder.id;
-		node.setAttribute('aria-description', localize('sessions.assets.groupDetail', 'Collection · {0}', folder.assetIds.size));
-		const preview = h(node.ownerDocument, 'span', { className: 'ash-asset-preview' });
-		appendIcon(Lxicon.folder, preview);
-		node.prepend(preview);
+		button.classList.add('ash-asset-folder');
+		button.dataset.collection = folder.id;
+		appendIcon(Lxicon.folder, illustration);
 	}
 
-	private renderAsset(asset: SavedAsset): void {
+	private renderPickerAsset(picker: AssetPicker, asset: ArtifactAsset): void {
 		const doc = this.root.ownerDocument;
 		const card = h(doc, 'div', { className: 'ash-asset-card ' + asset.kind });
-		const action = this.picker && asset.kind !== 'file' ? this.picker.action(asset) : undefined;
-		const label = action?.label ?? localize('sessions.assets.edit', 'Edit {0}', asset.title);
-		let checkbox: Checkbox | undefined;
+		const action = picker.action(asset);
 		const open = this.tiles.add(new Button(card, {
-			...defaultButtonStyles, presentation: 'quiet', label: asset.title, ariaLabel: label, icon: action?.icon, title: action?.label,
-			onClick: () => {
-				if (this.picker && asset.kind !== 'file') this.picker.activate(asset);
-				else if (this.collections.selecting && checkbox) checkbox.input.click();
-				else this.edit(asset, open.element);
-			},
+			...defaultButtonStyles, presentation: 'quiet', label: asset.title, ariaLabel: action.label, icon: action.icon, title: action.label,
+			onClick: () => picker.activate(asset),
 		}));
 		const preview = h(doc, 'span', { className: 'ash-asset-preview' });
-		if (asset.kind === 'file') appendIcon(Lxicon.file, preview);
-		else preview.append(asset.kind === 'image' ? this.image(asset, this.tiles) : h(doc, 'span', {}, asset.text));
+		preview.append(asset.kind === 'image' ? this.image(asset, this.tiles) : h(doc, 'span', {}, asset.text));
 		open.element.classList.add('ash-asset-open');
 		open.element.prepend(preview);
 		this.grid.append(card);
-		const picker = this.picker;
-		if (picker && asset.kind !== 'file') {
-			const drag = picker.drag;
-			if (drag) {
-				open.element.draggable = true;
-				this.tiles.add(addDisposableListener(open.element, 'dragstart', event => drag(asset, event)));
-				this.tiles.add(addDisposableListener(open.element, 'dragend', event => drag(undefined, event)));
-			}
-			return;
-		}
-		if (this.collections.folders.length) {
+		const drag = picker.drag;
+		if (drag) {
 			open.element.draggable = true;
-			this.tiles.add(addDisposableListener(open.element, 'dragstart', event => {
-				if (!event.dataTransfer) return;
-				this.dragged = this.collections.selected.has(asset.id) ? [...this.collections.selected] : [asset.id];
-				event.dataTransfer.effectAllowed = 'move';
-				event.dataTransfer.setData('application/x-ash-asset', asset.id);
-			}));
-			this.tiles.add(addDisposableListener(open.element, 'dragend', () => this.dragged = undefined));
+			this.tiles.add(addDisposableListener(open.element, 'dragstart', event => drag(asset, event)));
+			this.tiles.add(addDisposableListener(open.element, 'dragend', event => drag(undefined, event)));
 		}
-		const info = h(doc, 'div', { className: 'ash-asset-info' });
-		checkbox = this.tiles.add(new Checkbox(info, {
+	}
+
+	private renderAsset(asset: SavedAsset): void {
+		const group = this.collections.current;
+		const source = asset.origin?.title || (asset.kind === 'image' ? asset.width + ' × ' + asset.height
+			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
+		const card = this.tiles.add(this.instantiation.createInstance(LibraryCardWidget, this.grid, {
+			title: asset.title, ariaLabel: localize('sessions.assets.edit', 'Edit {0}', asset.title),
+			detail: asset.pinned ? localize('sessions.assets.pinnedDetail', 'Pinned · {0}', source) : source,
+			onOpen: () => {
+				if (this.collections.selecting) checkbox.input.click();
+				else this.edit(asset, card.button);
+			},
+			menu: {
+				toolbar: Menus.AssetCardToolbar,
+				isAvailable: () => !this.collections.selecting,
+				bind: (_, context) => bindAssetCardActions(context, {
+					[asset.pinned ? 'unpin' : 'pin']: () => this.library.update({ ...asset, pinned: !asset.pinned }),
+					...(group ? { removeMember: () => this.library.changeMembers(group.id, [asset.id], false) }
+						: { remove: () => this.removeAsset(asset) }),
+				}),
+			},
+		} satisfies LibraryCardOptions));
+		this.cards.set(asset.id, card);
+		const { element, button, illustration } = card;
+		element.classList.add('ash-asset-card', asset.kind);
+		element.dataset.assetId = asset.id;
+		button.classList.add('ash-asset-open');
+		appendIcon(asset.kind === 'file' ? Lxicon.file : asset.kind === 'image' ? Lxicon.image : Lxicon.fileText, illustration);
+		if (asset.kind !== 'file') {
+			const cover = card.createCover(asset.kind === 'image' ? 'frame' : 'page');
+			cover.append(asset.kind === 'image' ? this.image(asset, this.tiles)
+				: h(element.ownerDocument, 'span', { className: 'ash-asset-preview' }, asset.text));
+		}
+		const checkbox = this.tiles.add(new Checkbox(element, {
 			...defaultCheckboxStyles, ariaLabel: localize('sessions.assets.select', 'Select {0}', asset.title),
 			checked: this.collections.selected.has(asset.id),
 			onChange: checked => {
 				this.collections.setSelected([asset.id], checked);
 				this.updateSelectAll();
-				card.classList.toggle('selected', checked);
+				element.classList.toggle('selected', checked);
 			},
 		}));
-		card.classList.toggle('selected', checkbox.checked);
-		const source = asset.origin?.title || (asset.kind === 'image' ? asset.width + ' × ' + asset.height
-			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
-		info.append(h(doc, 'span', {}, source));
-		card.append(info);
-		const pin = this.tiles.add(new Button(info, {
-			...defaultButtonStyles, size: 'small', presentation: 'quiet', iconOnly: true, icon: asset.pinned ? Lxicon.unpin : Lxicon.pin,
-			label: asset.pinned ? localize('sessions.assets.unpin', 'Unpin {0}', asset.title) : localize('sessions.assets.pin', 'Pin {0}', asset.title),
-			onClick: () => void this.library.update({ ...asset, pinned: !asset.pinned }).catch(error => this.notifications.error(String(error))),
-		}));
-		pin.checked = asset.pinned;
-		const group = this.collections.current;
-		if (group) {
-			this.tiles.add(new Button(info, {
-				...defaultButtonStyles, size: 'small', presentation: 'quiet', iconOnly: true, icon: Lxicon.remove,
-				label: localize('sessions.assets.removeMember', 'Remove {0} from {1}', asset.title, group.name),
-				onClick: () => void this.library.changeMembers(group.id, [asset.id], false).catch(error => this.notifications.error(String(error))),
+		button.after(checkbox.element);
+		element.classList.toggle('selected', checkbox.checked);
+		if (this.collections.folders.length) {
+			button.draggable = true;
+			this.tiles.add(addDisposableListener(button, 'dragstart', event => {
+				if (!event.dataTransfer) return;
+				this.dragged = this.collections.selected.has(asset.id) ? [...this.collections.selected] : [asset.id];
+				event.dataTransfer.effectAllowed = 'move';
+				event.dataTransfer.setData('application/x-ash-asset', asset.id);
 			}));
-			return;
+			this.tiles.add(addDisposableListener(button, 'dragend', () => this.dragged = undefined));
 		}
-		this.tiles.add(new Button(info, {
-			...defaultButtonStyles, size: 'small', presentation: 'quiet', iconOnly: true, icon: Lxicon.trash,
-			label: localize('sessions.assets.remove', 'Remove {0}', asset.title),
-			onClick: async () => {
-				const result = await this.dialogs.confirm({
-					message: localize('sessions.assets.removeConfirm', 'Remove “{0}” from Your library?', asset.title),
-					detail: asset.kind === 'file' ? undefined : localize('sessions.assets.removeDetail', 'Copies already inserted in artifacts will stay in place.'),
-					primaryButton: localize('sessions.assets.removeAction', 'Remove'), destructive: true,
-				});
-				if (result.confirmed) await this.library.remove(asset.id).catch(error => this.notifications.error(String(error)));
-			},
-		}));
+	}
+
+	private async removeAsset(asset: SavedAsset): Promise<void> {
+		const result = await this.dialogs.confirm({
+			message: localize('sessions.assets.removeConfirm', 'Remove “{0}” from Your library?', asset.title),
+			detail: asset.kind === 'file' ? undefined : localize('sessions.assets.removeDetail', 'Copies already inserted in artifacts will stay in place.'),
+			primaryButton: localize('sessions.assets.removeAction', 'Remove'), destructive: true,
+		});
+		if (result.confirmed) await this.library.remove(asset.id);
 	}
 }

@@ -25,7 +25,7 @@ class CatalogFilterItem extends DropdownMenuActionViewItem {
 	}
 }
 
-interface FilterOptions {
+export interface FilterOptions {
 	readonly menu: MenuId;
 	readonly filterId: string;
 	readonly ariaLabel: string;

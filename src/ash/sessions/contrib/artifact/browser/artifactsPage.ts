@@ -10,13 +10,15 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
-import { ArtifactCatalogToolbar } from './artifactCatalogToolbar.js';
+import { LibraryCardWidget } from '../../../browser/ui/libraryCardWidget.js';
+import { LibraryCatalogToolbar, registerLibraryCatalog } from '../../../browser/ui/libraryCatalogToolbar.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactCardPreview, ArtifactCardWidget, type ArtifactCardWidgetOptions } from './artifactCardWidget.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactFoldersKey } from './artifactFolders.js';
 import { ArtifactCatalog, artifactCardId } from './artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwner } from './artifactCatalogFilter.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
 import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -29,6 +31,11 @@ import type { ILibraryPage, LibraryPageHost } from '../../../browser/ui/libraryP
 import './artifactsPage.css';
 
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
+const filterId = 'sessions.artifacts.sortAndFilter';
+
+export function registerArtifactCatalogActions(): void {
+	registerLibraryCatalog(Menus.ArtifactCatalogToolbar, filterId, localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), localize2('sessions.artifacts.layout', 'Artifact view'));
+}
 
 export class ArtifactsPage extends Disposable implements ILibraryPage {
 	public static readonly id = 'artifacts';
@@ -42,7 +49,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	private readonly cardWidgets: ArtifactCardWidget[] = [];
 	private readonly observePreview: ArtifactCardWidgetOptions['observe'];
 	private resultsDirty = true;
-	private readonly catalogToolbar: ArtifactCatalogToolbar;
+	private readonly catalogToolbar: LibraryCatalogToolbar;
 	private readonly catalog: ArtifactCatalog;
 	private readonly cardActions: ArtifactCardActions;
 	private readonly creation: NewArtifactWidget;
@@ -57,7 +64,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 	private returnToCard: string | undefined;
 
 	constructor(
-		{ scope, search, actions, content, panelId }: LibraryPageHost,
+		{ scope, search, actions, content, panelId, layout }: LibraryPageHost,
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
@@ -80,10 +87,15 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 		this.catalog = this._register(instantiation.createInstance(ArtifactCatalog, this.catalogSources));
 		const { ownerDocument } = content;
 		content.classList.add('ash-artifacts-page');
-		actions.classList.add('ash-catalog-tools', 'ash-artifacts-actions');
+		actions.classList.add('ash-catalog-tools');
 		this.artifactSearch = this._register(new SessionsSearchBox(search, localize('sessions.artifacts.search', 'Search artifacts'), { ariaControls: panelId }));
 		this.artifactsDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-results', attributes: { id: artifactResultsIds.nextId(), 'aria-live': 'polite' } });
-		this.catalogToolbar = this._register(instantiation.createInstance(ArtifactCatalogToolbar, actions, this.artifactsDomNode, () => this.getCatalogActions()));
+		this.catalogToolbar = this._register(instantiation.createInstance(LibraryCatalogToolbar, actions, this.artifactsDomNode, layout, {
+			menu: Menus.ArtifactCatalogToolbar, filterId, buttonClassName: 'ash-artifacts-sort',
+			ariaLabel: localize('sessions.artifacts.actions', 'Artifact actions'),
+			activeLabel: localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active'),
+			actions: () => this.getCatalogActions(),
+		}));
 		this.creation = this._register(instantiation.createInstance(NewArtifactWidget, actions, this.cardActions.folders));
 		this._register(this.artifactSearch.onDidChange(() => this.renderArtifacts()));
 		content.append(this.creation.domNode, this.artifactsDomNode);
@@ -213,7 +225,7 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 			((this.kind === 'any' && this.owner === 'anyone') || cards.some(card => card.folder === folder.name)));
 		if (this.folder) this.renderFolderHeader(this.folder);
 		if (cards.length || folders.length) {
-			const grid = h(this.domNode.ownerDocument, 'div', { className: 'ash-artifacts-work-grid' });
+			const grid = h(this.domNode.ownerDocument, 'div', { className: 'ash-library-grid ash-artifacts-work-grid' });
 			this.artifactsDomNode.append(grid);
 			for (const folder of folders) {
 				const members = cards.filter(card => card.folder === folder.name).slice(0, 4);
@@ -264,20 +276,19 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 
 	private renderFolder(grid: HTMLElement, name: string, modifiedAt: number | undefined, members: readonly ArtifactCard[]): void {
 		const document = grid.ownerDocument;
-		const item = h(document, 'div', { className: 'ash-artifacts-item' });
-		grid.append(item);
 		const label = localize('sessions.artifacts.folder', 'Folder');
-		const button = this.cardStore.add(new Button(item, {
-			...defaultButtonStyles, presentation: 'secondary', label: name, title: name, ariaLabel: name + ', ' + label,
-			onClick: () => {
+		const detail = modifiedAt === undefined ? label : this.folderDate(modifiedAt, label + ' · ');
+		const { button, illustration } = this.cardStore.add(this.instantiation.createInstance(LibraryCardWidget, grid, {
+			title: name, ariaLabel: name + ', ' + label, detail,
+			onOpen: () => {
 				this.folder = name;
 				this.renderArtifacts();
 				this.artifactsDomNode.querySelector<HTMLElement>('.ash-artifacts-back')?.focus();
 			},
 		}));
-		button.element.classList.add('ash-artifacts-card');
-		button.element.dataset.folder = name;
-		const illustration = h(document, 'span', { className: 'ash-artifacts-illustration ash-artifacts-folder', attributes: { 'aria-hidden': 'true' } });
+		button.classList.add('ash-artifacts-card');
+		button.dataset.folder = name;
+		illustration.classList.add('ash-artifacts-folder');
 		appendIcon(Lxicon.folder, illustration);
 		for (let index = 0; index < 4; index++) {
 			const slot = h(document, 'span', { className: 'ash-artifacts-folder-slot' });
@@ -291,20 +302,16 @@ export class ArtifactsPage extends Disposable implements ILibraryPage {
 				this.cardStore.add(new ArtifactCardPreview(preview, member, { catalog: this.catalog, observe: this.observePreview }));
 			}
 		}
-		button.element.prepend(illustration);
-		if (modifiedAt !== undefined) this.appendFolderDate(button.element, modifiedAt, label + ' · ');
-		else button.element.append(h(document, 'span', { className: 'ash-artifacts-card-detail' }, label));
 	}
 
-	private appendFolderDate(element: HTMLElement, timestamp: number | undefined, prefix: string): void {
-		const date = h(this.domNode.ownerDocument, 'time', { className: 'ash-artifacts-card-detail', attributes: { id: artifactResultsIds.nextId() } }) as HTMLTimeElement;
-		if (timestamp !== undefined) date.dateTime = new Date(timestamp).toISOString();
+	private folderDate(timestamp: number, prefix: string): HTMLTimeElement {
+		const date = h(this.domNode.ownerDocument, 'time') as HTMLTimeElement;
+		date.dateTime = new Date(timestamp).toISOString();
 		const formatted = artifactDate(timestamp);
 		date.textContent = prefix + formatted.label;
 		date.title = formatted.title;
-		element.setAttribute('aria-describedby', date.id);
-		element.append(date);
 		this.folderDates.push({ element: date, timestamp, prefix });
+		return date;
 	}
 
 	public setVisible(visible: boolean): void {

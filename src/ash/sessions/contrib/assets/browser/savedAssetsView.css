@@ -11,31 +11,21 @@
 }
 .ash-saved-assets.catalog {
 	min-height: 260px;
-	container-type: inline-size;
 }
 .ash-saved-assets.accept-drop {
 	outline: var(--ash-strokeThickness) dashed var(--ash-focusBorder);
 	outline-offset: var(--ash-spacing-size40);
 }
 .ash-assets-bar,
-.ash-asset-actions,
-.ash-asset-info {
+.ash-asset-actions {
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
-}
-.ash-assets-bar,
-.ash-asset-actions {
 	flex-wrap: wrap;
 }
 .ash-assets-bar {
 	justify-content: space-between;
 	margin-bottom: var(--ash-spacing-size200);
-}
-.ash-asset-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-	gap: var(--ash-spacing-size240) var(--ash-spacing-size160);
 }
 .ash-saved-assets.catalog .ash-assets-empty {
 	margin: 0;
@@ -46,76 +36,43 @@
 	color: var(--ash-description-foreground);
 	margin-block: var(--ash-spacing-size120);
 }
-.ash-asset-card,
-.ash-asset-open > .ash-button-content {
-	min-width: 0;
+.ash-asset-card > .ash-checkbox {
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size160);
+	inset-inline-start: var(--ash-spacing-size160);
+	place-content: center;
+	width: var(--ash-spacing-size320);
+	height: var(--ash-spacing-size320);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-menu-background);
 }
-.ash-asset-card .ash-button.ash-asset-open,
-.ash-asset-grid .ash-button.ash-asset-folder {
-	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	justify-content: flex-start;
-	gap: var(--ash-spacing-size80);
-	width: 100%;
-	border: none;
-	background: transparent;
-	text-align: start;
-	padding: 0;
-	font-weight: var(--ash-fontWeight-medium);
-}
-.ash-asset-open > .ash-button-content,
-.ash-asset-folder > .ash-button-content {
-	justify-content: flex-start;
-}
-.ash-asset-open .ash-button-label,
-.ash-asset-folder .ash-button-label,
-.ash-asset-info > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.ash-asset-info {
-	gap: var(--ash-spacing-size40);
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-label1);
-}
-.ash-asset-info > span {
-	flex: 1;
-}
-.ash-asset-preview {
-	display: flex;
-	align-items: center;
-	aspect-ratio: 16 / 10;
-	border-radius: var(--ash-cornerRadius-xLarge);
-	background: color-mix(
-		in srgb,
-		var(--ash-foreground) 6%,
-		var(--ash-editor-background)
+.list-view .ash-asset-card > .ash-checkbox {
+	inset-block-start: 50%;
+	inset-inline-start: calc(
+		var(--ash-spacing-size80) + var(--ash-spacing-size60)
 	);
-	overflow: hidden;
-	min-width: 0;
+	transform: translateY(-50%);
+	background: transparent;
 }
-.ash-asset-preview img {
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-	min-width: 0;
+.list-view .ash-asset-card .ash-library-illustration > .ash-icon {
+	visibility: hidden;
 }
-.ash-asset-folder .ash-asset-preview,
-.ash-asset-card.file .ash-asset-preview {
-	justify-content: center;
-	--ash-icon-font-size: var(--ash-spacing-size400);
+@media (hover: hover) and (pointer: fine) {
+	.ash-saved-assets:not(.selecting)
+		.ash-asset-card:not(:hover, :focus-within, .selected)
+		> .ash-checkbox {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.list-view:not(.selecting)
+		.ash-asset-card:not(:hover, :focus-within, .selected)
+		.ash-library-illustration
+		> .ash-icon {
+		visibility: visible;
+	}
 }
-.ash-asset-folder {
-	align-self: start;
-}
-.ash-asset-open:hover .ash-asset-preview,
-.ash-asset-folder:hover .ash-asset-preview {
-	outline: var(--ash-strokeThickness) solid var(--ash-description-foreground);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
-}
-.ash-asset-card.text .ash-asset-preview > span {
+.ash-asset-card.text .ash-library-cover .ash-asset-preview,
+.ash-saved-assets.picker .ash-asset-preview > span {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 5;
@@ -154,17 +111,41 @@
 	margin: 0;
 }
 .ash-saved-assets.picker .ash-asset-grid {
+	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
 	overflow-y: auto;
 	padding: var(--ash-spacing-size40);
 	align-content: start;
 }
+.ash-saved-assets.picker .ash-asset-card {
+	min-width: 0;
+}
 .ash-saved-assets.picker .ash-asset-card.text {
 	grid-column: 1 / -1;
 }
 .ash-saved-assets.picker .ash-asset-preview {
+	display: flex;
+	align-items: center;
+	aspect-ratio: 16 / 10;
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 6%,
+		var(--ash-editor-background)
+	);
+	overflow: hidden;
+	min-width: 0;
 	border-radius: var(--ash-cornerRadius-large);
+}
+.ash-saved-assets.picker .ash-asset-preview img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	min-width: 0;
+}
+.ash-saved-assets.picker .ash-asset-open:hover .ash-asset-preview {
+	outline: var(--ash-strokeThickness) solid var(--ash-description-foreground);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 .ash-saved-assets.picker .text .ash-asset-preview {
 	aspect-ratio: auto;
@@ -173,7 +154,27 @@
 	margin: var(--ash-spacing-size120);
 	-webkit-line-clamp: 4;
 }
-.ash-saved-assets.picker .ash-asset-open {
+.ash-saved-assets.picker .ash-asset-open > .ash-button-content {
+	min-width: 0;
+	justify-content: flex-start;
+}
+.ash-saved-assets.picker .ash-asset-open .ash-button-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ash-saved-assets.picker .ash-button.ash-asset-open {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
+	gap: var(--ash-spacing-size80);
+	width: 100%;
+	border: none;
+	background: transparent;
+	text-align: start;
+	padding: 0;
+	font-weight: var(--ash-fontWeight-medium);
 	font-size: var(--ash-fontSize-label1);
 }
 .ash-saved-assets.picker .ash-asset-open[draggable="true"] {
@@ -207,20 +208,15 @@
 	max-width: 220px;
 	min-width: 0;
 }
-.ash-asset-card.selected .ash-asset-preview,
-.ash-asset-folder.accept-drop .ash-asset-preview {
+.ash-asset-card.selected .ash-library-illustration,
+.ash-asset-folder.accept-drop .ash-library-illustration {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
-.ash-saved-assets.selecting .ash-asset-info .ash-button,
+.ash-saved-assets.selecting .ash-library-card-toolbar,
 .ash-saved-assets:has(.ash-asset-form:not([hidden]))
 	.ash-assets-collection-tools {
 	display: none;
-}
-@container (width < 740px) {
-	.ash-saved-assets.catalog .ash-asset-grid {
-		grid-template-columns: repeat(auto-fill, minmax(min(100%, 164px), 1fr));
-	}
 }
 
 .ash-assets-pin-status {

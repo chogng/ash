@@ -1,8 +1,12 @@
 import type { IDisposable } from '../../../base/common/lifecycle.js';
+import type { ISettableObservable } from '../../../base/common/observable.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../platform/instantiation/common/instantiation.js';
 import type { IAgentWindowEntryOpenOptions } from '../../../workbench/services/sessions/common/agentWindowService.js';
 
+export type LibraryLayout = 'grid' | 'list';
+
 export interface LibraryPageHost {
+	readonly layout: ISettableObservable<LibraryLayout>;
 	readonly scope: HTMLElement;
 	readonly viewport: HTMLElement;
 	readonly panelId: string;

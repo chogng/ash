@@ -65,7 +65,7 @@ test('Artifact card drops stale previews and releases visible work on disposal',
 	previewVersion.set(2);
 	assert.ok(requests[0]!.aborted);
 	await pending.complete(document.createElement('span'));
-	assert.ok(document.body.querySelector('.ash-artifacts-cover > img'));
+	assert.ok(document.body.querySelector('.ash-library-cover > img'));
 	setVisible(false);
 	assert.equal(widget.preview, undefined);
 	assert.ok(requests[1]!.aborted);

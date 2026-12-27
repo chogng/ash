@@ -822,13 +822,13 @@ suite('sessions browser component', () => {
 		await expect(toolbar).toHaveCSS('opacity', '1');
 		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		await expect(more).toHaveCSS('border-top', '1px solid rgb(212, 212, 212)');
-		const cover = (await sheet.locator('.ash-artifacts-illustration').boundingBox())!;
+		const cover = (await sheet.locator('.ash-library-illustration').boundingBox())!;
 		const button = (await more.boundingBox())!;
 		expect([button.width, button.height]).toEqual([32, 32]);
 		expect(button.y - cover.y).toBeCloseTo(16);
 		expect(cover.x + cover.width - button.x - button.width).toBeCloseTo(16);
 		await more.click();
-		const menu = page.locator('.ash-artifacts-card-menu');
+		const menu = page.locator('.ash-library-card-menu');
 		await expect(menu.locator('.ash-button-label')).toHaveText(['Pin to sidebar', 'Rename', 'Duplicate', 'Copy link', 'Share', 'Move to', 'Delete…']);
 		await expect(more).toHaveAttribute('aria-expanded', 'true');
 		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -951,7 +951,7 @@ suite('sessions browser component', () => {
 		await page.locator('body[data-ready="true"]').waitFor();
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true }).click();
 		const home = page.locator('.ash-library');
-		const menu = page.locator('.ash-artifacts-card-menu');
+		const menu = page.locator('.ash-library-card-menu');
 		const dialog = page.locator('.ash-dialog[open]');
 		const original = home.locator('.ash-artifacts-card.design');
 		const id = await original.getAttribute('data-artifact-workspace');
@@ -999,7 +999,7 @@ suite('sessions browser component', () => {
 		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('brief', 'Brief'));
 		const home = page.locator('.ash-library');
-		const menu = page.locator('.ash-artifacts-card-menu');
+		const menu = page.locator('.ash-library-card-menu');
 		await home.getByRole('button', { name: 'More actions for Brief', exact: true }).press('Enter');
 		await menu.getByText('Duplicate', { exact: true }).click();
 		const copy = home.locator('.ash-artifacts-card.docs').filter({ hasText: 'Copy of Brief' });
@@ -1038,10 +1038,10 @@ suite('sessions browser component', () => {
 		await expect(grid.locator('.ash-artifacts-document')).toContainText('工作室发布简报');
 		await expect(grid.locator('.sheet .ash-artifacts-table')).toContainText('Mina');
 		for (const kind of ['docs', 'sheet', 'data']) {
-			await expect(grid.locator(`.${kind} .ash-artifacts-cover`)).toHaveCSS('aspect-ratio', '4 / 3');
+			await expect(grid.locator(`.${kind} .ash-library-cover`)).toHaveCSS('aspect-ratio', '4 / 3');
 		}
-		await expect(grid.locator('.slides .ash-artifacts-cover')).toHaveCSS('aspect-ratio', '16 / 9');
-		const slide = grid.locator('.slides .ash-artifacts-cover img');
+		await expect(grid.locator('.slides .ash-library-cover')).toHaveCSS('aspect-ratio', '16 / 9');
+		const slide = grid.locator('.slides .ash-library-cover img');
 		await expect(slide).toBeVisible();
 		expect(await slide.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 		await page.mouse.move(0, 0);
@@ -1050,7 +1050,7 @@ suite('sessions browser component', () => {
 		await grid.locator('.slides').hover();
 		await artifacts.screenshot({ path: info.outputPath('artifacts-previews-dark.png'), animations: 'disabled' });
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
-		const preview = grid.locator('.docs .ash-artifacts-illustration');
+		const preview = grid.locator('.docs .ash-library-illustration');
 		await expect(preview).toHaveCSS('border-style', 'solid');
 		for (const [width, columns] of [[1100, 2], [740, 1]]) {
 			await page.setViewportSize({ width, height: 900 });
@@ -1058,8 +1058,8 @@ suite('sessions browser component', () => {
 			expect(await grid.evaluate(element => element.scrollWidth)).toBe(await grid.evaluate(element => element.clientWidth));
 		}
 		const cards = grid.locator('.ash-artifacts-card');
-		const firstContent = cards.first().locator('.ash-artifacts-cover > *');
-		const lastContent = cards.last().locator('.ash-artifacts-cover > *');
+		const firstContent = cards.first().locator('.ash-library-cover > *');
+		const lastContent = cards.last().locator('.ash-library-cover > *');
 		await cards.last().scrollIntoViewIfNeeded();
 		await expect(lastContent).toBeVisible();
 		await expect(firstContent).toHaveCount(0);

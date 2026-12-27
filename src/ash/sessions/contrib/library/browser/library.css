@@ -46,3 +46,7 @@
 .ash-library.compact .ash-library-search {
 	width: 100%;
 }
+.ash-library-actions .ash-catalog-filters .ash-segmented-control-icon {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+	--ash-description-foreground: var(--ash-foreground);
+}

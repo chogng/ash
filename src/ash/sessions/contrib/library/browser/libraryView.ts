@@ -1,6 +1,7 @@
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
+import { observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -10,7 +11,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
-import { getLibraryPages, type ILibraryPage, type LibraryPageDescriptor, type LibraryPageHost } from '../../../browser/ui/libraryPage.js';
+import { getLibraryPages, type ILibraryPage, type LibraryLayout, type LibraryPageDescriptor, type LibraryPageHost } from '../../../browser/ui/libraryPage.js';
 import './library.css';
 
 const views = new WeakMap<Element, LibraryView>();
@@ -53,6 +54,7 @@ export class LibraryView extends EditorPane {
 		const { column, header, toolbar, scroll } = createCatalogPage(scope, title);
 		this._register(scroll).element.classList.add('ash-library-home');
 		const panelId = panelIds.nextId();
+		const layout = observableValue<LibraryLayout>(this, 'grid');
 		const panel = h(doc, 'div', { className: 'ash-library-panel', attributes: { id: panelId, role: 'tabpanel' } });
 		column.append(panel);
 		const searches = h(doc, 'div', { className: 'ash-library-search' });
@@ -70,7 +72,7 @@ export class LibraryView extends EditorPane {
 		const select = (descriptor: LibraryPageDescriptor) => {
 			let next = this.mounted.get(descriptor.id);
 			if (!next) {
-				const host = { scope, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
+				const host = { scope, layout, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
 				searches.append(host.search);
 				actions.append(host.actions);
 				panel.append(host.content);

@@ -23,7 +23,7 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactsPage } from './artifactsPage.js';
+import { ArtifactsPage, registerArtifactCatalogActions } from './artifactsPage.js';
 import { registerLibraryPage } from '../../../browser/ui/libraryPage.js';
 import { openLibraryCommand } from '../../library/common/library.js';
 import { ArtifactWorkspaceHost } from './artifactWorkspaceHost.js';
@@ -35,7 +35,6 @@ import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/s
 import { ActivityBarItemContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { prepareArtifactCatalog, restoreArtifactMode } from './artifactWorkspaceOpener.js';
-import { registerArtifactCatalogActions } from './artifactCatalogToolbar.js';
 import { registerArtifactCardActions } from './artifactCardActions.js';
 import { ArtifactPinService, IArtifactPinService } from './artifactPinService.js';
 import { addArtifactToChat, createArtifactSession, openChatArtifact } from './newArtifactAction.js';

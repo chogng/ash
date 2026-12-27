@@ -26,6 +26,12 @@ async function chooseAssetAction(home: Locator, name: 'Import files' | 'New coll
 	await home.page().getByRole('menuitem', { name, exact: true }).click();
 }
 
+async function openAssetMenu(home: Locator, title: string) {
+	await home.getByRole('button', { name: 'Edit ' + title, exact: true }).hover();
+	await home.getByRole('button', { name: 'More actions for ' + title, exact: true }).click();
+	return home.page().getByRole('menu');
+}
+
 function pasteAssetText(home: Locator, text: string) {
 	return home.evaluate((target, value) => {
 		const clipboardData = new DataTransfer();
@@ -38,6 +44,70 @@ async function openAssetTypes(page: Page, chinese = false) {
 	await page.getByRole('button', { name: chinese ? /^筛选素材/u : /^Filter assets/u }).press('ArrowDown');
 	await page.getByRole('menuitem', { name: chinese ? '类型' : 'Type', exact: true }).press('ArrowRight');
 }
+
+test('Library assets share grid and list views with artifacts and keep selection and menu focus', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.setViewportSize({ width: 1200, height: 800 });
+	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+	const home = page.locator('.ash-library-home');
+	const tab = (name: string) => home.getByRole('tab', { name, exact: true });
+	const button = (name: string) => home.getByRole('button', { name, exact: true });
+	const artifact = home.locator('.ash-artifacts-card').first();
+	const cover = '.ash-library-illustration';
+	const coverSize = (card: Locator) => card.locator(cover).evaluate(node => [node.clientWidth, node.clientHeight]);
+	await button('List view').click();
+	await expect(artifact).toHaveCSS('flex-direction', 'row');
+	await tab('Chats').click();
+	await expect(button('List view')).toHaveCount(0);
+	await tab('Assets').click();
+	await expect(button('List view')).toHaveAttribute('aria-pressed', 'true');
+	await pasteAssetText(home, 'First draft');
+	await button('Save').click();
+	const name = 'Quarterly-inventory-of-the-coastal-trails-and-walking-routes.txt';
+	await home.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('notes') });
+	const file = button('Edit ' + name);
+	const more = button('More actions for ' + name);
+	const check = home.getByRole('checkbox', { name: 'Select ' + name, exact: true });
+	await expect(file).toHaveCSS('flex-direction', 'row');
+	await expect(file.locator(cover)).toHaveCSS('width', '44px');
+	await file.press('Shift+F10');
+	const menu = page.getByRole('menu');
+	await expect(menu.locator('.ash-button-label')).toHaveText(['Pin', 'Remove from library…']);
+	await page.keyboard.press('Escape');
+	await expect(more).toBeFocused();
+	await file.click({ button: 'right' });
+	await menu.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+	await expect(file).toContainText('Pinned');
+	await expect(more).toBeFocused();
+	await file.focus();
+	await page.keyboard.press('Tab');
+	await expect(check).toBeFocused();
+	await check.press('Space');
+	await expect(check).toBeChecked();
+	await expect(more).toBeHidden();
+	await button('Grid view').click();
+	await expect(check).toBeChecked();
+	await expect(file).toHaveCSS('flex-direction', 'column');
+	const assetSize = await coverSize(file);
+	await button('Cancel').click();
+	await tab('Artifacts').click();
+	await expect(button('Grid view')).toHaveAttribute('aria-pressed', 'true');
+	await expect(artifact).toHaveCSS('flex-direction', 'column');
+	await expect.poll(() => coverSize(artifact)).toEqual(assetSize);
+	await tab('Assets').click();
+	await expect(file).toHaveCSS('flex-direction', 'column');
+	await expect(file).toHaveAttribute('aria-label', 'Edit ' + name);
+	expect(await file.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+	await home.screenshot({ path: testInfo.outputPath('asset-grid.png') });
+	await button('List view').click();
+	await expect(file).toHaveCSS('flex-direction', 'row');
+	await file.hover();
+	await home.screenshot({ path: testInfo.outputPath('asset-list.png') });
+	await page.setViewportSize({ width: 700, height: 720 });
+	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+	await file.focus();
+	expect(await file.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+	await home.screenshot({ path: testInfo.outputPath('asset-list-narrow-dark.png') });
+});
 
 test('Library assets filter by type and keep file bytes out of artifact grants', async ({ page }, testInfo) => {
 	const home = page.locator('.ash-library-home');
@@ -245,7 +315,10 @@ test('Library assets upgrade an existing profile and select all matching results
 test('Library assets share selections between collections and preserve originals when a collection is deleted', async ({ page }, testInfo) => {
 	const home = page.locator('.ash-library-home');
 	const button = (name: string) => home.getByRole('button', { name, exact: true });
-	const select = (name: string) => home.getByRole('checkbox', { name: 'Select ' + name, exact: true }).check();
+	const select = async (name: string) => {
+		await button('Edit ' + name).hover();
+		await home.getByRole('checkbox', { name: 'Select ' + name, exact: true }).check();
+	};
 	const collection = async (name: string, action: string) => {
 		if (action === 'New collection') await chooseAssetAction(home, action);
 		else await button(action).click();
@@ -355,11 +428,16 @@ test('Library assets accept files dropped onto a folder and find them inside it'
 	await folder.press('Enter');
 	await expect(button('Back to assets')).toBeFocused();
 	await expect(home.locator('.ash-asset-open')).toHaveAccessibleName('Edit Rain.png');
-	await button('Remove Rain.png from Forecast').click();
+	await (await openAssetMenu(home, 'Rain.png')).getByRole('menuitem', { name: 'Remove from collection' }).click();
 	await expect(home.getByText('No matching assets.')).toBeVisible();
 	await button('Back to assets').click();
 	await expect(folder).toHaveAccessibleDescription('Collection · 1');
 	await expect(home.locator('.ash-asset-open')).toHaveAccessibleName('Edit Rain.png');
+	await button('List view').click();
+	await expect(folder).toHaveCSS('flex-direction', 'row');
+	await button('Edit Rain.png').dragTo(folder);
+	await expect(folder).toHaveAccessibleDescription('Collection · 2');
+	await expect(home.locator('.ash-asset-open')).toHaveCount(0);
 });
 
 for (const [kind, title] of [['slides', 'Slides'], ['docs', 'Docs']] as const) test(`Library assets offer collections and single assets inline in a ${title} chat`, async ({ page }, testInfo) => {
@@ -614,14 +692,15 @@ test('Library assets persist, filter and drag independent image and text copies 
 	});
 	await page.getByRole('button', { name: 'Use once', exact: true }).click();
 	expect(await result).toEqual({ titles: ['Seaside.png'], width: 256, height: 154, jpeg: true });
-	await home.getByRole('button', { name: 'Pin Coastal walk' }).click();
+	await (await openAssetMenu(home, 'Coastal walk')).getByRole('menuitem', { name: 'Pin', exact: true }).click();
 	await expect(home.locator('.ash-asset-open').first()).toHaveAccessibleName('Edit Coastal walk');
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await library.click();
 	await assets.click();
 	await expect(home.locator('.ash-asset-open')).toHaveCount(3);
-	await expect(home.getByRole('button', { name: 'Unpin Coastal walk' })).toBeVisible();
+	await expect((await openAssetMenu(home, 'Coastal walk')).getByRole('menuitem', { name: 'Unpin', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
 	await home.screenshot({ path: testInfo.outputPath('assets.png') });
 	await home.getByRole('searchbox').fill('along');
 	await expect(home.locator('.ash-asset-open')).toHaveCount(1);
@@ -697,7 +776,7 @@ test('Library assets persist, filter and drag independent image and text copies 
 	await library.click();
 	await assets.click();
 	await home.getByRole('searchbox').fill('');
-	await home.getByRole('button', { name: 'Remove Seaside.png' }).click();
+	await (await openAssetMenu(home, 'Seaside.png')).getByRole('menuitem', { name: 'Remove from library…' }).click();
 	await page.getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(home.getByRole('button', { name: 'Edit Seaside.png' })).toHaveCount(0);
 	await home.getByRole('tab', { name: 'Artifacts' }).click();
