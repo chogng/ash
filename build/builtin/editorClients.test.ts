@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -136,6 +136,8 @@ test('exported SDK typechecks Note outside the checkout with no workspace inheri
 		await writeFile(binary, 'development host fixture, never executed');
 		const sdk = join(directory, 'sdk'); const project = join(directory, 'note');
 		await exportExtensionSdk(sdk, project, binary);
+		const types = await readdir(join(sdk, 'types'), { recursive: true, withFileTypes: true });
+		assert.deepEqual(types.filter(file => file.isFile() && !file.name.endsWith('.d.ts')).map(file => file.name), [], 'The SDK type tree must contain only declarations');
 		assert.equal(await readFile(join(sdk, 'types/internal/src/ash/base/common/marked/marked.d.ts'), 'utf8'), await readFile(join(repository, 'src/ash/base/common/marked/marked.d.ts'), 'utf8'), 'Declaration-only dependencies must survive SDK export on every platform');
 		const require = createRequire(import.meta.url);
 		execFileSync(process.execPath, [resolve(dirname(require.resolve('typescript/package.json')), Object.values(require('typescript/package.json').bin)[0] as string), '-p', join(project, 'tsconfig.json'), '--noEmit'], { cwd: directory, stdio: 'pipe', encoding: 'utf8' });

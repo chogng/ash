@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import ts from 'typescript';
 import { desktopStartupTracePlugin } from './desktopStartupTracePlugin.ts';
 
@@ -70,13 +71,19 @@ test('Desktop trace marks each restored region and waits for asynchronous view c
 	})));
 });
 
-test('Workbench completion mark waits for services, editors, backups, and panes', async () => {
+function workbenchClass(): ts.ClassDeclaration {
 	const path = resolve(desktopRoot, 'src/ash/workbench/browser/workbench.ts');
 	const source = readFileSync(path, 'utf8');
 	const ast = ts.createSourceFile(path, source, ts.ScriptTarget.ES2024, true);
-	const owner = ast.statements.find(statement => ts.isClassDeclaration(statement) && statement.name?.text === 'Workbench') as ts.ClassDeclaration;
-	const method = owner.members.find(member => ts.isMethodDeclaration(member) && member.name.getText(ast) === 'completeStartupRestoration')!;
-	const code = ts.transpileModule(`class Restoration { ${method.getText(ast)} }`, { compilerOptions: { target: ts.ScriptTarget.ES2024 } }).outputText;
+	const owner = ast.statements.find(statement => ts.isClassDeclaration(statement) && statement.name?.text === 'Workbench');
+	assert.ok(owner && ts.isClassDeclaration(owner));
+	return owner;
+}
+
+test('Workbench completion mark waits for services, editors, backups, and panes', async () => {
+	const method = workbenchClass().members.find(member => ts.isMethodDeclaration(member) && member.name.getText() === 'completeStartupRestoration');
+	assert.ok(method);
+	const code = ts.transpileModule(`class Restoration { ${method.getText()} }`, { compilerOptions: { target: ts.ScriptTarget.ES2024 } }).outputText;
 	const marks: string[] = [];
 	const events: string[] = [];
 	let finishServices!: () => void;
@@ -87,30 +94,57 @@ test('Workbench completion mark waits for services, editors, backups, and panes'
 	const editors = new Promise<void>(resolvePromise => { finishEditors = resolvePromise; });
 	const backups = new Promise<void>(resolvePromise => { finishBackups = resolvePromise; });
 	const panes = new Promise<void>(resolvePromise => { finishPanes = resolvePromise; });
-	const Restoration = new Function('LifecyclePhase', 'performance', `${code}\nreturn Restoration;`)({ Restored: 3 }, { mark: (name: string) => marks.push(name) });
+	const Restoration = new Function('performance', `${code}\nreturn Restoration;`)({ mark: (name: string) => marks.push(name) });
 	const context = Object.assign(new Restoration(), {
 		isDisposed: false,
 		restoreEditorParts: () => { events.push('editors'); return editors; },
 		restoreWorkingCopyBackups: () => { events.push('backups'); return backups; },
-		lifecycleService: { phase: 2 },
 		logService: { trace: () => events.push('logged') },
 	});
 	const restored = context.completeStartupRestoration([services], panes, {}, {}, Promise.resolve(), { complete: () => events.push('editors-complete') }, () => events.push('fonts'), { beforeEditors: async () => { }, waitForOpen: async () => { } }, new Set());
 	assert.deepEqual({ marks, events }, { marks: [], events: [] });
 	finishServices();
-	await new Promise<void>(resolvePromise => setImmediate(resolvePromise));
+	await setImmediate();
 	assert.deepEqual({ marks, events }, { marks: [], events: ['editors'] });
 	finishEditors();
-	await new Promise<void>(resolvePromise => setImmediate(resolvePromise));
+	await setImmediate();
 	assert.deepEqual({ marks, events }, { marks: [], events: ['editors', 'backups'] });
 	finishBackups();
-	await new Promise<void>(resolvePromise => setImmediate(resolvePromise));
+	await setImmediate();
 	assert.deepEqual({ marks, events }, { marks: ['ash.workbench.editor-ready'], events: ['editors', 'backups', 'editors-complete'] });
 	finishPanes();
 	await restored;
-	assert.deepEqual({ marks, events, phase: context.lifecycleService.phase }, {
+	assert.deepEqual({ marks, events }, {
 		marks: ['ash.workbench.editor-ready', 'ash.workbench.restored'],
 		events: ['editors', 'backups', 'editors-complete', 'fonts', 'logged'],
-		phase: 3,
 	});
 });
+
+for (const first of ['restoration', 'timeout'] as const) {
+	test(`Workbench advances to Restored when ${first} finishes first`, async () => {
+		const constructor = workbenchClass().members.find(ts.isConstructorDeclaration);
+		const setup = constructor?.body?.statements.find(statement => statement.getText().includes('LifecyclePhase.Restored'));
+		assert.ok(setup);
+		const code = ts.transpileModule(setup.getText(), { compilerOptions: { target: ts.ScriptTarget.ES2024 } }).outputText;
+		const start = new Function('shellReady', 'lifecycleService', 'LifecyclePhase', 'timeout', 'RunOnceScheduler', 'onUnexpectedError', code);
+		const restoration = Promise.withResolvers<void>();
+		const limit = Promise.withResolvers<void>();
+		const lifecycle = { phase: 2 };
+		const errors: unknown[] = [];
+		let cancelled = false;
+		start.call(
+			{ whenRestored: restoration.promise, _register: (value: unknown) => value },
+			Promise.resolve(), lifecycle, { Restored: 3 },
+			() => Object.assign(limit.promise, { cancel: () => { cancelled = true; } }),
+			class { schedule() { } },
+			(error: unknown) => errors.push(error),
+		);
+		await setImmediate();
+		assert.equal(lifecycle.phase, 2);
+		(first === 'restoration' ? restoration : limit).resolve();
+		await setImmediate();
+		assert.deepEqual(errors, []);
+		assert.equal(lifecycle.phase, 3);
+		assert.equal(cancelled, true);
+	});
+}

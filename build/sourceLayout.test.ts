@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, matchesGlob, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import ts from 'typescript';
+import { readBuiltinLanguages } from './resources/languagePacks.ts';
 
 const repositoryRoot = resolve(import.meta.dirname, '..');
 
@@ -20,12 +21,22 @@ test('production renderer projects exclude tests and host-only compilation roots
 	}
 });
 
-test('TypeScript project include patterns select existing sources', () => {
+test('TypeScript project include patterns select sources or generated language catalogs', async () => {
+	// CI validates the translations without writing the catalogs before this suite runs.
+	const catalogs = (await readBuiltinLanguages()).map(({ locale }) => `.build/desktop/localization/localizationCatalog.${locale}.json`);
 	for (const name of readdirSync(repositoryRoot).filter(name => /^tsconfig.*\.json$/u.test(name))) {
 		const config = JSON.parse(readFileSync(join(repositoryRoot, name), 'utf8'));
-		for (const pattern of config.include ?? []) {
-			const matches = ts.sys.readDirectory(repositoryRoot, ['.ts', '.tsx', '.cts', '.mts'], [], [pattern]);
+		const includes: string[] = config.include ?? [];
+		for (const pattern of includes) {
+			const matches = pattern.startsWith('.build/desktop/localization/') && pattern.endsWith('.json')
+				? catalogs.filter(file => matchesGlob(file, pattern))
+				: ts.sys.readDirectory(repositoryRoot, ['.ts', '.tsx', '.cts', '.mts', '.json'], [], [pattern]);
 			assert.ok(matches.length > 0, `${name}: ${pattern}`);
+		}
+		if (name === 'tsconfig.main.json') {
+			for (const catalog of catalogs) {
+				assert.ok(includes.some(pattern => matchesGlob(catalog, pattern)), `${name} must include ${catalog}`);
+			}
 		}
 	}
 });
@@ -109,9 +120,16 @@ test('frontend Node tools and backend package builders have separate language ow
 test('Node build and repository command sources do not use runtime JavaScript', () => {
 	const javaScriptExtensions = new Set(['.cjs', '.js', '.mjs', '.mts']);
 	const files = [...walk(import.meta.dirname), ...walk(join(repositoryRoot, 'scripts'))];
-	// The deployment test runs this fixture under the shipped Electron runtime.
-	const deployedDependencyProbe = join(import.meta.dirname, 'desktop/fixtures/deployedDependencies.cjs');
-	assert.deepEqual(files.filter(path => javaScriptExtensions.has(extname(path)) && path !== deployedDependencyProbe), []);
+	// The Electron deployment probe, standalone benchmarks and documentation generator run outside the build.
+	const standalone = new Set([
+		'build/desktop/fixtures/deployedDependencies.cjs',
+		'scripts/folding-baseline.mjs',
+		'scripts/folding-browser-baseline.mjs',
+		'scripts/folding-desktop.cjs',
+		'scripts/generate-tool-spec.mjs',
+	]);
+	const scripts = files.filter(path => javaScriptExtensions.has(extname(path))).map(path => relative(repositoryRoot, path).replaceAll('\\', '/'));
+	assert.deepEqual(scripts.filter(path => !standalone.has(path) && !matchesGlob(path, 'scripts/editor-text-poc/**/*.mjs')), []);
 });
 
 test('build tools do not import repository command implementations', () => {

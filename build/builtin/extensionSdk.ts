@@ -83,7 +83,8 @@ export async function exportExtensionSdk(sdk: string, project: string, devHost: 
 		};
 		const roots = [...new Set([...Object.keys(api.modules), ...api.types])].map(sourcePath);
 		roots.push(resolve(repository, 'src/typings/thenable.d.ts'));
-		const program = ts.createProgram(roots, { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, experimentalDecorators: true, declaration: true, emitDeclarationOnly: true, stripInternal: true, noCheck: true, skipLibCheck: true, rootDir: repository, outDir: resolve(sdkStage, 'types/internal') });
+		// NodeNext includes runtime JSON imports by default. They have no declaration output and cause emitSkipped.
+		const program = ts.createProgram(roots, { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, resolveJsonModule: false, experimentalDecorators: true, declaration: true, emitDeclarationOnly: true, stripInternal: true, noCheck: true, skipLibCheck: true, rootDir: repository, outDir: resolve(sdkStage, 'types/internal') });
 		const emitted = program.emit();
 		if (emitted.emitSkipped) throw new Error(`Cannot emit editor API declarations: ${ts.formatDiagnostics(emitted.diagnostics, { getCanonicalFileName: path => path, getCurrentDirectory: () => repository, getNewLine: () => '\n' })}`);
 		for (const source of program.getSourceFiles()) {
