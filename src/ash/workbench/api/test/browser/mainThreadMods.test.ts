@@ -28,6 +28,8 @@ test('Mod parameter declarations only admit bounded plain data and distinct keys
 
 test('Mod view parsing rejects foreign controls, duplicate actions and unbounded content', () => {
 	assert.deepEqual(parseModView({ ...band, text: '<b>' }), { ...band, text: '<b>' });
+	const underlay = { kind: 'band', id: 'notice', title: 'Notice', slot: 'underlay', text: 'Ready' };
+	assert.deepEqual(parseModView(underlay), { ...underlay, actions: [] });
 	for (const change of [
 		{ html: '<b>' }, { kind: 'webview' }, { title: 'a'.repeat(81) }, { text: 'a'.repeat(513) },
 		{ actions: [...band.actions, ...band.actions] }, { actions: [{ ...band.actions[0], command: 'doSomething' }] },
@@ -74,7 +76,8 @@ test('Mod commands belong to the declared worker, dispatch only explicit events 
 	placed[0]!.action('unknown');
 	placed[0]!.action('next');
 	assert.deepEqual(events, [{ type: 'activate' }, { type: 'command.run', command: 'count', args: 'three' }, { type: 'ui.action', id: 'count', action: 'next' }].map(event => ({ ...event, slots: ['abovePrompt'] })));
-	await bridge.update({ generation: 2, extensions: [] } as unknown as ExtensionHostFleetSnapshot);
+	const active = snapshot('digest');
+	await bridge.update({ ...active, generation: 2, extensions: active.extensions.map(owner => ({ ...owner, registrations: [] })) });
 	assert.deepEqual(slash.getCommands(), []);
 	assert.equal(placed[0]!.signal.aborted, true);
 	await pending.complete([{ kind: 'place', view: band }]);

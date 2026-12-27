@@ -963,6 +963,9 @@ impl SupervisorInner {
             .registrations
             .iter()
             .filter(|registration| {
+                if matches!(&registration.kind, external_ext_protocol::RegistrationKind::DataChannel { channel_id } if channel_id == "mod.ui.v1") {
+                    return !event.retired_mod_registrations.contains(&registration.registration_id);
+                }
                 !matches!(
                     registration.kind,
                     external_ext_protocol::RegistrationKind::TreeDataProvider { .. }

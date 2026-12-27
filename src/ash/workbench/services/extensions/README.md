@@ -109,7 +109,9 @@ titlebar toggle and transfers an `OffscreenCanvas` and a private port once per m
 chooses a native context, handles layout and background pointer events, and stops its own animation
 on disposal. An optional `inputActivity()` callback gives the Worker a rate-limited hint to yield
 during editing. The host sends no text, keys, or selection data. Frame pacing stays in the extension.
-The return channel accepts only bounded drag regions. This interface is for trusted
+A renderer can request one additional canvas for a different context type. The private port
+transfers it once, then the workbench swaps the displayed element only when the renderer
+switches canvases. Other replies are limited to bounded drag regions. This interface is for trusted
 built-ins. It does not restrict the browser's own Worker APIs.
 
 `MainThreadExtensionApi` installs extension commands and manifest editor menus. Command categories

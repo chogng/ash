@@ -532,11 +532,27 @@ pub struct ExtensionHostRegistrationEvent {
     pub chat_context_providers: Vec<RegistrationDescriptor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chat_session_providers: Vec<RegistrationDescriptor>,
+    /// Cumulative withdrawals of activation-only Mod registrations in this incarnation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retired_mod_registrations: Vec<String>,
 }
 
 impl ExtensionHostRegistrationEvent {
     pub fn validate(&self, limits: &ProtocolLimits) -> Result<(), ProtocolError> {
         self.context.validate()?;
+        if self.retired_mod_registrations.len() > limits.maximum_registrations {
+            return Err(validation::protocol_error(
+                "too many retired Mod registrations",
+            ));
+        }
+        for id in &self.retired_mod_registrations {
+            validate_identifier(id)?;
+            if !id.starts_with("ash.mod.") || id == "ash.mod." {
+                return Err(validation::protocol_error(
+                    "invalid retired Mod registration",
+                ));
+            }
+        }
         if self.revision == 0
             || self.speech_providers.iter().any(|registration| {
                 !matches!(registration.kind, RegistrationKind::SpeechProvider { .. })

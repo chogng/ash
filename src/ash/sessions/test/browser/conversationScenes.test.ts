@@ -292,6 +292,58 @@ suite('Agent Window conversation scenes', () => {
 		await expect(canvas).toHaveCount(0);
 	});
 
+	test('a home effect settles a pending alternate canvas request on failure or disposal', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		await expect(page.locator('.ash-mod-home-canvas')).toBeVisible();
+		const url = page.workers().find(worker => worker.url().includes('extensionHostWorker'))!.url();
+		const results = await page.evaluate(async url => {
+			const worker = new Worker(url, { type: 'module' });
+			const entryPoint = URL.createObjectURL(new Blob([`
+				export function createHomeEffect(surface) {
+					const request = surface.getAlternateCanvas();
+					const same = request === surface.getAlternateCanvas();
+					let disposed = false;
+					request.then(canvas => postMessage({ same, unavailable: canvas === undefined, disposed }));
+					return { layout() {}, pointer() {}, dispose() { disposed = true; } };
+				}
+			`], { type: 'text/javascript' }));
+			const next = () => new Promise<unknown>((resolve, reject) => {
+				worker.onmessage = event => resolve(event.data);
+				worker.onerror = event => reject(new Error(event.message));
+			});
+			try {
+				const activated = next();
+				worker.postMessage({ type: 'activate', id: 1, homeRegistration: 'ash.mod.test', entryPoint });
+				const results = [await activated];
+				for (const type of ['alternateCanvas', 'dispose']) {
+					const { port1, port2 } = new MessageChannel();
+					try {
+						const canvas = new OffscreenCanvas(1, 1);
+						const response = next();
+						port1.onmessage = event => {
+							results.push(event.data);
+							port1.postMessage({ type });
+						};
+						worker.postMessage({ type: 'homeEffect', canvas, port: port2 }, [canvas, port2]);
+						results.push(await response);
+					} finally { port1.close(); }
+				}
+				return results;
+			} finally {
+				worker.terminate();
+				URL.revokeObjectURL(entryPoint);
+			}
+		}, url);
+		assert.deepEqual(results, [
+			{ id: 1, success: true, result: [{ kind: 'dataChannel', registrationId: 'ash.mod.test', channelId: 'mod.ui.v1' }] },
+			{ type: 'requestAlternateCanvas' },
+			{ same: true, unavailable: true, disposed: false },
+			{ type: 'requestAlternateCanvas' },
+			{ same: true, unavailable: true, disposed: true },
+		]);
+	});
+
 	test('the home effect can grab a background handle without intercepting the composer', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?homeEffect&catalog&locale=zh-CN');

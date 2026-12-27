@@ -1,9 +1,10 @@
+import type { ModContribution, ModScene } from '@ash/sdk';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { parseKeybinding } from '../../../../base/common/keybindingParser.js';
 import { isMacintosh, isLinux } from '../../../../base/common/platform.js';
 import type { IKeybindingRule } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ExtensionsRegistry } from './extensionsRegistry.js';
-import { isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from './modArtwork.js';
+import { isSceneCoverage, parseModArtwork, type ModArtwork } from './modArtwork.js';
 import { localize } from '../../../../nls.js';
 import { validateJsonValue } from '../../../../base/common/jsonValue.js';
 import { ConfigurationScope, type IConfigurationDefaults, type IConfigurationNode, type IConfigurationPropertySchema } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -42,37 +43,20 @@ export interface ExtensionSnippetContribution {
 	readonly path: string;
 }
 
-interface SceneIdentity {
-	readonly id: string;
-	readonly label: string;
-	readonly coverage: SceneCoverage;
-}
+type SceneIdentity = Pick<ModScene, 'id' | 'label' | 'coverage'>;
 
-export type ExtensionScene = SceneIdentity & ({ readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; } | {
-	readonly art?: never;
-	readonly still: string;
-	readonly motion?: { readonly kind: 'drift'; readonly layer: string; readonly periodMs: number; };
-	readonly sprites: readonly {
-		readonly layer: string; readonly frames: number; readonly periodMs: number;
-		readonly x: number; readonly y: number; readonly width: number; readonly travel: number;
-	}[];
-});
+// The manifest reader normalizes missing sprite lists to an empty array.
+export type ExtensionScene = Extract<ModScene, { art: ModArtwork; }>
+	| (Extract<ModScene, { still: string; }> & { readonly sprites: NonNullable<ModScene['sprites']>; });
 
-export interface HomeEffectToggle {
-	readonly icon: string;
-	readonly offIcon: string;
-	readonly turnOn: string;
-	readonly turnOff: string;
-	readonly onMessage: string;
-	readonly offMessage: string;
-}
+export type HomeEffectToggle = NonNullable<ModContribution['homeEffect']>;
 
 export interface ExtensionModContribution {
 	readonly id: string;
 	readonly apiVersion: 1;
 	readonly homeEffect?: HomeEffectToggle;
 	readonly commands?: readonly string[];
-	readonly gallery?: { readonly command: string; readonly title: string; };
+	readonly gallery?: ModContribution['gallery'];
 	readonly scenes: readonly ExtensionScene[];
 }
 
@@ -758,8 +742,10 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 			if (!Array.isArray(layers) || layers.length > 2) invalid();
 			const sprites = layers.map(input => {
 				const sprite = fields(input, ['layer', 'frames', 'periodMs', 'x', 'y', 'width', 'travel']);
+				const frames = ([1, 2, 3, 4, 5, 6, 7, 8] as const).find(count => count === sprite.frames);
+				if (!frames) return invalid();
 				return Object.freeze({
-					layer: image(sprite.layer), frames: bounded(sprite.frames, 1, 8), periodMs: bounded(sprite.periodMs, 10000, 300000),
+					layer: image(sprite.layer), frames, periodMs: bounded(sprite.periodMs, 10000, 300000),
 					x: bounded(sprite.x, 0, 100), y: bounded(sprite.y, 0, 100), width: bounded(sprite.width, 1, 20), travel: bounded(sprite.travel, -30, 30),
 				});
 			});

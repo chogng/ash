@@ -5,6 +5,7 @@
   "version": "1.0.0",
   "displayName": "%displayName%",
   "description": "%description%",
+  "author": "Ash",
   "ashUiTargets": [
     "agents"
   ],

@@ -35,6 +35,29 @@ fn activation() -> ActivateParams {
 }
 
 #[test]
+fn mod_withdrawals_are_bounded_registration_ids() {
+    let mut value = json!({
+        "context": HostEventContext::new(1, 9), "revision": 1, "speechProviders": [],
+        "retiredModRegistrations": ["ash.mod.counter"],
+    });
+    let valid = |value| {
+        let event: super::ExtensionHostRegistrationEvent = serde_json::from_value(value).unwrap();
+        event.validate(&ProtocolLimits::default()).is_ok()
+    };
+    assert!(valid(value.clone()));
+    for invalid in ["review.command", "ash.mod.", "ash.mod.bad id"] {
+        value["retiredModRegistrations"] = json!([invalid]);
+        assert!(!valid(value.clone()));
+    }
+    value["retiredModRegistrations"] = json!(vec![
+        "ash.mod.id";
+        ProtocolLimits::default().maximum_registrations
+            + 1
+    ]);
+    assert!(!valid(value));
+}
+
+#[test]
 fn command_registrations_round_trip_metadata_and_validate_its_limits() {
     let request = ExtensionHostRequest {
         context: RequestContext::new(1, 1, 1),

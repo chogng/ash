@@ -1,12 +1,20 @@
 # @ash/sdk
 
-Use `ModContribution` for `contributes.mods`. Scene packs can supply `scenes` and an optional `gallery` without a script. Built-in browser extensions and approved Node plugins declare `commands` and call `mods.register` at startup. See the [local plugin](../../examples/extensions/mod-slots) for the `dataChannel` capability, manifests and installation steps.
+Use `ModContribution` for each entry in `contributes.mods`. Scene packs supply `scenes` and an optional `gallery` without a script. Interactive Mods declare `commands`, may include `scenes` and cannot declare a `gallery`. Built-in browser extensions and approved Node plugins call `mods.register` at startup. See the [local plugin](../../examples/extensions/mod-slots) for the `dataChannel` capability, manifests and installation steps.
 
-Use `$.command.register` on `activate`, `$.ui.place` on `command.run` and `ui.action` to handle buttons. The host displays one view at a time. The native `/theme` picker above the composer includes declarative scenes from [theme-examples](../../extensions/theme-examples/package.json), other installed packs and generated themes. Other tools may target a fixed slot from `$.ui.slots`. See the [interactive example](../../examples/extensions/mod-slots) and the [Mod guide](../../docs/design/agent-mods.md).
+Bind handlers synchronously in `mods.register(id, setup)`, including an `activate` handler. The handlers themselves may be asynchronous. Each receives a context `$` with `$.cancellationToken` and `$.ui.slots`, followed by a frozen event. Use context methods only until the handler finishes.
+
+| `event.type`               | Context                 | Available operations                                                          |
+| -------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `activate`                 | `ModActivationContext`  | Call `$.command.register` for declared commands with a `command.run` handler. |
+| `command.run`, `ui.action` | `ModInteractionContext` | Call `$.ui.place` or `$.ui.close` at most once per interaction.               |
+| `ui.dismiss`               | `ModContext`            | Clean up local state.                                                         |
+
+Disposing the registration withdraws the Mod's commands, cancels pending calls and removes its view. The host displays one view per Mod at a time. The native `/theme` picker above the composer includes declarative scenes from [theme-examples](../../extensions/theme-examples/package.json), other installed packs and generated themes. Other tools may target a fixed slot from `$.ui.slots`. The `underlay` slot accepts text only. See the [interactive example](../../examples/extensions/mod-slots) and the [Mod guide](../../docs/design/agent-mods.md).
 
 For argument completion, set `parameters` when calling `$.command.register`. See the [counter example](../../examples/extensions/mod-slots/extension.js). Positionals follow declaration order. Each `kind: 'option'` consumes a named value such as `--step 2`. Only the final positional can use `rest`. Mark mandatory values with `required`. Validate free-form input in `command.run`. Its event includes parsed strings by name in `params` for declared parameters and always includes the trimmed text in `args`.
 
-Use a string array for fixed `choices`. For dependent suggestions, supply a function that returns a list or a promise. For example, these two parameters suggest different cities after the user picks a country.
+Parameter values are read-only. Omitted arguments have no entry, and completion sees only earlier arguments. Use a nonempty string array for fixed `choices`. For dependent suggestions, supply a function that returns a list or a promise. For example, these two parameters suggest different cities after the user picks a country.
 
 ```ts
 parameters: [
@@ -781,3 +789,9 @@ Items may supply a resource URI, a theme icon or light/dark URI icons, an untrus
 ### Product window metadata
 
 Declare `ashUiTargets` in an editor extension's `package.json` as `["ide"]`, `["agents"]`, or `["ide", "agents"]`. Package builders preserve it as `uiTargets` in the `io.github.chogng.extensions` listing of `plugin.json`. Local projects use `io.github.chogng.ash` for explicit Ash window declarations. Marketplace, details and recommendations consume this declaration. Omission preserves an unknown audience for legacy packages and does not imply shared support. Recommendation rules and capability types cannot override it. This metadata is separate from OS/runtime compatibility and execution authorization.
+
+## Animated home effects
+
+A standalone, built-in Agent Window extension can declare a single `homeEffect` as its only contribution. Its browser entry runs in a Worker and imports types from `@ash/sdk`. The TypeScript project needs the `WebWorker` or `DOM` library. Declarative scene packs continue to supply data only.
+
+Custom renderers can still manage `surface.canvas` directly. Calls to `surface.getAlternateCanvas?.()` share one request per mount. The original canvas remains available if the method is absent or a failed transfer or unmount resolves the request to `undefined`.

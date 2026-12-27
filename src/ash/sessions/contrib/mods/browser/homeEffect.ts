@@ -9,7 +9,8 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import type { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import type { HomeEffectEvent, HomeEffectHandles, ModHomeEffect } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import type { HomeEffectEvent, HomeEffectReply } from '../../../../workbench/services/extensions/browser/homeEffectProtocol.js';
+import type { ModHomeEffect } from '../../../../workbench/services/extensions/browser/modSurface.js';
 import type { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
 
 /** The action belongs to the window, never to a menu or the command service. */
@@ -92,7 +93,7 @@ export class HomeEffect extends Disposable {
 
 /** Transfer ownership once. The workbench has no frame loop or rendering context. */
 class HomeCanvas extends Disposable {
-	private readonly canvas: HTMLCanvasElement;
+	private canvas: HTMLCanvasElement;
 	private readonly port: MessagePort;
 	private handles: readonly HomeEffectBounds[] = [];
 	private captured?: number;
@@ -104,10 +105,34 @@ class HomeCanvas extends Disposable {
 		super();
 		const doc = slot.ownerDocument;
 		const win = doc.defaultView!;
-		this.canvas = h(doc, 'canvas', { className: 'ash-mod-home-canvas', attributes: { 'aria-hidden': 'true' } });
+		const createCanvas = () => h(doc, 'canvas', { className: 'ash-mod-home-canvas', attributes: { 'aria-hidden': 'true' } });
+		const primary = createCanvas();
+		this.canvas = primary;
+		let alternate: HTMLCanvasElement | undefined;
 		const { port1, port2 } = new MessageChannel();
 		this.port = port1;
-		port1.onmessage = ({ data }: MessageEvent<HomeEffectHandles>) => {
+		port1.onmessage = ({ data }: MessageEvent<HomeEffectReply>) => {
+			if (this.isDisposed) return;
+			if (data?.type === 'requestAlternateCanvas') {
+				if (alternate) return;
+				const next = createCanvas();
+				try {
+					const canvas = next.transferControlToOffscreen();
+					port1.postMessage({ type: 'alternateCanvas', canvas } satisfies HomeEffectEvent, [canvas]);
+					alternate = next;
+				} catch {
+					this.post({ type: 'alternateCanvas' });
+				}
+				return;
+			}
+			if (data?.type === 'showAlternateCanvas') {
+				const next = data.active ? alternate : primary;
+				if (next && next !== this.canvas) {
+					this.canvas.replaceWith(next);
+					this.canvas = next;
+				}
+				return;
+			}
 			const handles = data?.handles;
 			this.handles = Array.isArray(handles) && handles.length <= 48 && handles.every(box => box
 				&& [box.x, box.y, box.width, box.height].every(Number.isFinite)

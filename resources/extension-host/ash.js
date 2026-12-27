@@ -773,12 +773,18 @@ export function createApi(configuration, initialization, loadPackageLocalization
 			const key = type === 'activate' ? '' : type === 'command.run' ? filter?.command : filter?.id;
 			if (!['activate', 'command.run', 'ui.action', 'ui.dismiss'].includes(type) || typeof handler !== 'function'
 				|| typeof key !== 'string' || type === 'command.run' && !declaration.commands.includes(key)
+				|| (type === 'ui.action' || type === 'ui.dismiss') && !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(key)
 				|| handlers.has(type + ':' + key)) throw new TypeError('Invalid or duplicate Mod handler');
 			handlers.set(type + ':' + key, handler);
 		};
-		const result = setup(on);
-		binding = false;
-		if (result?.then || !handlers.has('activate:')) throw new TypeError('Register Mod handlers synchronously, including activate');
+		let result;
+		try { result = setup(on); } finally { binding = false; }
+		if (typeof result?.then === 'function') {
+			// A late call to on() will reject the invalid async setup.
+			void Promise.resolve(result).catch(() => { });
+			throw new TypeError('Register Mod handlers synchronously');
+		}
+		if (!handlers.has('activate:')) throw new TypeError('A Mod requires an activate handler');
 		// Keep callbacks in the extension host. Only parameter metadata travels with activation.
 		let providers = new Map();
 		const registration = ashRuntime.registerContribution({ kind: 'dataChannel', registrationId: 'ash.mod.' + id, channelId: 'mod.ui.v1' }, 'receiveData', (call, payload) => invoke(async () => {
@@ -796,18 +802,17 @@ export function createApi(configuration, initialization, loadPackageLocalization
 				}
 				return choices;
 			}
-			const nextProviders = new Map();
 			const handler = handlers.get(event.type + ':' + (event.command ?? event.id ?? ''));
+			if (!handler || call.cancellationToken.isCancellationRequested) return [];
 			const effects = [];
-			const place = effect => {
-				if (!['command.run', 'ui.action'].includes(event.type) || effects.length) throw new TypeError('Only one Mod view may change per interaction');
-				effects.push(effect);
-			};
-			const $ = {
-				cancellationToken: call.cancellationToken,
-				command: {
+			const $ = { cancellationToken: call.cancellationToken, ui: { slots: Object.freeze(slots) } };
+			let active = true;
+			let nextProviders;
+			if (event.type === 'activate') {
+				nextProviders = new Map();
+				$.command = {
 					register(command) {
-						if (event.type !== 'activate' || !declaration.commands.includes(command.name) || !handlers.has('command.run:' + command.name)) {
+						if (!active || !declaration.commands.includes(command.name) || !handlers.has('command.run:' + command.name)) {
 							throw new TypeError('Register declared Mod commands with a command.run handler during activate');
 						}
 						if (command.parameters !== undefined) {
@@ -825,15 +830,19 @@ export function createApi(configuration, initialization, loadPackageLocalization
 						}
 						effects.push({ kind: 'register', command });
 					}
-				},
-				ui: {
-					slots: Object.freeze(slots),
-					place: view => place({ kind: 'place', view }),
-					close: ({ id }) => place({ kind: 'close', id }),
-				},
-			};
-			await handler?.($, Object.freeze(event));
-			if (event.type === 'activate' && !call.cancellationToken.isCancellationRequested) providers = nextProviders;
+				};
+			} else if (event.type === 'command.run' || event.type === 'ui.action') {
+				const place = effect => {
+					if (!active || effects.length) throw new TypeError('Only one Mod view may change per interaction');
+					effects.push(effect);
+				};
+				$.ui.place = view => place({ kind: 'place', view });
+				$.ui.close = ({ id }) => place({ kind: 'close', id });
+			}
+			if (event.params) Object.freeze(event.params);
+			try { await handler($, Object.freeze(event)); } finally { active = false; }
+			if (call.cancellationToken.isCancellationRequested) return [];
+			if (nextProviders) providers = nextProviders;
 			return effects;
 		}));
 		subscriptions.push(registration);

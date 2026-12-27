@@ -158,6 +158,109 @@ test('a local Mod requires dataChannel and updates a single counter above the pr
 	assert.deepEqual(await invoke({ ...action, action: 'close' }), [{ kind: 'close', id: 'count' }]);
 });
 
+test('Mod callbacks expose only the current event operations and retire after each call', async t => {
+	const manifest = { contributes: { mods: [{ id: 'example', apiVersion: 1, commands: ['show'] }] } };
+	const h = await host(t, `const assert = require('node:assert/strict');
+const { mods } = require('@ash/sdk');
+exports.activate = () => {
+	assert.throws(() => mods.register('example', async on => {
+		await Promise.resolve();
+		on('activate', () => {});
+	}), /synchronously/);
+	assert.throws(() => mods.register('example', () => {}), /activate/);
+	let register, close;
+	const registration = mods.register('example', on => {
+		const check = ($, event, type) => {
+			assert.equal(event.type, type);
+			assert.ok(Object.isFrozen(event) && Object.isFrozen($.ui.slots));
+			assert.deepEqual($.ui.slots, ['abovePrompt']);
+			assert.equal($.cancellationToken.isCancellationRequested, false);
+			assert.equal('command' in $, type === 'activate');
+			const interactive = type === 'command.run' || type === 'ui.action';
+			assert.equal('place' in $.ui, interactive);
+			assert.equal('close' in $.ui, interactive);
+		};
+		on('activate', ($, event) => {
+			check($, event, 'activate');
+			register = () => $.command.register({ name: 'show', description: 'Show', parameters: [{ name: 'value' }] });
+			register();
+		});
+		on('command.run', { command: 'show' }, async ($, event) => {
+			check($, event, 'command.run');
+			assert.throws(register, TypeError);
+			assert.ok(Object.isFrozen(event.params));
+			await Promise.resolve();
+			$.ui.place({ id: 'result', kind: 'band', title: event.params.value });
+			assert.throws(() => $.ui.close({ id: 'result' }), TypeError);
+		});
+		on('ui.action', { id: 'result' }, ($, event) => {
+			check($, event, 'ui.action');
+			close = () => $.ui.close({ id: event.id });
+		});
+		on('ui.dismiss', { id: 'result' }, ($, event) => {
+			check($, event, 'ui.dismiss');
+			assert.throws(close, TypeError);
+		});
+	});
+	exports.deactivate = () => registration.dispose();
+};`, 'extension.cjs', ['dataChannel'], undefined, { manifest });
+	const invoke = async event => {
+		const reply = await h.request('invoke', {
+			extensionId: 'test.node', registrationId: 'ash.mod.example', operation: 'receiveData',
+			payload: { data: { ...event, slots: ['abovePrompt'] } }, deadlineUnixMillis: Date.now() + 5000,
+		}).result;
+		assert.equal(reply.status, 'success', JSON.stringify(reply));
+		return reply.body.body.payload;
+	};
+	assert.equal((await invoke({ type: 'activate' }))[0].kind, 'register');
+	const [effect] = await invoke({ type: 'command.run', command: 'show', args: 'Hello', params: { value: 'Hello' } });
+	assert.equal(effect.view.title, 'Hello');
+	assert.deepEqual(await invoke({ type: 'ui.action', id: 'result', action: 'keep' }), []);
+	assert.deepEqual(await invoke({ type: 'ui.dismiss', id: 'result' }), []);
+	assert.equal((await h.request('deactivate').result).status, 'success');
+	assert.equal(h.stderr(), '');
+});
+
+test('Mod disposal cancels pending callbacks and publishes a withdrawal without allowing new registrations', { timeout: 10000 }, async t => {
+	const manifest = {
+		contributes: {
+			mods: [{ id: 'example', apiVersion: 1, commands: ['show'] }],
+			commands: [{ command: 'test.dispose', title: 'Dispose' }],
+		}
+	};
+	const h = await host(t, `const { mods, commands } = require('@ash/sdk');
+exports.activate = () => {
+	const setup = on => {
+		on('activate', $ => $.command.register({ name: 'show', description: 'Show' }));
+		on('command.run', { command: 'show' }, async $ => {
+			await new Promise(resolve => {
+				$.cancellationToken.onCancellationRequested(resolve);
+				process.stdout.write('listening');
+			});
+			$.ui.place({ kind: 'band', id: 'late', title: 'Late' });
+		});
+	};
+	const registration = mods.register('example', setup);
+	commands.register('test.dispose', () => {
+		registration.dispose();
+		registration.dispose();
+		require('node:assert/strict').throws(() => mods.register('example', setup), /activation/);
+	});
+};`, 'extension.cjs', ['dataChannel', 'command'], undefined, { manifest });
+	const invoke = data => h.request('invoke', {
+		extensionId: 'test.node', registrationId: 'ash.mod.example', operation: 'receiveData',
+		payload: { data }, deadlineUnixMillis: Date.now() + 5000,
+	}).result;
+	await invoke({ type: 'activate' });
+	const ready = once(h.child.stdout, 'data', { signal: t.signal });
+	const pending = invoke({ type: 'command.run', command: 'show', args: '' });
+	await ready;
+	assert.equal((await h.invoke('test.dispose', []).result).status, 'success');
+	assert.deepEqual((await h.registrationEvent(1)).retiredModRegistrations, ['ash.mod.example']);
+	assert.deepEqual((await pending).body.body.payload, []);
+	assert.equal((await invoke({ type: 'command.run', command: 'show', args: '' })).status, 'failure');
+});
+
 test('Mod async choices observe cancellation without disabling later completions', { timeout: 10000 }, async t => {
 	const manifest = { contributes: { mods: [{ id: 'region', apiVersion: 1, commands: ['pick'] }] } };
 	const h = await host(t, `const { mods } = require('@ash/sdk');

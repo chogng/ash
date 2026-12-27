@@ -144,6 +144,8 @@ function send(frame) {
 }
 
 runtime.onRegistrationsChanged(encoded => {
+	// An extension can dispose its handles in deactivate. The whole snapshot is retiring.
+	if (phase === 'stopping') return;
 	if (phase !== 'active' || !identity) throw new Error('Extension activation is no longer active');
 	void send({ context: { protocolVersion: 1, ...identity }, ...JSON.parse(encoded) }).catch(reportExtensionError);
 });

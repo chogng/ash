@@ -167,6 +167,7 @@ impl ExtensionHostProcess for TestProcess {
                         terminal_providers: vec![],
                         canvas_providers: vec![],
                         chat_context_providers: vec![],
+                        retired_mod_registrations: vec![],
                         chat_session_providers: vec![],
                         tree_providers: vec![],
                         speech_providers: vec![RegistrationDescriptor {
@@ -185,6 +186,7 @@ impl ExtensionHostProcess for TestProcess {
                             terminal_providers: vec![],
                             canvas_providers: vec![],
                             chat_context_providers: vec![],
+                            retired_mod_registrations: vec![],
                             chat_session_providers: vec![],
                             tree_providers: vec![],
                             speech_providers: vec![],
@@ -799,6 +801,7 @@ async fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activatio
         terminal_providers: vec![],
         canvas_providers: vec![],
         chat_context_providers: vec![],
+        retired_mod_registrations: vec![],
         chat_session_providers: vec![],
         tree_providers: vec![],
     };
@@ -889,6 +892,7 @@ async fn starting_speech_updates_keep_the_observed_generation_after_the_activate
             terminal_providers: vec![],
             canvas_providers: vec![],
             chat_context_providers: vec![],
+            retired_mod_registrations: vec![],
             chat_session_providers: vec![],
             tree_providers: vec![],
             speech_providers: vec![RegistrationDescriptor {
@@ -942,6 +946,7 @@ async fn process_registration_callback_does_not_retain_its_supervisor() {
         terminal_providers: vec![],
         canvas_providers: vec![],
         chat_context_providers: vec![],
+        retired_mod_registrations: vec![],
         chat_session_providers: vec![],
         tree_providers: vec![],
         speech_providers: vec![],
@@ -1007,6 +1012,7 @@ async fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_aut
         terminal_providers,
         canvas_providers: vec![],
         chat_context_providers: vec![],
+        retired_mod_registrations: vec![],
         chat_session_providers: vec![],
         tree_providers: vec![],
     };
@@ -1042,6 +1048,49 @@ async fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_aut
             .is_err()
     );
     denied.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mod_disposal_only_withdraws_an_active_mod_from_the_current_incarnation() {
+    let host = supervisor_with_capabilities(
+        Arc::new(TestLauncher::default()),
+        Arc::new(TestAuthority::authorized()),
+        vec![
+            ExtensionCapability::Command,
+            ExtensionCapability::DataChannel,
+        ],
+    );
+    host.start().await.unwrap();
+    let channel = |id: &str, channel: &str| RegistrationDescriptor {
+        registration_id: id.into(),
+        kind: RegistrationKind::DataChannel {
+            channel_id: channel.into(),
+        },
+    };
+    let counter = channel("ash.mod.counter", "mod.ui.v1");
+    let other = channel("ash.mod.other", "other.v1");
+    host.inner
+        .state
+        .lock()
+        .unwrap()
+        .registrations
+        .extend([counter.clone(), other.clone()]);
+    let update = |incarnation, revision, retired| {
+        let event = serde_json::from_value(json!({
+            "context": HostEventContext::new(incarnation, 9),
+            "revision": revision, "speechProviders": [], "retiredModRegistrations": retired,
+        }))
+        .unwrap();
+        host.inner.update_registrations(event).unwrap();
+    };
+    update(2, 1, vec!["ash.mod.counter"]);
+    assert!(host.snapshot().registrations.contains(&counter));
+    update(1, 1, vec!["ash.mod.counter", "ash.mod.other"]);
+    assert!(!host.snapshot().registrations.contains(&counter));
+    assert!(host.snapshot().registrations.contains(&other));
+    update(1, 2, vec![]);
+    assert!(!host.snapshot().registrations.contains(&counter));
+    host.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1087,6 +1136,7 @@ async fn dynamic_data_channel_registrations_retire_without_reviving_old_callback
                 } else {
                     vec![]
                 },
+                retired_mod_registrations: vec![],
                 chat_session_providers: if channel == "chat.sessions.v1" {
                     providers
                 } else {

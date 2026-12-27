@@ -37,6 +37,12 @@ Ash capability and permission boundaries are documented in
 [`docs/editor-extensions.md`](../../docs/editor-extensions.md#运行时职责与-ash-契约).
 Shared editor internals and process supervision retain their existing owners.
 
+Mods register during activation. Disposing a Mod cancels its pending calls.
+Browser Workers publish the remaining registrations as a full snapshot.
+For partial snapshots the runtime includes every Mod ID retired in the current
+incarnation in `retiredModRegistrations`. This lets the supervisor coalesce updates
+without losing a withdrawal. The list can only remove existing `mod.ui.v1` registrations.
+
 `ExtensionContext.secrets` uses private host-bound calls for get/store/delete.
 The existing profile SecretStore owns persistence; the SDK cannot choose product keys,
 another extension namespace or a backend.
