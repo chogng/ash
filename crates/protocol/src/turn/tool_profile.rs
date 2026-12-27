@@ -38,16 +38,18 @@ pub enum ArtifactIntent {
     Create {
         kind: ArtifactKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(alias = "slideAssets")]
         #[ts(optional)]
-        slide_assets: Option<String>,
+        asset_grant: Option<String>,
     },
     Bound {
         kind: ArtifactKind,
         binding_id: String,
         origin: ArtifactOrigin,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(alias = "slideAssets")]
         #[ts(optional)]
-        slide_assets: Option<String>,
+        asset_grant: Option<String>,
     },
     External {
         binding_id: String,
@@ -62,28 +64,25 @@ impl ArtifactIntent {
         })
     }
 
-    /// Opaque renderer grant, scoped to the submitted Slides turn.
-    pub fn slide_assets(&self) -> Option<&str> {
+    /// Opaque renderer grant, scoped to one native artifact turn.
+    pub fn asset_grant(&self) -> Option<&str> {
         match self {
-            Self::Create { slide_assets, .. } | Self::Bound { slide_assets, .. } => {
-                slide_assets.as_deref()
+            Self::Create { asset_grant, .. } | Self::Bound { asset_grant, .. } => {
+                asset_grant.as_deref()
             }
             Self::External { .. } => None,
         }
     }
 
     pub fn is_valid(&self) -> bool {
-        if let Some(grant) = self.slide_assets()
+        if let Some(grant) = self.asset_grant()
             && (!matches!(
                 self,
-                Self::Create {
-                    kind: ArtifactKind::Slides,
-                    ..
-                } | Self::Bound {
-                    kind: ArtifactKind::Slides,
-                    origin: ArtifactOrigin::Chat,
-                    ..
-                }
+                Self::Create { .. }
+                    | Self::Bound {
+                        origin: ArtifactOrigin::Chat,
+                        ..
+                    }
             ) || grant.len() != 36
                 || !grant.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
         {

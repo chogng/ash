@@ -1,4 +1,4 @@
-import { ISlideAssetAccess } from './slideAssetAccess.js';
+import { IArtifactAssetAccess } from './artifactAssetAccess.js';
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/button.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -17,7 +17,7 @@ const renameLabel = localize('sessions.assets.renameCollection', 'Rename collect
 const deleteLabel = localize('sessions.assets.deleteCollection', 'Delete collection');
 const removeLabel = localize('sessions.assets.removeMembers', 'Remove from collection');
 
-/** The library shows collections as folders. Slides keeps a flat picker with a collection filter. */
+/** The library shows collections as folders. Editors use a flat picker with a collection filter. */
 export class AssetCollectionsView extends Disposable {
 	readonly selected = new Set<string>();
 	private readonly create?: Button;
@@ -41,7 +41,7 @@ export class AssetCollectionsView extends Disposable {
 		@ISavedAssets private readonly library: ISavedAssets,
 		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
-		@ISlideAssetAccess private readonly access: ISlideAssetAccess,
+		@IArtifactAssetAccess private readonly access: IArtifactAssetAccess,
 	) {
 		super();
 		const doc = root.ownerDocument;
@@ -163,7 +163,7 @@ export class AssetCollectionsView extends Disposable {
 	private async deleteCollection(group: AssetCollection): Promise<void> {
 		const result = await this.dialogs.confirm({
 			message: localize('sessions.assets.deleteQuestion', 'Delete “{0}”?', group.name),
-			detail: localize('sessions.assets.keepAssets', 'All assets will stay in your library. This collection will be unpinned from presentations.'),
+			detail: localize('sessions.assets.keepAssets', 'All assets will stay in your library. This collection will be unpinned from artifacts.'),
 			primaryButton: deleteLabel, destructive: true,
 		});
 		if (result.confirmed) await this.library.deleteCollection(group.id);
@@ -199,12 +199,12 @@ export class AssetCollectionsView extends Disposable {
 			const pinned = this.groups.find(group => group.id === this.pinned);
 			if (current) {
 				const active = pinned === current;
-				const action = button(active ? localize('sessions.assets.unpinDeck', 'Unpin from this presentation') : localize('sessions.assets.pinDeck', 'Pin to this presentation'),
+				const action = button(active ? localize('sessions.assets.unpinArtifact', 'Unpin from this artifact') : localize('sessions.assets.pinArtifact', 'Pin to this artifact'),
 					() => this.library.pinCollection(documentId, active ? undefined : current.id), active ? Lxicon.unpin : Lxicon.pin);
 				action.checked = active;
 			}
 			if (pinned && pinned === current) {
-				this.pinStatus.textContent = localize('sessions.assets.pinnedDeck', 'Pinned to this presentation');
+				this.pinStatus.textContent = localize('sessions.assets.pinnedArtifact', 'Pinned to this artifact');
 				this.actions.add(new Button(this.pinStatus, {
 					...defaultButtonStyles, presentation: 'quiet',
 					label: this.access.enabled(documentId, pinned) ? localize('sessions.assets.pauseAsh', 'Pause Ash access') : localize('sessions.assets.enableAsh', 'Let Ash use this collection'),

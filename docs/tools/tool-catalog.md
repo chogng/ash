@@ -298,16 +298,16 @@ Ash 有 **139 个内置工具定义**，按用途分列。点击工具名可查�
 
 当前 ToolSet 为 `app.artifacts`。[作品定义](../../crates/ext/app-tools/src/tools/artifacts/tools.yaml)、[参数](../../crates/ext/app-tools/src/tools/catalog.rs)。由发起轮次的 Agents 窗口处理。创建后继续使用返回的绑定和版本。
 
-| 工具与参数                                                          | 用途                             | 条件与结果                               |
-| ------------------------------------------------------------------- | -------------------------------- | ---------------------------------------- |
-| [`create_artifact`](../agent-tools-spec.md#create_artifact)         | 创建并打开作品                   | 类型须匹配本次创建请求，直接提交首批内容 |
-| [`search_slide_assets`](../agent-tools-spec.md#search_slide_assets) | 搜索演示稿可用的素材             | 仅返回本轮已授权的文本、图片预览和素材 ID |
-| [`read_bound_artifact`](../agent-tools-spec.md#read_bound_artifact) | 读取当前绑定的作品               | 返回内容、版本和编辑说明                 |
-| [`edit_bound_document`](../agent-tools-spec.md#edit_bound_document) | 追加正文或替换唯一匹配的片段     | 一批编辑基于同一快照                     |
-| [`edit_bound_sheet`](../agent-tools-spec.md#edit_bound_sheet)       | 更新单元格区域或删除行列         | 作用于当前工作表，行列从 1 开始          |
-| [`read_bound_data`](../agent-tools-spec.md#read_bound_data)         | 读取看板、数据源和原始行         | 分页时核对版本                           |
-| [`edit_bound_data`](../agent-tools-spec.md#edit_bound_data)         | 修改看板、查询、筛选或刷新数据源 | 原始行只读，刷新单独提交并确认           |
-| [`edit_bound_canvas`](../agent-tools-spec.md#edit_bound_canvas)     | 编辑画布对象和动效               | 用对象 ID 定位，修改时校验版本           |
+| 工具与参数                                                                | 用途                             | 条件与结果                                |
+| ------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- |
+| [`create_artifact`](../agent-tools-spec.md#create_artifact)               | 创建并打开作品                   | 类型须匹配本次创建请求，直接提交首批内容  |
+| [`search_artifact_assets`](../agent-tools-spec.md#search_artifact_assets) | 搜索当前作品可用的素材           | 仅返回本轮已授权的文本、图片预览和素材 ID |
+| [`read_bound_artifact`](../agent-tools-spec.md#read_bound_artifact)       | 读取当前绑定的作品               | 返回内容、版本和编辑说明                  |
+| [`edit_bound_document`](../agent-tools-spec.md#edit_bound_document)       | 追加正文或替换唯一匹配的片段     | 一批编辑基于同一快照                      |
+| [`edit_bound_sheet`](../agent-tools-spec.md#edit_bound_sheet)             | 更新单元格区域或删除行列         | 作用于当前工作表，行列从 1 开始           |
+| [`read_bound_data`](../agent-tools-spec.md#read_bound_data)               | 读取看板、数据源和原始行         | 分页时核对版本                            |
+| [`edit_bound_data`](../agent-tools-spec.md#edit_bound_data)               | 修改看板、查询、筛选或刷新数据源 | 原始行只读，刷新单独提交并确认            |
+| [`edit_bound_canvas`](../agent-tools-spec.md#edit_bound_canvas)           | 编辑画布对象和动效               | 用对象 ID 定位，修改时校验版本            |
 
 ## 应用操作
 

@@ -3,23 +3,25 @@ import { canceled } from '../../../../base/common/errors.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { LRUCache } from '../../../../base/common/map.js';
+import { basename } from '../../../../base/common/resources.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { ArtifactCaller } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { ISavedAssets, slideAssetSnapshot, type AssetCollection, type AssetLibrarySnapshot, type SlideAsset } from './savedAssets.js';
+import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type AssetLibrarySnapshot, type ArtifactAsset } from './savedAssets.js';
 
-type ImageAsset = Extract<SlideAsset, { kind: 'image'; }>;
-export interface SlideAssetReference {
+type ImageAsset = Extract<ArtifactAsset, { kind: 'image'; }>;
+export interface ArtifactAssetReference {
 	readonly id: string;
-	readonly kind: 'collection' | SlideAsset['kind'];
+	readonly kind: 'collection' | ArtifactAsset['kind'];
 	readonly name: string;
 	readonly label: string;
 	readonly count: number;
 }
 
-interface SlideAssetResult {
+interface ArtifactAssetResult {
 	readonly id: string;
 	readonly kind: 'image' | 'text';
 	readonly title: string;
@@ -31,7 +33,13 @@ interface SlideAssetResult {
 	readonly part?: number;
 }
 
+// Managed canvases use their document ID in the editor. Files with the same name must have distinct pins.
+export function assetDocumentId(resource: URI): string {
+	return resource.scheme === 'ash-artifacts' ? basename(resource) : resource.toString();
+}
+
 interface Target {
+	readonly kind: ArtifactCaller['artifact']['kind'];
 	readonly sessionId: string;
 	readonly threadId: string;
 	readonly bindingId?: string;
@@ -40,25 +48,25 @@ interface Target {
 interface Grant extends Target {
 	turnId?: string;
 	readonly pin?: Pick<AssetCollection, 'id'>;
-	readonly references: readonly SlideAssetReference[];
+	readonly references: readonly ArtifactAssetReference[];
 	readonly ids: ReadonlySet<string>;
 }
 
-export const ISlideAssetAccess = createServiceIdentifier<ISlideAssetAccess>('sessions.slideAssetAccess');
-export interface ISlideAssetAccess {
+export const IArtifactAssetAccess = createServiceIdentifier<IArtifactAssetAccess>('sessions.artifactAssetAccess');
+export interface IArtifactAssetAccess {
 	readonly onDidChange: Event<void>;
 	enabled(documentId: string, collection: AssetCollection): boolean;
 	toggle(documentId: string, collection: AssetCollection): Promise<void>;
 	prepare(target: Target, text: string, signal: AbortSignal | undefined): Promise<string | undefined>;
-	search(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<{ items: SlideAssetResult[]; nextOffset?: number; }>;
+	search(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<{ items: ArtifactAssetResult[]; nextOffset?: number; }>;
 	images(caller: ArtifactCaller, ids: ReadonlySet<string>): Promise<ImageAsset[]>;
 }
 
 function unavailable() {
-	return new Error(localize('sessions.assets.unavailableReference', 'The slide assets are unavailable. Check the pinned collection or select the assets again with @.'));
+	return new Error(localize('sessions.assets.unavailableReference', 'The assets are unavailable. Check the pinned collection or select the assets again with @.'));
 }
 
-export function slideAssetReferences(snapshot: AssetLibrarySnapshot<SlideAsset>): SlideAssetReference[] {
+export function artifactAssetReferences(snapshot: AssetLibrarySnapshot<ArtifactAsset>): ArtifactAssetReference[] {
 	const entries = [
 		...snapshot.collections.map(group => ({ id: group.id, kind: 'collection' as const, name: group.name, count: group.assetIds.size })),
 		...snapshot.assets.map(asset => ({ id: asset.id, kind: asset.kind, name: asset.title, count: 1 })),
@@ -84,8 +92,8 @@ export function slideAssetReferences(snapshot: AssetLibrarySnapshot<SlideAsset>)
 }
 
 // Completion inserts a delimited name so spaces, punctuation and adjacent CJK text survive a draft restore.
-export function mentionedSlideAssets(text: string, references: readonly SlideAssetReference[]) {
-	const selected = new Set<SlideAssetReference>();
+export function mentionedArtifactAssets(text: string, references: readonly ArtifactAssetReference[]) {
+	const selected = new Set<ArtifactAssetReference>();
 	if (!text.includes('@')) return { selected: [], missing: false };
 	const labels = new Map(references.map(item => [item.label, item]));
 	let missing = false;
@@ -101,7 +109,7 @@ export function mentionedSlideAssets(text: string, references: readonly SlideAss
 		if (text[match.index + 1] === '「') { missing = true; continue; }
 		if (match.index && /[\w.+-]/u.test(text[match.index - 1])) continue;
 		const rest = text.slice(match.index + 1);
-		let best: SlideAssetReference | undefined;
+		let best: ArtifactAssetReference | undefined;
 		for (const item of references) {
 			if (item.label.length <= (best?.label.length ?? 0) || !rest.startsWith(item.label)) continue;
 			if (rest.length === item.label.length || /[\s，。！？、,.!?()（）]/u.test(rest[item.label.length])) best = item;
@@ -114,7 +122,7 @@ export function mentionedSlideAssets(text: string, references: readonly SlideAss
 	return { selected: [...selected], missing };
 }
 
-function members(snapshot: AssetLibrarySnapshot, references: readonly SlideAssetReference[]) {
+function members(snapshot: AssetLibrarySnapshot, references: readonly ArtifactAssetReference[]) {
 	const ids = new Map<string, string[]>();
 	for (const ref of references) {
 		if (ref.kind === 'collection') {
@@ -126,7 +134,7 @@ function members(snapshot: AssetLibrarySnapshot, references: readonly SlideAsset
 }
 
 /** Only an opaque reference crosses the turn boundary. Resolve membership again on every tool call. */
-export class SlideAssetAccess extends Disposable implements ISlideAssetAccess {
+export class ArtifactAssetAccess extends Disposable implements IArtifactAssetAccess {
 	private readonly enabledPins = new Map<string, Pick<AssetCollection, 'id'>>();
 	private readonly grants = new LRUCache<string, Grant>(64);
 	private readonly changed = this._register(new Emitter<void>());
@@ -153,7 +161,7 @@ export class SlideAssetAccess extends Disposable implements ISlideAssetAccess {
 			this.enabledPins.delete(documentId);
 		} else {
 			const result = await this.dialogs.confirm({
-				message: localize('sessions.assets.enableQuestion', 'Let Ash use “{0}” in this presentation?', collection.name),
+				message: localize('sessions.assets.enableQuestion', 'Let Ash use “{0}” in this artifact?', collection.name),
 				detail: localize('sessions.assets.enableDetail', 'While this window is open, Ash can send matching titles, text and image previews from the pinned collection to the model. Pause access at any time.'),
 				primaryButton: localize('sessions.assets.allow', 'Allow access'),
 			});
@@ -167,10 +175,10 @@ export class SlideAssetAccess extends Disposable implements ISlideAssetAccess {
 	async prepare(target: Target, text: string, signal: AbortSignal | undefined) {
 		const pin = target.documentId ? this.enabledPins.get(target.documentId) : undefined;
 		if (!pin && !text.includes('@')) return undefined;
-		const snapshot = slideAssetSnapshot(await this.library.snapshot());
+		const snapshot = artifactAssetSnapshot(await this.library.snapshot());
 		signal?.throwIfAborted();
-		const references = slideAssetReferences(snapshot);
-		const { selected, missing } = mentionedSlideAssets(text, references);
+		const references = artifactAssetReferences(snapshot);
+		const { selected, missing } = mentionedArtifactAssets(text, references);
 		if (missing) throw unavailable();
 		const explicit = selected.length > 0;
 		if (!explicit) {
@@ -199,12 +207,12 @@ export class SlideAssetAccess extends Disposable implements ISlideAssetAccess {
 	}
 
 	private async resolve({ artifact, sessionId, threadId, turnId }: ArtifactCaller) {
-		const grant = artifact.slideAssets && this.grants.get(artifact.slideAssets);
-		if (!grant || artifact.kind !== 'slides' || sessionId !== grant.sessionId || threadId !== grant.threadId
+		const grant = artifact.assetGrant && this.grants.get(artifact.assetGrant);
+		if (!grant || artifact.kind !== grant.kind || sessionId !== grant.sessionId || threadId !== grant.threadId
 			|| (artifact.type === 'bound' ? artifact.origin !== 'chat' || artifact.bindingId !== grant.bindingId : grant.bindingId !== undefined)
 			|| (grant.turnId !== undefined && grant.turnId !== turnId)) throw unavailable();
 		grant.turnId = turnId;
-		const snapshot = slideAssetSnapshot(await this.library.snapshot());
+		const snapshot = artifactAssetSnapshot(await this.library.snapshot());
 		if (grant.pin && (!grant.documentId || this.enabledPins.get(grant.documentId) !== grant.pin || snapshot.pins.get(grant.documentId) !== grant.pin.id)) throw unavailable();
 		const membership = members(snapshot, grant.references);
 		const direct = new Set(grant.references.filter(ref => ref.kind !== 'collection').map(ref => ref.id));
@@ -223,7 +231,7 @@ export class SlideAssetAccess extends Disposable implements ISlideAssetAccess {
 		const needle = query.trim().toLowerCase();
 		const entries = await this.resolve(caller);
 		signal.throwIfAborted();
-		const items: SlideAssetResult[] = [];
+		const items: ArtifactAssetResult[] = [];
 		let index = 0;
 		for (const { asset, collections } of entries) {
 			if (needle && ![asset.title, ...collections, asset.kind === 'text' ? asset.text : ''].some(value => value.toLowerCase().includes(needle))) continue;

@@ -1,4 +1,4 @@
-import { ISlideAssetAccess, SlideAssetAccess } from './slideAssetAccess.js';
+import { IArtifactAssetAccess, ArtifactAssetAccess } from './artifactAssetAccess.js';
 import { ArtifactHost } from './artifactHost.js';
 import { IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
@@ -46,7 +46,7 @@ registerArtifactCatalogActions();
 registerArtifactCardActions();
 registerSingleton(IArtifactHost, ArtifactHost, InstantiationType.Delayed);
 registerSingleton(ISavedAssets, SavedAssets, InstantiationType.Delayed);
-registerSingleton(ISlideAssetAccess, SlideAssetAccess, InstantiationType.Delayed);
+registerSingleton(IArtifactAssetAccess, ArtifactAssetAccess, InstantiationType.Delayed);
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
 CommandsRegistry.register(OPEN_CREATED_ARTIFACT_COMMAND_ID, (accessor, sessionId, threadId, id) => {

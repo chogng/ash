@@ -26,7 +26,7 @@ async function openAssetTypes(page: Page, chinese = false) {
 	await page.getByRole('menuitem', { name: chinese ? '类型' : 'Type', exact: true }).press('ArrowRight');
 }
 
-test('Library assets filter by type and keep original file bytes separate from slide content', async ({ page }, testInfo) => {
+test('Library assets filter by type and keep file bytes out of artifact grants', async ({ page }, testInfo) => {
 	const home = page.locator('.ash-artifacts-home');
 	const button = (name: string) => home.getByRole('button', { name, exact: true });
 	const type = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
@@ -94,7 +94,7 @@ test('Library assets filter by type and keep original file bytes separate from s
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(home.getByRole('heading', { name: 'Itinerary' })).toBeVisible();
 	await expect(cards).toHaveCount(3);
-	const shared = page.evaluate(() => window.ashSessionsIntegration.searchSlideAssets('Use @Itinerary'));
+	const shared = page.evaluate(() => window.ashSessionsIntegration.searchArtifactAssets('Use @Itinerary'));
 	await page.getByRole('button', { name: 'Use once', exact: true }).click();
 	expect((await shared).map(item => item.title).sort()).toEqual(['Coastal notes', 'Map.png']);
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
@@ -326,7 +326,7 @@ test('Library assets accept files dropped onto a folder and find them inside it'
 	await expect(home.locator('.ash-asset-open')).toHaveAccessibleName('Edit Rain.png');
 });
 
-test('Library assets offer collections and single assets inline in a Slides chat', async ({ page }, testInfo) => {
+for (const [kind, title] of [['slides', 'Slides'], ['docs', 'Docs']] as const) test(`Library assets offer collections and single assets inline in a ${title} chat`, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-artifacts-home');
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
@@ -339,8 +339,8 @@ test('Library assets offer collections and single assets inline in a Slides chat
 	await home.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(home.getByRole('button', { name: 'Edit At the lighthouse' })).toBeVisible();
 	await home.getByRole('tab', { name: 'Artifacts' }).click();
-	await home.locator('.ash-new-artifact-button[data-creation-kind="slides"]').click();
-	const row = page.locator('.ash-slide-asset-reference:visible');
+	await home.locator(`.ash-new-artifact-button[data-creation-kind="${kind}"]`).click();
+	const row = page.locator('.ash-artifact-asset-reference:visible');
 	await expect(row).toContainText('Type @');
 	const input = page.locator('.ash-chat-input-editor:visible').getByRole('textbox');
 	await input.focus();
@@ -348,7 +348,7 @@ test('Library assets offer collections and single assets inline in a Slides chat
 	await page.keyboard.type('@');
 	const collection = page.getByText('@Coastal trip', { exact: true });
 	await expect(collection).toBeVisible();
-	await page.screenshot({ path: testInfo.outputPath('slide-mentions.png') });
+	await page.screenshot({ path: testInfo.outputPath('artifact-mentions.png') });
 	await collection.click();
 	await expect(row).toHaveText('This message · Coastal trip');
 	await input.focus();
@@ -365,7 +365,7 @@ test('Library assets offer collections and single assets inline in a Slides chat
 	await page.keyboard.press('Control+a');
 	await page.keyboard.press('Backspace');
 	await expect(row).toContainText('Type @');
-	await page.getByRole('button', { name: 'Remove Ash Slides', exact: true }).click();
+	await page.getByRole('button', { name: 'Remove Ash ' + title, exact: true }).click();
 	await expect(row).toHaveCount(0);
 	await input.focus();
 	await page.keyboard.type('@');
@@ -395,8 +395,8 @@ test('Library assets pin a collection per presentation and allow temporary switc
 		await page.getByRole('option', { name }).click();
 	};
 	const blank = () => new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-	const pin = panel.getByRole('button', { name: 'Pin to this presentation', exact: true });
-	const unpin = panel.getByRole('button', { name: 'Unpin from this presentation', exact: true });
+	const pin = panel.getByRole('button', { name: 'Pin to this artifact', exact: true });
+	const unpin = panel.getByRole('button', { name: 'Unpin from this artifact', exact: true });
 	const only = (text: string) => expect(panel.locator('.ash-asset-open')).toHaveAccessibleName('Insert ' + text);
 	await blank();
 	await page.getByRole('button', { name: 'Blank', exact: true }).click();
@@ -506,7 +506,7 @@ test('Library assets persist, filter and drag independent image and text copies 
 	]);
 	await expect(home.getByRole('button', { name: 'Edit Seaside.png' })).toBeVisible();
 	const result = page.evaluate(async () => {
-		const items = await window.ashSessionsIntegration.searchSlideAssets('Use @Seaside.png for the cover');
+		const items = await window.ashSessionsIntegration.searchArtifactAssets('Use @Seaside.png for the cover');
 		const preview = new Image();
 		preview.src = items[0].preview!;
 		await preview.decode();

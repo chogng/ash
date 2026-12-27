@@ -18,7 +18,7 @@ async fn text_edits_and_cancel_are_revision_checked_and_preserve_frozen_input() 
     request.artifact_host = Some("window-1".into());
     let tools = UserInput::ToolSelection {
         artifact: Some(protocol::ArtifactIntent::Bound {
-            slide_assets: None,
+            asset_grant: None,
             kind: protocol::ArtifactKind::Sheet,
             origin: protocol::ArtifactOrigin::Chat,
             binding_id: "original-sheet".into(),

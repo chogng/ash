@@ -1,5 +1,5 @@
 import type { ArtifactCaller, ArtifactCanvasEdit } from '../../../../platform/agentHost/common/appServerApi.js';
-import { ISlideAssetAccess } from '../../artifact/browser/slideAssetAccess.js';
+import { IArtifactAssetAccess } from '../../artifact/browser/artifactAssetAccess.js';
 import { hashCanvasMedia } from './rendering/canvasMedia.js';
 import { canvasEdits } from './tools/canvasEdits.js';
 import { type CanvasAsset, documentFromShapes, serializeCanvasDocument } from '../common/model/canvasDocument.js';
@@ -9,12 +9,12 @@ import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 
-async function prepareEdits(access: ISlideAssetAccess | undefined, kind: CanvasKind, content: string, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {
+async function prepareEdits(access: IArtifactAssetAccess | undefined, kind: CanvasKind, content: string, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {
 	const images = new Map<string, CanvasAsset>();
 	const media = new Map<string, Uint8Array>();
 	const ids = new Set(edits.flatMap(edit => edit.type === 'add' && edit.shape.kind === 'libraryImage' ? [edit.shape.asset] : []));
 	if (ids.size) {
-		if (!caller || !access || kind !== 'slides') throw mismatchedEdit();
+		if (!caller || !access || kind !== caller.artifact.kind) throw mismatchedEdit();
 		const originals = await access.images(caller, ids);
 		for (const image of originals) {
 			const bytes = new Uint8Array(await image.blob.arrayBuffer());
@@ -27,7 +27,7 @@ async function prepareEdits(access: ISlideAssetAccess | undefined, kind: CanvasK
 			});
 		}
 	}
-	return { next: canvasEdits(content, edits, images), media };
+	return { next: canvasEdits(kind, content, edits, images), media };
 }
 
 for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
@@ -35,7 +35,7 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 		async create(accessor, content, title, caller) {
 			const canvases = accessor.get(ICanvasWorkingCopyService);
 			if (content.type !== 'blank' && content.type !== 'canvas') throw new Error('Expected canvas edits.');
-			const access = caller?.artifact.slideAssets ? accessor.get(ISlideAssetAccess) : undefined;
+			const access = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetAccess) : undefined;
 			const prepared = content.type === 'canvas' ? await prepareEdits(access, kind, serializeCanvasDocument(documentFromShapes([])), content.edits, caller) : undefined;
 			const shapes = prepared?.next.shapes ?? [];
 			if (!shapes.length && content.type !== 'blank') throw new Error('Expected a nonempty canvas.');
@@ -50,7 +50,7 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 			return { resource: document.resource, discard };
 		},
 		async withContent(accessor, { resource, caller, signal, recordBefore, recordSaved }, run) {
-			const access = caller?.artifact.slideAssets ? accessor.get(ISlideAssetAccess) : undefined;
+			const access = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetAccess) : undefined;
 			const document = await accessor.get(ICanvasWorkingCopyService).resolve(resource);
 			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
 			await document.ready;

@@ -1175,9 +1175,9 @@ export class ChatWidgetModel extends Disposable {
 			const local = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			const pending = local && !boundArtifact ? creationKind : undefined;
 			const intent = toolScope?.artifact;
-			const assets = intent && intent.type !== 'external' && intent.kind === 'slides' && (intent.type === 'create' || intent.origin === 'chat')
-				? this.prepareSlideAssets?.(active.session.sessionId, active.threadId, text, operation.signal, boundArtifact) : undefined;
-			const slideAssets = assets && await this.awaitOperationPreparation(assets, operation);
+			const assets = intent && intent.type !== 'external' && (intent.type === 'create' || intent.origin === 'chat')
+				? this.prepareArtifactAssets?.(active.session.sessionId, active.threadId, intent.kind, text, operation.signal, boundArtifact) : undefined;
+			const assetGrant = assets && await this.awaitOperationPreparation(assets, operation);
 			if (!boundArtifact && !pending && local) {
 				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
 				if (preparation) await this.awaitOperationPreparation(preparation, operation);
@@ -1192,7 +1192,7 @@ export class ChatWidgetModel extends Disposable {
 			}
 			const artifactContext = !local && thread.turns.length === 0 && creationKind ? getChatCreationContext(creationKind) : undefined;
 			const taskCommand = isTaskSlashCommand(text);
-			const startsSeparateTurn = !!slideAssets || taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
+			const startsSeparateTurn = !!assetGrant || taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const chat = active.session.getChat(active.threadId);
 			if (!chat) throw canceled();
 			const request = {
@@ -1206,7 +1206,7 @@ export class ChatWidgetModel extends Disposable {
 				...(automatic && { modelRouting: 'auto' as const }),
 				reasoningEffort,
 				contexts: artifactContext ? [...(contexts ?? []), artifactContext] : contexts,
-				toolScope: slideAssets && intent && intent.type !== 'external' ? { ...toolScope, artifact: { ...intent, slideAssets } } : toolScope,
+				toolScope: assetGrant && intent && intent.type !== 'external' ? { ...toolScope, artifact: { ...intent, assetGrant } } : toolScope,
 				signal: operation.signal,
 				commandId: options?.commandId,
 				source: options?.source,
@@ -2197,7 +2197,7 @@ export class ChatWidgetModel extends Disposable {
 		return this.selection.kind === 'session' ? this.selection.active : undefined;
 	}
 
-	protected prepareSlideAssets?: (sessionId: string, threadId: string, text: string, signal: AbortSignal | undefined, binding?: { bindingId: string; resource: URI; }) => Promise<string | undefined> | undefined;
+	protected prepareArtifactAssets?: (sessionId: string, threadId: string, kind: ChatCreationKind, text: string, signal: AbortSignal | undefined, binding?: { bindingId: string; resource: URI; }) => Promise<string | undefined> | undefined;
 
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
 

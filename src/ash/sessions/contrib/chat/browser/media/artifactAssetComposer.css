@@ -1,5 +1,6 @@
-.ash-slide-asset-reference {
+.ash-artifact-asset-reference {
 	display: flex;
+	flex-wrap: wrap;
 	min-width: 0;
 	align-items: center;
 	gap: var(--ash-spacing-size40);
@@ -9,23 +10,24 @@
 	margin-block-end: var(--ash-spacing-size40);
 }
 
-.ash-slide-asset-reference > span {
+.ash-artifact-asset-reference > span {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.ash-slide-asset-reference .ash-button {
+.ash-artifact-asset-reference .ash-button {
 	flex-shrink: 0;
 	max-width: 100%;
 }
 
-.ash-chat-input-adaptive:not(.expanded) > .ash-slide-asset-reference {
+.ash-chat-input-adaptive:not(.expanded) > .ash-artifact-asset-reference {
 	grid-column: 1 / -1;
 }
 
 @container (max-width: 540px) {
-	.ash-chat-input-adaptive > .ash-slide-asset-reference {
+	.ash-chat-input-adaptive > .ash-artifact-asset-reference {
 		grid-column: 1 / -1;
 	}
 }

@@ -126,7 +126,7 @@ pub enum AppToolOperation {
         content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
-    SearchSlideAssets {
+    SearchArtifactAssets {
         query: String,
         offset: u32,
     },
@@ -361,7 +361,7 @@ impl AppToolService {
             return Err(CoreError::Policy(message.into()));
         }
         let operation = Self::operation(call)?;
-        let slide_assets = matches!(operation, AppToolOperation::SearchSlideAssets { .. });
+        let is_asset_search = matches!(operation, AppToolOperation::SearchArtifactAssets { .. });
         let needs_instructions = matches!(
             operation,
             AppToolOperation::CreateArtifact { .. }
@@ -372,8 +372,8 @@ impl AppToolService {
             .host
             .execute_async(operation, &context, cancellation)
             .await?;
-        if slide_assets {
-            return artifacts::slide_asset_output(result);
+        if is_asset_search {
+            return artifacts::artifact_asset_output(result);
         }
         if needs_instructions {
             artifacts::add_instructions(&mut result)?;
@@ -433,9 +433,9 @@ impl AppToolService {
                 artifacts::validate_creation(*kind, content)?;
             }
             AppToolOperation::ReadBoundArtifact {} | AppToolOperation::ReadBoundData { .. } => {}
-            AppToolOperation::SearchSlideAssets { query, .. } => {
+            AppToolOperation::SearchArtifactAssets { query, .. } => {
                 if query.chars().count() > 256 {
-                    return Err(CoreError::Policy("Slide asset query is too long".into()));
+                    return Err(CoreError::Policy("Artifact asset query is too long".into()));
                 }
             }
             AppToolOperation::EditBoundData { revision, edits } => {

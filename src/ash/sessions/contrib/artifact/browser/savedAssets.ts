@@ -43,10 +43,10 @@ export interface AssetLibrarySnapshot<T extends SavedAsset = SavedAsset> {
 	readonly pins: ReadonlyMap<string, string>;
 }
 
-export type SlideAsset = Exclude<SavedAsset, { kind: 'file'; }>;
+export type ArtifactAsset = Exclude<SavedAsset, { kind: 'file'; }>;
 
-/** Only content that Slides can insert belongs in the picker or a slide asset grant. */
-export function slideAssetSnapshot(snapshot: AssetLibrarySnapshot): AssetLibrarySnapshot<SlideAsset> {
+/** Artifact pickers and grants share images and text. Other files stay in the library. */
+export function artifactAssetSnapshot(snapshot: AssetLibrarySnapshot): AssetLibrarySnapshot<ArtifactAsset> {
 	const assets = snapshot.assets.filter(asset => asset.kind !== 'file');
 	if (assets.length === snapshot.assets.length) return { ...snapshot, assets };
 	const ids = new Set(assets.map(asset => asset.id));
@@ -98,7 +98,7 @@ function collectionName(index: CollectionIndex, name: string, except?: string): 
 }
 
 /** Only explicit saves appear here. Keep the original bytes and metadata together in one
- * transaction, independently of the lifetime of a chat attachment, file or slide. */
+ * transaction, independently of the lifetime of a chat attachment, file or artifact. */
 export class SavedAssets extends Disposable implements ISavedAssets {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;

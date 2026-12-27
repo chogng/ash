@@ -2,7 +2,7 @@ import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult } from '
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
 export interface IArtifactHost {
-	searchSlideAssets?(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown>;
+	searchArtifactAssets?(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown>;
 	execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal): Promise<ArtifactHostResult>;
 }
 

@@ -625,6 +625,9 @@ suite('sessions browser component', () => {
 		await home.screenshot({ path: info.outputPath('library-pinned.png') });
 		await hide.press('Enter');
 		await expect(trigger).toBeFocused();
+		const indicator = trigger.locator('[data-ash-icon-id="chevron-down-compact"]');
+		await expect(indicator).toBeVisible();
+		await expect(indicator).toHaveCSS('font-size', '12px');
 		await expect(cards).toHaveCount(0);
 		await trigger.press('Enter');
 		await expect(popup.getByRole('button', { name: 'Docs' })).toBeFocused();

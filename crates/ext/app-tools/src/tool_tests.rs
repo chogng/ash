@@ -731,27 +731,80 @@ fn data_and_sheet_tools_have_separate_schemas_and_never_take_file_paths() {
 }
 
 #[test]
-fn slide_assets_require_a_scoped_turn_and_preserve_image_parts() {
-    use ash_protocol::{ArtifactIntent, ArtifactKind, ContentPart, ToolExecutionOutput};
+fn artifact_asset_search_is_scoped_to_authorized_chat_turns() {
+    use ash_protocol::{ArtifactIntent, ArtifactKind, ArtifactOrigin};
     let grant = "ac844ba1-afd4-4178-b8bc-06b64ed47758";
-    let slides = |slide_assets| ArtifactIntent::Create {
-        kind: ArtifactKind::Slides,
-        slide_assets,
+    let check = |intent: ArtifactIntent, enabled: bool, canvas: bool| {
+        assert_eq!(
+            super::artifact_tools(&intent).contains(&"search_artifact_assets"),
+            enabled
+        );
+        let ash_protocol::UserInput::Context { content, .. } = super::artifact_context(&intent)
+        else {
+            panic!()
+        };
+        assert_eq!(content.contains("search_artifact_assets"), enabled);
+        assert_eq!(content.contains("libraryImage"), enabled && canvas);
+        assert!(!content.contains(grant));
     };
-    assert!(!super::artifact_tools(&slides(None)).contains(&"search_slide_assets"));
-    let intent = slides(Some(grant.into()));
-    assert!(super::artifact_tools(&intent).contains(&"search_slide_assets"));
-    let ash_protocol::UserInput::Context { content, .. } = super::artifact_context(&intent) else {
-        panic!()
-    };
-    assert!(content.contains("search_slide_assets"));
-    assert!(!content.contains(grant));
-    let search = |args| AppToolService::operation(&call("search_slide_assets", args));
+    for kind in [
+        ArtifactKind::Docs,
+        ArtifactKind::Sheet,
+        ArtifactKind::Data,
+        ArtifactKind::Slides,
+        ArtifactKind::Design,
+        ArtifactKind::Whiteboard,
+        ArtifactKind::Motion,
+    ] {
+        let canvas = matches!(
+            kind,
+            ArtifactKind::Slides
+                | ArtifactKind::Design
+                | ArtifactKind::Whiteboard
+                | ArtifactKind::Motion
+        );
+        let create = |asset_grant| ArtifactIntent::Create { kind, asset_grant };
+        let bound = |origin, asset_grant| ArtifactIntent::Bound {
+            kind,
+            binding_id: "tab".into(),
+            origin,
+            asset_grant,
+        };
+        check(create(None), false, canvas);
+        check(bound(ArtifactOrigin::Chat, None), false, canvas);
+        for intent in [
+            create(Some(grant.into())),
+            bound(ArtifactOrigin::Chat, Some(grant.into())),
+        ] {
+            assert!(intent.is_valid());
+            check(intent, true, canvas);
+        }
+        for intent in [
+            create(Some("invalid".into())),
+            bound(ArtifactOrigin::Code, Some(grant.into())),
+        ] {
+            assert!(!intent.is_valid());
+            check(intent, false, canvas);
+        }
+    }
+    check(
+        ArtifactIntent::External {
+            binding_id: "external".into(),
+        },
+        false,
+        false,
+    );
+}
+
+#[test]
+fn artifact_asset_search_validates_inputs_and_preserves_image_parts() {
+    use ash_protocol::{ContentPart, ToolExecutionOutput};
+    let search = |args| AppToolService::operation(&call("search_artifact_assets", args));
     assert!(search(json!({"query":"lighthouse","offset":0})).is_ok());
     assert!(search(json!({"query":"a".repeat(257),"offset":0})).is_err());
-    assert!(search(json!({"query":"","offset":0,"slideAssets":grant})).is_err());
+    assert!(search(json!({"query":"","offset":0,"assetGrant":"untrusted"})).is_err());
     let url = "data:image/jpeg;base64,AQID";
-    let result = super::artifacts::slide_asset_output(json!({
+    let result = super::artifacts::artifact_asset_output(json!({
         "items":[{"id":"one","text":"Coast"},{"id":"two","preview":url}],"nextOffset":2
     }))
     .unwrap();
@@ -764,8 +817,10 @@ fn slide_assets_require_a_scoped_turn_and_preserve_image_parts() {
         if page.contains("nextOffset") && text.contains("Coast") && image.contains("two") && !image.contains(url) && preview == url)
     );
     assert!(
-        super::artifacts::slide_asset_output(json!({"items":[{"preview":"https://example.com"}]}))
-            .is_err()
+        super::artifacts::artifact_asset_output(
+            json!({"items":[{"preview":"https://example.com"}]})
+        )
+        .is_err()
     );
     let args = json!({"revision":"a".repeat(64),"edits":[{
         "type":"add","id":"photo","parent":"slide","shape":{"kind":"libraryImage",
@@ -789,7 +844,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
         (name, content)
     };
     let (name, content) = guidance(ArtifactIntent::Create {
-        slide_assets: None,
+        asset_grant: None,
         kind: ArtifactKind::Data,
     });
     assert_eq!(name, "ash.artifactRequest.data");
@@ -797,7 +852,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     assert!(content.contains("ask a brief question without calling tools"));
     assert!(content.contains("read_bound_data"));
     let (name, content) = guidance(ArtifactIntent::Bound {
-        slide_assets: None,
+        asset_grant: None,
         kind: ArtifactKind::Design,
         binding_id: "opaque-id".into(),
         origin: ArtifactOrigin::Code,

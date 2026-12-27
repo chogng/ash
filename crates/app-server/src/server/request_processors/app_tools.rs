@@ -508,8 +508,8 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 content,
             },
             AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
-            AppToolOperation::SearchSlideAssets { query, offset } => {
-                AppHostOperation::SearchSlideAssets { query, offset }
+            AppToolOperation::SearchArtifactAssets { query, offset } => {
+                AppHostOperation::SearchArtifactAssets { query, offset }
             }
             AppToolOperation::ReadBoundData { offset } => {
                 AppHostOperation::ReadBoundData { offset }

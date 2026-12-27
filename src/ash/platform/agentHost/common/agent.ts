@@ -32,8 +32,8 @@ export type SessionArchiveReason = 'projectRemoval';
 
 export const artifactKinds = ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion'] as const;
 export type ArtifactIntent =
-	| { readonly type: 'create'; readonly kind: typeof artifactKinds[number]; readonly slideAssets?: string; }
-	| { readonly type: 'bound'; readonly kind: typeof artifactKinds[number]; readonly slideAssets?: string; readonly bindingId: string; readonly origin: 'chat' | 'code'; }
+	| { readonly type: 'create'; readonly kind: typeof artifactKinds[number]; readonly assetGrant?: string; }
+	| { readonly type: 'bound'; readonly kind: typeof artifactKinds[number]; readonly assetGrant?: string; readonly bindingId: string; readonly origin: 'chat' | 'code'; }
 	| { readonly type: 'external'; readonly bindingId: string; };
 
 export type AgentInput =

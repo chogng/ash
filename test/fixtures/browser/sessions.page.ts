@@ -170,7 +170,7 @@ const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
-let searchSlideAssets: (text: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
+let searchArtifactAssets: (text: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedData: () => Promise<string>;
 let chooseSheetCsv: (content: string) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
@@ -179,13 +179,13 @@ registerWorkbenchServiceContribution({
 	dependencies: [IDocsService, IFileService, IArtifactDraftService, IFileDialogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
-		searchSlideAssets = async text => {
-			const { ISlideAssetAccess } = await import('../../../src/ash/sessions/contrib/artifact/browser/slideAssetAccess.js');
-			const service = context.container.get(ISlideAssetAccess);
-			const target = { sessionId: 'fixture', threadId: 'slides' };
+		searchArtifactAssets = async text => {
+			const { IArtifactAssetAccess } = await import('../../../src/ash/sessions/contrib/artifact/browser/artifactAssetAccess.js');
+			const service = context.container.get(IArtifactAssetAccess);
+			const target = { sessionId: 'fixture', threadId: 'artifact', kind: 'docs' as const };
 			const signal = new AbortController().signal;
-			const slideAssets = await service.prepare(target, text, signal);
-			const page = await service.search({ ...target, turnId: 'new', artifact: { type: 'create', kind: 'slides', slideAssets } }, '', 0, signal);
+			const assetGrant = await service.prepare(target, text, signal);
+			const page = await service.search({ ...target, turnId: 'new', artifact: { type: 'create', kind: target.kind, assetGrant } }, '', 0, signal);
 			return page.items;
 		};
 		readSavedData = async () => {
@@ -1199,7 +1199,7 @@ declare global {
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
-			searchSlideAssets: typeof searchSlideAssets;
+			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedData(): Promise<string>;
 			chooseSheetCsv(content: string): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
@@ -1250,7 +1250,7 @@ window.ashSessionsIntegration = {
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
-	searchSlideAssets: text => searchSlideAssets(text),
+	searchArtifactAssets: text => searchArtifactAssets(text),
 	readSavedData: () => readSavedData(),
 	chooseSheetCsv: content => chooseSheetCsv(content),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),

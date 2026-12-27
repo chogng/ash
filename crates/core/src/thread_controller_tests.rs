@@ -4653,7 +4653,7 @@ async fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
     profile.allowed_tools = Some(vec![read.clone()]);
     start.tool_profile = Some(profile);
     let target = |id: &str| ArtifactIntent::Bound {
-        slide_assets: None,
+        asset_grant: None,
         kind: ArtifactKind::Docs,
         origin: ArtifactOrigin::Chat,
         binding_id: id.into(),

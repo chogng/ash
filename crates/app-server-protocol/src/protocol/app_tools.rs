@@ -179,7 +179,7 @@ pub enum AppHostOperation {
         content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
-    SearchSlideAssets {
+    SearchArtifactAssets {
         query: String,
         offset: u32,
     },

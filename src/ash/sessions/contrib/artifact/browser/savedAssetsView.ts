@@ -19,7 +19,7 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { AssetCollectionsView } from './assetCollectionsView.js';
 import { LibraryCatalogToolbar } from './artifactCatalogToolbar.js';
-import { ISavedAssets, slideAssetSnapshot, type AssetCollection, type SavedAsset, type SlideAsset } from './savedAssets.js';
+import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';
 import './savedAssetsView.css';
 
 type Filter = 'all' | SavedAsset['kind'];
@@ -29,8 +29,8 @@ interface Catalog {
 }
 interface Picker {
 	readonly documentId: string;
-	insert(asset: SlideAsset): void;
-	drag(asset: SlideAsset | undefined, event: DragEvent): void;
+	insert(asset: ArtifactAsset): void;
+	drag(asset: ArtifactAsset | undefined, event: DragEvent): void;
 }
 
 /** One catalog for the full library and the in-editor picker. */
@@ -119,7 +119,7 @@ export class SavedAssetsView extends Disposable {
 		}
 	}
 
-	restorePresentation(): void {
+	restorePinnedCollection(): void {
 		if (this.visible) void this.refresh(true);
 	}
 
@@ -128,7 +128,7 @@ export class SavedAssetsView extends Disposable {
 		try {
 			const library = await this.library.snapshot();
 			if (this.isDisposed || revision !== this.revision) return;
-			const snapshot = this.picker ? slideAssetSnapshot(library) : library;
+			const snapshot = this.picker ? artifactAssetSnapshot(library) : library;
 			this.assets = snapshot.assets;
 			this.collections.update(snapshot, this.picker?.documentId, restore);
 			if (restore && this.picker) this.resetFilters();
@@ -435,7 +435,7 @@ export class SavedAssetsView extends Disposable {
 			onClick: async () => {
 				const result = await this.dialogs.confirm({
 					message: localize('sessions.assets.removeConfirm', 'Remove “{0}” from Your library?', asset.title),
-					detail: asset.kind === 'file' ? undefined : localize('sessions.assets.removeDetail', 'Copies already inserted in slides will stay in place.'),
+					detail: asset.kind === 'file' ? undefined : localize('sessions.assets.removeDetail', 'Copies already inserted in artifacts will stay in place.'),
 					primaryButton: localize('sessions.assets.removeAction', 'Remove'), destructive: true,
 				});
 				if (result.confirmed) await this.library.remove(asset.id).catch(error => this.notifications.error(String(error)));

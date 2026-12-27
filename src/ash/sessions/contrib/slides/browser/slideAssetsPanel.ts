@@ -6,7 +6,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { SlideAsset } from '../../artifact/browser/savedAssets.js';
+import type { ArtifactAsset } from '../../artifact/browser/savedAssets.js';
 import { SavedAssetsView } from '../../artifact/browser/savedAssetsView.js';
 import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
@@ -18,7 +18,7 @@ const dragType = 'application/x-ash-library-asset';
 export class SlideAssetsPanel extends Disposable {
 	private readonly panel: HTMLElement;
 	private readonly browser: SavedAssetsView;
-	private dragged: SlideAsset | undefined;
+	private dragged: ArtifactAsset | undefined;
 	private active = false;
 
 	constructor(
@@ -44,8 +44,8 @@ export class SlideAssetsPanel extends Disposable {
 		this._register(toDisposable(() => this.panel.remove()));
 		this.browser = this._register(instantiation.createInstance(SavedAssetsView, content, undefined, {
 			get documentId() { return context.workingCopy.model.value.documentId; },
-			insert: (asset: SlideAsset) => void this.insert(asset),
-			drag: (asset: SlideAsset | undefined, event: DragEvent) => {
+			insert: (asset: ArtifactAsset) => void this.insert(asset),
+			drag: (asset: ArtifactAsset | undefined, event: DragEvent) => {
 				this.clearDrag();
 				if (!asset || !event.dataTransfer || !this.canEdit()) return;
 				this.dragged = asset;
@@ -57,7 +57,7 @@ export class SlideAssetsPanel extends Disposable {
 		this._register(context.workingCopy.model.onDidChange(() => {
 			if (documentId !== context.workingCopy.model.value.documentId) {
 				documentId = context.workingCopy.model.value.documentId;
-				this.browser.restorePresentation();
+				this.browser.restorePinnedCollection();
 			}
 		}));
 		this._register(addDisposableListener(this.panel, 'keydown', event => {
@@ -122,7 +122,7 @@ export class SlideAssetsPanel extends Disposable {
 		return point;
 	}
 
-	private async insert(asset: SlideAsset, event?: DragEvent): Promise<void> {
+	private async insert(asset: ArtifactAsset, event?: DragEvent): Promise<void> {
 		const frame = this.pages.selectedFrame;
 		const point = this.point(event);
 		if (!frame || !point || !this.canEdit()) return;

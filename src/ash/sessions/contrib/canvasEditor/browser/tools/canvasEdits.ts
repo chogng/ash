@@ -1,6 +1,7 @@
 import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
+import type { CanvasKind } from '../../common/canvasKinds.js';
 import { parseCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasMotion } from '../../common/model/canvasDocument.js';
 
 interface EditableShape {
@@ -24,7 +25,7 @@ interface EditableShape {
 
 interface EditableComposition { readonly roots: string[]; readonly objects: Record<string, EditableShape>; }
 
-export function canvasEdits(serialized: string, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>): CanvasDocument {
+export function canvasEdits(kind: CanvasKind, serialized: string, edits: readonly ArtifactCanvasEdit[], images?: ReadonlyMap<string, CanvasAsset>): CanvasDocument {
 	// Start from the native codec's own snapshot. Only object records and their ownership lists can change.
 	const manifest = JSON.parse(serialized) as { assets: Record<string, CanvasAsset>; artifactOrder: string[]; artifacts: Record<string, EditableComposition>; };
 	const { roots, objects } = manifest.artifacts[manifest.artifactOrder[0]];
@@ -46,7 +47,7 @@ export function canvasEdits(serialized: string, edits: readonly ArtifactCanvasEd
 				const { shape } = edit;
 				if (shape.kind === 'libraryImage') {
 					const image = images?.get(shape.asset);
-					if (!image || !edit.parent || find(edit.parent).kind !== 'frame') throw invalidObject();
+					if (!image || kind === 'slides' && (!edit.parent || find(edit.parent).kind !== 'frame')) throw invalidObject();
 					const version = image.versions[0];
 					const existing = manifest.assets[image.id];
 					if (existing && !existing.versions.some(v => v.id === version.id && v.sha256 === version.sha256)) throw invalidObject();

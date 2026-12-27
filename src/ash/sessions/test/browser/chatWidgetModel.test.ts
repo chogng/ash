@@ -792,9 +792,49 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
 });
 
+for (const kind of chatCreationKinds) test(`Artifact chat shares approved assets when creating and editing ${kind}`, async () => {
+	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
+	const asset = { id: 'note', title: 'Brief', text: 'Private text', kind: 'text' as const, pinned: false, addedAt: 1 };
+	const collection = { id: 'notes', name: 'Notes', assetIds: new Set([asset.id]) };
+	const resource = URI.file('/drafts/work');
+	const signal = new AbortController().signal;
+	for (const type of ['create', 'bound'] as const) {
+		const f = fixture('Cowork'); using resources = f.resources;
+		const active = { session: f.session, threadId: 'A' };
+		const target = { sessionId: f.session.sessionId, threadId: active.threadId };
+		if (type === 'create') writePendingCreationKind(f.storage, active, kind);
+		else await saveArtifactSessionBinding(f.storage, { ...target, kind, resource, bindingId: 'first' });
+		using services = new InstantiationService();
+		using access = new ArtifactAssetAccess({
+			onDidChange: Event.None,
+			snapshot: async () => ({ assets: [asset], collections: [collection], pins: new Map([[resource.toString(), collection.id]]) }),
+		}, { confirm: async () => ({ confirmed: true }) });
+		services.registerInstance(IArtifactAssetAccess, access);
+		using model = new AshChatModel({ kind: 'session', active }, 'session',
+			f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
+		await model.initialize();
+		if (type === 'bound') {
+			await access.toggle(resource.toString(), collection);
+			assert.equal(access.enabled(URI.file('/other/work').toString(), collection), false);
+		}
+		await model.send(type === 'create' ? 'Use @「Brief」' : 'Use the pinned collection');
+		const selection = f.starts[0].input[0];
+		assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === type);
+		assert.equal(selection.artifact.kind, kind);
+		assert.ok(selection.artifact.assetGrant);
+		assert.doesNotMatch(JSON.stringify(f.starts[0].input), /Private text/u);
+		const caller = { ...target, turnId: 'turn', artifact: selection.artifact };
+		const wrongKind = kind === 'docs' ? 'design' : 'docs';
+		await assert.rejects(access.search({ ...caller, artifact: { ...caller.artifact, kind: wrongKind } }, '', 0, signal), /unavailable/u);
+		assert.deepEqual(await access.search(caller, '', 0, signal), {
+			items: [{ id: 'note', kind: 'text', title: 'Brief', text: 'Private text', collections: type === 'create' ? [] : ['Notes'] }], nextOffset: undefined,
+		});
+	}
+});
+
 test('Slides chat shares only mentioned assets through a private turn grant and keeps the pinned collection for later messages', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
-	const { ISlideAssetAccess, SlideAssetAccess } = await import('../../contrib/artifact/browser/slideAssetAccess.js');
+	const { IArtifactAssetAccess, ArtifactAssetAccess } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
 	const ref = { sessionId: f.session.sessionId, threadId: 'A', bindingId: 'first' };
 	await saveArtifactSessionBinding(f.storage, { ...ref, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	using services = new InstantiationService();
@@ -803,15 +843,15 @@ test('Slides chat shares only mentioned assets through a private turn grant and 
 	const other = { name: 'Coast', id: 'other', assetIds: new Set(['b', 'c']) };
 	const assets = [asset('a', 'Inland'), asset('b', 'Trail'), asset('c', 'The lighthouse'), asset('d', 'Unshared')];
 	let confirm = true;
-	using access = new SlideAssetAccess({
+	using access = new ArtifactAssetAccess({
 		onDidChange: Event.None,
 		snapshot: async () => ({ assets, collections: [group, other], pins: new Map([['deck', 'trip']]) }),
 	}, { confirm: async () => ({ confirmed: confirm }) });
-	services.registerInstance(ISlideAssetAccess, access);
+	services.registerInstance(IArtifactAssetAccess, access);
 	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'session',
 		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
 	await model.initialize();
-	const target = { ...ref, documentId: 'deck' };
+	const target = { ...ref, kind: 'slides' as const, documentId: 'deck' };
 	const signal = new AbortController().signal;
 	assert.equal(await access.prepare(target, 'Design a slide', signal), undefined);
 	await access.toggle('deck', group);
@@ -823,11 +863,11 @@ test('Slides chat shares only mentioned assets through a private turn grant and 
 	assert.doesNotMatch(JSON.stringify(input), /confidential|Inland|Unshared/u);
 	const selection = input[0];
 	assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === 'bound');
-	assert.ok(selection.artifact.slideAssets);
+	assert.ok(selection.artifact.assetGrant);
 	const caller = { ...ref, turnId: 'first-turn', artifact: selection.artifact };
-	const search = (slideAssets: string, query = '') => access.search({ ...caller, artifact: { ...caller.artifact, slideAssets } }, query, 0, signal);
+	const search = (assetGrant: string, query = '') => access.search({ ...caller, artifact: { ...caller.artifact, assetGrant } }, query, 0, signal);
 	const row = (id: number, collections: string[]) => ({ id: assets[id].id, title: assets[id].title, kind: 'text', text: assets[id].text, collections });
-	assert.deepEqual(await search(selection.artifact.slideAssets), { items: [row(2, [])], nextOffset: undefined });
+	assert.deepEqual(await search(selection.artifact.assetGrant), { items: [row(2, [])], nextOffset: undefined });
 	await assert.rejects(access.search({ ...caller, threadId: 'other' }, '', 0, signal), /unavailable/u);
 	await assert.rejects(access.search({ ...caller, turnId: 'other' }, '', 0, signal), /unavailable/u);
 	await assert.rejects(access.search({ ...caller, artifact: { ...caller.artifact, bindingId: 'other' } }, '', 0, signal), /unavailable/u);
@@ -853,20 +893,20 @@ test('Slides chat shares only mentioned assets through a private turn grant and 
 	await assert.rejects(access.prepare(target, '@「Trail」', signal), isCancellationError);
 });
 
-test('Slides chat disambiguates duplicate asset names and pages long text without splitting Unicode characters', async () => {
-	const { SlideAssetAccess, slideAssetReferences, mentionedSlideAssets } = await import('../../contrib/artifact/browser/slideAssetAccess.js');
+test('Artifact chat disambiguates duplicate asset names and pages long text without splitting Unicode characters', async () => {
+	const { ArtifactAssetAccess, artifactAssetReferences, mentionedArtifactAssets } = await import('../../contrib/artifact/browser/artifactAssetAccess.js');
 	const text = '海岸'.repeat(1999) + '🚲' + '🌊'.repeat(12002);
 	const asset = { id: 'first', title: 'Trip', text, kind: 'text' as const, pinned: false, addedAt: 1 };
 	const snapshot = { assets: [asset, { ...asset, id: 'second', text: 'Private' }], collections: [], pins: new Map<string, string>() };
-	const refs = slideAssetReferences(snapshot);
+	const refs = artifactAssetReferences(snapshot);
 	assert.notEqual(refs[0].label, refs[1].label);
-	assert.ok(mentionedSlideAssets('@「Trip」', refs).missing);
+	assert.ok(mentionedArtifactAssets('@「Trip」', refs).missing);
 	const prompt = '请使用@「' + refs[0].label + '」的文案';
-	using access = new SlideAssetAccess({ snapshot: async () => snapshot, onDidChange: Event.None }, { confirm: async () => ({ confirmed: true }) });
-	const target = { sessionId: 'session', threadId: 'thread' };
+	using access = new ArtifactAssetAccess({ snapshot: async () => snapshot, onDidChange: Event.None }, { confirm: async () => ({ confirmed: true }) });
+	const target = { sessionId: 'session', threadId: 'thread', kind: 'sheet' as const };
 	const signal = new AbortController().signal;
-	const slideAssets = await access.prepare(target, prompt, signal);
-	const caller = { ...target, turnId: 'turn', artifact: { kind: 'slides', type: 'create', slideAssets } as const };
+	const assetGrant = await access.prepare(target, prompt, signal);
+	const caller = { ...target, turnId: 'turn', artifact: { kind: target.kind, type: 'create', assetGrant } as const };
 	const first = await access.search(caller, '', 0, signal);
 	assert.equal(first.nextOffset, 4);
 	const rest = await access.search(caller, '', first.nextOffset, signal);
