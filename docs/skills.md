@@ -52,7 +52,7 @@ Skill 内容是带来源的外部 instruction：
 `SkillSourceRoot::built_in` 校验。打包后的内容仍须通过[目录扫描](#71-目录扫描)。
 
 `skill-creator` 和 `create-instructions` 用于编写 Skill 和指令。
-`ash-theme-creator` 用于[创建个人动态主题](design/agent-mods.md#用自然语言生成主题)，
+`ash-theme-creator` 用于[创建个人动态背景和界面配色](design/agent-mods.md#用自然语言生成主题)，
 `ash-mod-creator` 用于[编写第三方或内置 Mod](../crates/skills/assets/ash-mod-creator/SKILL.md)，涵盖注册命令、选择界面插槽、处理按钮事件和预览场景。
 Code Review 角色依赖内置 `code-review`，Issue 角色按内置来源引用 `github-workflow`。
 项目或市场中的同名 Skill 无法替代这些引用。工作流本身不授予仓库访问权限。
@@ -176,6 +176,27 @@ App Server 负责客户端协议，[Core](core.md) 负责 Turn 和上下文预�
    交给 Core 作为 `PromptFragment` 纳入上下文预算。
 4. 模型还可通过 `ReadOnlyToolContributor` 注册的 [`skills-read`](../crates/ext/skills/src/tool.rs)
    按需读取指令或单个包内资源。读取结果作为工具结果保存，详见[模型按需选择](#82-模型按需选择)。
+
+### 在 Skill 中询问用户
+
+所有 Skill 都能使用当前轮次开放的[提问工具](tools/tool-catalog.md#等待)。Skill 描述提问的时机和选项，宿主管理显示和回答。提问不授予权限，也不用于收集凭据或替代审批。
+
+- 后续操作依赖答案时使用 `request_user_input`。当前轮次等待，选择或文本随工具结果返回。收到 `cancelled` 时停止依赖该选择的操作。
+- 还有独立工作时可用 `request_user_input_async`。工具立即返回带 ID 的收据。Agent Window 在输入区展示问题，优先显示正在等待的交互。回答携带 `question_id`，正在执行的任务通过追加消息接收它。任务完成后主动回答会发起后续消息。取消可选问题不打断执行。中断或切换到新轮次后不再展示旧问题。
+
+两种工具使用相同的参数。每次提出一个问题，提供 2 至 4 个不同选项。普通选项可以直接写成字符串。文本回答使用空数组。需要配图时可提供只读预览。以下示例适用于选择报告布局。
+
+```json
+{
+  "question": "报告采用哪种布局？",
+  "options": [
+    { "label": "列表", "description": "逐条查看", "preview": { "kind": "markdown", "value": "- 进度\n- 风险" } },
+    { "label": "摘要", "description": "先看结论", "preview": { "kind": "markdown", "value": "**进度** 正常" } }
+  ]
+}
+```
+
+预览使用 `kind` 选择宿主提供的渲染器，`value` 为声明式内容。不提供预览时可填 `null`。内置 Markdown 仅展示排版，不加载图片或打开链接。未知类型保留选项文字。领域示例见[主题创建](design/agent-mods.md#用自然语言生成主题)。
 
 ## 6. 身份、来源与优先级
 
@@ -305,13 +326,17 @@ App Server 持有 [`SkillWatcher`](../crates/ext/skills/src/watcher.rs)，释放
 它最多读取当前 Turn 的 16 KiB 文本，根据名称、描述和可选的短语匹配打分，
 不读取候选正文，也不调用模型。每轮最多自动选择一个 Skill，最高分不足 60 分或并列时不选。
 
-对中文等没有空格分词的输入，内置 Skill 可在 `SKILL.md` 的 `metadata` 中分别声明
-`activation-context`（场景）和 `activation-intent`（意图）。每组用 `|` 分隔，只检查前 16 项，
-忽略规范化后不足两个字符的短语。两组各命中至少一项才加 60 分，多次命中不重复加分。
-纯 ASCII 短语两侧不能紧邻 ASCII 字母或数字。
+内置 Skill 可在 `SKILL.md` 的 `metadata` 中声明英文匹配短语。[中文匹配词](../crates/ext/skills/activation.zh-CN.json)由选择器按内置 Skill 名加载，与界面语言无关，不进入模型指令。每组用 `|` 分隔，
+每份来源只检查每组前 24 项，忽略规范化后不足两个字符的短语。满足任一条件加 60 分，多次命中不重复加分。
 
-例如，[主题创建用例](../crates/ext/skills/src/selector_tests.rs)中的“让这个窗口下雪”
-同时命中“这个窗口”和“下雪”。“给网站做一个动态背景”只命中意图，不能获得这项加分。
+- `activation-request` 匹配完整的首个分句。选择器在中英文逗号、句号、问号、感叹号或换行处截断，
+  规范化后比较。适用于独立请求。
+- `activation-context`（场景）和 `activation-intent`（意图）在全文中各命中至少一项。
+  纯 ASCII 短语两侧不能紧邻 ASCII 字母或数字。
+
+例如，[主题创建用例](../crates/ext/skills/src/selector_tests.rs)中的“我要创建自己的主题，然后应用”
+通过首个分句命中，直接生成主题卡片。“让这个窗口下雪”同时命中“这个窗口”和“下雪”。
+“给网站做一个动态背景”只命中意图，不能获得这项加分。
 
 选择器只做词语匹配，不从描述推断互斥关系或执行顺序。用户明确拒绝某个 Skill 时应排除该项，
 当前匹配器尚不能识别自然语言中的否定。

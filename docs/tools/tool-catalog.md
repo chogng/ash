@@ -1,6 +1,6 @@
 # 当前工具表
 
-Ash 有 **139 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
+Ash 有 **141 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
 
 总数按 [App Server 导出](../../crates/app-server/src/server/tool_catalog_export.rs)的精确工具名去重，包含条件启用的工具和 Core 注入的入口。各节标注当前 ToolSet，同一集合可以出现在多节。未独立分组的入口仍须满足各自的装配条件。实际可见性还取决于平台、窗口、配置、授权和本轮范围，排查单个实例见[运行时目录](tools.md#174-查看工具目录与范围诊断)。
 
@@ -187,11 +187,13 @@ Ash 有 **139 个内置工具定义**，按用途分列。点击工具名可查�
 
 ## 等待
 
-当前 ToolSet 为 `agent.control`。[等待工具](../../crates/ext/sleep/src/lib.rs)。
+当前 ToolSet 为 `agent.control`。[提问工具](../../crates/app-server/src/server/user_input_tool.rs)、[等待工具](../../crates/ext/sleep/src/lib.rs)。
 
-| 工具与参数                              | 用途         | 条件与结果                             |
-| --------------------------------------- | ------------ | -------------------------------------- |
-| [`sleep`](../agent-tools-spec.md#sleep) | 暂停当前执行 | 最长 12 小时，取消时结束，重启后不恢复 |
+| 工具与参数                                                                    | 用途         | 条件与结果                             |
+| ----------------------------------------------------------------------------- | ------------ | -------------------------------------- |
+| [`request_user_input`](../agent-tools-spec.md#request_user_input)             | 等待用户回答 | 返回选择、文本或取消结果，继续当前轮次 |
+| [`request_user_input_async`](../agent-tools-spec.md#request_user_input_async) | 询问可选偏好 | 立即返回收据，用户稍后通过消息回答     |
+| [`sleep`](../agent-tools-spec.md#sleep)                                       | 暂停当前执行 | 最长 12 小时，取消时结束，重启后不恢复 |
 
 ## 计划与目标
 
@@ -263,11 +265,11 @@ Ash 有 **139 个内置工具定义**，按用途分列。点击工具名可查�
 
 当前 ToolSet 为 `app.projects`。[项目](../../crates/ext/app-tools/src/tools/projects/tools.yaml)。
 
-| 工具与参数                                                                | 用途               | 条件与结果                             |
-| ------------------------------------------------------------------------- | ------------------ | -------------------------------------- |
-| [`list_projects`](../agent-tools-spec.md#list_projects)                   | 列出项目           | 通过共享项目服务读取                   |
-| [`start_background_task`](../agent-tools-spec.md#start_background_task)   | 启动独立的后台任务 | 沿用当前项目和权限，结果返回当前对话   |
-| [`propose_workflow_task`](../agent-tools-spec.md#propose_workflow_task)   | 提议工作流任务     | 由用户审核后决定是否执行               |
+| 工具与参数                                                              | 用途             | 条件与结果                                                 |
+| ----------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------- |
+| [`list_projects`](../agent-tools-spec.md#list_projects)                 | 列出项目         | 通过共享项目服务读取                                       |
+| [`start_background_task`](../agent-tools-spec.md#start_background_task) | 启动独立后台任务 | 仅处理用户委托的工作，沿用当前项目和权限，结果返回当前对话 |
+| [`propose_workflow_task`](../agent-tools-spec.md#propose_workflow_task) | 提议工作流任务   | 等待用户审核，提议本身不启动任务                           |
 
 ## 自动化
 

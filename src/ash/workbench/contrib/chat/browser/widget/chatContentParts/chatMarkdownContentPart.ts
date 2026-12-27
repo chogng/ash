@@ -48,7 +48,7 @@ import { ChatMermaidRenderer, isClosedMermaidFence } from './chatMermaidRenderer
 import { ImagePreviewPopup } from '../../../../mediaPreview/browser/imagePreviewPopup.js';
 import { localize } from '../../../../../../nls.js';
 
-/** Only windows with a local theme picker opt in to interactive theme previews. */
+/** Only windows with a local theme renderer opt in to interactive theme previews. */
 export const IChatThemePreview = createServiceIdentifier<{
 	renderThemeCard(source: string, document: Document, lifetime: DisposableStore, modDraft?: boolean): HTMLElement | undefined;
 }>('chatThemePreview');
@@ -454,9 +454,17 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 					return request;
 				} : undefined,
 				codeBlockRendererSync: (languageId, text, raw) => {
-					if (!incomplete && (languageId === 'ash-theme' || languageId === 'ash-mod') && this.options.getChatItem?.()?.type === 'agentMessage'
-						&& raw && raw.length <= 32768 && /^ {0,3}```ash-(?:theme|mod)[\t ]*\r?\n[\s\S]*\n {0,3}```\s*$/u.test(raw)) {
-						const card = this.instantiation.getOptional(IChatThemePreview)?.renderThemeCard(text, document, lifetime, languageId === 'ash-mod');
+					if ((languageId === 'ash-theme' || languageId === 'ash-mod') && this.options.getChatItem?.()?.type === 'agentMessage'
+						&& raw && raw.length <= 32768 && /^ {0,3}```ash-(?:theme|mod)[\t ]*\r?\n/u.test(raw)) {
+						const preview = this.instantiation.getOptional(IChatThemePreview);
+						// Keep the existing progress indicator until the recipe is complete. Never flash a code editor.
+						if (preview && incomplete) {
+							const pending = h(document, 'span');
+							pending.hidden = true;
+							themeCards.push(pending);
+							return pending;
+						}
+						const card = /\n {0,3}```\s*$/u.test(raw) && preview?.renderThemeCard(text, document, lifetime, languageId === 'ash-mod');
 						if (card) {
 							themeCards.push(card);
 							return card;

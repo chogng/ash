@@ -349,6 +349,7 @@ async fn select_window(
         .iter()
         .enumerate()
         .map(|(index, window)| UserInputOption {
+            preview: None,
             label: format!("{}. {}", index + 1, window.title),
             description: window.app.clone(),
         })

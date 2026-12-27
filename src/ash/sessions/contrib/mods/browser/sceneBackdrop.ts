@@ -1,9 +1,10 @@
 import './media/sceneBackdrop.css';
+import './media/themePalette.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Color } from '../../../../base/common/color.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
-import type { ModArtwork } from '../../../../workbench/services/extensions/common/modArtwork.js';
-import { paintTheme } from './themeRecipe.js';
+import { paintTheme, type ThemeArtwork } from './themeRecipe.js';
 
 /** Decode only static PNGs. Bound the decoded allocation before handing bytes to the browser. */
 export function sceneImageSize(bytes: Uint8Array): number {
@@ -69,7 +70,11 @@ export class SceneBackdrop extends Disposable {
 		this.slot.classList.add('ash-has-scene');
 	}
 
-	showTheme(theme: ModArtwork, thumbnail = false): void {
+	showTheme(theme: ThemeArtwork, thumbnail = false): void {
+		if (theme.effect === 'interface') {
+			this.showPalette(theme.palette, thumbnail);
+			return;
+		}
 		const deep = theme.palette.slice(0, 2).some(color => {
 			const rgb = Number.parseInt(color.slice(1), 16);
 			return (rgb >> 16) * 0.299 + (rgb >> 8 & 255) * 0.587 + (rgb & 255) * 0.114 < 90;
@@ -77,6 +82,30 @@ export class SceneBackdrop extends Disposable {
 		this.element.classList.toggle('ash-theme-deep', deep);
 		paintTheme(this.element, theme, this.animations, thumbnail);
 		this.mount();
+	}
+
+	private showPalette(palette: ThemeArtwork['palette'], thumbnail: boolean): void {
+		const [surface, sidebar, text, accent] = palette.map(hex => Color.fromHex(hex));
+		const host = thumbnail ? this.element : this.slot;
+		// Only private variables are written inline. Removing the class reveals the live base theme.
+		const colors = {
+			surface, sidebar, text: surface.ensureConstrast(text, 4.5),
+			'sidebar-text': sidebar.ensureConstrast(text, 4.5),
+			accent: surface.ensureConstrast(accent, 3),
+		};
+		for (const [name, color] of Object.entries(colors)) host.style.setProperty('--ash-palette-' + name, color.toString());
+		if (thumbnail) {
+			host.className = 'ash-theme-palette-sample';
+			const doc = host.ownerDocument;
+			host.append(h(doc, 'span'), h(doc, 'span'), h(doc, 'span'));
+			this.slot.prepend(host);
+			return;
+		}
+		host.classList.add('ash-has-palette');
+		this._register(toDisposable(() => {
+			host.classList.remove('ash-has-palette');
+			for (const name of Object.keys(colors)) host.style.removeProperty('--ash-palette-' + name);
+		}));
 	}
 
 	async show(scene: ExtensionScene, read: (path: string) => Promise<Uint8Array>, thumbnail = false): Promise<void> {

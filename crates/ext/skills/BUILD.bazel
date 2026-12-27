@@ -6,4 +6,5 @@ ash_rust_crate(
     extra_deps = [":build_script"],
     name = "skills",
     crate_name = "ash_skills_extension",
+    data = ["activation.zh-CN.json"],
 )

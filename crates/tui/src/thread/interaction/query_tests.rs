@@ -295,6 +295,7 @@ fn optional_question_projects_the_protocol_and_preserves_explicit_false() {
                 options: ["true", "false"]
                     .into_iter()
                     .map(|label| ash_protocol::UserInputOption {
+                        preview: None,
                         label: label.into(),
                         description: String::new(),
                     })

@@ -1939,6 +1939,68 @@ Consult the configured advisor for strategic guidance on complex task planning, 
 
 ### 等待
 
+#### `request_user_input`
+
+等待用户回答。返回选择、文本或取消结果，继续当前轮次。
+
+```text
+{
+  options: array<string  (maxLength=60) | {
+    description: string  (maxLength=160)
+    label: string  (maxLength=60)
+    preview: {
+      kind: string  (maxLength=48)
+      value: string  (maxLength=1024)
+    } | null
+  }>  (maxItems=4)
+  question: string  (maxLength=240)
+}
+```
+
+<details>
+<summary>模型说明（strict=true）</summary>
+
+```text
+Ask one question and wait in this turn when the answer determines what to do.
+Use the user's language. Give 2 to 4 distinct labels or detailed options.
+For visual comparisons use preview {kind:"markdown",value:"..."} or a renderer
+specified by the skill, otherwise null. Use [] for free text. If cancelled,
+stop the dependent task. Never use for permissions, credentials or approvals.
+```
+
+</details>
+
+#### `request_user_input_async`
+
+询问可选偏好。立即返回收据，用户稍后通过消息回答。
+
+```text
+{
+  options: array<string  (maxLength=60) | {
+    description: string  (maxLength=160)
+    label: string  (maxLength=60)
+    preview: {
+      kind: string  (maxLength=48)
+      value: string  (maxLength=1024)
+    } | null
+  }>  (maxItems=4)
+  question: string  (maxLength=240)
+}
+```
+
+<details>
+<summary>模型说明（strict=true）</summary>
+
+```text
+Ask one optional question and return immediately. Continue independent work.
+The receipt is not an answer. A reply arrives as a later user message with the
+question ID. Use request_user_input instead when a decision is required.
+Same options and previews as request_user_input. Never use for permissions,
+credentials or approvals.
+```
+
+</details>
+
 #### `sleep`
 
 暂停当前执行。最长 12 小时，取消时结束，重启后不恢复。
@@ -2738,7 +2800,7 @@ List Ash projects from the shared product backend.
 
 #### `start_background_task`
 
-启动独立的后台任务。沿用当前项目和权限，结果返回当前对话。
+启动独立后台任务。仅处理用户委托的工作，沿用当前项目和权限，结果返回当前对话。
 
 ```text
 {
@@ -2757,7 +2819,7 @@ Start one independent deliverable that needs its own history, extended work or l
 
 #### `propose_workflow_task`
 
-提议工作流任务。由用户审核后决定是否执行。
+提议工作流任务。等待用户审核，提议本身不启动任务。
 
 ```text
 {

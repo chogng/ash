@@ -8,6 +8,7 @@ import { registerConversationCommands } from '../../artifact/browser/artifactCon
 import { registerPreferences } from '../../preferences/browser/registerPreferences.js';
 import { ConversationScenes } from '../../mods/browser/conversationScenes.js';
 import { IModSurfaceService } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import { IChatQuestionPreviews } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatQuestionPreview.js';
 import { IChatThemePreview } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.js';
 import { registerConversationNavigation } from '../../sessions/browser/conversationNavigation.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../../editor/browser/editor.contribution.js';
@@ -69,6 +70,7 @@ class WindowContributions implements IWindowContributions {
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void {
 		const scenes = lifetime.add(services.createInstance(ConversationScenes));
 		services.registerInstance(IChatThemePreview, scenes);
+		services.registerInstance(IChatQuestionPreviews, new Map([['mods.theme', scenes.renderThemeOption.bind(scenes)]]));
 		services.registerInstance(IModSurfaceService, scenes);
 		registerConversationCommands(services, lifetime, host);
 		registerConversationNavigation(services, lifetime, primaryProviderId, host);

@@ -181,6 +181,7 @@
 
 .ash-theme-footer {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--ash-spacing-size120);
@@ -191,6 +192,12 @@
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.ash-theme-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size60);
 }
 
 .ash-theme-footer > button {

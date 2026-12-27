@@ -153,6 +153,7 @@ pub use interaction::TurnInteraction;
 pub use interaction::UserInput;
 pub use interaction::UserInputAnswer;
 pub use interaction::UserInputOption;
+pub use interaction::UserInputPreview;
 pub use interaction::UserInputQuestion;
 pub use interaction::UserInputValidation;
 pub use item::PlanStep;

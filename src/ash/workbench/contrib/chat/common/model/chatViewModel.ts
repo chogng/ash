@@ -12,6 +12,7 @@ import { Lazy } from '../../../../../base/common/lazy.js';
 import { safeIntl } from '../../../../../base/common/date.js';
 import type { ResponseCitation } from '../../../../../platform/agentHost/common/agent.js';
 import { lastChatAgentReply, parseChatFollowupFooter } from './chatFollowup.js';
+import { isQuestionTool, questionIdContext } from './chatUserInput.js';
 
 const messageTimeFormatter = new Lazy(() => safeIntl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium', timeStyle: 'short' }).value);
 
@@ -432,7 +433,14 @@ export function chatTranscriptListItems(
 	const calls = new Map(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolCall' && entry.item.name === 'advisor' ? [[key(entry.turnId, entry.item.toolCallId), entry] as const] : []));
 	const results = new Set(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolResult' ? [key(entry.turnId, entry.item.toolCallId)] : []));
 	const items = entries.flatMap<IChatListItem>(entry => {
-		if (entry.type === 'item' && entry.item.type === 'userContext' && isPreferredNameContext(entry.item)) return [];
+		if (entry.type === 'item' && entry.item.type === 'userContext') {
+			const context = entry.item;
+			if (isPreferredNameContext(context)) return [];
+			// The reference can point into the previous turn when an answer arrives after completion.
+			if (!context.sourceUrl && context.name === questionIdContext && entries.some(e => e.type === 'item'
+				&& e.item.type === 'toolCall' && e.item.toolCallId === context.content
+				&& e.item.name === 'request_user_input_async' && isQuestionTool(e.item))) return [];
+		}
 		if (entry.type === 'toolOutput') {
 			const call = toolCalls.get(key(entry.turnId, entry.toolCallId));
 			if (call?.item.type === 'toolCall' && call.item.name !== 'advisor') return [];

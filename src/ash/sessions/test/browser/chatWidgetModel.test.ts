@@ -155,6 +155,123 @@ test('working progress tracks native Artifact creation and edits while keeping r
 	assert.equal(chatWorkingProgress(undefined, 1, { ...blocked.turn, status: 'waitingForApproval' }, blocked.items, 1000).activity, 'approval');
 });
 
+function optionalPrompt(status: 'running' | 'completed' | 'interrupted', answered = false, trusted = true, label = 'A') {
+	const read = snapshot('A', 1, true);
+	const turn = read.thread.turns[0];
+	const { turnId } = turn;
+	const request = {
+		questions: [{
+			id: 'ash.choice', header: '', question: 'Which?', required: true, allowFreeForm: false, options: [
+				{ label, description: '', preview: { kind: 'markdown', value: '**A**' } }, { label: 'B', description: '' },
+			]
+		}]
+	};
+	const items: ThreadItem[] = [
+		{
+			type: 'toolCall', itemId: 'ask', toolCallId: 'a', turnId, name: 'request_user_input_async', argumentsJson: '{}',
+			binding: trusted ? { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [{ type: 'product', component: 'ash-app-server' }], caller: { type: 'direct' } } : undefined
+		},
+		{ type: 'toolResult', itemId: 'receipt', toolCallId: 'a', turnId, text: JSON.stringify({ accepted: true, id: 'a', request }), isError: false },
+	];
+	if (answered) items.push({ type: 'userMessage', itemId: 'answer', turnId, clientId: 'answer-receipt', text: 'A' });
+	return { ...read, thread: { ...read.thread, turns: [{ ...turn, items, status }] }, updates: [] };
+}
+
+test('optional questions steer the current turn and do not resolve a pending interaction', async () => {
+	const f = fixture('Cowork', async () => optionalPrompt('running'));
+	using resources = f.resources;
+	f.threadApi.read = async () => optionalPrompt('running', true);
+	await f.model.initialize();
+	const prompt = f.model.inputState.interaction!;
+	assert.equal(prompt.requestId, 'answer-receipt');
+	assert.equal(f.model.interaction, undefined);
+	assert.equal(f.model.inputState.interaction, prompt);
+	const reply = { type: 'userInput' as const, response: { answers: { 'ash.choice': { value: 'A' } } } };
+	await assert.rejects(f.model.resolveInteraction(reply, 'stale'), isCancellationError);
+	await assert.rejects(f.model.resolveInteraction({ type: 'userInput', response: { answers: { 'ash.choice': { value: 'C' } } } }, prompt.requestId), isCancellationError);
+	await f.model.resolveInteraction(reply, prompt.requestId);
+	assert.equal(f.steers.length, 1);
+	assert.equal(f.steers[0].turnId, 'turn-A');
+	assert.equal(f.steers[0].commandId, prompt.requestId);
+	assert.equal(f.starts.length, 0);
+	assert.equal(f.model.inputState.interaction, undefined);
+});
+
+test('optional questions show the answer without exposing the tool reference as an attachment', () => {
+	const turn = optionalPrompt('completed', true).thread.turns[0];
+	const { turnId } = turn;
+	const input: ThreadItem[] = [
+		...turn.items,
+		{ type: 'userContext', itemId: 'ref', turnId, name: 'question_id', content: 'a' },
+		{ type: 'userContext', itemId: 'file', turnId, name: 'question_id', content: 'actual file' },
+	];
+	const items = chatTranscriptListItems(input.map(item => ({ type: 'item', entryId: item.itemId, item, turnId, transient: false })), turnId, [turn]);
+	assert.deepEqual(items.filter(item => item.type === 'userContext').map(item => item.contextText), ['actual file']);
+	assert.equal(items.find(item => item.type === 'userMessage')?.text, 'A');
+});
+
+test('optional questions give priority to owned approvals and ignore stale or untrusted results', async () => {
+	for (const snapshot of [optionalPrompt('interrupted'), optionalPrompt('running', false, false), optionalPrompt('running', true)]) {
+		const f = fixture('Cowork', async () => snapshot);
+		using resources = f.resources;
+		await f.model.initialize();
+		assert.equal(f.model.inputState.interaction, undefined);
+	}
+	const f = fixture('Cowork', async () => optionalPrompt('running'));
+	using resources = f.resources;
+	await f.model.initialize();
+	const displayed = f.model.inputState.interaction!.requestId;
+	f.offers.fire(approval('owned'));
+	assert.equal(f.model.inputState.interaction?.requestId, 'owned');
+	await assert.rejects(f.model.resolveInteraction({ type: 'cancelUserInput' }, displayed), isCancellationError);
+	assert.equal(f.steers.length, 0);
+});
+
+test('optional questions treat command-like labels as literal answers after completion', async () => {
+	const f = fixture('Cowork', async () => optionalPrompt('completed', false, true, '/review'));
+	using resources = f.resources;
+	await f.model.initialize();
+	const id = f.model.inputState.interaction!.requestId;
+	await f.model.resolveInteraction({ type: 'userInput', response: { answers: { 'ash.choice': { value: '/review' } } } }, id);
+	assert.equal(f.starts.length, 1);
+	assert.equal(f.starts[0].commandInterpretation, 'literal');
+	assert.equal(f.starts[0].commandId, id);
+	assert.equal(f.steers.length, 0);
+});
+
+test('optional questions can be dismissed after completion without starting work', async () => {
+	const f = fixture('Code', async () => optionalPrompt('completed'));
+	using resources = f.resources;
+	await f.model.initialize();
+	await f.model.resolveInteraction({ type: 'cancelUserInput' }, f.model.inputState.interaction!.requestId);
+	assert.equal(f.model.inputState.interaction, undefined);
+	assert.equal(f.steers.length + f.starts.length, 0);
+});
+
+test('a user choice displays the selected label without inferring that the task completed', () => {
+	const titles = new ChatActivityTitles();
+	const source = snapshot('A', 1, true).thread;
+	const turn = { ...source.turns[0], status: 'running' as const };
+	const { turnId } = turn;
+	const input: ThreadItem[] = [
+		{
+			type: 'toolCall', itemId: 'ask', toolCallId: 'a', turnId, name: 'request_user_input', argumentsJson: '{}',
+			binding: { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [{ type: 'product', component: 'ash-app-server' }], caller: { type: 'direct' } },
+		},
+		{ type: 'toolResult', itemId: 'result', toolCallId: 'a', turnId, text: '{"answer":"摘要"}', isError: false },
+	];
+	const items = chatTranscriptListItems(input.map(item => ({ type: 'item', entryId: item.itemId, item, turnId, transient: false })), turnId, [turn]);
+	let requests = 0;
+	const rendered = titles.present(items, { ...source, turns: [turn] }, {
+		generateActivityTitle: async () => { requests++; return { active: 'Changing', completed: 'Applied' }; },
+	}, () => { });
+	assert.equal(requests, 0);
+	assert.equal(rendered[0].text, 'Selected 摘要');
+	const freeText = input.map(item => item.type === 'toolCall' ? { ...item, argumentsJson: '{"options":[]}' } : item);
+	const textItems = chatTranscriptListItems(freeText.map(item => ({ type: 'item', entryId: item.itemId, item, turnId, transient: false })), turnId, [turn]);
+	assert.equal(titles.present(textItems, { ...source, turns: [turn] }, undefined, () => { })[0].text, 'Question answered');
+});
+
 test('activity titles follow the active group, deduplicate renders and never infer from history', async () => {
 	const titles = new ChatActivityTitles();
 	const source = snapshot('A', 1, true).thread;

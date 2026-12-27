@@ -1,4 +1,20 @@
 tools:
+  request_user_input:
+    input_schema: request_user_input
+    description: |-
+      Ask one question and wait in this turn when the answer determines what to do.
+      Use the user's language. Give 2 to 4 distinct labels or detailed options.
+      For visual comparisons use preview {kind:"markdown",value:"..."} or a renderer
+      specified by the skill, otherwise null. Use [] for free text. If cancelled,
+      stop the dependent task. Never use for permissions, credentials or approvals.
+  request_user_input_async:
+    input_schema: request_user_input_async
+    description: |-
+      Ask one optional question and return immediately. Continue independent work.
+      The receipt is not an answer. A reply arrives as a later user message with the
+      question ID. Use request_user_input instead when a decision is required.
+      Same options and previews as request_user_input. Never use for permissions,
+      credentials or approvals.
   update_plan:
     input_schema: update_plan
     description: |-

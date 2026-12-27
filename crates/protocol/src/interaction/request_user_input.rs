@@ -71,6 +71,18 @@ const fn default_required() -> bool {
 pub struct UserInputOption {
     pub label: String,
     pub description: String,
+    /// Optional visual aid. Clients without the renderer still show the label and description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub preview: Option<UserInputPreview>,
+}
+
+/// A declarative payload for a client-owned renderer. It grants no action or resource access.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UserInputPreview {
+    pub kind: String,
+    pub value: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

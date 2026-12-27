@@ -15,14 +15,14 @@ use crate::SkillRuntime;
 #[test]
 fn selector_input_remains_within_its_byte_ceiling_across_text_items() {
     let text = "a".repeat(super::MAX_SELECTOR_INPUT_BYTES - 1);
-    let normalized = super::selector_text(&[
+    let input = super::selector_text(&[
         UserInput::Text { text },
         UserInput::Text {
             text: "second".into(),
         },
     ]);
 
-    assert!(normalized.len() <= super::MAX_SELECTOR_INPUT_BYTES);
+    assert!(input.len() <= super::MAX_SELECTOR_INPUT_BYTES);
 }
 
 #[tokio::test]
@@ -62,6 +62,23 @@ async fn built_in_theme_creator_matches_desktop_requests_in_chinese_and_english(
         );
     }
     for (text, expected) in [
+        ("我要创建自己的主题，然后应用", true),
+        ("我要创建自己的主题，然后应用，纯色就好", true),
+        ("我要创建一个纯色主题，然后应用", true),
+        ("帮我做一个纯色主题", true),
+        ("把 Ash 的聊天背景改成纯色", true),
+        ("Create a solid color theme", true),
+        ("我要创建自己的主题并应用", true),
+        ("我想创建自己的主题。", true),
+        ("I want to create my own theme and apply it.", true),
+        ("帮我创建一个动态主题", true),
+        ("我要给 Ash 创建自己的主题，然后应用", true),
+        ("给 Ash 创建并应用一个自定义主题", true),
+        ("调整 Ash 的界面配色", true),
+        ("动态背景", false),
+        ("帮我做一个动态背景，想要安静一点的", true),
+        ("界面配色", false),
+        ("帮我设计一套界面配色", true),
         ("给Ash做一个樱花飘落的动态主题", true),
         ("让整个窗口显示极光动态背景", true),
         ("让这个窗口下雪", true),
@@ -71,7 +88,17 @@ async fn built_in_theme_creator_matches_desktop_requests_in_chinese_and_english(
         ("给我的游戏做一个 Mod", false),
         ("请修复侧边栏的滚动问题", false),
         ("给网站做一个动态背景", false),
+        ("给网站做一个纯色主题", false),
+        ("Create a solid color theme for a website", false),
         ("给 Bash 演示页做个动态背景", false),
+        ("给网站创建自己的主题，然后应用", false),
+        ("Create my own theme for a website", false),
+        ("动态背景 CSS 怎么写", false),
+        ("我要创建自己的主题网站", false),
+        ("解释这句话：我要创建自己的主题，然后应用", false),
+        ("修改网页的界面配色", false),
+        ("我要创建自己的主题插件", false),
+        ("让 Ash 总结这篇文章的主题", false),
     ] {
         let input = [UserInput::Text { text: text.into() }];
         let selected = registry

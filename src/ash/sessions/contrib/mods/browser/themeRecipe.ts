@@ -1,14 +1,16 @@
 import { svg } from '../../../../base/browser/dom.js';
-import { isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
+import { isPalette, isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
 
 export type ThemeScope = 'global' | 'chat' | 'code' | 'project' | 'project-chat' | 'project-code';
 
-export interface ThemeRecipe extends ModArtwork {
+export type ThemeArtwork = ModArtwork | { readonly effect: 'interface'; readonly palette: ModArtwork['palette']; };
+
+export type ThemeRecipe = ThemeArtwork & {
 	readonly version: 1;
 	readonly name: string;
 	readonly scope: ThemeScope;
 	readonly coverage: SceneCoverage;
-}
+};
 
 export function validThemeName(name: string): boolean {
 	return !!name.trim() && name.length <= 40 && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(name);
@@ -22,6 +24,10 @@ export function parseThemeRecipe(text: string): ThemeRecipe | undefined {
 	const { version, name, scope, coverage, ...fields } = value as Record<string, unknown>;
 	if (version !== 1 || typeof name !== 'string' || !validThemeName(name) || !isSceneCoverage(coverage)
 		|| (scope !== 'global' && scope !== 'project' && scope !== 'chat' && scope !== 'code' && scope !== 'project-chat' && scope !== 'project-code')) return undefined;
+	if (fields.effect === 'interface') {
+		if (Object.keys(fields).length !== 2 || !isPalette(fields.palette)) return undefined;
+		return { version, name: name.trim(), scope, coverage, effect: 'interface', palette: fields.palette };
+	}
 	const art = parseModArtwork(fields);
 	return art && { version, name: name.trim(), scope, coverage, ...art };
 }

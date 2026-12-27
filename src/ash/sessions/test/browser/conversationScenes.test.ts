@@ -13,9 +13,9 @@ import { encodeScene, recipeId, resolveScene, resolveThemeCommand, selectScene, 
 import { sceneImageSize } from '../../contrib/mods/browser/sceneBackdrop.js';
 import { parseThemeRecipe } from '../../contrib/mods/browser/themeRecipe.js';
 
-async function themeExample(): Promise<string> {
+async function themeExample(kind: 'dynamic' | 'interface' = 'dynamic'): Promise<string> {
 	const guide = await readFile('crates/skills/assets/ash-theme-creator/SKILL.md', 'utf8');
-	const fence = /```ash-theme\r?\n[^]*?\r?\n```/u.exec(guide);
+	const fence = [...guide.matchAll(/```ash-theme\r?\n[^]*?\r?\n```/gu)].find(match => match[0].includes('"effect":"interface"') === (kind === 'interface'));
 	assert.ok(fence);
 	return fence[0];
 }
@@ -39,6 +39,17 @@ test('the bundled creator example parses without accepting executable content or
 	assert.equal(recipe({ motif: Array(64).fill('...') }), undefined);
 	assert.ok(recipe({ motif: ['.2.', '121', '.3.'] }));
 	assert.equal(parseThemeRecipe(' '.repeat(2049)), undefined);
+});
+
+test('interface recipes accept only four literal colors and no artwork or style fields', async () => {
+	const example = parseThemeRecipe((await themeExample('interface')).split(/\r?\n/).slice(1, -1).join('\n'));
+	assert.ok(example && example.effect === 'interface');
+	const recipe = (changes: object) => parseThemeRecipe(JSON.stringify({ ...example, ...changes }));
+	assert.equal(recipe({ palette: ['#aaaaaa'] }), undefined);
+	assert.equal(recipe({ palette: ['var(--ash-border)', ...example.palette.slice(1)] }), undefined);
+	assert.equal(recipe({ particles: 'stars' }), undefined);
+	assert.equal(recipe({ style: 'display:none' }), undefined);
+	assert.equal(recipe({ layers: [] }), undefined);
 });
 
 test('scene coverage persists separately from artwork and requires a valid choice', async () => {
@@ -516,6 +527,39 @@ suite('Agent Window conversation scenes', () => {
 		assert.deepEqual(await hints.jsonValue(), [{ type: 'inputActivity' }]);
 	});
 
+	test('interface colors preview, cancel, apply and restore through the card without a picker', async () => {
+		const { page } = browser;
+		const reply = await themeExample('interface');
+		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(reply));
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const card = page.locator('.ash-theme-card');
+		const root = page.locator('.ash-sessions-window');
+		const preview = card.getByRole('button', { name: 'Preview', exact: true });
+		const background = '--ash-sessions-conversation-background';
+		await expect(card.locator('.ash-theme-palette-sample')).toBeVisible();
+		const original = await root.evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), background);
+		await preview.click();
+		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
+		await expect(root).toHaveCSS(background, '#182230');
+		await expect(root).toHaveCSS('--ash-sideBar-background', '#182230');
+		await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect(root).toHaveCSS(background, original);
+		// Applying directly must work even after the preview has ended.
+		await card.getByRole('button', { name: 'Apply', exact: true }).click();
+		await expect(card.getByRole('button', { name: 'Applied' })).toBeDisabled();
+		await expect(root).toHaveCSS(background, '#182230');
+		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
+		await page.reload();
+		await expect(root).toHaveCSS(background, '#182230');
+		await enter('/theme');
+		await expect(page.locator('.ash-scene-gallery').getByRole('button', { name: 'Midnight' })).toHaveAttribute('aria-pressed', 'true');
+		await page.keyboard.press('Escape');
+		await enter('/theme off');
+		await expect(root).toHaveCSS(background, original);
+	});
+
 	test('the built-in creator reply previews one shared window layer, cancels, saves and restores', async () => {
 		const { page } = browser;
 		const reply = await themeExample();
@@ -524,13 +568,12 @@ suite('Agent Window conversation scenes', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		const card = page.locator('.ash-theme-card');
-		const open = card.getByRole('button', { name: 'Preview theme' });
+		const open = card.getByRole('button', { name: 'Preview', exact: true });
 		const background = page.locator('.ash-sessions-window > .ash-scene-backdrop');
 		await expect(card.locator('.ash-theme-sky')).toBeVisible();
 		await expect(background).toHaveCount(0);
 		await open.click();
-		const gallery = page.locator('.ash-scene-gallery');
-		await expect(gallery.getByRole('combobox', { name: 'Apply to' })).toContainText('Global');
+		await expect(card.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
 		await expect(background.locator('.ash-theme-sky')).toBeVisible();
 		await expect(page.locator('.ash-sessions-activity-host.top')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(page.locator('.ash-sessions-titlebar-frame')).toHaveCSS('background-color', /0\.4\)/);
@@ -542,8 +585,7 @@ suite('Agent Window conversation scenes', () => {
 		// Switch workspaces while the confirmed global theme is still being saved.
 		const settings = await page.evaluateHandle(() => window.ashSessionsIntegration.multiHost!.pauseNextUserSettingsRead());
 		try {
-			await page.keyboard.press('Enter');
-			await expect(gallery).toBeHidden();
+			await card.getByRole('button', { name: 'Apply', exact: true }).click();
 			await expect.poll(() => settings.evaluate(read => read.paused)).toBe(true);
 			assert.equal(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.openLink('Host B', true)), true);
 		} finally {
@@ -711,7 +753,7 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.locator('.ash-theme-card')).toHaveCount(0);
 		await enter('/theme');
 		await expect(page.locator('.ash-scene-gallery')).toBeVisible();
-		await expect(page.locator('.ash-scene-gallery').getByRole('button', { name: '樱花暮色' })).toHaveCount(0);
+		await expect(page.locator('.ash-scene-gallery').getByRole('button', { name: 'Petal Dusk' })).toHaveCount(0);
 	});
 
 	test('preview, cancel, apply, reduce motion and remove the packaged scene', async () => {
@@ -919,7 +961,7 @@ suite('Agent Window conversation scenes', () => {
 		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
 	});
 
-	test('a completed personal theme joins the picker before preview and stays available after switching themes', async () => {
+	test('a personal card joins the library only on request and stays available after switching themes', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?scenes&multiHost&locale=en&themeReply=' + encodeURIComponent(await themeExample()));
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -930,7 +972,15 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.locator('.ash-theme-card')).toBeVisible();
 		await expect(background).toHaveCount(0);
 		await enter('/theme');
-		const personal = strip.getByRole('button', { name: '樱花暮色' });
+		const personal = strip.getByRole('button', { name: 'Petal Dusk' });
+		await expect(strip).toBeVisible();
+		await expect(personal).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		const card = page.locator('.ash-theme-card');
+		await card.getByRole('button', { name: 'Add to themes' }).click();
+		await expect(card.getByRole('button', { name: 'Added' })).toBeDisabled();
+		await expect(background).toHaveCount(0);
+		await enter('/theme');
 		await expect(personal).toHaveCount(1);
 		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
 		await personal.hover();
@@ -941,7 +991,7 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.locator('.ash-sessions-chat-slot.active > .ash-scene-backdrop .ash-scene-sprite')).toHaveCount(2);
 		await expect(background).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
-		await enter('/theme 樱花暮色');
+		await enter('/theme Petal Dusk');
 		await expect(strip).toHaveCount(0);
 		await expect(background.locator('.ash-theme-sky')).toBeVisible();
 		await enter('/theme');
@@ -970,12 +1020,13 @@ suite('Agent Window conversation scenes', () => {
 			await expect(page.locator('.ash-theme-card')).toBeVisible();
 		};
 		await visit();
+		await page.locator('.ash-theme-card').getByRole('button', { name: 'Add to themes' }).click();
 		const strip = page.locator('.ash-scene-gallery');
 		const root = page.locator('.ash-sessions-window > .ash-scene-backdrop');
-		const original = strip.getByRole('button', { name: '樱花暮色', exact: true });
+		const original = strip.getByRole('button', { name: 'Petal Dusk', exact: true });
 		const renamed = strip.getByRole('button', { name: 'My Night', exact: true });
 		const dialog = page.locator('dialog:modal');
-		await enter('/theme 樱花暮色');
+		await enter('/theme Petal Dusk');
 		await expect(root).toBeVisible();
 		await enter('/theme');
 		await expect(original).toHaveAttribute('aria-pressed', 'true');
@@ -983,7 +1034,7 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.getByRole('menuitem', { name: 'Rename' })).toHaveCount(0);
 		await original.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Rename' }).click();
-		await expect(dialog.getByRole('textbox')).toHaveValue('樱花暮色');
+		await expect(dialog.getByRole('textbox')).toHaveValue('Petal Dusk');
 		await dialog.getByRole('textbox').fill('Coral Lagoon');
 		await dialog.getByRole('button', { name: 'Rename' }).click();
 		await expect(dialog).toContainText('already in use');
@@ -1016,9 +1067,9 @@ suite('Agent Window conversation scenes', () => {
 		await expect(original).toHaveCount(0);
 		await expect(renamed).toHaveCount(0);
 		await page.keyboard.press('Escape');
-		await page.locator('.ash-theme-card').getByRole('button', { name: 'Preview theme' }).click();
-		await expect(original).toBeFocused();
-		await page.keyboard.press('Enter');
+		await page.locator('.ash-theme-card').getByRole('button', { name: 'Preview', exact: true }).click();
+		await expect(strip).toHaveCount(0);
+		await page.locator('.ash-theme-card').getByRole('button', { name: 'Apply', exact: true }).click();
 		await expect(root).toBeVisible();
 		await enter('/theme');
 		await expect(original).toHaveAttribute('aria-pressed', 'true');

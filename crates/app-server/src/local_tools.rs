@@ -1648,6 +1648,18 @@ static LOCAL_EXEC_POLICY_HOST_LAYER: LazyLock<ExecPolicyLayer> = LazyLock::new(|
             ExecPolicyEffect::AllowUnsandboxed,
         ),
         local_rule(
+            "built-in:request_user_input",
+            crate::server::user_input_tool::NAME,
+            ExecPolicyActionKind::SystemOperation,
+            ExecPolicyEffect::AllowUnsandboxed,
+        ),
+        local_rule(
+            "built-in:request_user_input_async",
+            crate::server::user_input_tool::ASYNC_NAME,
+            ExecPolicyActionKind::SystemOperation,
+            ExecPolicyEffect::AllowUnsandboxed,
+        ),
+        local_rule(
             "built-in:update_plan",
             crate::server::update_plan_tool::UPDATE_PLAN_TOOL_NAME,
             ExecPolicyActionKind::SystemOperation,

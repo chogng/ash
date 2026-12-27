@@ -4121,6 +4121,9 @@ fn append_multi_agent_tools(
     customizations: Option<&Arc<DirContributions>>,
 ) -> crate::local_tools::LocalToolComposition {
     let action_policy_revision = local.action_policy_revision().clone();
+    let local = local.with_service(Arc::new(super::user_input_tool::UserInputTool(
+        action_policy_revision.clone(),
+    )));
     let local = local.with_service(Arc::new(
         UpdatePlanToolService::new(Arc::clone(threads), hooks)
             .with_action_policy_revision(action_policy_revision.clone()),

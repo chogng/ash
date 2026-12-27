@@ -1,12 +1,12 @@
 ---
 name: ash-mod-creator
-description: Build, edit and test Ash Mods, including built-in theme packs, scene coverage, slash commands, keyword search, dependent argument suggestions, UI slots and event callbacks. 为 Ash 智能体窗口制作第三方 Mod、斜杠命令、关键词搜索、动态参数补全、界面插槽、事件回调和主题插件，修改内置主题的默认覆盖范围。
+description: Build, edit and test Ash Mods, including built-in theme packs, scene coverage, slash commands, keyword search, dependent argument suggestions, UI slots and event callbacks.
 metadata:
   author: Ash
   composer-visibility: hidden
-  version: "1.9.0"
-  activation-context: "ash|智能体窗口|agent window|contributes mods|ash sdk"
-  activation-intent: "mod|模组|主题插件|场景包|主题包|界面插槽|主题选择器|参数补全|scene pack|theme plugin|斜杠命令|输入框面板|交互面板|ui place|ui slot|slash command"
+  version: "1.9.1"
+  activation-context: "ash|agent window|contributes mods|ash sdk"
+  activation-intent: "mod|scene pack|theme plugin|ui place|ui slot|slash command"
 ---
 
 # Author an Ash Mod
@@ -89,7 +89,7 @@ export function activate() {
             choices: {
               search(query, { start }) {
                 const steps = Number(start) >= 10 ? ['1', '5', '10'] : ['1', '2', '5'];
-                const aliases = new Map([['1', 'one 一'], ['2', 'two 二'], ['5', 'five 五'], ['10', 'ten 十']]);
+                const aliases = new Map([['1', 'one'], ['2', 'two'], ['5', 'five'], ['10', 'ten']]);
                 return steps.filter(value => value.startsWith(query) || aliases.get(value)?.includes(query.toLowerCase()));
               }
             }

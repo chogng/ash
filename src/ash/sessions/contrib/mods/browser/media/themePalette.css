@@ -1,0 +1,106 @@
+/* A personal palette belongs to the current Agent Window or conversation surface. */
+.ash-has-palette {
+	--ash-sessions-conversation-background: var(--ash-palette-surface);
+	--ash-editor-background: var(--ash-palette-surface);
+	--ash-editor-foreground: var(--ash-palette-text);
+	--ash-workbench-background: var(--ash-palette-surface);
+	--ash-auxiliaryBar-background: var(--ash-palette-surface);
+	--ash-titleBar-background: var(--ash-palette-surface);
+	--ash-titleBar-foreground: var(--ash-palette-text);
+	--ash-titleBar-actionForeground: var(--ash-palette-text);
+	--ash-sideBar-background: var(--ash-palette-sidebar);
+	--ash-activityBar-background: var(--ash-palette-sidebar);
+	--ash-panel-background: var(--ash-palette-sidebar);
+	--ash-foreground: var(--ash-palette-text);
+	--ash-sessions-page-foreground: var(--ash-palette-text);
+	--ash-description-foreground: color-mix(
+		in srgb,
+		var(--ash-palette-text) 78%,
+		var(--ash-palette-surface)
+	);
+	--ash-muted-foreground: var(--ash-description-foreground);
+	--ash-sessions-page-descriptionForeground: var(
+		--ash-description-foreground
+	);
+	--ash-accent-foreground: var(--ash-palette-accent);
+	--ash-focusBorder: var(--ash-palette-accent);
+	--ash-textLink-foreground: var(--ash-palette-accent);
+	--ash-sessions-raisedBackground: color-mix(
+		in srgb,
+		var(--ash-palette-text) 8%,
+		var(--ash-palette-surface)
+	);
+	--ash-input-background: var(--ash-sessions-raisedBackground);
+	--ash-input-foreground: var(--ash-palette-text);
+	--ash-sessions-selectionBackground: color-mix(
+		in srgb,
+		var(--ash-palette-accent) 18%,
+		var(--ash-palette-surface)
+	);
+	--ash-list-activeSelectionBackground: var(
+		--ash-sessions-selectionBackground
+	);
+	--ash-list-inactiveSelectionBackground: var(
+		--ash-sessions-selectionBackground
+	);
+	--ash-list-activeSelectionForeground: var(--ash-palette-text);
+	--ash-border: color-mix(in srgb, var(--ash-palette-text) 14%, transparent);
+	--ash-editorGroup-border: var(--ash-border);
+	color: var(--ash-foreground);
+	background-color: var(--ash-palette-surface);
+}
+
+.ash-has-palette .ash-workbench-sidebar {
+	--ash-foreground: var(--ash-palette-sidebar-text);
+	--ash-description-foreground: color-mix(
+		in srgb,
+		var(--ash-foreground) 78%,
+		var(--ash-palette-sidebar)
+	);
+	color: var(--ash-foreground);
+}
+
+.ash-theme-palette-sample {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(
+		to right,
+		var(--ash-palette-sidebar) 24%,
+		var(--ash-palette-surface) 24%
+	);
+}
+
+.ash-theme-palette-sample::before,
+.ash-theme-palette-sample::after,
+.ash-theme-palette-sample > span {
+	position: absolute;
+	border-radius: var(--ash-cornerRadius-medium);
+	content: "";
+}
+
+.ash-theme-palette-sample::before {
+	inset: 14% 80% 78% 4%;
+	background: var(--ash-palette-sidebar-text);
+	opacity: 0.65;
+}
+
+.ash-theme-palette-sample::after {
+	inset: 75% 9% 9% 33%;
+	background: color-mix(in srgb, var(--ash-palette-text) 12%, transparent);
+}
+
+.ash-theme-palette-sample > :first-child {
+	inset: 17% 9% 67% 62%;
+	background: var(--ash-palette-accent);
+}
+
+.ash-theme-palette-sample > :nth-child(2) {
+	inset: 43% 22% 51% 33%;
+	background: var(--ash-palette-text);
+}
+
+.ash-theme-palette-sample > :last-child {
+	inset: 55% 41% 39% 33%;
+	background: var(--ash-palette-text);
+	opacity: 0.6;
+}

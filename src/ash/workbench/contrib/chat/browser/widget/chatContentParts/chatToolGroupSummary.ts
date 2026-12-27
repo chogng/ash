@@ -1,6 +1,7 @@
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../../../nls.js';
 import { escapeNonWindowsPath } from '../../../../../../platform/terminal/common/terminalEnvironment.js';
+import { isQuestionTool } from '../../../common/model/chatUserInput.js';
 import type { IChatListItem, IChatToolGroup } from '../../../common/model/chatViewModel.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
 import { isImageGenerationToolInvocation } from './toolInvocationParts/chatToolPartUtilities.js';
@@ -97,6 +98,7 @@ export function getToolGroupSummary(tools: readonly IChatToolInvocation[]): stri
 }
 
 function getActivityLabel(call: IChatToolInvocation['call']): string {
+	if (isQuestionTool(call)) return localize('chat.tool.choice', 'Ask a question');
 	const activity = call.binding?.activity;
 	switch (activity?.type) {
 		case 'read': return localize('chat.tool.activity.read', 'Read {0}', activity.target);
@@ -154,7 +156,8 @@ export function groupChatTools(
 			const reasoning = thoughts.length ? {
 				...thoughts[0], id: first.id, reasoningTurnId: undefined, text: thoughts.map(item => item.text).join('\n\n'), transient: thoughts.some(item => item.transient),
 			} : undefined;
-			const title = activity?.title?.(calls, latest);
+			// A preference is evidence of a choice, never completion of the requested action.
+			const title = calls.length === 1 && isQuestionTool(calls[0].call) ? undefined : activity?.title?.(calls, latest);
 			const failed = calls.some(tool => tool.result?.isError);
 			const interrupted = calls.some(tool => tool.stopped && !tool.result);
 			const text = title
@@ -250,6 +253,20 @@ function groupLabel(tool: IChatToolInvocation): NonNullable<IChatToolInvocation[
 	const { call, result } = tool;
 	const done = !!result && !result.isError;
 	const activity = call.binding?.activity;
+	if (isQuestionTool(call)) {
+		if (done && call.name === 'request_user_input_async') return { action: localize('chat.tool.askedAsync', 'Asked an optional question') };
+		if (done && result.text.length <= 32768) {
+			try {
+				const choice = JSON.parse(result.text);
+				if (choice?.cancelled === true) return { action: localize('chat.tool.choiceCancelled', 'Question cancelled') };
+				if (typeof choice?.answer === 'string') {
+					if (JSON.parse(call.argumentsJson)?.options?.length === 0) return { action: localize('chat.tool.questionAnswered', 'Question answered') };
+					return { action: localize('chat.tool.choiceAnswer', 'Selected {0}', choice.answer) };
+				}
+			} catch { /* Older results may be truncated. */ }
+		}
+		return { action: getActivityLabel(call) };
+	}
 	if (isArtifactTool(tool)) {
 		let title: string | undefined;
 		if (done && result.text.length <= 512 * 1024) {

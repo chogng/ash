@@ -421,6 +421,8 @@
     "toolCatalog.tool.get_goal": "查看当前目标和进度。",
     "toolCatalog.tool.update_goal": "将当前目标标为已完成或受阻。",
     "toolCatalog.tool.update_plan": "更新任务计划的步骤和进度。",
+    "toolCatalog.tool.request_user_input_async": "提出可选问题，同时继续当前任务。",
+    "toolCatalog.tool.request_user_input": "提出问题，等待用户回答后继续当前任务。",
     "toolCatalog.tool.edit_bound_canvas": "编辑当前画布上的对象。",
     "toolCatalog.tool.edit_bound_document": "编辑当前打开的 Markdown 文档。",
     "toolCatalog.tool.read_bound_data": "读取仪表盘、数据源和一页原始数据。",

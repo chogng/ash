@@ -235,6 +235,7 @@ impl FormFieldKind {
             Self::Boolean => ["true", "false"]
                 .into_iter()
                 .map(|value| UserInputOption {
+                    preview: None,
                     label: value.into(),
                     description: value.into(),
                 })
@@ -242,6 +243,7 @@ impl FormFieldKind {
             Self::Enum(values) => values
                 .iter()
                 .map(|(value, title)| UserInputOption {
+                    preview: None,
                     label: value.clone(),
                     description: title.clone(),
                 })

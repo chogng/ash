@@ -3,3 +3,42 @@
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
+
+.ash-chat-choice-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-chat-choice-actions.has-previews {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.ash-chat-choice-actions.has-previews > .ash-button,
+.ash-chat-choice-actions > .ash-button:has(.ash-chat-choice-description) {
+	flex-direction: column;
+	align-items: stretch;
+	text-align: left;
+	min-width: 0;
+	gap: var(--ash-spacing-size60);
+	padding: var(--ash-spacing-size80);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-choice-actions.has-previews > .ash-button > [aria-hidden="true"] {
+	overflow: hidden;
+	border-radius: var(--ash-cornerRadius-medium);
+	max-height: 8rem;
+	pointer-events: none;
+}
+
+.ash-chat-choice-description {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-chat-questions > .ash-button-quiet {
+	align-self: flex-end;
+}

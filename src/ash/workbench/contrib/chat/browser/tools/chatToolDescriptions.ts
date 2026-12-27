@@ -54,6 +54,8 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'get_goal': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.get_goal' }, 'Check the current goal and its progress.');
 		case 'update_goal': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.update_goal' }, 'Mark the current goal as complete or blocked.');
 		case 'update_plan': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.update_plan' }, 'Update the steps and progress of a task plan.');
+		case 'request_user_input_async': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.request_user_input_async' }, 'Ask an optional question and continue working.');
+		case 'request_user_input': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.request_user_input' }, 'Ask a question and wait for an answer before continuing.');
 		case 'edit_bound_canvas': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_canvas' }, 'Edit objects on the current canvas.');
 		case 'edit_bound_document': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_document' }, 'Edit the open Markdown document.');
 		case 'read_bound_data': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.read_bound_data' }, 'Read the dashboard, its sources and a page of data.');

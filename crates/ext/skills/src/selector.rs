@@ -1,5 +1,7 @@
 use ash_utils_string::take_bytes_at_char_boundary;
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use ash_config::SkillEnablement;
 use ash_protocol::SkillId;
@@ -11,17 +13,32 @@ use crate::SkillRuntimeEntry;
 use crate::SkillRuntimeSnapshot;
 
 const MAX_SELECTOR_INPUT_BYTES: usize = 16 * 1024;
+const MAX_ACTIVATION_PHRASES: usize = 24;
 const MIN_UNIQUE_SCORE: u64 = 60;
+
+// Match the language of the request independently of the UI locale. These aliases
+// are only used for eligible built-ins and never become model instructions.
+static LOCALIZED_PHRASES: LazyLock<BTreeMap<String, BTreeMap<String, String>>> =
+    LazyLock::new(|| {
+        serde_json::from_str(include_str!("../activation.zh-CN.json"))
+            .expect("built-in activation phrases are valid")
+    });
 
 pub(crate) fn select(
     snapshot: &SkillRuntimeSnapshot,
     input: &[UserInput],
     excluded: &[SkillId],
 ) -> Option<SkillRef> {
-    let text = selector_text(input);
+    let raw = selector_text(input);
+    let text = normalize(&raw);
     if text.is_empty() {
         return None;
     }
+    // Keep punctuation distinct from word separators for standalone requests.
+    let opening = raw
+        .split_once(['，', ',', '。', '.', '！', '!', '？', '?', '\n'])
+        .map(|(clause, _)| normalize(clause));
+    let request = opening.as_deref().unwrap_or(&text);
     let input_tokens = tokens(&text);
     let excluded = excluded.iter().collect::<BTreeSet<_>>();
     let mut candidates = snapshot
@@ -29,7 +46,7 @@ pub(crate) fn select(
         .iter()
         .filter(|entry| eligible(entry) && !excluded.contains(entry.catalog_entry.id()))
         .filter_map(|entry| {
-            let score = score(entry, &text, &input_tokens);
+            let score = score(entry, &text, request, &input_tokens);
             (score >= MIN_UNIQUE_SCORE).then_some((score, entry))
         })
         .collect::<Vec<_>>();
@@ -60,7 +77,12 @@ fn eligible(entry: &SkillRuntimeEntry) -> bool {
         && entry.catalog_entry.source().allows_automatic_activation()
 }
 
-fn score(entry: &SkillRuntimeEntry, text: &str, input_tokens: &BTreeSet<String>) -> u64 {
+fn score(
+    entry: &SkillRuntimeEntry,
+    text: &str,
+    request: &str,
+    input_tokens: &BTreeSet<String>,
+) -> u64 {
     let name_phrase = normalize(
         entry
             .catalog_entry
@@ -76,28 +98,34 @@ fn score(entry: &SkillRuntimeEntry, text: &str, input_tokens: &BTreeSet<String>)
     let description_matches = description_tokens.intersection(input_tokens).count() as u64;
     let exact_name = contains_phrase(text, &name_phrase);
     let complete_name = name_tokens.len() >= 2 && name_matches == name_tokens.len() as u64;
-    // A verified built-in can provide paired phrases for requests without word
-    // separators. Neither a surface nor an effect alone signals a clear request.
     let metadata = entry.catalog_entry.metadata().extensions();
+    let localized = LOCALIZED_PHRASES.get(entry.catalog_entry.id().name.as_str());
+    let phrases = |key: &str| {
+        metadata
+            .get(key)
+            .into_iter()
+            .chain(localized.and_then(|phrases| phrases.get(key)))
+            .flat_map(|list| list.split('|').take(MAX_ACTIVATION_PHRASES))
+            .map(normalize)
+            .filter(|phrase| phrase.chars().count() >= 2)
+    };
     let has_phrase = |key: &str| {
-        metadata.get(key).is_some_and(|phrases| {
-            phrases.split('|').take(16).any(|phrase| {
-                let phrase = normalize(phrase);
-                phrase.chars().count() >= 2
-                    && text.match_indices(&phrase).any(|(offset, _)| {
-                        !phrase.is_ascii()
-                            || !text[..offset].ends_with(|c: char| c.is_ascii_alphanumeric())
-                                && !text[offset + phrase.len()..]
-                                    .starts_with(|c: char| c.is_ascii_alphanumeric())
-                    })
+        phrases(key).any(|phrase| {
+            text.match_indices(&phrase).any(|(offset, _)| {
+                !phrase.is_ascii()
+                    || !text[..offset].ends_with(|c: char| c.is_ascii_alphanumeric())
+                        && !text[offset + phrase.len()..]
+                            .starts_with(|c: char| c.is_ascii_alphanumeric())
             })
         })
     };
-    let paired_match = has_phrase("activation-context") && has_phrase("activation-intent");
+    // Embedded phrases still need both a surface and an intent.
+    let activated = phrases("activation-request").any(|phrase| phrase == request)
+        || has_phrase("activation-context") && has_phrase("activation-intent");
 
     u64::from(exact_name) * 200
         + u64::from(complete_name) * 100
-        + u64::from(paired_match) * MIN_UNIQUE_SCORE
+        + u64::from(activated) * MIN_UNIQUE_SCORE
         + name_matches * 30
         + description_matches * 20
 }
@@ -129,7 +157,7 @@ fn selector_text(input: &[UserInput]) -> String {
         }
         result.push_str(take_bytes_at_char_boundary(text, remaining));
     }
-    normalize(&result)
+    result
 }
 
 fn contains_phrase(text: &str, phrase: &str) -> bool {

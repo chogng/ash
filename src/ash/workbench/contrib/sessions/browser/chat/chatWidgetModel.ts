@@ -3,6 +3,7 @@ import { IConversationTaskResults } from './conversationTaskResults.js';
 import { SessionEditorHost } from '../../../../services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from './sessionModelSelection.js';
 import { sameModel } from '../../../chat/browser/widget/input/chatInputModelUtils.js';
+import { ChatAsyncQuestions, questionAnswer, questionIdContext } from '../../../chat/common/model/chatUserInput.js';
 import { chatComposer, chatTurnChanges } from '../../common/sessionModel.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -141,6 +142,7 @@ export class ChatWidgetModel extends Disposable {
 	private readonly modelListener = this._register(new MutableDisposable());
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
+	private readonly asyncQuestions = new ChatAsyncQuestions();
 	private localCheckout: { readonly source: string; readonly root: string; } | undefined;
 	private comparableVersionTurns = new Set<string>();
 	private requestVersionRevision = 0;
@@ -406,7 +408,7 @@ export class ChatWidgetModel extends Disposable {
 				: active && !this._thread?.turns.length ? readPendingTaskCommand(this.storage, active) : undefined,
 			agentName: agentTree && agentThreadId ? findAgentNode(agentTree, agentThreadId)?.role?.name : undefined,
 			canSelectAgent: this.selection.kind === 'untitled' && !forkSource,
-			interaction: this.interaction,
+			interaction: this.interaction ?? this.asyncQuestion?.interaction,
 			pendingUserInputRequestId: pendingInteraction?.kind === 'userInput' ? pendingInteraction.requestId : undefined,
 		};
 	}
@@ -796,6 +798,12 @@ export class ChatWidgetModel extends Disposable {
 		this._onDidChange.fire();
 	}
 
+	private get asyncQuestion() {
+		const turn = this._thread?.turns.at(-1);
+		if (this.readOnly || turn?.pendingInteraction || !this.activeSession || this.historyStatus || this.requiresWorkspaceSelection) return undefined;
+		return this.asyncQuestions.current(turn);
+	}
+
 	get interaction(): TurnInteraction | undefined {
 		const active = this.activeSession;
 		if (!active) return undefined;
@@ -1080,7 +1088,7 @@ export class ChatWidgetModel extends Disposable {
 		return skills;
 	}
 
-	private async submitMessage(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions, backgroundDraftId?: string): Promise<IActiveSessionThread | undefined> {
+	private async submitMessage(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions & { readonly question?: TurnInteraction; }, backgroundDraftId?: string): Promise<IActiveSessionThread | undefined> {
 		if (!text.trim() && !contexts?.length) return;
 		this.assertAIEnabled();
 		this.assertWorkspaceSelected();
@@ -1106,7 +1114,10 @@ export class ChatWidgetModel extends Disposable {
 					: localize('chatReadOnlyBanner.archivedSession', 'This session is archived.'));
 			}
 			this.assertAIEnabled();
-			const mention = resolveAgentBotMention(text, !!contexts?.length, () => this.listAgentBots());
+			// A model-provided option is an answer, even if its label looks like an @mention or command.
+			const question = options?.question;
+			if (question && (this.interaction || this.asyncQuestion?.interaction !== question)) throw canceled();
+			const mention = question ? undefined : resolveAgentBotMention(text, !!contexts?.length, () => this.listAgentBots());
 			const addressed = mention && await this.awaitOperationPreparation(mention, operation);
 			if (addressed) contexts = [...(contexts ?? []), agentDelegationContext(addressed)];
 			if (this.requestHandler) {
@@ -1191,8 +1202,10 @@ export class ChatWidgetModel extends Disposable {
 				if (guide) skills = [{ id: guide.id, version: { type: 'pinnedDigest', digest: guide.contentDigest } }];
 			}
 			const artifactContext = !local && thread.turns.length === 0 && creationKind ? getChatCreationContext(creationKind) : undefined;
-			const taskCommand = isTaskSlashCommand(text);
-			const startsSeparateTurn = !!assetGrant || taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
+			if (question && (this.interaction || this.asyncQuestion?.interaction !== question)) throw canceled();
+			const interpretation = question ? 'literal' : this.commandInterpretation;
+			const taskCommand = !question && isTaskSlashCommand(text);
+			const startsSeparateTurn = !!assetGrant || taskCommand || interpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const chat = active.session.getChat(active.threadId);
 			if (!chat) throw canceled();
 			const request = {
@@ -1210,7 +1223,7 @@ export class ChatWidgetModel extends Disposable {
 				signal: operation.signal,
 				commandId: options?.commandId,
 				source: options?.source,
-				...(!taskCommand && this.commandInterpretation && { commandInterpretation: this.commandInterpretation }),
+				...(!taskCommand && interpretation && { commandInterpretation: interpretation }),
 				skills,
 			};
 			const startsCodeThread = thread.turns.length === 0 && this.isCodeConversation && !boundArtifact
@@ -1481,6 +1494,25 @@ export class ChatWidgetModel extends Disposable {
 		const thread = this._thread;
 		const offer = thread ? this.chatService.getInteractionOffer(thread.sessionId, thread.threadId) : undefined;
 		const interaction = offer?.interaction;
+		if (thread && !offer && expectedRequestId) {
+			const prompt = this.asyncQuestion;
+			if (prompt?.interaction.requestId !== expectedRequestId) throw canceled();
+			if (response.type === 'cancelUserInput') {
+				// Dismissing an optional prompt must not start a new turn or interrupt ongoing work.
+				this.asyncQuestions.dismiss(expectedRequestId);
+				this._onDidChange.fire();
+				return;
+			}
+			if (response.type !== 'userInput') throw canceled();
+			const value = questionAnswer(prompt, response.response.answers);
+			if (!value) throw canceled();
+			const { sessionId, threadId } = thread;
+			await this.submitMessage(value, undefined, [{ name: questionIdContext, content: prompt.callId }], {
+				question: prompt.interaction,
+				source: { sessionId, threadId }, commandId: expectedRequestId, queue: ChatRequestQueueKind.Steering,
+			});
+			return;
+		}
 		if (!thread || !offer || !interaction) return;
 		if (expectedRequestId !== undefined && interaction.requestId !== expectedRequestId) { throw canceled(); }
 		if ((response.type === 'cancelUserInput' ? 'userInput' : response.type) !== interaction.request.type) {

@@ -3473,6 +3473,8 @@ use ash_protocol::UserInputAnswer;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::UserInputOption;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::UserInputPreview;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::UserInputQuestion;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::UserInputValidation;
@@ -8121,6 +8123,7 @@ typescript_bindings! {
     UserInputQuestion,
     UserInputValidation,
     UserInputOption,
+    UserInputPreview,
     UserInputAnswer,
     DynamicToolCall,
     DynamicToolResponse,

@@ -31,7 +31,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/
 import { IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { ILinkPresentationService, type ILinkPresentationRule } from '../../../../../../platform/dataChannel/common/dataChannel.js';
 import { ISessionSummaryHoverService, SessionSummaryHoverService } from '../../../browser/agentSessions/sessionSummaryHoverService.js';
-import { ChatMarkdownContentPart } from '../../../browser/widget/chatContentParts/chatMarkdownContentPart.js';
+import { ChatMarkdownContentPart, IChatThemePreview } from '../../../browser/widget/chatContentParts/chatMarkdownContentPart.js';
 import { IncrementalDOMMorpher } from '../../../browser/widget/chatContentParts/chatIncrementalRendering/chatIncrementalRendering.js';
 import { ChatContentMarkdownRenderer } from '../../../browser/widget/chatContentMarkdownRenderer.js';
 import { chatMarkdownRichContentExtension, expandChatRichContentForCopy, renderChatRichContentText } from '../../../browser/widget/chatMarkdownRichContent.js';
@@ -87,6 +87,23 @@ suite('Shared chat Markdown rendering', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 	suiteSetup(async function () { this.timeout(600000); math = await startMarkdownMathExtension(); });
 	suiteTeardown(async () => { await math?.dispose(); });
+
+	test('a streaming theme waits for the complete recipe before mounting the card', () => {
+		using scope = services();
+		const render = mock.fn(() => document.createElement('article'));
+		scope.registerInstance(IChatThemePreview, { renderThemeCard: render });
+		const source = '```ash-theme\n{"palette":["#abcdef"]}';
+		using part = scope.createInstance(ChatMarkdownContentPart, {
+			ownerDocument: document, markdown: source, fillInIncompleteTokens: true, synchronousInitialRender: true,
+			getChatItem: () => ({ id: 'reply', type: 'agentMessage', text: source, transient: true }),
+		});
+		assert.equal(part.codeblocks.length, 0);
+		assert.doesNotMatch(part.domNode.textContent!, /palette/u);
+		assert.equal(render.mock.callCount(), 0);
+		part.tryIncrementalUpdate({ value: source + '\n```' }, false);
+		assert.equal(render.mock.callCount(), 1);
+		assert.ok(part.domNode.querySelector('article'));
+	});
 
 	test('rich streaming reuses closed blocks and keeps canonical output on correction', async () => {
 		using scope = services();

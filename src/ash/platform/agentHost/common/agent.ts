@@ -739,7 +739,13 @@ export interface ThreadGoalUpdate {
 	readonly goal?: ThreadGoal;
 }
 
+export interface UserInputPreview {
+	readonly kind: string;
+	readonly value: string;
+}
+
 export interface UserInputOption {
+	readonly preview?: UserInputPreview | null;
 	readonly label: string;
 	readonly description: string;
 }

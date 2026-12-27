@@ -5917,6 +5917,59 @@ for (const locale of ['en', 'zh-CN']) test(`MCP questions retain required fields
 	} finally { initializeTestLocalization('en'); }
 });
 
+test('a single choice resolves the pending request directly with no text submission', () => {
+	const responses: unknown[] = [];
+	using part = inputPart(sharedNotifications, undefined, { resolveInteraction: async (response, id) => { responses.push({ response, id }); } });
+	part.render({
+		queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false,
+		interaction: {
+			requestId: 'report-layout',
+			request: {
+				type: 'userInput', request: {
+					questions: [{
+						id: 'ash.choice', header: '', question: '简报采用哪种布局？', required: true, allowFreeForm: false,
+						options: [{ label: '列表', description: '' }, { label: '摘要', description: '' }],
+					}]
+				}
+			}
+		}
+	});
+	const form = part.element.querySelector<HTMLFormElement>('.ash-chat-questions')!;
+	assert.equal(form.querySelector('select,input'), null);
+	const buttons = [...form.querySelectorAll('button')];
+	assert.deepEqual(buttons.map(button => button.textContent), ['列表', '摘要', 'Cancel question']);
+	buttons[1].click();
+	buttons[0].click();
+	assert.deepEqual(responses, [{ id: 'report-layout', response: { type: 'userInput', response: { answers: { 'ash.choice': { value: '摘要' } } } } }]);
+});
+
+test('visual question options render inert Markdown and keep unknown previews selectable', () => {
+	const responses: unknown[] = [];
+	using part = inputPart(sharedNotifications, undefined, { resolveInteraction: async response => { responses.push(response); } });
+	part.render({
+		queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false,
+		interaction: {
+			requestId: 'visual', request: {
+				type: 'userInput', request: {
+					questions: [{
+						id: 'layout', header: '', question: 'Layout?', required: true, allowFreeForm: false,
+						options: [
+							{ label: 'List', description: 'Rows', preview: { kind: 'markdown', value: '**One** [Link](command:test) ![Image](https://example.invalid/a) <button>Click</button>' } },
+							{ label: 'Grid', description: 'Columns', preview: { kind: 'missing', value: 'unknown' } },
+						],
+					}]
+				}
+			}
+		}
+	});
+	const form = part.element.querySelector('.ash-chat-questions')!;
+	assert.equal(form.querySelector('strong')?.textContent, 'One');
+	assert.equal(form.querySelector('a,img,button button,iframe,script'), null);
+	assert.equal(form.querySelector('button')?.getAttribute('aria-description'), 'Rows');
+	form.querySelectorAll('button')[1].click();
+	assert.deepEqual(responses, [{ type: 'userInput', response: { answers: { layout: { value: 'Grid' } } } }]);
+});
+
 test('Question choices require selection and retain both presets and custom answers', async () => {
 	initializeTestLocalization('zh-CN');
 	try {

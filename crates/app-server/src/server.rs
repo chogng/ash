@@ -314,6 +314,7 @@ mod thread_title;
 mod turn_backend_router;
 pub(crate) mod update_broker;
 pub(crate) mod update_plan_tool;
+pub(crate) mod user_input_tool;
 #[path = "server/request_processors/voice.rs"]
 mod voice_operations;
 #[cfg(test)]

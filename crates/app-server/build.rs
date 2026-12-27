@@ -68,7 +68,11 @@ fn main() {
             Source {
                 path: "tools/planning/tools.yaml",
                 tool_set: None,
-                bindings: &[("update_plan", "update_plan")],
+                bindings: &[
+                    ("update_plan", "update_plan"),
+                    ("request_user_input", "request_user_input"),
+                    ("request_user_input_async", "request_user_input_async"),
+                ],
             },
             Source {
                 path: "tools/process/tools.yaml",
