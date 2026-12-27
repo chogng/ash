@@ -10,19 +10,21 @@ test.use({ openWorkspace: false });
 test('desktop Workbench and Agents install the complete Host contract and target developer tools at their own window', { tag: ['@electron-ui'] }, async ({ target, application, workbench }) => {
 	if (!('windows' in application)) { throw new Error('Expected Electron windows'); }
 	const agentsPage = await workbench.openAgentsWindow('electron');
+	// null is a valid request to clear the window material.
+	const invalidArgument = 0;
 	const routes = nativeHostIpcRoutes({} as INativeHostMainService).map(route => {
-		try { route.validate(null); }
+		try { route.validate(invalidArgument); }
 		catch (error) { return { channel: route.channel, validationError: (error as Error).message }; }
-		throw new Error(`Host route ${route.channel} unexpectedly accepts null`);
+		throw new Error(`Host route ${route.channel} unexpectedly accepts ${invalidArgument}`);
 	});
 	for (const page of [workbench.page, agentsPage]) {
-		const validation = await page.evaluate(async routes => {
+		const validation = await page.evaluate(async ({ routes, invalidArgument }) => {
 			const host = (globalThis as unknown as { ash: ISandboxGlobals; }).ash;
 			return Promise.all(routes.map(async ({ channel, validationError }) => {
-				try { await host.ipcRenderer.invoke(channel, null); return { channel, validated: false }; }
+				try { await host.ipcRenderer.invoke(channel, invalidArgument); return { channel, validated: false }; }
 				catch (error) { return { channel, validated: String(error).includes(validationError) }; }
 			}));
-		}, routes);
+		}, { routes, invalidArgument });
 		expect(validation, page.url()).toEqual(routes.map(({ channel }) => ({ channel, validated: true })));
 		const owner = await application.browserWindow(page);
 		const other = await application.browserWindow(page === workbench.page ? agentsPage : workbench.page);

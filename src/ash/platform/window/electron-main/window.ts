@@ -213,6 +213,10 @@ export function createMacWindowSidebar(window: NativeWindow): IMacWindowSidebar 
 	if (!kit.splitController || !kit.splitItem) return undefined;
 	const content = readNativeWindowHandle(window);
 	const { selector, object } = objc.value;
+	// Chromium reorders its subviews when docking DevTools. Keep the backdrop
+	// below the entire content view so it can never cover the workbench.
+	const frame = object(content, selector('superview'));
+	if (!frame) return undefined;
 	const controller = object(kit.splitController, selector('new'));
 	const child = object(kit.viewController, selector('new'));
 	const view = object(kit.view, selector('new'));
@@ -230,7 +234,7 @@ export function createMacWindowSidebar(window: NativeWindow): IMacWindowSidebar 
 		kit.setObject(controller, selector('addSplitViewItem:'), item);
 		kit.setBool(backing, selector('setWantsLayer:'), true);
 		kit.setMask(backing, selector('setAutoresizingMask:'), 16); // NSViewHeightSizable
-		kit.insert(content, selector('addSubview:positioned:relativeTo:'), backing, -1, null);
+		kit.insert(frame, selector('addSubview:positioned:relativeTo:'), backing, -1, content);
 		return new MacWindowSidebar(controller, backing);
 	} catch (error) {
 		kit.send(controller, selector('release'));

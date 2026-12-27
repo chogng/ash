@@ -86,7 +86,7 @@ export interface IWindowCreationOptions {
 
 export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> extends IWindowMaterialHost {
 	readonly id: number;
-	readonly webContents: {
+	readonly webContents: IWindowMaterialHost['webContents'] & {
 		focus(): void;
 		on(event: 'will-prevent-unload' | 'zoom-changed', listener: () => void): unknown;
 		off(event: 'will-prevent-unload' | 'zoom-changed', listener: () => void): unknown;
@@ -108,7 +108,6 @@ export interface ICodeWindowHandle<TWindow = Electron.BrowserWindow> extends IWi
 		): unknown;
 		isDestroyed(): boolean;
 		getZoomLevel(): number;
-		getZoomFactor(): number;
 		send(channel: string, ...args: unknown[]): void;
 		on(
 			event: 'did-start-navigation',

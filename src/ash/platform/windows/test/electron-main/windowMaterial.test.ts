@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { test } from 'mocha';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
@@ -11,16 +12,25 @@ const light = { sidebarWidth: 300, dark: false };
 
 function createWindow() {
 	const changes: unknown[] = [];
+	let devToolsOpen = false;
+	const webContents = Object.assign(new EventEmitter(), {
+		getZoomFactor: () => 1.25,
+		isDevToolsOpened: () => devToolsOpen,
+	});
 	const window: IWindowMaterialHost = {
 		setBackgroundColor: color => changes.push(color),
 		setBackgroundMaterial: material => changes.push(material),
 		setVibrancy: type => changes.push(type),
 		getNativeWindowHandle: () => Buffer.alloc(8),
 		getContentSize: () => [900, 700],
-		webContents: { getZoomFactor: () => 1.25 },
+		webContents,
 		isDestroyed: () => false,
 	};
-	return { changes, window };
+	function setDevToolsOpen(open: boolean): void {
+		devToolsOpen = open;
+		webContents.emit(open ? 'devtools-opened' : 'devtools-closed');
+	}
+	return { changes, window, webContents, setDevToolsOpen };
 }
 
 test('Mica survives splash updates and restores the latest opaque background', () => {
@@ -57,6 +67,29 @@ test('AppKit sidebar follows zoom, bounds and appearance without replacing the v
 	assert.equal(controller.apply({ sidebarWidth: 1000, dark: true }), 'appkit-sidebar');
 	controller.dispose();
 	assert.deepEqual(changes, ['create', [375, 700, false, 0xfa], '#00000000', [900, 700, true, 0x1f], 'release', '#ffffff']);
+});
+
+test('macOS uses the workbench color behind DevTools and restores transparency only for active materials', () => {
+	using log = new NullLoggerService();
+	const { window, changes, webContents, setDevToolsOpen } = createWindow();
+	using controller = new WindowMaterialController(window, '#fafafa', log, 'darwin', '27.0', () =>
+		Object.assign(toDisposable(() => { }), { layout() { } }));
+	assert.equal(controller.apply(light), 'appkit-sidebar');
+	setDevToolsOpen(true);
+	controller.setBackgroundColor('#1f1f1f');
+	setDevToolsOpen(false);
+	assert.deepEqual(changes, ['#00000000', '#fafafa', '#1f1f1f', '#00000000']);
+
+	controller.apply(null);
+	setDevToolsOpen(true);
+	assert.equal(controller.apply({ ...light, dark: true }), 'appkit-sidebar');
+	assert.equal(changes.at(-1), '#1f1f1f');
+	controller.apply(null);
+	setDevToolsOpen(false);
+	assert.equal(changes.at(-1), '#1f1f1f');
+	controller.dispose();
+	assert.equal(webContents.listenerCount('devtools-opened'), 0);
+	assert.equal(webContents.listenerCount('devtools-closed'), 0);
 });
 
 test('failed AppKit sidebar layout releases its view before switching to vibrancy', () => {

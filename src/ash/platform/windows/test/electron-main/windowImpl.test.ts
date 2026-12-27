@@ -73,6 +73,7 @@ class TestWindow extends EventEmitter implements ICodeWindowHandle<TestWindow> {
 	public readonly messages: { channel: string; token: unknown; }[] = [];
 	public readonly webContents = Object.assign(new EventEmitter(), {
 		focus: (): void => { this.workbenchFocused++; },
+		isDevToolsOpened: (): boolean => false,
 		isDestroyed: (): boolean => this.destroyed,
 		getZoomLevel: (): number => 0,
 		getZoomFactor: (): number => 1,

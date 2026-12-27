@@ -14,7 +14,7 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
 
-async function verifyMacSidebarActivation(application: ElectronApplication, page: Page, otherPage: Page): Promise<void> {
+async function verifyMacSidebar(application: ElectronApplication, page: Page, otherPage: Page): Promise<void> {
 	const agent = await application.browserWindow(page);
 	const other = await application.browserWindow(otherPage);
 	try {
@@ -29,9 +29,12 @@ async function verifyMacSidebarActivation(application: ElectronApplication, page
 			const isKindOf = library.func('bool objc_msgSend(void *, void *, void *)');
 			const boolean = library.func('bool objc_msgSend(void *, void *)');
 			const integer = library.func('long objc_msgSend(void *, void *)');
+			const point = koffi.struct({ x: 'double', y: 'double' });
+			const hitTest = library.func('objc_msgSend', 'void *', ['void *', 'void *', point]);
 			const content = window.getNativeWindowHandle().readBigUInt64LE();
 			const native = object(content, selector('window'));
-			const backing = object(object(content, selector('subviews')), selector('firstObject'));
+			const frame = object(content, selector('superview'));
+			const backing = object(object(frame, selector('subviews')), selector('firstObject'));
 			const controller = object(backing, selector('nextResponder'));
 			const split = isKindOf(controller, selector('isKindOfClass:'), getClass('NSSplitViewController'));
 			const item = split && object(object(controller, selector('splitViewItems')), selector('firstObject'));
@@ -39,13 +42,27 @@ async function verifyMacSidebarActivation(application: ElectronApplication, page
 				main: boolean(native, selector('isMainWindow')),
 				key: boolean(native, selector('isKeyWindow')),
 				sidebar: !!item && integer(item, selector('behavior')) === 1, // NSSplitViewItemBehaviorSidebar
+				sidebarTarget: hitTest(frame, selector('hitTest:'), { x: 80, y: 120 }),
 			};
 		});
 		for (const active of [true, false, true]) {
 			await application.evaluate(({ app }) => app.focus({ steal: true }));
 			await (active ? agent : other).evaluate(window => { window.show(); window.focus(); });
-			await expect.poll(nativeState).toEqual({ main: active, key: active, sidebar: true });
+			await expect.poll(nativeState).toMatchObject({ main: active, key: active, sidebar: true });
 		}
+		// DOM visibility cannot detect an AppKit view covering the renderer.
+		const { sidebarTarget } = await nativeState();
+		expect(sidebarTarget).toBeTruthy();
+		const width = await page.evaluate(() => innerWidth);
+		try {
+			await agent.evaluate(window => window.webContents.openDevTools({ mode: 'right', activate: false }));
+			await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(width);
+			await expect.poll(nativeState).toMatchObject({ sidebar: true, sidebarTarget });
+		} finally {
+			await agent.evaluate(window => window.webContents.closeDevTools());
+		}
+		await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+		await expect.poll(nativeState).toMatchObject({ sidebar: true, sidebarTarget });
 	} finally {
 		await agent.dispose();
 		await other.dispose();
@@ -83,7 +100,7 @@ test.describe('Agent Window sidebar', () => {
 		await expect(page.locator('#app')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(sidebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(workbench.page.locator('html')).not.toHaveAttribute('data-window-material');
-		if (material === 'appkit-sidebar') await verifyMacSidebarActivation(application, page, workbench.page);
+		if (material === 'appkit-sidebar') await verifyMacSidebar(application, page, workbench.page);
 		await toggle.click();
 		await expect(root).not.toHaveAttribute('data-window-material');
 		await toggle.click();

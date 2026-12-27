@@ -33,22 +33,10 @@ export interface IWorkbenchWindow<TWindow> extends IFocusableWindow, ICodeWindow
 	off(event: 'focus', listener: () => void): unknown;
 	on(event: 'enter-full-screen' | 'leave-full-screen' | 'unresponsive' | 'responsive', listener: () => void): unknown;
 	off(event: 'enter-full-screen' | 'leave-full-screen' | 'unresponsive' | 'responsive', listener: () => void): unknown;
-	readonly webContents: {
-		focus(): void;
-		isDestroyed(): boolean;
-		reload(): void;
-		on(event: 'render-process-gone', listener: (event: unknown, details: Electron.RenderProcessGoneDetails) => void): unknown;
-		off(event: 'render-process-gone', listener: (event: unknown, details: Electron.RenderProcessGoneDetails) => void): unknown;
-		on(event: 'did-fail-load', listener: (event: unknown, code: number, description: string, url: string, mainFrame: boolean) => void): unknown;
-		off(event: 'did-fail-load', listener: (event: unknown, code: number, description: string, url: string, mainFrame: boolean) => void): unknown;
-		getZoomLevel(): number;
-		getZoomFactor(): number;
+	readonly webContents: ICodeWindowHandle<TWindow>['webContents'] & {
 		setZoomLevel(level: number): void;
-		on(event: 'zoom-changed' | 'did-start-loading' | 'render-process-gone' | 'will-prevent-unload', listener: () => void): unknown;
-		off(event: 'zoom-changed' | 'did-start-loading' | 'render-process-gone' | 'will-prevent-unload', listener: () => void): unknown;
-		on(event: 'did-start-navigation', listener: (event: unknown, url: string, inPlace: boolean, mainFrame: boolean) => void): unknown;
-		off(event: 'did-start-navigation', listener: (event: unknown, url: string, inPlace: boolean, mainFrame: boolean) => void): unknown;
-		send(channel: string, value: unknown): void;
+		on(event: 'did-start-loading' | 'render-process-gone', listener: () => void): unknown;
+		off(event: 'did-start-loading' | 'render-process-gone', listener: () => void): unknown;
 		once(event: 'render-process-gone', listener: () => void): unknown;
 	};
 	once(event: 'ready-to-show' | 'closed', listener: () => void): this;

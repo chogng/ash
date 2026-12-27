@@ -5,7 +5,10 @@ import { createMacWindowSidebar, type IMacWindowSidebar } from '../../window/ele
 
 export interface IWindowMaterialHost extends Pick<Electron.BrowserWindow,
 	'isDestroyed' | 'setBackgroundColor' | 'setBackgroundMaterial' | 'setVibrancy' | 'getNativeWindowHandle' | 'getContentSize'> {
-	readonly webContents: Pick<Electron.WebContents, 'getZoomFactor'>;
+	readonly webContents: Pick<Electron.WebContents, 'getZoomFactor' | 'isDevToolsOpened'> & {
+		on(event: 'devtools-opened' | 'devtools-closed', listener: () => void): unknown;
+		off(event: 'devtools-opened' | 'devtools-closed', listener: () => void): unknown;
+	};
 }
 
 /** One owner for the native backdrop and the opaque splash color restored underneath it. */
@@ -22,12 +25,35 @@ export class WindowMaterialController extends Disposable {
 		private readonly createSidebar = createMacWindowSidebar,
 	) {
 		super();
+		if (platform === 'darwin') {
+			const contents = window.webContents;
+			const update = () => {
+				if (this.material !== 'none' && !window.isDestroyed()) this.updateBackground();
+			};
+			contents.on('devtools-opened', update);
+			contents.on('devtools-closed', update);
+			this._register(toDisposable(() => {
+				if (window.isDestroyed()) return;
+				contents.off('devtools-opened', update);
+				contents.off('devtools-closed', update);
+			}));
+		}
 		this._register(toDisposable(() => this.clear()));
+	}
+
+	// Docked DevTools paints its own theme behind transparent web content.
+	// Keep the workbench background opaque until DevTools closes.
+	private get useOpaqueBackground(): boolean {
+		return this.material === 'none' || (this.platform === 'darwin' && this.window.webContents.isDevToolsOpened());
+	}
+
+	private updateBackground(): void {
+		this.window.setBackgroundColor(this.useOpaqueBackground ? this.background : '#00000000');
 	}
 
 	setBackgroundColor(color: string): void {
 		this.background = color;
-		if (this.material === 'none') this.window.setBackgroundColor(color);
+		if (this.useOpaqueBackground) this.window.setBackgroundColor(color);
 	}
 
 	apply(options: IWindowMaterialOptions | null): WindowMaterial {
@@ -53,7 +79,7 @@ export class WindowMaterialController extends Disposable {
 			} else {
 				return 'none';
 			}
-			this.window.setBackgroundColor('#00000000');
+			this.updateBackground();
 			return this.material;
 		} catch (error) {
 			this.log.warn('window', 'Could not apply window material', error);
@@ -83,7 +109,7 @@ export class WindowMaterialController extends Disposable {
 		this.material = 'none';
 		if (previous === 'none' || this.window.isDestroyed()) return;
 		try {
-			this.window.setBackgroundColor(this.background);
+			this.updateBackground();
 			if (previous === 'mica') this.window.setBackgroundMaterial('none');
 			if (previous === 'sidebar-vibrancy') this.window.setVibrancy(null);
 		} catch (error) {
