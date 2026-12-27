@@ -1787,13 +1787,13 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
 		const top = fixture.page.editorToolbarElement;
 		const bottom = editor.domNode.querySelector('.ash-floating-toolbar')!;
-		assert.equal(top.querySelector('.ash-floating-toolbar'), null);
+		assert.equal(top.querySelectorAll('.ash-floating-toolbar').length, mode === ArtifactWorkspaceId.Slides ? 1 : 0);
 		assert.equal(top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 		assert.equal(editor.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
 		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), null);
 		assert.equal(!!bottom.querySelector('[data-action-id="sessions.artifacts.slides.ask"]'), mode === ArtifactWorkspaceId.Slides);
-		const toolbar = mode === ArtifactWorkspaceId.Slides ? top.querySelector('.ash-artifact-title-actions > .ash-toolbar')! : bottom;
+		const toolbar = mode === ArtifactWorkspaceId.Slides ? top.querySelector('.ash-floating-toolbar')! : bottom;
 		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
 		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
 		assert.equal(fixture.copies.getDocument(mode).model.value.shapes.length, 0);
@@ -4392,6 +4392,8 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	draft.setFormats(formats, colors, borders);
 	draft.toggleGridlines();
 	draft.setColumnWidth(0, 156);
+	draft.setRowHeight(1, 53);
+	assert.ok(target.lines?.(target.capture().content).includes('Row 2 height · 53 px'));
 	assert.ok(target.lines?.(target.capture().content).some(line => line.includes('156 px')));
 	assert.ok(target.lines?.(target.capture().content).includes('A1 · Bold · Strikethrough · 16 pt · Wrap · Text color #2563c4 · Fill color #fff0b5'));
 	assert.ok(target.lines?.(target.capture().content).includes('B2 · Fill color #fbdad7'));
@@ -4437,6 +4439,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	assert.deepEqual(draft.sheet.charts, charts);
 	assert.equal(draft.sheet.gridlines, false);
 	assert.equal(draft.sheet.widths[0], 156);
+	assert.deepEqual(draft.sheet.heights, { 1: 53 });
 	draft.toggleProtection(draft.sheet);
 	const protectedSheet = await read();
 	assert.equal(protectedSheet.readOnly, true);

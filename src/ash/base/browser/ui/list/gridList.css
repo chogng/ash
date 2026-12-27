@@ -1,0 +1,24 @@
+.ash-grid-list {
+	height: 100%;
+
+	.ash-scrollbar-viewport {
+		overscroll-behavior: contain;
+	}
+
+	/* Even a reduced-motion transition leaves reveal() reading the old scroll extent. */
+	.ash-list,
+	.ash-list-row {
+		transition-property: none;
+	}
+
+	.ash-list {
+		margin-inline: var(--ash-spacing-size80)
+			max(var(--ash-spacing-size80), var(--ash-list-scrollbar-inset));
+	}
+
+	.ash-list-row {
+		display: grid;
+		align-items: start;
+		padding-inline: 0;
+	}
+}

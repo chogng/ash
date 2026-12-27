@@ -1,4 +1,5 @@
 import type { Event } from '../../../common/event.js';
+import type { IListRenderer } from '../list/list.js';
 
 export interface ITableColumn<TRow, TCell> {
 	readonly label: string;
@@ -16,13 +17,7 @@ export interface ITableVirtualDelegate<TRow> {
 	getHeight(row: TRow): number;
 }
 
-export interface ITableRenderer<TCell, TTemplateData> {
-	readonly templateId: string;
-	renderTemplate(container: HTMLElement): TTemplateData;
-	renderElement(element: TCell, index: number, templateData: TTemplateData): void;
-	disposeElement?(element: TCell, index: number, templateData: TTemplateData): void;
-	disposeTemplate(templateData: TTemplateData): void;
-}
+export interface ITableRenderer<TCell, TTemplateData> extends IListRenderer<TCell, TTemplateData> { }
 
 export interface ITableEvent<TRow> {
 	readonly elements: readonly TRow[];

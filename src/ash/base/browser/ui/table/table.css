@@ -28,12 +28,14 @@
 }
 
 .ash-table-row-cells {
-	display: flex;
+	position: relative;
 	height: 100%;
 }
 
 .ash-table-cell {
-	flex-shrink: 0;
+	position: absolute;
+	top: 0;
+	transition-property: none;
 }
 
 .ash-table-row:hover {

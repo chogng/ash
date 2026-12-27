@@ -1,12 +1,15 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
+import { GridColumnLayout, type GridWindow, VirtualGrid } from '../../../../base/browser/ui/list/virtualGrid.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { Orientation, Sash, SashState } from '../../../../base/browser/ui/sash/sash.js';
+import { Orientation, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFind.js';
 import { Color } from '../../../../base/common/color.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Event } from '../../../../base/common/event.js';
+import { IdGenerator } from '../../../../base/common/idGenerator.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import { ruleNumber } from '../common/conditionalFormats.js';
@@ -16,11 +19,11 @@ import { SheetChartView, type ChartAction } from './sheetChartView.js';
 import type { SheetRange } from '../common/sheetRanges.js';
 import type { SheetDropdown } from '../common/sheetDropdowns.js';
 import { dropdownValues } from '../common/dropdownValues.js';
-import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, columnWidth, defaultFontSize, getColumnName, type CellAddress, type CellBorders } from '../common/worksheet.js';
+import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, columnWidth, defaultFontSize, getColumnName, rowHeight, type CellAddress, type CellBorders } from '../common/worksheet.js';
 import { isNumeric, SheetCalculation } from '../common/sheetFormula.js';
 import { SheetNumbers } from '../common/sheetNumbers.js';
 import { SheetRules } from '../common/sheetRules.js';
-import { rowHeight, SheetRowLayout } from './sheetRowLayout.js';
+import { SheetRowLayout } from './sheetRowLayout.js';
 
 function renderBorders(cell: HTMLElement, flags: number, near?: CellBorders, far?: CellBorders): void {
 	for (const side of borderSides) cell.classList.toggle('border-' + side, !!(flags & borderFlags[side]));
@@ -50,6 +53,7 @@ function renderBorders(cell: HTMLElement, flags: number, near?: CellBorders, far
 const gutter = 48;
 const minRows = 1000;
 const minColumns = 26;
+const rowHeaderIds = new IdGenerator('ash-sheet-row-');
 
 /** Automatic ink follows the painted background, including a translucent fill over the theme. */
 function automaticInk(fill: string): string {
@@ -60,7 +64,6 @@ function automaticInk(fill: string): string {
 
 interface GridRow {
 	readonly element: HTMLElement;
-	readonly label: HTMLElement;
 	readonly inputs: Map<number, HTMLTextAreaElement>;
 }
 
@@ -96,11 +99,14 @@ export class SheetGrid extends Disposable {
 	readonly element: HTMLElement;
 	readonly handle: HTMLElement;
 	private readonly canvas: HTMLElement;
-	private readonly header: HTMLElement;
+	private readonly columnHeaders: SplitView;
+	private readonly rowHeaders: SplitView;
+	private readonly rowHeaderPrefix = rowHeaderIds.nextId() + '-';
 	private readonly chartLayer: HTMLElement;
 	private readonly charts = new Map<SheetChart, SheetChartView>();
-	private readonly widths = new Map<number, number>();
-	private readonly columns = new Map<number, { label: HTMLElement; sash: Sash; store: DisposableStore; }>();
+	private readonly columnLayout = new GridColumnLayout();
+	private readonly grid = new VirtualGrid(this.columnLayout);
+	private viewport: GridWindow = { rows: { start: 0, end: 0 }, columns: { start: 0, end: 0 } };
 	private readonly rows = new Map<number, GridRow>();
 	private readonly layout = new SheetRowLayout();
 	private readonly occupied = new Map<number, number[]>();
@@ -140,7 +146,8 @@ export class SheetGrid extends Disposable {
 	constructor(
 		private readonly document: Document,
 		private readonly source: WorkbookModel,
-		private readonly resize: (column: number, width: number) => void,
+		resizeColumn: (column: number, width: number) => void,
+		resizeRow: (row: number, height: number | undefined) => void,
 		private readonly changeChart: ChartAction,
 	) {
 		super();
@@ -148,22 +155,57 @@ export class SheetGrid extends Disposable {
 		this.numbers = new SheetNumbers(source);
 		this.handle = h(document, 'span', { className: 'ash-sheet-handle', attributes: { 'aria-hidden': 'true' } });
 		const corner = h(document, 'div', { className: 'ash-sheet-corner', attributes: { role: 'columnheader', 'aria-colindex': 1 } });
-		this.header = h(document, 'div', { className: 'ash-sheet-header', attributes: { role: 'row', 'aria-rowindex': 1 } }, corner);
+		const header = h(document, 'div', { className: 'ash-sheet-header', attributes: { role: 'row', 'aria-rowindex': 1 } }, corner);
 		this.chartLayer = h(document, 'div', { className: 'ash-sheet-charts' });
-		this.canvas = h(document, 'div', { className: 'ash-sheet-canvas', attributes: { role: 'presentation' } }, this.header, this.chartLayer);
+		this.canvas = h(document, 'div', { className: 'ash-sheet-canvas', attributes: { role: 'presentation' } }, header, this.chartLayer);
 		this.element = h(document, 'div', { className: 'ash-sheet-grid', attributes: { role: 'grid', 'aria-multiselectable': 'true' } }, this.canvas);
-		this.element.style.setProperty('--ash-sheet-row', rowHeight + 'px');
+		this.element.style.setProperty('--ash-sheet-row', rowHeight.default + 'px');
 		this.element.style.setProperty('--ash-sheet-gutter', gutter + 'px');
 		this.scheduler = this._register(new AnimationFrameScheduler(document.defaultView!, () => this.render()));
+		const { columnLayout, layout } = this;
+		this.columnHeaders = this._register(new SplitView(header, {
+			orientation: Orientation.HORIZONTAL,
+			getRenderRange: () => this.viewport.columns,
+			independentLayout: {
+				get viewCount() { return columnLayout.columnCount; },
+				get readOnly() { return !!source.sheet.protected; },
+				minimumSize: columnWidth.min, maximumSize: columnWidth.max, defaultSize: columnWidth.default,
+				getViewSize: index => columnLayout.columnWidth(index),
+				getViewOffset: index => columnLayout.columnOffset(index),
+				setViewSize: (index, width) => columnLayout.setColumnWidth(index, width),
+				createView: index => this.createHeader('column', index),
+				getSashLabel: index => localize({ bundle: 'ash.artifacts', key: 'columnWidth' }, 'Column {0} width', getColumnName(index)),
+			},
+		}));
+		this.rowHeaders = this._register(new SplitView(this.canvas, {
+			orientation: Orientation.VERTICAL,
+			getRenderRange: () => this.viewport.rows,
+			independentLayout: {
+				get viewCount() { return layout.geometry.count; },
+				get readOnly() { return !!source.sheet.protected; },
+				minimumSize: rowHeight.min, maximumSize: rowHeight.max, defaultSize: rowHeight.default,
+				getViewSize: index => layout.rowSize(index),
+				getViewOffset: index => layout.offset(index),
+				setViewSize: (index, height) => layout.previewHeight(index, height),
+				resetViewSize: index => layout.previewHeight(index, undefined),
+				createView: index => this.createHeader('row', index),
+				getSashLabel: index => localize({ bundle: 'ash.artifacts', key: 'rowHeight' }, 'Row {0} height', index + 1),
+			},
+		}));
+		this.rowHeaders.element.classList.add('ash-sheet-row-headers');
+		const { columnHeaders, rowHeaders } = this;
+		this._register(Event.any(columnHeaders.onDidChangeViewSizes, rowHeaders.onDidChangeViewSizes)(() => this.scheduler.schedule()));
+		// Preview in the shared layouts, then commit one undoable workbook change.
+		this._register(Event.any(columnHeaders.onDidSashChange, columnHeaders.onDidSashReset)(index => resizeColumn(index, columnLayout.columnWidth(index))));
+		this._register(Event.any(rowHeaders.onDidSashChange, rowHeaders.onDidSashReset)(index => resizeRow(index, layout.manualHeight(index))));
 		this._register(addDisposableListener(this.element, 'scroll', () => this.scheduler.schedule()));
 		this._register(observeElementSize(this.element, () => this.scheduler.schedule()));
 		this._register(toDisposable(() => {
-			for (const column of this.columns.values()) column.store.dispose();
 			for (const chart of this.charts.values()) chart.dispose();
 		}));
 	}
 
-	get rowCount(): number { return Math.max(minRows, this.extraRows, this.source.rows.length); }
+	get rowCount(): number { return Math.max(minRows, this.extraRows, this.source.rows.length, this.layout.minimumCount); }
 	get columnCount(): number { return Math.max(minColumns, this.extraColumns, this.source.columnCount); }
 
 	readChart(range: SheetRange, type?: ChartType) {
@@ -175,7 +217,7 @@ export class SheetGrid extends Disposable {
 		const room = clientWidth - gutter;
 		const width = Math.max(chartSize.minWidth, Math.min(420, room - 32));
 		const height = Math.max(chartSize.minHeight, Math.min(274, clientHeight - 126));
-		const right = this.offset(range.right + 1);
+		const right = this.columnLayout.columnOffset(range.right + 1);
 		const beside = right >= scrollLeft && right + width + 32 <= scrollLeft + room;
 		const below = range.bottom < this.rowCount ? this.layout.offset(range.bottom + 1) : 0;
 		const x = beside ? right + 16 : scrollLeft + 16;
@@ -205,7 +247,7 @@ export class SheetGrid extends Disposable {
 			}
 			view.render(this.readChart(chart.range, chart.type), !!this.source.sheet.protected);
 			width = Math.max(width, gutter + chart.x + chart.width + 12);
-			height = Math.max(height, rowHeight + chart.y + chart.height + 76);
+			height = Math.max(height, rowHeight.default + chart.y + chart.height + 76);
 		}
 		this.canvas.style.minWidth = width + 'px';
 		this.canvas.style.minHeight = height + 'px';
@@ -236,8 +278,10 @@ export class SheetGrid extends Disposable {
 		this.previousMerges = sheet.merges;
 		this.occupied.clear();
 		this.dropdowns.clear();
-		this.widths.clear();
-		for (const [key, width] of Object.entries(this.source.sheet.widths)) this.widths.set(Number(key), width);
+		this.layout.setHeights(sheet.heights);
+		this.columnLayout.setColumns(this.columnCount, columnWidth.default);
+		this.columnLayout.clearWidths();
+		for (const [key, width] of Object.entries(this.source.sheet.widths)) this.columnLayout.setColumnWidth(Number(key), width);
 		this.calculation = new SheetCalculation(rows, sheet.numberFormats);
 		this.numbers = new SheetNumbers(this.source);
 		if (sheet.charts?.length || this.charts.size) this.refreshCharts(sheet.charts);
@@ -254,30 +298,24 @@ export class SheetGrid extends Disposable {
 			this.extraColumns = Math.max(this.extraColumns, reveal.column + 1);
 			this.size();
 			const { clientWidth, clientHeight, scrollLeft, scrollTop } = this.element;
-			const top = this.layout.offset(reveal.row);
-			const left = this.offset(reveal.column);
-			// Leave room for the floating actions when navigating into the last visible rows.
-			const height = this.layout.height(reveal.row, this.source.merges.at(reveal.row, reveal.column)?.bottom);
-			const bottom = top + height + rowHeight + Math.min(72, clientHeight / 3);
-			const right = left + gutter + this.width(reveal.column);
-			if (top < scrollTop) this.element.scrollTop = top;
-			else if (bottom > scrollTop + clientHeight) this.element.scrollTop = Math.min(top, bottom - clientHeight);
-			if (left < scrollLeft) this.element.scrollLeft = left;
-			else if (right > scrollLeft + clientWidth) this.element.scrollLeft = right - clientWidth;
+			// Exclude the frozen headers and leave room for floating actions.
+			const merge = this.source.merges.at(reveal.row, reveal.column);
+			const position = this.grid.reveal(this.layout.geometry, {
+				left: scrollLeft, top: scrollTop, width: clientWidth - gutter,
+				height: clientHeight - rowHeight.default - Math.min(72, clientHeight / 3),
+			}, reveal.row, reveal.column, merge?.bottom, merge?.right);
+			if (position.top !== scrollTop) this.element.scrollTop = position.top;
+			if (position.left !== scrollLeft) this.element.scrollLeft = position.left;
 		}
 		this.render();
 	}
 
-	private width(index: number): number { return this.widths.get(index) ?? columnWidth.default; }
-	private offset(index: number): number {
-		let x = index * columnWidth.default;
-		for (const [column, width] of this.widths) if (column < index) x += width - columnWidth.default;
-		return x;
-	}
 	private size(): void {
 		this.layout.resize(this.rowCount);
-		this.canvas.style.width = (gutter + this.offset(this.columnCount)) + 'px';
-		this.canvas.style.height = (this.layout.offset(this.rowCount) + rowHeight + 76) + 'px';
+		this.layout.reflow();
+		this.columnLayout.setColumns(this.columnCount, columnWidth.default);
+		this.canvas.style.width = (gutter + this.grid.width) + 'px';
+		this.canvas.style.height = (this.layout.geometry.size + rowHeight.default + 76) + 'px';
 		this.element.setAttribute('aria-rowcount', String(this.rowCount + 1));
 		this.element.setAttribute('aria-colcount', String(this.columnCount + 1));
 	}
@@ -286,44 +324,32 @@ export class SheetGrid extends Disposable {
 		return this.rows.get(this.active.row)?.inputs.get(this.active.column);
 	}
 
-	private addColumn(index: number): void {
-		const store = new DisposableStore();
+	private createHeader(axis: keyof CellAddress, index: number) {
+		const row = axis === 'row';
 		const label = h(this.document, 'div', {
-			className: 'ash-sheet-column', dataset: { sheetColumn: String(index) },
-			attributes: { role: 'columnheader', tabindex: -1, 'aria-haspopup': 'menu', 'aria-colindex': index + 2 },
-		}, getColumnName(index));
-		this.header.append(label);
-		const sash = store.add(new Sash(this.header, {
-			getVerticalSashLeft: () => gutter + this.offset(index + 1),
-			getVerticalSashHeight: () => rowHeight,
-		}, { orientation: Orientation.VERTICAL }));
-		sash.element.setAttribute('aria-label', localize({ bundle: 'ash.artifacts', key: 'columnWidth' }, 'Column {0} width', getColumnName(index)));
-		let start = 0;
-		store.add(sash.onDidStart(() => start = this.width(index)));
-		store.add(sash.onDidChange(event => {
-			this.widths.set(index, Math.max(columnWidth.min, Math.min(columnWidth.max, start + event.currentX - event.startX)));
-			this.scheduler.schedule();
-		}));
-		store.add(sash.onDidEnd(() => {
-			if (this.width(index) !== start) this.resize(index, this.width(index));
-		}));
-		store.add(sash.onDidReset(() => {
-			if (this.width(index) !== columnWidth.default) this.resize(index, columnWidth.default);
-		}));
-		this.columns.set(index, { label, sash, store });
+			className: row ? 'ash-sheet-number' : 'ash-sheet-column',
+			dataset: row ? { sheetRow: String(index) } : { sheetColumn: String(index) },
+			attributes: { role: row ? 'rowheader' : 'columnheader', tabindex: -1, 'aria-haspopup': 'menu', 'aria-colindex': row ? 1 : index + 2 },
+		}, row ? String(index + 1) : getColumnName(index));
+		if (row) label.id = this.rowHeaderPrefix + index;
+		return {
+			element: label,
+			layout: () => {
+				const { top, bottom, left, right } = this.range;
+				const selected = row ? index >= top && index <= bottom : index >= left && index <= right;
+				label.classList.toggle('selected', (!this.selectedLine || this.selectedLine === axis) && selected);
+				label.setAttribute('aria-selected', String(this.selectedLine === axis && index === this.active[axis]));
+			},
+		};
 	}
 
 	private makeRow(index: number): GridRow {
-		const label = h(this.document, 'div', {
-			className: 'ash-sheet-number', dataset: { sheetRow: String(index) },
-			attributes: { role: 'rowheader', tabindex: -1, 'aria-haspopup': 'menu', 'aria-colindex': 1 },
-		}, String(index + 1));
 		const element = h(this.document, 'div', {
 			className: 'ash-sheet-row',
 			attributes: { role: 'row', 'aria-rowindex': index + 2 },
-		}, label);
+		});
 		this.canvas.append(element);
-		const row = { label, element, inputs: new Map<number, HTMLTextAreaElement>() };
+		const row = { element, inputs: new Map<number, HTMLTextAreaElement>() };
 		this.rows.set(index, row);
 		return row;
 	}
@@ -343,58 +369,27 @@ export class SheetGrid extends Disposable {
 		this.size();
 		const readOnly = !!this.source.sheet.protected;
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = this.element;
-		let first = 0, last = this.columnCount;
-		while (first + 1 < last) {
-			const middle = Math.floor((first + last) / 2);
-			if (this.offset(middle) <= scrollLeft) first = middle;
-			else last = middle;
-		}
-		const end = Math.min(this.rowCount, this.layout.indexAt(scrollTop + clientHeight) + 2);
-		const start = Math.max(0, this.layout.indexAt(scrollTop) - 1);
-		const columns: number[] = [];
-		for (let i = first; i < this.columnCount && this.offset(i) <= scrollLeft + clientWidth + columnWidth.default; i++) columns.push(i);
-		for (const [index, { label, sash, store }] of this.columns) {
-			if (!columns.includes(index) && this.document.activeElement !== sash.element) {
-				store.dispose();
-				label.remove();
-				this.columns.delete(index);
-			}
-		}
+		const viewport = this.grid.visible(this.layout.geometry, {
+			left: scrollLeft, top: scrollTop, width: clientWidth, height: clientHeight,
+		}, { rows: 1, trailingWidth: columnWidth.default });
+		this.viewport = viewport;
+		const { columns } = viewport;
+		this.columnHeaders.layout(this.grid.width, rowHeight.default);
 		const { top, left, bottom, right } = this.range;
-		for (const index of columns) {
-			if (!this.columns.has(index)) this.addColumn(index);
-			const { label, sash } = this.columns.get(index)!;
-			label.style.left = (gutter + this.offset(index)) + 'px';
-			label.style.width = this.width(index) + 'px';
-			label.classList.toggle('selected', this.selectedLine !== 'row' && index >= left && index <= right);
-			label.setAttribute('aria-selected', String(this.selectedLine === 'column' && index === this.active.column));
-			sash.state = readOnly ? SashState.Disabled : SashState.Enabled;
-			sash.layout();
-		}
-		// A merged cell owns one input. Keep its anchor while any covered cell is visible.
-		const visible = new Map<number, Set<number>>();
 		const merges = this.source.merges;
-		for (let r = start; r < end; r++) {
-			const cells = new Set<number>();
-			visible.set(r, cells);
-			// Text may spill into the viewport from a non-empty cell on either side.
+		const visible = this.grid.cells(viewport, (row, column) => merges.at(row, column));
+		// Text can spill into the viewport from the nearest occupied cell on either side.
+		for (let r = viewport.rows.start; r < viewport.rows.end; r++) {
+			const cells = visible.get(r)!;
 			const occupied = this.occupiedColumns(r);
-			const before = occupied[findFirstIdxMonotonousOrArrLen(occupied, c => c >= first) - 1];
-			const after = occupied[findFirstIdxMonotonousOrArrLen(occupied, c => c > columns[columns.length - 1])];
-			if (before !== undefined && !merges.at(r, before)) cells.add(before);
-			for (const c of columns) {
-				const merge = merges.at(r, c);
-				if (!merge) cells.add(c);
-				else {
-					let anchors = visible.get(merge.top);
-					if (!anchors) visible.set(merge.top, anchors = new Set<number>());
-					anchors.add(merge.left);
-				}
-			}
+			const before = occupied[findFirstIdxMonotonousOrArrLen(occupied, c => c >= columns.start) - 1];
+			const after = occupied[findFirstIdxMonotonousOrArrLen(occupied, c => c >= columns.end)];
 			if (after !== undefined && !merges.at(r, after)) cells.add(after);
+			if (before !== undefined && !merges.at(r, before)) visible.set(r, new Set([before, ...cells]));
 		}
+		const focused = this.document.activeElement;
 		for (const [index, row] of this.rows) {
-			if (!visible.has(index) && !row.element.contains(this.document.activeElement)) {
+			if (!visible.has(index) && !row.element.contains(focused) && focused?.id !== this.rowHeaderPrefix + index) {
 				row.element.remove();
 				this.rows.delete(index);
 			}
@@ -406,8 +401,6 @@ export class SheetGrid extends Disposable {
 			const row = this.rows.get(r) ?? this.makeRow(r);
 			const selectedRow = r >= top && r <= bottom;
 			const lists = this.dropdowns.get(r);
-			row.label.classList.toggle('selected', this.selectedLine !== 'column' && selectedRow);
-			row.label.setAttribute('aria-selected', String(this.selectedLine === 'row' && r === this.active.row));
 			for (const [index, input] of row.inputs) {
 				if (!cells.has(index) && (input !== this.document.activeElement || merges.at(r, index))) {
 					input.parentElement!.remove();
@@ -441,6 +434,7 @@ export class SheetGrid extends Disposable {
 				input.tabIndex = active ? 0 : -1;
 				const merge = merges.at(r, c);
 				cell.classList.toggle('merged', !!merge);
+				cell.classList.toggle('fixed-height', this.layout.manualHeight(merge?.bottom ?? r) !== undefined);
 				let borders = flags & CellFormat.Borders;
 				let farKey = key;
 				if (merge) {
@@ -448,13 +442,13 @@ export class SheetGrid extends Disposable {
 					farKey = cellName({ row: merge.bottom, column: merge.right });
 					const last = this.source.sheet.formats[farKey] ?? 0;
 					borders = (flags & (CellFormat.BorderTop | CellFormat.BorderLeft)) | (last & (CellFormat.BorderRight | CellFormat.BorderBottom));
-					cell.style.left = (gutter + this.offset(c)) + 'px';
-					cell.style.width = (this.offset(merge.right + 1) - this.offset(c)) + 'px';
+					cell.style.left = (gutter + this.columnLayout.columnOffset(c)) + 'px';
+					cell.style.width = (this.columnLayout.columnOffset(merge.right + 1) - this.columnLayout.columnOffset(c)) + 'px';
 					cell.setAttribute('aria-rowspan', String(merge.bottom - r + 1));
 					cell.setAttribute('aria-colspan', String(merge.right - c + 1));
 				} else {
-					cell.style.left = (gutter + this.offset(c)) + 'px';
-					cell.style.width = this.width(c) + 'px';
+					cell.style.left = (gutter + this.columnLayout.columnOffset(c)) + 'px';
+					cell.style.width = this.columnLayout.columnWidth(c) + 'px';
 					cell.style.removeProperty('--ash-sheet-row');
 					cell.removeAttribute('aria-rowspan');
 					cell.removeAttribute('aria-colspan');
@@ -485,7 +479,7 @@ export class SheetGrid extends Disposable {
 				if (dropdown) {
 					const text = this.renderDropdown(input, dropdown, value);
 					if (dropdown.multiple && text.childElementCount > 1) measured.push({ row: r, bottom: merge?.bottom ?? r, column: c, text });
-					else this.layout.measure(r, merge?.bottom ?? r, c, rowHeight);
+					else this.layout.measure(r, merge?.bottom ?? r, c, rowHeight.default);
 					previous = undefined;
 					continue;
 				}
@@ -509,12 +503,12 @@ export class SheetGrid extends Disposable {
 				}
 				const lastRow = merge?.bottom ?? r;
 				if (text && (wrap || points > defaultFontSize)) measured.push({ row: r, bottom: lastRow, column: c, text });
-				else this.layout.measure(r, lastRow, c, rowHeight);
+				else this.layout.measure(r, lastRow, c, rowHeight.default);
 			}
 		}
 		// Batch measurements after all text and column widths have been written.
 		for (const { row, bottom, column, text } of measured) {
-			this.layout.measure(row, bottom, column, text.offsetHeight + 6);
+			this.layout.measure(row, bottom, column, text.scrollHeight + 6);
 		}
 		limitOverflow(labels, gaps);
 		const anchor = this.layout.indexAt(scrollTop);
@@ -524,9 +518,15 @@ export class SheetGrid extends Disposable {
 			this.element.scrollTop = scrollTop + this.layout.offset(anchor) - anchorTop;
 			this.scheduler.schedule();
 		}
-		for (const [r, cells] of visible) {
-			const row = this.rows.get(r)!;
-			row.element.style.top = (rowHeight + this.layout.offset(r)) + 'px';
+		this.rowHeaders.layout(this.layout.geometry.size, gutter);
+		for (const [r, row] of this.rows) {
+			// An offscreen editor or merged cell can outlive its virtual row header.
+			const id = this.rowHeaderPrefix + r;
+			if (r >= viewport.rows.start && r < viewport.rows.end || focused?.id === id) row.element.setAttribute('aria-owns', id);
+			else row.element.removeAttribute('aria-owns');
+			const cells = visible.get(r);
+			if (!cells) continue;
+			row.element.style.top = (rowHeight.default + this.layout.offset(r)) + 'px';
 			row.element.style.setProperty('--ash-sheet-row', this.layout.height(r) + 'px');
 			for (const c of cells) {
 				const merge = merges.at(r, c);
@@ -603,9 +603,9 @@ export class SheetGrid extends Disposable {
 		const index = findFirstIdxMonotonousOrArrLen(occupied, c => c >= column);
 		const center = align === 'center';
 		return {
-			text, center, width: this.width(column) - 1,
-			left: center || align === 'right' ? this.offset(column) - this.offset((occupied[index - 1] ?? -1) + 1) : 0,
-			right: align === 'right' ? 0 : this.offset(occupied[index + 1] ?? this.columnCount) - this.offset(column + 1),
+			text, center, width: this.columnLayout.columnWidth(column) - 1,
+			left: center || align === 'right' ? this.columnLayout.columnOffset(column) - this.columnLayout.columnOffset((occupied[index - 1] ?? -1) + 1) : 0,
+			right: align === 'right' ? 0 : this.columnLayout.columnOffset(occupied[index + 1] ?? this.columnCount) - this.columnLayout.columnOffset(column + 1),
 		};
 	}
 }

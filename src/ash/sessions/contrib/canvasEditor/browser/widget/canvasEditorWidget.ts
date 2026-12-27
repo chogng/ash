@@ -10,7 +10,7 @@ import './canvasEditorWidget.css';
 import '../../../artifact/browser/widget/artifactSurface.css';
 import { addDisposableListener, h, isElement, type IDimension } from '../../../../../base/browser/dom.js';
 import type { IMouseWheelEvent } from '../../../../../base/browser/mouseEvent.js';
-import { observeElementSize } from '../../../../../base/browser/observer.js';
+import { observeResize } from '../../../../../base/browser/observer.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
@@ -40,6 +40,7 @@ import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawing
 const KEYBOARD_ZOOM_FACTOR = 1.2;
 const KEYBOARD_PAN_DISTANCE = 60;
 const focusedViews = new WeakMap<Element, CanvasEditorWidget>();
+
 interface PageView {
 	readonly pages: CanvasFrameNavigator;
 	add(): void;
@@ -71,7 +72,7 @@ export class CanvasEditorWidget extends Disposable {
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
 	private dimension: IDimension = { width: 0, height: 0 };
-	private pageView?: PageView & { size?: IDimension; zoom?: number; dx: number; dy: number; };
+	private pageView?: PageView & { size?: DOMRectReadOnly; zoom?: number; dx: number; dy: number; };
 
 	constructor(
 		ownerDocument: Document,
@@ -243,9 +244,10 @@ export class CanvasEditorWidget extends Disposable {
 			this.render();
 		};
 		this._register(view.pages.onDidChangeSelection(changePage));
-		this._register(observeElementSize(this.canvas.domNode, size => {
-			if (!this.pageView || !size.width || !size.height) { return; }
-			this.pageView.size = size;
+		this._register(observeResize(this.canvas.domNode, ([entry]) => {
+			// Padding reserves space for floating tools without clipping the zoomed page.
+			if (!this.pageView || !entry?.contentRect.width || !entry.contentRect.height) { return; }
+			this.pageView.size = entry.contentRect;
 			this.renderShapes();
 		}));
 		changePage();
@@ -261,7 +263,7 @@ export class CanvasEditorWidget extends Disposable {
 	public get pageTransform() {
 		const { scale, panX, panY } = this.camera;
 		const frame = this.pageView?.pages.selectedFrame;
-		return { scale, x: panX + (frame?.x ?? 0) * scale, y: panY + (frame?.y ?? 0) * scale, dx: this.pageView?.dx ?? 0, dy: this.pageView?.dy ?? 0 };
+		return { scale, x: panX + (frame?.x ?? 0) * scale, y: panY + (frame?.y ?? 0) * scale };
 	}
 
 	private applyInputTransform(): void {
@@ -271,8 +273,8 @@ export class CanvasEditorWidget extends Disposable {
 		// Page layout stores offsets from the centered slide, even for frames away from the world origin.
 		const { scale, panX, panY } = this.camera;
 		view.zoom = scale;
-		view.dx = panX + (frame.x + frame.width / 2) * scale - view.size.width / 2;
-		view.dy = panY + (frame.y + frame.height / 2) * scale - view.size.height / 2;
+		view.dx = panX + (frame.x + frame.width / 2) * scale - view.size.x - view.size.width / 2;
+		view.dy = panY + (frame.y + frame.height / 2) * scale - view.size.y - view.size.height / 2;
 		this.renderShapes();
 	}
 
@@ -292,8 +294,9 @@ export class CanvasEditorWidget extends Disposable {
 		const frame = view?.pages.selectedFrame;
 		if (!frame || !view?.size) { return; }
 		const { width, height } = view.size;
-		const margin = Math.min(24, width * 0.05, height * 0.08);
+		const margin = Math.min(16, width * 0.05, height * 0.08);
 		this.camera.fitBounds(frame, width, height, { x: margin, y: margin }, { min: view.zoom ?? 0, max: view.zoom ?? Infinity });
+		this.camera.panBy(view.size.x, view.size.y);
 		if (view.zoom) {
 			const limitX = Math.max(0, (frame.width * view.zoom - width) / 2 + margin);
 			const limitY = Math.max(0, (frame.height * view.zoom - height) / 2 + margin);

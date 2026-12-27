@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { CellFormat, isWorkbook } from '../../common/worksheet.js';
+import { CellFormat, isWorkbook, maxSheetCells, rowHeight } from '../../common/worksheet.js';
 
 test('Rectangular edits expand a worksheet and preserve a minimum row and column', () => {
 	let saves = 0;
@@ -19,6 +19,31 @@ test('Rectangular edits expand a worksheet and preserve a minimum row and column
 	assert.deepEqual(model.rows, [['d']]);
 	assert.equal(model.version.get(), revision);
 	assert.equal(saves, 4);
+});
+
+test('Manual row heights survive saves and move with rows without materializing blank cells', () => {
+	const book = new WorkbookModel('heights', 'sheet', [['first'], ['second']], undefined, () => { });
+	book.setRowHeight(1, rowHeight.default);
+	book.setRowHeight(2000, 42);
+	assert.equal(book.rows.length, 2);
+	assert.ok(isWorkbook(book.content));
+	const saved = JSON.stringify(book.content);
+	const restored = new WorkbookModel('restored', 'sheet', JSON.parse(saved), undefined, () => { });
+	assert.deepEqual(restored.sheet.heights, { 1: 28, 2000: 42 });
+	restored.insertLine('row', 1);
+	assert.deepEqual(restored.sheet.heights, { 2: 28, 2001: 42 });
+	restored.deleteRow(2);
+	assert.deepEqual(restored.sheet.heights, { 2000: 42 });
+	restored.deleteRow(0);
+	assert.deepEqual(restored.sheet.heights, { 1999: 42 });
+	restored.setRowHeight(1999, undefined);
+	assert.ok(!('heights' in restored.sheet));
+	assert.deepEqual(restored.content, [['']]);
+	restored.setRowHeight(maxSheetCells - 1, 60);
+	assert.equal(restored.canInsertLine('row', 0), false);
+	for (const heights of [null, [], { '-1': 28 }, { [maxSheetCells]: 28 }, { 0: '28' }, { 0: rowHeight.min - 1 }, { 1: rowHeight.max + 1 }]) {
+		assert.equal(isWorkbook({ activeSheet: 0, sheets: [{ ...restored.sheet, heights }] }), false);
+	}
 });
 
 test('Duplicate inserts an independent copy next to the target and avoids hidden name collisions', () => {
@@ -83,6 +108,7 @@ test('Protection and tab colors survive single-sheet saves and reset to plain ro
 	restored.replaceSheet({ ...restored.sheet, rows: [['replacement']] });
 	restored.merge({ top: 0, left: 0, bottom: 0, right: 1 }, 'all');
 	restored.setColumnWidth(0, 400);
+	restored.setRowHeight(0, 100);
 	restored.setFormats({ A1: CellFormat.Bold });
 	restored.toggleGridlines();
 	restored.insertLine('column', restored.columnCount);

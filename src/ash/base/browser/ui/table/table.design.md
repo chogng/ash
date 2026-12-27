@@ -20,8 +20,12 @@ A [table](tableWidget.ts) aligns comparable information across rows. Choose a [l
 
 ## Usage
 
-Give related columns a consistent order and share their widths across headers and cells. The table owns that alignment. Its body uses the list's scroll container. Pass the available height to table layout so the header stays fixed while the body virtualizes rows. The feature supplies the data, item identities and cell content. Stable row identities let focus and selection follow an item through updates.
+Pass the available height and width to table layout. [List](../list/listWidget.ts) virtualizes rows and owns row focus and selection. [SplitView](../splitview/splitview.ts) owns the widths and offsets of every logical column. [VirtualGrid](../list/virtualGrid.ts) reads those measurements to reveal keyboard targets and calculate one range for headers, resize handles and body cells. The range includes a small buffer on either side of the viewport.
+
+Table opts into windowed rendering with `ISplitViewOptions.getRenderRange`. Scrolling calls `refreshRenderRange()` to mount and release panes and handles without recomputing column sizes. A handle belongs to the column on its leading side. Focused controls and active drags stay mounted until focus moves or the drag ends.
+
+Scrolling vertically can reuse a cell template for a new record. Release record-specific resources in `disposeElement` and permanent controls in `disposeTemplate`. Supply stable row identities so selection and focus can follow a record and its embedded control through data updates.
 
 ## Accessibility
 
-Name the grid and give columns meaningful headers. Keep keyboard focus distinct from selection. Interactive cell content needs its own accessible name and a way to return to row navigation.
+Name the grid and give columns meaningful headers. Arrow keys move focus without changing selection. Left and Right move between cells. Up and Down keep focus in the same column. Enter or Space selects the row. Embedded controls handle their own input and need accessible names.

@@ -26,12 +26,16 @@ export interface IListStyles {
 export interface ListWidgetOptions<T> {
 	readonly styles?: IListStyles;
 	readonly ariaLabel?: string;
-	readonly role?: 'listbox' | 'tree';
+	readonly role?: ListViewOptions<T>['role'];
 	readonly sizing?: ListViewOptions<T>['sizing'];
 	readonly scrollbarTabStop?: boolean;
 	readonly smoothScrolling?: boolean;
 	readonly loopNavigation?: boolean;
 	readonly keyboardNavigation?: boolean;
+	/** When false, arrows move focus and leave selection to explicit activation. */
+	readonly selectOnNavigation?: boolean;
+	/** Child controls that handle their own pointer and keyboard input. */
+	readonly isInteractiveTarget?: (target: EventTarget | null) => boolean;
 	readonly mouseSupport?: boolean;
 	readonly keyboardNavigationLabelProvider?: IKeyboardNavigationLabelProvider<T>;
 	readonly multipleSelectionSupport?: boolean;
@@ -169,18 +173,18 @@ export class List<T> extends Disposable {
 		}
 		if (options.styles?.listBackground) this.element.style.backgroundColor = options.styles.listBackground;
 		if (options.styles?.listFocusOutline) this.element.style.outlineColor = options.styles.listFocusOutline;
-		if (options.multipleSelectionSupport) this.element.setAttribute('aria-multiselectable', 'true');
+		if (options.multipleSelectionSupport && options.role !== 'rowgroup') this.element.setAttribute('aria-multiselectable', 'true');
 		this.onDidScroll = this.view.onDidScroll;
 		this.onDidRenderRows = this.view.onDidRenderRows;
 		this._register(this.view.onDidRenderRows(() => this.syncActiveDescendant()));
 		if (options.mouseSupport !== false) {
 			this._register(addDisposableListener(this.element, 'mousemove', (event: MouseEvent) => {
 				if (options.focusOnMouseMove === false) return;
-				const index = this.view.getRowIndex(event);
+				const index = this.getRowIndex(event);
 				if (index !== undefined) this.setActiveIndex(index, event);
 			}));
 			this._register(addDisposableListener(this.element, 'mousedown', (event: MouseEvent) => {
-				const index = this.view.getRowIndex(event);
+				const index = this.getRowIndex(event);
 				if (index !== undefined) stopEvent(event, { preventDefault: this.view.row(index)?.draggable !== true });
 			}));
 			this._register(addDisposableListener(this.element, 'click', (event: MouseEvent) => this.onClick(event)));
@@ -205,6 +209,7 @@ export class List<T> extends Disposable {
 		}));
 		if (options.mouseSupport !== false) this._register(addDisposableListener(this.domNode, 'contextmenu', (event: MouseEvent) => {
 			if (contextMenuKeyDown) { stopEvent(event); return; }
+			if (options.isInteractiveTarget?.(event.target)) return;
 			const index = this.view.getRowIndex(event);
 			if (index !== undefined) this.setActiveIndex(index, event);
 			this._onContextMenu.fire({ element: index === undefined ? undefined : this.items[index], anchor: { x: event.clientX, y: event.clientY, targetWindow: this.element.ownerDocument.defaultView! }, browserEvent: event });
@@ -246,6 +251,9 @@ export class List<T> extends Disposable {
 		const nextActive = focusedId === undefined ? -1 : findRetainedIndex(focusedId);
 		if (nextActive >= 0) {
 			this._activeIndex = nextActive;
+		} else if (this.options.role === 'rowgroup' && this._activeIndex >= 0) {
+			// Keep a roving tab stop at the nearest row when the focused record disappears.
+			this._activeIndex = Math.min(this._activeIndex, this.items.length - 1);
 		} else {
 			this._activeIndex = this.items.length > 0 && (this.options.mouseSupport !== false || this.options.keyboardNavigation === true) ? 0 : -1;
 		}
@@ -267,6 +275,7 @@ export class List<T> extends Disposable {
 	get activeIndex(): number { return this._activeIndex; }
 	get activeItem(): T | undefined { return this.items[this._activeIndex]; }
 	get selection(): readonly T[] { return this._selectionIndexes.map((index) => this.items[index]!).filter((item) => item !== undefined); }
+	getSelection(): number[] { return [...this._selectionIndexes]; }
 
 	/** Use -1 to clear logical focus while retaining selection. */
 	setActiveIndex(index: number, browserEvent?: UIEvent, options: { readonly reveal?: boolean; } = {}): void {
@@ -338,8 +347,12 @@ export class List<T> extends Disposable {
 		return (top - this.scrollTop) / Math.max(1, this.view.renderHeight - height);
 	}
 
+	private getRowIndex(event: MouseEvent): number | undefined {
+		return this.options.isInteractiveTarget?.(event.target) ? undefined : this.view.getRowIndex(event);
+	}
+
 	private onClick(event: MouseEvent): void {
-		const index = this.view.getRowIndex(event);
+		const index = this.getRowIndex(event);
 		if (index === undefined) return;
 		this.domFocus();
 		this.selectFromInput(index, event);
@@ -350,7 +363,7 @@ export class List<T> extends Disposable {
 
 	private onAuxClick(event: MouseEvent): void {
 		if (event.button !== 1) return;
-		const index = this.view.getRowIndex(event);
+		const index = this.getRowIndex(event);
 		if (index === undefined) return;
 		this.setActiveIndex(index, event);
 		this.setSelection([index], event);
@@ -358,12 +371,12 @@ export class List<T> extends Disposable {
 	}
 
 	private onDoubleClick(event: MouseEvent): void {
-		const index = this.view.getRowIndex(event);
+		const index = this.getRowIndex(event);
 		if (index !== undefined) this._onDidDoubleClick.fire({ item: this.items[index]!, index, browserEvent: event });
 	}
 
 	private onKeyDown(event: KeyboardEvent): void {
-		if (event.defaultPrevented || event.isComposing) return;
+		if (event.defaultPrevented || event.isComposing || this.options.isInteractiveTarget?.(event.target)) return;
 		if (isHTMLElement(event.target) && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
 		let index: number | undefined;
 		switch (event.key) {
@@ -397,7 +410,7 @@ export class List<T> extends Disposable {
 		if (index === this._activeIndex) {
 			this.view.reveal(index);
 		}
-		this.selectFromInput(index, event);
+		if (this.options.selectOnNavigation !== false) this.selectFromInput(index, event);
 		this.setActiveIndex(index, event);
 	}
 
@@ -493,6 +506,7 @@ export class List<T> extends Disposable {
 	}
 
 	private syncActiveDescendant(): void {
+		if (this.options.role === 'rowgroup') return;
 		const activeRow = this.view.row(this._activeIndex);
 		if (this.element.getAttribute('aria-activedescendant') === (activeRow?.id ?? null)) return;
 		if (activeRow) this.element.setAttribute('aria-activedescendant', activeRow.id);
@@ -505,6 +519,7 @@ export class List<T> extends Disposable {
 		row.classList.toggle('focused', focused);
 		row.classList.toggle('is-active', focused);
 		row.classList.toggle('selected', selected);
+		if (this.options.role === 'rowgroup') row.tabIndex = focused ? 0 : -1;
 		if (row.getAttribute('role') !== 'presentation') setAriaAttribute(row, 'selected', selected);
 	}
 

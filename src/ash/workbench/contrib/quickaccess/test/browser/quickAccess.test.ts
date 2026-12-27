@@ -743,6 +743,17 @@ suite('quickAccess browser component', () => {
 			await page.keyboard.press('ArrowRight');
 			const focusedCell = grid.locator('.ash-table-cell:focus');
 			await expect(focusedCell).toHaveAttribute('aria-colindex', '1');
+			await page.keyboard.press('ArrowRight');
+			await page.keyboard.press('Home');
+			await expect(focusedCell).toHaveAttribute('aria-colindex', '2');
+			await expect(focusedCell).toContainText('test.shortcutTable.row000');
+			await page.keyboard.press('End');
+			await expect(focusedCell).toContainText('test.shortcutTable.row159');
+			await page.keyboard.press('ArrowUp');
+			await expect(focusedCell).toContainText('test.shortcutTable.row158');
+			await expect(grid.locator('[role="rowgroup"] [role="row"][tabindex="0"]')).toHaveCount(1);
+			await page.keyboard.press('ArrowLeft');
+			await expect(focusedCell).toHaveAttribute('aria-colindex', '1');
 			await page.keyboard.press('Enter');
 			await expect(modal.locator('.ash-keybindings-record-input input')).toBeFocused();
 			await modal.locator('.ash-keybindings-record-input input').press('Escape');
@@ -756,6 +767,48 @@ suite('quickAccess browser component', () => {
 			await modal.screenshot({ path: testInfo.outputPath('keybindings-resizable-table.png') });
 			await page.setViewportSize({ width: 700, height: 720 });
 			await expect.poll(() => grid.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+			await page.setViewportSize({ width: 380, height: 720 });
+			await expect(grid.locator('[role="gridcell"][aria-colindex="5"]')).toHaveCount(0);
+			await expect(grid.locator('[role="columnheader"][aria-colindex="5"]')).toHaveCount(0);
+			const mountedColumns = () => grid.evaluate(element => {
+				const indexes = (root: Element, role: string) => [...root.querySelectorAll(`[role="${role}"]`)].map(cell => Number(cell.getAttribute('aria-colindex')));
+				const headers = indexes(element, 'columnheader');
+				const cells = indexes(element.querySelector('.ash-table-row')!, 'gridcell');
+				const handles = [...element.querySelectorAll('.ash-table-header .ash-sash')].map(sash => {
+					const { x, width } = sash.getBoundingClientRect();
+					return Math.round(x + width / 2);
+				});
+				// The first column is fixed and the last has no trailing boundary.
+				const edges = [...element.querySelectorAll('[role="columnheader"]')]
+					.filter((_, index) => headers[index] !== 1 && headers[index] !== 5)
+					.map(header => Math.round(header.getBoundingClientRect().right));
+				return { headers, cells, handles, edges };
+			});
+			const left = await mountedColumns();
+			expect(left.headers).toEqual(left.cells);
+			expect(left.handles).toEqual(left.edges);
+			await expect(focusedCell).toHaveAttribute('aria-colindex', '1');
+			for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+			await expect(focusedCell).toHaveAttribute('aria-colindex', '5');
+			await expect(grid.locator('[role="gridcell"][aria-colindex="1"]')).toHaveCount(0);
+			await expect(grid.locator('[role="columnheader"][aria-colindex="1"]')).toHaveCount(0);
+			const right = await mountedColumns();
+			expect(right.headers).toEqual(right.cells);
+			expect(right.handles).toEqual(right.edges);
+			await expect(focusedCell).toBeInViewport({ ratio: 0.95 });
+			await page.keyboard.press('Home');
+			await expect(focusedCell).toHaveAttribute('aria-colindex', '5');
+			await expect(grid.locator('.ash-table-row:focus-within')).toHaveAttribute('aria-rowindex', '2');
+			const columnBounds = (cell: Element) => {
+				const { left, right } = cell.getBoundingClientRect();
+				return [Math.round(left), Math.round(right)];
+			};
+			expect(await focusedCell.evaluate(columnBounds)).toEqual(await headers.last().evaluate(columnBounds));
+			for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+			await expect(focusedCell).toHaveAttribute('aria-colindex', '1');
+			await expect.poll(() => grid.evaluate(element => element.scrollLeft)).toBe(0);
+			expect(await mountedColumns()).toEqual(left);
+			expect(await focusedCell.evaluate(columnBounds)).toEqual(await headers.first().evaluate(columnBounds));
 		});
 	}
 

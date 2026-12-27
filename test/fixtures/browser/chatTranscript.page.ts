@@ -447,6 +447,7 @@ const listOptions = {
 	promptTimelineChanges: new URLSearchParams(location.search).has('promptTimeline')
 		? (prompt: IChatListItem, detail: ChatPromptChangeDetail) => {
 			if (detail === 'files') root.dataset.promptFileDetailsRequested = 'true';
+			else root.dataset.promptSummaryRequested = 'true';
 			if (prompt.id !== 'second') return undefined;
 			return {
 				files: 1, insertions: 2, deletions: 1,

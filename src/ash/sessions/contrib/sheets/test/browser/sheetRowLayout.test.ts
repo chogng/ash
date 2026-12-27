@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { test } from 'mocha';
+import { SheetRowLayout } from '../../browser/sheetRowLayout.js';
+
+test('A fixed row keeps tracking its content and restores the latest measurement', () => {
+	const layout = new SheetRowLayout();
+	const heights = { 10000: 40, 1: 28 };
+	layout.setHeights(heights);
+	assert.equal(layout.minimumCount, 10001);
+	layout.resize(layout.minimumCount);
+	layout.measure(1, 1, 0, 60);
+	layout.reflow();
+	assert.equal(layout.height(1), 28);
+	assert.equal(layout.height(10000), 40);
+	layout.measure(1, 1, 0, 87);
+	layout.previewHeight(1, undefined);
+	layout.reflow();
+	assert.equal(layout.height(1), 87);
+	assert.equal(layout.offset(2), 115);
+	assert.equal(layout.indexAt(115), 2);
+	assert.equal(layout.height(10000), 40);
+	assert.deepEqual(heights, { 1: 28, 10000: 40 });
+	layout.setHeights(undefined);
+	layout.reflow();
+	assert.equal(layout.previewHeight(1, undefined), false);
+	layout.previewHeight(1, 105);
+	layout.reflow();
+	layout.previewHeight(1, 87);
+	layout.reflow();
+	assert.equal(layout.manualHeight(1), undefined);
+	layout.measure(1, 1, 0, 28);
+	layout.reflow();
+	assert.equal(layout.height(1), 28);
+});
+
+test('A merged cell uses the remaining height after preceding manual rows', () => {
+	const layout = new SheetRowLayout();
+	layout.resize(3);
+	layout.measure(0, 1, 0, 54);
+	layout.reflow();
+	assert.equal(layout.height(0, 1), 56);
+	layout.setHeights({ 0: 18 });
+	layout.reflow();
+	assert.equal(layout.height(1), 36);
+	layout.setHeights({ 0: 18, 1: 25 });
+	layout.reflow();
+	assert.equal(layout.height(0, 1), 43);
+	layout.previewHeight(1, undefined);
+	layout.reflow();
+	assert.equal(layout.height(0, 1), 54);
+	assert.equal(layout.height(2), 28);
+});

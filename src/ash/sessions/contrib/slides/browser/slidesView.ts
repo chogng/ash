@@ -176,10 +176,9 @@ export class SlidesView extends Disposable {
 		this.notes = notes.bindTo(contexts);
 		this.rulers = rulers.bindTo(contexts);
 		const owner = editor.domNode.ownerDocument;
-		this.strip = this._register(new SlideThumbnails(owner, pages, editor.workingCopy));
-		editor.domNode.prepend(this.strip.element);
-		this._register(addDisposableListener(this.strip.element, 'click', event => {
-			if (this.grid.get() && (event.target as Element).closest('button')) { this.run('one'); editor.focus(); }
+		this.strip = this._register(new SlideThumbnails(editor.domNode, pages, editor.workingCopy, () => {
+			if (this.grid.get()) this.run('one');
+			editor.focus();
 		}));
 		this.guides = svg(owner, 'svg', { className: 'ash-slide-rulers', attributes: { 'aria-hidden': 'true' } });
 		editor.addOverlay(this.guides);
@@ -276,8 +275,8 @@ export class SlidesView extends Disposable {
 	private refresh(): void {
 		const showGrid = !!this.grid.get() && !!this.pages.selectedId;
 		const showStrip = !!this.thumbnails.get();
-		this.strip.grid = showGrid;
 		this.editor.domNode.classList.toggle('ash-slides-grid', showGrid);
+		this.strip.setLayout(showGrid, showStrip);
 		this.editor.domNode.classList.toggle('ash-slides-no-strip', !showStrip);
 		this.text.hidden = !this.notes.get() || showGrid || !this.pages.selectedId;
 		this.drawRulers();
@@ -285,10 +284,10 @@ export class SlidesView extends Disposable {
 
 	private drawRulers(): void {
 		const frame = this.pages.selectedFrame;
-		const { scale, x, y, dx, dy } = this.editor.pageTransform;
+		const { scale, x, y } = this.editor.pageTransform;
 		const style = this.guides.parentElement?.style;
-		style?.setProperty('--ash-slide-dx', dx + 'px');
-		style?.setProperty('--ash-slide-dy', dy + 'px');
+		style?.setProperty('--ash-slide-x', x + 'px');
+		style?.setProperty('--ash-slide-y', y + 'px');
 		const key = frame && this.rulers.get() ? [scale, x, y, frame.width, frame.height].join(',') : '';
 		if (key === this.lastGuides) { return; }
 		this.lastGuides = key;

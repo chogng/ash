@@ -9,6 +9,7 @@ import { type CellAddress } from './sheetCells.js';
 export { getColumnName, isSheetRows, maxSheetCells, type CellAddress };
 
 export const columnWidth = { min: 48, default: 104, max: 800 };
+export const rowHeight = { min: 18, default: 28, max: 800 };
 
 export function cellName({ row, column }: CellAddress): string {
 	return getColumnName(column) + (row + 1);
@@ -126,6 +127,8 @@ export interface Worksheet {
 	dropdowns?: readonly SheetDropdown[];
 	conditionalFormats?: readonly ConditionalFormat[];
 	widths: Record<number, number>;
+	/** Absent rows follow their content, even when a manual height would have the same pixel value. */
+	heights?: Record<number, number>;
 	merges?: SheetRange[];
 }
 
@@ -138,6 +141,12 @@ export interface Workbook {
 
 export type WorkbookContent = string[][] | Workbook;
 
+function validSizes(sizes: unknown, { min, max }: { min: number; max: number; }): boolean {
+	return isRecord(sizes) && !Array.isArray(sizes)
+		&& Object.entries(sizes).every(([key, value]) => /^(0|[1-9]\d*)$/u.test(key) && Number(key) < maxSheetCells
+			&& typeof value === 'number' && value >= min && value <= max);
+}
+
 export function isWorkbook(value: unknown): value is Workbook {
 	if (!isRecord(value) || !Array.isArray(value.sheets) || typeof value.activeSheet !== 'number'
 		|| !Number.isInteger(value.activeSheet) || !value.sheets[value.activeSheet] || value.sheets[value.activeSheet].hidden) return false;
@@ -145,8 +154,7 @@ export function isWorkbook(value: unknown): value is Workbook {
 	const names = new Set<string>();
 	return value.sheets.every((sheet: unknown) => {
 		if (!isRecord(sheet) || typeof sheet.name !== 'string' || !sheet.name.trim() || names.has(sheet.name.toLowerCase())
-			|| !isSheetRows(sheet.rows) || !isRecord(sheet.formats) || Array.isArray(sheet.formats)
-			|| !isRecord(sheet.widths) || Array.isArray(sheet.widths)) return false;
+			|| !isSheetRows(sheet.rows) || !isRecord(sheet.formats) || Array.isArray(sheet.formats)) return false;
 		names.add(sheet.name.toLowerCase());
 		const formats = sheet.formats;
 		return (sheet.merges === undefined || (sheet.rows.length * sheet.rows[0].length <= maxSheetCells && validMerges(sheet.merges, sheet.rows.length, sheet.rows[0].length)))
@@ -165,8 +173,8 @@ export function isWorkbook(value: unknown): value is Workbook {
 				&& Object.entries(sheet.numberFormats).every(([key, format]) => parseAddress(key) && validNumberFormat(format)))
 			&& (sheet.colors === undefined || isRecord(sheet.colors)
 				&& Object.entries(sheet.colors).every(([key, colors]) => parseAddress(key) && isCellColors(colors)))
-			&& Object.entries(sheet.widths).every(([key, width]) => /^(0|[1-9]\d*)$/u.test(key) && Number(key) < maxSheetCells
-				&& typeof width === 'number' && width >= columnWidth.min && width <= columnWidth.max);
+			&& validSizes(sheet.widths, columnWidth)
+			&& (sheet.heights === undefined || validSizes(sheet.heights, rowHeight));
 	});
 }
 
@@ -192,7 +200,8 @@ export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: 
 	const size = axis === 'row'
 		? (Math.max(height, index) + 1) * Math.max(width, (active?.column ?? 0) + 1)
 		: (Math.max(width, index) + 1) * Math.max(height, (active?.row ?? 0) + 1);
-	if (size > maxSheetCells || axis === 'column' && sheet.widths[maxSheetCells - 1] !== undefined) return false;
+	const sizes = axis === 'column' ? sheet.widths : sheet.heights;
+	if (size > maxSheetCells || sizes?.[maxSheetCells - 1] !== undefined) return false;
 	// Rules and chart sources can extend beyond the stored cells.
 	const fits = ({ range }: { range: SheetRange; }) => {
 		const next = insertRangeLine(range, axis, index);
@@ -252,13 +261,16 @@ export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: nu
 function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: number, removed: number, inserted: number): void {
 	const shiftPosition = (position: number) => position < index ? position
 		: position < index + removed ? undefined : position + inserted - removed;
-	if (axis === 'column') {
-		const widths: Record<number, number> = {};
-		for (const [key, width] of Object.entries(sheet.widths)) {
-			const column = shiftPosition(Number(key));
-			if (column !== undefined) widths[column] = width;
+	const sizes = axis === 'column' ? sheet.widths : sheet.heights;
+	if (sizes) {
+		const shifted: Record<number, number> = {};
+		for (const [key, size] of Object.entries(sizes)) {
+			const position = shiftPosition(Number(key));
+			if (position !== undefined) shifted[position] = size;
 		}
-		sheet.widths = widths;
+		if (axis === 'column') sheet.widths = shifted;
+		else if (Object.keys(shifted).length) sheet.heights = shifted;
+		else delete sheet.heights;
 	}
 	const shift = (address: CellAddress) => {
 		const position = shiftPosition(address[axis]);

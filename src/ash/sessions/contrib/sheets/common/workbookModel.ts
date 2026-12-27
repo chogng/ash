@@ -5,7 +5,7 @@ import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
 import type { NumberSettings } from './numberFormats.js';
 import { SheetMerges, type MergeMode, type SheetRange } from './sheetRanges.js';
-import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, type CellAddress, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, rowHeight, type CellAddress, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
 import { setTableCells } from './sheetCells.js';
 
 const defaults = Intl.DateTimeFormat().resolvedOptions();
@@ -66,7 +66,7 @@ export class WorkbookModel {
 			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
 			&& !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
-			&& !Object.keys(this.sheet.widths).length;
+			&& !Object.keys(this.sheet.widths).length && !Object.keys(this.sheet.heights ?? {}).length;
 	}
 
 	public get content(): WorkbookContent {
@@ -97,6 +97,8 @@ export class WorkbookModel {
 		if (sheet.charts?.length) this.sheet.charts = sheet.charts;
 		else delete this.sheet.charts;
 		this.sheet.widths = sheet.widths;
+		if (sheet.heights) this.sheet.heights = sheet.heights;
+		else delete this.sheet.heights;
 		if (sheet.merges?.length) this.sheet.merges = sheet.merges;
 		else delete this.sheet.merges;
 		this.changed();
@@ -117,6 +119,18 @@ export class WorkbookModel {
 		if (this.sheet.protected) return;
 		if (width === columnWidth.default) delete this.sheet.widths[index];
 		else this.sheet.widths[index] = width;
+		this.changed();
+	}
+
+	public setRowHeight(index: number, height: number | undefined): void {
+		if (this.sheet.protected || !Number.isInteger(index) || index < 0 || index >= maxSheetCells) return;
+		if (height !== undefined && (!Number.isFinite(height) || height < rowHeight.min || height > rowHeight.max)) return;
+		if (this.sheet.heights?.[index] === height) return;
+		const heights = { ...this.sheet.heights };
+		if (height === undefined) delete heights[index];
+		else heights[index] = height;
+		if (Object.keys(heights).length) this.sheet.heights = heights;
+		else delete this.sheet.heights;
 		this.changed();
 	}
 

@@ -68,12 +68,7 @@ export class WorkbenchList<T> extends List<T> {
 				this.acceptActive(event);
 			}));
 		}
-		this.onDidOpen = this._register(new ResourceNavigator<T>({
-			onPointer: Event.map(this.onPointer, ({ item, browserEvent }) => ({ element: item, browserEvent })),
-			onDidDoubleClick: Event.map(this.onDidDoubleClick, ({ item, browserEvent }) => ({ element: item, browserEvent })),
-			onDidAccept: Event.map(this.onDidAccept, ({ item, browserEvent }) => ({ element: item, browserEvent })),
-			onDidChangeSelection: selectionNavigation ? Event.map(this.onDidChangeSelection, ({ items, browserEvent }) => ({ elements: items, browserEvent })) : Event.None,
-		}, configurationService, openOnSingleClick)).onDidOpen;
+		this.onDidOpen = this._register(new ResourceNavigator(listNavigation(this, selectionNavigation), configurationService, openOnSingleClick)).onDidOpen;
 	}
 }
 
@@ -97,32 +92,10 @@ export class WorkbenchTable<T> extends Table<T> {
 		const update = () => hasSelection.set(this.getFocus().length > 0 || this.getSelection().length > 0);
 		this._register(this.onDidChangeFocus(update));
 		this._register(this.onDidChangeSelection(update));
-		const pointer = this._register(new Emitter<ResourceInput<T, MouseEvent>>());
-		const doubleClick = this._register(new Emitter<ResourceInput<T, MouseEvent>>());
-		const accept = this._register(new Emitter<ResourceInput<T, KeyboardEvent>>());
-		for (const type of ['click', 'dblclick', 'contextmenu', 'keydown'] as const) {
-			this._register(addDisposableListener(this.domNode, type, event => {
-				const target = event.target as HTMLElement;
-				if (target.closest('button,a,input,select,textarea')) return;
-				const row = target.closest<HTMLElement>('.ash-table-row');
-				if (!row || !this.domNode.contains(row)) return;
-				const index = Number(row.dataset.index);
-				if (!Number.isInteger(index) || index < 0 || index >= this.length) return;
-				const element = this.row(index);
-				if ('key' in event) {
-					if (!event.isComposing && (event.key === 'Enter' || event.key === ' ')) accept.fire({ element, browserEvent: event });
-				} else if (event.type === 'contextmenu') {
-					this.setFocus([index], event);
-					this.contextMenu.fire({ element, browserEvent: event });
-				} else {
-					(event.type === 'click' ? pointer : doubleClick).fire({ element, browserEvent: event });
-				}
-			}));
-		}
-		this.onDidOpen = this._register(new ResourceNavigator<T>({
-			onPointer: pointer.event, onDidDoubleClick: doubleClick.event, onDidAccept: accept.event,
-			onDidChangeSelection: options.selectionNavigation ? Event.map(this.onDidChangeSelection, e => ({ elements: e.elements, browserEvent: e.browserEvent })) : Event.None,
-		}, options.configurationService, options.openOnSingleClick)).onDidOpen;
+		this._register(this.list.onContextMenu(({ element, browserEvent }) => {
+			if (element !== undefined && 'clientX' in browserEvent) this.contextMenu.fire({ element, browserEvent });
+		}));
+		this.onDidOpen = this._register(new ResourceNavigator(listNavigation(this.list, !!options.selectionNavigation), options.configurationService, options.openOnSingleClick)).onDidOpen;
 	}
 }
 
@@ -222,6 +195,15 @@ interface ResourceNavigationWidget<T> {
 	readonly onDidDoubleClick: Event<ResourceInput<T, MouseEvent>>;
 	readonly onDidAccept: Event<{ readonly element: T; readonly browserEvent?: MouseEvent | KeyboardEvent; }>;
 	readonly onDidChangeSelection: Event<ResourceSelection<T>>;
+}
+
+function listNavigation<T>(list: List<T>, selectionNavigation: boolean): ResourceNavigationWidget<T> {
+	return {
+		onPointer: Event.map(list.onPointer, ({ item, browserEvent }) => ({ element: item, browserEvent })),
+		onDidDoubleClick: Event.map(list.onDidDoubleClick, ({ item, browserEvent }) => ({ element: item, browserEvent })),
+		onDidAccept: Event.map(list.onDidAccept, ({ item, browserEvent }) => ({ element: item, browserEvent })),
+		onDidChangeSelection: selectionNavigation ? Event.map(list.onDidChangeSelection, ({ items, browserEvent }) => ({ elements: items, browserEvent })) : Event.None,
+	};
 }
 
 /** Shared interaction policy behind every Platform List resource-capable wrapper. */

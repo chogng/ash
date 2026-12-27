@@ -3,12 +3,14 @@ import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { assert } from '../../../../base/common/assert.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenuId, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -115,7 +117,16 @@ export class ArtifactEditorToolbar extends Disposable {
 				return toolbarOptions?.actionViewItemProvider?.(action, options);
 			},
 		};
-		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
+		if (kind === 'slides') {
+			const floating = this._register(instantiationService.createInstance(FloatingToolbar, actionsHost, {
+				...options, ariaLabel, menuId: Menus.ArtifactEditorToolbar, compact: true,
+			}));
+			actionsHost.append(floating.element);
+			assert(floating.actions instanceof MenuWorkbenchToolBar);
+			this.toolbar = floating.actions;
+		} else {
+			this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
+		}
 	}
 
 	/** Move the existing menu and its action context with a detached editor. */

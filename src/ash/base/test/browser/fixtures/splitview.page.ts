@@ -1,13 +1,29 @@
 import { SplitView } from '../../../browser/ui/splitview/splitview.js';
 import { bindSashFeedbackPresentation, Orientation } from '../../../browser/ui/sash/sash.js';
 
-const horizontal = new URLSearchParams(location.search).get('orientation') === 'horizontal';
-const handle = new URLSearchParams(location.search).get('presentation') === 'handle';
-const splitView = new SplitView(document.querySelector<HTMLElement>('#app')!, {
+const params = new URLSearchParams(location.search);
+const horizontal = params.get('orientation') === 'horizontal';
+const handle = params.get('presentation') === 'handle';
+const viewport = document.querySelector<HTMLElement>('#app')!;
+const windowed = params.has('windowed');
+const splitView = new SplitView(viewport, {
 	orientation: horizontal ? Orientation.HORIZONTAL : Orientation.VERTICAL,
 	styles: { separatorBorder: 'rgb(18, 52, 86)' },
+	getRenderRange: windowed ? () => {
+		const start = viewport.scrollLeft >= 300 ? 1 : 0;
+		return { start, end: start + 2 };
+	} : undefined,
 });
-let presentation = handle ? bindSashFeedbackPresentation(document.querySelector<HTMLElement>('#app')!, 'handle') : undefined;
+if (windowed) {
+	viewport.style.width = '300px';
+	viewport.style.overflow = 'auto';
+	splitView.element.style.width = '600px';
+	splitView.element.style.height = '300px';
+	const refresh = () => splitView.refreshRenderRange();
+	viewport.addEventListener('scroll', refresh);
+	window.addEventListener('pagehide', () => viewport.removeEventListener('scroll', refresh), { once: true });
+}
+let presentation = handle ? bindSashFeedbackPresentation(viewport, 'handle') : undefined;
 window.addEventListener('pagehide', () => presentation?.dispose(), { once: true });
 window.addEventListener('pagehide', () => splitView.dispose(), { once: true });
 for (let index = 0; index < 3; index++) {
@@ -22,7 +38,7 @@ window.ashSplitViewFixture = {
 	resize: (index, size) => splitView.resizeView(index, size),
 	setFeedbackPresentation(enabled) {
 		presentation?.dispose();
-		presentation = enabled ? bindSashFeedbackPresentation(document.querySelector<HTMLElement>('#app')!, 'handle') : undefined;
+		presentation = enabled ? bindSashFeedbackPresentation(viewport, 'handle') : undefined;
 	},
 };
 

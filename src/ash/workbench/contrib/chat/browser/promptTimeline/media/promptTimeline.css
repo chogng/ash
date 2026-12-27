@@ -70,9 +70,18 @@
 }
 
 .ash-prompt-timeline-gutter {
+	.ash-index-rail-panel {
+		row-gap: var(--ash-spacing-size20);
+	}
+
 	inset-block-start: 50%;
 	inset-inline-start: var(--ash-spacing-size40);
 	transform: translateY(-50%);
+
+	/* The open list covers the transcript's scroll-to-latest control. */
+	&:has(> details[open]) {
+		z-index: 5;
+	}
 }
 
 .ash-prompt-timeline-ruler {
@@ -80,158 +89,10 @@
 	inset-inline-end: var(--ash-spacing-size120);
 }
 
-.ash-prompt-timeline-mark,
 .ash-prompt-timeline-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
-}
-
-.ash-prompt-timeline-gutter > summary {
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	box-sizing: border-box;
-	inline-size: var(--ash-spacing-size320);
-	min-block-size: var(--ash-spacing-size240);
-	padding-block: var(--ash-spacing-size60);
-	padding-inline: var(--ash-spacing-size40);
-	border-radius: var(--ash-cornerRadius-small);
-	list-style: none;
-	cursor: pointer;
-}
-
-.ash-prompt-timeline-gutter-marks {
-	display: grid;
-	color: color-mix(in srgb, var(--ash-foreground) 20%, transparent);
-}
-
-.ash-prompt-timeline-gutter-marks > span {
-	display: flex;
-	align-items: center;
-	block-size: var(--ash-spacing-size100);
-}
-
-/* Fixed hit areas let the strokes grow and shrink without moving the pointer targets. */
-.ash-prompt-timeline-gutter-marks > span::before {
-	content: "";
-	inline-size: var(--ash-spacing-size60);
-	border-block-start: var(--ash-spacing-size20) solid currentColor;
-}
-
-@media (hover: hover) {
-	.ash-prompt-timeline-gutter-marks
-		> :is(
-			span:hover + span + span + span,
-			span:has(+ span + span + span:hover)
-		)::before {
-		inline-size: var(--ash-spacing-size100);
-	}
-
-	.ash-prompt-timeline-gutter-marks
-		> :is(span:hover + span + span, span:has(+ span + span:hover))::before {
-		inline-size: var(--ash-spacing-size160);
-	}
-
-	.ash-prompt-timeline-gutter-marks
-		> :is(span:hover + span, span:has(+ span:hover))::before {
-		inline-size: var(--ash-spacing-size200);
-	}
-
-	.ash-prompt-timeline-gutter-marks > span:hover::before {
-		inline-size: var(--ash-spacing-size240);
-	}
-
-	.ash-prompt-timeline-gutter-marks > :where(span):hover {
-		color: var(--ash-description-foreground);
-	}
-}
-
-.ash-prompt-timeline-gutter-marks > .active {
-	color: var(--ash-foreground);
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-	.ash-prompt-timeline-gutter-marks:not(.ash-reduce-motion *) > span::before {
-		transition: inline-size var(--ash-animation-durationFast) ease-out;
-	}
-}
-
-:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-prompt-timeline-gutter-marks {
-	color: var(--ash-description-foreground);
-}
-
-:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-prompt-timeline-gutter-marks
-	> .active {
-	color: var(--ash-accent-foreground);
-}
-
-.ash-prompt-timeline-mark {
-	position: absolute;
-	inset-inline-end: 0;
-	transform: translateY(-50%);
-}
-
-.ash-prompt-timeline-panel {
-	position: absolute;
-	inset-block-start: 0;
-	inset-inline-start: 100%;
-	box-sizing: border-box;
-	inline-size: min(18rem, 65vw);
-	max-block-size: min(22rem, 50vh);
-	overflow: hidden auto;
-	overscroll-behavior-y: contain;
-	padding: var(--ash-spacing-size60);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-	border-radius: var(--ash-cornerRadius-xLarge);
-	background: var(--ash-menu-background);
-	color: var(--ash-menu-foreground);
-	box-shadow: 0 2px 8px
-		color-mix(in srgb, var(--ash-widget-shadow) 30%, transparent);
-	font-size: var(--ash-fontSize-body1);
-	line-height: 1.4;
-}
-
-.ash-prompt-timeline-panel::-webkit-scrollbar {
-	width: var(--ash-spacing-size80);
-}
-
-.ash-prompt-timeline-panel::-webkit-scrollbar-track {
-	margin-block: var(--ash-spacing-size60);
-}
-
-.ash-prompt-timeline-panel::-webkit-scrollbar-thumb {
-	border: var(--ash-strokeThickness) solid transparent;
-	border-radius: var(--ash-cornerRadius-circle);
-	background: var(--ash-scrollbarSlider-background);
-	background-clip: padding-box;
-}
-
-.ash-prompt-timeline-panel::-webkit-scrollbar-thumb:hover {
-	background-color: var(--ash-scrollbarSlider-hoverBackground);
-}
-
-.ash-prompt-timeline-panel::-webkit-scrollbar-thumb:active {
-	background-color: var(--ash-scrollbarSlider-activeBackground);
-}
-
-@supports not selector(::-webkit-scrollbar) {
-	.ash-prompt-timeline-panel {
-		scrollbar-width: thin;
-		scrollbar-color: var(--ash-scrollbarSlider-background) transparent;
-	}
-}
-
-.ash-prompt-timeline-gutter .ash-prompt-timeline-panel {
-	inset-block-start: 50%;
-	transform: translateY(-50%);
-}
-
-.ash-prompt-timeline-ruler .ash-prompt-timeline-panel {
-	inset-inline: auto 100%;
 }
 
 .ash-prompt-timeline-row + .ash-prompt-timeline-row {
@@ -279,24 +140,12 @@
 	padding-block: var(--ash-spacing-size60);
 }
 
-.ash-prompt-timeline-mark[aria-current] {
-	background: var(--ash-list-activeSelectionBackground);
-	color: var(--ash-list-activeSelectionForeground);
-}
-
 .ash-prompt-timeline-row > button[aria-current] {
 	background: var(--ash-list-inactiveSelectionBackground);
 }
 
-.ash-prompt-timeline-row :is(button, summary):hover,
-.ash-prompt-timeline-row.preview > .ash-prompt-timeline-jump {
+.ash-prompt-timeline-row :is(button, summary):hover {
 	background: var(--ash-list-hoverBackground);
-}
-
-:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-prompt-timeline-panel {
-	border-color: var(--ash-contrastBorder);
-	box-shadow: none;
 }
 
 @media (pointer: coarse) {
@@ -305,10 +154,4 @@
 			var(--ash-spacing-size400) + var(--ash-spacing-size40)
 		);
 	}
-}
-
-.ash-prompt-timeline-gutter :focus-visible,
-.ash-prompt-timeline-ruler :focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }

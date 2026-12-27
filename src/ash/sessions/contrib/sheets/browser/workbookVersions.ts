@@ -40,6 +40,8 @@ export function workbookVersions(sheets: IArtifactDraftService, book: WorkbookMo
 					+ ' · ' + getColumnName(left) + (top + 1) + ':' + getColumnName(right) + (bottom + 1)),
 				...Object.entries(sheet.widths).map(([index, width]) =>
 					localize({ bundle: 'ash.artifacts', key: 'columnWidth' }, 'Column {0} width', getColumnName(Number(index))) + ' · ' + width + ' px'),
+				...Object.entries(sheet.heights ?? {}).map(([index, height]) =>
+					localize({ bundle: 'ash.artifacts', key: 'rowHeight' }, 'Row {0} height', Number(index) + 1) + ' · ' + height + ' px'),
 				...Array.from(new Set([...Object.keys(sheet.formats), ...Object.keys(sheet.colors ?? {}), ...Object.keys(sheet.numberFormats ?? {})]), key => {
 					const number = sheet.numberFormats?.[key];
 					const flags = (sheet.formats[key] ?? 0) & (number ? ~CellFormat.Percent : CellFormat.All);

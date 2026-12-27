@@ -1,14 +1,13 @@
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING, type PromptTimelineRailStyle } from '../../common/promptTimeline.js';
-import { PromptTimelineGutterRail } from './promptTimelineGutterRail.js';
-import { PromptTimelineRulerRail } from './promptTimelineRulerRail.js';
-import type { PromptTimelineModel } from './promptTimelineModel.js';
-import type { IPromptTimelineActions, IPromptTimelineRail } from './promptTimelineRail.js';
+import type { IndexRail } from '../../../indexRail/browser/indexRail.js';
+import type { PromptTick, PromptTimelineModel } from './promptTimelineModel.js';
+import { createPromptTimelineRail, type IPromptTimelineActions } from './promptTimelineRail.js';
 import './media/promptTimeline.css';
 
 export class PromptTimelineWidgetContrib extends Disposable {
-	private readonly rail = this._register(new MutableDisposable<IPromptTimelineRail>());
+	private readonly rail = this._register(new MutableDisposable<IndexRail<PromptTick>>());
 	private style: PromptTimelineRailStyle | undefined;
 	private active: string | undefined;
 
@@ -30,18 +29,17 @@ export class PromptTimelineWidgetContrib extends Disposable {
 			? this.configuration.getValue<PromptTimelineRailStyle>(PROMPT_TIMELINE_DISPLAY_SETTING) : 'off';
 		if (this.style !== style) {
 			this.style = style;
-			this.rail.value = style === 'gutter' ? new PromptTimelineGutterRail(this.host, this.actions)
-				: style === 'ruler' ? new PromptTimelineRulerRail(this.host, this.actions) : undefined;
+			this.rail.value = style === 'off' ? undefined : createPromptTimelineRail(this.host, this.actions, style);
 		}
 		if (this.rail.value) {
 			const ticks = style === 'ruler' ? model.ticks(this.viewport) : model.prompts.map(prompt => ({ prompt, position: 0 }));
-			this.rail.value.render(ticks, this.viewport.clientHeight);
+			this.rail.value.setItems(ticks, this.viewport.clientHeight);
 			this.rail.value.setActive(this.active);
 		}
 	}
 
 	contains(element: HTMLElement): boolean {
-		return this.host.contains(element) && !!element.closest('.ash-prompt-timeline-gutter, .ash-prompt-timeline-ruler');
+		return this.rail.value?.element.contains(element) ?? false;
 	}
 
 	setActive(id: string | undefined): void {

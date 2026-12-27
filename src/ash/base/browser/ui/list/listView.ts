@@ -13,6 +13,7 @@ import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { RangeMap } from './rangeMap.js';
 import { RowCache, type IRow } from './rowCache.js';
 import { CombinedSpliceable } from './splice.js';
+import type { GridRange, GridRows, GridViewport } from './virtualGrid.js';
 import {
 	ListDragOverPosition, ListDragTargetSector,
 	type IListRenderer, type ListAccessibilityProvider, type ListDragAndDrop,
@@ -30,6 +31,8 @@ export interface ListViewOptions<T> {
 	readonly handleMouseWheel?: boolean;
 	/** Mount this many neighboring rows for asynchronously rendered content. Defaults to a 200px buffer. */
 	readonly overscanRows?: number;
+	/** A composite view can calculate its row and column windows in a single pass. */
+	readonly getRenderRange?: (rows: GridRows, viewport: GridViewport) => GridRange;
 	/** Allows wide row content to pan while retaining vertical row virtualization. */
 	readonly horizontalScrolling?: boolean;
 	readonly domFocusable?: boolean;
@@ -436,6 +439,7 @@ export class ListView<T> extends Disposable {
 		if (!this.isVirtualized) return { start: 0, end: this._items.length };
 		const viewport = this.scrollable.state;
 		if (viewport.height <= 0) return { start: 0, end: 0 };
+		if (this.options.getRenderRange) return this.options.getRenderRange(this.rangeMap, viewport);
 		if (this.options.overscanRows !== undefined) {
 			const start = Math.max(0, this.indexAt(viewport.top) - this.options.overscanRows);
 			const end = Math.min(this._items.length, this.indexAt(viewport.top + viewport.height) + 1 + this.options.overscanRows);

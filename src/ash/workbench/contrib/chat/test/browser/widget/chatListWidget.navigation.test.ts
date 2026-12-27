@@ -79,8 +79,9 @@ suite('Chat transcript navigation', () => {
 		await expect(page.locator('[data-item-id="second"]')).toBeVisible();
 		await expect(page.locator('.ash-prompt-timeline-gutter, .ash-prompt-timeline-ruler')).toHaveCount(0);
 		await page.evaluate(() => window.ashChatTranscriptIntegration.setPromptTimeline('gutter'));
-		const handle = gutter.getByLabel('显示提问', { exact: true });
-		const marks = gutter.locator('.ash-prompt-timeline-gutter-marks > span');
+		const handle = gutter.locator('summary');
+		await expect(handle).toHaveAccessibleName('显示提问');
+		const marks = gutter.locator('.ash-index-rail-marks > span');
 		await expect(marks).toHaveCount(2);
 		await expect(marks.first()).toHaveClass('active');
 		const host = page.locator('main');
@@ -98,15 +99,25 @@ suite('Chat transcript navigation', () => {
 			expect(position.inset).toBeCloseTo(4);
 			expect(Math.abs(position.centerOffset)).toBeLessThan(1);
 		}
-		const panel = gutter.locator('.ash-prompt-timeline-panel');
+		const panel = gutter.locator('.ash-index-rail-panel');
 		const firstPrompt = panel.getByRole('button', { name: 'First request', exact: true });
 		const secondPrompt = panel.getByRole('button', { name: 'Second request', exact: true });
-		await marks.last().hover();
+		await expect(panel.locator('button')).toHaveCount(0);
+		expect(await host.getAttribute('data-prompt-summary-requested')).toBeNull();
+		const trigger = (await handle.boundingBox())!;
+		await handle.hover();
 		await expect(secondPrompt).toBeVisible();
-		await expect(secondPrompt.locator('..')).toHaveClass(/\bpreview\b/);
+		await expect(host).toHaveAttribute('data-prompt-summary-requested', 'true');
+		await expect(marks.first()).toBeHidden();
+		const bounds = (await panel.boundingBox())!;
+		expect(bounds.x).toBeLessThan(trigger.x + trigger.width / 2);
+		expect(bounds.y).toBeLessThan(trigger.y);
+		expect(bounds.y + bounds.height).toBeGreaterThan(trigger.y + trigger.height);
 		await page.mouse.move(0, 0);
 		await expect(panel).toBeHidden();
-		await marks.last().hover();
+		await handle.click();
+		await expect(secondPrompt).toBeVisible();
+		await expect(marks.first()).toHaveClass('active');
 		await secondPrompt.click();
 		await expect(page.locator('[data-item-id="second"]')).toBeFocused();
 		await expect(panel).toBeHidden();
@@ -121,7 +132,7 @@ suite('Chat transcript navigation', () => {
 		await expect(review).toHaveText('+2 −1');
 		await review.press('Escape');
 		await expect(handle).toBeFocused();
-		await expect(gutter).not.toHaveAttribute('open');
+		await expect(gutter.locator('details')).not.toHaveAttribute('open');
 		await handle.press('Enter');
 		await expect(panel.locator('.ash-prompt-timeline-review')).toHaveCount(1);
 		await review.click();
@@ -143,8 +154,8 @@ suite('Chat transcript navigation', () => {
 		await expect(ruler).toHaveCount(0);
 	});
 
-	test('highlights the focused prompt, fans out the hovered marks, and scrolls the list independently', async () => {
-		const { page } = browserTests;
+	test('overlays the focused prompt marks and scrolls the list independently', async () => {
+		const { page, info } = browserTests;
 		await page.goto('/chatTranscript.html?locale=zh-CN&promptTimeline');
 		await page.evaluate(async () => {
 			await window.ashChatTranscriptIntegration.setPromptTimeline('gutter');
@@ -153,8 +164,9 @@ suite('Chat transcript navigation', () => {
 			})));
 		});
 		const gutter = page.locator('.ash-prompt-timeline-gutter');
-		const handle = gutter.getByLabel('显示提问', { exact: true });
-		const marks = gutter.locator('.ash-prompt-timeline-gutter-marks > span');
+		const handle = gutter.locator('summary');
+		await expect(handle).toHaveAccessibleName('显示提问');
+		const marks = gutter.locator('.ash-index-rail-marks > span');
 		const viewport = page.locator('.ash-chat-transcript-scrollable > .ash-scrollbar-viewport');
 		await viewport.evaluate(element => { element.scrollTop = 0; });
 		await expect(marks.first()).toHaveClass('active');
@@ -162,47 +174,62 @@ suite('Chat transcript navigation', () => {
 		await expect(prompt).toBeInViewport();
 		await prompt.evaluate(element => element.focus({ preventScroll: true }));
 		await expect(marks.nth(4)).toHaveClass('active');
-		await expect(gutter.locator('.ash-prompt-timeline-gutter-marks > .active')).toHaveCount(1);
+		await expect(gutter.locator('.ash-index-rail-marks > .active')).toHaveCount(1);
 		const readStrokes = () => marks.evaluateAll(elements => elements.slice(0, 9).map(element => {
 			const stroke = getComputedStyle(element, '::before');
-			return { width: parseFloat(stroke.width), color: stroke.borderTopColor };
+			return { width: parseFloat(stroke.width), color: stroke.backgroundColor };
 		}));
-		const readWidths = async () => (await readStrokes()).map(stroke => stroke.width);
-		const restingWidths = Array<number>(9).fill(6);
 		for (const theme of ['light', 'dark', 'hc', 'hcLight'] as const) {
 			await page.evaluate(theme => window.ashChatTranscriptIntegration.setTheme(theme), theme);
 			const strokes = await readStrokes();
-			expect(strokes.map(stroke => stroke.width)).toEqual(restingWidths);
+			expect(strokes.map(stroke => stroke.width)).toEqual(Array<number>(9).fill(8));
 			expect(strokes[4].color).not.toBe(strokes[0].color);
 		}
 		await page.evaluate(() => window.ashChatTranscriptIntegration.setTheme('light'));
-		await marks.nth(4).hover();
-		await expect(handle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		await expect.poll(readWidths).toEqual([6, 10, 16, 20, 24, 20, 16, 10, 6]);
-		await marks.nth(5).hover();
-		await expect.poll(readWidths).toEqual([6, 6, 10, 16, 20, 24, 20, 16, 10]);
-		await expect(marks.nth(4)).toHaveClass('active');
+		const panel = gutter.locator('.ash-index-rail-panel');
+		const card = gutter.locator('.ash-index-rail-card');
+		const ready = () => expect.poll(() => card.evaluate(node => node.getAnimations().length)).toBe(0);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await handle.hover();
+		await expect(panel).toBeVisible();
+		await expect(marks.first()).toBeHidden();
+		await ready();
+		await expect(prompt).toBeFocused();
+		await expect(panel.getByRole('button', { name: 'Prompt 5', exact: true })).toHaveAttribute('aria-current', 'true');
+		await page.screenshot({ path: info.outputPath('gutter-overlay.png') });
+		await page.keyboard.press('Escape');
+		await expect(panel).toBeHidden();
+		await expect(prompt).toBeFocused();
 		await page.mouse.move(0, 0);
-		await expect.poll(readWidths).toEqual(restingWidths);
 
 		await handle.focus();
 		await expect(marks.first()).toHaveClass('active');
 		await handle.press('Enter');
 		await expect(handle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		const panel = gutter.locator('.ash-prompt-timeline-panel');
 		const first = panel.getByRole('button', { name: 'Prompt 1', exact: true });
 		await expect(first).toBeFocused();
-		expect(await panel.evaluate(element => getComputedStyle(element, '::-webkit-scrollbar').width)).toBe('8px');
+		const listViewport = panel.locator('.ash-scrollbar-viewport');
+		await expect(listViewport).toBeVisible();
+		await expect(panel.getByRole('button', { name: 'Prompt 18', exact: true })).toHaveCount(0);
 		await panel.hover();
 		await page.mouse.wheel(0, 240);
-		await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+		await expect.poll(() => listViewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
 		expect(await viewport.evaluate(element => element.scrollTop)).toBe(0);
-		await first.press('Escape');
+		await expect(first).toHaveCount(0);
+		await page.keyboard.press('Home');
+		await expect(first).toBeFocused();
+		await page.keyboard.press('Escape');
 		await expect(handle).toBeFocused();
 		await expect(handle).toHaveCSS('outline-style', 'solid');
 		await expect(panel).toBeHidden();
 
-		await marks.last().click();
+		await handle.hover({ position: { x: 12, y: (await handle.boundingBox())!.height - 8 } });
+		const last = panel.getByRole('button', { name: 'Prompt 18', exact: true });
+		await expect(last).toBeInViewport();
+		await ready();
+		await expect(last).toBeInViewport();
+		await expect(marks.first()).toHaveClass('active');
+		await last.click();
 		const lastPrompt = viewport.locator('[data-item-id="prompt-17"]');
 		await expect(lastPrompt).toBeFocused();
 		await expect(lastPrompt).toBeInViewport();
@@ -238,7 +265,7 @@ suite('Chat transcript navigation', () => {
 		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.openAccessibleView(true))).toBe(true);
 		const help = page.getByRole('dialog').getByRole('textbox');
 		await expect(help).toHaveValue(/悬停在左侧时间线/u);
-		await expect(help).toHaveValue(/点击标记即可跳转到预览的提问/u);
+		await expect(help).toHaveValue(/点击短线可展开提问列表。选择提问即可跳转到对应的消息/u);
 		await expect(help).toHaveValue(/固定在聊天顶部[\s\S]*用户提问之间移动[\s\S]*聚焦待确认控件/u);
 		await expect(help).not.toHaveValue(/Use |<keybinding:/u);
 		await help.press('Escape');

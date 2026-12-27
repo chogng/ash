@@ -2,61 +2,214 @@ import './table.css';
 import { addDisposableListener, h } from '../../dom.js';
 import { observeElementSize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
-import { Emitter } from '../../../common/event.js';
+import { Event } from '../../../common/event.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
-import { ListView } from '../list/listView.js';
+import type { IListElementRenderDetails, IListRenderer } from '../list/list.js';
+import { List, type ListWidgetOptions } from '../list/listWidget.js';
+import { VirtualGrid, type GridRange } from '../list/virtualGrid.js';
 import { Orientation, SplitView } from '../splitview/splitview.js';
 import { TableError, type ITableColumn, type ITableEvent, type ITableRenderer, type ITableVirtualDelegate } from './table.js';
 
-export interface ITableOptions<TRow> {
-	readonly ariaLabel?: string;
+export interface ITableOptions<TRow> extends Pick<ListWidgetOptions<TRow>, 'ariaLabel' | 'smoothScrolling' | 'keyboardNavigationLabelProvider' | 'multipleSelectionSupport'> {
 	readonly identityProvider?: { getId(element: TRow): string; };
 	readonly accessibilityProvider?: { getAriaLabel(element: TRow): string; };
-}
-
-interface RowRecord<T> {
-	readonly id: string;
-	element: T;
 }
 
 interface CellTemplate {
 	readonly container: HTMLElement;
 	readonly renderer: ITableRenderer<unknown, unknown>;
 	readonly data: unknown;
-	element: unknown;
+	binding?: { value: unknown; };
 }
 
-/** Column layout and grid interaction share one retained ListView row lifecycle. */
+interface RowTemplate<TRow> {
+	readonly row: HTMLElement;
+	readonly contents: HTMLElement;
+	readonly cells: Map<number, CellTemplate>;
+	binding?: { element: TRow; index: number; details?: IListElementRenderDetails; };
+}
+
+/** List recycles rows vertically. Only columns in the grid window need live templates. */
+class TableListRenderer<TRow> implements IListRenderer<TRow, RowTemplate<TRow>> {
+	readonly templateId = 'table-row';
+	private readonly templates = new Set<RowTemplate<TRow>>();
+	private readonly renderers: ITableRenderer<unknown, unknown>[];
+	private range: GridRange = { start: 0, end: 0 };
+	private pinned?: { template: RowTemplate<TRow>; column: number; };
+
+	constructor(user: string, private readonly columns: readonly ITableColumn<TRow, unknown>[], renderers: readonly ITableRenderer<unknown, unknown>[], private readonly grid: VirtualGrid) {
+		const byId = new Map(renderers.map(renderer => [renderer.templateId, renderer]));
+		this.renderers = columns.map(column => {
+			const renderer = byId.get(column.templateId);
+			if (!renderer) throw new TableError(user, `Missing renderer: ${column.templateId}`);
+			return renderer;
+		});
+	}
+
+	layout(range: GridRange, resized: boolean): void {
+		if (!resized && range.start === this.range.start && range.end === this.range.end) return;
+		this.pinned = undefined;
+		for (const template of this.templates) {
+			for (const [column, cell] of template.cells) {
+				if (column < range.start || column >= range.end) {
+					// A focused editor must survive horizontal scrolling, including its selection.
+					if (template.binding && cell.container.contains(template.row.ownerDocument.activeElement)) {
+						this.pinned = { template, column };
+					} else {
+						this.removeCell(template, column);
+						continue;
+					}
+				}
+				if (resized) this.position(cell.container, column);
+			}
+			if (template.binding) this.renderCells(template, range);
+		}
+		this.range = range;
+	}
+
+	releasePinned(relatedTarget: EventTarget | null): void {
+		if (!this.pinned) return;
+		const { template, column } = this.pinned;
+		if (template.cells.get(column)!.container.contains(relatedTarget as Node | null)) return;
+		this.pinned = undefined;
+		this.removeCell(template, column);
+	}
+
+	private position(container: HTMLElement, column: number): void {
+		container.style.left = `${this.grid.columns.columnOffset(column)}px`;
+		container.style.width = `${this.grid.columns.columnWidth(column)}px`;
+	}
+
+	renderTemplate(row: HTMLElement): RowTemplate<TRow> {
+		row.classList.add('ash-table-row');
+		const contents = h(row.ownerDocument, 'div', { className: 'ash-table-row-cells', attributes: { role: 'presentation' } });
+		row.append(contents);
+		const template = { row, contents, cells: new Map<number, CellTemplate>() };
+		this.templates.add(template);
+		return template;
+	}
+
+	renderElement(element: TRow, index: number, template: RowTemplate<TRow>, details?: IListElementRenderDetails): void {
+		template.row.setAttribute('aria-rowindex', String(index + 2));
+		template.binding = { element, index, details };
+		this.renderCells(template);
+	}
+
+	private createCell(template: RowTemplate<TRow>, column: number, next: Element | null): CellTemplate {
+		const renderer = this.renderers[column]!;
+		const container = h(template.row.ownerDocument, 'div', {
+			className: 'ash-table-cell', attributes: { role: 'gridcell', 'aria-colindex': String(column + 1) },
+			properties: { tabIndex: -1 },
+		});
+		this.position(container, column);
+		template.contents.insertBefore(container, next);
+		try {
+			return { container, renderer, data: renderer.renderTemplate(container) };
+		} catch (error) {
+			container.remove();
+			throw error;
+		}
+	}
+
+	private renderCells(template: RowTemplate<TRow>, newRange?: GridRange): void {
+		const { element, index, details } = template.binding!;
+		const { start, end } = newRange ?? this.range;
+		const added: number[] = [];
+		// Insert in logical order without moving retained DOM nodes (which would blur them).
+		let next = template.contents.firstElementChild;
+		if (this.pinned?.template === template && this.pinned.column < start) next = next!.nextElementSibling;
+		let templatesReady = false;
+		try {
+			for (let column = start; column < end; column++) {
+				const existing = template.cells.get(column);
+				if (existing) {
+					next = existing.container.nextElementSibling;
+				} else {
+					template.cells.set(column, this.createCell(template, column, next));
+					added.push(column);
+				}
+			}
+			templatesReady = true;
+			const renderDetails = newRange ? { ...details, onScroll: true } : details;
+			for (let column = start; column < end; column++) {
+				const cell = template.cells.get(column)!;
+				if (cell.binding) continue;
+				const value = this.columns[column]!.project(element);
+				cell.binding = { value };
+				cell.renderer.renderElement(value, index, cell.data, renderDetails);
+			}
+		} catch (error) {
+			// List releases a failed row binding. Horizontal updates run outside List.
+			if (newRange || !templatesReady) {
+				for (const column of added) this.removeCell(template, column);
+			}
+			throw error;
+		}
+	}
+
+	private unbind(cell: CellTemplate, index: number, details?: IListElementRenderDetails): void {
+		if (!cell.binding) return;
+		const { value } = cell.binding;
+		cell.binding = undefined;
+		cell.renderer.disposeElement?.(value, index, cell.data, details);
+	}
+
+	private removeCell(template: RowTemplate<TRow>, column: number): void {
+		const cell = template.cells.get(column)!;
+		template.cells.delete(column);
+		if (template.binding) this.unbind(cell, template.binding.index, { ...template.binding.details, onScroll: true });
+		cell.renderer.disposeTemplate(cell.data);
+		cell.container.remove();
+	}
+
+	disposeElement(_element: TRow, index: number, template: RowTemplate<TRow>, details?: IListElementRenderDetails): void {
+		if (this.pinned?.template === template) this.releasePinned(null);
+		template.binding = undefined;
+		for (const cell of template.cells.values()) this.unbind(cell, index, details);
+	}
+
+	disposeTemplate(template: RowTemplate<TRow>): void {
+		this.templates.delete(template);
+		for (const cell of template.cells.values()) cell.renderer.disposeTemplate(cell.data);
+	}
+}
+
+const controlSelector = 'button, input, textarea, select, a, [contenteditable="true"]';
+
+function isCellControl(target: EventTarget | null): boolean {
+	return !!(target as HTMLElement | null)?.closest(controlSelector);
+}
+
+/** The list owns row state. The table adds column layout and native cell focus. */
 export class Table<TRow> extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly header: SplitView;
-	private readonly view: ListView<RowRecord<TRow>>;
-	private readonly templates = new Map<HTMLElement, CellTemplate[]>();
-	private readonly columnWidths: number[] = [];
-	private readonly focusChanged = this._register(new Emitter<ITableEvent<TRow>>());
-	private readonly selectionChanged = this._register(new Emitter<ITableEvent<TRow>>());
-	public readonly onDidChangeFocus = this.focusChanged.event;
-	public readonly onDidChangeSelection = this.selectionChanged.event;
-	private focusedIndex = -1;
-	private selectedIndexes: number[] = [];
+	private readonly grid: VirtualGrid;
+	private viewportWidth = 0;
+	protected readonly list: List<TRow>;
+	public readonly onDidChangeFocus: Event<ITableEvent<TRow>>;
+	public readonly onDidChangeSelection: Event<ITableEvent<TRow>>;
+	private readonly identityProvider: ITableOptions<TRow>['identityProvider'];
 	private width = 0;
-	private sequence = 0;
 	private initializedWidths = false;
 
-	constructor(user: string, container: HTMLElement, private readonly virtualDelegate: ITableVirtualDelegate<TRow>, private readonly columns: readonly ITableColumn<TRow, unknown>[], renderers: readonly ITableRenderer<unknown, unknown>[], private readonly options: ITableOptions<TRow> = {}) {
+	constructor(user: string, container: HTMLElement, private readonly virtualDelegate: ITableVirtualDelegate<TRow>, private readonly columns: readonly ITableColumn<TRow, unknown>[], renderers: readonly ITableRenderer<unknown, unknown>[], options: ITableOptions<TRow> = {}) {
 		super();
-		const rendererById = new Map(renderers.map(renderer => [renderer.templateId, renderer]));
-		for (const column of columns) {
-			if (!rendererById.has(column.templateId)) {
-				throw new TableError(user, `Missing renderer: ${column.templateId}`);
-			}
-		}
+		// SplitView supplies the exact pixel offsets used by the header, including
+		// constrained and fractional widths. Never sum or round them in the body.
+		this.grid = new VirtualGrid({
+			columnCount: columns.length,
+			columnWidth: index => this.header.getViewSize(index),
+			columnOffset: index => this.header.getViewOffset(index),
+		});
+		const renderer = new TableListRenderer(user, columns, renderers, this.grid);
 		const document = container.ownerDocument;
 		this.domNode = h(document, 'div');
 		this.domNode.className = 'ash-table';
 		this.domNode.tabIndex = 0;
 		this.domNode.setAttribute('role', 'grid');
 		this.domNode.setAttribute('aria-colcount', String(columns.length));
+		if (options.multipleSelectionSupport) this.domNode.setAttribute('aria-multiselectable', 'true');
 		if (options.ariaLabel) {
 			this.domNode.setAttribute('aria-label', options.ariaLabel);
 		}
@@ -68,83 +221,71 @@ export class Table<TRow> extends Disposable {
 		headerContainer.setAttribute('aria-rowindex', '1');
 		headerContainer.style.height = `${virtualDelegate.headerRowHeight}px`;
 		this.domNode.append(headerContainer);
-		this.header = this._register(new SplitView(headerContainer, { proportionalLayout: false, orientation: Orientation.HORIZONTAL }));
-		for (const [index, column] of columns.entries()) {
-			const label = h(document, 'div');
-			label.className = 'ash-table-column-header';
-			label.textContent = column.label;
-			label.title = column.tooltip ?? column.label;
-			label.setAttribute('role', 'columnheader');
-			label.setAttribute('aria-colindex', String(index + 1));
-			this.header.addView({
-				element: label,
+		this.header = this._register(new SplitView(headerContainer, {
+			proportionalLayout: false,
+			orientation: Orientation.HORIZONTAL,
+			getRenderRange: resized => {
+				const range = this.grid.visibleColumns(this.domNode.scrollLeft, this.viewportWidth, 1);
+				renderer.layout(range, resized);
+				return range;
+			},
+		}));
+		this.header.addViews(columns.map((column, index) => ({
+			sizing: column.weight,
+			view: {
+				get element() {
+					const label = h(document, 'div');
+					label.className = 'ash-table-column-header';
+					label.textContent = column.label;
+					label.title = column.tooltip ?? column.label;
+					label.setAttribute('role', 'columnheader');
+					label.setAttribute('aria-colindex', String(index + 1));
+					return label;
+				},
 				get minimumSize() { return column.minimumWidth ?? 120; },
 				get maximumSize() { return column.maximumWidth ?? Number.POSITIVE_INFINITY; },
-				onDidChange: column.onDidChangeWidthConstraints ? listener => column.onDidChangeWidthConstraints!(() => listener(undefined)) : undefined,
-				layout: size => {
-					this.columnWidths[index] = size;
-					for (const cells of this.templates.values()) {
-						cells[index]!.container.style.width = `${size}px`;
-					}
-				},
-			}, column.weight);
-		}
-		this.view = this._register(new ListView(this.domNode, {
+				onDidChange: column.onDidChangeWidthConstraints ? listener => column.onDidChangeWidthConstraints!(() => {
+					listener(undefined);
+					if (this.width !== Math.max(this.viewportWidth, this.header.minimumSize)) this.layout(undefined, this.viewportWidth);
+				}) : undefined,
+				layout() { },
+			},
+		})));
+		const identityProvider = this.identityProvider = options.identityProvider;
+		this.list = this._register(new List<TRow>(this.domNode, {
 			role: 'rowgroup',
-			getId: record => record.id,
-			getHeight: record => virtualDelegate.getHeight(record.element),
-			accessibilityProvider: { getRole: () => 'row', getAriaLabel: record => options.accessibilityProvider?.getAriaLabel(record.element) },
-			reuseRows: true,
-			renderItem: (record, index, row) => {
-				row.classList.add('ash-table-row');
-				const contents = h(document, 'div');
-				contents.className = 'ash-table-row-cells';
-				contents.setAttribute('role', 'presentation');
-				const cells = columns.map((column, columnIndex) => {
-					const cell = h(document, 'div');
-					cell.className = 'ash-table-cell';
-					cell.setAttribute('role', 'gridcell');
-					cell.setAttribute('aria-colindex', String(columnIndex + 1));
-					cell.tabIndex = -1;
-					cell.style.width = `${this.columnWidths[columnIndex]}px`;
-					contents.append(cell);
-					const renderer = rendererById.get(column.templateId)!;
-					return { container: cell, renderer, data: renderer.renderTemplate(cell), element: undefined };
-				});
-				this.templates.set(row, cells);
-				this.renderRow(record, index, row);
-				return contents;
-			},
-			updateItem: (record, index, row) => this.renderRow(record, index, row),
-			onDidRemoveRow: row => {
-				for (const cell of this.templates.get(row)!) {
-					cell.renderer.disposeElement?.(cell.element, Number(row.dataset.index), cell.data);
-					cell.renderer.disposeTemplate(cell.data);
-				}
-				this.templates.delete(row);
-			},
+			getId: identityProvider && (element => identityProvider.getId(element)),
+			virtualDelegate: { getHeight: row => virtualDelegate.getHeight(row), getTemplateId: () => renderer.templateId },
+			renderers: [renderer],
+			accessibilityProvider: { getRole: () => 'row', getAriaLabel: element => options.accessibilityProvider?.getAriaLabel(element) },
+			smoothScrolling: options.smoothScrolling,
+			multipleSelectionSupport: options.multipleSelectionSupport,
+			keyboardNavigationLabelProvider: options.keyboardNavigationLabelProvider,
+			keyboardNavigation: true,
+			loopNavigation: false,
+			selectOnNavigation: false,
+			focusOnMouseMove: false,
+			isInteractiveTarget: isCellControl,
+			acceptOnClick: false,
 		}));
-		this.view.domNode.classList.add('ash-table-body');
-		this._register(this.view.onDidRenderRows(() => this.updateTraits()));
-		this._register(addDisposableListener(this.domNode, 'keydown', event => this.handleKeyDown(event)));
-		this._register(addDisposableListener(this.domNode, 'focusin', event => {
+		this.list.domNode.classList.add('ash-table-body');
+		this.onDidChangeFocus = Event.map(this.list.onDidChangeFocus, ({ item, index, browserEvent }) => ({
+			indexes: index < 0 ? [] : [index], elements: item === undefined ? [] : [item], browserEvent,
+		}));
+		this.onDidChangeSelection = Event.map(this.list.onDidChangeSelection, ({ items, indexes, browserEvent }) => ({
+			elements: items, indexes, browserEvent,
+		}));
+		this._register(this.list.onDidChangeFocus(({ browserEvent, index }) => {
+			if (browserEvent?.type === 'keydown') this.focusRow(index, this.columnOf(browserEvent.target));
+		}));
+		this._register(this.list.onPointer(({ index }) => this.list.row(index)?.focus()));
+		this._register(addDisposableListener(this.list.element, 'focusin', event => {
 			const row = (event.target as HTMLElement).closest<HTMLElement>('.ash-table-row');
-			if (row && this.domNode.contains(row)) {
-				this.setFocus([Number(row.dataset.index)]);
-			}
+			if (row) this.setFocus([Number(row.dataset.index)]);
 		}));
-		this._register(addDisposableListener(this.domNode, 'click', event => {
-			const row = (event.target as HTMLElement).closest<HTMLElement>('.ash-table-row');
-			if (!row || !this.domNode.contains(row)) {
-				return;
-			}
-			const index = Number(row.dataset.index);
-			this.setFocus([index], event);
-			if (!(event.target as HTMLElement).closest('button,input,textarea,select,a')) {
-				this.setSelection([index], event);
-				row.focus();
-			}
-		}));
+		this._register(addDisposableListener(this.domNode, 'scroll', () => this.header.refreshRenderRange()));
+		this._register(addDisposableListener(this.list.element, 'focusout', event => renderer.releasePinned(event.relatedTarget)));
+		this._register(addDisposableListener(this.list.element, 'keydown', event => this.handleKeyDown(event)));
 		this._register(this.header.onDidSashReset(index => this.resizeColumn(index, columns[index]!.weight / columns.reduce((sum, column) => sum + column.weight, 0) * 100)));
 		let observedWidth = 0;
 		const resizeLayout = this._register(new AnimationFrameScheduler(document.defaultView!, () => this.layout(undefined, observedWidth)));
@@ -156,55 +297,63 @@ export class Table<TRow> extends Disposable {
 		}, { box: 'content-box' }));
 	}
 
-	public get length(): number { return this.view.items.length; }
-	public row(index: number): TRow { return this.view.items[index]!.element; }
+	public get length(): number { return this.list.items.length; }
+	public row(index: number): TRow { return this.list.items[index]!; }
 	public getColumnLabels(): string[] { return this.columns.map(column => column.label); }
-	public getFocus(): number[] { return this.focusedIndex < 0 ? [] : [this.focusedIndex]; }
-	public getSelection(): number[] { return [...this.selectedIndexes]; }
+	public getFocus(): number[] { return this.list.activeIndex < 0 ? [] : [this.list.activeIndex]; }
+	public getSelection(): number[] { return this.list.getSelection(); }
 
 	public splice(start: number, deleteCount: number, elements: readonly TRow[] = []): void {
-		const activeElement = this.domNode.ownerDocument.activeElement;
-		const hadFocus = this.domNode.contains(activeElement);
-		const previous = new Map(this.view.items.map(record => [record.id, record]));
-		const focusedId = this.view.items[this.focusedIndex]?.id;
-		const selectedIds = new Set(this.selectedIndexes.map(index => this.view.items[index]!.id));
-		const records = elements.map(element => {
-			const id = this.options.identityProvider?.getId(element) ?? String(this.sequence++);
-			const record = previous.get(id) ?? { id, element };
-			return record;
+		this.preserveFocus(() => {
+			this.list.splice(start, deleteCount, elements);
+			this.domNode.setAttribute('aria-rowcount', String(this.length + 1));
+			this.domNode.tabIndex = this.length ? -1 : 0;
 		});
-		// Reconcile values before rendering while retaining each identity's DOM and templates.
-		for (const [index, record] of records.entries()) {
-			record.element = elements[index]!;
-		}
-		this.view.splice(start, deleteCount, records);
-		const focused = this.view.items.findIndex(record => record.id === focusedId);
-		this.setFocus(this.length ? [focused < 0 ? Math.min(Math.max(this.focusedIndex, 0), this.length - 1) : focused] : []);
-		this.setSelection(this.view.items.flatMap((record, index) => selectedIds.has(record.id) ? [index] : []));
-		this.domNode.setAttribute('aria-rowcount', String(this.length + 1));
-		this.updateTraits();
-		this.domNode.tabIndex = this.length ? -1 : 0;
-		if (hadFocus && !this.domNode.contains(this.domNode.ownerDocument.activeElement)) { this.domFocus(); }
 	}
 
 	public rerender(): void {
-		for (let index = 0; index < this.length; index++) {
-			this.view.rerender(index);
+		this.preserveFocus(() => {
+			for (let index = 0; index < this.length; index++) this.list.rerender(index);
+		});
+	}
+
+	private preserveFocus(update: () => void): void {
+		const focused = this.domNode.ownerDocument.activeElement;
+		if (!focused || !this.list.element.contains(focused)) {
+			update();
+			return;
+		}
+		const cell = focused.closest('.ash-table-cell');
+		const column = this.columnOf(focused);
+		// A template can be rebound to a different record. Only restore a child
+		// control if List kept the same logical row through the update.
+		const control = cell && focused !== cell ? Array.from(cell.querySelectorAll(controlSelector)).indexOf(focused) : -1;
+		const record = this.list.activeItem;
+		const rowId = control >= 0 && record !== undefined ? this.identityProvider?.getId(record) : undefined;
+		update();
+		const sameRow = record === this.list.activeItem || (rowId !== undefined && this.list.indexOfId(rowId) === this.list.activeIndex);
+		if (!this.list.row(this.list.activeIndex)?.contains(this.domNode.ownerDocument.activeElement) || !sameRow) {
+			this.focusRow(this.list.activeIndex, column, sameRow ? control : -1);
 		}
 	}
 
 	public layout(height?: number, width = this.domNode.clientWidth): void {
-		this.width = Math.max(width, this.columns.reduce((sum, column) => sum + (column.minimumWidth ?? 120), 0));
+		this.viewportWidth = width;
+		const minimumWidth = this.header.minimumSize;
+		this.width = Math.max(width, minimumWidth);
 		this.header.element.style.width = `${this.width}px`;
-		this.view.domNode.style.width = `${this.width}px`;
-		this.header.layout(this.width, this.virtualDelegate.headerRowHeight);
+		this.list.domNode.style.width = `${this.width}px`;
 		if (!this.initializedWidths && width > 0) {
 			this.initializedWidths = true;
 			const totalWeight = this.columns.reduce((sum, column) => sum + column.weight, 0);
-			for (const [index, column] of this.columns.entries()) { this.resizeColumn(index, column.weight / totalWeight * 100); }
+			// Seed sizes before the first layout so SplitView only paints one frame.
+			if (totalWeight > 0 && width > minimumWidth) {
+				for (const [index, column] of this.columns.entries()) this.resizeColumn(index, column.weight / totalWeight * 100);
+			}
 		}
+		if (this.initializedWidths) this.header.layout(this.width, this.virtualDelegate.headerRowHeight);
 		if (height !== undefined) {
-			this.view.layout(Math.max(0, height - this.virtualDelegate.headerRowHeight));
+			this.list.layout(Math.max(0, height - this.virtualDelegate.headerRowHeight));
 		}
 	}
 
@@ -213,87 +362,58 @@ export class Table<TRow> extends Disposable {
 	}
 
 	public setFocus(indexes: number[], browserEvent?: UIEvent): void {
-		const index = indexes[0] ?? -1;
-		if (index === this.focusedIndex) {
-			return;
-		}
-		this.focusedIndex = index;
-		this.updateTraits();
-		this.focusChanged.fire({ indexes: this.getFocus(), elements: index < 0 ? [] : [this.row(index)], browserEvent });
+		this.list.setActiveIndex(indexes[0] ?? -1, browserEvent, { reveal: false });
 	}
 
 	public setSelection(indexes: number[], browserEvent?: UIEvent): void {
-		if (indexes.length === this.selectedIndexes.length && indexes.every((index, position) => index === this.selectedIndexes[position])) {
-			return;
-		}
-		this.selectedIndexes = [...indexes];
-		this.updateTraits();
-		this.selectionChanged.fire({ indexes: this.getSelection(), elements: indexes.map(index => this.row(index)), browserEvent });
+		this.list.setSelection(indexes, browserEvent);
 	}
 
 	public domFocus(): void {
-		if (this.focusedIndex < 0 && this.length) { this.setFocus([0]); }
-		(this.view.row(this.focusedIndex) ?? this.domNode).focus();
+		if (this.list.activeIndex < 0 && this.length) this.setFocus([0]);
+		this.focusRow(this.list.activeIndex);
 	}
 
-	private renderRow(record: RowRecord<TRow>, index: number, row: HTMLElement): void {
-		row.setAttribute('aria-rowindex', String(index + 2));
-		for (const [columnIndex, cell] of this.templates.get(row)!.entries()) {
-			cell.element = this.columns[columnIndex]!.project(record.element);
-			cell.renderer.renderElement(cell.element, index, cell.data);
-		}
+	private columnOf(target: EventTarget | null): number | undefined {
+		const cell = (target as HTMLElement | null)?.closest('.ash-table-cell');
+		return cell ? Number(cell.getAttribute('aria-colindex')) - 1 : undefined;
 	}
 
-	private updateTraits(): void {
-		for (const row of this.templates.keys()) {
-			const index = Number(row.dataset.index);
-			row.tabIndex = index === this.focusedIndex ? 0 : -1;
-			row.classList.toggle('focused', index === this.focusedIndex);
-			row.classList.toggle('selected', this.selectedIndexes.includes(index));
-			row.setAttribute('aria-selected', String(this.selectedIndexes.includes(index)));
+	private focusRow(index: number, column?: number, control = -1): void {
+		if (index < 0) { this.domNode.focus(); return; }
+		if (column !== undefined && column >= 0 && column < this.columns.length && this.viewportWidth > 0) {
+			// Mount the destination synchronously. The native scroll event arrives after focus.
+			const left = this.domNode.scrollLeft;
+			const target = this.grid.revealColumn(left, this.viewportWidth, column);
+			if (target !== left) this.domNode.scrollLeft = target;
+			this.header.refreshRenderRange();
 		}
+		if (!this.list.row(index)) this.list.reveal(index);
+		const row = this.list.row(index);
+		const cell = column === undefined ? undefined : row?.querySelector<HTMLElement>(`.ash-table-cell[aria-colindex="${column + 1}"]`);
+		if (cell && control >= 0) {
+			const target = cell.querySelectorAll<HTMLElement>(controlSelector)[control];
+			target?.focus();
+			if (target && target.ownerDocument.activeElement === target) return;
+		}
+		(cell ?? row ?? this.domNode).focus();
 	}
 
 	private handleKeyDown(event: KeyboardEvent): void {
-		const target = event.target as HTMLElement;
-		if (target.closest('input,textarea,select') || !target.closest('.ash-table-row')) {
-			return;
-		}
-		const column = target.closest<HTMLElement>('.ash-table-cell');
-		const columnIndex = column ? Number(column.getAttribute('aria-colindex')) - 1 : -1;
-		let next = this.focusedIndex;
-		switch (event.key) {
-			case 'ArrowDown': next = Math.min(next + 1, this.length - 1); break;
-			case 'ArrowUp': next = Math.max(next - 1, 0); break;
-			case 'Home': next = 0; break;
-			case 'End': next = this.length - 1; break;
-			case 'ArrowLeft':
-			case 'ArrowRight': {
-				const cells = this.templates.get(this.view.row(next)!)!;
-				const index = Math.max(0, Math.min(columnIndex + (event.key === 'ArrowLeft' ? -1 : 1), cells.length - 1));
-				cells[index]!.container.focus();
-				event.preventDefault();
-				return;
-			}
-			case 'Enter':
-			case ' ': {
-				if (target.closest('button,a')) {
-					return;
-				}
-				this.setSelection([next], event);
-				event.preventDefault();
-				return;
-			}
-			default: return;
-		}
-		event.preventDefault();
-		this.setFocus([next], event);
-		this.view.reveal(next);
-		const row = this.view.row(next)!;
-		if (columnIndex < 0) {
-			row.focus();
-		} else {
-			this.templates.get(row)![columnIndex]!.container.focus();
+		if (event.defaultPrevented || event.isComposing || isCellControl(event.target)) return;
+		const row = (event.target as HTMLElement).closest<HTMLElement>('.ash-table-row');
+		if (!row) return;
+		const index = Number(row.dataset.index);
+		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+			const column = this.columnOf(event.target) ?? -1;
+			const next = column + (event.key === 'ArrowLeft' ? -1 : 1);
+			this.focusRow(index, Math.max(0, Math.min(next, this.columns.length - 1)));
+			event.preventDefault();
+		} else if (event.key === 'Enter' || event.key === ' ') {
+			event.preventDefault();
+			this.setFocus([index], event);
+			this.setSelection([index], event);
+			this.list.acceptActive(event);
 		}
 	}
 }
