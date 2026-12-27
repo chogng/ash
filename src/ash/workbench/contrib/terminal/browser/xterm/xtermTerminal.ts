@@ -30,7 +30,6 @@ import { searchMatchBackground } from '../../../../../platform/theme/common/colo
 import { contrastBorder, focusBorder } from '../../../../../platform/theme/common/colors/baseColors.js';
 import { AccessibilitySignal, IAccessibilitySignalService } from '../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
 import { XtermAddonImporter } from './xtermAddonImporter.js';
-import { updateTerminalFontRendering } from './terminalFontRendering.js';
 import { TerminalWidgetManager } from '../widgets/widgetManager.js';
 import type { ITerminalWidget } from '../widgets/widgets.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -131,7 +130,6 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 		this._register(configuration.onConfigChanged(() => {
 			if (!this.terminal) return;
 			this.terminal.options = this.screenOptions();
-			if (this.opened) updateTerminalFontRendering(this.terminal, this.configuration.config.fontRendering);
 			this.fit();
 		}));
 	}
@@ -200,7 +198,6 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 		if (!restored) {
 			terminal.open(this.element);
 			this.opened = true;
-			updateTerminalFontRendering(terminal, this.configuration.config.fontRendering);
 			this._onDidOpen.fire();
 		}
 
@@ -415,7 +412,6 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 			// are initialized together before the saved grid is resized.
 			this.raw.open(this.element);
 			this.opened = true;
-			updateTerminalFontRendering(this.raw, this.configuration.config.fontRendering);
 			this._onDidOpen.fire();
 			this.restoreFocus();
 		}

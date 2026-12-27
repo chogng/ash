@@ -24,7 +24,6 @@ export const enum TerminalSettingPrefix {
 export const enum TerminalSettingId {
 	Cwd = 'terminal.integrated.cwd',
 	DefaultLocation = 'terminal.integrated.defaultLocation',
-	FontRendering = 'terminal.integrated.fontRendering',
 	CopyOnSelection = 'terminal.integrated.copyOnSelection',
 	RightClickBehavior = 'terminal.integrated.rightClickBehavior',
 	EnableMultiLinePasteWarning = 'terminal.integrated.enableMultiLinePasteWarning',

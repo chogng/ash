@@ -1,5 +1,11 @@
 # 待办
 
+## Windows 真机验证 · 灰度字体平滑
+
+- [ ] 在未配置 `workbench.fontAliasing` 的 Ash 桌面版中打开「外观 → 字体」，确认「灰度字体平滑」默认关闭，终端没有独立开关。
+- [ ] 开启后选择「稍后」，确认当前窗口不变。完全退出并重新启动 Ash，确认开关仍开启。对比重启前后 Agent Window、IDE 编辑器和集成终端中同一段中英文的字形边缘。
+- [ ] 关闭后选择「立即重启」，确认三处均恢复系统默认渲染。若看不出差异，记录 Windows 显示缩放比例和 ClearType 状态，保留开关前后的原尺寸截图。
+
 ## Agent Window 组件体系
 
 [Component Explorer](test/componentFixtures/README.md) 展示真实生产组件。沿用原生 DOM、Observable 和现有控件，预览工具只进开发环境。本轮不引入 TSX。

@@ -1165,17 +1165,10 @@ for (const deviceScaleFactor of [1, 2]) test.describe(`terminal at ${deviceScale
 		await page.waitForFunction(() => Boolean(window.ashTerminalIntegration));
 		await page.evaluate(async () => { window.ashTerminalIntegration.start(); await window.ashTerminalIntegration.ready(); window.ashTerminalIntegration.write('font policy retained'); });
 		await expect(page.locator('.xterm-rows')).toContainText('font policy retained');
-		const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
-		if (mac) {
-			await page.locator('#terminal').evaluate(el => el.style.setProperty('-webkit-font-smoothing', 'none'));
-			await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', 'none');
+		for (const mode of ['antialiased', 'auto']) {
+			await page.locator('#terminal').evaluate((el, value) => el.style.setProperty('-webkit-font-smoothing', value), mode);
+			await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', mode);
 		}
-		await page.evaluate(() => window.ashTerminalIntegration.configure('terminal.integrated.fontRendering', 'grayscale'));
-		await expect(page.locator('.xterm')).toHaveClass(mac ? /ash-terminal-font-grayscale/ : /^(?!.*ash-terminal-font-grayscale)/);
-		if (mac) await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', deviceScaleFactor >= 2 ? 'antialiased' : 'none');
-		await page.evaluate(() => window.ashTerminalIntegration.configure('terminal.integrated.fontRendering', 'inherit'));
-		await expect(page.locator('.xterm')).not.toHaveClass(/ash-terminal-font-grayscale/);
-		if (mac) await expect(page.locator('.xterm')).toHaveCSS('-webkit-font-smoothing', 'none');
 		await expect(page.locator('.xterm-rows')).toContainText('font policy retained');
 		await page.evaluate(() => window.ashTerminalIntegration.dispose());
 	});

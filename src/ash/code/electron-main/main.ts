@@ -1,6 +1,7 @@
 import type { AshApplication, AppServerStartupMode } from './app.js';
 import { isCancellationError } from '../../base/common/errors.js';
 import { app, protocol } from 'electron/main';
+import { configureWindowsFontSmoothing } from './fontSmoothing.js';
 import { Schemas } from '../../base/common/network.js';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -70,6 +71,7 @@ export async function startElectronApplication(): Promise<void> {
 		}
 		const profileRoot = resolveHome();
 		configureApplicationDataPaths();
+		if (process.platform === 'win32') configureWindowsFontSmoothing(app.commandLine, profileRoot);
 		// Load the application graph while the installation lease and profile are prepared.
 		// Join it before taking the instance lock, which enables forwarded launches.
 		const applicationModule = import('./app.js');

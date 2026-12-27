@@ -4,7 +4,7 @@ import { suite, test } from 'mocha';
 import { Emitter } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { setNlsMessages, resetNlsResolver } from '../../../../../nls.js';
-import { isMacintosh } from '../../../../../base/common/platform.js';
+import { isMacintosh, isWindows } from '../../../../../base/common/platform.js';
 import { ConfigurationTarget, type IConfigurationChangeEvent, type IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -29,6 +29,7 @@ function fixture(options: RelauncherFixtureOptions = {}) {
 	const registry = new ConfigurationRegistry();
 	registry.registerConfiguration({ key: 'window.titleBarStyle', defaultValue: savedTitleBarStyle, parse: parseTitleBarStyle });
 	registry.registerConfiguration({ key: 'window.menuStyle', defaultValue: 'inherit', parse: parseMenuStyle });
+	registry.registerConfiguration({ key: 'workbench.fontAliasing', defaultValue: false, parse: Boolean });
 	const configuration = store.add(new InMemoryConfigurationService(registry));
 	const changes = store.add(new Emitter<IConfigurationChangeEvent>());
 	let source = ConfigurationTarget.USER;
@@ -61,6 +62,16 @@ suite('SettingsChangeRelauncher', () => {
 		assert.equal(f.restarts, 1);
 		await f.configuration.updateValue('window.titleBarStyle', 'system');
 		assert.equal(f.prompts.length, 1);
+	});
+
+	test('font smoothing only prompts for a Windows change that needs restarting', async () => {
+		using f = fixture({ confirm: async () => ({ confirmed: false }) });
+		await f.relauncher.onWorkspaceRestored();
+		await f.configuration.updateValue('workbench.fontAliasing', true);
+		assert.equal(f.prompts.length, isWindows ? 1 : 0);
+		await f.configuration.updateValue('workbench.fontAliasing', false);
+		assert.equal(f.prompts.length, isWindows ? 1 : 0);
+		assert.equal(f.restarts, 0);
 	});
 
 	test('declining confirmation keeps the app running', async () => {

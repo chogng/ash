@@ -107,7 +107,7 @@ export class WorkbenchWindow
 		options.root.setAttribute('data-os', environment.os);
 		if (isMacintosh) {
 			const updateFontAliasing = () => {
-				this.root.dataset.fontAliasing = configuration.getValue<string>(WorkbenchConfiguration.fontAliasing);
+				this.root.dataset.fontAliasing = configuration.getValue<boolean>(WorkbenchConfiguration.fontAliasing) ? 'antialiased' : 'default';
 			};
 			updateFontAliasing();
 			this._register(configuration.onDidChangeConfiguration(event => {

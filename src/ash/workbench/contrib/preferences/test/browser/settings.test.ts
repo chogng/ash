@@ -165,7 +165,7 @@ const { WorkbenchConfiguration } = await import('../../../../common/configuratio
 const { isMacintosh, isWeb, isWindows } = await import('../../../../../base/common/platform.js');
 const workbenchStyleSettings = [
 	WorkbenchConfiguration.modernUI, WorkbenchConfiguration.modernUIDensity, WorkbenchConfiguration.modernUIUppercaseViewHeaders,
-	...(isMacintosh ? [WorkbenchConfiguration.fontAliasing] : []),
+	...(isMacintosh || (isWindows && !isWeb) ? [WorkbenchConfiguration.fontAliasing] : []),
 	...(!isWeb ? [WorkbenchConfiguration.modernUIFrostedGlass, WorkbenchConfiguration.modernUIFrostedGlassOpacity] : []),
 ];
 const { SessionsConfiguration } = await import('../../../../services/sessions/common/configuration.js');
@@ -2219,7 +2219,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(findSettingCategory(layout, 'chat.canvases.enabled'), 'agent-defaults');
 	assert.equal(defaults.get('chat.editing.autoAcceptDelay').valueType, 'number');
 	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.colorTheme), 'appearance');
-	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.fontAliasing), isMacintosh ? 'appearance' : undefined);
+	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.fontAliasing), isMacintosh || (isWindows && !isWeb) ? 'appearance' : undefined);
 	assert.equal(findSettingCategory(layout, 'workbench.tips.enabled'), 'appearance');
 	assert.equal(defaults.get('workbench.tips.enabled').valueType, 'boolean');
 	assert.equal(configurationRegistry.getConfiguration('workbench.tips.enabled')?.defaultValue, true);
@@ -2315,7 +2315,6 @@ test('settingsLayout is the single projection from registered settings to catego
 			'terminal.integrated.cursorWidth',
 			'terminal.integrated.defaultLocation',
 			'terminal.integrated.fontFamily',
-			...isMacintosh ? ['terminal.integrated.fontRendering'] : [],
 			'terminal.integrated.fontSize',
 			'terminal.integrated.letterSpacing',
 			'terminal.integrated.lineHeight',
@@ -3670,7 +3669,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(root.querySelector('[data-settings-item-id^="accessibility.signal"]'), null);
 	await preferences.openSettings({ section: 'terminal' });
 	assert.equal(root.querySelector('[data-settings-category-id="terminal"]')?.textContent, 'Terminal');
-	assert.equal(root.querySelectorAll('[data-settings-item-id^="terminal.integrated."]').length, isMacintosh ? 13 : 12);
+	assert.equal(root.querySelectorAll('[data-settings-item-id^="terminal.integrated."]').length, 12);
 	assert.equal(root.querySelector<HTMLButtonElement>('[data-settings-item-id="terminal.integrated.defaultLocation"] [role="combobox"]')?.disabled, false);
 	await preferences.openSettings({ section: 'search' });
 	assert.equal(root.querySelector('[data-settings-item-id="grep.backend"]'), null);

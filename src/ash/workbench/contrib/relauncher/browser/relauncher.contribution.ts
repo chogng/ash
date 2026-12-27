@@ -1,6 +1,7 @@
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { isMacintosh } from '../../../../base/common/platform.js';
+import { FONT_ALIASING_SETTING } from '../../../../platform/window/common/fontAliasing.js';
+import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
 import { ConfigurationTarget, IConfigurationService, type IConfigurationChangeEvent } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -17,6 +18,7 @@ export class SettingsChangeRelauncher extends Disposable {
 
 	private startupTitleBarStyle: TitleBarStyleConfiguration | undefined;
 	private readonly ready: Promise<void>;
+	private readonly startupFontAliasing: boolean;
 	private readonly startupMenuStyle: 'custom' | 'system';
 	private titleBarStyle: TitleBarStyleConfiguration;
 	private menuStyle: 'custom' | 'system';
@@ -34,6 +36,7 @@ export class SettingsChangeRelauncher extends Disposable {
 		super();
 		this.titleBarStyle = this.configuration.getValue<TitleBarStyleConfiguration>(TitleBarSetting.TitleBarStyle);
 		this.menuStyle = this.readMenuStyle(this.titleBarStyle);
+		this.startupFontAliasing = isWindows && configuration.getValue<boolean>(FONT_ALIASING_SETTING);
 		this.startupMenuStyle = contextMenus.contextMenuStyle;
 		this._register(configuration.onDidChangeConfiguration(event => this.onConfigurationChange(event)));
 		this.ready = windowHost.getTitleBarStyle().then(titleBarStyle => {
@@ -51,6 +54,9 @@ export class SettingsChangeRelauncher extends Disposable {
 	}
 
 	private onConfigurationChange(event: IConfigurationChangeEvent): void {
+		if (isWindows && event.affectsConfiguration(FONT_ALIASING_SETTING) && event.source !== ConfigurationTarget.DEFAULT) {
+			this.checkForRestart();
+		}
 		if (!event.affectsConfiguration(TitleBarSetting.TitleBarStyle) && !event.affectsConfiguration(MenuSettings.MenuStyle)) return;
 		const titleBarStyle = this.configuration.getValue<TitleBarStyleConfiguration>(TitleBarSetting.TitleBarStyle);
 		const menuStyle = this.readMenuStyle(titleBarStyle);
@@ -75,6 +81,7 @@ export class SettingsChangeRelauncher extends Disposable {
 	}
 
 	private requiresRestart(checkTitleBar = true, checkMenu = true): boolean {
+		if (isWindows && this.configuration.getValue<boolean>(FONT_ALIASING_SETTING) !== this.startupFontAliasing) return true;
 		if (this.startupTitleBarStyle === undefined) return false;
 		const titleBarStyle = this.configuration.getValue<TitleBarStyleConfiguration>(TitleBarSetting.TitleBarStyle);
 		return (checkTitleBar && titleBarStyle !== this.startupTitleBarStyle) || (checkMenu && !isMacintosh && this.readMenuStyle(titleBarStyle) !== this.startupMenuStyle);

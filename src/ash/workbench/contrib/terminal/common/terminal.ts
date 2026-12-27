@@ -14,7 +14,6 @@ export const TERMINAL_CONFIG_SECTION = 'terminal.integrated';
 /** Presentation settings with active screen consumers. */
 export interface ITerminalConfiguration {
 	readonly fontFamily: string;
-	readonly fontRendering: 'inherit' | 'grayscale';
 	readonly fontSize: number;
 	readonly letterSpacing: number;
 	readonly lineHeight: number;

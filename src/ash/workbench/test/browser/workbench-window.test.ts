@@ -45,13 +45,14 @@ test('WorkbenchWindow binds the validated font aliasing mode until disposal on m
 	const options = { root, workbenchState: WorkbenchState.EMPTY };
 	assert.throws(() => services.createInstance(WorkbenchWindow, options), /configurationService/i);
 	services.registerInstance(IConfigurationService, configuration);
-	assert.equal(configuration.getValue('workbench.fontAliasing'), 'antialiased');
-	await configuration.updateValue('workbench.fontAliasing', 'auto');
+	assert.equal(configuration.getValue('workbench.fontAliasing'), isMacintosh);
 	using host = services.createInstance(WorkbenchWindow, options);
-	assert.equal(root.dataset.fontAliasing, isMacintosh ? 'auto' : undefined);
-	await configuration.updateValue('workbench.fontAliasing', 'none');
-	await assert.rejects(configuration.updateValue('workbench.fontAliasing', true));
-	assert.equal(root.dataset.fontAliasing, isMacintosh ? 'none' : undefined);
+	for (const [value, enabled] of [[false, false], [true, true], ['default', false], ['antialiased', true], ['none', false], ['auto', true]] as const) {
+		await configuration.updateValue('workbench.fontAliasing', value);
+		assert.equal(configuration.getValue('workbench.fontAliasing'), enabled);
+		assert.equal(root.dataset.fontAliasing, isMacintosh ? (enabled ? 'antialiased' : 'default') : undefined);
+	}
+	await assert.rejects(configuration.updateValue('workbench.fontAliasing', 'invalid'));
 	host.dispose();
 	await configuration.updateValue('workbench.fontAliasing', 'default');
 	assert.equal(root.dataset.fontAliasing, undefined);

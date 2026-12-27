@@ -81,7 +81,6 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
-import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -1033,7 +1032,7 @@ export class SessionsPreferences extends Disposable {
 			settings: [
 				defaults.get(SessionsConfiguration.interfaceFontFamily),
 				defaults.get(SessionsConfiguration.pageTitleFontFamily),
-				...isMacintosh ? [defaults.get(WorkbenchConfiguration.fontAliasing), defaults.get(TerminalSettingId.FontRendering)] : [],
+				...isMacintosh || (isWindows && isNative) ? [defaults.get(WorkbenchConfiguration.fontAliasing)] : [],
 				{
 					...defaults.get(ChatConfiguration.FontFamily),
 					title: localize('sessions.settings.messageFontFamily', 'Message body font'),

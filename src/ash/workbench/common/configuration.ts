@@ -4,13 +4,12 @@ import { localize } from '../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
 import { AccessibilityConfiguration } from '../../platform/accessibility/common/accessibility.js';
 import { Registry } from '../../platform/registry/common/platform.js';
-import { isMacintosh, isWeb } from '../../base/common/platform.js';
+import { FONT_ALIASING_SETTING, parseFontAliasing } from '../../platform/window/common/fontAliasing.js';
+import { isMacintosh, isWeb, isWindows } from '../../base/common/platform.js';
 import { DEFAULT_MENU_STYLE, DEFAULT_TITLE_BAR_STYLE, MenuSettings, TitleBarSetting, parseMenuStyle, parseTitleBarStyle, type MenuStyleConfiguration, type TitleBarStyleConfiguration } from '../../platform/window/common/window.js';
 
 export type ModernUIDensity = 'default' | 'compact';
 export type WorkbenchLayoutStyle = 'modern' | 'flat';
-const fontAliasingModes = ['default', 'antialiased', 'none', 'auto'] as const;
-type FontAliasing = typeof fontAliasingModes[number];
 export type ModernUIEditorTabStyle = 'connected' | 'pill';
 export const enum ActivityBarPosition {
 	DEFAULT = 'default',
@@ -236,28 +235,20 @@ export const WorkbenchConfiguration = Object.freeze({
 			get description() { return localize('modernUI.uppercase.description', 'Capitalize view headers, side bar titles and panel tabs when Modern UI is on.'); },
 		},
 	}),
-	fontAliasing: configurationRegistry.registerConfiguration<FontAliasing>({
-		key: 'workbench.fontAliasing',
-		defaultValue: 'antialiased',
-		scope: ConfigurationScope.WINDOW,
-		schema: { type: 'string', enum: [...fontAliasingModes] },
-		parse(value: unknown): FontAliasing {
-			const mode = fontAliasingModes.find(mode => mode === value);
-			if (mode) return mode;
-			throw new TypeError(localize('workbench.fontAliasing.invalid', 'Choose a font smoothing mode.'));
-		},
+	fontAliasing: configurationRegistry.registerConfiguration<boolean>({
+		key: FONT_ALIASING_SETTING,
+		defaultValue: isMacintosh,
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'boolean' },
+		parse: parseFontAliasing,
 		setting: {
-			included: isMacintosh,
-			valueType: 'select',
-			get title() { return localize('workbench.fontAliasing.title', 'macOS font smoothing'); },
-			get description() { return localize('workbench.fontAliasing.description', 'Applies to the interface and editor. Automatic uses grayscale antialiasing on high-density displays and the system default on other displays.'); },
-			get options() {
-				return [
-					{ value: 'default', label: localize('workbench.fontAliasing.default', 'System default') },
-					{ value: 'antialiased', label: localize('workbench.fontAliasing.antialiased', 'Grayscale') },
-					{ value: 'none', label: localize('workbench.fontAliasing.none', 'Off') },
-					{ value: 'auto', label: localize('workbench.fontAliasing.auto', 'Automatic') },
-				] as const;
+			included: isMacintosh || (isWindows && !isWeb),
+			valueType: 'boolean',
+			get title() { return localize('workbench.fontAliasing.title', 'Grayscale font smoothing'); },
+			get description() {
+				return isWindows
+					? localize('workbench.fontAliasing.windows', 'Applies to the interface, editor, and terminal after restarting Ash.')
+					: localize('workbench.fontAliasing.description', 'Applies to the interface, editor, and terminal.');
 			},
 		},
 	}),
