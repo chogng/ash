@@ -1,6 +1,6 @@
 {
   "ash": {
-    "workflow.notice": "工作流动态",
+    "workflow.notice": "任务动态",
     "chat.sessionArtifacts.label": "会话产物",
     "chat.sessionArtifacts.count": "产物（{0}）",
     "chat.sessionArtifacts.openFailed": "无法打开 {0}。",

@@ -95,6 +95,7 @@ declare_tools! {
     SetThreadArchived => ("set_thread_archived", Sessions, "session_archive"),
     RecordPullRequestArtifact => ("record_pull_request_artifact", Sessions, "pull_request"),
     ProposeWorkflowTask => ("propose_workflow_task", Projects, "workflow_task"),
+    StartBackgroundTask => ("start_background_task", Projects, "background_task"),
     ListProjects => ("list_projects", Projects, "empty"),
     OpenInAsh => ("open_in_ash", Workbench, "open_target"),
     AshExtensionCreate => ("ash_extension_create", Workbench, "extension_project"),

@@ -93,15 +93,15 @@ function supportsChatSchedules(hosts: readonly IAutomationProviderDescriptor[]):
 function taskModeLabel(target: AutomationTarget): string {
 	if (target.session.type === 'workflow') {
 		const destination = target.session.destination;
-		return !destination ? localize('workflow.mainSchedule', 'Workflow · Main conversation') : destination.type === 'issue' ?
-			localize('workflow.issueSchedule', 'Workflow · Symphony') : localize('workflow.teamSchedule', 'Workflow · Team');
+		return !destination ? localize('workflow.mainSchedule', 'Main conversation') : destination.type === 'issue' ?
+			localize('workflow.issueSchedule', 'Symphony') : localize('workflow.teamSchedule', 'Team');
 	}
 	return target.session.type === 'newChat' ? localize('scheduled.chat', 'Chat') : localize('scheduled.code', 'Code');
 }
 
 function openRunLabel(run: IAutomationRun): string {
-	if (run.definition.target.session.type === 'workflow') return localize('workflow.open', 'Open workflow');
-	return run.definition.target.session.type === 'newChat' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
+	const { type } = run.definition.target.session;
+	return type === 'newChat' || type === 'workflow' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
 }
 
 /** Keeps card identity and focus stable while provider-owned snapshots change. */
@@ -649,15 +649,15 @@ export class AutomationsCardsWidget extends Disposable {
 		const scheduleHeading = h(document, 'dt', {}, localize('automations.schedule', 'Schedule'));
 		const schedule = fact(scheduleHeading);
 		const mode = selected.kind === 'run' ? fact(localize('scheduled.scope', 'Task type')) : undefined;
-		const workflow = fact(localize('workflow.title', 'Workflows'));
+		const delivery = fact(localize('scheduled.destination', 'Destination'));
 		const updateTarget = (target: AutomationTarget | undefined, reader: IReader) => {
 			const link = target?.session.type === 'workflow' ? target.session : undefined;
 			const destination = link?.destination;
-			workflow.parentElement!.hidden = !link;
+			delivery.parentElement!.hidden = !link;
 			if (link) {
 				const records = this.instantiationService.getOptional(IWorkflowCatalog)?.records.read(reader);
-				const name = records?.find(record => record.workflowId === link.workflowId)?.definition.name ?? link.workflowId;
-				workflow.textContent = [name, workflowScheduleLabel(link.destination), destination?.type === 'session' && destination.team?.teamId].filter(Boolean).join(' · ');
+				const name = records?.find(record => record.workflowId === link.workflowId)?.definition.name;
+				delivery.textContent = [name, workflowScheduleLabel(link.destination), destination?.type === 'session' && destination.team?.teamId].filter(Boolean).join(' · ');
 			}
 			if (mode) mode.textContent = target ? taskModeLabel(target) : '';
 			const folder = destination?.type === 'issue' ? destination.directory : destination?.type === 'session' ? destination.root : target?.directory;
@@ -977,11 +977,9 @@ export class AutomationsCustomViewContribution extends Disposable {
 		const available = contexts.createKey<boolean>('sessions.scheduledAvailable', false);
 		const selected = contexts.createKey<boolean>('sessions.activity.scheduledSelected', false);
 		const canCreate = contexts.createKey<boolean>('sessions.scheduledCanCreate', false);
-		const workflowSchedules = contexts.createKey<boolean>('sessions.workflowSchedulesAvailable', false);
 		this._register(toDisposable(() => {
 			available.reset();
 			canCreate.reset();
-			workflowSchedules.reset();
 			selected.reset();
 		}));
 		const windowMode = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(AgentWindowModeContext.key));
@@ -991,7 +989,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 			canCreate.set(mode === 'chat'
 				? supportsChatSchedules(hosts)
 				: mode === 'code' && hosts.length > 0);
-			workflowSchedules.set(!isWeb && hosts.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsWorkflowSchedules));
 			selected.set(views.activeCustomView.read(reader)?.id === SCHEDULED_CUSTOM_VIEW_ID);
 		}));
 		const previous = new Map<string, IAutomationRun['status']>();

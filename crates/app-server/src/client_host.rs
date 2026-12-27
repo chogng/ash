@@ -76,6 +76,7 @@ struct ClientHostState {
 struct ClientHostOwner {
     instance: String,
     automations: AutomationAccess,
+    workflows: bool,
     app_tools: Option<ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
     outbound: NotificationQueue,
     text_documents: bool,
@@ -170,6 +171,7 @@ impl ClientHost {
                 ClientHostOwner {
                     instance: format!("{:032x}", u128::from_be_bytes(nonce)),
                     automations: AutomationAccess::default(),
+                    workflows: false,
                     app_tools: None,
                     outbound,
                     text_documents,
@@ -202,6 +204,7 @@ impl ClientHost {
         connection_id: u64,
         capability: Option<ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
         automations: AutomationAccess,
+        workflows: bool,
     ) {
         if let Some(owner) = self
             .state
@@ -212,7 +215,16 @@ impl ClientHost {
         {
             owner.app_tools = capability;
             owner.automations = automations;
+            owner.workflows = workflows;
         }
+    }
+
+    pub(crate) fn allows_workflows(&self, connection_id: u64) -> bool {
+        self.state.lock().ok().is_some_and(|state| {
+            state.owners.get(&connection_id).is_some_and(|owner| {
+                owner.workflows && owner.app_tools.as_ref().is_some_and(|host| host.agents)
+            })
+        })
     }
 
     pub(crate) fn app_tools_capability(

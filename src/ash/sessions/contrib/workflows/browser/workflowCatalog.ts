@@ -13,14 +13,17 @@ export const IWorkflowCatalog = createServiceIdentifier<IWorkflowCatalog>('workf
 export interface IWorkflowCatalog {
 	readonly tasks?: IWorkflowDispatchBackend;
 	readonly activity: IObservable<(WorkflowActivity & { workflowId: string; }) | undefined>;
-	watch(record: WorkflowRecord): IDisposable;
+	watch(record: WorkflowRecord, receive?: (activity: WorkflowActivity) => void): IDisposable;
 	readonly records: IObservable<readonly WorkflowRecord[]>;
-	refresh(): Promise<readonly WorkflowRecord[]>;
-	write(definition: WorkflowDefinition, previous?: WorkflowRecord): Promise<WorkflowRecord>;
+	write(definition: WorkflowDefinition, previous: WorkflowRecord): Promise<WorkflowRecord>;
 }
 
 export function mainWorkflow(records: readonly WorkflowRecord[], thread: { sessionId: string; threadId: string; } | undefined): WorkflowRecord | undefined {
-	return thread && records.find(record => record.sessionId === thread.sessionId && record.threadId === thread.threadId);
+	return thread && records.find(record => !isBackgroundWorkflow(record) && record.sessionId === thread.sessionId && record.threadId === thread.threadId);
+}
+
+export function isBackgroundWorkflow(record: WorkflowRecord): boolean {
+	return /^auto:[0-9a-f]{64}$/.test(record.workflowId);
 }
 
 export class WorkflowCatalog extends Disposable implements IWorkflowCatalog {
@@ -30,7 +33,7 @@ export class WorkflowCatalog extends Disposable implements IWorkflowCatalog {
 	get tasks(): IWorkflowDispatchBackend | undefined { return this.connection.workflows?.tasks; }
 
 	/** One active coordinator. Keep the inbox alive even when the task overview is hidden. */
-	watch(record: WorkflowRecord): IDisposable {
+	watch(record: WorkflowRecord, receive?: (activity: WorkflowActivity) => void): IDisposable {
 		const frame = new DisposableStore();
 		const tasks = this.tasks;
 		if (!tasks) return frame;
@@ -40,6 +43,7 @@ export class WorkflowCatalog extends Disposable implements IWorkflowCatalog {
 			const current = ++generation;
 			const activity = await tasks.activity(workflowId);
 			if (!frame.isDisposed && generation === current) {
+				if (receive) return receive(activity);
 				const next = { ...activity, workflowId };
 				if (JSON.stringify(next) !== JSON.stringify(this.activity.get())) this.activity.set(next, undefined);
 			}
@@ -66,15 +70,14 @@ export class WorkflowCatalog extends Disposable implements IWorkflowCatalog {
 		}
 	}
 
-	async refresh(): Promise<readonly WorkflowRecord[]> {
+	private async refresh(): Promise<void> {
 		const generation = ++this.generation;
 		const records = await this.connection.workflows?.list() ?? [];
 		if (!this.isDisposed && generation === this.generation) this.records.set(records, undefined);
-		return this.records.get();
 	}
 
-	async write(definition: WorkflowDefinition, previous?: WorkflowRecord): Promise<WorkflowRecord> {
-		const saved = await this.connection.workflows!.write(generateUuid(), previous?.workflowId ?? generateUuid(), previous?.revision ?? 0, definition);
+	async write(definition: WorkflowDefinition, previous: WorkflowRecord): Promise<WorkflowRecord> {
+		const saved = await this.connection.workflows!.write(generateUuid(), previous.workflowId, previous.revision, definition);
 		if (!this.isDisposed) {
 			const records = this.records.get();
 			if (!records.some(record => record.workflowId === saved.workflowId && record.revision >= saved.revision)) {

@@ -47,7 +47,7 @@ export class AppServerWorkflowService extends Disposable implements IWorkflowBac
 						return await client.request(APP_SERVER_METHODS['workflow/dispatch'], request);
 					} catch (error) {
 						if (error instanceof AppServerRemoteError && error.errorName === 'CommandConflict') {
-							throw new Error(localize('workflow.dispatchConflict', 'The task, team or workflow changed, or the folder is busy. Review the latest state before dispatching.'));
+							throw new Error(localize('workflow.dispatchConflict', 'The task or team changed, or the folder is busy. Review the latest state before dispatching.'));
 						}
 						throw error;
 					} finally {
@@ -75,7 +75,7 @@ export class AppServerWorkflowService extends Disposable implements IWorkflowBac
 		} catch (error) {
 			if (error instanceof AppServerRemoteError && error.errorName === 'CommandConflict') {
 				this.changed.fire();
-				throw new Error(localize('workflow.conflict', 'This workflow changed in another window. Review the latest tasks and try again.'));
+				throw new Error(localize('workflow.conflict', 'Tasks changed in another window. Review the changes and try again.'));
 			}
 			throw error;
 		}

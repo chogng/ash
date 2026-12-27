@@ -265,6 +265,7 @@ mod session_runtime_processor;
 pub(crate) mod subscription_worker;
 mod wire_log;
 mod workflow_automation;
+mod workflow_background;
 mod workflow_context;
 mod workflow_dispatch;
 #[path = "server/request_processors/workflows.rs"]
@@ -3271,13 +3272,14 @@ impl AppServer {
                 session: params.session_id.as_ref(),
                 thread: turn.thread_id.as_ref(),
                 intent: turn.artifact.as_ref(),
-                workflow_main: false,
+                workflow_tool: None,
             });
         if let Some(scope) = &mut scope
+            && scope.intent.is_none()
+            && connection.allows_workflows()
             && let (Some(session), Some(thread)) = (scope.session, scope.thread)
         {
-            scope.workflow_main =
-                connection.allows_workflows() && self.is_workflow_main(session, thread).await;
+            scope.workflow_tool = self.workflow_tool(session, thread).await;
         }
         if scope
             .and_then(|scope| scope.intent)
@@ -3378,8 +3380,19 @@ impl AppServer {
                     intent,
                     session: Some(&record.session_id),
                     thread: Some(thread),
-                    workflow_main: host.as_ref().is_some_and(|host| host.agents)
-                        && self.is_workflow_main(&record.session_id, thread).await,
+                    workflow_tool: if intent.is_none()
+                        && request.kind == ash_protocol::TurnKind::Coding
+                        && request
+                            .instructions
+                            .task_command()
+                            .unwrap_or_default()
+                            .is_default()
+                        && connection.is_some_and(|id| self.client_host.allows_workflows(id))
+                    {
+                        self.workflow_tool(&record.session_id, thread).await
+                    } else {
+                        None
+                    },
                 },
                 || self.agent_runtime().agent_tool_catalog(),
             )?;

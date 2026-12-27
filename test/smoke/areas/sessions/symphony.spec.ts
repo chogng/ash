@@ -1,5 +1,5 @@
 import { expectCodePermission } from './permissionMode.js';
-import { openSidebarItem } from '../../../automation/sidebar.js';
+import { openRecentChat, openSidebarItem } from '../../../automation/sidebar.js';
 import type { Locator, Page } from '@playwright/test';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import type { BaseWindow, OpenDialogOptions } from 'electron';
@@ -1071,16 +1071,13 @@ test('Workflow returns a Symphony plan and its implementation to the main conver
 		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
 			commandId: 'project', projectId: 'desktop', name: 'Desktop', sourceFolders: [pathToFileURL(testWorkspace.directory).href],
 		});
-		await client.request(APP_SERVER_METHODS['workflow/write'], {
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
 			commandId: 'create', expectedRevision: 0, workflowId,
 			definition: { name: 'Ship export', goal: 'Add an export option', projectIds: ['desktop'], targets: [] },
 		});
 		const page = await workbench.openAgentsWindow(target.kind);
 		const quick = new QuickAccess(page);
-		const open = async () => {
-			await quick.runCommand('sessions.open.workflows');
-			await quick.select('Ship export');
-		};
+		const open = () => openRecentChat(page, main.sessionId);
 		await open();
 		await page.locator('.ash-workflow-overview').getByRole('button', { name: 'Dispatch task' }).click();
 		await quick.select('Local Symphony issue');
@@ -1817,10 +1814,7 @@ test('Workflow schedules wake the coordinator or send work directly to a team or
 		const page = await workbench.openAgentsWindow(target.kind);
 		const quick = new QuickAccess(page);
 		const overview = page.locator('.ash-workflow-overview');
-		const open = async () => {
-			await quick.runCommand('sessions.open.workflows');
-			await quick.select('Release checks');
-		};
+		const open = () => openRecentChat(page, main.sessionId);
 		await open();
 		const schedule = async (choices: string[], title: string, prompt: string) => {
 			await overview.getByRole('button', { name: 'Add schedule' }).click();
@@ -1840,10 +1834,19 @@ test('Workflow schedules wake the coordinator or send work directly to a team or
 		await schedule(['Wake main conversation'], 'Daily briefing', 'Summarize outstanding reviews');
 		await overview.getByRole('button', { name: 'Daily briefing', exact: true }).click();
 		const details = page.getByRole('region', { name: 'Scheduled task details' });
+		await expect(details).toContainText('Release checks · Wake main conversation');
+		await expect(details).not.toContainText('Workflows');
+		await page.getByRole('navigation', { name: 'Scheduled', exact: true }).getByRole('button', { name: 'Scheduled', exact: true }).click();
+		const card = page.getByRole('article', { name: 'Daily briefing' });
+		await card.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+		await expect(page.locator('.ash-automation-form')).toContainText('Release checks · Wake main conversation');
+		await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+		await card.getByRole('button', { name: 'Daily briefing', exact: true }).click();
 		await details.getByRole('button', { name: 'Run now' }).click();
 		await expect(details.locator('.ash-automation-detail-history')).toContainText('Delivered', { timeout: 20_000 });
 		await details.locator('.ash-automation-run-title').first().click();
-		await details.getByRole('button', { name: 'Open workflow' }).click();
+		await details.getByRole('button', { name: 'Open chat' }).click();
 		await expect(overview).toContainText('Daily briefing');
 		const mainTurns = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId })).thread.turns;
 		await expect.poll(async () => (await mainTurns())[0]?.status).toBe('completed');
@@ -1964,10 +1967,7 @@ test('Workflow advances an accepted implementation once and asks before the next
 		const page = await workbench.openAgentsWindow(target.kind);
 		const quick = new QuickAccess(page);
 		const overview = page.locator('.ash-workflow-overview');
-		const open = async () => {
-			await quick.runCommand('sessions.open.workflows');
-			await quick.select('Launch performance');
-		};
+		const open = () => openRecentChat(page, main.sessionId);
 		const fill = async (placeholder: string, text: string) => {
 			const input = page.getByPlaceholder(placeholder);
 			await input.fill(text);
@@ -2053,7 +2053,7 @@ test('Workflow advances an accepted implementation once and asks before the next
 		await expect(second).toContainText('Confirm dispatch');
 		expect((await current())[1].target).toBeNull();
 		expect(symphonyModel.requests.at(-1)).toContain('Verify release packaging');
-		await expect(page.getByText('Workflow requested confirmation after acceptance', { exact: true })).toBeVisible();
+		await expect(page.getByText('Task accepted. Confirmation requested for the follow-up.', { exact: true })).toBeVisible();
 		await expect(page.getByText('Briefly flag the pending follow-up')).toHaveCount(0);
 		await page.getByRole('button', { name: 'Review follow-up' }).click();
 		await expect(second.getByRole('button', { name: 'Confirm dispatch' })).toBeFocused();
@@ -2131,8 +2131,7 @@ test('Workflow verifies joint results against a versioned retest before dispatch
 			await input.press('Enter');
 		};
 		const agree = async (name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
-		await quick.runCommand('sessions.open.workflows');
-		await quick.select('Release readiness');
+		await openRecentChat(page, main.sessionId);
 		await overview.getByRole('button', { name: 'Add follow-up' }).click();
 		await quick.select('Combine results…');
 		await quick.select('Check startup');
@@ -2254,9 +2253,7 @@ test('Workflow waits for both Symphony acceptances and a matching report without
 		});
 		// The Agent Window provisions the localized default team for a new profile.
 		const page = await workbench.openAgentsWindow(target.kind);
-		const quick = new QuickAccess(page);
-		await quick.runCommand('sessions.open.workflows');
-		await quick.select('Startup');
+		await openRecentChat(page, main.sessionId);
 		await expect.poll(async () => (await client.request(APP_SERVER_METHODS['team/list'], {})).teams.map(team => team.teamId)).toContain('team:builtin:software-development');
 		const { latest, item, destination, upstream } = workflowIssueRunner(client, workflowId, testWorkspace.directory);
 		const fix = await upstream('startup');
@@ -2321,8 +2318,7 @@ test('Workflow repairs the original session once, waits for a fresh retest and w
 			await input.fill(value);
 			await input.press('Enter');
 		};
-		await quick.runCommand('sessions.open.workflows');
-		await quick.select('Startup latency');
+		await openRecentChat(page, main.sessionId);
 		await overview.getByRole('button', { name: 'Add follow-up' }).click();
 		await quick.select('Optimize startup');
 		await quick.select('Acceptance and JSON retest');
@@ -2469,9 +2465,7 @@ test('Workflow repairs an accepted Symphony issue and requires explicit acceptan
 		});
 		// The Agent Window provisions the localized default team for a new profile.
 		const page = await workbench.openAgentsWindow(target.kind);
-		const quick = new QuickAccess(page);
-		await quick.runCommand('sessions.open.workflows');
-		await quick.select('Startup');
+		await openRecentChat(page, main.sessionId);
 		await expect.poll(async () => (await client.request(APP_SERVER_METHODS['team/list'], {})).teams.map(team => team.teamId)).toContain('team:builtin:software-development');
 		const { latest, item, destination, upstream } = workflowIssueRunner(client, workflowId, testWorkspace.directory);
 		const fix = await upstream('startup');

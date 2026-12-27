@@ -151,6 +151,7 @@ impl AppServer {
                 scope: connection.automation_scope(),
                 allow_projects: connection.allows_product_host_capabilities(),
             },
+            connection.allows_workflows(),
         );
         connection.set_initialized(params.capabilities.window);
         let (file_system, git, content_search, terminal, debug_adapter) =

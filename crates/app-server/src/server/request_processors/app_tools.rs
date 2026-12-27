@@ -42,6 +42,13 @@ enum TaskDirectoryAccess {
 /// Coordinates the existing owners needed by the app tools adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait AppToolsRequestProcessorContext: Send + Sync {
+    async fn start_background_task(
+        &self,
+        context: &AppToolContext,
+        parent: &core_api::TurnView,
+        objective: String,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, super::RpcError>;
     async fn record_pull_request_artifact(
         &self,
         context: &AppToolContext,
@@ -280,6 +287,35 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     self.context.restore_session_request(mutation).await
                 };
                 return serde_json::to_value(result.map_err(rpc_error)?).map_err(json_error);
+            }
+            AppToolOperation::StartBackgroundTask { objective } => {
+                let denied =
+                    || CoreError::Policy("Background tasks require an active conversation".into());
+                let parent = caller
+                    .turns
+                    .last()
+                    .filter(|turn| {
+                        turn.turn_id == context.turn_id
+                            && turn.status == ash_protocol::TurnStatus::Running
+                            && turn.kind == ash_protocol::TurnKind::Coding
+                            && turn.execution_approach().is_default()
+                            && caller.origin == ash_protocol::ThreadOrigin::Root
+                    })
+                    .ok_or_else(denied)?;
+                let binding = self
+                    .client_host
+                    .binding(&context.thread_id, &context.turn_id)
+                    .ok()
+                    .flatten()
+                    .ok_or_else(denied)?;
+                if !self.client_host.allows_workflows(binding.connection_id) {
+                    return Err(denied());
+                }
+                return self
+                    .context
+                    .start_background_task(context, parent, objective, cancellation)
+                    .await
+                    .map_err(rpc_error);
             }
             AppToolOperation::ProposeWorkflowTask { route, objective } => {
                 let denied =

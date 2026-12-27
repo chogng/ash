@@ -9,3 +9,8 @@ export async function openSidebarItem(page: Page, name: string): Promise<void> {
 	const dialog = await customizeSidebar(page);
 	await dialog.getByRole('button', { name, exact: true }).click();
 }
+
+export async function openRecentChat(page: Page, sessionId: string): Promise<void> {
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
+	await page.locator(`[data-item="ash:${sessionId}"] .ash-sessions-list-item`).click();
+}

@@ -91,50 +91,8 @@ export class WorkflowActions {
 		@ICommandService private readonly commands: ICommandService,
 	) { }
 
-	async choose(projectId?: string): Promise<void> {
-		const records = await this.catalog.refresh();
-		const items = records.map(record => ({ label: record.definition.name, description: record.definition.goal, record }));
-		const linked = items.filter(item => !projectId || item.record.definition.projectIds.includes(projectId));
-		const choices: (IQuickPickItem & { record?: WorkflowRecord; })[] = [
-			{ label: localize('workflow.create', 'New workflow…') }, ...linked,
-		];
-		if (projectId) {
-			for (const item of items) {
-				if (!linked.includes(item)) choices.push({ ...item, description: localize('workflow.attachProject', 'Link this project and open') });
-			}
-		}
-		const choice = (await pick(this.input, localize('workflow.choose', 'Workflows'), choices))?.[0];
-		if (!choice) return;
-		let record = choice.record;
-		if (!record) return this.create(projectId);
-		if (projectId && !record.definition.projectIds.includes(projectId)) {
-			record = await this.catalog.write({ ...record.definition, projectIds: [...record.definition.projectIds, projectId] }, record);
-		}
-		await this.openSession(record.sessionId, record.threadId);
-	}
-
-	async create(projectId?: string): Promise<void> {
-		await this.createAndOpen(projectId);
-	}
-
-	private async createAndOpen(projectId?: string): Promise<WorkflowRecord | undefined> {
-		const goal = (await this.input.input({
-			title: localize('workflow.new', 'New workflow'),
-			placeHolder: localize('workflow.prompt', 'What should this workflow achieve?'),
-			validateInput: async value => value.trim() ? undefined : localize('workflow.required', 'Enter a goal.'),
-		}))?.trim();
-		if (!goal) return;
-		const name = (await this.input.input({ title: localize('workflow.name', 'Workflow name'), value: Array.from(goal).slice(0, 50).join('') }))?.trim();
-		if (!name) return;
-		const projectIds = await this.chooseProjects(projectId ? [projectId] : []);
-		if (!projectIds) return;
-		const main = await this.catalog.write({ name, goal, projectIds, targets: [] });
-		await this.openSession(main.sessionId, main.threadId);
-		return main;
-	}
-
 	async editGoal(record: WorkflowRecord): Promise<void> {
-		const goal = (await this.input.input({ title: localize('workflow.goal', 'Workflow goal'), value: record.definition.goal }))?.trim();
+		const goal = (await this.input.input({ title: localize('workflow.edit', 'Edit goal'), value: record.definition.goal }))?.trim();
 		if (goal && goal !== record.definition.goal) await this.catalog.write({ ...record.definition, goal }, record);
 	}
 
@@ -403,7 +361,7 @@ export class WorkflowActions {
 			action = { type: step.status, version, head };
 			evidence = [head, step.actions.base + ' · ' + step.actions.baseSha,
 				step.status === 'authorizePublication' && step.rule.actions.requestReview && localize('workflow.reviewConsent', 'GitHub may notify up to 10 people who requested changes on the failed commit. Each repair needs their approval on the new commit.'),
-				step.status === 'authorizePublication' && step.rule.actions.prGate ? localize('workflow.baseConsent', 'Authorization covers this PR and forward updates of its base branch. When automatic push is enabled, a repair may merge that base into the PR branch. Rewritten history stops the workflow.') :
+				step.status === 'authorizePublication' && step.rule.actions.prGate ? localize('workflow.baseConsent', 'Authorization covers this PR and forward updates of its base branch. When automatic push is enabled, a repair may merge that base into the PR branch. Rewritten history stops this follow-up.') :
 					step.status === 'authorizePublication' ? localize('workflow.writeConsent', 'This follow-up may run in the background on this PR and its repair commits. A change of account, branches or base commit stops it.') :
 						localize('workflow.mergeConsent', 'Squash merge this exact commit after rechecking GitHub and the retest report. This updates the base branch.')].filter(Boolean).join('\n');
 		}
@@ -454,18 +412,7 @@ export class WorkflowActions {
 		this.views.showCustomView(SCHEDULED_CUSTOM_VIEW_ID, { state: scheduledTaskState(id) });
 	}
 
-	async schedule(record?: WorkflowRecord): Promise<void> {
-		if (!record) {
-			const workflows = await this.catalog.refresh();
-			const choices: (IQuickPickItem & { item?: WorkflowRecord; })[] = [
-				{ label: localize('workflow.create', 'New workflow…') },
-				...workflows.map(item => ({ label: item.definition.name, description: item.definition.goal, item })),
-			];
-			const selected = (await pick(this.input, localize('workflow.scheduleIn', 'Choose a workflow'), choices))?.[0];
-			if (!selected) return;
-			record = selected.item ?? await this.createAndOpen();
-			if (!record) return;
-		}
+	async schedule(record: WorkflowRecord): Promise<void> {
 		const choices = [
 			{ label: localize('workflow.wake', 'Wake main conversation'), description: localize('workflow.wakeHint', 'Ask for a summary or decision. Queue if busy.'), route: 'main' as const },
 			{ ...dispatchRoutes.team, route: 'team' as const },

@@ -1,3 +1,4 @@
+import { IWorkflowCatalog } from '../../workflows/browser/workflowCatalog.js';
 import { workflowScheduleLabel } from '../../workflows/browser/workflowSchedule.js';
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
@@ -110,7 +111,8 @@ export class AutomationDialog extends Disposable {
 			const dest = workflow.destination;
 			const details = dest?.type === 'issue' ? [dest.projectId, dest.directory] :
 				dest?.type === 'session' ? [dest.team?.teamId, dest.projectId, dest.root] : [];
-			const label = options.workflowLabel ?? [workflow.workflowId, workflowScheduleLabel(dest), ...details].filter(Boolean).join(' · ');
+			const name = instantiation.getOptional(IWorkflowCatalog)?.records.get().find(record => record.workflowId === workflow.workflowId)?.definition.name;
+			const label = options.workflowLabel ?? [name, workflowScheduleLabel(dest), ...details].filter(Boolean).join(' · ');
 			toolbar.append(h(document, 'span', { className: 'ash-automation-workflow' }, label));
 		}
 		if (canUseLocal && !explicit) {

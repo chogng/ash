@@ -37,7 +37,7 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 		[ISessionsManagementService, { getSessionReplacement: () => undefined, getReplacedDraft: () => undefined } as unknown as ISessionsManagementService],
 		[IOpenerService, { registerOpener: () => Disposable.None } as unknown as IOpenerService],
 		[IWorkflowCatalog, {
-			records: constObservable([]), activity: constObservable(undefined), refresh: async () => [],
+			records: constObservable([]), activity: constObservable(undefined),
 			watch: () => assert.fail('Unexpected workflow subscription'), write: async () => assert.fail('Unexpected workflow write'),
 		} satisfies IWorkflowCatalog],
 		[IChatViewFactory, { registerSource: () => Disposable.None } as unknown as IChatViewFactory],

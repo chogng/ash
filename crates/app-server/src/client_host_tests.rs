@@ -152,6 +152,7 @@ fn queued_artifact_never_migrates_to_another_window_or_a_reused_connection_id() 
                 },
             ),
             AutomationAccess::default(),
+            false,
         );
     };
     connect(1);

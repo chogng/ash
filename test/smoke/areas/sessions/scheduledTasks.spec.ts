@@ -20,6 +20,7 @@ test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft',
 	await newTask.click();
 	const create = page.getByRole('menuitem', { name: 'Create with Ash', exact: true });
 	await expect(create).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: /workflow/i })).toHaveCount(0);
 	const button = (await newTask.boundingBox())!;
 	const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
 	expect(Math.abs(popup.x + popup.width - button.x - button.width)).toBeLessThanOrEqual(1);

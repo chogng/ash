@@ -765,8 +765,10 @@ impl<'a> ToolFilter<'a> {
             .catalog
             .iter()
             .filter(|tool| {
-                (scope.is_some_and(|scope| !scope.workflow_main)
-                    && tool.name == "propose_workflow_task")
+                (matches!(
+                    tool.name.as_str(),
+                    "start_background_task" | "propose_workflow_task"
+                ) && scope.is_some_and(|scope| scope.workflow_tool != Some(tool.name.as_str())))
                     || (ordinary && app_tools::is_artifact_tool(&tool.name))
                     || tool.source_chain.iter().any(|source| {
                         matches!(source,

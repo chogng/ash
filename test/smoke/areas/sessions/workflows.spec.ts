@@ -3,6 +3,7 @@ import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index
 import { Editor } from '../../../automation/editor.js';
 import { ashFixtureModel, configureAshModel, createAshModelServer } from './ashModelFixture.js';
 import { chooseFixtureModel } from './chatModelPicker.js';
+import { customizeSidebar, openRecentChat } from '../../../automation/sidebar.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test } from '../../../automation/test.js';
 import { connectProfile } from './sessionProfileFixture.js';
@@ -61,18 +62,23 @@ test('Workflow keeps the main conversation and linked work across reopen', { tag
 			commandId: 'export', projectId: 'ash', directory: testWorkspace.directory, title: 'Check export', prompt: 'Review the export', mode: 'backlog',
 		});
 		expect(issue.sessionId).toBeFalsy();
-		let page = await workbench.openAgentsWindow(target.kind);
+		const main = await client.request(APP_SERVER_METHODS['workflow/write'], {
+			commandId: 'create-release', workflowId: 'release', expectedRevision: 0,
+			definition: {
+				name: 'Deliver this release', goal: 'Prepare the desktop release and review its documentation.',
+				projectIds: ['docs', 'ash'], targets: [],
+			},
+		});
+		let page = await workbench.openAgentsWindow(target.kind, 'chat');
 		const quick = new QuickAccess(page);
-		await quick.runCommand('sessions.newWorkflow');
-		await page.getByPlaceholder('What should this workflow achieve?').fill('Prepare the desktop release and review its documentation.');
-		await page.keyboard.press('Enter');
-		await expect(page.getByText('Workflow name', { exact: true })).toBeVisible();
-		await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
-		await page.keyboard.insertText('Deliver this release');
-		await page.keyboard.press('Enter');
-		await quick.select('Release notes');
-		await quick.select('Desktop release');
-		await quick.input.press('Enter');
+		const dialog = await customizeSidebar(page);
+		for (const mode of ['Chat', 'Code']) {
+			await dialog.getByRole('button', { name: mode, exact: true }).click();
+			await expect(dialog.getByRole('button', { name: mode === 'Chat' ? 'Artifacts' : 'Discussions', exact: true })).toBeVisible();
+			await expect(dialog.getByRole('button', { name: /Workflows/ })).toHaveCount(0);
+		}
+		await page.keyboard.press('Escape');
+		await openRecentChat(page, main.sessionId);
 		const overview = () => page.locator('.ash-workflow-overview');
 		await expect(overview().getByRole('heading', { name: 'Deliver this release' })).toBeVisible();
 		await overview().getByRole('button', { name: 'Link tasks' }).click();
@@ -88,9 +94,7 @@ test('Workflow keeps the main conversation and linked work across reopen', { tag
 		expect(records[0].definition.targets).toContainEqual({ type: 'issue', jobId: issue.id, projectId: 'ash' });
 		expect(records[0].sessionId).not.toBe(session.sessionId);
 		const reopen = async () => {
-			const picker = new QuickAccess(page);
-			await picker.runCommand('sessions.open.workflows');
-			await picker.select('Deliver this release');
+			await openRecentChat(page, main.sessionId);
 			await expect(overview().locator('.ash-workflow-task')).toHaveCount(3);
 		};
 		const widget = page.locator('.ash-native-chat-widget:visible');
@@ -117,8 +121,9 @@ test('Workflow keeps the main conversation and linked work across reopen', { tag
 		await expect(overview()).toBeVisible();
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'Release notes', exact: true }).click();
-		await page.locator('.ash-projects').getByRole('button', { name: /^Workflows/ }).click();
-		await quick.select('Deliver this release');
+		await expect(page.locator('.ash-projects')).toHaveAccessibleName('Release notes');
+		await expect(page.locator('.ash-projects').getByRole('button', { name: /^Workflows/ })).toHaveCount(0);
+		await reopen();
 		await expect(widget).toContainText('Answer from Ash');
 		await overview().getByRole('button', { name: /^Review the release notes/ }).click();
 		await expect(page.locator('.ash-native-chat-widget:visible .ash-chat')).toHaveAttribute('data-thread-id', chat.threads[0].threadId);
@@ -237,3 +242,123 @@ test('Workflow keeps the main conversation and linked work across reopen', { tag
 		await connection.close();
 	}
 });
+
+for (const scenario of ['chat', 'project chat', 'code'] as const) {
+	const mode = scenario === 'code' ? 'code' : 'chat';
+	test(`Ordinary requests in ${scenario} delegate only when needed and return results in the same conversation`, { tag: '@electron-app-server' }, async ({ application, target, testWorkspace, workbench }) => {
+		if (!('windows' in application)) throw new Error('Expected Electron');
+		const objective = 'Compare the installer logs and verify the regression';
+		let dispatched = false;
+		let second = false;
+		let receipt = '';
+		let offered: string[] = [];
+		let worker: string[] | undefined;
+		let followUp = false;
+		await using model = createAshModelServer([], body => {
+			const { messages, tools } = JSON.parse(body) as {
+				messages: { role: string; content: unknown; tool_call_id?: string; }[];
+				tools?: { function?: { name: string; }; }[];
+			};
+			const userMessages = JSON.stringify(messages.filter(message => message.role === 'user').map(message => message.content));
+			const names = tools?.flatMap(tool => tool.function?.name ?? []) ?? [];
+			if (userMessages.includes(objective) && !userMessages.includes('Investigate the packaging regression')) worker = names;
+			if (userMessages.includes('What did the comparison show')) followUp = body.includes('taskReport');
+			const result = messages.find(message => message.tool_call_id?.startsWith('fixture-start_background_task-'));
+			if (result) receipt = String(result.content);
+			if (!second && userMessages.includes('Separately verify the upgrade guide')) {
+				second = true;
+				return { name: 'start_background_task', args: { objective: 'Check the instructions for updating from version 1' } };
+			}
+			if (!dispatched && userMessages.includes('Investigate the packaging regression')) {
+				dispatched = true;
+				offered = names;
+				return { name: 'start_background_task', args: { objective } };
+			}
+		});
+		await configureAshModel(model, application, workbench, testWorkspace.directory);
+		const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+		try {
+			if (scenario === 'chat') {
+				await application.evaluate(({ app }, root) => app.setPath('documents', root), testWorkspace.directory);
+			}
+			const session = scenario === 'chat' ? undefined : (await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: 'parent', title: 'Release planning', agent: { type: 'default' },
+				access: mode === 'chat' ? 'profile' : 'workspace',
+				executionTarget: mode === 'chat' ? null : { type: 'local', root: testWorkspace.directory },
+			})).session;
+			const page = await workbench.openAgentsWindow(target.kind, mode);
+			if (session && mode === 'code') {
+				await page.locator(`[data-item="session:${session.sessionId}"] .ash-sessions-list-item`).click();
+			} else if (session) {
+				await openRecentChat(page, session.sessionId);
+				const { project } = await client.request(APP_SERVER_METHODS['project/create'], {
+					commandId: 'create', projectId: 'release', name: 'Release', description: '', materials: [], scope: 'chat',
+				});
+				await client.request(APP_SERVER_METHODS['project/session/link'], {
+					commandId: 'link', projectId: project.projectId, sessionId: session.sessionId, expectedRevision: project.revision,
+				});
+			}
+			const list = async () => (await client.request(APP_SERVER_METHODS['workflow/list'], {})).workflows;
+			const widget = page.locator(mode === 'chat' ? '.ash-native-chat-widget:visible' : '.ash-sessions-chat-slot.active:visible .ash-chat');
+			await chooseFixtureModel(page, widget, ashFixtureModel.model);
+			const editor = new Editor(widget);
+			const send = async (text: string) => {
+				await editor.input.focus();
+				await editor.waitForTypeInEditor(text);
+				await editor.input.press('Enter');
+			};
+			if (session) {
+				await send('What is a regression?');
+				await expect(widget).toContainText('Answer from Ash');
+			}
+			expect(await list()).toEqual([]);
+			await send('Investigate the packaging regression and report verified findings.');
+			await expect.poll(() => receipt).toMatch(/"status"\s*:\s*"started"/);
+			expect(offered).toContain('start_background_task');
+			expect(offered).not.toContain('propose_workflow_task');
+			await expect(widget.locator('.ash-chat-workflow-notice')).toContainText('Answer from Ash');
+			expect(worker).toBeDefined();
+			expect(worker).not.toContain('start_background_task');
+			await expect(page.locator('.ash-workflow-overview')).toBeHidden();
+			await expect(widget).not.toContainText('Tasks awaiting confirmation');
+			const [main] = await list();
+			if (session) {
+				expect(main.sessionId).toBe(session.sessionId);
+				expect(main.threadId).toBe(session.threads[0].threadId);
+			} else {
+				await expect(widget.locator('.ash-chat')).toHaveAttribute('data-thread-id', main.threadId);
+			}
+			if (mode === 'chat') expect(main.definition.projectIds).toEqual(scenario === 'project chat' ? ['release'] : []);
+			expect(main.definition.targets).toHaveLength(1);
+			const child = main.definition.targets[0];
+			if (child.type !== 'session') throw new Error('Expected a session');
+			const { thread } = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: child.sessionId, threadId: child.threadId });
+			expect(thread.turns).toHaveLength(1);
+			expect(thread.turns[0].status).toBe('completed');
+			const parent = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: main.sessionId, threadId: main.threadId });
+			const targetSession = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId: child.sessionId });
+			const owner = session ?? (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId: main.sessionId })).session;
+			expect(targetSession.session?.executionTarget ?? null).toEqual(owner?.executionTarget ?? null);
+			await expect(page.locator(`[data-item="${mode === 'chat' ? 'ash' : 'session'}:${child.sessionId}"]`)).toBeHidden();
+			expect(thread.turns[0].approvalMode).toEqual(parent.thread.turns.at(-1)!.approvalMode);
+			const allowed = parent.thread.turns.at(-1)!.toolProfile?.allowedTools ?? [];
+			for (const tool of thread.turns[0].toolProfile?.allowedTools ?? []) expect(allowed).toContain(tool);
+			for (const projectId of main.definition.projectIds) {
+				expect((await client.request(APP_SERVER_METHODS['project/read'], { projectId })).project.sessionIds).toContain(child.sessionId);
+			}
+			await send('What did the comparison show?');
+			await expect.poll(() => followUp).toBe(true);
+			expect(await list()).toEqual([main]);
+			if (!session) {
+				await send('Separately verify the upgrade guide and report the results.');
+				await expect(widget.locator('.ash-chat-workflow-notice')).toHaveCount(2);
+				const records = await list();
+				expect(records).toHaveLength(1);
+				expect(records[0].workflowId).toBe(main.workflowId);
+				expect(records[0].definition.targets).toHaveLength(2);
+			}
+		} finally {
+			await close();
+		}
+	});
+}

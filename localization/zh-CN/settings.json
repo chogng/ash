@@ -453,6 +453,7 @@
     "toolCatalog.tool.set_thread_archived": "归档或恢复任务。",
     "toolCatalog.tool.list_projects": "列出可访问的项目。",
     "toolCatalog.tool.propose_workflow_task": "在工作流主对话中提出任务建议，等待用户确认。",
+    "toolCatalog.tool.start_background_task": "在后台处理独立任务，并将结果带回当前对话。",
     "toolCatalog.tool.automation_delete": "删除自动化任务。",
     "toolCatalog.tool.automation_list": "列出已配置的自动化任务。",
     "toolCatalog.tool.automation_run": "立即运行一次自动化任务。",

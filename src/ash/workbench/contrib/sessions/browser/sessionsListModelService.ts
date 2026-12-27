@@ -3,9 +3,10 @@ import { SessionsWindowScopeController } from './views/sessionsWindowScopeContro
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
-import type { Event } from '../../../../base/common/event.js';
+import { Event } from '../../../../base/common/event.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IConversationTaskResults } from './chat/conversationTaskResults.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { IViewNotificationOptions } from '../../../browser/parts/views/viewNotification.js';
 import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../../../services/sessions/common/sessionsListStorage.js';
@@ -160,7 +161,9 @@ export class SessionsListModelService implements ISessionsListModelService {
 		this.trees.get(mode)?.navigate(target);
 	}
 
-	constructor(@IStorageService private readonly storage: IStorageService) {
+	private readonly workerSessions?: IObservable<ReadonlySet<string>>;
+
+	constructor(@IStorageService private readonly storage: IStorageService, @IInstantiationService services?: IInstantiationService) {
 		for (const key of [sortModeKey, sortDirectionKey, groupingKey]) storage.remove(key, StorageScope.PROFILE);
 		for (const key of storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE)) {
 			if (key.startsWith('sessions.list.chat.collapsed.') || key.startsWith('sessions.list.code.collapsed.')) {
@@ -176,6 +179,8 @@ export class SessionsListModelService implements ISessionsListModelService {
 				listener.call(thisArgs);
 			}
 		}, undefined, disposables);
+		this.workerSessions = services?.getOptional(IConversationTaskResults)?.workerSessions;
+		if (this.workerSessions) this.onDidChange = Event.any(this.onDidChange, Event.map(this.workerSessions.onDidChange, () => undefined));
 	}
 
 	getSort(mode: SessionsListMode): { readonly field: SessionSortMode; readonly direction: SessionSortDirection; } {
@@ -286,6 +291,7 @@ export class SessionsListModelService implements ISessionsListModelService {
 
 	isSessionListed(session: SessionListIdentity, needsAttention = false): boolean {
 		if (session.source !== 'automation') {
+			if (this.workerSessions?.get().has(session.sessionId)) return needsAttention || this.isSessionPinned(session);
 			return needsAttention || !this.storage.getBoolean(discussionRunPrefix + session.sessionId, StorageScope.PROFILE, false) || this.isSessionPinned(session);
 		}
 		const override = this.getAutomationSessionOverride(session);

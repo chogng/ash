@@ -1,4 +1,11 @@
 import { needsDecision, stepStatus, verificationLines } from './workflowSteps.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun } from '../../../../base/common/observable.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import type { IConversationTaskResults } from '../../../../workbench/contrib/sessions/browser/chat/conversationTaskResults.js';
+import { WorkflowActions } from './workflowActions.js';
+import { isBackgroundWorkflow, IWorkflowCatalog } from './workflowCatalog.js';
 import { localize } from '../../../../nls.js';
 import type { WorkflowActivity, WorkflowRecord, WorkflowReport, WorkflowTarget } from '../../../../platform/workflows/common/workflowService.js';
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
@@ -10,6 +17,44 @@ function status(report: WorkflowReport): string {
 		case 'interrupted': return localize('workflow.stopped', 'Interrupted');
 		case 'waitingForApproval': return localize('workflow.approval', 'Approval required');
 		default: return localize('workflow.input', 'Input needed');
+	}
+}
+
+export class ConversationTaskResults implements IConversationTaskResults {
+	readonly workerSessions;
+
+	constructor(
+		@IWorkflowCatalog private readonly workflows: IWorkflowCatalog,
+		@IInstantiationService private readonly services: IInstantiationService,
+	) {
+		this.workerSessions = workflows.records.map(records => new Set(records.filter(isBackgroundWorkflow).flatMap(record =>
+			record.definition.targets.flatMap(target => target.type === 'session' ? [target.sessionId] : []))));
+	}
+
+	watch(sessionId: string, threadId: string, receive: (results: readonly IChatListItem[]) => void) {
+		const store = new DisposableStore();
+		const watch = store.add(new MutableDisposable());
+		let previous: WorkflowRecord | undefined;
+		store.add(autorun(reader => {
+			const main = this.workflows.records.read(reader).find(record =>
+				record.sessionId === sessionId && record.threadId === threadId && isBackgroundWorkflow(record));
+			if (previous?.revision === main?.revision) return;
+			previous = main;
+			watch.clear();
+			if (!main) return receive([]);
+			watch.value = this.workflows.watch(main, activity => {
+				receive([...activity.reports].reverse().map(report => ({
+					type: 'workflowNotice', id: JSON.stringify([main.workflowId, report.target, report.turnId]),
+					text: report.status === 'completed' && report.excerpt ? report.excerpt : [status(report), report.excerpt].filter(Boolean).join('\n'),
+					timestamp: report.updatedAt, transient: false,
+					noticeAction: {
+						label: localize('workflow.source', 'Open task'),
+						run: () => this.services.createInstance(WorkflowActions).openTask(report.target).catch(error => this.services.get(INotificationService).error(error)),
+					},
+				})));
+			});
+		}));
+		return store;
 	}
 }
 
@@ -27,18 +72,18 @@ export function withWorkflowInbox(items: readonly IChatListItem[], main: Workflo
 	if (!decisions.length && !activity.reports.length && !activity.pending.length && !activity.proposals.length && !items.some(item => mergeWake(item) || helpWake(item) || reviewWake(item) || queuedWake(item))) return items;
 	const result = items.map((item): IChatListItem => {
 		if (mergeWake(item)) {
-			const text = localize('workflow.mergeWake', 'Workflow requested confirmation to merge a pull request');
+			const text = localize('workflow.mergeWake', 'Confirmation requested to merge a pull request');
 			return item.type === 'queuedMessage' ? { ...item, text } : { type: 'workflowNotice', id: item.id, timestamp: item.timestamp, transient: item.transient, text };
 		}
 		if (helpWake(item)) {
-			const text = localize('workflow.helpWake', 'Workflow stopped for review after verification');
+			const text = localize('workflow.helpWake', 'Task paused for review after verification');
 			return item.type === 'queuedMessage' ? { ...item, text } : { type: 'workflowNotice', id: item.id, timestamp: item.timestamp, transient: item.transient, text };
 		}
 		if (reviewWake(item)) return {
 			type: 'workflowNotice', id: item.id, timestamp: item.timestamp, transient: item.transient,
-			text: localize('workflow.reviewWake', 'Workflow requested confirmation after acceptance'),
+			text: localize('workflow.reviewWake', 'Task accepted. Confirmation requested for the follow-up.'),
 		};
-		if (queuedWake(item)) return { ...item, text: localize('workflow.reviewQueued', 'Workflow confirmation request') };
+		if (queuedWake(item)) return { ...item, text: localize('workflow.reviewQueued', 'Follow-up awaiting confirmation') };
 		return item;
 	});
 	for (const report of [...activity.reports].reverse()) {

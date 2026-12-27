@@ -1165,6 +1165,47 @@ async fn workflow_links_existing_work_without_dispatching_or_moving_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workflow_background_tasks_require_a_live_authorized_turn() {
+    use app_tools::AppToolHost;
+    let fixture = Fixture::new().await;
+    let root = fixture.start_root("ordinary").await;
+    let server = &fixture.server;
+    let catalog = server.projects.as_ref().unwrap().workflows().unwrap();
+    assert_eq!(
+        server
+            .workflow_tool(&root.session_id, &root.thread_id)
+            .await,
+        Some("start_background_task")
+    );
+    assert_eq!(
+        server
+            .workflow_tool(
+                &root.session_id,
+                &ash_protocol::ThreadId::new("other").unwrap()
+            )
+            .await,
+        None
+    );
+    let context = app_tools::AppToolContext {
+        session_id: root.session_id,
+        thread_id: root.thread_id,
+        turn_id: ash_protocol::TurnId::new("stale").unwrap(),
+        call_id: ash_protocol::ToolCallId::new("call").unwrap(),
+    };
+    let rejected = server
+        .execute_async(
+            app_tools::AppToolOperation::StartBackgroundTask {
+                objective: "Verify the build".into(),
+            },
+            &context,
+            &ash_async_utils::CancellationSource::new().token(),
+        )
+        .await;
+    assert!(matches!(rejected, Err(core_api::CoreError::Policy(_))));
+    assert!(catalog.list().await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workflow_proposals_require_confirmation_and_reports_follow_the_confirmed_turn() {
     use app_tools::AppToolHost;
     use serde_json::json;
@@ -1212,6 +1253,12 @@ async fn workflow_proposals_require_confirmation_and_reports_follow_the_confirme
     .await;
     let main: ash_protocol::WorkflowRecord =
         serde_json::from_value(created["result"].clone()).unwrap();
+    assert_eq!(
+        server
+            .workflow_tool(&main.session_id, &main.thread_id)
+            .await,
+        Some("propose_workflow_task")
+    );
     let mut context = app_tools::AppToolContext {
         session_id: main.session_id.clone(),
         thread_id: main.thread_id.clone(),

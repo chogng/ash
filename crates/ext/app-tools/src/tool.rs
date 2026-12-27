@@ -223,6 +223,9 @@ pub enum AppToolOperation {
         archived: bool,
     },
     ListProjects {},
+    StartBackgroundTask {
+        objective: String,
+    },
     ProposeWorkflowTask {
         route: ash_protocol::WorkflowRoute,
         objective: String,
@@ -434,7 +437,8 @@ impl AppToolService {
             AppToolOperation::EditBoundCanvas { revision, edits } => {
                 artifacts::validate(revision, edits)?
             }
-            AppToolOperation::ProposeWorkflowTask { objective, .. } => bounded(objective, 4000)?,
+            AppToolOperation::ProposeWorkflowTask { objective, .. }
+            | AppToolOperation::StartBackgroundTask { objective } => bounded(objective, 4000)?,
             AppToolOperation::TasksList { directory }
             | AppToolOperation::TasksDescribe { directory, .. }
             | AppToolOperation::TasksRun { directory, .. }

@@ -1,4 +1,5 @@
 import { getSessionById, type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
+import { IConversationTaskResults } from './conversationTaskResults.js';
 import { SessionEditorHost } from '../../../../services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from './sessionModelSelection.js';
 import { sameModel } from '../../../chat/browser/widget/input/chatInputModelUtils.js';
@@ -338,6 +339,22 @@ export class ChatWidgetModel extends Disposable {
 			this.transcriptRevision = 0;
 			this.historyBoundary = undefined;
 		}));
+		const results = services?.getOptional(IConversationTaskResults);
+		if (results) {
+			const watcher = this._register(new MutableDisposable());
+			let current: string | undefined;
+			this._register(this.onDidChange(() => {
+				const thread = this.supportsCommandTerminals ? this.thread : undefined;
+				if (current === thread?.threadId) return;
+				current = thread?.threadId;
+				this.taskResults = [];
+				watcher.clear();
+				if (thread) watcher.value = results.watch(thread.sessionId, thread.threadId, items => {
+					this.taskResults = items;
+					this.notifyPresentationChanged();
+				});
+			}));
+		}
 		if (this.initializeInConstructor) void this.initialize();
 	}
 
@@ -654,6 +671,8 @@ export class ChatWidgetModel extends Disposable {
 		return this.supportsChatCreation || this.isCodeConversation;
 	}
 
+	private taskResults: readonly IChatListItem[] = [];
+
 	get items(): readonly IChatListItem[] {
 		const thread = this._thread;
 		const latestTurnId = thread?.turns.at(-1)?.turnId;
@@ -706,6 +725,14 @@ export class ChatWidgetModel extends Disposable {
 			});
 		}
 		if (thread) transcript = this.withInlineFollowUps(transcript, thread);
+		if (this.taskResults.length) {
+			const entries = [...transcript];
+			for (const result of this.taskResults) {
+				const next = entries.findIndex(entry => entry.type === 'userMessage' && (entry.timestamp ?? 0) > (result.timestamp ?? 0));
+				entries.splice(next < 0 ? entries.length : next, 0, result);
+			}
+			transcript = entries;
+		}
 		if (thread && this.resourceProtection) {
 			transcript = this.resourceProtection.withStops(transcript, thread.sessionId, thread.threadId,
 				thread.status === 'archived' || this.canRestoreArchivedSession || this.configuration.getValue<boolean>(ChatAIDisabledSettingId) === true);

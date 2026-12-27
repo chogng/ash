@@ -153,7 +153,7 @@ test('Workflow schedules require a negotiated host and read delivery receipts wi
 		},
 	} as unknown as AppServerProtocolClient);
 	await service.list();
-	await assert.rejects(service.save('plan', 0, definitions, 'enabled'), /workflow schedules/);
+	await assert.rejects(service.save('plan', 0, definitions, 'enabled'), /scheduled delivery/);
 	contracts.workflowSchedules = { version: 1 };
 	await service.list();
 	await service.runs('plan');
@@ -162,7 +162,7 @@ test('Workflow schedules require a negotiated host and read delivery receipts wi
 		sessionId: 'main', threadId: 'main', turnId: null, status: 'completed', message: null,
 		workflowTarget: { type: 'session', sessionId: 'main', threadId: 'main' },
 	});
-	assert.match(result.output, /Delivered/);
+	assert.match(result.output, /Delivered\. Open the chat/);
 	assert.deepEqual(result.files, []);
 	assert.deepEqual(calls, [{ includeChat: true }, { includeChat: true, includeWorkflows: true }, { id: 'plan', limit: 50, includeWorkflows: true }]);
 });

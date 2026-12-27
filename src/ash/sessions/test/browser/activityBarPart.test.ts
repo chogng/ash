@@ -88,6 +88,12 @@ test('Discussions is the only registered entry for Bots and Collab in the Agent 
 	}
 });
 
+test('the Agent Window has no standalone workflow commands', () => {
+	for (const id of ['sessions.open.workflows', 'sessions.newWorkflow', 'sessions.scheduleWorkflow']) {
+		assert.equal(CommandsRegistry.getCommand(id), undefined, id);
+	}
+});
+
 test('Sessions owns Prompt authoring command registration until its contribution host closes', async () => {
 	const { WorkbenchContributionsRegistry, WorkbenchPhase } = await import('../../../workbench/common/contributions.js');
 	const { CommandsRegistry } = await import('../../../platform/commands/common/commands.js');
@@ -311,8 +317,14 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 	using menuServices = registerMenus(services);
 	const contexts = services.get(IContextKeyService);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
-	storage.store('sessions.sidebar.layout.chat', JSON.stringify({ order: ['sessions.customizeSidebar', 'sessions.open.customize', 'sessions.newSession'], overrides: { 'sessions.newSession': false, 'sessions.customizeSidebar': false, 'sessions.open.projects': false } }), StorageScope.PROFILE, StorageTarget.USER);
-	storage.store('sessions.sidebar.layout.code', JSON.stringify({ order: ['sessions.open.discussions'], overrides: { 'sessions.open.discussions': true } }), StorageScope.PROFILE, StorageTarget.USER);
+	storage.store('sessions.sidebar.layout.chat', JSON.stringify({
+		order: ['sessions.customizeSidebar', 'sessions.open.workflows', 'sessions.open.customize', 'sessions.newSession'],
+		overrides: { 'sessions.newSession': false, 'sessions.customizeSidebar': false, 'sessions.open.projects': false, 'sessions.open.workflows': true },
+	}), StorageScope.PROFILE, StorageTarget.USER);
+	storage.store('sessions.sidebar.layout.code', JSON.stringify({
+		order: ['sessions.open.workflows', 'sessions.open.discussions'],
+		overrides: { 'sessions.open.workflows': true, 'sessions.open.discussions': true },
+	}), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-activity-item')].map(button => button.textContent);
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts', 'More']);

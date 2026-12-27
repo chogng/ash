@@ -1,10 +1,10 @@
 {
   "ash": {
-    "automations.workflowUnavailable": "当前宿主不支持工作流计划。",
-    "automations.deliveryReceived": "已投递到工作流。打开工作流可查看进度和结果。",
+    "automations.workflowUnavailable": "当前宿主不支持向此目标定时投递。",
+    "automations.deliveryReceived": "任务已投递。打开聊天可查看进度和结果。",
     "workflow.stepConflict": "后续任务已存在或结果发生变化，请查看最新任务后再操作。",
-    "workflow.dispatchConflict": "任务、团队或工作流已变更，或目录正忙。请刷新后再派工。",
-    "workflow.conflict": "工作流已在其他窗口中更新。请查看最新任务后重试。",
+    "workflow.dispatchConflict": "任务或团队已变更，或目录正忙。请刷新后再派工。",
+    "workflow.conflict": "任务已在其他窗口中更新。请查看更改后重试。",
     "sessionDesktop.name": "会话桌面",
     "sessionDesktop.enabled": "为支持桌面预览的会话显示桌面。会话支持交互时可使用键盘和鼠标操作。",
     "sessionPorts.name": "云沙箱端口",

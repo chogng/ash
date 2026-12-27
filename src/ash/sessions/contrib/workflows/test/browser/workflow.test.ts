@@ -3,11 +3,13 @@ import { suite, test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { constObservable } from '../../../../../base/common/observable.js';
+import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import type { IChatListItem } from '../../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import type { SymphonyConversation } from '../../../../../platform/symphony/common/symphonyService.js';
 import type { WorkflowRecord, WorkflowStep, WorkflowTarget } from '../../../../../platform/workflows/common/workflowService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
-import { withWorkflowInbox } from '../../browser/workflowInbox.js';
+import { ConversationTaskResults, withWorkflowInbox } from '../../browser/workflowInbox.js';
 import { workflowIssueOptions, workflowScheduleLabel } from '../../browser/workflowSchedule.js';
 import { mainWorkflow, WorkflowCatalog } from '../../browser/workflowCatalog.js';
 import { checkLabel, needsDecision, reportTemplate, stepActionLabel, stepRoute, stepStatus, validReportPath, verificationLines, workflowPrUrl } from '../../browser/workflowSteps.js';
@@ -41,6 +43,34 @@ suite('Workflows', () => {
 		assert.equal(mainWorkflow([main], task), undefined);
 		assert.equal(mainWorkflow([main], { ...main, threadId: 'fork' }), undefined);
 		assert.equal(mainWorkflow([main], undefined), undefined);
+	});
+
+	test('automatic work leaves the overview closed and returns decisions to its own conversation', async () => {
+		const automatic = { ...main, workflowId: 'auto:' + 'a'.repeat(64) };
+		assert.equal(mainWorkflow([automatic], automatic), undefined);
+		using changes = new Emitter<void>();
+		using tasks = new Emitter<string | undefined>();
+		const workflows = {
+			onDidChange: changes.event, list: async () => [automatic], write: async () => assert.fail(), tasks: {
+				onDidChangeTask: tasks.event,
+				activity: async () => ({
+					reports: [{ target: task, turnId: 'one', status: 'waitingForApproval', updatedAt: 10, excerpt: '' }],
+					proposals: [], pending: [],
+				}),
+				dispatch: async () => assert.fail(), dismiss: async () => assert.fail(),
+			}
+		};
+		using catalog = new WorkflowCatalog({ workflows }, { error: () => assert.fail() });
+		const results = new ConversationTaskResults(catalog, {} as IInstantiationService);
+		const received = new DeferredPromise<readonly IChatListItem[]>();
+		using unrelated = results.watch(main.sessionId, 'other', () => assert.fail());
+		using watch = results.watch(main.sessionId, main.threadId, items => void received.complete(items));
+		const items = await received.p;
+		assert.equal(items.length, 1);
+		assert.equal(items[0].text, 'Approval required');
+		assert.equal(items[0].noticeAction?.label, 'Open task');
+		assert.deepEqual([...results.workerSessions.get()], ['task']);
+		assert.equal(catalog.activity.get(), undefined);
 	});
 
 	test('projects a queued issue before a session exists and keeps the same link across publication', () => {
@@ -104,7 +134,7 @@ suite('Workflows', () => {
 		assert.equal(withWorkflowInbox(transcript, main, { ...activity, reports: [] }, () => '', async () => { }, async () => { }), transcript);
 	});
 
-	test('the host review wake is attributed to the workflow even after the decision closes', () => {
+	test('a host review request remains a task notice after the decision closes', () => {
 		const user = { type: 'userMessage' as const, id: 'request', text: 'same text', transient: false, requestClientId: 'user' };
 		const wake = { ...user, id: 'wake', requestClientId: 'workflow:review:command' };
 		const reply = { ...wake, type: 'agentMessage' as const, id: 'reply' };
@@ -112,7 +142,7 @@ suite('Workflows', () => {
 			() => assert.fail(), async () => assert.fail(), async () => assert.fail());
 		assert.equal(result[0], user);
 		assert.equal(result[1].type, 'workflowNotice');
-		assert.equal(result[1].text, 'Workflow requested confirmation after acceptance');
+		assert.equal(result[1].text, 'Task accepted. Confirmation requested for the follow-up.');
 		assert.equal(result[2], reply);
 	});
 
@@ -193,7 +223,7 @@ suite('Workflows', () => {
 		const wake = { type: 'userMessage' as const, id: 'wake', text: 'internal', transient: false, requestClientId: 'workflow:merge:123' };
 		const items = withWorkflowInbox([wake], main, { reports: [], proposals: [], pending: [], steps: [review] },
 			() => assert.fail(), async () => assert.fail(), async () => assert.fail());
-		assert.match(items[0].text, /confirmation to merge/);
+		assert.match(items[0].text, /Confirmation requested to merge/);
 		assert.match(items[1].text, /team\/repo #7 · fix → main/);
 		assert.match(items[1].text, /perf.yml · Run 42 · Attempt 2 · ash-retest · #51/);
 		assert.match(items[1].text, /Measured p95 1499 ms/);
@@ -256,7 +286,7 @@ suite('Workflows', () => {
 			const items = withWorkflowInbox([wake], main, { reports: [], proposals: [], pending: [], steps: [stopped] },
 				() => assert.fail(), async () => assert.fail(), async () => assert.fail());
 			assert.equal(items[0].type, 'workflowNotice');
-			assert.doesNotMatch(items[0].text, /internal|confirmation after acceptance/);
+			assert.doesNotMatch(items[0].text, /internal|Confirmation requested/);
 			assert.ok(items[1].text.includes(stepStatus(stopped)));
 		}
 	});

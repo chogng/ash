@@ -14,7 +14,7 @@ use super::ToolGeneration;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ArtifactScope<'a> {
-    pub(crate) workflow_main: bool,
+    pub(crate) workflow_tool: Option<&'static str>,
     pub(crate) intent: Option<&'a ArtifactIntent>,
     pub(crate) session: Option<&'a ash_protocol::SessionId>,
     pub(crate) thread: Option<&'a ash_protocol::ThreadId>,

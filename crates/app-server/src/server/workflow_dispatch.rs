@@ -1,4 +1,4 @@
-//! The product host confirms one suggestion at a time. Execution and approval stay with
+//! The product host admits each dispatch. Execution and approval stay with
 //! the existing Session, TeamRun and Symphony owners, including on receipt recovery.
 use super::AppServer;
 use super::ConnectionState;
@@ -55,22 +55,6 @@ pub(super) fn command_for(command: &CommandId, name: &str) -> CommandId {
 }
 
 impl AppServer {
-    pub(super) async fn is_workflow_main(&self, session: &SessionId, thread: &ThreadId) -> bool {
-        let Some(catalog) = self
-            .projects
-            .as_ref()
-            .and_then(|projects| projects.workflows())
-        else {
-            return false;
-        };
-        catalog
-            .for_session(session)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|main| main.thread_id == *thread)
-    }
-
     pub(super) async fn workflow_activity(
         &self,
         connection: &ConnectionState,
@@ -127,11 +111,23 @@ impl AppServer {
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let request: WorkflowDispatch = decode(params)?;
-        if connection.is_initialized()
-            && super::workflow_steps::is_step_command(&request.command_id)
+        if request.command_id.as_str().starts_with("background:")
+            || (connection.is_initialized()
+                && super::workflow_steps::is_step_command(&request.command_id))
         {
             return Err(invalid());
         }
+        self.dispatch_workflow_request(connection, request, None, cancellation)
+            .await
+    }
+
+    pub(super) async fn dispatch_workflow_request(
+        &self,
+        connection: &ConnectionState,
+        mut request: WorkflowDispatch,
+        parent: Option<&core_api::TurnView>,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
         let processor = self.workflow_processor();
         let catalog = processor.catalog(connection)?;
         let main = catalog
@@ -140,6 +136,15 @@ impl AppServer {
             .map_err(error)?
             .ok_or_else(invalid)?;
         let activity = catalog.activity(&main.workflow_id).await.map_err(error)?;
+        if parent.is_some() {
+            // A tool retry has the original call identity, even after finish advanced the revision.
+            request.expected_revision = activity
+                .pending
+                .iter()
+                .chain(activity.dispatched.iter().map(|(request, _)| request))
+                .find(|previous| previous.command_id == request.command_id)
+                .map_or(main.revision, |previous| previous.expected_revision);
+        }
         if let Some((previous, target)) = activity
             .dispatched
             .iter()
@@ -259,7 +264,17 @@ impl AppServer {
             }
             WorkflowDestination::Session { root, team, .. } => {
                 let folder = root.as_deref().map(std::path::Path::new);
-                if let Some(folder) = folder
+                if parent.is_some() {
+                    if owner.execution_target
+                        != folder.map(|path| SessionExecutionTarget::Local {
+                            root: path.to_owned(),
+                        })
+                        || team.is_some()
+                        || cancellation.is_cancelled()
+                    {
+                        return Err(invalid());
+                    }
+                } else if let Some(folder) = folder
                     && !project
                         .as_ref()
                         .is_some_and(|p| p.folder_paths().any(|path| path == folder))
@@ -299,7 +314,9 @@ impl AppServer {
                     .create_session(SessionCreateParams {
                         command_id: step(&request, "session"),
                         title,
-                        access: if execution_target.is_some() {
+                        access: if parent.is_some() {
+                            owner.access
+                        } else if execution_target.is_some() {
                             SessionAccess::Workspace
                         } else {
                             SessionAccess::Profile
@@ -365,6 +382,15 @@ impl AppServer {
                                 .map_or(TurnModelSelection::Current, TurnModelSelection::Explicit),
                         )
                         .await?;
+                } else if let Some(parent) = parent {
+                    self.start_background_turn(
+                        &request,
+                        &session_id,
+                        &thread_id,
+                        parent,
+                        cancellation,
+                    )
+                    .await?;
                 } else {
                     self.deliver_workflow_input(
                         connection,

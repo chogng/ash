@@ -1085,6 +1085,17 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
 }
 
 impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer {
+    async fn start_background_task(
+        &self,
+        context: &app_tools::AppToolContext,
+        parent: &core_api::TurnView,
+        objective: String,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<serde_json::Value, super::RpcError> {
+        self.dispatch_background_task(context, parent, objective, cancellation)
+            .await
+    }
+
     async fn record_pull_request_artifact(
         &self,
         context: &app_tools::AppToolContext,

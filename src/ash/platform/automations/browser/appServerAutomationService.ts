@@ -58,7 +58,7 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 			throw new Error(localize('automations.effortUnavailable', 'Update the connected host to set reasoning effort for scheduled tasks.'));
 		}
 		if (definition.session.type === 'workflow' && !this.supportsWorkflowSchedules) {
-			throw new Error(localize('automations.workflowUnavailable', 'This host does not support workflow schedules.'));
+			throw new Error(localize('automations.workflowUnavailable', 'This host does not support scheduled delivery to this destination.'));
 		}
 		if (definition.session.type === 'newChat' && !this.supportsChatSchedules) {
 			return Promise.reject(new Error(localize('automations.chatHostUnavailable', 'Chat schedules require a connected host that supports them.')));
@@ -97,7 +97,7 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 
 	public async readResult(run: AutomationRun): Promise<AutomationRunResult> {
 		if (run.definition.session.type === 'workflow') {
-			const output = run.workflowTarget ? localize('automations.deliveryReceived', 'Delivered to the workflow. Open it to check progress and review the result.') : run.message ?? '';
+			const output = run.workflowTarget ? localize('automations.deliveryReceived', 'Delivered. Open the chat to check progress and review the result.') : run.message ?? '';
 			return { output, files: [] };
 		}
 		if (!run.sessionId || !run.threadId || !run.turnId) return { output: '', files: [] };

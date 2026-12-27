@@ -766,6 +766,27 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
 }
 
 #[test]
+fn background_tasks_accept_only_a_bounded_objective() {
+    let start = |args| AppToolService::operation(&call("start_background_task", args));
+    assert!(matches!(
+        start(json!({"objective":"Verify the release build"})),
+        Ok(AppToolOperation::StartBackgroundTask { .. })
+    ));
+    for field in [
+        "project_id",
+        "root",
+        "approval_mode",
+        "session_id",
+        "route",
+        "model",
+    ] {
+        assert!(start(json!({"objective":"Run", (field):"override"})).is_err());
+    }
+    assert!(start(json!({"objective":"  "})).is_err());
+    assert!(start(json!({"objective":"a".repeat(4001)})).is_err());
+}
+
+#[test]
 fn workflow_proposals_cannot_select_an_execution_target_or_auto_confirm() {
     let proposal = |args| AppToolService::operation(&call("propose_workflow_task", args));
     assert!(matches!(
