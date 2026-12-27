@@ -22,9 +22,8 @@ import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import type { CatalogFilterToolbar } from '../../../browser/ui/catalogFilterToolbar.js';
-import { createCatalogMenuButton } from '../../../browser/ui/catalogPage.js';
 import { LibraryCardWidget, type LibraryCardOptions } from '../../library/browser/libraryCardWidget.js';
+import { createLibraryMenuButton, type LibraryCatalogToolbar } from '../../library/browser/libraryCatalogToolbar.js';
 import { bindAssetCardActions } from './assetCardActions.js';
 import { AssetCollectionsView } from './assetCollectionsView.js';
 import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';
@@ -32,7 +31,7 @@ import './savedAssetsView.css';
 
 type Filter = 'all' | SavedAsset['kind'];
 interface Catalog {
-	readonly toolbar: CatalogFilterToolbar;
+	readonly toolbar: LibraryCatalogToolbar;
 	readonly scope: HTMLElement;
 	readonly search: SessionsSearchBox;
 	readonly tools: HTMLElement;
@@ -184,7 +183,7 @@ export class SavedAssetsView extends Disposable {
 		const doc = this.root.ownerDocument;
 		const files = h(doc, 'input', { properties: { type: 'file', multiple: true, hidden: true } });
 		bar.append(files);
-		const trigger = this._register(createCatalogMenuButton(actions, localize('sessions.assets.add', 'Add')));
+		const trigger = this._register(createLibraryMenuButton(actions, localize('sessions.assets.add', 'Add')));
 		const importFiles: IAction = {
 			id: 'sessions.assets.import', label: localize('sessions.assets.import', 'Import files'), icon: Lxicon.upload,
 			tooltip: '', enabled: true, run: () => files.click(),

@@ -1,6 +1,3 @@
-import { ToolbarSearchActionViewItem } from '../../../../browser/ui/toolbarSearchActionViewItem.js';
-import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
 import { textMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -19,6 +16,9 @@ import type { IContextKeyService } from '../../../../../platform/contextkey/brow
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { bindProjectMenuContext, ProjectCatalogCanCreateContext, ProjectCatalogCommands, type ProjectCatalogTarget, ProjectSortContext, type SidebarProjectMenuTarget } from '../../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import type { ProjectSortOrder } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { createCatalogPage } from '../../../../browser/parts/catalogPage.js';
+import { CatalogSearchActionViewItem } from '../../../../browser/parts/catalogToolbar.js';
 import '../media/projectsList.css';
 
 const restoreButtonSelector = 'button[data-project-control^="restore:"]:not(:disabled)';
@@ -82,7 +82,7 @@ export class ProjectCatalog extends Disposable {
 		this.canCreate = ProjectCatalogCanCreateContext.bindTo(this.context);
 		this.sortOrder = ProjectSortContext.bindTo(this.context);
 		const field = this._register(new SessionsSearchBox(page.toolbar, localize('projects.search', 'Search projects'), { variant: 'expandable' }));
-		let search: ToolbarSearchActionViewItem;
+		let search: CatalogSearchActionViewItem;
 		const target: ProjectCatalogTarget = {
 			search: () => { search.setExpanded(true); search.focus(); },
 			sort: actions.sort,
@@ -95,7 +95,7 @@ export class ProjectCatalog extends Disposable {
 			menuOptions: { arg: target },
 			actionViewItemProvider: (action, options) => {
 				if (action.id === ProjectCatalogCommands.search) {
-					return search = new ToolbarSearchActionViewItem(action, { ...options, iconOnly: true }, field, localize('customize.closeSearch', 'Close search'));
+					return search = new CatalogSearchActionViewItem(action, { ...options, iconOnly: true }, field, localize('customize.closeSearch', 'Close search'));
 				}
 				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ProjectSort) {
 					return new SubmenuEntryActionViewItem(action, {

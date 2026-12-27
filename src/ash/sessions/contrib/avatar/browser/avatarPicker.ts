@@ -1,54 +1,21 @@
-import './avatar.css';
-import { addDisposableListener, h } from '../../../base/browser/dom.js';
-import { Button } from '../../../base/browser/ui/button/button.js';
-import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
-import { SegmentedControl } from '../../../base/browser/ui/segmentedControl/segmentedControl.js';
-import type { CancellationToken } from '../../../base/common/cancellation.js';
-import type { Icon } from '../../../base/common/icon.js';
-import { DisposableStore } from '../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../base/common/lxicons.js';
-import { localize, localize2 } from '../../../nls.js';
-import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../workbench/browser/parts/dialogs/dialog.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
+import type { CancellationToken } from '../../../../base/common/cancellation.js';
+import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { renderAvatar } from './avatar.js';
 import { AvatarGallery } from './avatarGallery.js';
-import { avatarId, avatarPreset, collections, paintPreset, type AvatarPreset, type AvatarStyle } from './avatarPresets.js';
-
-const portraits = [
-	['🦉', localize2('sessions.bots.owl', 'Owl')], ['🦊', localize2('sessions.bots.fox', 'Fox')],
-	['🐙', localize2('sessions.bots.octopus', 'Octopus')], ['🐼', localize2('sessions.bots.panda', 'Panda')],
-	['🐱', localize2('sessions.bots.cat', 'Cat')], ['🐳', localize2('sessions.bots.whale', 'Whale')],
-	['🌙', localize2('sessions.bots.moon', 'Moon')], ['🪴', localize2('sessions.bots.plant', 'Plant')],
-] as const;
+import { avatarId, avatarPreset, collections, portraits, type AvatarPreset, type AvatarStyle } from './avatarPresets.js';
+import './media/avatarPicker.css';
 
 export const maxAvatarSizeMB = 10;
 export const changeAvatarLabel = localize2('sessions.bots.changeAvatar', 'Change avatar');
 export const chooseAvatarLabel = localize2('sessions.profile.chooseAvatar', 'Choose an avatar');
 export const resetAvatarLabel = localize2('sessions.bots.resetAvatar', 'Use default');
-
-/** Only presets and bounded, locally encoded thumbnails are accepted from profile storage. */
-export function parseAvatar(value: string | undefined): string | undefined {
-	return value && (avatarPreset(value) || portraits.some(([symbol]) => symbol === value)
-		|| value.length <= 32768 && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/u.test(value)) ? value : undefined;
-}
-
-export function renderAvatar(element: HTMLElement, avatar: string | undefined, fallback: Icon | string): void {
-	element.classList.add('ash-sessions-avatar');
-	element.classList.toggle('has-initial', !avatar && typeof fallback === 'string');
-	element.replaceChildren();
-	delete element.dataset.portrait;
-	if (!avatar) {
-		if (typeof fallback === 'string') element.textContent = fallback;
-		else appendIcon(fallback, element);
-	} else if (avatar.startsWith('data:')) element.append(h(element.ownerDocument, 'img', { properties: { src: avatar, alt: '' } }));
-	else {
-		const preset = avatarPreset(avatar);
-		if (preset) {
-			const art = h(element.ownerDocument, 'span', { attributes: { 'aria-hidden': 'true' } });
-			paintPreset(art, preset);
-			element.append(art);
-		} else element.dataset.portrait = avatar;
-	}
-}
 
 export function createAvatarUpload(
 	parent: HTMLElement, lifetime: DisposableStore, onSelect: (avatar: string) => void, setBusy: (busy: boolean) => void,

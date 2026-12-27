@@ -62,7 +62,7 @@ import { ILifecycleService } from '../../../../src/ash/workbench/services/lifecy
 import { IViewDescriptorService, WorkbenchViewRegistry } from '../../../../src/ash/workbench/common/views.js';
 import { ViewDescriptorService } from '../../../../src/ash/workbench/services/views/browser/viewDescriptorService.js';
 import { contributionIds } from '../../browser/editor.js';
-import '../../../../src/ash/sessions/browser/ui/filterTabs.css';
+import '../../../../src/ash/sessions/browser/media/navigationTabs.css';
 import '../../../../src/ash/base/browser/ui/button/button.css';
 
 const localRasters = new URLSearchParams(location.search).has('localRasters');

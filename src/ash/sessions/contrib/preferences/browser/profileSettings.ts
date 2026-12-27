@@ -17,11 +17,11 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createSettingRow, setSettingRowTitle } from '../../../../workbench/browser/settingRow.js';
 import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
+import { ProfileConfiguration } from '../../../../workbench/contrib/sessions/common/profile.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
-import { changeAvatarLabel, chooseAvatarLabel, createAvatarUpload, maxAvatarSizeMB, pickAvatar, resetAvatarLabel } from '../../../browser/ui/avatar.js';
-import { ProfileConfiguration } from '../../../../workbench/contrib/sessions/common/profile.js';
 import { bindProfileAvatar, readProfileAvatar, setProfileAvatar } from '../../accounts/browser/profileAvatar.js';
+import { changeAvatarLabel, chooseAvatarLabel, createAvatarUpload, maxAvatarSizeMB, pickAvatar, resetAvatarLabel } from '../../avatar/browser/avatarPicker.js';
 
 export function createProfileSettings(instantiation: IInstantiationService, context: SettingsSectionContext): SettingsCompositionModel {
 	const resources = new DisposableStore();

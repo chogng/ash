@@ -4,8 +4,8 @@ import { autorun, observableFromEvent } from '../../../../base/common/observable
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import { parseAvatar, renderAvatar } from '../../../browser/ui/avatar.js';
 import { ProfileConfiguration } from '../../../../workbench/contrib/sessions/common/profile.js';
+import { parseAvatar, renderAvatar } from '../../avatar/browser/avatar.js';
 
 const avatarKey = 'sessions.profile.avatar';
 

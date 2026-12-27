@@ -43,14 +43,6 @@
 	max-width: 100%;
 }
 
-.ash-catalog-tools:not([hidden]) {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size120);
-}
-
 .ash-catalog-header > p {
 	flex-basis: 100%;
 	margin: 0;

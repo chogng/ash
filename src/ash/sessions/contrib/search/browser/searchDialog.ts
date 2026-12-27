@@ -1,12 +1,12 @@
-import { SessionsSearchBox } from '../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import './sessionsSearchDialog.css';
-import { h } from '../../../base/browser/dom.js';
-import { Button } from '../../../base/browser/ui/button/button.js';
-import { Dialog } from '../../../base/browser/ui/dialog/dialog.js';
-import { Lxicon } from '../../../base/common/lxicons.js';
-import { localize } from '../../../nls.js';
-import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../workbench/browser/parts/dialogs/dialog.js';
+import { h } from '../../../../base/browser/dom.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { localize } from '../../../../nls.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import './searchDialog.css';
 
 interface SessionsSearchDialogOptions {
 	readonly title: string;
@@ -16,7 +16,7 @@ interface SessionsSearchDialogOptions {
 	readonly hostService?: WorkbenchDialogHost;
 }
 
-/** A search-first dialog; callers own the query behavior and results. */
+/** The dialog owns the search field. Callers provide the results and handle queries. */
 export class SessionsSearchDialog extends Dialog {
 	readonly input: HTMLInputElement;
 

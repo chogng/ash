@@ -51,7 +51,7 @@
 	gap: var(--ash-spacing-size120);
 }
 
-.ash-symphony-issue-fields > .ash-sessions-form-field {
+.ash-symphony-issue-fields > .ash-symphony-form-field {
 	flex: 1 1 7.5em;
 }
 

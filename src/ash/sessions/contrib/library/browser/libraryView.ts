@@ -10,7 +10,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
+import { createCatalogPage } from '../../../browser/parts/catalogPage.js';
 import { getLibraryPages, type ILibraryPage, type LibraryLayout, type LibraryPageDescriptor, type LibraryPageHost } from './libraryPage.js';
 import './library.css';
 

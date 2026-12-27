@@ -11,7 +11,7 @@ import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { changeAvatarLabel, pickAvatar } from '../../../browser/ui/avatar.js';
+import { changeAvatarLabel, pickAvatar } from '../../avatar/browser/avatarPicker.js';
 import type { IBotEntry } from './bot.js';
 import { IBotsViewState } from './botsViewState.js';
 

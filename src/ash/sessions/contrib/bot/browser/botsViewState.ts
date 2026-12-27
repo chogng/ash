@@ -11,7 +11,7 @@ import { getMainChat, type IActiveSessionThread, type ISession } from '../../../
 import { agentRoleKey, chatAgentForRole, getBotRoleMetadata, type RoleBot, userBotConversationKey } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { botDraftId, type BotSessionTarget, type IBotEntry } from './bot.js';
-import { parseAvatar } from '../../../browser/ui/avatar.js';
+import { parseAvatar } from '../../avatar/browser/avatar.js';
 
 export const conversationPrefix = 'sessions.bots.conversation.';
 

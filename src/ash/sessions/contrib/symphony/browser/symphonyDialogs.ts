@@ -4,7 +4,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
-import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
@@ -12,23 +12,99 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { IGitHubService } from '../../../../platform/github/common/githubService.js';
 import type { SymphonyAutomation, SymphonyConversation, SymphonyIssueEditor, SymphonyIssueTarget, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { displayPropertyLabels } from './symphonyDisplay.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { issueTextChanges } from './symphonyIssueActions.js';
 import { labelFetchError, SymphonyLabelPicker } from './symphonyLabelPicker.js';
 import { githubRepositories, githubRepository, ISymphonyService, projectIssues, type SymphonyRepositorySource, syncIntervals } from './symphonyService.js';
-import { SessionsFormDialogs, type FormEffects } from '../../../browser/ui/sessionsFormDialogs.js';
+import './symphonyDialogs.css';
 
-export class SymphonyDialogs extends SessionsFormDialogs {
+interface FormEffects {
+	browse(action: () => Promise<void>): Promise<void>;
+	changed(): void;
+}
+
+export class SymphonyDialogs extends Disposable {
+	private readonly active = this._register(new MutableDisposable<DisposableStore>());
+
 	constructor(
 		@ISymphonyService private readonly symphony: ISymphonyService,
 		@IFileDialogService private readonly files: IFileDialogService,
 		@IGitHubService private readonly github: IGitHubService,
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
-		@IHostService host: IHostService,
-	) { super(host, () => symphony.state.get()); }
+		@IHostService private readonly hostService: IHostService,
+	) { super(); }
+
+	private field(container: HTMLElement, title: string): HTMLLabelElement {
+		const document = container.ownerDocument;
+		const label = h(document, 'label', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, title));
+		container.append(label);
+		return label;
+	}
+
+	private async show(host: HTMLElement, title: string, render: (form: HTMLFormElement, resources: DisposableStore, effects: FormEffects) => {
+		valid(): boolean;
+		dirty(): boolean;
+		primary: { label: string; run(): Promise<boolean>; };
+		secondary?: { label: string; run(): Promise<boolean>; };
+		onBusyChange?(busy: boolean, browsing: boolean): void;
+	}): Promise<boolean> {
+		const state = this.symphony.state;
+		if (this.isDisposed || this.active.value || state.get().loading) return false;
+		const resources = new DisposableStore();
+		this.active.value = resources;
+		const document = host.ownerDocument;
+		const form = h(document, 'form', { className: 'ash-symphony-form' });
+		const error = h(document, 'p', { className: 'ash-symphony-form-error', attributes: { role: 'status' } });
+		let busy: 'browse' | 'submit' | undefined;
+		let saved = false;
+		const content = render(form, resources, {
+			browse: action => perform(async () => { await action(); return false; }, false),
+			changed: () => update(),
+		});
+		form.append(error);
+		const secondary = content.secondary;
+		const dialog = resources.add(createWorkbenchFormDialog(host, title, form, {
+			primaryButton: content.primary.label,
+			secondaryButton: secondary && { label: secondary.label, run: () => void perform(secondary.run) },
+			shouldConfirmDiscard: () => !saved && content.dirty(),
+		}, this.hostService));
+		const primary = dialog.getButton(FormDialogButton.Submit);
+		const dispatch = secondary && dialog.getButton(FormDialogButton.Secondary);
+		const update = () => {
+			dialog.formBusy = !!busy;
+			primary.enabled = content.valid();
+			if (primary.label !== content.primary.label) primary.label = content.primary.label;
+			if (dispatch && secondary) {
+				dispatch.enabled = primary.enabled;
+				if (dispatch.label !== secondary.label) dispatch.label = secondary.label;
+			}
+			content.onBusyChange?.(!!busy, busy === 'browse');
+		};
+		async function perform(action: () => Promise<boolean>, submit = true): Promise<void> {
+			if (busy || (submit && !content.valid())) return;
+			busy = submit ? 'submit' : 'browse';
+			error.textContent = '';
+			update();
+			try {
+				saved = await action();
+				if (submit && !saved) error.textContent = state.get().error ?? '';
+			}
+			catch (cause) { error.textContent = String(cause); }
+			finally { busy = undefined; }
+			if (!form.isConnected) return;
+			update();
+			if (saved) await dialog.requestClose();
+		}
+		resources.add(addDisposableListener(form, 'input', update));
+		resources.add(addDisposableListener(form, 'submit', event => { event.preventDefault(); void perform(content.primary.run); }));
+		update();
+		try { await dialog.show(); return saved; }
+		finally { this.active.clear(); }
+	}
 
 	public editIssueTeam(host: HTMLElement, project: SymphonyProjectRecord): Promise<boolean> {
 		return this.show(host, localize('symphony.issueTeam', 'Issue team'), (form, resources, effects) => {
@@ -48,7 +124,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 	private editTeam(form: HTMLFormElement, resources: DisposableStore, initial: SymphonyProjectRecord, changed: () => void) {
 		const document = form.ownerDocument;
 		const teamLabel = localize('symphony.issueTeam', 'Issue team');
-		const teamField = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, teamLabel));
+		const teamField = h(document, 'div', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, teamLabel));
 		form.append(teamField);
 		const initialTeam = initial.issueTeamId ?? '';
 		const options = () => {
@@ -81,7 +157,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			return { value: () => folders[0].fsPath };
 		}
 		if (folders.length > 1) {
-			const field = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, label));
+			const field = h(document, 'div', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, label));
 			form.append(field);
 			const options = folders.map(folder => ({ value: folder.fsPath, label: folder.fsPath }));
 			const select = resources.add(new SelectBox(field, { ariaLabel: label, presentation: 'field', options }, defaultSelectBoxStyles));
@@ -150,7 +226,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			form.append(h(document, 'p', {}, source.repository));
 			form.append(h(document, 'p', { className: 'ash-symphony-muted' }, source.directory));
 			const select = (label: string, options: { value: string; label: string; }[], value: string) => {
-				const field = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, label));
+				const field = h(document, 'div', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, label));
 				form.append(field);
 				const input = resources.add(new SelectBox(field, { ariaLabel: label, presentation: 'field', options, selectedValue: value }, defaultSelectBoxStyles));
 				resources.add(input.onDidSelect(() => effects.changed()));
@@ -216,7 +292,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 		return this.show(host, title, (form, resources, effects) => {
 			const document = form.ownerDocument;
 			const name = localize('symphony.githubRepository', 'GitHub repository');
-			const field = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, name));
+			const field = h(document, 'div', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, name));
 			form.append(field, h(document, 'p', { className: 'ash-symphony-muted' },
 				localize('symphony.publishLocalNotice', 'Only titles and descriptions will be published. Sessions and execution history stay local.')));
 			const destination = resources.add(new SelectBox(field, {
@@ -235,7 +311,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			const summary = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
 			form.append(list, summary);
 			const rows = new Map(issues.map(issue => {
-				const row = h(document, 'div', { className: 'ash-sessions-form-field' });
+				const row = h(document, 'div', { className: 'ash-symphony-form-field' });
 				const label = issue.identifier + ' · ' + issue.title;
 				const check = multiple ? resources.add(new Checkbox(row, { ...defaultCheckboxStyles, label })) : undefined;
 				if (!check) row.append(h(document, 'span', {}, label));
@@ -328,7 +404,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			const selected = new Set(initial);
 			const limit = labels ? 100 : 10;
 			const token = cancelOnDispose(resources);
-			const group = h(document, 'div', { className: 'ash-sessions-form-field ash-symphony-label-picker' });
+			const group = h(document, 'div', { className: 'ash-symphony-form-field ash-symphony-label-picker' });
 			const searchLabel = labels ? localize('symphony.searchLabels', 'Search labels') : localize('symphony.searchAssignees', 'Search assignees');
 			const search = resources.add(new SessionsSearchBox(group, searchLabel, { variant: 'embedded' }));
 			const summary = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } }, localize('symphony.loadingOptions', 'Loading from GitHub…'));
@@ -397,8 +473,8 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 		const document = fields.ownerDocument;
 		const selected = new Set<string>();
 		const caption = displayPropertyLabels.labels.value;
-		const field = h(document, 'div', { className: 'ash-sessions-form-field ash-symphony-issue-labels' }, h(document, 'span', {}, caption));
-		const panel = h(document, 'div', { className: 'ash-sessions-form-field ash-symphony-label-picker' });
+		const field = h(document, 'div', { className: 'ash-symphony-form-field ash-symphony-issue-labels' }, h(document, 'span', {}, caption));
+		const panel = h(document, 'div', { className: 'ash-symphony-form-field ash-symphony-label-picker' });
 		panel.id = generateUuid();
 		panel.hidden = true;
 		fields.append(field, panel);
@@ -511,7 +587,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			let destination: SelectBox | undefined;
 			if (repositories.length) {
 				const name = localize('symphony.issueDestination', 'Issue destination');
-				const row = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, name));
+				const row = h(document, 'div', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, name));
 				const note = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
 				form.append(row, note);
 				destination = resources.add(new SelectBox(row, {
@@ -534,7 +610,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 			const fields = h(document, 'div', { className: 'ash-symphony-issue-fields' });
 			form.append(fields);
 			const choice = (name: string, selectedValue: string, options: { value: string; label: string; }[]) => {
-				const field = h(document, 'div', { className: 'ash-sessions-form-field' }, h(document, 'span', {}, name));
+				const field = h(document, 'div', { className: 'ash-symphony-form-field' }, h(document, 'span', {}, name));
 				fields.append(field);
 				const select = resources.add(new SelectBox(field, { ariaLabel: name, presentation: 'field', selectedValue, options }, defaultSelectBoxStyles));
 				resources.add(select.onDidSelect(effects.changed));

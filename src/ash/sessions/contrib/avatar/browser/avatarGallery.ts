@@ -1,12 +1,12 @@
-import '../../../base/browser/ui/edgeFade.css';
-import { addDisposableListener, getWindow, h, isElement } from '../../../base/browser/dom.js';
-import { observeElementSize } from '../../../base/browser/observer.js';
-import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
-import { isReducedMotion } from '../../../base/browser/ui/animations/animations.js';
-import { Disposable } from '../../../base/common/lifecycle.js';
-import { clamp } from '../../../base/common/numbers.js';
-import { generateUuid } from '../../../base/common/uuid.js';
-import { localize } from '../../../nls.js';
+import '../../../../base/browser/ui/edgeFade.css';
+import { addDisposableListener, getWindow, h, isElement } from '../../../../base/browser/dom.js';
+import { observeElementSize } from '../../../../base/browser/observer.js';
+import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
+import { isReducedMotion } from '../../../../base/browser/ui/animations/animations.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { clamp } from '../../../../base/common/numbers.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { localize } from '../../../../nls.js';
 import { avatarId, collections, paintPreset, type AvatarPreset, type AvatarStyle } from './avatarPresets.js';
 
 const ROW_RATIO = 0.88;

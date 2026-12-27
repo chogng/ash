@@ -6,7 +6,7 @@ import { AutomationHistorySection } from '../../../automations/browser/automatio
 import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { createCatalogDropdown } from '../../../../browser/ui/catalogPage.js';
+import { createCatalogDropdown } from '../../../../browser/parts/catalogToolbar.js';
 import { readAutomationTemplates } from './automationTemplates.js';
 import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
 import { automationRunWithLocalProgress } from './automationRunProgress.js';

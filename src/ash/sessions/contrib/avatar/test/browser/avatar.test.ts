@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { parseAvatar } from '../../browser/ui/avatar.js';
-import { presetAt } from '../../browser/ui/avatarGallery.js';
-import { avatarId, avatarPreset } from '../../browser/ui/avatarPresets.js';
+import { parseAvatar } from '../../browser/avatar.js';
+import { presetAt } from '../../browser/avatarGallery.js';
+import { avatarId, avatarPreset } from '../../browser/avatarPresets.js';
 
 test('Avatar presets cover every color exactly once per shape in both scroll directions', () => {
 	const ids = new Set<string>();

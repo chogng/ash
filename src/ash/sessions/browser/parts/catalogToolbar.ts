@@ -1,16 +1,22 @@
+import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import { addDisposableListener } from '../../../base/browser/dom.js';
-import {
-	ButtonActionViewItem,
-	type ActionViewItemOptions,
-} from '../../../base/browser/ui/actionbar/actionViewItems.js';
-import { Button } from '../../../base/browser/ui/button/button.js';
-import type { SessionsSearchBox } from '../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { Button } from '../../../base/browser/ui/button/button.js';
+import { DropdownMenuActionViewItem, type DropdownMenuActions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import type { IAction } from '../../../base/common/actions.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
-import './toolbarSearchActionViewItem.css';
+import type { SessionsSearchBox } from '../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import './media/catalogToolbar.css';
+
+/** Use the catalog toolbar spacing and content width. */
+export function createCatalogDropdown(action: IAction, items: DropdownMenuActions, menus: IContextMenuProvider, options: ActionViewItemOptions): DropdownMenuActionViewItem {
+	return new DropdownMenuActionViewItem(action, items, {
+		showContextMenu: delegate => menus.showContextMenu({ ...delegate, gap: 8 }),
+	}, { ...options, compactIndicator: true, menuWidth: 'content' });
+}
 
 /** Keeps an expandable search in its toolbar slot without consuming text-editing keys. */
-export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
+export class CatalogSearchActionViewItem extends ButtonActionViewItem {
 	private get field(): HTMLElement { return this.search.element; }
 	private get input(): HTMLInputElement { return this.search.inputElement; }
 	private closeButton!: Button;

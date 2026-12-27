@@ -2411,7 +2411,7 @@ suite('sessions browser component', () => {
 		for (const [title, key] of [
 			[chinese ? '搜索会话文件' : 'Search Session Files', 'P'],
 			[chinese ? '新建文件' : 'New File', 'N'],
-			[chinese ? '全局搜索' : 'Global Search', 'F'],
+			[chinese ? '全局搜索' : 'Global Search', 'K'],
 		] as const) {
 			const fileShortcut = generalList.getByRole('listitem').filter({ hasText: title });
 			await expect(fileShortcut).toHaveCount(1);

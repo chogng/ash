@@ -11,7 +11,7 @@ import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform
 import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { isReservedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
-import { changeAvatarLabel, pickAvatar } from '../../../browser/ui/avatar.js';
+import { changeAvatarLabel, pickAvatar } from '../../avatar/browser/avatarPicker.js';
 import { renderBotAvatar } from './botAvatar.js';
 
 export const createUserBotLabel = localize2('sessions.bots.createUserBot', 'Create Bot');

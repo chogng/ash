@@ -1,5 +1,5 @@
 import type { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
-import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
+import { createCatalogPage } from '../../../browser/parts/catalogPage.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';

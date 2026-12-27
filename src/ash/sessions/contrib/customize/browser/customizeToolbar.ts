@@ -8,8 +8,7 @@ import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { createCatalogDropdown } from '../../../browser/ui/catalogPage.js';
-import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
+import { CatalogSearchActionViewItem, createCatalogDropdown } from '../../../browser/parts/catalogToolbar.js';
 import type { CustomizeAddAction } from './customizeSectionRegistry.js';
 
 interface CustomizeToolbarOptions {
@@ -27,7 +26,7 @@ interface CustomizeToolbarOptions {
 export class CustomizeToolbar extends Disposable {
 	private readonly toolbar: WorkbenchToolBar;
 	private readonly search: HTMLInputElement;
-	private searchItem!: ToolbarSearchActionViewItem;
+	private searchItem!: CatalogSearchActionViewItem;
 	private readonly searchAction: Action;
 	private readonly filter = this._register(new Action('filterResources', localize('customize.filter', 'Filter and sort resources')));
 	private showSources = false;
@@ -75,7 +74,7 @@ export class CustomizeToolbar extends Disposable {
 			ariaLabel: localize('customize.actions', 'Customization actions'),
 			actionViewItemProvider: (action, viewOptions) => {
 				if (action === this.searchAction) {
-					this.searchItem = new ToolbarSearchActionViewItem(action, viewOptions, searchBox, localize('customize.closeSearch', 'Close search'));
+					this.searchItem = new CatalogSearchActionViewItem(action, viewOptions, searchBox, localize('customize.closeSearch', 'Close search'));
 					return this.searchItem;
 				}
 				if (action === this.add) {

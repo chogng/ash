@@ -1,4 +1,11 @@
-import { localize2 } from '../../../nls.js';
+import { localize2 } from '../../../../nls.js';
+
+export const portraits = [
+	['🦉', localize2('sessions.bots.owl', 'Owl')], ['🦊', localize2('sessions.bots.fox', 'Fox')],
+	['🐙', localize2('sessions.bots.octopus', 'Octopus')], ['🐼', localize2('sessions.bots.panda', 'Panda')],
+	['🐱', localize2('sessions.bots.cat', 'Cat')], ['🐳', localize2('sessions.bots.whale', 'Whale')],
+	['🌙', localize2('sessions.bots.moon', 'Moon')], ['🪴', localize2('sessions.bots.plant', 'Plant')],
+] as const;
 
 export const collections = {
 	ink: {

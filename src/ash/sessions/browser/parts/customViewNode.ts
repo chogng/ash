@@ -1,4 +1,3 @@
-import { createCatalogDropdown, createCatalogPage } from '../ui/catalogPage.js';
 import { getActiveElement, h } from '../../../base/browser/dom.js';
 import { observeElementSize } from '../../../base/browser/observer.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -14,6 +13,8 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import { AGENTS_CENTERED_CONTENT_MAX_WIDTH } from '../../../workbench/contrib/sessions/common/layoutConstants.js';
 import type { AbstractCustomView, ICustomViewPageDescriptor } from '../../../workbench/contrib/sessions/browser/customView.js';
+import { createCatalogPage } from './catalogPage.js';
+import { createCatalogDropdown } from './catalogToolbar.js';
 
 /** Embedded views render into the whole page. Other views share a fixed header and scrolling body. */
 export class CustomViewNode extends Disposable {

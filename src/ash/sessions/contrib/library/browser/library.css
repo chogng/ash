@@ -35,6 +35,14 @@
 	justify-content: flex-end;
 	min-height: 30px;
 }
+.ash-catalog-tools:not([hidden]) {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size120);
+}
+
 .ash-library.narrow .ash-library-actions {
 	flex-basis: 100%;
 }

@@ -21,8 +21,8 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { SessionsSearchDialog } from '../../../browser/ui/sessionsSearchDialog.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { SessionsSearchDialog } from '../../search/browser/searchDialog.js';
 import { filterSessionsKeyboardShortcutGroups, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts, type ShortcutArea } from './sessionsKeyboardShortcuts.js';
 
 const title = () => localize2('sessions.shortcuts.title', 'Agent Window Keyboard Shortcuts');

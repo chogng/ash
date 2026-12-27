@@ -24,8 +24,8 @@ import {
 	AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { SessionsSearchDialog } from '../../../browser/ui/sessionsSearchDialog.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
+import { SessionsSearchDialog } from './searchDialog.js';
 import { SessionsSearchModel, type SearchCategory, type SearchResult, type SearchTarget } from './searchModel.js';
 
 interface SearchPickerState {
@@ -97,7 +97,7 @@ export class SessionsSearchPicker extends Disposable {
 			}, [{
 				templateId: 'result',
 				renderTemplate: listRow => ({ listRow, hovers: new DisposableStore() }),
-				renderElement: (result, _index, { listRow, hovers }: { listRow: HTMLElement; hovers: DisposableStore }) => {
+				renderElement: (result, _index, { listRow, hovers }: { listRow: HTMLElement; hovers: DisposableStore; }) => {
 					const heading = result.startsArchivedSection ? archived : result.category === 'actions' ? localize('sessions.search.actions', 'Actions') : undefined;
 					listRow.classList.toggle('ash-sessions-search-section', !!heading);
 					const row = h(document, 'div', { className: 'ash-sessions-search-result' });
